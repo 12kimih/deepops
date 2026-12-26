@@ -53,7 +53,10 @@ impl Run<'_> {
     /// Every job; None when Slurm gives no answer.
     pub(super) fn jobs(&self) -> Result<Option<Vec<Job>>, Failure> {
         match self.slurm.load(Kind::Jobs) {
-            Ok(reply) => Ok(Some(reply.into_records().map(Job::of).collect())),
+            Ok(reply) => {
+                let jobs = reply.into_records().map(|job| Job::of(job, &self.order));
+                Ok(Some(jobs.collect()))
+            }
             Err(error) => {
                 signals::check()?;
                 self.log(&format!("slurm: {error}"))?;
@@ -71,7 +74,7 @@ impl Run<'_> {
             return Ok(self.note("Slurm did not answer: no job was cancelled")?);
         };
         let targets = covered(&jobs, need);
-        let ids = in_order(targets.iter().map(|job| job.id.clone()));
+        let ids = in_order(targets.iter().copied());
         if ids.is_empty() {
             return Ok(());
         }
@@ -132,7 +135,7 @@ impl Run<'_> {
             let silent = "Slurm did not answer: whether its jobs still run is not known";
             return Ok(Some(silent.to_owned()));
         };
-        let ids = in_order(covered(&jobs, need).into_iter().map(|job| job.id.clone()));
+        let ids = in_order(covered(&jobs, need));
         if ids.is_empty() {
             return Ok(None);
         }

@@ -161,6 +161,9 @@ pub(super) fn look(
         let judged = judged(&node.name, record, config, now, said)?;
         found.insert(node.name.clone(), judged);
     }
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
     let site = Site::load();
     let mut found: Vec<_> = found.into_iter().collect();
     found.sort_by_cached_key(|(name, _)| site.host_key(name));

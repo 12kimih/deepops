@@ -408,6 +408,7 @@ class World:
             import dead_mount
 
             for path in self.spec["dead"]:
+                os.makedirs(path, exist_ok=True)
                 threading.Thread(
                     target=self.sleeps, args=(dead_mount, dead_mount.mount(path)), daemon=True
                 ).start()
@@ -457,7 +458,7 @@ class World:
         for name in ("bin", "sbin", "lib", "lib64"):
             if os.path.islink(f"/{name}"):
                 os.symlink(os.readlink(f"/{name}"), f"{top}/{name}")
-        for name in ("null", "zero", "full", "urandom"):
+        for name in ("null", "zero", "full", "urandom", *(("fuse",) if self.spec.get("dead") else ())):
             put(f"{top}/dev/{name}", "")
             mount(f"/dev/{name}", f"{top}/dev/{name}", BIND)
         os.symlink("/proc/self/fd", f"{top}/dev/fd")
@@ -493,7 +494,8 @@ class World:
     def left(self):
         """Every entry of the run's own root, in the order of the names."""
         names, lines, todo = {}, [], ["/"]
-        apart = {*self.kept, self.place, "/proc", "/dev", *(f"/etc/{name}" for name in LOADER)}
+        etc = (f"/etc/{name}" for name in LOADER)
+        apart = {*self.kept, self.place, "/proc", "/dev", *etc, *self.spec.get("dead", ())}
         while todo:
             path = todo.pop()
             if path not in self.ways:

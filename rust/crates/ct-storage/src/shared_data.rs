@@ -21,6 +21,7 @@ use std::time::Duration;
 use ct_cli::run_main;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::alone;
+use ct_sys::shares::require;
 use ct_sys::{output, signals, time};
 use ct_text::Json;
 
@@ -113,6 +114,8 @@ fn run(words: &[&str], taken: Taken) -> Result<u8, Failure> {
         return Ok(CANNOT_RUN);
     };
     let config = Config::load(path)?;
+    // Every operation is on it; none after this has a time of its own.
+    require([&config.root])?;
     let now = time::now();
     let answer = match action {
         ["serve"] => serve(&config, now)?,

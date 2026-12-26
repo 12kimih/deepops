@@ -71,7 +71,7 @@ impl Change {
 pub(super) struct Look<'a> {
     pub(super) config: &'a Config,
     pub(super) slurm: &'a Slurm,
-    /// The nodes looked at.
+    /// The nodes looked at, in the site's order.
     pub(super) nodes: IndexMap<&'a str, &'a Node>,
     pub(super) state: &'a State,
     pub(super) booked: BTreeMap<String, Booking>,
@@ -183,12 +183,11 @@ impl Look<'_> {
     /// within their hold.
     pub(super) fn keep_holds(&mut self) -> Result<Vec<String>, Failure> {
         let mut ready = Vec::new();
-        let mut nodes: Vec<(&str, &Node)> = self
+        let nodes: Vec<(&str, &Node)> = self
             .nodes
             .iter()
             .map(|(&name, &node)| (name, node))
             .collect();
-        nodes.sort_by_key(|&(name, _)| name);
         for (name, node) in nodes {
             let own = self.config.reservation_of(name);
             let Some(mut start) = self.booked.get(&own).map(|hold| hold.start) else {
@@ -262,7 +261,8 @@ impl Look<'_> {
             let since = self.state.waiting_since(name, self.now);
             turns.push((until.seconds() + since.seconds(), name, until));
         }
-        turns.sort_by(|(a, one, _), (b, other, _)| a.total_cmp(b).then(one.cmp(other)));
+        // Those alike stay in the site's order.
+        turns.sort_by(|(a, ..), (b, ..)| a.total_cmp(b));
         for (_, name, start) in turns {
             if room <= 0 {
                 break;
@@ -316,7 +316,8 @@ impl Look<'_> {
             .iter()
             .map(|(&name, &node)| (name, node))
             .collect();
-        nodes.sort_by(|(a, _), (b, _)| last(a).total_cmp(&last(b)).then(a.cmp(b)));
+        // Those alike stay in the site's order.
+        nodes.sort_by(|(a, _), (b, _)| last(a).total_cmp(&last(b)));
         for (name, node) in nodes {
             let free =
                 node.is_empty(None) && !self.is_held(name) && self.clash(name, self.now).is_none();

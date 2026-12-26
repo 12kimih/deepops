@@ -1,9 +1,12 @@
 //! One look at a window: what it knows, and whether it may take anything now.
 
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
+use ct_notify::cards::{Said, Severity};
 use ct_notify::slack::Slack;
 use ct_slurm::Slurm;
+use ct_slurm::order::SiteOrder;
 use ct_sys::exits::Failure;
 use ct_sys::output;
 use ct_text::Json;
@@ -28,6 +31,9 @@ pub(super) struct Run<'a> {
     /// Its start; the start of time where no window is set.
     pub(super) start: Moment,
     pub(super) slurm: Slurm,
+    /// Read where a job is placed, and not before: a facts file that is broken is complained of
+    /// there alone.
+    pub(super) order: LazyCell<SiteOrder>,
     /// None where nobody can be told anything: a window never fails for it.
     pub(super) slack: Option<Slack>,
     /// Why its token could not be read, until that is said.
@@ -47,19 +53,26 @@ impl<'a> Run<'a> {
             state: State::blank(),
             start: Moment::of(&config.start),
             slurm: Slurm::from_env(),
+            order: LazyCell::new(SiteOrder::load),
             slack,
             mute,
         };
         match State::load(config) {
             Ok(state) => run.state = state,
             Err(why) => {
-                let start = Some(config.start.as_str()).filter(|start| !start.is_empty());
-                run.call(&format!(
-                    "Maintenance window {}: {why}. Until then nothing is stopped, carried or \
-                     opened: a window under way stays closed until its reservation ends, and one to \
-                     come does not start.",
-                    start.unwrap_or("(none set)")
-                ))?;
+                run.call(
+                    Severity::Critical,
+                    "Maintenance cannot read its own record",
+                    &Said {
+                        effect: "Nothing is stopped, done or opened until it can: one under way \
+                                 keeps the cluster closed until its reservation ends, and one to \
+                                 come does not start.",
+                        now: &format!("{why}."),
+                        todo: "Put the file right. Moved away, the maintenance begins anew at the \
+                               next look.",
+                        ..Said::default()
+                    },
+                )?;
                 return Err(Failure::CannotRun(why));
             }
         }

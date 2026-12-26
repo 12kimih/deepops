@@ -69,14 +69,20 @@ class Lookers(unittest.TestCase):
 
     def test_only_the_instance_on_the_shared_directory_counts(self):
         line = "301 23 8:2 /tmp-inst/alice /var/tmp rw shared:2 - ext4 /dev/sda2 rw"
-        self.assertTrue(private_dirs.covers(line, "/var/tmp-inst/alice", "/var/tmp"))
-        self.assertFalse(private_dirs.covers(line, "/var/tmp-inst/alice", "/tmp"), "another mount point")
-        self.assertFalse(private_dirs.covers(line, "/var/tmp-inst/malice", "/var/tmp"), "a whole name only")
+        self.assertTrue(private_dirs.covers(line.split(), "/var/tmp-inst/alice", "/var/tmp"))
+        self.assertFalse(
+            private_dirs.covers(line.split(), "/var/tmp-inst/alice", "/tmp"), "another mount point"
+        )
+        self.assertFalse(
+            private_dirs.covers(line.split(), "/var/tmp-inst/malice", "/var/tmp"), "a whole name only"
+        )
         whole = "401 23 0:41 / /var/tmp rw shared:4 - tmpfs tmpfs rw"
-        self.assertFalse(private_dirs.covers(whole, "/var/tmp-inst/alice", "/var/tmp"), "a filesystem's root")
+        self.assertFalse(
+            private_dirs.covers(whole.split(), "/var/tmp-inst/alice", "/var/tmp"), "a filesystem's root"
+        )
         spaced = "301 23 8:2 /tmp-inst/a\\040b /var/tmp rw shared:2 - ext4 /dev/sda2 rw"
         self.assertTrue(
-            private_dirs.covers(spaced, "/var/tmp-inst/a b", "/var/tmp"), "escaped as mountinfo does"
+            private_dirs.covers(spaced.split(), "/var/tmp-inst/a b", "/var/tmp"), "escaped as mountinfo does"
         )
 
 

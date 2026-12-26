@@ -213,13 +213,13 @@ The guides these come from agree on them; where they did not, one was chosen.
 | Crate | Holds | Python |
 |---|---|---|
 | `ct-text` | characters, numbers, strings, JSON and the messages' languages, as Python has them | i18n, json, shlex, fnmatch |
-| `ct-sys` | exit statuses, processes, signals, files, locks, accounts, time, output, disks | exits, proc, files, dates, blockdev |
+| `ct-sys` | exit statuses, processes, signals, files, locks, accounts, time, output, disks, the mount table, whether a share answers | exits, proc, files, dates, blockdev, fstypes, path_placement, shares |
 | `ct-term` | colours, widths, tables, the live view | render, live |
 | `ct-site` | the site facts, configs and their check, modes, the rules' table, who is a person | site, config, enforcement, accounts, rules (its table) |
 | `ct-slurm` | Slurm's JSON, words, host lists, jobs, GRES, TRES, sizes, accounting, gres.conf; whose a process is; acting on a job | slurm, vocab, sizes, job_cgroup, gres_topology (its reading) |
 | `ct-web` | HTTP, the host's certificates and proxies | urllib |
 | `ct-prom` | Prometheus' text format and API, counters in a textfile, the live figures of GPUs | prom, prometheus, gpu_live, files (its counters) |
-| `ct-walk` | a tree walked once, folders sized and ranked, the mount table, network filesystems | cleanup, fstypes |
+| `ct-walk` | a tree walked once, folders sized and ranked | cleanup |
 | `ct-state` | small documents replaced at once, in files or the failover hosts' database | state, mariadb |
 | `ct-cli` | `Command`, what people type: options, help, completion. `plain`, what timers and deploys run: argparse's parser, help and messages | cli, argparse |
 | `ct-probe` | the shared functions by name, for the judge | - |
@@ -342,6 +342,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a CA file without a certificate in it | OpenSSL's words | other words | two libraries |
 | job_notice: a token file that cannot be read | a traceback, status 1 | one line, status 3 | as the first row |
 | banner: a command named by a module other than sq, qos or usage | drawn from that module | refused, "no command" | no person runs those by that name |
+| node_recovery: Ctrl-C while nodes are asked | every question handed in is asked to its end, then the run ends | a question under way is cut off, the others are not begun | Ctrl-C ends a run at once; nothing is kept of a look that did not end, in either |
 | ssh_rate: a block factor so large that a float overflows (about 65,000, after 64 repeats) | the gate fails and lets the login in | the longest block | no such overflow |
 | submit_holds: an entry of `ends` without its days | a traceback once it is held | empty texts | as the first row |
 | usage: `login_tmp` without its figures | the login limits are unknown | they are taken as 0 | the role writes both |

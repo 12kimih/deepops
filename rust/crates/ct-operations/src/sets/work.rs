@@ -15,8 +15,9 @@ use ct_sys::output;
 use super::Error;
 use crate::folders;
 
-/// How long either waits for the other: the longest a unit of theirs runs.
-const LOCK_WAIT: Duration = Duration::from_hours(6);
+/// How long either waits for the other: half an hour less than their units give them, or systemd
+/// ended the run before it could say who has the lock.
+const LOCK_WAIT: Duration = Duration::from_mins(330);
 
 /// Holds the one lock the backup and the restore test share, until it is dropped. The directory it
 /// is in is made, private.

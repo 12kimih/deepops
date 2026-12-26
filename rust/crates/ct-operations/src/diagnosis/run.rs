@@ -1,6 +1,9 @@
 //! The diagnosis of one node: run in its reservation, a failure confirmed, the node freed and,
 //! where it failed twice, drained.
 
+use std::cell::LazyCell;
+
+use ct_slurm::order::SiteOrder;
 use ct_slurm::{Error, Kind, Slurm};
 use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, outcome};
@@ -141,7 +144,9 @@ pub(super) fn release(reservation: &str, slurm: &Slurm) {
 /// out of service already: the owner of that reason decides.
 fn drain(node: &Node, failed: &[String], slurm: &Slurm) -> Result<Option<String>, Error> {
     let fresh = slurm.load_some(Kind::Nodes, &[&node.name])?;
-    let records = fresh.records().iter().map(Node::of);
+    let order: LazyCell<SiteOrder> = LazyCell::new(SiteOrder::load);
+    let records = fresh.records().iter();
+    let records = records.map(|record| Node::of(record, &order));
     let Some(fresh) = records.into_iter().find(|fresh| fresh.name == node.name) else {
         return Ok(Some(
             "not drained: Slurm no longer knows the node".to_owned(),

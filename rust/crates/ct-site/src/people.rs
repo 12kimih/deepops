@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use ct_sys::accounts;
+use ct_sys::exits::Failure;
+use ct_sys::shares;
 use ct_text::text::{all_digits, words};
 use ct_text::{Json, number};
 use nix::unistd::User;
@@ -146,8 +148,10 @@ impl People {
     }
 
     /// The people this host knows, by login: its own accounts, and those of the directory with
-    /// a home beside one of them or in /home. A directory lists nobody when asked for all.
-    pub fn all(&self) -> Vec<User> {
+    /// a home beside one of them or in /home. A directory lists nobody when asked for all. Where
+    /// homes are on a share that gives no answer nobody is known to be missing, so that is a
+    /// failure and no shorter list.
+    pub fn all(&self) -> Result<Vec<User>, Failure> {
         let local = fs::read_to_string("/etc/passwd").unwrap_or_default();
         let named = local
             .lines()
@@ -163,6 +167,7 @@ impl People {
             .collect();
         parents.insert(PathBuf::from(HOME_ROOT));
         parents.remove(Path::new("/"));
+        shares::require(&parents)?;
         for parent in parents {
             // A parent that is not here, or not readable, shows nobody.
             let Ok(entries) = fs::read_dir(&parent) else {
@@ -178,7 +183,7 @@ impl People {
                 }
             }
         }
-        found.into_values().collect()
+        Ok(found.into_values().collect())
     }
 }
 

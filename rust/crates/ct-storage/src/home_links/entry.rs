@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_sys::exits::{Failure, numbered};
+use ct_sys::mounts::Table;
 use ct_sys::proc::{Call, Error as CallError};
 use ct_text::Json;
 use ct_text::number::float;
@@ -17,7 +18,6 @@ use ct_walk::walk;
 use nix::errno::Errno;
 use nix::sys::statvfs::statvfs;
 
-use super::links::resolved;
 use super::processes::{Used, users};
 use super::{Config, State};
 use crate::fault;
@@ -110,7 +110,7 @@ pub(super) struct Entry<'a> {
 
 impl Entry<'_> {
     /// What a run does with it, and why in words.
-    pub(super) fn judge(&self, used: &[Used]) -> Result<(State, String), Failure> {
+    pub(super) fn judge(&self, used: &[Used], mounts: &Table) -> Result<(State, String), Failure> {
         let (source, place, login) = (&self.source, &self.place, self.login);
         let there = |path: &Path| handles::look(path).is_ok_and(|look| look.is_some());
         let own = |path: &Path| Ok::<_, Failure>(owned_by(path, self.uid)? == Some(true));
@@ -127,7 +127,7 @@ impl Entry<'_> {
         old.push(OLD);
         let old = PathBuf::from(old);
         if there(&old) {
-            let busy = users(&old, used);
+            let busy = users(&mounts.lands(&old), used);
             return Ok(if busy.is_empty() {
                 (State::Moved, "a move cut short is finished".to_owned())
             } else {
@@ -144,7 +144,8 @@ impl Entry<'_> {
             return quiet(State::Made);
         };
         if look.is_link() {
-            if resolved(source) != resolved(place) {
+            // It may lead to a share that is gone.
+            if mounts.lands(source) != mounts.lands(place) {
                 let to = fs::read_link(source).map_err(|error| Failure::file(source, error))?;
                 return Ok((State::Conflict, format!("a link to {}", to.display())));
             }
@@ -159,7 +160,7 @@ impl Entry<'_> {
         if there(place) && !own(place)? {
             return not_theirs(place);
         }
-        let busy = users(source, used);
+        let busy = users(&mounts.lands(source), used);
         if !busy.is_empty() {
             let why = format!("used by {}", Json::from(busy).repr());
             return Ok((State::Waiting, why));

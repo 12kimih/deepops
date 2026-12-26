@@ -18,10 +18,10 @@ use std::fs;
 use std::path::Path;
 
 use ct_slurm::cgroup::{Place, classify};
+use ct_sys::mounts::Mounts;
 use ct_sys::{accounts, blockdev, procfs};
 use ct_text::number::{float, parse_int};
 use ct_text::text::{all_digits, glob_matches, lines, words};
-use ct_walk::Mounts;
 use nix::sys::stat::major;
 
 use crate::forbidden::{self, Judged, Refusal, Stat};

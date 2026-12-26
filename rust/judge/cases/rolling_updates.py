@@ -278,6 +278,7 @@ def cases():
     add("updates: no Prometheus set", cfg=config(prometheus_url=""), state=begun())
     add("updates: no key for Prometheus", cfg=json.dumps(config()), state=begun())
     add("updates: nobody listens", cfg=config(prometheus_url="http://127.0.0.1:9"), state=begun())
+    add("broken site facts", state=begun(), live=world(jobs=busy), files={"site.json": "{"}, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
     add("the first whose jobs end soonest", state=begun(), live=world(jobs=busy))
     add("the first in the config's order", state=begun(("g3", "g1", "g2")), live=world(jobs=[(n, NOW + HOUR, "same") for n in ("g1", "g2", "g3")]))  # fmt: skip
     add("jobs past their end", state=begun(), live=world(jobs=[(n, NOW + HOUR, NOW - HOUR) for n in ("g1", "g2", "g3")]))  # fmt: skip

@@ -4,15 +4,16 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
+use ct_sys::mounts::{Mount, mounts};
 use ct_sys::proc::{Call, outcome};
 use ct_text::Json;
 use ct_text::json::object;
-use ct_text::text::{all_digits, words};
-use ct_walk::unescaped;
+use ct_text::text::all_digits;
 
 use super::carry::carry;
 use super::{Parent, check_parents, each, instance, pairs, reasons, without_slash};
@@ -117,13 +118,9 @@ fn merge(
 /// Whether a line of a mount table is the instance mounted on the shared directory. The
 /// mounted directory is named within its own filesystem, so with /var a filesystem of its own
 /// the instance /var/tmp-inst/alice is /tmp-inst/alice there: the end of it, never all of it.
-fn covers(line: &str, theirs: &str, path: &str) -> bool {
-    let fields = words(line);
-    let (Some(root), Some(point)) = (fields.get(3), fields.get(4)) else {
-        return false;
-    };
-    let root = unescaped(root);
-    unescaped(point) == path && root != "/" && theirs.ends_with(&root)
+fn covers(mount: &Mount, theirs: &str, path: &str) -> bool {
+    let root = mount.root.as_os_str();
+    mount.point.as_os_str() == path && root != "/" && theirs.as_bytes().ends_with(root.as_bytes())
 }
 
 /// One process of each mount namespace in which the instance covers the shared directory.
@@ -145,9 +142,10 @@ fn lookers(theirs: &str, path: &str) -> io::Result<Vec<u32>> {
         let Ok(table) = fs::read(own.join("mountinfo")) else {
             continue;
         };
-        let table = String::from_utf8_lossy(&table);
         if let Ok(pid) = pid.parse::<u32>()
-            && table.lines().any(|line| covers(line, theirs, path))
+            && mounts(&table)
+                .iter()
+                .any(|mount| covers(mount, theirs, path))
         {
             found.insert(space, pid);
         }
@@ -235,21 +233,22 @@ mod tests {
             (line, "/var/tmp-inst/alice", "/tmp", false),
             (line, "/var/tmp-inst/malice", "/var/tmp", false),
             (
-                "401 23 0:41 / /var/tmp rw",
+                "401 23 0:41 / /var/tmp rw - tmpfs t rw",
                 "/var/tmp-inst/alice",
                 "/var/tmp",
                 false,
             ),
             (
-                r"3 2 8:2 /tmp-inst/a\040b /var/tmp rw",
+                r"3 2 8:2 /tmp-inst/a\040b /var/tmp rw - xfs x rw",
                 "/var/tmp-inst/a b",
                 "/var/tmp",
                 true,
             ),
             ("301 23 8:2", "/var/tmp-inst/alice", "/var/tmp", false),
         ] {
+            let mounts = mounts(line.as_bytes());
             assert_eq!(
-                covers(line, theirs, path),
+                mounts.iter().any(|mount| covers(mount, theirs, path)),
                 covered,
                 "{line} {theirs} {path}"
             );

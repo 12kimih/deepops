@@ -155,11 +155,10 @@ def sample(proc_root="/proc", seconds=SAMPLE, step=STEP, clock=time.monotonic, s
 def shared_mounts(filesystems, mounts="/proc/self/mounts"):
     """The mount points of the file systems of the types FILESYSTEMS."""
     out = []
-    with open(mounts) as f:
-        for line in f:
-            fields = line.split()
-            if len(fields) > 2 and fields[2] in filesystems:
-                out.append(unescape_mount(fields[1]))
+    for line in procfs.lines(procfs.read(mounts)):  # any byte a person names a mount with
+        fields = line.split(" ")
+        if len(fields) > 2 and fields[2] in filesystems:
+            out.append(unescape_mount(fields[1]))
     return out
 
 

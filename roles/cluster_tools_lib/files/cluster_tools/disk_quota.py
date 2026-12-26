@@ -142,7 +142,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, disk_increase, proc, sizes, state, storage_scale
+from . import cleanup, config, disk_increase, proc, shares, sizes, state, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import matching, write_atomic, write_textfile
@@ -283,8 +283,8 @@ def mounts(text):
     """{mount point: (device, fstype, [options])} from /proc/self/mounts; the last of
     several mounts on one point is the one in use."""
     out = {}
-    for line in text.splitlines():
-        fields = line.split()
+    for line in text.split("\n"):  # cut as the kernel writes it (path_placement.rows)
+        fields = line.split(" ")
         if len(fields) >= 4:
             out[_unescape(fields[1])] = (_unescape(fields[0]), fields[2], fields[3].split(","))
     return out
@@ -522,7 +522,8 @@ class Host:
     """The commands and files the tool reads and changes: replaced in the tests."""
 
     def read(self, path):
-        return Path(path).read_text()
+        """PATH's text: a mount a person named with a byte that is no UTF-8 ends no run."""
+        return Path(path).read_bytes().decode("utf-8", "surrogateescape")
 
     def exists(self, path):
         return os.path.exists(path)
@@ -1178,6 +1179,8 @@ def main(argv=None):
 
     def body():
         cfg = load_config(args[0])
+        others = [p["filesystem"] for p in (cfg.get("projects") or {}).values()]
+        shares.require(*(cfg.get("filesystems") or {}), *others, *(cfg.get("scan") or {}))
         host = Host()
         if args[1] == "serve":
             print(json.dumps(serve(host, cfg, os.environ.get("SSH_ORIGINAL_COMMAND"), time.time())))

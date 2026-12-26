@@ -1,6 +1,7 @@
 //! The config `roles/disk_quota` writes.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use ct_site::config::{Keys, Kind, require};
 use ct_text::json::Map;
@@ -9,6 +10,7 @@ use indexmap::IndexMap;
 
 use crate::disk_increase::{Held, Settings};
 use crate::fault::Error;
+use crate::names;
 
 const KEYS: Keys<'_> = Keys {
     needed: &[
@@ -215,6 +217,15 @@ impl Place<'_> {
 
 impl Config {
     /// The config in a file; "-" reads it from standard input.
+    /// Every file system it names, each of which is asked something.
+    pub(super) fn mounts(&self) -> impl Iterator<Item = PathBuf> {
+        let projects = self.projects.values().map(|project| &project.filesystem);
+        let named = self.filesystems.keys().chain(projects);
+        named
+            .chain(self.scan.keys())
+            .map(|mount| names::path(mount))
+    }
+
     pub(super) fn load(path: &str) -> Result<Self, Error> {
         let map = require(path, KEYS)?;
         let value = |key: &str| map.get(key).unwrap_or(&Json::Null);

@@ -8,9 +8,11 @@ pub mod exits;
 pub mod files;
 pub mod kept;
 pub mod limits;
+pub mod mounts;
 pub mod output;
 pub mod proc;
 pub mod procfs;
+pub mod shares;
 pub mod signals;
 #[expect(unreachable_pub, reason = "written by a tool that does not know which of them the crate shows")]
 #[allow(clippy::unreadable_literal, clippy::doc_markdown, reason = "written by a tool, from the Python")]

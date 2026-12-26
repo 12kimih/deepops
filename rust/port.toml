@@ -10,7 +10,8 @@ crates = "ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk,
 why = "what more than one package uses, ported once and judged function by function"
 modules = [
   "accounts", "blockdev", "cleanup", "cli", "config", "dates", "enforcement", "exits", "files", "fstypes",
-  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "order", "pools", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
+  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "order", "path_placement", "pools", "proc", "procfs", "prom",
+  "prometheus", "render", "shares", "site", "sizes",
   "slurm", "state", "vocab",
 ]
 
@@ -178,6 +179,7 @@ modules = [
   "package_copies",
   "package_files",
   "package_mirror",
+  "path_placement",
   "people_renumber",
   "person_alerts",
   "pin_watch",
@@ -201,6 +203,7 @@ modules = [
   "shadow_mirror",
   "shared_data",
   "shared_data_adopt",
+  "shares",
   "site",
   "site_usage",
   "sizes",

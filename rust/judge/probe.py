@@ -45,6 +45,7 @@ from cluster_tools import (
     procfs,
     prom,
     render,
+    shares,
     site,
     sizes,
     slurm,
@@ -285,6 +286,26 @@ def _state(directory, text, steps):
     return [said, _listing(path.parent) if path.parent.exists() else {}]
 
 
+def _mount_at(directory, links, mounted, path):
+    """What a path is on: LINKS [[name, target]] made in a directory of its own, MOUNTED [[name, type]]
+    the mounts of a made-up table there, "@" that directory."""
+    top = str(Path(directory, "a"))
+    os.makedirs(f"{top}/p/q")
+    for name, target in links:
+        if not os.path.lexists(f"{top}/{name}"):
+            os.symlink(target.replace("@", top), f"{top}/{name}")
+    table = "1 0 8:1 / / rw - xfs /dev/a rw\n" + "".join(
+        f"{n} 1 0:{n} / {top}/{name} rw shared:{n} - {kind} x rw\n"
+        for n, (name, kind) in enumerate(mounted, 2)
+    )
+    found = shares.at(path.replace("@", top), table)
+    found["place"] = re.sub(
+        r"/\.(?=/|$)", "", found["place"]
+    )  # no other place, and a path of the Rust has none
+    named = [found[key].replace(top, "@").replace(directory, "%") for key in ("place", "mount")]
+    return [*named, found["network"]]
+
+
 def _rename(directory, other, missing):
     """An entry renamed after it was looked at; with OTHER, another has its name by then."""
     base = Path(directory)
@@ -339,6 +360,7 @@ FUNCTIONS = {
     "hold": _hold,
     "state": _state,
     "rename_seen": _rename,
+    "mount_at": _mount_at,
     "count_series": _count,
     "plain": _plain,
     "cgroup": lambda text: list(job_cgroup.classify(text)),
@@ -728,6 +750,16 @@ class MadeUp:
         """A directory for one call, not made yet."""
         self.files += 1
         return str(Path(self.directory, f"own{self.files}"))
+
+    def on_mounts(self):
+        r = self.r
+        names = ("a", "b", "p", "p/a", "p/q", "p/q/c", "no", "a b", "a\x0b- b", "a\u2028b", "a\rb")
+        kinds = ("xfs", "nfs4", "fuse.x", "gpfs", "ext4", "nfs")
+        ends = ("@/b", "b", "@/p/q", "p/q/", "/", "@/no/x", "a", "@//p/./a", "./b/../a", "../a", "..", "/etc/../usr", "../../../..")  # fmt: skip
+        links = [[name, r.choice(ends)] for name in names if name not in ("p", "p/q") and r.random() < 0.6]
+        mounted = [[r.choice(names).replace(" ", "\\040"), r.choice(kinds)] for _ in range(r.randrange(4))]
+        path = "/".join(["@", *(r.choice((*names, ".", "..", "")) for _ in range(r.randrange(5)))])
+        return [self.own(), links, mounted, r.choice((path, path, path, "/", "/usr/x", "//usr"))]
 
     def login_defs(self):
         r = self.r
@@ -1218,6 +1250,7 @@ class MadeUp:
             "own_partition": lambda: [r.choice((None, ",".join(r.choice(("a", "a.cpu", "b.cpu", ".cpu", "", "a.cpu.cpu", "가.cpu", "b.CPU")) for _ in range(r.randint(0, 5)))))], "one_pool": self.twins,
             "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
             "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
+            "mount_at": self.on_mounts,
             "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],
             "prom_parse": lambda: [self.metrics()], "count_series": self.counting,
             "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],

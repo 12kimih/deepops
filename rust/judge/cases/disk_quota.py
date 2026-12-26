@@ -4,7 +4,8 @@ the accounts are the case's own, and every command it would run is written down.
 import json
 import random
 
-from judge import HOLDS, held_by_another, unreadable
+import world
+from judge import HOLDS, Case, held_by_another, unreadable
 from trees import own_words, RENAMED, DAY, NOW, aged, case, fault
 
 KIB, GIB, TIB = 1, 1024**2, 1024**3  # in KiB, as repquota counts
@@ -138,6 +139,7 @@ def cases():
     return [
         *commands(),
         *configs(),
+        *gone(),
         *filesystems(),
         *limits(),
         *projects(),
@@ -171,6 +173,27 @@ def commands():
             )
         )
     found.append(run("serve without increases", "serve", good, env={"SSH_ORIGINAL_COMMAND": "list"}))
+    return found
+
+
+def gone():
+    """A file system whose server is gone: a run says so before it asks anything of it."""
+    found, limited = [], {"/dead": {"alice": {"block_hard": "1T", "inode_hard": 5}}}
+    named = {
+        "a file system": {"filesystems": limited}, "two of them": {"filesystems": {"/other": {}, **limited}}, "a project's": {"projects": {"/dead/p": {"filesystem": "/dead", "id": 7}}},
+        "one that is walked": {"scan": {"/dead": ["home"]}}, "a directory by a link": {"filesystems": {"/way/home": {}}},
+    }  # fmt: skip
+    spec = {
+        "ids": "range",
+        "root": True,
+        "dead": ["/dead", "/other"],
+        "tree": [["/way", "link", {"to": "/dead"}], ["/run/quota", "dir", {}]],
+    }
+    for name, settings in named.items():
+        for action in ACTIONS if name == "a file system" else ("metrics",):
+            whole = config(textfile="/run/quota/q.prom", scan_textfile="/run/quota/scan.prom", **settings)
+            files = world.files(spec, **{"c.json": json.dumps(whole)})
+            found.append(Case(f"{name} whose server is gone: {action}", "disk_quota", ("{dir}/c.json", action), files=files, fakes="", through=world.THROUGH, env={"JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
     return found
 
 

@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 import stub
+import world
+from judge import Case
 from trees import own_words, RENAMED, DAY, NOW, aged, case, fault
 
 # A tree of a thousand levels is walked by the judge too, and pathlib and json recurse.
@@ -173,6 +175,7 @@ def cases():
         *running(),
         *fills(),
         *races(),
+        *gone(),
         *names(),
         *failures(),
         *serves(),
@@ -660,6 +663,17 @@ def races():
             Tree(("alice/f", 70), ("alice/.purge-list/x", 70), ("bob/.purge-list/x", 70)),
         )
     )
+    return found
+
+
+def gone():
+    """The scratch space's file server is gone: a run says so and ends."""
+    found, run = [], "/run/scratch"
+    paths = {"root": "/dead/scratch", "projects": "/dead/scratch/projects", "state": f"{run}/state.json", "textfile": f"{run}/s.prom", "textfile_kept": f"{run}/kept.prom", "removed": f"{run}/removed.json"}  # fmt: skip
+    spec = {"ids": "range", "root": True, "dead": ["/dead"], "tree": [[run, "dir", {}]]}
+    for args in (("purge",), ("purge", "--check")):
+        files = world.files(spec, **{"c.json": json.dumps(config(**paths))})
+        found.append(Case(f"its file server is gone: {' '.join(args)}", "scratch_space", ("{dir}/c.json", *args), files=files, fakes="", through=world.THROUGH, env={"JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
     return found
 
 

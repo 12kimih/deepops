@@ -18,12 +18,11 @@ use ct_cli::run_main;
 use ct_prom::textfile::line as series;
 use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
+use ct_sys::mounts::mounts;
 use ct_sys::{files, output, signals, time};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
 use ct_text::number::{float, general};
-use ct_text::text::words as split_words;
-use ct_walk::unescaped;
 use indexmap::{IndexMap, IndexSet};
 
 use crate::accounts::Logins;
@@ -173,15 +172,12 @@ impl Config {
     /// The mount of each device number, of the measured mounts that are mounts here.
     fn devices(&self) -> IndexMap<String, String> {
         // Without a mount table no file is on a measured mount.
-        let text = fs::read_to_string(&self.mountinfo).unwrap_or_default();
+        let text = fs::read(&self.mountinfo).unwrap_or_default();
         let mut found = IndexMap::new();
-        for line in text.split('\n') {
-            let [_, _, number, _, point, ..] = split_words(line)[..] else {
-                continue;
-            };
-            let point = unescaped(point);
+        for mount in mounts(&text) {
+            let point = mount.point.to_string_lossy().into_owned();
             if self.mounts.contains(&point) {
-                found.insert(number.to_owned(), point);
+                found.insert(mount.device, point);
             }
         }
         found

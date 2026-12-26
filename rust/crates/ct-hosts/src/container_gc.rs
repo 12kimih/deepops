@@ -240,7 +240,7 @@ fn collected(config: &Config, dry_run: bool, now: f64) -> Result<(Vec<String>, b
         }
         let is_there = template.parent.is_dir();
         let known = if is_there {
-            let table = ct_walk::table();
+            let table = ct_sys::mounts::Table::read();
             table.map_or_else(
                 |error| Known {
                     known: false,

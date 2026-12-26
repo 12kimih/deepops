@@ -53,9 +53,9 @@ use config::Config;
 use look::Node;
 
 const NAME: &str = "node-recovery";
-/// How long a run waits for another, a person's beside the timer's, and still ends within what
-/// its unit has.
-const STATE_WAIT: Duration = Duration::from_secs(200);
+/// How long a run waits for another, a person's beside the timer's: with all that a run may take
+/// after it (`ASK`, the last asks, the cycles) still within what its unit has.
+const STATE_WAIT: Duration = Duration::from_mins(1);
 const DRY_RUN: &str = "--dry-run";
 
 /// What the first word asks for.

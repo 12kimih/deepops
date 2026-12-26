@@ -11,7 +11,6 @@
 //! ROOT/LOGIN, so no path a person controls can lead root's writes elsewhere.
 
 mod entry;
-mod links;
 mod processes;
 
 use std::fmt;
@@ -25,11 +24,11 @@ use ct_site::config::{Keys, Kind, require};
 use ct_site::people::People;
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::{Hold, hold, write_atomic};
+use ct_sys::mounts::{MOUNTINFO, Table};
 use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::json::{Style, dumps};
 use ct_text::text::{repr, strip};
-use ct_walk::{is_network, mount_of, table};
 use nix::unistd::User;
 
 use entry::Entry;
@@ -175,12 +174,6 @@ impl Config {
     }
 }
 
-/// Whether a path is on a filesystem of this host. A link from a shared one would lead to this
-/// host's disk on every host that mounts the home.
-fn is_local(path: &Path, mounts: &str) -> bool {
-    mount_of(path, mounts).is_some_and(|mount| !is_network(&mount.fstype))
-}
-
 /// Whether a run changes anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Acting {
@@ -193,8 +186,9 @@ fn apply(config: &Config, people: &[User], acting: Acting) -> Result<Counts, Fai
     let mut counts = Counts::default();
     let used = paths_in_use()?;
     for person in people {
-        let mounts = table().map_err(|error| Failure::file(ct_walk::MOUNTINFO, error))?;
-        if !is_local(&person.dir, &mounts) {
+        let mounts = table()?;
+        // A link from a shared home would lead to this host's disk on every host that mounts it.
+        if !mounts.at(&person.dir).is_own() {
             continue;
         }
         for name in &config.entries {
@@ -205,7 +199,7 @@ fn apply(config: &Config, people: &[User], acting: Acting) -> Result<Counts, Fai
                 source: person.dir.join(name),
                 place: config.root.join(&person.name).join(name),
             };
-            let (mut state, mut detail) = entry.judge(&used)?;
+            let (mut state, mut detail) = entry.judge(&used, &mounts)?;
             if acting == Acting::Run
                 && matches!(state, State::Made | State::Moved)
                 && let Err(why) = entry.act(state, person.gid.as_raw())
@@ -223,10 +217,16 @@ fn apply(config: &Config, people: &[User], acting: Acting) -> Result<Counts, Fai
     Ok(counts)
 }
 
-/// The people of this host and its directory with a home here.
+fn table() -> Result<Table, Failure> {
+    Table::read().map_err(|error| Failure::file(MOUNTINFO, error))
+}
+
+/// The people of this host and its directory with a home on this host's own disk: one on a share is
+/// not looked at, as a stat there waits for its file server.
 fn people() -> Result<Vec<User>, Failure> {
-    let mut people = People::of_host()?.all();
-    people.retain(|person| person.dir.is_dir());
+    let mut people = People::of_host()?.all()?;
+    let mounts = table()?;
+    people.retain(|User { dir, .. }| dir.is_absolute() && mounts.at(dir).is_own() && dir.is_dir());
     Ok(people)
 }
 
@@ -240,8 +240,7 @@ fn sorted_keys(counts: &Counts) -> String {
 
 fn run(config: &Config) -> Result<(), Failure> {
     let root = &config.root;
-    let mounts = table().map_err(|error| Failure::file(ct_walk::MOUNTINFO, error))?;
-    if !root.is_dir() || !is_local(root, &mounts) {
+    if !table()?.at(root).is_own() || !root.is_dir() {
         return Err(Failure::CannotRun(format!(
             "{}: not a directory on a local filesystem",
             root.display()

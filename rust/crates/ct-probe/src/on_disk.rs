@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::os::fd::AsFd as _;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_state::{OnFailure, Store};
 use ct_sys::exits::Failure;
 use ct_sys::files::{self, At, Entry, Hold, Identity};
+use ct_sys::mounts::{Mount, Table};
 use ct_sys::procfs;
 use ct_text::Json;
 use ct_text::json::Map;
@@ -125,6 +127,44 @@ pub(super) fn rename_seen(call: &Call<'_>) -> io::Result<Json> {
         Err(error) => ct_sys::exits::reason(&error).into(),
     };
     Ok(Json::List(vec![moved, listing(&from)?, listing(&to)?]))
+}
+
+/// What a path is on, by links made here and the mounts of a made-up table.
+pub(super) fn mount_at(call: &Call<'_>) -> io::Result<Json> {
+    let directory = own(call);
+    let top = directory.join("a");
+    fs::create_dir_all(top.join("p/q"))?;
+    let shown = top.to_string_lossy();
+    let put = |text: &str| text.replace('@', &shown);
+    for link in call.at(1).items() {
+        let link: Vec<&str> = link.items().iter().map(Json::text).collect();
+        let [name, target] = link.as_slice() else {
+            continue;
+        };
+        let name = top.join(name);
+        if fs::symlink_metadata(&name).is_err() {
+            symlink(put(target), &name)?;
+        }
+    }
+    let mounts = (2..).zip(call.at(2).items()).map(|(n, mount)| {
+        let mount: Vec<&str> = mount.items().iter().map(Json::text).collect();
+        let (name, kind) = (mount.first().unwrap_or(&""), mount.get(1).unwrap_or(&""));
+        format!("{n} 1 0:{n} / {shown}/{name} rw shared:{n} - {kind} x rw\n")
+    });
+    let table: String = std::iter::once("1 0 8:1 / / rw - xfs /dev/a rw\n".to_owned())
+        .chain(mounts)
+        .collect();
+    let found = Table::of(table.as_bytes()).at(Path::new(&put(call.text(3))));
+    let named = |path: &Path| {
+        let name = path.to_string_lossy().replace(&*shown, "@");
+        name.replace(&*directory.to_string_lossy(), "%")
+    };
+    let mount = found.mount.as_ref();
+    Ok(Json::List(vec![
+        named(&found.place).into(),
+        named(mount.map_or(Path::new(""), |mount| &mount.point)).into(),
+        mount.is_some_and(Mount::is_share).into(),
+    ]))
 }
 
 /// What procfs reads in a file of a process, whatever its bytes.

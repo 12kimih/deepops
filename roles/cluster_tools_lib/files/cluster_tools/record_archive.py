@@ -37,9 +37,10 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import config
+from . import config, shares
 from .cleanup import Disk, walk
 from .dates import day
+from .exits import NoAnswer
 from .files import alone, matching
 
 CONFIG_KEYS = {"dir": str, "records": dict}
@@ -209,6 +210,7 @@ def archive(root, name, record, now, log=print):
     not be."""
     path, kept, before = Path(record["path"]), 0, now - record["min_age_days"] * DAY
     failed = []
+    shares.require(str(path))
     if not path.is_dir():
         raise OSError(f"{name}: {path} is no directory")
     if record["kind"] == "blocks":
@@ -227,12 +229,13 @@ def archive(root, name, record, now, log=print):
 def run(cfg, now=None, log=print):
     """Every record in turn; one that fails stops no other, and fails the run."""
     now, root, failed = time.time() if now is None else now, Path(cfg["dir"]), []
+    shares.require(str(root))
     if not root.is_dir():
         raise OSError(f"{root} is no directory: is its filesystem mounted?")
     for name, record in cfg["records"].items():
         try:
             archive(root, name, record, now, log)
-        except (OSError, ValueError, KeyError, EOFError, tarfile.TarError) as e:
+        except (NoAnswer, OSError, ValueError, KeyError, EOFError, tarfile.TarError) as e:
             failed.append(name)
             print(f"record-archive: {name}: {type(e).__name__}: {e}", file=sys.stderr)
     return 1 if failed else 0
@@ -246,7 +249,7 @@ def main(argv=None):
         cfg = load_config(args.config)
         with alone(LOCK, "record-archive", LOCK_WAIT):
             return run(cfg)
-    except (config.ConfigError, OSError) as e:
+    except (config.ConfigError, NoAnswer, OSError) as e:
         print(f"record-archive: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
 
