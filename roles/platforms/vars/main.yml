@@ -37,15 +37,10 @@ deepops_platforms:
     release: resolute
     image: "geerlingguy/docker-ubuntu2604-ansible:latest@sha256:9cdd79f488540af2ebb77baed3690701148d0ab2819cdd82d9a59da46fe51ccb"
     pending:
-      - bubblewrap
       - cluster_bot
       - disk_quota
-      - dns_resolver
       - easy-build
-      - egress_policy
-      - fs_usage
       - home_links
-      - ingress_policy
       - io_fairness
       - job_notice
       - job_scratch
@@ -53,7 +48,6 @@ deepops_platforms:
       - local_tmp
       - maas-controller
       - maintenance_window
-      - miniforge
       - move-home-dirs
       - nat_gateway
       - netapp-trident
@@ -80,18 +74,13 @@ deepops_platforms:
       - prometheus-ipmi-exporter
       - raid_metrics
       - raid_policy
-      - rolling_updates
       - runai
       - scratch_space
-      - shared_data_watch
-      - shared_space
       - storage_scale_client
       - storage_scale_filesets
-      - submit_holds
       - thanos
       - tigervnc
       - warewulf
-      - web_gateway
   rocky-9:
     name: Rocky Linux 9
     facts: {distribution: Rocky, distribution_major_version: "9"}
