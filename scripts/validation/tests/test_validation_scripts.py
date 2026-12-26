@@ -279,6 +279,19 @@ class TestDoctorLocalChecks(unittest.TestCase):
         with mock.patch.object(deepops_doctor, "run", return_value=(128, "", "not a git repository")):
             self.assertTrue(deepops_doctor.kubespray(str(self.root))[0], "an exported tree has no git")
 
+    def test_a_look_is_not_recorded(self):
+        """The recorder's lines stood before Ansible's JSON on a machine without the run
+        history's server, as every one is before its first deploy: no answer could be read."""
+        seen = {}
+
+        def run(argv, env=None, **_):
+            seen.update(env)
+            return 0, '{"plays": [{"tasks": [{"hosts": {"n1": {}}}]}]}', ""
+
+        with mock.patch.object(deepops_doctor, "run", run):
+            self.assertEqual(deepops_doctor.ad_hoc("inventory", "ping"), (0, {"n1": {}}))
+        self.assertEqual(os.listdir(seen["ANSIBLE_CALLBACK_PLUGINS"]), [], "a callback plugin is loaded")
+
     def test_every_failure_is_listed_and_no_host_answering_is_one(self):
         (self.root / "playbooks").mkdir()
         (self.root / "config").mkdir()
