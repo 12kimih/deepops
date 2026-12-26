@@ -3,6 +3,7 @@ active person limited on each filesystem (the site's limits there under their ow
 whole roster named for release where it is not limited, nobody outside it named."""
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -11,7 +12,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import render, role_defaults  # noqa: E402
+from ansible_yaml import condition, load, render, role_defaults  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import disk_quota  # noqa: E402
 
 VARS = yaml.safe_load((ROOT / "roles/disk_quota/vars/main.yml").read_text())
 PEOPLE = yaml.safe_load((ROOT / "config.example/people.yml").read_text())["people"]
@@ -122,6 +126,42 @@ class Config(unittest.TestCase):
     def test_no_roster_names_nobody(self):
         cfg = config(people={}, disk_quota_filesystems={"/": {"block_hard": "20G"}})
         self.assertEqual((cfg["filesystems"], cfg["release"]), ({"/": {}}, []))
+
+
+class Steps(unittest.TestCase):
+    """2026-12-26: a run with nothing to set said a change on every deploy, as the tool also
+    names the accounts it leaves alone."""
+
+    NOTES = (
+        disk_quota.left_as_is_line("/home", ["svc", "1234"]),
+        "/gpfs: 2 without an account here yet, set on a later run",
+    )
+    STEP = "setquota -u alice 0 1048576 0 0 /home"
+
+    def applied(self, *lines):
+        """Whether the role takes the steps LINES are the preview of, and calls it a change."""
+        block = next(
+            t for t in load("roles/disk_quota/tasks/present.yml") if "Apply the quota steps" in str(t)
+        )
+        task = next(t for t in block["block"] if t["name"] == "Apply the quota steps")
+        said = {"stdout": "\n".join(lines), "stdout_lines": list(lines)}
+        names = {**VARS, "ansible_check_mode": False, "disk_quota_plan": said, "disk_quota_apply": said}
+        return condition(task["when"], names), condition(task["changed_when"], names)
+
+    def test_a_note_alone_is_no_step(self):
+        self.assertEqual(self.applied(), (False, False))
+        self.assertEqual(self.applied(*self.NOTES), (False, False))
+
+    def test_a_step_is_taken_with_a_note_beside_it(self):
+        self.assertEqual(self.applied(self.STEP), (True, True))
+        self.assertEqual(self.applied(*self.NOTES, self.STEP), (True, True))
+
+    def test_each_line_without_an_action_is_known_as_a_note(self):
+        source = (ROOT / "roles/cluster_tools_lib/files/cluster_tools/disk_quota.py").read_text()
+        idle = re.findall(r'f"([^"]*)", lambda: None', source)
+        self.assertEqual(len(idle), source.count("lambda: None"))
+        for text in idle:
+            self.assertRegex(text, VARS["_disk_quota_notes"])
 
 
 if __name__ == "__main__":
