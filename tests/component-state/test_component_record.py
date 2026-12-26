@@ -379,6 +379,7 @@ class Run(unittest.TestCase):
                               env=unrecorded.env(ANSIBLE_CALLBACK_RESULT_FORMAT="json"), timeout=unrecorded.TIMEOUT)  # fmt: skip
         if fails:
             self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
+            self.output = done.stdout + done.stderr
             return None
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         self.output = done.stdout
@@ -427,6 +428,16 @@ class Run(unittest.TestCase):
         # A directory named deepops a host never had is no evidence: a preview of the
         # removal on such a host (grafana's dashboards on a node without Grafana) is clean.
         self.assertEqual(self.play("absent", [f"dir:{self.base}/dashboards/deepops"], check=True), 0)
+
+    def test_a_record_that_cannot_be_read_is_named_and_left(self):
+        # "Expecting value: line 1 column 1 (char 0); nothing done" named no file.
+        for text in ("", "[]"):
+            with self.subTest(text=text):
+                self.record.write_text(text)
+                self.play("present", [], fails=True)
+                self.assertIn(self.record.name, self.output)
+                self.assertIn("nothing done", self.output)
+                self.assertEqual(self.record.read_text(), text)
 
     def test_malformed_items_are_refused_before_anything_is_removed(self):
         conf = self.base / "conf"
