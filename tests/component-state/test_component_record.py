@@ -716,6 +716,11 @@ class RunSources(unittest.TestCase):
         self.assertEqual(self.named(), {own: ["bash"]})
         self.play("-e", "install=tar")
         self.assertEqual(self.named(), {own: ["bash", "tar"]}, "no role of the play: its names only add up")
+
+    def test_a_role_applied_whole_names_what_it_named_this_run(self):
+        self.set_upstream("ntp.example.invalid")
+        self.play()
+        own = str(self.playbook)
         path = Path(f"{self.record}-a")
         data = json.loads(path.read_text())
         data["named"].update({"sshd": ["openssh-server", "gone"], "nfs": ["nfs-common"]})
@@ -723,7 +728,7 @@ class RunSources(unittest.TestCase):
         self.play("--check")
         self.assertEqual(self.named()["sshd"], ["openssh-server", "gone"], "--check writes nothing")
         self.play()
-        self.assertEqual(self.named(), {own: ["bash", "tar"], "nfs": ["nfs-common"]},
+        self.assertEqual(self.named(), {own: ["bash"], "nfs": ["nfs-common"]},
                          "sshd, applied whole, named nothing this run; nfs is not this play's")  # fmt: skip
 
     def test_a_host_whose_handler_fails_records_nothing(self):

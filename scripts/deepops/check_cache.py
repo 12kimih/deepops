@@ -1598,12 +1598,20 @@ REV_PARSE_PLACES = {"--show-toplevel", "--git-dir", "--absolute-git-dir", "--git
                     "--is-inside-work-tree", "--path-format=absolute"}  # fmt: skip
 
 
+# What names one commit, or a file of one, whatever is checked out.
+FIXED = re.compile(r"^[0-9a-f]{7,40}([\^~]\d*)*(:.*)?$")
+
+
 def _finds_repository(argv):
     """Whether ARGV is a git command that reads HEAD only to see that a repository is there:
-    ls-files of names, or rev-parse of the repository's own paths."""
+    ls-files of names, rev-parse of the repository's own paths, or what a commit named by
+    its digest holds."""
     if _names_only(argv):
         return True
     rest = _subcommand(argv)
+    if rest[:1] in (["archive"], ["ls-tree"], ["show"]) and argv[-1] != "...":
+        asked = [a for a in rest[1 : rest.index("--") if "--" in rest else None] if not a.startswith("-")]
+        return bool(asked) and all(map(FIXED.match, asked if rest[0] == "show" else asked[:1]))
     return rest[:1] == ["rev-parse"] and len(rest) > 1 and set(rest[1:]) <= REV_PARSE_PLACES
 
 

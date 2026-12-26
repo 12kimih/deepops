@@ -629,6 +629,20 @@ class Steps(unittest.TestCase):
         (self.tree / ".git" / "HEAD").write_text("nothing\n")  # no repository to git
         self.assertEqual(cc._head(self.tree / ".git" / "HEAD"), "v:no")
 
+    def test_a_commit_named_by_its_digest_is_one_whatever_is_checked_out(self):
+        for argv, only_finds in (
+            (("git", "archive", "1c426637^", "roles/a", "roles/b"), True),
+            (("git", "-C", "/x", "show", "1c426637:roles/a.py"), True),
+            (("git", "ls-tree", "-r", "1c426637~2"), True),
+            (("git", "show", "HEAD:roles/a.py"), False),
+            (("git", "archive", "main", "1c426637"), False),
+            (("git", "show", "1c426637", "HEAD"), False),
+            (("git", "show"), False),
+            (("git", "ls-tree", "-r", "HEAD"), False),
+            (("git", "log", "1c426637"), False),
+        ):
+            self.assertEqual(cc._finds_repository(argv), only_finds, argv)
+
     def test_the_environment_is_one_place_under_every_name_it_has(self):
         """A worktree has a link .venv and a commit hook's tree has none: it runs in the
         repository's (UV_PROJECT_ENVIRONMENT). Every step reads it, so no pass of the one
