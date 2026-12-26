@@ -217,7 +217,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | Component | Upstream | Version | Record | Open (finding, due and class) |
 |---|---|---|---|---|
 | alertmanager | Alertmanager | `v0.35.0` | 12 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05 other)<br>`api-auth` (monitoring Alertmanager RISK (unauthenticated API open to users), 2026-12-31 risk)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05 other) |
-| apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04` | 3 requirements |  |
+| apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
 | bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `fan-mode` (Supermicro publishes no reference of its raw fan mode command, 2027-01-05 other)<br>`cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
@@ -247,22 +247,23 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
-| disk_quota | quota tools (quota) | `ubuntu-24.04, rocky-9` | 13 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
+| disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound | `ubuntu-24.04` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05 other)<br>`upgrade-restart` (os-base D-F2, 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05 other)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9` | 2 requirements |  |
-| docker | Docker Engine | `29.10.0` | 15 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
+| docker | Docker Engine | `29.10.0` | 16 requirements | `firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, rocky-9` | 12 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
 | fail2ban | fail2ban | `1.1.1` | 12 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
-| fs_usage | bpftrace | `rocky-9` | 6 requirements |  |
+| fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | galera | MariaDB Galera Cluster | `ubuntu-24.04` | 8 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
+| gpu_operator | GPU Operator on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | grafana | Grafana | `13.4.0` | 10 requirements | `provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other) |
 | grafana | Grafana's container on the host (SELinux, AppArmor, host firewall, the host's Python) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04, ubuntu-26.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
@@ -272,13 +273,18 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
 | ipmi_exporter | IPMI exporter | `v1.11.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05 other)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05 other) |
+| job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | journald | systemd-journald | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
+| k8s-internal-container-registry | Registry chart on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
+| k8s_gpu_feature_discovery | GPU Feature Discovery on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |
+| k8s_gpu_plugin | NVIDIA device plugin on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
-| kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, parked other)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), parked user)<br>`selinux-package` (identity KRB-2 c, parked other)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), parked user) |
-| ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 16 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
+| k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
+| kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other)<br>`selinux-package` (identity KRB-2 c, parked other) |
+| ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 17 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
 | lmod | Lmod | `9.5.1` | 21 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
@@ -294,23 +300,28 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
+| netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
 | netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 11 requirements | `try-rollback` (os-base N1, 2027-01-05 other)<br>`state-virtual-devices` (os-base N4, 2027-01-05 other)<br>`verify-revert` (os-base N5, 2027-01-05 other)<br>`arm-first-collect` (os-base N2, 2027-01-05 other)<br>`one-host-at-a-time` (os-base N3, 2027-01-05 other)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05 other) |
-| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04` | 16 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
-| nfs_client | NFS client (nfs-common) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
-| nfsd_usage | bpftrace | `ubuntu-24.04` | 6 requirements |  |
+| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 17 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
+| nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
+| nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
 | nginx | nginx packages | `1.30` | 3 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
+| nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
+| nis_server | ypserv | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
 | node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | node_recovery | ipmitool | `rocky-9, ubuntu-24.04` | 4 requirements |  |
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
+| nvidia-mig-manager | MIG Manager package on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | nvidia-network-operator | Network Operator chart | `26.10.1` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
+| nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
-| nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
+| nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`repo-headers` (nvidia F7, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
@@ -326,6 +337,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | package_repos | apt sources, keys and pins (package_repos) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | people | shadow-utils (Rocky Linux package) | `rocky-9, rocky-10` | 5 requirements |  |
+| people | shadow (Ubuntu's passwd package) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
 | podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
 | podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
@@ -344,7 +356,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | runai | kgateway | `v2.2.9` | pending |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
-| shared_data_watch | Linux fanotify | `ubuntu-24.04` | 6 requirements |  |
+| shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
 | slurm | Slurm | `26.11.1` | 69 requirements | `adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04` | 4 requirements |  |
@@ -353,12 +365,12 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `ubuntu-24.04` | 12 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
 | sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 23 requirements | `el-hosts-equiv` (identity SSH-2, 2026-12-31 user) |
-| sssd_client | SSSD | `ubuntu-24.04` | 15 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
+| sssd_client | SSSD | `ubuntu-24.04, ubuntu-26.04` | 16 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | stale_files | dpkg and ucf (configuration file copies) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 10 requirements |  |
-| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 26 requirements |  |
+| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 27 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 5 requirements |  |
