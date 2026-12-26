@@ -8,6 +8,7 @@ for "nothing there". Read here from the tasks themselves:
                               through the role's own values and templates), the ones making
                               what those read, the ones acting on what those registered,
                               and the includes on the way: {index in .tasks: why}
+    Role(role).included(file) FILE and what it includes of the role, to any depth
     Role(role).unmade(tag)    the tasks carrying TAG that read what only tasks without it
                               make: [(file, task name, variable, its maker)]
 """
@@ -100,6 +101,14 @@ class Role:
         pattern = re.compile(".*".join(map(re.escape, re.split(r"\{\{.*?\}\}", name))))
         found = {f for f, _, _ in self.tasks if pattern.fullmatch(f)}
         return found - {file} if "{{" in name else found
+
+    def included(self, file):
+        """FILE and the files of this role it includes, to any depth."""
+        found, todo = set(), {file}
+        while todo:
+            found |= todo
+            todo = set().union(*(self._included(f, t) for f, t, _ in self.tasks if f in todo)) - found
+        return found
 
     def wanted(self, names):
         reads = [self.reads(i) for i in range(len(self.tasks))]

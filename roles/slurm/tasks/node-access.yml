@@ -1,62 +1,9 @@
 ---
-# The file used to add whoever ran the play as well, so access depended on who deployed
-# last and outlived removal from the list. It is now exactly slurm_allow_ssh_user;
-# this check keeps the connecting user from locking itself out.
-- name: Assert the deploying user may still log in to compute nodes
-  vars:
-    slurm_deploy_user: "{{ ansible_user | default(lookup('ansible.builtin.env', 'USER')) }}"
-  ansible.builtin.assert:
-    that: slurm_deploy_user in ['root'] + slurm_allow_ssh_user
-    fail_msg: >-
-      Ansible connects as {{ slurm_deploy_user }}, which is not in slurm_allow_ssh_user,
-      so pam_slurm_adopt would refuse its next login to {{ inventory_hostname }}. Add
-      it to slurm_allow_ssh_user (for a roster, give the person the admin role).
-    quiet: true
-  when:
-    - slurm_enable_pam_slurm_adopt
-    - slurm_restrict_node_access
-  tags:
-    - localusers
-    - people
-
-# A login host lets people in to work outside jobs: refused, or adopted into a job,
-# nobody could (the default leaves it out there).
-- name: Refuse pam_slurm_adopt on a login host
-  ansible.builtin.assert:
-    that: not (slurm_enable_pam_slurm_adopt | bool) or inventory_hostname not in groups['slurm-login'] | default([])
-    fail_msg: >-
-      {{ inventory_hostname }} is a login host (slurm-login) and a compute node: with
-      slurm_enable_pam_slurm_adopt, people without a job there could not log in, and a login
-      would be put in their job. Leave slurm_enable_pam_slurm_adopt at its default.
-    quiet: true
-  tags:
-    - localusers
-    - people
-
-# pam_slurm_adopt refuses on its own failures (action_adopt_failure=deny,
-# action_generic_failure=deny, below): only the operators' bypass, evaluated before it,
-# then lets anyone but root in. Without an operator listed, nobody but root would be.
-- name: Refuse node access that would keep out every operator
-  ansible.builtin.assert:
-    that: slurm_allow_ssh_user | length > 0
-    fail_msg: >-
-      slurm_allow_ssh_user is empty: pam_slurm_adopt on {{ inventory_hostname }} refuses
-      everyone without a job there, and on its own failures too, so only root could log
-      in. List the operators (for a roster, give them the admin role).
-    quiet: true
-  when: slurm_enable_pam_slurm_adopt
-  tags:
-    - localusers
-    - people
-
-- name: Install /etc/localusers
-  ansible.builtin.template:
-    src: etc/localusers
-    dest: "{{ item }}"
-    mode: "0600"
-  with_items:
-    - "{{ slurm_config_dir }}/localusers.backup"
-    - /etc/localusers
+- name: List who may log in to a node without a job
+  ansible.builtin.include_tasks:
+    file: localusers.yml
+    apply:
+      tags: [localusers, people]
   tags:
     - localusers
     - people

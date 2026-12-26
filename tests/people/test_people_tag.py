@@ -167,6 +167,21 @@ def derived_names():
     return derived
 
 
+def shares():
+    """{role: the playbook that runs its tasks/people.yml} for the roles whose share of the
+    roster has task files of its own: playbooks/roster.yml imports that playbook, not the
+    ones that run the whole role on every host to reach it."""
+    out = {}
+    for path in tracked("playbooks/**/*.yml"):
+        docs = yaml.safe_load(path.read_text()) or []
+        for play in docs if isinstance(docs, list) else []:
+            for task in play.get("tasks") or []:
+                args = task.get("ansible.builtin.include_role") or {}
+                if args.get("tasks_from") == "people":
+                    out[args["name"]] = path.relative_to(ROOT / "playbooks").as_posix()
+    return out
+
+
 def tags(node):
     value = node.get("tags") or []
     return [value] if isinstance(value, str) else value
@@ -193,11 +208,15 @@ class PeopleTag(unittest.TestCase):
         people tag reaches, once, in the deploys' order: a tag run of slurm-cluster.yml
         went through every other component too, 40 minutes on 32 hosts (2026-12-17)."""
 
-        def carries(play):
+        share = shares()
+
+        def carries(play, rel):
+            """The playbooks that stand for what the tag reaches of PLAY, which REL holds."""
+            if "people" in tags(play):
+                return {rel}
             entries = [e if isinstance(e, dict) else {"role": e} for e in play.get("roles") or []]
-            return "people" in tags(play) or any(
-                "people" in tags(e) or tags_itself(e.get("role") or e.get("name")) for e in entries
-            )
+            roles = [(e.get("role") or e.get("name"), "people" in tags(e)) for e in entries]
+            return {rel if tag else share.get(role, rel) for role, tag in roles if tag or tags_itself(role)}
 
         def reached(rel, tagged=False):
             """The playbooks REL runs at any depth with a play the tag reaches, in order."""
@@ -208,8 +227,8 @@ class PeopleTag(unittest.TestCase):
                 tag = tagged or "people" in tags(play)
                 if "import_playbook" in play:
                     found += reached((Path(rel).parent / play["import_playbook"]).as_posix(), tag)
-                elif tag or carries(play):
-                    found.append(rel)
+                else:
+                    found += [rel] if tag else sorted(carries(play, rel))
             return list(dict.fromkeys(found))
 
         listed = reached("roster.yml")
@@ -235,6 +254,9 @@ class PeopleTag(unittest.TestCase):
         for rel in repo_files.imports(text, "playbooks/roster.yml"):
             for play in yaml.safe_load(text(rel) or "") or []:
                 roles |= {e if isinstance(e, str) else e.get("role") for e in play.get("roles") or []}
+                # A share with files of its own too (tasks_from people): its role comes with it.
+                roles |= {t["ansible.builtin.include_role"]["name"] for t in play.get("tasks") or []
+                          if (t.get("ansible.builtin.include_role") or {}).get("tasks_from") == "people"}  # fmt: skip
         used = subprocess.run(
             [sys.executable, str(ROOT / "scripts/deepops/tool_modules.py"), "roles", *sorted(roles - {"cluster_tools_lib"})],
             capture_output=True, text=True, check=True,
@@ -259,6 +281,32 @@ class PeopleTag(unittest.TestCase):
                 for f, n, v, m in reach.unmade("people")
             ]
         self.assertEqual(missing, [], "tag them people")
+
+    def test_a_share_with_files_of_its_own_is_the_roles_whole_share(self):
+        """roles/slurm tasks/people.yml: every task of the role that reads the roster is in a
+        file it includes, the role's own run includes the same files, and none of them needs
+        what the rest of the role leaves behind, which a roster run no longer runs."""
+        found = {p.parent.parent.name for p in tracked("roles/*/tasks/people.yml")}
+        self.assertEqual(found, set(shares()), "one playbook runs it, for playbooks/roster.yml")
+        self.assertIn("slurm", found)
+        for role in sorted(found):
+            reach, names = tag_reach.Role(role, skip=NOT_A_ROSTER_RUN), derived_names()
+            own, other = reach.included("people.yml"), reach.included("main.yml")
+            with self.subTest(role=role):
+                self.assertEqual(
+                    [
+                        f"{reach.tasks[i][0]}: {reach.tasks[i][1].get('name')} ({why})"
+                        for i, why in sorted(reach.wanted(names).items())
+                        if reach.tasks[i][0] not in own and not why.startswith("includes ")
+                    ],
+                    [],
+                    "have tasks/people.yml include its file",
+                )
+                self.assertEqual(sorted(own - other - {"people.yml"}), [], "the role's own run has them too")
+                made = {n: f for f, t, _ in reach.tasks if f not in own for n in reach.makes(t)}
+                needs = {(f, n, made[n]) for i, (f, t, _) in enumerate(reach.tasks) if f in own
+                         for n in reach.reads(i) & made.keys()}  # fmt: skip
+                self.assertEqual(sorted(needs), [], "made by a file a roster run does not run")
 
     def test_no_play_tags_a_container_runtime_whole(self):
         self.assertTrue(set(RUNTIMES) <= consumers())
