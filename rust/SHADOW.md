@@ -40,8 +40,14 @@ status 1 and "shadow: this command is not run here", and the report has it. The 
 root as data, and its answers go where the program cannot write. This list is the one place where
 root acts for a program, so it is where a mistake would count: a line there has to be one that
 changes nothing. The test holds a row of commands that act, and an option in every free place,
-against every list. One line does more than read: `rpm -Va` and `rpm -Vf` run the verify scripts of
+against every list. Root runs each in an empty directory that goes with it, as storcli writes a log
+where it runs. One line does more than read: `rpm -Va` and `rpm -Vf` run the verify scripts of
 the packages, as root, which `host_drift` does in each live run too.
+
+A command that has no stand-in runs in the box itself, by an account that may do nothing: the tool looks
+for the commands in the system's directories, in Storage Scale's and where the config names them.
+Slurm's shared answers (`slurm_share`) are asked by a socket, so both sides are told of no share and
+ask `scontrol`. `TMPDIR` is an empty directory of each run's own.
 
 **Modes.** The config is the live one with each mode that ends or removes set to `report`, in a
 copy. This is not what makes it safe; it makes the two say what they would do, where on

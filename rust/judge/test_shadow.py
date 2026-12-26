@@ -168,13 +168,15 @@ sys.exit(main())
 """
 # Stands for the binary: the Python itself, or one that says one address less.
 BINARY = """#!{python} -I
-import subprocess, sys
+import os, subprocess, sys, tempfile
 if sys.argv[1] == "--list":
     print("neighbour_metrics")
     sys.exit(0)
 if sys.argv[1] == "--version":
     print("commit c0\\npython {judged}")
     sys.exit(0)
+with tempfile.TemporaryDirectory() as own:  # as storcli's callers make one
+    assert os.path.dirname(own) == os.environ["TMPDIR"] and os.environ["CLUSTER_TOOLS_SLURM_SHARE"] == ""
 done = subprocess.run([{python!r}, "-I", "-B", {launcher!r}, *sys.argv[2:]]).returncode
 with open(sys.argv[3]) as f:
     text = f.read()
@@ -451,6 +453,24 @@ class Commands(unittest.TestCase):
                          ["rpm", "-Vf", "--", "/etc/x", "--eval"], ["rpm -qal"], ["dpkg", "--verify", "--root=/x"], ["apt-config", "shell", "V0", "A::B", "-o", "Dir::Etc=/x"]):  # fmt: skip
                 commands.answer(argv)
             self.assertEqual(ran, [whole])
+
+    def test_a_command_outside_the_systems_directories_has_its_stand_in_and_is_run_by_root(self):
+        """Storage Scale's are called by their whole path: without a stand-in mmlsfs ran in the box,
+        by an account that may not, and both sides failed on it."""
+        with tempfile.TemporaryDirectory() as top, mock.patch.object(shadow, "PLACE", top):
+            top = os.path.realpath(top)
+            Path(top, "bin").mkdir()
+            command = Path(top, "bin/mmlsfs")
+            command.write_text("#!/bin/sh\npwd\ntouch storcli.log\n")
+            command.chmod(0o755)
+            self.assertIn("/usr/lpp/mmfs/bin", shadow.SEARCH.split(":"))
+            with mock.patch.object(shadow, "SEARCH", f"{shadow.SYSTEM['PATH']}:{top}/bin"):
+                self.assertIn(str(command), shadow.names_of(shadow.READS["disk_quota"], {}))
+                self.assertNotIn(str(command), shadow.names_of(shadow.READS["metrics"], {}))
+                status, out, _ = shadow.Commands.read(["mmlsfs", "fs1"])
+            where = shadow.base64.b64decode(out).decode().strip()
+            self.assertEqual((status, os.path.dirname(where)), (0, top), "in a directory that goes with it")
+            self.assertEqual(sorted(os.listdir(top)), ["bin"])
 
     def test_a_question_is_data_and_no_way_for_roots_writes(self):
         with tempfile.TemporaryDirectory() as top:

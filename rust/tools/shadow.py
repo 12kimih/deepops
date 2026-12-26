@@ -49,6 +49,9 @@ PLACE = "/run"  # in memory, where the outputs are until the run ends
 LIMIT = 180  # seconds for one run of a program
 COMMAND_LIMIT = 60  # and for one command that reads
 SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
+# Where the commands are that have a stand-in: the system's, and Storage Scale's, which its callers
+# name by their whole path. One left out here runs in the box itself, by an account that may not.
+SEARCH = f"{SYSTEM['PATH']}:/usr/lpp/mmfs/bin"
 COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
@@ -293,8 +296,10 @@ class Commands:
     @staticmethod
     def read(argv):
         try:
-            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_LIMIT, env=SYSTEM,
-                                  start_new_session=True)  # fmt: skip
+            # storcli writes its log where it runs.
+            with tempfile.TemporaryDirectory(prefix="shadow-", dir=PLACE) as cwd:
+                done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_LIMIT, cwd=cwd,
+                                      env={**SYSTEM, "PATH": SEARCH}, start_new_session=True)  # fmt: skip
         except (OSError, subprocess.TimeoutExpired) as e:
             return 127, "", base64.b64encode(f"{e}\n".encode()).decode()
         status = done.returncode if done.returncode >= 0 else 128 - done.returncode
@@ -335,7 +340,7 @@ def named_by(config):
 def names_of(reads, config):
     """Every path at which a command of READS or one CONFIG names is on this host."""
     names = {re.match(r"\w[\w-]*", one)[0] for one in reads} | set(ALWAYS.split())
-    paths = {Path(directory, name) for directory in SYSTEM["PATH"].split(":") for name in names}
+    paths = {Path(directory, name) for directory in SEARCH.split(":") for name in names}
     paths |= {Path(value) for value in named_by(config)}
     return sorted({os.path.realpath(path) for path in paths if path.is_file()})
 
@@ -418,6 +423,8 @@ class Shadow:
     def __init__(self, module, unit, command, words, binary, private, forget=False):
         self.module, self.unit, self.way = module, unit, WAYS[module]
         self.binary, self.private = binary, private
+        self.scratch = private / "scratch"
+        self.scratch.mkdir(exist_ok=True)
         _, first, self.library = launched(command)
         self.command, self.words = command, self.way.words([*first, *words])
         if self.words is None:
@@ -473,7 +480,10 @@ class Shadow:
     def run(self, side, commands, asks, number):
         place = self.private / f"{self.module}-{number}-{side}"
         place.mkdir()
-        writable, instead = {str(asks): str(asks)}, {}
+        # An empty directory of its own for what it makes meanwhile, by one name in every run.
+        (place / "scratch").mkdir()
+        os.chown(place / "scratch", ACCOUNT, ACCOUNT)
+        writable, instead = {str(asks): str(asks), str(self.scratch): str(place / "scratch")}, {}
         before = {}
         for n, directory in enumerate(self.writes):
             copy = place / f"written-{n}"
@@ -491,7 +501,8 @@ class Shadow:
             instead[path] = str(self.private / "stand-ins" / os.path.basename(path))
         spec = {
             "account": ACCOUNT, "writable": writable, "instead": instead, "argv": self.argv(side),
-            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8"},
+            # No share of Slurm's answers: it is asked by a socket, and the box has none.
+            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8", "TMPDIR": str(self.scratch), "CLUSTER_TOOLS_SLURM_SHARE": ""},
         }  # fmt: skip
         told = place / "spec.json"
         told.write_text(json.dumps(spec))
