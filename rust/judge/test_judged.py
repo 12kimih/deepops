@@ -35,6 +35,27 @@ class Record(unittest.TestCase):
                 judged.read(text)
 
 
+class Breaks(unittest.TestCase):
+    def test_a_loss_is_refused_and_a_gain_is_not(self):
+        before = {"sq": 20, "mail": 15, "gone": 3}
+        self.assertEqual(
+            judged.lost(before, {"sq": (20, None), "mail": (16, None), "gone": (3, None), "new": (1, None)}),
+            [],
+        )
+        found = judged.lost(before, {"sq": (19, None), "mail": (15, None)})
+        self.assertEqual(found, ["gone: 3 breaks before, 0 now", "sq: 20 breaks before, 19 now"])
+
+    def test_a_step_down_that_is_said_holds_once(self):
+        self.assertEqual(judged.lost({"sq": 20}, {"sq": (19, (20, 19))}), [])
+        for now in ((18, (20, 19)), (19, (21, 19))):
+            self.assertEqual(len(judged.lost({"sq": 20}, {"sq": now})), 1, now)
+
+    def test_the_numbers_are_those_of_the_lists(self):
+        now = judged.breaks("HEAD")
+        self.assertGreater(now["sq"][0], 10)
+        self.assertNotIn("__init__", now)
+
+
 class Affected(unittest.TestCase):
     def setUp(self):
         self.plan, self.files = tomllib.loads(port_map.MAP.read_text()), port_map.sources()

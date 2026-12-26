@@ -4,10 +4,15 @@
     judged.py key [REVISION]      the content the judgement hangs on, as one word
     judged.py of [REVISION]       the record of the commit itself, or 1 and why there is none
     judged.py same [REVISION]     the record of any commit with the same content, or 1
+    judged.py breaks              refuses a program with fewer breaks than the last whole judgement
+                                  had: a merge that loses some loses tests, and says nothing
     judged.py begin               the first line of a whole run: the commit it is about to judge
     judged.py record FILE         records that commit, with what the run in FILE said; refused
                                   where the tree is not that commit any more, or has changes, or
                                   the run has a difference
+
+A break that is right to go is said beside the others, in the program's file of judge/cases, as
+FEWER = (BEFORE, NOW, "why"); it holds for that one step.
 
 One difference refuses the whole commit, not the program that differs alone: which others share
 the module at fault would be judged by hand, and sometimes wrongly (rust/PORTING.md).
@@ -17,6 +22,7 @@ a push and is gone with the clone. A binary for a host is built only from a comm
 record of its own (rust/tools/release_build.py). Python 3.9 or newer, standard library only.
 """
 
+import ast
 import hashlib
 import json
 import re
@@ -40,13 +46,62 @@ def git(*words, given=None):
 
 
 def key(revision):
-    return hashlib.sha256(git("ls-tree", "-r", revision, "--", *CONTENT).encode()).hexdigest()[:16]
+    # The pages beside the Rust say what it is, and are no part of it.
+    files = [line for line in git("ls-tree", "-r", revision, "--", *CONTENT).splitlines()
+             if not re.search(r"\trust/[^/]+\.md$", line)]  # fmt: skip
+    return hashlib.sha256("\n".join(files).encode()).hexdigest()[:16]
 
 
 def records():
     """{commit: its record}."""
     names = git("for-each-ref", "--format=%(refname)", REFS).split()
     return {name[len(REFS) :]: json.loads(git("cat-file", "blob", name)) for name in names}
+
+
+def breaks(revision):
+    """{program: (how many breaks its cases have at REVISION, the step down it allows or None)}."""
+    names = git("ls-tree", "--name-only", revision, "rust/judge/cases/").splitlines()
+    out = {}
+    for name in sorted(name for name in names if re.search(r"/[a-z]\w*\.py$", name)):
+        said = {}
+        for node in ast.parse(git("cat-file", "blob", f"{revision}:{name}")).body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                said[node.targets[0].id] = node.value
+        fewer = ast.literal_eval(said["FEWER"])[:2] if "FEWER" in said else None
+        out[Path(name).stem] = (len(said["BREAKS"].elts), fewer)
+    return out
+
+
+def last(revision):
+    """The record of the newest commit judged whole that REVISION comes from; the newest there is
+    where it comes from none (a branch that was rebased); None in a clone without any."""
+    found = records()
+    before = git("rev-list", revision).split()
+    return next((found[one] for one in before if one in found), None) or max(
+        found.values(), key=lambda record: record["when"], default=None
+    )
+
+
+def lost(before, now):
+    """What is said of each program that has fewer breaks in NOW (breaks()) than in BEFORE
+    ({program: how many})."""
+    found = []
+    for name, count in sorted(before.items()):
+        left, fewer = now.get(name, (0, None))
+        if left < count and fewer != (count, left):
+            found.append(f"{name}: {count} breaks before, {left} now")
+    return found
+
+
+def compared(revision):
+    """(why the breaks are refused or [], what they were compared with)."""
+    record, now = last(revision), breaks(revision)
+    if not record:
+        return [], f"{sum(count for count, _ in now.values())} breaks; no whole judgement in this clone to compare them with"  # fmt: skip
+    # The records before this rule have no numbers, but their commits do.
+    before = record.get("breaks") or {name: one[0] for name, one in breaks(record["commit"]).items()}
+    said = f"{sum(count for count, _ in now.values())} breaks, {sum(before.values())} in the whole judgement of {record['commit'][:12]}"  # fmt: skip
+    return lost(before, now), said
 
 
 def read(text):
@@ -80,16 +135,23 @@ def record(text):
         raise ValueError(f"the run did not judge {commit[:12]}, which the tree is now")
     when = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     said = {"commit": commit, "content": key("HEAD"), "when": when, **read(text)}
+    said["breaks"] = {name: count for name, (count, _) in breaks("HEAD").items()}
     git("update-ref", REFS + commit, git("hash-object", "-w", "--stdin", given=json.dumps(said)))
     return said
 
 
 def main(argv):
     action, *rest = argv or [""]
-    counts = {"begin": (0,), "record": (1,), "key": (0, 1), "of": (0, 1), "same": (0, 1)}
+    counts = {"begin": (0,), "breaks": (0,), "record": (1,), "key": (0, 1), "of": (0, 1), "same": (0, 1)}
     if len(rest) not in counts.get(action, ()):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    if action == "breaks":
+        found, said = compared("HEAD")
+        print(f"summary: {said}")
+        for line in found:
+            print(f"judged: {line}: bring them back, or say why in FEWER (rust/judge/cases)", file=sys.stderr)
+        return 1 if found else 0
     if action in ("begin", "record"):
         try:
             print(BEGIN + here() if action == "begin" else json.dumps(record(Path(rest[0]).read_text())))

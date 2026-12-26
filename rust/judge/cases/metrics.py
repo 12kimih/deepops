@@ -303,6 +303,10 @@ def off_default(add):
             job(13, partition="cpu", tres="cpu=4,mem=100G"), job(14, "PENDING", tres="cpu=16,mem=145G,gres/gpu=4,gres/gpu:x=4", cpus_per_tres="gpu:12"), job(15, "COMPLETED", tres="cpu=16,mem=145G,gres/gpu=4"), job(16, tres="cpu=16,mem=145G,gres/gpu=4", submit_time=value(NOW - 5000)), job(17, tres=""), job(18, partition="none", tres="cpu=4,mem=1G"),
             job(19, partition="", tres="cpu=4,mem=1G,gres/gpu=1"), job(20, "PENDING", "cpu", "cpu=3,mem=1.5G", array_job_id=value(20), array_task_string="1-3"), job(21, tres="cpu=95,mem=861.3G,gres/gpu=4,gres/gpu:x=4"), job(22, tres="cpu=97,mem=879G,gres/gpu=4,gres/gpu:x=4")]  # fmt: skip
     site = {"submit_policy": POLICY}
+    # A waiting job's memory halfway between two partitions' (4320 and 9280 MiB a CPU): the smaller.
+    for offered in ("cpu,small", "small,cpu"):
+        halfway = job(1, "PENDING", offered, "cpu=2,mem=13600M")
+        add(f"as near to two defaults, {offered}", cluster([halfway]), site=site)
     for name, select in {
         "whole cores": ("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"),
         "one thread": ("CR_CORE_MEMORY",),

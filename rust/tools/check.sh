@@ -6,7 +6,8 @@
 #                                what they are built on does), the shared functions, and the
 #                                Python tests that call a command; says what it left out
 #   rust/tools/check.sh whole    the same for every program, and records the commit it judged
-#                                (rust/tools/judged.py): a batch job, sbatch -c 48
+#                                (rust/tools/judged.py): a batch job, sbatch -c 16; 48 cases
+#                                at once, or $JUDGE_JOBS
 # Where the host has no Rust toolchain a check says so and passes: the Python is what runs,
 # and CI has one. The toolchain is cargo on PATH, else the one DEEPOPS_RUST_TOOLCHAIN names (a
 # directory with rustup/ and cargo/ in it), by default ~/.cache/rust-toolchain.
@@ -56,10 +57,12 @@ judge | whole)
     python="${JUDGE_PYTHON:-/usr/bin/python3}"
     # The tools and the tests run by the checkout's own Python, as in scripts/check.sh.
     [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
+    python3 tools/judged.py breaks
     names=()
     told="$(mktemp)"
     trap 'rm -f "${told}"' EXIT
     if [ "$1" = whole ]; then
+        export JUDGE_JOBS="${JUDGE_JOBS:-48}"
         python3 tools/judged.py begin | tee "${told}"
     else
         # What a push changes, against what is on main already.
@@ -100,7 +103,7 @@ judge | whole)
     [ "$1" != whole ] || python3 tools/judged.py record "${told}"
     ;;
 *)
-    sed -n '2,9s/^# \{0,1\}//p' tools/check.sh >&2
+    sed -n '2,10s/^# \{0,1\}//p' tools/check.sh >&2
     exit 2
     ;;
 esac

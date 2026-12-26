@@ -21,7 +21,7 @@ ones the binary has that have cases: a deploy gives a host the Rust of these alo
 
 `pushed` does nothing unless the clone says where and how, once:
     git config deepops.rustBuilds DIR
-    git config deepops.rustBuildJob "sbatch --qos=short -c 48 -t 1:30:00 --wrap"   (or: sh -c)
+    git config deepops.rustBuildJob "sbatch --qos=short -c 16 -t 1:30:00 --wrap"   (or: sh -c)
 The command is given one more argument, a line for a shell, which works in a clone of its own and
 leaves the record in this one.
 

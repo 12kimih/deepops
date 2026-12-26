@@ -706,7 +706,11 @@ def main(argv=None):
     parser.add_argument("action", choices=("run", "self", "prove", "probe"))
     parser.add_argument("programs", nargs="*")
     parser.add_argument("--binary", default=os.environ.get("CLUSTER_TOOLS_BINARY"))
-    parser.add_argument("--jobs", type=int, default=len(os.sched_getaffinity(0)))
+    # Most cases wait more than they compute, so there may be more of them at once than CPUs.
+    at_once = int(os.environ.get("JUDGE_JOBS") or len(os.sched_getaffinity(0)))
+    parser.add_argument(
+        "--jobs", type=int, default=at_once, help="cases at once ($JUDGE_JOBS, else the CPUs)"
+    )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args(argv)
     python = reference()

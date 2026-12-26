@@ -245,10 +245,14 @@ imports a changed module or stands on a changed crate, and says which it left ou
 `Cargo.lock`, the toolchain's pin) means every program, unless the same content was judged whole already.
 `rust/tools/check.sh whole` judges everything and records the commit it judged
 (`tools/judged.py`, a ref under `refs/rust-judged/` of this clone): a batch job of its own,
-`sbatch --qos=short -c 48 -t 1:30:00`, on a tree without changes. `tools/release_build.py` builds a binary
+`sbatch --qos=short -c 16 -t 1:30:00`, on a tree without changes. `tools/release_build.py` builds a binary
 for a host only from a commit with such a record of its own; the record of an equal one does not do.
 `tools/release_build.py deliver` does both, and puts the binary where a deploy takes it from; a push starts it
 where the clone says how ([SWITCH.md](SWITCH.md)).
+
+A program that has fewer breaks than at the last whole judgement of this clone fails both: a merge that
+loses some loses tests and nobody notices. One that is right to go is said in the program's file of
+`judge/cases`, as `FEWER = (BEFORE, NOW, "why")`, which holds for that one step.
 
 One difference in any case refuses the whole commit, not only the program that differs: production moves
 only once equality is proven whole. A refusal costs the push that mends the difference, and nothing stops
