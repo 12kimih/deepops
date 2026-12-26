@@ -24,7 +24,6 @@ it lands, and its message includes those of the commits it merges.
 from __future__ import annotations
 
 import argparse
-import functools
 import re
 import subprocess
 import sys
@@ -43,10 +42,12 @@ RECENT = 30
 HUNK_LINES = 3
 
 
-def git(*args: str, check: bool = True) -> str:
-    return subprocess.run(
-        ["git", *args], capture_output=True, text=True, errors="surrogateescape", check=check
-    ).stdout
+def git(*args: str, given: str | None = None) -> str:
+    """What git prints, its bytes kept (a file's own line ends too)."""
+    done = subprocess.run(
+        ["git", *args], input=None if given is None else given.encode(), capture_output=True, check=True
+    )
+    return done.stdout.decode(errors="surrogateescape")
 
 
 def raw_changes(fields: list[str]) -> list[tuple[str, str, str | None, str | None]]:
@@ -60,47 +61,95 @@ def raw_changes(fields: list[str]) -> list[tuple[str, str, str | None, str | Non
     return out
 
 
-def first_parent_log(*args: str) -> list[tuple[str, list[tuple[str, str, str | None, str | None]]]]:
-    """Each commit `git log --first-parent` lists, newest first, with what it changed
-    against its first parent (a merge: what it lands)."""
-    out = git(
-        "log",
-        "--first-parent",
-        "--diff-merges=first-parent",
-        "--no-renames",
-        "--raw",
-        "--no-abbrev",
-        "-z",
-        "--format=%x01%H",
-        *args,
-    )
-    commits = []
-    for record in out.split("\x01")[1:]:
-        rev, _, rest = record.partition("\0")
-        commits.append((rev, raw_changes(rest.split("\0")[:-1] if rest else [])))
-    return commits
+FIRST_PARENT = ("--first-parent", "--diff-merges=first-parent", "--no-renames")
+# Where a commit, and in it a file, begins in `git log -p`: every line of a file there is
+# marked as removed or added, so none of them reads so.
+COMMIT_BEGINS = re.compile(r"(?m)^\x01([0-9a-f]+)\n")
+FILE_BEGINS = re.compile(r"(?m)^diff --git ")
+Change = "tuple[str, str | None, str | None]"  # (status, blob before, blob after)
+
+
+class Commits:
+    """What TIPS and all before them did, read once: each commit's first parent, and what it
+    changed against that (a merge: what it lands). One git each for the line of every side
+    branch, for every question about a commit and for every pair of commits compared was six
+    minutes for a push of 135 commits (2026-12-26)."""
+
+    def __init__(self, tips: list[str]) -> None:
+        self.parent: dict[str, str | None] = {}
+        self.merges: set[str] = set()
+        for line in git("rev-list", "--parents", "--stdin", given="\n".join(tips)).splitlines():
+            rev, *parents = line.split()
+            self.parent[rev] = parents[0] if parents else None
+            if len(parents) > 1:
+                self.merges.add(rev)
+        self.changed: dict[str, dict[str, Change]] = {}
+        self.touching: dict[str, list[str]] = {}  # path -> the commits read that changed it
+        self._hunks: dict[str, dict[str, list[tuple[Counter, Counter]]]] = {}
+
+    def line(self, tip: str) -> list[str]:
+        """TIP's first-parent line, newest first, with what each commit on it changed read."""
+        out, rev = [], tip
+        while rev is not None:
+            out.append(rev)
+            rev = self.parent[rev]
+        new = [r for r in out if r not in self.changed]
+        for record in self._shown(new, "--raw", "--no-abbrev", "-z").split("\x01")[1:]:
+            rev, _, rest = record.partition("\0")
+            changes = raw_changes(rest.split("\0")[:-1] if rest else [])
+            self.changed[rev] = {path: (status, old, new) for status, path, old, new in changes}
+            for path in self.changed[rev]:
+                self.touching.setdefault(path, []).append(rev)
+        return out
+
+    def _shown(self, revs: list[str], *how: str) -> str:
+        """What `git log HOW` shows of each of REVS, by one git; each begins with its hash."""
+        if not revs:
+            return ""
+        return git(
+            "log", "--no-walk=unsorted", "--stdin", *FIRST_PARENT, *how, "--format=%x01%H",
+            given="\n".join(revs),
+        )  # fmt: skip
+
+    def read_hunks(self, revs: list[str]) -> None:
+        """What hunks() says of REVS, of all of them by one git."""
+        shown = self._shown([r for r in revs if r not in self._hunks], "-p", "-U0", "--no-color")
+        records = COMMIT_BEGINS.split(shown)
+        for rev, patch in zip(records[1::2], records[2::2]):
+            files = FILE_BEGINS.split(patch)[1:]
+            # In the order of the raw changes; a file that became a link is two: gone, and new.
+            named = [p for p, change in self.changed[rev].items() for _ in range(1 + (change[0] == "T"))]
+            if len(files) != len(named):
+                raise ValueError(f"{rev}: git shows {len(files)} files of {len(named)} changed")
+            self._hunks[rev] = found = {}
+            for path, text in zip(named, files):
+                found.setdefault(path, []).extend(hunks_of(text))
+
+    def hunks(self, rev: str, path: str) -> list[tuple[Counter, Counter]]:
+        """Each hunk of what REV changed in PATH as (removed lines, added lines); none of a root,
+        which has no parent to compare with."""
+        return self._hunks[rev].get(path, []) if self.parent[rev] else []
 
 
 class History:
-    """A first-parent line read once (`git log` over all of it takes a fraction of a
-    second, where one log per path and commit read it hundreds of times), and each path's
-    changes on it. Every commit on the line has its parent there too."""
+    """A first-parent line, and each path's changes on it. Every commit on the line has its
+    parent there too."""
 
-    def __init__(self, tip: str) -> None:
-        self.position: dict[str, int] = {}
-        self.line: list[str] = []
-        self.by_path: dict[str, list[tuple[int, str, str, str | None]]] = {}
-        for k, (rev, changes) in enumerate(first_parent_log(tip)):
-            self.position[rev] = k
-            self.line.append(rev)
-            for status, path, old, _ in changes:
-                self.by_path.setdefault(path, []).append((k, rev, status, old))
+    def __init__(self, commits: Commits, tip: str) -> None:
+        self.commits = commits
+        self.line = commits.line(tip)
+        self.position = {rev: k for k, rev in enumerate(self.line)}
 
     def changes(self, parent: str, path: str) -> list[tuple[str, str, str | None]]:
         """(commit, status, blob just before it) for each commit on PARENT's first-parent
         line that changed PATH, newest first."""
         start = self.position[parent]
-        return [(rev, status, old) for k, rev, status, old in self.by_path.get(path, []) if k >= start]
+        found = sorted(
+            (k, rev)
+            for rev in self.commits.touching.get(path, [])
+            if (k := self.position.get(rev, -1)) >= start
+        )
+        return [(rev, *self.commits.changed[rev][path][:2]) for _, rev in found]
 
     def recent(self, parent: str) -> set[str]:
         start = self.position[parent]
@@ -111,22 +160,10 @@ def subject(rev: str) -> str:
     return f"{rev[:12]} {git('log', '-1', '--format=%s', rev).strip()}"
 
 
-# A commit's diff never changes, and each one a path's newer commits compare with is
-# asked again for each of them.
-@functools.cache
-def hunks(old: str, new: str, path: str) -> list[tuple[Counter, Counter]]:
-    """Each hunk of `git diff old new -- path` as (removed lines, added lines); none when
-    either side is missing (a root commit has no parent to compare with)."""
+def hunks_of(diff: str) -> list[tuple[Counter, Counter]]:
+    """Each hunk of one file's DIFF as (removed lines, added lines)."""
     out, removed, added = [], Counter(), Counter()
-    diff = subprocess.run(
-        ["git", "diff", "-U0", "--no-color", old, new, "--", path],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-    )
-    if diff.returncode != 0:
-        return []
-    for line in diff.stdout.splitlines():
+    for line in diff.splitlines():
         if line.startswith("@@"):
             if removed or added:
                 out.append((removed, added))
@@ -140,15 +177,16 @@ def hunks(old: str, new: str, path: str) -> list[tuple[Counter, Counter]]:
     return out
 
 
-def inverted_hunk(parent: str, commit: str, path: str, revs: list[str]) -> str | None:
+def inverted_hunk(commits: Commits, commit: str, path: str, revs: list[str]) -> str | None:
     """The first recent commit one of whose hunks `commit` exactly inverts in `path`: the
     hunks of `commit` that remove what it added remove all of it and add back only what
     it removed (nothing new in its place, unlike a rewrite). A stale copy with the
     author's own edits elsewhere in the file does that while the file as a whole is new.
     An own edit inside the same hunk looks like a rewrite and is not caught."""
-    mine = hunks(parent, commit, path)
+    commits.read_hunks([commit, *revs])
+    mine = commits.hunks(commit, path)
     for rev in revs:
-        for their_removed, their_added in hunks(f"{rev}^", rev, path):
+        for their_removed, their_added in commits.hunks(rev, path):
             if sum(their_removed.values()) + sum(their_added.values()) < HUNK_LINES:
                 continue
             touched = [(r, a) for r, a in mine if (r & their_added) or (a & their_removed)]
@@ -176,22 +214,13 @@ def findings_for(commit: str, history: History) -> tuple[list[str], list[str]]:
     commit deletes; an exactly inverted hunk alone is a warning (in history it marked
     deliberate reversals as often as not). A finding whose undone commit the message
     names is meant and dropped."""
-    parents = git("rev-list", "--parents", "-n", "1", commit).split()[1:]
-    if not parents:
+    commits = history.commits
+    parent = commits.parent[commit]
+    if not parent:
         return [], []  # a root has nothing to undo
-    parent = parents[0]
-    # A merge lands what it merges: its message stands with theirs.
-    message = (
-        git("log", "--format=%B", f"{parent}..{commit}")
-        if len(parents) > 1
-        else git("log", "-1", "--format=%B", commit)
-    )
     back, deleted, inverted = [], [], []  # (text, the commits it undoes)
-    fields = git(
-        "diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--no-abbrev", parent, commit
-    )
     recent = history.recent(parent)
-    for status, path, _, new in raw_changes(fields.split("\0")[:-1]):
+    for path, (status, _, new) in commits.changed[commit].items():
         earlier = history.changes(parent, path)
         if status == "M":
             touching = [rev for rev, _, _ in earlier]
@@ -202,7 +231,7 @@ def findings_for(commit: str, history: History) -> tuple[list[str], list[str]]:
                     back.append((f"{path} goes back to its content before {text}", undone))
                     break
             else:
-                rev = inverted_hunk(parent, commit, path, [r for r in touching if r in recent])
+                rev = inverted_hunk(commits, commit, path, [r for r in touching if r in recent])
                 if rev:
                     inverted.append((f"{path} undoes a change of {subject(rev)}", [rev]))
         elif status == "A":
@@ -214,6 +243,11 @@ def findings_for(commit: str, history: History) -> tuple[list[str], list[str]]:
             added = next((rev for rev, s, _ in earlier if s == "A"), None)
             if added in recent:
                 deleted.append((f"{path} is deleted, added by {subject(added)}", [added]))
+    if not back and not inverted:
+        return [], []
+    # A merge lands what it merges: its message stands with theirs.
+    said = [f"{parent}..{commit}"] if commit in commits.merges else ["-1", commit]
+    message = git("log", "--format=%B", *said)
     back, inverted = ([f for f in found if not named(message, f[1])] for found in (back, inverted))
     head = subject(commit)
     if back:  # a stale tree: everything it undid is part of the refusal
@@ -226,12 +260,14 @@ def check(revs: list[str]) -> tuple[list[str], list[str]]:
     # One history per line the commits lie on, read from its newest commit: the branch
     # a merge brought in is its own line, which the merge's first parent never passes.
     newest_first = git("rev-list", "--topo-order", *revs).split()
+    commits = Commits(newest_first)
     histories: dict[str, History] = {}
     for commit in newest_first:
         if commit not in histories:
-            history = History(commit)
+            history = History(commits, commit)
             for rev in history.line:
                 histories.setdefault(rev, history)
+    commits.read_hunks(newest_first)
     for commit in reversed(newest_first):
         r, w = findings_for(commit, histories[commit])
         refused += r
