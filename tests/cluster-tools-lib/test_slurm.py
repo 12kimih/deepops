@@ -467,6 +467,35 @@ class NearestDefault(unittest.TestCase):
             self.assertEqual(slurm._off("memory", 3000, wants), {"memory": 1.5})
 
 
+class NeverRuns(unittest.TestCase):
+    def test_a_job_over_every_partitions_limit_never_runs(self):
+        def number(n):
+            return {"set": True, "infinite": False, "number": n}
+
+        parts = [{"name": n, "nodes": {"total": 2}, "maximums": {"cpu_jobs_per_node": most} if most else {}}
+                 for n, most in (("small", 8), ("big", 28), ("free", 0))]  # fmt: skip
+        for partition, reason, tres, tasks, a_task, want in (
+            ("small", "PartitionCpuLimit", "cpu=12,mem=1G", 1, 12, True),
+            ("small", "PartitionConfig", "cpu=12,mem=1G", 1, 12, True),
+            ("small", "Resources", "cpu=12,mem=1G", 1, 12, False),
+            ("small,big", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+            ("small,free", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+            ("small", "PartitionCpuLimit", "cpu=16,mem=1G", 16, 1, False),
+            ("small", "PartitionCpuLimit", "cpu=17,mem=1G", 17, 1, True),
+            ("small", "PartitionCpuLimit", "cpu=18,mem=1G", 2, 9, True),
+            ("small", "PartitionConfig", "cpu=12,mem=1G,gres/gpu=1", 1, 12, False),
+            ("gone", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+        ):
+            job = {"job_state": ["PENDING"], "state_reason": reason, "priority": number(5), "partition": partition,
+                   "tres_req_str": tres, "tasks": number(tasks), "cpus_per_task": number(a_task)}  # fmt: skip
+            with self.subTest(partition=partition, reason=reason, tres=tres, tasks=tasks):
+                self.assertEqual(slurm.job_unrunnable(job, parts), want)
+                self.assertFalse(slurm.job_unrunnable({**job, "job_state": ["RUNNING"]}, parts))
+        self.assertTrue(
+            slurm.job_unrunnable({**job, "state_reason": "BadConstraints", "priority": number(0)})
+        )
+
+
 class DefaultsOfTheCluster(unittest.TestCase):
     """2026-12-26: a default slurm.conf sets for every partition is in no partition's own line
     (Slurm 26.05.6 and 26.11.1: JobDefaults=(null) DefMemPerNode=UNLIMITED), so where a site

@@ -2398,9 +2398,9 @@ Why: A job holding a number of GPUs on a node outside the per-node counts the su
 
 Job {job_id} of {user} can never run as asked (severity `info`, class `user`, after `1h`)
 
-Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to {user}. `scontrol show job {job_id}` shows the request.
+No node of its partitions can hold it (Slurm's BadConstraints at priority 0, or more CPUs than a job without GPUs may have there). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs); one submitted before slurm.conf or the submit policy last changed is first offered to its other partitions, and {user} told of a cancel. `scontrol show job {job_id}` shows the request.
 
-Why: A job Slurm judged never to run as asked (cluster_tools.metrics slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0), as after a change of the nodes, partitions or GPU types took away what it asks for. It would wait for good and count against its person's queued jobs. The hour leaves time to give back what a change took by mistake; then the run that tells people (cluster_tools.usage_report alerts) cancels it (cluster_cancel_unrunnable_jobs). No DM: the job never ran (person_alerts.QUIET); the administrators' record of notices has the cancel.
+Why: A job Slurm judged never to run as asked (cluster_tools.metrics slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0, or more CPUs than its partitions let a job without GPUs have, which Slurm tries for ever), as after a change of the nodes, partitions or GPU types took away what it asks for. It would wait for good and count against its person's queued jobs. The hour leaves time to give back what a change took by mistake; then the run that tells people (cluster_tools.usage_report alerts) cancels it (cluster_cancel_unrunnable_jobs). One submitted before slurm.conf or the submit policy last changed is first offered to the other partitions that may hold it, and its person told of a cancel; of any other none is told, the job never ran (person_alerts.QUIET). The administrators' record of notices has each cancel.
 
 ### GpuStuck
 
@@ -2416,7 +2416,7 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 {value} Slurm jobs have another {what} than their GPUs or CPUs should bring (severity `warning`, after `5m`)
 
-The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has.
+The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right as root, all in one: `scontrol update JobId=<id> CPUsPerTask=<CPUs of its GPUs / tasks> NumCPUs=<CPUs of its GPUs> MinMemoryCPU=<DefMemPerCPU>` (a CPU job: MinMemoryCPU alone); a running one keeps what it has.
 
 Evidence: Share of the default.
 

@@ -547,7 +547,7 @@ the administrators see it:
 | `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
-| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) for an hour, and again once asked to judge it anew, is cancelled (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
+| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0), or one that asks for more CPUs than its partitions let a job without GPUs have (`slurm.over_cpu_limit`), for an hour, and again once asked to judge it anew, is cancelled (`cluster_cancel_unrunnable_jobs`) | `usage` only (`person_alerts.QUIET`); a DM of the cancel where a change of the cluster left the job behind (`person_alerts.LEFT`) | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells. What a
 forbidden rule names is ended as it is found (`cluster_tools.forbidden`:
@@ -569,7 +569,11 @@ enforce says in the unit's journal what it would cancel and the next one cancels
 looks at a job it judged never to run no more (priority 0), so a good job judged under a
 `slurm.conf` wrong for a moment would wait for good: it is asked to judge the job anew
 (`slurm.judge_again`, an update of the job that changes nothing), and the run ten minutes
-or more later cancels only what it judged so again. A job back in the queue is told nobody
+or more later cancels only what it judged so again. A job submitted before `slurm.conf` or
+the submit policy last changed (or requeued since) is one a change left behind: before a
+cancel it is offered, ten minutes each, to the partitions the policy sends such a job to and
+that take its QoS, a CPU job last to a GPU partition itself where its `.cpu` has too few
+(`slurm.elsewhere`), and its person gets a DM of the cancel. A job back in the queue is told nobody
 and counted (`slurm_usage_report_jobs_rejudged_total`): more than five within an hour mean a
 `slurm.conf` that was wrong for a while, and warn the administrators (`SlurmJobsRejudgedMany`).
 

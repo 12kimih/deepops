@@ -240,9 +240,14 @@ def _gpus_per_node(m):
 WAITING = "대기 중"
 
 
+# Its label where it was submitted before what places jobs last changed (slurm.of_before).
+LEFT = "left_by_change"
+
+
 def _unrunnable(m):
     job = tr("잡 {id}").format(id=f"`{_code(m, 'job_id')}`")
-    return f"{job} {_state(m) if m.get(OUTCOME) else tr(WAITING)}"
+    why = tr(", 제출 후 클러스터 설정이 바뀌어 실행 불가, 다시 제출 필요") if m.get(LEFT) else ""
+    return f"{job} {_state(m) if m.get(OUTCOME) else tr(WAITING)}{why}"
 
 
 def _unrunnable_level(prom):
@@ -386,7 +391,8 @@ def fact(item):
 REFUSES = {"outbound-connections"}
 # The rules whose person is never sent a DM, what was done included: a job Slurm judged
 # never to run took nothing from anyone, and its cancel is in sacct and the person's
-# `usage` row.
+# `usage` row. But one that could run until the cluster changed (LEFT): its person did
+# nothing wrong and waits for it.
 QUIET = {"unrunnable-job"}
 
 
@@ -395,7 +401,7 @@ def told(item):
     its outcome (OUTCOMES), or a refusal while it fires (REFUSES), and never under a QUIET
     rule. One that still runs, on report or because its end failed, is the
     administrators' (their alert, the record of notices) and the person's `usage` row."""
-    if item["rule"] in QUIET:
+    if item["rule"] in QUIET and not item["labels"].get(LEFT):
         return False
     return bool(item["labels"].get(OUTCOME)) or item["rule"] in REFUSES
 
