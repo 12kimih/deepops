@@ -2,7 +2,7 @@
 # tls_expiry -- the expiry of every TLS certificate the roles issue or install, as
 # node_exporter metrics, one way for all of them (cluster_tools.tls_expiry): the role
 # that installs a certificate declares it, and a daily timer publishes
-# <service>_tls_cert_not_after_seconds and <service>_tls_cert_readable for each one, the
+# <service>_tls_cert_not_after_seconds, _not_before_seconds and _readable for each one, the
 # names roles/prometheus' deadline rules (rules/deadlines.yml, tls.yml) alert on.
 #
 #   - ansible.builtin.include_role:

@@ -33,33 +33,36 @@ class Expiry(unittest.TestCase):
              "-keyout", str(self.dir / f"{name}.key"), "-out", str(path), "-days", str(days), "-subj", f"/CN={name}"],
             check=True, capture_output=True,
         )  # fmt: skip
-        end = subprocess.run(
-            ["openssl", "x509", "-in", str(path), "-noout", "-enddate"],
-            check=True,
-            capture_output=True,
-            text=True,
+        return path, self.said(path, "-enddate")
+
+    def said(self, path, which):
+        """PATH's notAfter (-enddate) or notBefore (-startdate), as openssl prints it."""
+        line = subprocess.run(
+            ["openssl", "x509", "-in", str(path), "-noout", which], check=True, capture_output=True, text=True
         ).stdout.strip()
-        return path, int(ssl.cert_time_to_seconds(end.removeprefix("notAfter=")))
+        return int(ssl.cert_time_to_seconds(line.partition("=")[2]))
 
     def test_utc_time_as_openssl_reads_it(self):
         path, expected = self.cert("leaf", 825)
-        self.assertEqual(te.earliest_not_after(path.read_bytes()), expected)
+        self.assertEqual(te.earliest(path.read_bytes()), (expected, self.said(path, "-startdate")))
 
     def test_generalized_time_from_2050(self):
         path, expected = self.cert("ca", 10000)  # past 2049: RFC 5280 GeneralizedTime
-        self.assertEqual(te.earliest_not_after(path.read_bytes()), expected)
+        self.assertEqual(te.earliest(path.read_bytes()), (expected, self.said(path, "-startdate")))
 
     def test_a_chain_lapses_with_its_earliest_certificate(self):
         leaf, soon = self.cert("leaf", 30)
         ca, _ = self.cert("ca", 7300)
-        self.assertEqual(te.earliest_not_after(ca.read_bytes() + leaf.read_bytes()), soon)
+        self.assertEqual(
+            te.earliest(ca.read_bytes() + leaf.read_bytes()), (soon, self.said(leaf, "-startdate"))
+        )
 
     def test_the_key_beside_a_certificate_is_never_decoded(self):
         path, expected = self.cert("both", 90)
         both = (self.dir / "both.key").read_bytes() + path.read_bytes()
-        self.assertEqual(te.earliest_not_after(both), expected)
+        self.assertEqual(te.earliest(both)[0], expected)
         with self.assertRaises(ValueError):
-            te.earliest_not_after((self.dir / "both.key").read_bytes())
+            te.earliest((self.dir / "both.key").read_bytes())
 
     def test_metrics_for_each_declaration(self):
         path, expected = self.cert("ldap", 825)
@@ -73,6 +76,9 @@ class Expiry(unittest.TestCase):
         self.assertEqual(code, 0, "a missing certificate is a metric")
         values = prom.parse(out.read_text())
         self.assertEqual(values[prom.key("ldap_tls_cert_not_after_seconds")], str(expected))
+        self.assertEqual(
+            values[prom.key("ldap_tls_cert_not_before_seconds")], str(self.said(path, "-startdate"))
+        )
         self.assertEqual(values[prom.key("ldap_tls_cert_readable")], "1")
         self.assertEqual(values[prom.key("gone_tls_cert_readable")], "0")
         self.assertNotIn(prom.key("gone_tls_cert_not_after_seconds"), values, "no made-up expiry")
@@ -121,18 +127,20 @@ class Der(unittest.TestCase):
     def test_an_element_ends_within_the_one_it_is_in(self):
         times = der(0x17, b"260101000000Z"), der(0x17, b"270101000000Z")
         fields = der(0x02, b"\x01"), der(0x30), der(0x30)
-        self.assertEqual(te.not_after(der(0x30, der(0x30, *fields, der(0x30, *times)))), 1798761600)
+        self.assertEqual(
+            te.validity(der(0x30, der(0x30, *fields, der(0x30, *times)))), (1798761600, 1767225600)
+        )
         # A validity that ends after its first time: the second is the next field's.
         damaged = der(0x30, der(0x30, *fields, der(0x30, times[0]), times[1]))
         with self.assertRaisesRegex(ValueError, "truncated DER"):
-            te.not_after(damaged)
+            te.validity(damaged)
 
     def test_damage_is_a_value_error(self):
         for der in (b"", b"\x30", b"\x30\x85\x00\x00\x00\x00\x01", b"\x02\x01\x00"):
             with self.assertRaises(ValueError):
-                te.not_after(der)
+                te.validity(der)
         with self.assertRaises(ValueError):
-            te.earliest_not_after(b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
+            te.earliest(b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
 
 
 if __name__ == "__main__":

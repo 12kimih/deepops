@@ -918,7 +918,7 @@ tests:
             exp_annotations:
               evidence: "Stage 30d. Not after: 1970-02-10 00:00:00 +0000 UTC."
               summary: "The web_gateway TLS certificate on ctl expires in 29d 0h 0m 0s"
-              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
       # 13 days left: the 14d stage, warning (the 30d stage gone)
       - eval_time: 27d
         alertname: TlsCertificateExpiring
@@ -927,7 +927,7 @@ tests:
             exp_annotations:
               evidence: "Stage 14d. Not after: 1970-02-10 00:00:00 +0000 UTC."
               summary: "The web_gateway TLS certificate on ctl expires in 13d 0h 0m 0s"
-              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
       # 6 days left: the 7d stage, critical
       - eval_time: 34d
         alertname: TlsCertificateExpiring
@@ -936,7 +936,7 @@ tests:
             exp_annotations:
               evidence: "Stage 7d. Not after: 1970-02-10 00:00:00 +0000 UTC."
               summary: "The web_gateway TLS certificate on ctl expires in 6d 0h 0m 0s"
-              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
       # 10 hours left: the 1d stage, critical
       - eval_time: 39d14h
         alertname: TlsCertificateExpiring
@@ -945,7 +945,7 @@ tests:
             exp_annotations:
               evidence: "Stage 1d. Not after: 1970-02-10 00:00:00 +0000 UTC."
               summary: "The web_gateway TLS certificate on ctl expires in 10h 0m 0s"
-              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
       # lapsed: no longer expiring, expired
       - eval_time: 41d
         alertname: TlsCertificateExpiring
@@ -957,6 +957,58 @@ tests:
             exp_annotations:
               evidence: "Stage expired. Not after: 1970-02-10 00:00:00 +0000 UTC."
               summary: "The web_gateway TLS certificate on ctl has expired"
+              description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
+
+  # Let's Encrypt's certificate for an address: 160 hours. nginx renews it at half of them,
+  # so its day-count stages alone held the critical alert from its first day to its last
+  # (2026-12-26). Said only once the renewal is overdue: a quarter of its life left.
+  - name: a certificate of six days is no deadline until its renewal is overdue
+    interval: 1h
+    input_series:
+      # never renewed: ends at 160h
+      - series: 'stuck_tls_cert_not_before_seconds{host="ctl", instance="ctl:9100"}'
+        values: '0x200'
+      - series: 'stuck_tls_cert_not_after_seconds{host="ctl", instance="ctl:9100"}'
+        values: '576000x200'
+      # renewed at half of its life, every 80h
+      - series: 'web_gateway_tls_cert_not_before_seconds{host="ctl", instance="ctl:9100"}'
+        values: '0x79 288000x79 576000x40'
+      - series: 'web_gateway_tls_cert_not_after_seconds{host="ctl", instance="ctl:9100"}'
+        values: '576000x79 864000x79 1152000x40'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: TlsCertificateExpiring
+        exp_alerts: []
+      - eval_time: 79h
+        alertname: TlsCertificateExpiring
+        exp_alerts: []
+      - eval_time: 119h
+        alertname: TlsCertificateExpiring
+        exp_alerts: []
+      # 38 hours left of 160
+      - eval_time: 122h
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Stage 7d. Not after: 1970-01-07 16:00:00 +0000 UTC."
+              summary: "The stuck TLS certificate on ctl expires in 1d 14h 0m 0s"
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+      - eval_time: 150h
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Stage 1d. Not after: 1970-01-07 16:00:00 +0000 UTC."
+              summary: "The stuck TLS certificate on ctl expires in 10h 0m 0s"
+              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+      - eval_time: 170h
+        alertname: TlsCertificateExpired
+        exp_alerts:
+          - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Stage expired. Not after: 1970-01-07 16:00:00 +0000 UTC."
+              summary: "The stuck TLS certificate on ctl has expired"
               description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
 
   - name: a configured backup destination that never succeeds pages 36 hours after it was configured

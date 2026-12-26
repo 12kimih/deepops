@@ -2438,7 +2438,7 @@ Evidence: Last answered, The same exporter down on, Units, Host up for.
 
 The {service} TLS certificate on {host} expires in {value} (class `deadline`)
 
-Renew it in the site config's vault and deploy the role that installs it before it lapses.
+Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses.
 
 Evidence: Not after.
 
