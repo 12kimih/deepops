@@ -1340,6 +1340,17 @@ def slurm_accounting_default_qos(spec):
     return _accounting_spec.default_qos(spec or {}) or ""
 
 
+def slurm_accounting_roots_qos(spec):
+    """The QoS of a slurm_accounting SPEC that its root account lists and no other does: an
+    administrators' emergency tier, which each of them holds by name."""
+    accounts = (spec or {}).get("accounts") or {}
+    root = (accounts.get(_accounting_spec.ROOT) or {}).get("qos") or []
+    others = {
+        q for name, a in accounts.items() if name != _accounting_spec.ROOT for q in (a or {}).get("qos") or []
+    }
+    return sorted(set(root) - others)
+
+
 def slurm_conf_node_values(conf, key):
     """{node: its KEY} of every NodeName line of slurm.conf text CONF that sets KEY, a
     line's host list given to each of its nodes."""
@@ -1757,6 +1768,7 @@ class FilterModule:
             "slurm_conf_node_values": slurm_conf_node_values,
             "slurm_conf_qos": slurm_conf_qos,
             "slurm_accounting_default_qos": slurm_accounting_default_qos,
+            "slurm_accounting_roots_qos": slurm_accounting_roots_qos,
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,

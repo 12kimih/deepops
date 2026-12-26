@@ -1192,6 +1192,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
     swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["high"] = "high" }')
     swap("local CPU_JOB_LICENSE%s*=%s*[^\n]*", 'local CPU_JOB_LICENSE = "cpu"')
+    swap("local QOS_TOLD%s*=%s*[^\n]*", 'local QOS_TOLD = { "low", "medium", "high", "lab" }')
     swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
     swap("local CORE_CPUS%s*=%s*%d+", "local CORE_CPUS = 2")
     swap("local PARTITION_CORES%s*=%s*{.-\n}",
@@ -1203,7 +1204,7 @@ local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8" } }
 local STRICT_GPU_TYPE = true
 local FORCE_GPU_PARTITION = false
 local GPU_JOBS_USE_DEFAULTS = false]])
-    PARTS = {cpu = {allow_qos = "low,medium,high"}, x8 = {allow_qos = "low,high"}}
+    PARTS = {cpu = {allow_qos = "low,medium,high"}, x8 = {allow_qos = "low,high,urgent"}}
     for _, case in ipairs({
         {"4 tasks", {num_tasks = 4, min_cpus = 4}, "high", "cpu:8"},
         {"a task of 5 CPUs for 3 days", {cpus_per_task = 5, min_cpus = 5, time_limit = 3 * 1440}, "medium", "cpu:6"},
@@ -1229,7 +1230,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X23 a GPU job on high", submit(t), slurm.SUCCESS)
     check("X23 one license for it, none for its CPUs", t.licenses, "high:1")
     check("X24 a GPU job on medium", submit({gres = "gpu:h100:8", qos = "medium"}), slurm.ERROR)
-    check("X24 told", logged("for CPU%-only jobs"), true)
+    check("X24 told", logged("a GPU job in partition x8 runs on 'low' or 'high' %(the qos command lists yours%)"), true)
     t = {partition = "x8", num_tasks = 8}
     check("X25 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
     check("X25 no license", t.licenses, nil)

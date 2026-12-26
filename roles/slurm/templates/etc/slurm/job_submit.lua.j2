@@ -181,6 +181,7 @@ local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
 -- The partitions and the GPU types as every list has them (roles/slurm_paths).
+local QOS_TOLD              = { {% for name in _slurm_qos_told %}{{ lua_str(name) }}{{ ", " if not loop.last }}{% endfor %} }
 local NAMES_SHOWN           = { {% for name in _slurm_names_shown %}{{ lua_str(name) }}{{ ", " if not loop.last }}{% endfor %} }
 local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
@@ -1666,17 +1667,35 @@ end
 -- a CPU-only job the time tiers in a CPU partition and GPU_PARTITION_QOS on GPU nodes; a
 -- GPU job one its partitions take (their AllowQos in PARTS), so a time tier only where GPU
 -- jobs run on it too. Root's jobs are left to Slurm.
-local function gpu_takes(partition, qos, parts)
-    local known = false
+-- allows: whether one says so; nil where none lists any.
+local function allows(partition, qos, parts)
+    local known = nil
     for name in string.gmatch(partition or "", "[^,]+") do
         local part = (parts or {})[name]
         local allowed = part ~= nil and part.allow_qos or nil
         if is_nonempty(allowed) then
-            known = true
             if string.find("," .. string.lower(allowed) .. ",", "," .. qos .. ",", 1, true) then return true end
+            known = false
         end
     end
-    return not known and not TIME_TIER_OF[qos]
+    return known
+end
+
+local function gpu_takes(partition, qos, parts)
+    local takes = allows(partition, qos, parts)
+    if takes == nil then return not TIME_TIER_OF[qos] end
+    return takes
+end
+
+-- The QoS the partitions of PARTITION take (AllowQos in PARTS), of those people are told of.
+local function qos_told(partition, parts)
+    local out = {}
+    for _, qos in ipairs(QOS_TOLD) do
+        if allows(partition, qos, parts) then
+            out[#out + 1] = "'" .. qos .. "'"
+        end
+    end
+    return table.concat(out, " or ")
 end
 
 local function check_qos(job_desc, partition, kind, admin, parts)
@@ -1702,9 +1721,15 @@ local function check_qos(job_desc, partition, kind, admin, parts)
     end
     if kind == "gpu" and TIME_TIER_OF[qos] and qos ~= GPU_PARTITION_QOS
        and not gpu_takes(partition, qos, parts) then
-        slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job runs on %s. Remove --qos " ..
-                       "and submit again.", qos, GPU_PARTITION_QOS ~= "" and
-                       string.format("QoS '%s' or its team's", GPU_PARTITION_QOS) or "its team's QoS")
+        local takes = qos_told(partition, parts)
+        if takes ~= "" then
+            slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job in partition %s runs on %s (the qos command " ..
+                           "lists yours). Remove --qos and submit again.", qos, partition, takes)
+        else
+            slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job runs on %s. Remove --qos " ..
+                           "and submit again.", qos, GPU_PARTITION_QOS ~= "" and
+                           string.format("QoS '%s' or its team's", GPU_PARTITION_QOS) or "its team's QoS")
+        end
         return slurm.ERROR
     end
     return slurm.SUCCESS

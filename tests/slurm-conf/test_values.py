@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
 
 conf = in_tree.load("plugins/filter/slurm_conf.py")
 
@@ -86,6 +87,19 @@ class Values(unittest.TestCase):
     def test_another_file_reads_by_its_own_parameters(self):
         self.assertEqual(conf.slurm_conf_values("PluginDir = /usr/lib/slurm\n", "slurmdbd.conf"),
                          {"plugindir": "/usr/lib/slurm"})  # fmt: skip
+
+
+class RootsQos(unittest.TestCase):
+    def test_a_qos_the_root_account_alone_lists_is_told_to_nobody(self):
+        accounts = {"root": {"qos": ["low", "urgent"]}, "all": {"qos": ["low", "high"]}, "bare": None}
+        self.assertEqual(conf.slurm_accounting_roots_qos({"accounts": accounts}), ["urgent"])
+        self.assertEqual(conf.slurm_accounting_roots_qos(None), [])
+
+    def test_the_rest_is_told_in_the_sites_order_without_old_names(self):
+        values = role_variables("slurm")
+        values.update(slurm_accounting_file="f", slurm_qos_renamed={"long": "low"}, slurm_qos_shown=["low", "long", "medium", "high", "lab", "urgent"],
+                      slurm_accounting_declared={"accounts": {"root": {"qos": ["low", "urgent"]}, "all": {"qos": ["low"]}}})  # fmt: skip
+        self.assertEqual(render(values["_slurm_qos_told"], values), ["low", "medium", "high", "lab"])
 
 
 if __name__ == "__main__":
