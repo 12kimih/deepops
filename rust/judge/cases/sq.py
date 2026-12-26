@@ -186,6 +186,7 @@ def made_up(seed):
                 "tres": f"cpu={cpus},mem=500G" + (f",gres/gpu={gpus},gres/gpu:{kind}={gpus}" if kind else ""),
                 "tres_used": f"cpu={used},mem=1G" + (f",gres/gpu={used_gpus},gres/gpu:{kind}={used_gpus}" if kind and used_gpus else ""),
                 "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0),
+                "address": "", "boot_time": value(0), "reservation": "",
             })  # fmt: skip
         r.shuffle(nodes)
         jobs, now = [], NOW
@@ -215,6 +216,9 @@ def made_up(seed):
                 "cpus_per_tres": r.choice(("", "", "gpu:3", "gres/gpu:12", "gpu:x")), "licenses": "",
                 "job_resources": r.choice((None, {"nodes": {"allocation": [{"name": n["name"], "cpus": {"count": cpu}} for n in on]}})),
                 "gres_detail": [],
+                "end_time": value(0),
+                "suspend_time": value(0),
+                "admin_comment": "",
             })  # fmt: skip
         parts = [{
             "name": g, "partition": {"state": r.choice((["UP"], ["UP"], ["UP"], ["INACTIVE"], ["DRAIN"], ["DOWN"]))}, "nodes": {"configured": ""},

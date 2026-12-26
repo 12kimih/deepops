@@ -9,13 +9,14 @@ the same names. One client of Slack ("client") serves the calls after it, so wha
 keeps between calls is judged too. Standard library only.
 """
 
+import base64
 import json
 import os
 import sys
 import time
 
 sys.path.insert(0, sys.argv[1])
-from cluster_tools import actions, cards, emoji, notices, rich, site, slack  # noqa: E402
+from cluster_tools import actions, cards, emoji, mail, notices, rich, site, slack  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
 
 site.PATH = os.environ["CLUSTER_TOOLS_SITE"]
@@ -94,6 +95,18 @@ def attempt(key, now, outcome, token, delivered):
 
 def due(current, told, now, clear, seen):
     return [notices.due(current, told, now, clear, seen), told]
+
+
+def built(subject, sender, recipients, text, page, attachments):
+    files = [(name, kind, sub, base64.b64decode(data)) for name, kind, sub, data in attachments]
+    return mail.build(subject, sender, recipients, text, page, files)
+
+
+def mail_send(smtp, *args):
+    """Whom the server refused, and what is said of it."""
+    refused = mail.send(smtp, built(*args)) or {}
+    each = {who: [code, said.decode("latin-1")] for who, (code, said) in refused.items()}
+    return [each, str(mail.Refused(refused)) if refused else ""]
 
 
 FUNCTIONS = {
@@ -210,6 +223,11 @@ FUNCTIONS = {
     "ledger_add": lambda ledger, login, events, now: actions.Ledger(*ledger).add(login, events, now),
     "ledger_publish": lambda ledger, now: actions.Ledger(*ledger).publish(now),
     "ledger_of": lambda cfg: (found := actions.ledger_of(cfg)) and [found.path, found.textfile, found.window],
+    # mail
+    "mail_check": mail.check,
+    "mail_sender": mail.sender,
+    "mail_build": lambda *args: built(*args).as_bytes().decode("latin-1"),
+    "mail_send": mail_send,
 }
 
 

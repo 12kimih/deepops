@@ -18,7 +18,7 @@ use ct_text::json::{Style, dumps, object, parse};
 
 use self::call::{Answer, Call, Held, No};
 use self::client::{client, finds, sends};
-use self::look::{card_answer, notice_answer};
+use self::look::{card_answer, mail_answer, notice_answer};
 use self::words::{rich_answer, text_answer};
 
 fn answer(line: &str, held: &mut Held) -> Answer {
@@ -39,7 +39,9 @@ fn answer(line: &str, held: &mut Held) -> Answer {
     if let Some(value) = rich_answer(name, &call).or_else(|| text_answer(name, &call)) {
         return Ok(value);
     }
-    let found = card_answer(name, &call).or_else(|| notice_answer(name, &call, held));
+    let found = card_answer(name, &call)
+        .or_else(|| mail_answer(name, &call))
+        .or_else(|| notice_answer(name, &call, held));
     if let Some(found) = found {
         return found;
     }

@@ -72,6 +72,32 @@ class Files(Base):
         self.assertEqual(self.kept(), [], "no half copy is left either")
         self.assertIn("does not read back", self.err.getvalue())
 
+    def test_one_that_cannot_be_kept_keeps_none_of_the_others_back(self):
+        """Those after it by name were not kept that day nor any other, and the service
+        deleted them by age."""
+        self.put("a", b"text", 9)
+        self.put("b" * 250, b"its copy's name is too long", 9)
+        self.put("bb" + "b" * 253, b"it cannot even be looked for", 9)
+        self.put("c", b"text", 9)
+        self.assertEqual(self.run_once(), 1)
+        self.assertEqual(self.kept(), ["r/a.gz", "r/c.gz"])
+        self.assertEqual(self.said, ["record archive: r: 2 kept"])
+        self.assertRegex(self.err.getvalue(), r"r: OSError: 2 not kept: .*b+: OSError: .*File name too long")
+
+    def test_one_removed_since_the_look_is_no_failure(self):
+        self.put("a", b"text", 9)
+        self.put("b", b"text", 9)
+        keep = record_archive.keep_file
+
+        def late(source, target):
+            if source.name == "a":
+                source.unlink()
+            keep(source, target)
+
+        with mock.patch.object(record_archive, "keep_file", late):
+            self.assertEqual(self.run_once(), 0)
+        self.assertEqual((self.kept(), self.said), (["r/b.gz"], ["record archive: r: 1 kept"]))
+
 
 class Blocks(Base):
     def block(self, name, age, level=3):
@@ -93,6 +119,14 @@ class Blocks(Base):
             )
         self.run_once("blocks", 31)
         self.assertEqual(self.said[-1], "record archive: r: 0 kept")
+
+    def test_a_block_that_does_not_say_its_time_keeps_none_of_the_others_back(self):
+        self.block("01OLD", 40)
+        for name, text in (("00BROKEN", b"{"), ("00EMPTY", b"{}"), ("00LIST", b"[]")):
+            self.put(f"{name}/meta.json", text, 40)
+        self.assertEqual(self.run_once("blocks", 31), 1)
+        self.assertEqual(len(self.kept()), 1)
+        self.assertIn("3 not kept: ", self.err.getvalue())
 
 
 class Refusals(Base):

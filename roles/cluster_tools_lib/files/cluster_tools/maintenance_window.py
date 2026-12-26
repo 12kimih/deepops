@@ -111,6 +111,8 @@ from .slack import Error as SlackError
 from .slack import DmLog, Slack, member
 from .accounts import is_person, service_uids, uid_min
 
+# The window the host really has (roles/maintenance_window): a rehearsal shares nothing with it.
+LIVE = "/etc/cluster-tools/maintenance-window.json"
 CONFIG_KEYS = {
     "name": str,  # the reservation's
     "start": str,  # YYYY-MM-DDTHH:MM, the host's local time; "" for no window
@@ -144,8 +146,9 @@ CONFIG_OPTIONAL = {
     # words that say nothing is taken, and no job is cancelled, no session ended and no
     # work carried (cluster_tools.enforcement, every rule that takes something's switch).
     "mode": str,
-    # A rehearsal: the works on directories made for it. Slurm, Slack, people's sessions
-    # and the start of a window are never touched (roles/maintenance_window, rehearse.yml).
+    # A rehearsal: the works on directories made for it, all in the state file's directory
+    # (check_rehearsal). Slurm, Slack, people's sessions and the start of a window are never
+    # touched (roles/maintenance_window, rehearse.yml).
     "rehearsal": bool,
 }
 # dry_run silenced Slack alone and no role set it: mode (report) is the switch now.
@@ -199,6 +202,11 @@ class Skip(Exception):
 class Hold(Exception):
     """A state nobody can vouch for: the cluster stays closed and the administrators are
     called. str() is one line on why."""
+
+
+class Unanswered(Hold):
+    """Slurm does not say how the reservation stands: not known to be open, nor a reason to
+    keep the cluster closed for longer. The next look asks again."""
 
 
 class Error(CannotRun):
@@ -311,7 +319,62 @@ def load_config(path):
             WORKS[work["kind"]].check(work)
         except (KeyError, TypeError, ValueError, CannotRun) as e:
             raise config.ConfigError(f"{path}: work {work['kind']}: {e}") from None
+    if cfg.get("rehearsal"):
+        check_rehearsal(cfg, path)
     return cfg
+
+
+def places(cfg):
+    """[path] of every place the tool with CFG writes in or takes from, but the settings file
+    of pam_namespace."""
+    out = [cfg["state_file"], cfg["textfile"]]
+    for work in cfg["works"]:
+        out += [work[k] for k in ("source", "home_root") if work.get(k)]
+        out += [*(work.get("paths") or []), *(work.get("nested") or [])]
+    return [os.path.realpath(p) for p in map(str, out) if p]
+
+
+def check_rehearsal(cfg, path):
+    """Refuse a rehearsal that is not one: it asks for no go-ahead, so nothing of it may be
+    the live window's (LIVE) or outside the directory of its own state file."""
+
+    def refuse(why):
+        raise config.ConfigError(f"{path}: rehearsal: {why}")
+
+    tree = os.path.realpath(os.path.dirname(cfg["state_file"]))
+    if tree == "/":
+        refuse("its state file needs a directory made for it")
+    for place in places(cfg):
+        if not under(place, [tree]):
+            refuse(f"{place} is not in {tree}, the directory made for it")
+    settings = [w for w in cfg["works"] if w["kind"] == PrivateDirs.kind]
+    for work in settings:
+        for line in work["conf_text"].splitlines():
+            for named in line.split("#", 1)[0].split()[:2]:
+                if not under(os.path.realpath(named), [tree]):
+                    refuse(f"{work['conf_file']} would name {named}, which is not in {tree}")
+        try:
+            with open(work["conf_file"]) as f:
+                if f.read() != work["conf_text"]:
+                    refuse(f"{work['conf_file']} holds other settings: it would take them away")
+        except FileNotFoundError:
+            pass
+    try:
+        with open(LIVE) as f:
+            live = {"works": [], "state_file": "", "textfile": "", **json.load(f)}
+        theirs, held_by = places(live), {w.get("conf_file") for w in live["works"]}
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        refuse(f"{LIVE} cannot be read, so whether it is another window's is not known: {e}")
+    if cfg["name"] == live.get("name"):
+        refuse(f"the name {cfg['name']} is the live window's")
+    for place in theirs:
+        if under(place, [tree]) or under(tree, [place]):
+            refuse(f"{tree} holds or is in {place}, the live window's")
+    for work in settings:
+        if work["conf_file"] in held_by:
+            refuse(f"{work['conf_file']} is the live window's")
 
 
 # --- The host: every side effect, so the run is tested without one ---------------------
@@ -866,7 +929,6 @@ class Run:
         self.mode = cfg.get("mode", enforcement.ENFORCE)
         self.acts = enforcement.acts(self.mode)
         self.state = self.load()
-        self.notes = []
         self._slack = slack
 
     # what the works need stopped
@@ -906,7 +968,14 @@ class Run:
                      "work": state.get("work", {})}  # fmt: skip
         if state.get("phase") == "idle" and not state.get("prepared"):
             state["end"] = self.cfg["end"]  # one changed before the start is the end now
-        for name, empty in (("steps", []), ("marks", {}), ("told", {}), ("work", {})):
+        for name, empty in (
+            ("steps", []),
+            ("marks", {}),
+            ("told", {}),
+            ("work", {}),
+            ("notes", []),
+            ("skipped", []),
+        ):
             state.setdefault(name, empty)
         state.setdefault("end", self.cfg["end"])
         return state
@@ -947,9 +1016,11 @@ class Run:
         return "begin" in mark and "end" not in mark
 
     def note(self, text):
-        """Something an administrator should read that does not stop the window."""
+        """Something an administrator should read that does not stop the window; kept with its
+        state, for the look that ends it may be another one."""
         self.host.log(f"note: {text}")
-        self.notes.append(text)
+        if text not in self.state["notes"]:
+            self.state["notes"].append(text)
 
     def end(self):
         return when(self.state["end"])
@@ -977,13 +1048,14 @@ class Run:
             self.state["phase"] != "idle" or bool(self.state.get("prepared"))
         )
 
-    def may_take(self):
+    def may_take(self, by=""):
         """Why this window may take nothing now, "" when it may. The one answer for every
         step that takes (take()), read from the clock, the config and the go-ahead on record,
         never from how far the state file says the window came. A rehearsal takes only what
-        was made for it."""
+        was made for it (check_rehearsal), so nothing that is taken BY a program of the host:
+        the live scontrol, scancel or loginctl knows no rehearsal."""
         if self.rehearsal:
-            return ""
+            return f"it is a rehearsal, and {by} is the live cluster's" if by else ""
         if not self.start:
             return "no window is set"
         if self.state["phase"] in FINAL:
@@ -998,12 +1070,12 @@ class Run:
             return f"it is not confirmed as it is set now (`{self.command()} confirm`)"
         return ""
 
-    def take(self, what):
-        """Refused unless the window may do WHAT now. Each function that takes calls it right
+    def take(self, what, by=""):
+        """Refused unless the window may do WHAT now, BY a program of the host. Each function that takes calls it right
         before it does, so a step never rests on what an earlier one looked at, and a new one
         that forgets it fails test_maintenance_window.py (Taking)."""
         enforcement.require(self.mode, what)
-        why = self.may_take()
+        why = self.may_take(by)
         if why:
             raise Refused(f"the window {self.cfg['start']} may not {what}: {why}")
 
@@ -1104,7 +1176,7 @@ class Run:
                 f"on {self.mode}: {len(ids)} jobs{where} would be cancelled ({', '.join(ids)}); none was"
             )
             return
-        self.take(f"cancel {len(ids)} jobs{where}")
+        self.take(f"cancel {len(ids)} jobs{where}", by="scontrol")
         self.step(f"cancel {len(ids)} jobs{where}")
         targets = [j for j in jobs if str(j["job_id"]) in ids]
         # Each marked first, as every cancel of the cluster's (cluster_tools.ladder): the
@@ -1119,7 +1191,7 @@ class Run:
                 self.note(
                     f"marking job {job['job_id']} before its cancel failed: {err.strip() or f'exit {rc}'}"
                 )
-        self.take(f"cancel {len(ids)} jobs{where}")  # the marks may have taken a while
+        self.take(f"cancel {len(ids)} jobs{where}", by="scancel")  # the marks may have taken a while
         # A component 0 of a heterogeneous job takes the whole job: it cannot go alone.
         rc, _, err = slurm.cancel(targets, self.host.slurm)
         if rc != 0:
@@ -1185,25 +1257,33 @@ class Run:
         return f"{len(ids)} jobs still run{where} ({listed})"
 
     def reservation(self):
+        """The window's reservation, {} when Slurm says there is none, None when it does not
+        say: read as none, a silent Slurm had the cluster said open behind a reservation that
+        stood."""
         if self.rehearsal:
             return {}
         rc, out, _ = self.host.slurm(
             "scontrol", "show", "reservation", self.cfg["name"], "--oneliner", timeout=60
         )
-        return reservation(out) if rc == 0 else {}
+        if rc != 0 and f"Reservation {self.cfg['name']} not found" in out:
+            return {}
+        return reservation(out) or None if rc == 0 else None
 
     def extend(self, until):
-        """The window's end (and the reservation, when there is one) moved to UNTIL."""
-        self.take(f"keep the cluster closed until {stamp(until)}")
+        """The window's end (and the reservation, when there is one) moved to UNTIL; whether
+        it was: an end the reservation does not have is none."""
+        self.take(f"keep the cluster closed until {stamp(until)}", by="scontrol")
+        there = self.reservation()
+        if there != {}:
+            rc, _, err = self.host.slurm(
+                "scontrol", "update", f"ReservationName={self.cfg['name']}", f"EndTime={stamp(until)}"
+            )
+            if rc != 0:
+                self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
+                return False
         self.state["end"] = stamp(until)
         self.save()
-        if not self.reservation():
-            return
-        rc, _, err = self.host.slurm(
-            "scontrol", "update", f"ReservationName={self.cfg['name']}", f"EndTime={stamp(until)}"
-        )
-        if rc != 0:
-            self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
+        return True
 
     def tick(self):
         """Called before each work (carry): a work begun within ten minutes of the
@@ -1214,16 +1294,22 @@ class Run:
             return
         if self.host.now() >= self.end() - 600:
             until = self.end() + self.cfg["extend_minutes"] * 60
-            self.extend(until)
-            self.say(line_extended(self.cfg["title"], until))
-            self.metrics()
+            if self.extend(until):
+                self.say(line_extended(self.cfg["title"], until))
+                self.metrics()
 
     def open(self):
-        if self.reservation():
+        """The reservation gone, as Slurm says it: nothing else is an open cluster."""
+        there, err = self.reservation(), ""
+        if there:
             rc, _, err = self.host.slurm("scontrol", "delete", f"ReservationName={self.cfg['name']}")
-            if rc != 0:
-                raise Hold(f"the reservation {self.cfg['name']} could not be removed: {err}")
-            self.step("reservation removed")
+            there = {} if rc == 0 else self.reservation()
+            if there == {}:
+                self.step("reservation removed")
+        if there is None:
+            raise Unanswered(f"Slurm does not say whether the reservation {self.cfg['name']} stands")
+        if there:
+            raise Hold(f"the reservation {self.cfg['name']} could not be removed: {err}")
 
     # sessions
 
@@ -1252,11 +1338,11 @@ class Run:
         ended, failed, groups = [], [], {}
         for uid, login in self.to_end(users, keep):
             groups[login] = self.host.session_groups(uid)
-            self.take(f"end the login sessions of {login}")
+            self.take(f"end the login sessions of {login}", by="loginctl")
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
             (ended if rc == 0 else failed).append(login)
             if rc == 0:
-                self.take(f"end the processes of {login}'s login sessions")
+                self.take(f"end the processes of {login}'s login sessions", by="loginctl")
                 for group, inode in groups[login].items():
                     self.host.end_group(group, inode)
         if ended:
@@ -1270,7 +1356,7 @@ class Run:
                 self.clear_managers(users, ended)
                 return not failed
             if self.host.now() >= deadline and not killed:
-                self.take(f"kill what is left of the login sessions of {', '.join(left)}")
+                self.take(f"kill what is left of the login sessions of {', '.join(left)}", by="loginctl")
                 for login in left:
                     for group, inode in groups[login].items():
                         self.host.end_group(group, inode, force=True)
@@ -1425,6 +1511,11 @@ class Run:
     def finish(self, skipped=()):
         """Everything back as its real state takes it, then the cluster opened. Hold
         passes up: the caller keeps the cluster closed."""
+        skipped = [tuple(s) for s in self.state["skipped"]] + [
+            s for s in skipped if [*s] not in self.state["skipped"]
+        ]
+        self.state["skipped"] = [[*s] for s in skipped]
+        self.save()
         for work in self.works:
             work.finish(self)
         for work in self.works:
@@ -1436,7 +1527,7 @@ class Run:
         self.open()
         undone = [w.label for w in self.works if not w.done(self) or w.label in dict(skipped)]
         self.say(line_end(self.cfg["title"], self.host.now()))
-        if undone or self.notes:
+        if undone or self.state["notes"]:
             reasons = "; ".join(f"{label}: {why}" for label, why in skipped)
             self.call(
                 f"Maintenance window {self.cfg['start']}: ended, the cluster is open."
@@ -1445,7 +1536,7 @@ class Run:
                     if undone
                     else ""
                 )
-                + (f" Notes: {'; '.join(self.notes)}." if self.notes else "")
+                + (f" Notes: {'; '.join(self.state['notes'])}." if self.state["notes"] else "")
             )
         self.phase("skipped" if undone else "done", "; ".join(f"{a}: {b}" for a, b in skipped))
 
@@ -1454,8 +1545,7 @@ class Run:
         called. One that may take nothing more (past its end) is not closed for longer."""
         self.host.log(f"held: {why}")
         ends = self.may_take()
-        if not ends:
-            self.extend(self.host.now() + self.cfg["hold_hours"] * 3600)
+        if not ends and self.extend(self.host.now() + self.cfg["hold_hours"] * 3600):
             self.say(line_held(self.cfg["title"]))
         self.call(
             f"Maintenance window {self.cfg['start']} is HELD: {why}. "
@@ -1497,6 +1587,13 @@ class Run:
             self.finish(skipped)
         except Refused as e:  # its start: nothing was taken, the next look goes on from here
             self.host.log(str(e))
+            return CANNOT_RUN
+        except Unanswered as e:
+            self.call(
+                f"Maintenance window {self.cfg['start']} is over, but {e}: the cluster is not said open "
+                "until it does, and every look asks again."
+            )
+            self.save()
             return CANNOT_RUN
         except Hold as e:
             self.hold(str(e))
@@ -1637,7 +1734,8 @@ class Run:
         if self.state["phase"] not in ("waiting", "running"):
             raise Error(f"the window is {self.state['phase']}: only one under way is extended")
         until = self.end() + minutes * 60
-        self.extend(until)
+        if not self.extend(until):
+            raise Error(f"not extended, it still ends {self.state['end']}: {self.state['notes'][-1]}")
         self.say(line_extended(self.cfg["title"], until))
         self.metrics()
 
@@ -1720,7 +1818,7 @@ class Run:
         if self.start:
             # On report nothing is closed: the role makes no reservation.
             needed = self.needs()["jobs"] == ALL and self.acts
-            res = self.reservation() if needed else {}
+            res = (self.reservation() if needed else None) or {}
             reserved = (
                 bool(res)
                 and res.get("StartTime", "")[:16] <= self.cfg["start"]

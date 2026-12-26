@@ -13,7 +13,8 @@ files go to <dir>/<name>. Nothing is ever deleted, there or at the source. Two k
           Compaction), and never writes to a finished one: the age must be past that.
 
 Each is written beside its final name, read back whole and compared with the source, then
-renamed: a name in the archive is a complete copy. The archive directory itself is never
+renamed: a name in the archive is a complete copy. An item that cannot be kept fails the
+run and keeps none of the others back: they are deleted by age whether kept or not. The archive directory itself is never
 made here: on a filesystem not mounted it is missing, and the run fails rather than fill
 the disk under the mount point.
 
@@ -32,6 +33,7 @@ import stat
 import sys
 import tarfile
 import time
+from functools import partial
 from pathlib import Path
 
 from . import config
@@ -47,6 +49,7 @@ DAY = 86400
 PARTIAL = ".partial"
 LOCK = "/run/record-archive"  # held() adds .lock
 CHUNK = 1 << 20
+FAILURES_NAMED = 5  # of the items that could not be kept
 
 
 def load_config(path):
@@ -86,18 +89,18 @@ def _digest(stream):
 def _keep(target, mtime, write, matches):
     """TARGET made by WRITE (a path), kept once MATCHES (a path) says it reads back whole."""
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    partial = target.with_name(target.name + PARTIAL)
+    beside = target.with_name(target.name + PARTIAL)
     try:
-        write(partial)
-        if not matches(partial):
+        write(beside)
+        if not matches(beside):
             raise OSError(f"{target}: does not read back as written")
-        with open(partial, "rb") as done:
+        with open(beside, "rb") as done:
             os.fsync(done.fileno())
-        os.chmod(partial, 0o600)
-        os.utime(partial, (mtime, mtime))
-        os.replace(partial, target)
+        os.chmod(beside, 0o600)
+        os.utime(beside, (mtime, mtime))
+        os.replace(beside, target)
     finally:
-        partial.unlink(missing_ok=True)
+        beside.unlink(missing_ok=True)
 
 
 def keep_file(source, target):
@@ -152,35 +155,67 @@ def due_files(path, before):
     return [(p, f"{p.relative_to(path).as_posix()}.gz") for p, st in _files(path) if st.st_mtime < before]
 
 
-def due_blocks(path, before):
+def due_blocks(path, before, failed):
     """[(block, its name in the archive, its newest sample's time)] of the Prometheus data
-    directory PATH's blocks that end before BEFORE."""
+    directory PATH's blocks that end before BEFORE; one that does not say when is in FAILED."""
     out = []
     for meta in sorted(path.glob("*/meta.json")):
-        about = json.loads(meta.read_text())
-        first, last = about["minTime"] // 1000, about["maxTime"] // 1000
+        try:
+            about = json.loads(meta.read_text())
+            first, last = about["minTime"] // 1000, about["maxTime"] // 1000
+            target = f"{day(first)}_{day(last)}_{about['ulid']}.tar.gz"
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            if meta.exists():  # else removed by age since the look
+                failed.append(f"{meta}: {type(e).__name__}: {e}")
+            continue
         if last < before:
-            out.append((meta.parent, f"{day(first)}_{day(last)}_{about['ulid']}.tar.gz", last))
+            out.append((meta.parent, target, last))
     return out
 
 
+def _each(source, copy, keep, failed):
+    """How many, 0 or 1, of SOURCE this kept: KEEP(SOURCE, COPY) where no copy is there as new
+    as it. One that cannot be kept is in FAILED. One removed or renamed since the look is not
+    here to keep."""
+    try:
+        return keep(source, copy)
+    except (OSError, ValueError, EOFError, tarfile.TarError) as e:
+        if source.exists():
+            failed.append(f"{source}: {type(e).__name__}: {e}")
+        return 0
+
+
+def _new_file(file, copy):
+    if copy.exists() and int(copy.stat().st_mtime) >= int(file.stat().st_mtime):
+        return 0
+    keep_file(file, copy)
+    return 1
+
+
+def _new_block(last, block, copy):
+    if copy.exists():
+        return 0
+    keep_tree(block, copy, last)
+    return 1
+
+
 def archive(root, name, record, now, log=print):
-    """How many items of RECORD this run kept."""
+    """How many items of RECORD this run kept. OSError once all were tried, where some could
+    not be."""
     path, kept, before = Path(record["path"]), 0, now - record["min_age_days"] * DAY
+    failed = []
     if not path.is_dir():
         raise OSError(f"{name}: {path} is no directory")
     if record["kind"] == "blocks":
-        for block, target, last in due_blocks(path, before):
-            if not (root / name / target).exists():
-                keep_tree(block, root / name / target, last)
-                kept += 1
+        for block, target, last in due_blocks(path, before, failed):
+            kept += _each(block, root / name / target, partial(_new_block, last), failed)
     else:
         for file, target in due_files(path, before):
-            copy = root / name / target
-            if not copy.exists() or int(copy.stat().st_mtime) < int(file.stat().st_mtime):
-                keep_file(file, copy)
-                kept += 1
+            kept += _each(file, root / name / target, _new_file, failed)
     log(f"record archive: {name}: {kept} kept")
+    if failed:
+        more = f" and {len(failed) - FAILURES_NAMED} more" if len(failed) > FAILURES_NAMED else ""
+        raise OSError(f"{len(failed)} not kept: {'; '.join(failed[:FAILURES_NAMED])}{more}")
     return kept
 
 

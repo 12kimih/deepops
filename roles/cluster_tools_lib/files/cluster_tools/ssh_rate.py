@@ -41,7 +41,8 @@ import time
 
 from .accounts import is_service
 from . import dates
-from .config import require
+from .config import ConfigError, require
+from .exits import CANNOT_RUN, UNKNOWN
 from .files import write_textfile
 from .prom import key, render
 from .render import span
@@ -86,17 +87,17 @@ def warn_sessions(refuse, fraction):
 def load_config(path):
     cfg = require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
     if "warn_fraction" not in cfg:
-        raise ValueError(f"{path}: warn_fraction is missing")
+        raise ConfigError(f"{path}: warn_fraction is missing")
     cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
     if cfg["mode"] not in MODES:
-        raise ValueError(f"{path}: mode is one of {', '.join(MODES)}")
+        raise ConfigError(f"{path}: mode is one of {', '.join(MODES)}")
     if not 0 < cfg["warn_sessions"] <= cfg["refuse_sessions"]:
-        raise ValueError(f"{path}: warn_sessions is above 0 and at most refuse_sessions")
+        raise ConfigError(f"{path}: warn_sessions is above 0 and at most refuse_sessions")
     if not 0 < cfg["block_minutes"] <= cfg["block_max_minutes"]:
-        raise ValueError(f"{path}: block_minutes is above 0 and at most block_max_minutes")
+        raise ConfigError(f"{path}: block_minutes is above 0 and at most block_max_minutes")
     factor, hours = growth(cfg)
     if factor < 1 or hours < 0:
-        raise ValueError(f"{path}: block_factor is at least 1 and repeat_hours at least 0")
+        raise ConfigError(f"{path}: block_factor is at least 1 and repeat_hours at least 0")
     return cfg
 
 
@@ -123,6 +124,32 @@ def exempt(login, cfg):
     return is_service(account.pw_uid)
 
 
+# Later than any time of a clock: a number past it, or none at all (NaN), is no time.
+NO_TIME = 1e12
+
+
+def _is_time(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < NO_TIME
+
+
+def _record(raw):
+    """What a person's file (RAW, its bytes) holds, whole: each part of its kind, an empty one
+    for a part missing or of another kind. A file nobody can read counts as empty: it would
+    else let its person in uncounted for good, and end every metrics run."""
+    try:
+        data = json.loads(raw.decode() or "{}")
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    times = {k: data[k] if isinstance(data.get(k), list) else [] for k in ("sessions", "refused")}
+    return {
+        **{k: [float(t) for t in found if _is_time(t)] for k, found in times.items()},
+        **{k: float(data[k]) if _is_time(data.get(k)) else 0.0 for k in ("blocked_until", "block_start")},
+        "repeats": int(data["repeats"]) if _is_time(data.get("repeats")) else 0,
+    }
+
+
 class State:
     """A person's file, locked from open to close (with State(...) as s)."""
 
@@ -141,11 +168,7 @@ class State:
             if self._at_path():
                 break
             os.close(self.fd)
-        text = os.read(self.fd, 1 << 20).decode() or "{}"
-        try:
-            self.data = json.loads(text)
-        except ValueError:
-            self.data = {}
+        self.data = _record(os.read(self.fd, 1 << 20))
         return self
 
     def _at_path(self):
@@ -238,7 +261,10 @@ def account(cfg, login, now):
         s.save()
     if allowed:
         return 0
-    print(message(s.data, cfg, now))  # shown by sshd to a password login (the gate logs it)
+    try:  # shown by sshd to a password login (the gate logs it)
+        print(message(s.data, cfg, now), flush=True)
+    except OSError:  # nobody reads it: the login is refused all the same
+        sys.stdout = None  # nor does the interpreter try it again as it ends
     return REFUSE
 
 
@@ -303,7 +329,20 @@ def lift(cfg, login):
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
+    """run() to its exit status, a config it cannot run with and a file it cannot read or
+    write each said in one line. Not by cli.run_main: its imports would be read at every
+    login."""
+    try:
+        return run(list(sys.argv[1:] if argv is None else argv))
+    except ConfigError as e:
+        print(f"ssh-rate: {e}", file=sys.stderr)
+        return CANNOT_RUN
+    except OSError as e:
+        print(f"ssh-rate: {e.filename}: {e.strerror}" if e.filename else f"ssh-rate: {e}", file=sys.stderr)
+        return UNKNOWN
+
+
+def run(argv):
     if len(argv) == 3 and argv[1] == "lift":
         return lift(load_config(argv[0]), argv[2])
     if len(argv) != 2 or argv[1] not in ("account", "session", "metrics"):

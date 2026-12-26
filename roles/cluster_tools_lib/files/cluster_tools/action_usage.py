@@ -99,14 +99,19 @@ def main(argv=None):
 
     args, theme = COMMAND.parse(argv)
     if args.brief:
+        lines = ""
         try:
             user, _, _, prom = context(args.user, timeout=BRIEF_TIMEOUT)
             now = time.time()
             window, got = found(prom, user, now) if prom else (0, [])
-            sys.stdout.write(text(user, window, got, theme, now, brief=True))
+            lines = text(user, window, got, theme, now, brief=True)
         except Exception:  # noqa: BLE001 - a login never fails for it, nor shows a trace
             pass
-        return 0
+
+        def said():
+            sys.stdout.write(lines)
+
+        return run_main("usage actions", said)  # which ends quietly where nobody reads it
 
     def body():
         user, _, _, prom = context(args.user)

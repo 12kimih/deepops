@@ -39,7 +39,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node01",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797500000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 54,
@@ -69,7 +76,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=54,mem=233280M"
+   "tres_used": "cpu=54,mem=233280M",
+   "address": "node02",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797503600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 104,
@@ -99,7 +113,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node03",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797507200,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 32,
@@ -129,7 +150,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=32,mem=135G"
+   "tres_used": "cpu=32,mem=135G",
+   "address": "node04",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797510800,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 60,
@@ -159,7 +187,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=60,mem=259200M"
+   "tres_used": "cpu=60,mem=259200M",
+   "address": "node05",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797514400,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -189,7 +224,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node06",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797518000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 88,
@@ -219,7 +261,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=88,mem=380160M"
+   "tres_used": "cpu=88,mem=380160M",
+   "address": "node07",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797521600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 74,
@@ -249,7 +298,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=74,mem=319680M"
+   "tres_used": "cpu=74,mem=319680M",
+   "address": "node08",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797525200,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 104,
@@ -279,7 +335,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node09",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797528800,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 104,
@@ -309,7 +372,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node10",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797532400,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 104,
@@ -339,7 +409,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node11",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797536000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 104,
@@ -369,7 +446,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": "cpu=104,mem=449280M"
+   "tres_used": "cpu=104,mem=449280M",
+   "address": "node12",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797539600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -399,7 +483,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node13",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797543200,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -429,7 +520,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node14",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797546800,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -459,7 +557,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node15",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797550400,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -489,7 +594,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node16",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797554000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -519,7 +631,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node17",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797557600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -549,7 +668,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node18",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797561200,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -579,7 +705,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node19",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797564800,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 0,
@@ -609,7 +742,14 @@
    ],
    "threads": 2,
    "tres": "cpu=104,mem=503G,billing=104",
-   "tres_used": ""
+   "tres_used": "",
+   "address": "node20",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797568400,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -640,7 +780,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node21",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797572000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -671,7 +818,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node22",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797575600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -702,7 +856,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node23",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797579200,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -733,7 +894,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node24",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797582800,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -764,7 +932,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node25",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797586400,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -795,7 +970,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node26",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797590000,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 192,
@@ -826,7 +1008,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
-   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8",
+   "address": "node27",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797593600,
+    "set": true
+   },
+   "reservation": ""
   },
   {
    "alloc_cpus": 96,
@@ -856,7 +1045,14 @@
    ],
    "threads": 2,
    "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a30=8",
-   "tres_used": "cpu=96,mem=870G,gres/gpu=4,gres/gpu:a30=4"
+   "tres_used": "cpu=96,mem=870G,gres/gpu=4,gres/gpu:a30=4",
+   "address": "node28",
+   "boot_time": {
+    "infinite": false,
+    "number": 1797597200,
+    "set": true
+   },
+   "reservation": ""
   }
  ]
 }

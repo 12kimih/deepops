@@ -80,7 +80,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798265379,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -162,7 +173,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -244,7 +266,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=6,mem=25920M,node=1,billing=6",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -337,7 +370,18 @@
    "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1797708008,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -419,7 +463,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798273791,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -501,7 +556,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798285393,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -596,7 +662,18 @@
    "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a30=4",
    "tres_per_node": "gres/gpu:a30:4",
    "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a30=4",
-   "user_name": "user314"
+   "user_name": "user314",
+   "end_time": {
+    "infinite": false,
+    "number": 1798317003,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -678,7 +755,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798290900,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -760,7 +848,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:8",
    "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
-   "user_name": "user124"
+   "user_name": "user124",
+   "end_time": {
+    "infinite": false,
+    "number": 1798495200,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -842,7 +941,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:8",
    "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
-   "user_name": "user210"
+   "user_name": "user210",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -937,7 +1047,18 @@
    "tres_alloc_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
    "tres_per_node": "gres/gpu:a10:8",
    "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
-   "user_name": "user273"
+   "user_name": "user273",
+   "end_time": {
+    "infinite": false,
+    "number": 1798246016,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -1019,7 +1140,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4,license/high=1",
-   "user_name": "user95"
+   "user_name": "user95",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -1101,7 +1233,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:8",
    "tres_req_str": "cpu=192,mem=870G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
-   "user_name": "user304"
+   "user_name": "user304",
+   "end_time": {
+    "infinite": false,
+    "number": 1798332416,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1194,7 +1337,18 @@
    "tres_alloc_str": "cpu=2,mem=8640M,node=1,billing=2",
    "tres_per_node": "",
    "tres_req_str": "cpu=2,mem=8640M,node=1,billing=2",
-   "user_name": "user59"
+   "user_name": "user59",
+   "end_time": {
+    "infinite": false,
+    "number": 1798712337,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1287,7 +1441,18 @@
    "tres_alloc_str": "cpu=2,mem=8640M,node=1,billing=2",
    "tres_per_node": "",
    "tres_req_str": "cpu=2,mem=8640M,node=1,billing=2",
-   "user_name": "user274"
+   "user_name": "user274",
+   "end_time": {
+    "infinite": false,
+    "number": 1798250956,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1380,7 +1545,18 @@
    "tres_alloc_str": "cpu=104,mem=449280M,node=1,billing=104",
    "tres_per_node": "",
    "tres_req_str": "cpu=104,mem=449280M,node=1,billing=104",
-   "user_name": "user80"
+   "user_name": "user80",
+   "end_time": {
+    "infinite": false,
+    "number": 1798396492,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -1462,7 +1638,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4,license/high=1",
-   "user_name": "user63"
+   "user_name": "user63",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1555,7 +1742,18 @@
    "tres_alloc_str": "cpu=8,mem=34560M,node=1,billing=8",
    "tres_per_node": "",
    "tres_req_str": "cpu=8,mem=34560M,node=1,billing=8",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 1798236460,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1648,7 +1846,18 @@
    "tres_alloc_str": "cpu=16,mem=67.50G,node=1,billing=16",
    "tres_per_node": "",
    "tres_req_str": "cpu=16,mem=67.50G,node=1,billing=16",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 1798238085,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1730,7 +1939,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=48,mem=202.50G,node=1,billing=48",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1823,7 +2043,18 @@
    "tres_alloc_str": "cpu=24,mem=103680M,node=1,billing=24",
    "tres_per_node": "",
    "tres_req_str": "cpu=24,mem=103680M,node=1,billing=24",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 1798240570,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1905,7 +2136,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=100,mem=432000M,node=1,billing=100",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 1798236836,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -1987,7 +2229,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user114"
+   "user_name": "user114",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2069,7 +2322,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -2151,7 +2415,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2233,7 +2508,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2326,7 +2612,18 @@
    "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1797705320,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2408,7 +2705,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798286051,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -2490,7 +2798,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2572,7 +2891,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798273839,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -2654,7 +2984,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -2736,7 +3077,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2818,7 +3170,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -2900,7 +3263,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -2982,7 +3356,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -3064,7 +3449,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -3146,7 +3542,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798302600,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "cpu",
@@ -3228,7 +3635,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "",
    "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -3323,7 +3741,18 @@
    "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user132"
+   "user_name": "user132",
+   "end_time": {
+    "infinite": false,
+    "number": 1798247379,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   },
   {
    "account": "gpu",
@@ -3405,7 +3834,18 @@
    "tres_alloc_str": "",
    "tres_per_node": "gres/gpu:a10:4",
    "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
-   "user_name": "user220"
+   "user_name": "user220",
+   "end_time": {
+    "infinite": false,
+    "number": 1798279200,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "admin_comment": ""
   }
  ],
  "meta": {
