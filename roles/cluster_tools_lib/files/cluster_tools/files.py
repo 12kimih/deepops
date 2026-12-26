@@ -60,6 +60,15 @@ _AT_FDCWD, _RENAME_NOREPLACE = -100, 1
 _libc = ctypes.CDLL(None, use_errno=True)
 
 
+def set_aside(path):
+    """Move the damaged state file PATH to PATH.bad.<time>, never written over, so what it
+    holds can be read back by a person; its new name. For the one that holds its lock, or a
+    whole file another process has just put there would go instead."""
+    aside = f"{path}.bad.{int(time.time())}"
+    os.replace(path, aside)
+    return aside
+
+
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):
     """Rename SRC to DST (each relative to its directory descriptor, when given), which must
     not be there: FileExistsError when it is. A plain rename replaces what somebody makes at

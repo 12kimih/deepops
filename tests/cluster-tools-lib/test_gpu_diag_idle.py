@@ -4,6 +4,7 @@ jobs and reservations by slurmctld's own rules (Cluster); nothing is run."""
 
 import contextlib
 import functools
+import io
 import json
 import os
 import random
@@ -620,6 +621,51 @@ class Look(unittest.TestCase):
             c.look(self.cfg, only="nosuch")
         c.nodes["c"].update(flags={"DRAIN"}, reason="fan")
         self.assertIn("left alone: fan", c.look(self.cfg, only="c")[0])
+
+    def test_a_damaged_state_file_is_set_aside_and_the_looks_go_on(self):
+        """Cut short, or of another shape: each look and each publish ended in a traceback, and
+        no node was diagnosed again until somebody removed the file by hand."""
+        whole = {"result": "pass", "failed": [], "attempted": NOW - gd.DAY, "diagnosed": NOW - gd.DAY}
+        damaged = {
+            '{"looked": 1, "nod': set(),
+            "": set(),
+            "\x00" * 64: set(),
+            "[]": set(),
+            "null": set(),
+            '{"nodes": []}': set(),
+            '{"seen": 3, "nodes": {"whole": %s}}' % json.dumps(whole): {"whole"},
+            '{"looked": "then"}': set(),
+            '{"looked": NaN}': set(),
+            json.dumps({"nodes": {"whole": whole, "other": {"diagnosed": NOW}}}): {"whole"},
+            json.dumps({"nodes": {"whole": whole, "other": "pass"}}): {"whole"},
+            json.dumps({"nodes": {"other": {**whole, "diagnosed": "then"}}}): set(),
+            json.dumps({"nodes": {"other": {**whole, "failed": [3]}}}): set(),
+            json.dumps({"seen": {"other": None}, "reserved": {"other": "soon"}}): set(),
+        }
+        for text, known in damaged.items():
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                cfg, said = config(d), io.StringIO()
+                state = Path(cfg["state_file"])
+                state.write_text(text)
+                with contextlib.redirect_stderr(said):
+                    gd.publish(cfg, gd.read_state(cfg))
+                self.assertEqual(state.read_text(), text, "a reader without the lock moves nothing")
+                self.assertIn(f"{state}: ", said.getvalue())
+                c = Cluster("whole", "other")
+                with contextlib.redirect_stderr(said):
+                    c.look(cfg)
+                self.assertEqual([n for n, _ in c.diagnosed], ["other"])
+                self.assertEqual(set(json.loads(state.read_text())["nodes"]), known | {"other"})
+                aside = [p.read_text() for p in state.parent.glob(state.name + ".bad.*")]
+                self.assertEqual(aside, [text], "what it held can be read back")
+                self.assertIn("set aside as ", said.getvalue())
+
+    def test_a_dry_run_leaves_a_damaged_state_file_as_it_is(self):
+        state = Path(self.cfg["state_file"])
+        state.write_text("{")
+        with contextlib.redirect_stderr(io.StringIO()):
+            Cluster("a").look(self.cfg, dry_run=True)
+        self.assertEqual((state.read_text(), list(state.parent.glob("*.bad.*"))), ("{", []))
 
     def test_a_dry_run_changes_nothing(self):
         c = Cluster("idle", "busy")
