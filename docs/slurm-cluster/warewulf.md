@@ -178,7 +178,9 @@ drained first); it runs only on the machine running Ansible, through the node's 
   taken out of a group, a shell set to nologin) never reached a booted node. The runtime
   overlay holds templates that merge as syncuser does, the server's files first
   (`warewulf_accounts_from_server`, on by default), and the nodes fetch it again while
-  they run. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
+  they run. A group several service accounts share (`system_groups`) keeps the members of
+  both, as an account only the image has is in no line of the server's; every other
+  group's members are the server's alone. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
   password logins and an administrator's sudo password where no directory holds them.
   A path unit on the server (`warewulf-accounts.path`, `warewulf_syncuser_rebuild`)
   builds the overlays again when one of the four files changes, which Warewulf's own

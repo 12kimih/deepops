@@ -330,7 +330,11 @@
 # names only the image has, the first line of a name kept (UniqueField, as Warewulf's own
 # passwd.ww joins). A template is rendered when the overlay is built, so the nodes get
 # the server's current files; the runtime overlay holds them, fetched again while the
-# nodes run. Warewulf's syncuser overlay comes before it in the profile (warewulf_profile),
+# nodes run. A group several service accounts share (roles/system_accounts,
+# system_groups) keeps the members of both: an account only the image has (a login node's)
+# is in no line of the server's, so the server's line alone took it out of its group a
+# minute after every deploy. Any other group's members are the server's alone, or one
+# taken out of docker or wheel there stayed in it on the nodes. Warewulf's syncuser overlay comes before it in the profile (warewulf_profile),
 # so these files are the ones the nodes get.
 - name: Give the nodes the server's accounts
   ansible.builtin.copy:
@@ -338,7 +342,22 @@
       {% raw %}{{- $sources := list }}
       {{- $sources = append $sources (Include (printf "%s/%s" .Paths.Sysconfdir "{% endraw %}{{ item.name }}{% raw %}") | trim) }}
       {{- $sources = append $sources (IncludeFrom $.ImageName "/etc/{% endraw %}{{ item.name }}{% raw %}" | trim) }}
-      {{- join "\n" $sources | UniqueField ":" 0 | trim }}{% endraw %}
+      {{- $shared := splitList " " "{% endraw %}{{ system_groups | sort | join(' ') if item.name in ['group', 'gshadow'] else '' }}{% raw %}" }}
+      {{- $lines := list }}
+      {{- range $line := join "\n" $sources | UniqueField ":" 0 | trim | splitList "\n" }}
+      {{- $fields := splitList ":" $line }}
+      {{- if and (eq (len $fields) 4) (has (index $fields 0) $shared) }}
+      {{- $members := list }}
+      {{- range $other := join "\n" $sources | splitList "\n" }}
+      {{- if hasPrefix (printf "%s:" (index $fields 0)) $other }}
+      {{- $members = concat $members (splitList ":" $other | last | splitList ",") }}
+      {{- end }}
+      {{- end }}
+      {{- $line = printf "%s:%s" (initial $fields | join ":") ($members | uniq | compact | join ",") }}
+      {{- end }}
+      {{- $lines = append $lines $line }}
+      {{- end }}
+      {{- join "\n" $lines }}{% endraw %}
     dest: "{{ _warewulf_account_template_dir }}/{{ item.name }}.ww"
     owner: root
     group: root
