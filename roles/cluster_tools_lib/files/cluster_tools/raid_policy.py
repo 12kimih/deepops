@@ -60,9 +60,11 @@ Cache column), disk_cache its property. A vds entry no drive matches is refused,
 typo never passes as a policy held. Python 3.9 or newer, standard library only.
 """
 
+import calendar
 import re
 import sys
 import time
+from datetime import datetime
 
 from . import config
 from .cli import run_main
@@ -136,11 +138,12 @@ def _check_settings(path, where, settings):
 
 
 def _start_hours(text):
-    """A start's hours since the epoch, by the calendar alone (the controller's clock)."""
-    import calendar
-
-    y, m, d, h = (int(x) for x in START.fullmatch(text).groups())
-    return calendar.timegm((y, m, d, h, 0, 0)) // 3600
+    """A start's hours since the epoch, by the calendar alone (the controller's clock);
+    ValueError for one the calendar does not have."""
+    given = START.fullmatch(str(text))
+    if not given:
+        raise ValueError(f"not a start: {text!r}")
+    return calendar.timegm(datetime(*map(int, given.groups())).timetuple()) // 3600
 
 
 def _check_schedules(path, cfg):
@@ -156,20 +159,24 @@ def _check_schedules(path, cfg):
             raise config.ConfigError(
                 f"{path}: {name}.mode is one of {', '.join(rules['modes'])}, not {want['mode']!r}"
             )
-        delay = want.get("delay_hours")
-        if delay is not None and (not isinstance(delay, int) or isinstance(delay, bool) or delay < 1):
+        delay = want.get("delay_hours", 1)
+        if not isinstance(delay, int) or isinstance(delay, bool) or delay < 1:
             raise config.ConfigError(f"{path}: {name}.delay_hours is a whole number of hours, 1 or more")
-        if "start" in want and not START.fullmatch(str(want["start"])):
-            raise config.ConfigError(f'{path}: {name}.start is "YYYY/MM/DD HH", not {want["start"]!r}')
-        rate = want.get("rate")
-        if rate is not None and (
-            not isinstance(rate, int) or isinstance(rate, bool) or not 1 <= rate <= cfg["rate_max"]
-        ):
+        try:
+            _start_hours(want.get("start", "2000/01/01 00"))
+        except ValueError:
+            raise config.ConfigError(
+                f'{path}: {name}.start is "YYYY/MM/DD HH", not {want["start"]!r}'
+            ) from None
+        rate = want.get("rate", 1)
+        if not isinstance(rate, int) or isinstance(rate, bool) or not 1 <= rate <= cfg["rate_max"]:
             raise config.ConfigError(
                 f"{path}: {name}.rate is a percent from 1 to rate_max ({cfg['rate_max']})"
             )
         if want.get("mode", "off") != "off" and not {"delay_hours", "start"} <= set(want):
             raise config.ConfigError(f"{path}: {name} on needs its delay_hours and start")
+        if "mode" not in want and {"delay_hours", "start"} & set(want):
+            raise config.ConfigError(f"{path}: {name}'s delay_hours and start need its mode")
     pr, cc = cfg["patrol_read"], cfg["consistency_check"]
     if pr.get("mode", "off") != "off" and cc.get("mode", "off") != "off":
         period, gap = pr["delay_hours"], cfg["gap_hours"]
