@@ -234,6 +234,10 @@ class Base(unittest.TestCase):
         (d / "tmp").chmod(0o1777)
         mw.WORKS["stop"] = Stop
         self.addCleanup(mw.WORKS.pop, "stop")
+        self.live = d / "live.json"  # never the host's own
+        patch = mock.patch.object(mw, "LIVE", str(self.live))
+        patch.start()
+        self.addCleanup(patch.stop)
         Stop.fate, Stop.is_done, Stop.carried = None, False, 0
 
     def move(self, **more):
@@ -272,6 +276,10 @@ class Base(unittest.TestCase):
             if isinstance(work, mw.PrivateDirs):
                 work.parent = (UID, 0o755)  # a test's instance parent is its own
         return run, chat
+
+    def rehearsal(self):
+        """The settings of a rehearsal: its state file in the directory that holds the rest."""
+        return {"rehearsal": True, "name": "rehearsal", "state_file": str(self.w.dir / "state.json")}
 
     def words(self):
         return [" ".join(c) for c in self.w.calls]
@@ -867,8 +875,13 @@ class TheRun(Base):
             self.assertEqual(host.sshd_addresses(80), [])
 
     def test_a_rehearsal_never_reaches_slurm_logind_or_slack(self):
-        run, _ = self.started([self.move(), self.private()], rehearsal=True, token_file="/nonexistent")
+        run, _ = self.started([self.move(), self.private()], token_file="/nonexistent", **self.rehearsal())
         run._slack = None
+        for by in ("scancel", "scontrol", "loginctl"):  # each of its own calls is left out, too
+            with self.assertRaisesRegex(mw.Refused, f"{by} is the live cluster's"):
+                run.take("take something", by=by)
+        with self.assertRaises(mw.Refused):
+            run.extend(mw.when(END) + 3600)
         self.assertEqual(run.works_now(), 0)
         self.assertEqual([c for c in self.w.calls if c[0] != "prove"], [], "no job, session or reservation")
         self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice").is_dir())
@@ -1140,7 +1153,7 @@ class TheRun(Base):
         # a rehearsal never cancels, whatever its state says
         calls = len(self.w.calls)
         rehearsal, _ = self.started(
-            [self.move()], rehearsal=True, start="2026-12-16T02:00", end="2026-12-16T10:00"
+            [self.move()], start="2026-12-16T02:00", end="2026-12-16T10:00", **self.rehearsal()
         )
         rehearsal.works_now()
         self.assertEqual([c for c in self.w.calls[calls:] if c[0] != "prove"], [])
@@ -1625,10 +1638,16 @@ class Taking(Base):
                 asked = False  # since the last step that took
                 for call in sorted(calls, key=lambda c: (c.lineno, c.col_offset)):
                     what = self.takes(call)
+                    if ast.unparse(call.func) in ("self.take", "run.take"):
+                        by = next((k.value.value for k in call.keywords if k.arg == "by"), "")
                     if what:
                         seen.add(what)
+                        programs = {"slurm.cancel": "scancel", "slurm.comment": "scontrol",
+                                    "self.host.end_group": "loginctl"}  # fmt: skip
+                        program = programs.get(what, what.split()[0] if " " in what else "")
                         where = f"{owner.name}.{function.name}, line {call.lineno}"
                         self.assertTrue(asked, f"{where}: {what} without take() right before it")
+                        self.assertEqual(by, program, f"{where}: {what} is taken by {program}")
                     asked = not what and (asked or ast.unparse(call.func) in ("self.take", "run.take"))
         self.assertLessEqual({"slurm.cancel", "loginctl terminate-user", "scontrol update", "work.carry", "self.host.end_group",
                               "move_to_owners.apply", "private_dirs.activate", "private_dirs.migrate", "run.mark"}, seen)  # fmt: skip
@@ -1727,6 +1746,59 @@ class OneRunAtATime(Base):
 
 
 class Config(Base):
+    def test_a_rehearsal_shares_nothing_with_the_live_window(self):
+        """It asks for no go-ahead: `"rehearsal": true` over the live window's own paths would
+        have moved people's directories with nobody's word for it."""
+        works, own = [self.move(), self.private()], self.rehearsal()
+        self.config(works, **own)
+        d = str(self.w.dir)
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        out = elsewhere.name
+        (self.w.dir / "link").symlink_to(out)
+        for why, change in (
+            ("is not in", {"state_file": f"{out}/state.json"}),
+            ("is not in", {"textfile": f"{out}/mw.prom"}),
+            ("is not in", {"works": [self.move(source=out)]}),
+            ("is not in", {"works": [self.move(source=f"{d}/link")]}),
+            ("is not in", {"works": [self.move(home_root=out)]}),
+            ("is not in", {"works": [self.private(paths=[out])]}),
+            ("would name", {"works": [self.private(conf_text=f"{out} {out}-inst/ user root\n")]}),
+            ("a directory made for it", {"state_file": "/state.json"}),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(mw.config.ConfigError, why):
+                self.config(change.pop("works", works), **{**own, **change})
+        (self.w.dir / "namespace.conf").write_text("/tmp /tmp-inst/ user root\n")
+        with self.assertRaisesRegex(mw.config.ConfigError, "holds other settings"):
+            self.config(works, **own)
+        (self.w.dir / "namespace.conf").unlink()
+        live = {
+            "name": "maintenance",
+            "state_file": f"{out}/state.json",
+            "textfile": f"{out}/mw.prom",
+            "works": [],
+        }
+        for why, change in (
+            ("", {}),
+            ("the name rehearsal is the live window's", {"name": "rehearsal"}),
+            ("the live window's", {"state_file": f"{d}/other.json"}),
+            ("the live window's", {"textfile": f"{d}/other.prom"}),
+            ("the live window's", {"works": [self.move(home_root=out)]}),
+            ("the live window's", {"works": [self.move(source=str(self.w.dir.parent), home_root=out)]}),
+            ("the live window's", {"works": [{"kind": "private_dirs", "conf_file": f"{d}/namespace.conf"}]}),
+        ):
+            self.live.write_text(json.dumps({**live, **change}))
+            with self.subTest(live=change):
+                if not why:
+                    self.config(works, **own)
+                    continue
+                with self.assertRaisesRegex(mw.config.ConfigError, why):
+                    self.config(works, **own)
+        for text in ("{", "[]", "3", '{"works": 3}', '{"works": ["x"]}'):
+            self.live.write_text(text)
+            with self.subTest(live=text), self.assertRaisesRegex(mw.config.ConfigError, "cannot be read"):
+                self.config(works, **own)
+
     def test_a_window_is_whole_and_its_works_known(self):
         for bad in (
             {"start": START, "end": ""},
