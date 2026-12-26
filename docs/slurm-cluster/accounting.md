@@ -258,8 +258,13 @@ until its last job has ended:
 2. Name the old one in `slurm_qos_renamed` (`{long: low}`) and take it out of
    `slurm_job_submit_policy`, so new jobs get the new name alone. `qos`, `sq`, `usage` and
    the user pages show the new name only.
-3. Move the waiting jobs: `scontrol update jobid=<ids> qos=low`, as root with the licenses
-   the submit policy would have put on them (`licenses=cpu:<CPUs>`), as root's changes pass it.
+3. The waiting jobs move by themselves within five minutes, and so do those that come back
+   to wait on the old name later, preempted or requeued: the alerts run of
+   `roles/slurm_usage_report` gives each the new name and, where the submit policy puts one
+   on CPU-only jobs (`cpu_job_license`), the license it lacks. Its journal names each.
+   Where that role does not run, as root: `scontrol update jobid=<id> qos=low`, with
+   `licenses=cpu:<CPUs>` where there is one. An array is named with its tasks alone,
+   `366724_[86-92]`, as `scontrol` refuses the `%9` that `squeue` writes after them.
 4. When `sacct` and `squeue` have no unfinished job on the old name, take it out of the
    accounting file, `AllowQos` and `slurm_qos_renamed`. A deploy that finds a job still on
    it keeps it and says so.
