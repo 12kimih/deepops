@@ -29,7 +29,10 @@ cheaper first:
      feed or this controller itself, never as many operating systems at the same time,
      and none is cycled (held).
 
-On enforce the node is first set DOWN with a reason ("node-recovery: ..."), so Slurm
+On enforce the cycle is first written to the state file, whatever comes of it: one that
+cannot be written is not done, and one the BMC did not confirm in time still starts the
+cooldown and counts for the cap, for the node may be booting. Runs take turns (a lock on
+the state file). The node is then set DOWN with a reason ("node-recovery: ..."), so Slurm
 gives it no job and requeues or ends what it held, then its BMC power-cycles it. When the
 node boots and slurmd registers, Slurm returns it to service by itself where
 ReturnToService is 2; with 1 or 0 it stays DOWN for a person, as the site set. On report
@@ -58,6 +61,7 @@ import time
 from . import config, enforcement, proc, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
+from .files import held as alone
 from .files import write_atomic
 from .prom import series
 
@@ -256,9 +260,11 @@ def set_down(name, reason, run=slurm.run):
     run("scontrol", "update", f"nodename={name}", "state=down", f"reason={reason}")
 
 
-def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, down=set_down):
+def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, down=set_down, save=None):
     """Cycle each due node (enforce), say what report would, and leave each capped node
-    DOWN with its reason; FOUND is updated with what was done."""
+    DOWN with its reason; FOUND is updated with what was done. SAVE() writes KEPT before a
+    BMC is asked, and raises where it cannot: a cycle nobody would remember is repeated
+    at every run, on a node that is booting."""
     by_name = {n["name"]: n for n in nodes}
     acting = enforcement.acts(cfg["mode"]) and not dry_run
     for name, status in sorted(found.items()):
@@ -269,20 +275,23 @@ def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, do
             log(f"node-recovery: {name}: would power-cycle it (not responding {held_for // 60} min, no answer, "
                 f"power on; mode {cfg['mode']})")  # fmt: skip
         elif status == "due":
+            before = rec["cycles"], rec["last"]
+            rec["cycles"], rec["last"] = [*rec["cycles"], int(now)], int(now)
+            if save:
+                save()
             try:
                 down(name, f"{REASON}power cycle: not responding {held_for // 60} min, no answer")
             except slurm.Error as e:
+                rec["cycles"], rec["last"] = before  # its BMC was not asked
                 found[name] = "bmc_error"
                 log(f"node-recovery: {name}: not set DOWN, so not cycled: {e}")
                 continue
             ok, text = bmc_call(cfg["targets"][name], cfg, "cycle")
             if not ok:
                 found[name] = "bmc_error"
-                log(f"node-recovery: {name}: set DOWN, but its BMC refused the power cycle: {text}")
+                log(f"node-recovery: {name}: set DOWN, but its BMC did not confirm the power cycle: {text}")
                 continue
-            rec["cycles"].append(int(now))
             rec["total"] += 1
-            rec["last"] = int(now)
             found[name] = "cycled"
             log(f"node-recovery: {name}: power-cycled through its BMC (not responding {held_for // 60} min, "
                 f"cycle {len(recent(rec['cycles'], now, cfg['window_seconds']))} of {cfg['max_cycles']} "
@@ -360,6 +369,13 @@ def probe_with(cfg, log=print):
 
 
 def run(cfg, dry_run=False, now=None, log=print):
+    if dry_run:
+        return one_run(cfg, True, now, log)
+    with alone(cfg["state_file"], "node-recovery"):
+        return one_run(cfg, False, now, log)
+
+
+def one_run(cfg, dry_run, now, log):
     now = time.time() if now is None else now
     kept = read_state(cfg["state_file"])["nodes"]
     nodes = slurm.load("nodes")["nodes"]
@@ -367,7 +383,7 @@ def run(cfg, dry_run=False, now=None, log=print):
     present = {n["name"] for n in nodes} & set(cfg["targets"])
     kept = {n: r for n, r in kept.items() if n in present}
     found = look(nodes, kept, cfg, now, probe_with(cfg, log), log)
-    act(found, nodes, kept, cfg, now, dry_run, log)
+    act(found, nodes, kept, cfg, now, dry_run, log, save=lambda: keep(cfg, kept, now))
     if not dry_run:
         keep(cfg, kept, now)
     return 0
