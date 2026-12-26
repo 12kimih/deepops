@@ -683,7 +683,7 @@ def named(names):
     unknown = set(names) - set(found)
     if unknown:
         sys.exit(f"judge: no cases for {', '.join(sorted(unknown))} (judge/cases has {', '.join(found)})")
-    return names or found
+    return [*dict.fromkeys(names)] or found
 
 
 def programs(names):
