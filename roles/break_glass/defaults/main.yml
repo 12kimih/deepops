@@ -14,19 +14,5 @@ break_glass_users: "{{ people_break_glass }}"
 # own (a vendor's maintenance account) whose every visit is expected.
 break_glass_report_sessions: true
 
-# Where each last-resort account that is local to the host (in its /etc/passwd) has its
-# home, so its SSH login works while the head node is down: sshd changes into the home,
-# and a home on the head node's NFS export (a hard mount) blocks there with the server
-# gone. "": the roster's own place (people_home_root/<login>), on NFS where /home is.
-# A directory on a local filesystem (/var/lib/break-glass) gives each such account
-# <dir>/<login> there, made from /etc/skel; its old home stays as it is. Only the place
-# of the home changes: who may log in, and how, stays as the roster and sshd say. With a
-# directory set, a door (below) or the recovery password (break_glass_password), a host
-# whose files lack the account (a reinstalled one) gets it as the roster declares it.
-# Without the recovery password it has none: an administrator sets one there, as root,
-# and the role refuses the host until then, naming the command. The
-# role then proves the login (files/break-glass-check: account, password, NSS order,
-# home, keys, PAM, motd, none on a network filesystem or the directory server), and with
-# a directory set, or a last-resort door on the host (sshd_door_port, roles/sshd, whose
-# keys, port and opening the proof checks too), refuses a host where the proof fails.
-break_glass_home_root: ""
+# Where their homes are (break_glass_home_root) and their password (break_glass_password):
+# roles/people_defaults, which roles/people reads too.

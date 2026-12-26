@@ -494,15 +494,20 @@ def people_members(people, key):
     return out
 
 
-def people_local_accounts(people, home_root="/home", shell="/bin/bash"):
+def people_local_accounts(people, home_root="/home", shell="/bin/bash", last_resort_root=""):
     """Active people as roles/local_accounts declarations: the roster UID, their own group
-    with its GID (people_gid), the name as the comment, the shell, home under HOME_ROOT."""
+    with its GID (people_gid), the name as the comment, the shell, home under HOME_ROOT; a
+    last-resort account's (role break_glass) under LAST_RESORT_ROOT where one is given."""
+
+    def root(p):
+        return last_resort_root if last_resort_root and "break_glass" in (p.get("roles") or []) else home_root
+
     return {
         name: {
             "uid": p["uid"],
             "gid": people_gid(p),
             "shell": p.get("shell") or shell,
-            "home": f"{home_root}/{name}",
+            "home": f"{root(p)}/{name}",
             "system": False,
             **({"comment": p["name"]} if p.get("name") else {}),
         }

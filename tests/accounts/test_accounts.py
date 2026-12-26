@@ -10,6 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from ansible_yaml import render, role_variables  # noqa: E402
 from repo_scan import Scan, ansible_files, module, tasks  # noqa: E402
 
 
@@ -119,6 +120,22 @@ class Registry(unittest.TestCase):
 
 
 class People(unittest.TestCase):
+    def test_a_last_resort_home_is_where_break_glass_has_it(self):
+        # roles/people put it back below /home at each run: sshd read no key of the home
+        # that had them, and changed into one on a share.
+        roster = {
+            "rescue": {"uid": 1901, "roles": ["break_glass"]},
+            "alice": {"uid": 1001, "roles": ["admin"]},
+        }
+        tasks = yaml.safe_load((ROOT / "roles/people/tasks/main.yml").read_text())
+        make = next(t for t in tasks if t["name"] == "Create or update each active person's account")
+        for root, home in (("/var/lib/break-glass", "/var/lib/break-glass/rescue"), ("", "/home/rescue")):
+            got = render(
+                make["vars"]["local_accounts"],
+                {**role_variables("people_defaults"), "people": roster, "break_glass_home_root": root},
+            )
+            self.assertEqual([got["rescue"]["home"], got["alice"]["home"]], [home, "/home/alice"])
+
     def test_active_people_become_accounts(self):
         got = people.people_local_accounts(EXAMPLE, "/home", "/bin/zsh")
         self.assertEqual(sorted(got), ["alice", "bob", "dave"])
