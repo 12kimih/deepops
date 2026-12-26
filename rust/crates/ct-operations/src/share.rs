@@ -17,7 +17,7 @@
 mod answers;
 
 use std::env;
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::ExitCode;
@@ -49,7 +49,7 @@ const CLIENT: Duration = Duration::from_secs(5);
 /// How long a client waits that finds every descriptor in use.
 const CROWDED: Duration = Duration::from_millis(100);
 /// More of a request is not read: no kind is as long.
-const REQUEST: u64 = 64;
+const REQUEST: usize = 64;
 
 #[expect(
     clippy::needless_pass_by_value,
@@ -202,17 +202,30 @@ fn reply(mut client: &UnixStream, reply: &[u8]) -> io::Result<()> {
 }
 
 /// The first line of what a client sends, or as much of it as counts. More is taken in with it
-/// and let go: a socket closed on bytes nobody read takes the answer back from the client.
-fn request(client: &UnixStream) -> io::Result<String> {
-    // BUG(port): the time is for each read, not for all: a client that sends a byte every few
-    // seconds is waited for five minutes, and at the end nobody of the host is answered meanwhile.
-    client.set_read_timeout(Some(CLIENT))?;
-    let mut line = Vec::new();
-    BufReader::new(client)
-        .take(REQUEST)
-        .read_until(b'\n', &mut line)?;
+/// and let go: a socket closed on bytes nobody read takes the answer back from the client. A
+/// client's time is for all of it: counted anew for each read, one that sent a byte every few
+/// seconds held the program for minutes.
+fn request(mut client: &UnixStream) -> io::Result<String> {
+    let until = Instant::now() + CLIENT;
+    let mut sent = Vec::new();
+    let mut some = [0; 4096];
+    while sent.len() < REQUEST && !sent.contains(&b'\n') {
+        let time = until.saturating_duration_since(Instant::now());
+        if time.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        client.set_read_timeout(Some(time))?;
+        match client.read(&mut some) {
+            Ok(0) => break,
+            Ok(count) => sent.extend(some.iter().take(count)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let line = sent.split(|&b| b == b'\n').next().unwrap_or_default();
     let text: String = line
         .iter()
+        .take(REQUEST)
         .map(|&b| {
             if b.is_ascii() {
                 char::from(b)
