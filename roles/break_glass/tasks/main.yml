@@ -106,10 +106,9 @@
     - name: Keep each last-resort account in the host's files
       ansible.builtin.include_tasks: accounts.yml
 
-    # Where the role refuses a host whose proof fails (below), as accounts.yml makes one.
     - name: Give each last-resort account its sudo without the directory
       ansible.builtin.include_tasks: sudo.yml
-      when: break_glass_home_root | length > 0 or sshd_door_port | int > 0
+      when: _break_glass_in_files | bool
 
     - name: Set the recovery password
       ansible.builtin.include_tasks: password.yml

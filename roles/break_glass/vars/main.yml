@@ -17,3 +17,9 @@ break_glass_items: >-
      + (['file:' ~ break_glass_check_command] if break_glass_users | length > 0 else []) }}
 # Whether the session report is on: a last-resort account, and its sessions reported.
 _break_glass_reporting: "{{ break_glass_users | length > 0 and break_glass_report_sessions | bool }}"
+# Whether every host keeps the last-resort accounts in its own files, one it lacks made
+# there: where their login must need no directory (a homes' directory of their own, the
+# door), and where they have the recovery password, which only the host's files hold (the
+# directory has none for them, roles/ldap_server).
+_break_glass_in_files: >-
+  {{ break_glass_home_root | length > 0 or sshd_door_port | int > 0 or break_glass_password | length > 0 }}

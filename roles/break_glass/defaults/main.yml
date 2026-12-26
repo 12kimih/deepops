@@ -21,9 +21,10 @@ break_glass_report_sessions: true
 # A directory on a local filesystem (/var/lib/break-glass) gives each such account
 # <dir>/<login> there, made from /etc/skel; its old home stays as it is. Only the place
 # of the home changes: who may log in, and how, stays as the roster and sshd say. With a
-# directory set, or a door (below), a host whose files lack the account (a reinstalled
-# one) gets it as the roster declares it, without a password: an administrator sets that
-# there, as root, and the role refuses the host until then, naming the command. The
+# directory set, a door (below) or the recovery password (break_glass_password), a host
+# whose files lack the account (a reinstalled one) gets it as the roster declares it.
+# Without the recovery password it has none: an administrator sets one there, as root,
+# and the role refuses the host until then, naming the command. The
 # role then proves the login (files/break-glass-check: account, password, NSS order,
 # home, keys, PAM, motd, none on a network filesystem or the directory server), and with
 # a directory set, or a last-resort door on the host (sshd_door_port, roles/sshd, whose

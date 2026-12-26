@@ -134,7 +134,8 @@ and the local password). A reinstalled host gets the account from the roster.
 
 `break_glass_password` (vaulted, `roles/people_defaults`) is the one password of these
 accounts and of root on every host, set in the host's own files; the directory then holds
-none for them. root's is for the console, where the rescue and emergency modes ask for it
+none for them, so a host whose files lack the account is given it first, with the
+roster's IDs. root's is for the console, where the rescue and emergency modes ask for it
 and no other; sshd refuses root a password. The BMCs may take the same one
 (`bmc_password: "{{ break_glass_password }}"`, at most 20 characters). To hand it over,
 change that value and run `ldap-server.yml`, `break-glass.yml` and `utilities/bmc.yml`.

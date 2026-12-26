@@ -13,18 +13,23 @@
            'home': _root ~ '/' ~ item, 'system': false, 'create_home': break_glass_home_root | length > 0}}) }}
   loop: "{{ break_glass_users | list | select('in', ansible_facts.getent_passwd | default({})) | list }}"
 
-# A reinstalled host has none, and where the login must work without the directory (a
-# homes' directory or the door is set) the role refuses a host without it: it is made as
-# the roster declares it, with no password, which is an administrator's to set. Elsewhere
-# the account is the directory's, and no host gets a local one.
+# A reinstalled host has none, and where the host's own files must have it
+# (_break_glass_in_files) it is made as the roster declares it, with no password: the
+# recovery password's step sets one next, else an administrator does. Elsewhere the
+# account is the directory's, and no host gets a local one. Its home is made with it but
+# for a shared home root, whose homes roles/people makes once for every host.
 - name: Note each last-resort account this host lacks as the roster declares it
   ansible.builtin.set_fact:
     break_glass_made: >-
-      {{ _declared | dict2items | selectattr('key', 'in', break_glass_users)
-         | rejectattr('key', 'in', ansible_facts.getent_passwd | default({})) | items2dict
-         if break_glass_home_root | length > 0 or sshd_door_port | int > 0 else {} }}
+      {{ dict(_lacks | map(attribute='key')
+              | zip(_lacks | map(attribute='value') | map('combine', {'create_home': _makes_home})))
+         if _break_glass_in_files | bool else {} }}
   vars:
     _declared: "{{ people | people_holders('break_glass') | people_local_accounts(_root, people_default_shell) }}"
+    _lacks: >-
+      {{ _declared | dict2items | selectattr('key', 'in', break_glass_users)
+         | rejectattr('key', 'in', ansible_facts.getent_passwd | default({})) | list }}
+    _makes_home: "{{ break_glass_home_root | length > 0 or sshd_door_port | int > 0 }}"
 
 # The directory may serve the same account: useradd and usermod look names up through
 # every source, find it there and refuse to make it or edit a file that lacks it. With
