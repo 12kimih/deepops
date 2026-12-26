@@ -100,8 +100,10 @@ deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` s
 3. The release goes live by the one switch.
 4. Last, when every role has written its commands (`tasks/side.yml`, in the package's playbook and
    at the end of a site deploy): `cluster-tools-side apply`. It takes over what is new in the list,
-   takes back what left it, writes `OnFailure=` for the units of the listed programs, and names
-   what is held back and what has no judged binary. A program the host has no command for is passed
+   takes back what left it, writes `OnFailure=` for the units of the listed programs and a drop-in
+   by which `cluster-tools-side.timer` names them (systemd forgets when a unit ran that nothing
+   loaded names, and the verdict on a failure is read from that), and says what is held back and
+   what has no judged binary. A program the host has no command for is passed
    over, as one list serves many hosts; a name the binary does not have fails the deploy.
 
 `--check` runs `cluster-tools-side apply --check` with the new list and shows what would change. A
@@ -132,7 +134,7 @@ people's temporary files; and a node without one would forget all the same. So t
 
 ## Component records
 
-`cluster_tools_side` claims the command, its config, its units, the directory and each `OnFailure=`
+`cluster_tools_side` claims the command, its config, its units, the directory and each
 drop-in, so neither the hand-change report nor `stale_files` counts them; with an empty list all of
 it is removed and the claim is empty. The binary is below the library's directory, which the
 library's claim has already. The settings are values the role's own code reads, so they are in its
