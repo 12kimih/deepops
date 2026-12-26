@@ -15,8 +15,18 @@ from cluster_tools import failover_lease as lease, mariadb, prom  # noqa: E402
 CFG = {"host": "b", "place": 1, "ttl": 30, "interval": 5, "target": "deepops-primary.target"}
 
 
-def held(holder, left_ms):
-    return [[holder.encode().hex().upper(), str(left_ms)]]
+def held(holder, left_ms, running=None):
+    """HELD's row; RUNNING, the host whose services may be running, is the holder's own."""
+    running = holder if running is None else running
+    return [[holder.encode().hex().upper(), str(left_ms), running.encode().hex().upper()]]
+
+
+def told(applied):
+    """The keywords of run() that keep what the target is told in APPLIED."""
+    return {
+        "start": lambda target, seconds: applied.append("start"),
+        "stop": lambda target: applied.append("stop"),
+    }
 
 
 class Answers:
@@ -95,11 +105,9 @@ class Holding(unittest.TestCase):
 class Daemon(unittest.TestCase):
     def test_the_target_follows_the_lease_and_stops_at_the_end(self):
         applied = []
-        sql = Answers(held("", 0), held("b", 30000), held("b", 30000), held("a", 30000))
-        lease.run(CFG, sql, apply=lambda *a: applied.append(a), sleep=lambda s: None, rounds=4)
-        self.assertEqual(
-            applied, [("stop", CFG["target"]), ("start", CFG["target"]), ("stop", CFG["target"])]
-        )
+        sql = Answers(held("", 0), [], held("b", 30000), held("b", 30000), held("a", 30000))
+        lease.run(CFG, sql, **told(applied), sleep=lambda s: None, rounds=4)
+        self.assertEqual(applied, ["stop", "start", "stop"])
 
     def test_a_host_says_when_it_last_saw_the_lease_held(self):
         """On every standby host, and on all of them once nobody holds it, the primary's
@@ -112,13 +120,13 @@ class Daemon(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = {**CFG, "textfile": str(Path(tmp) / "failover_lease.prom")}
             for answers, last in (
-                ([held("a", 30000)] * 3, 220),  # another host holds it all along
-                ([held("a", 30000), held("", 0), held("", 0)], 100),  # then nobody
-                ([held("a", 30000), mariadb.Error("no quorum"), mariadb.Error("no quorum")], 100),
+                ([held("a", 30000), [], *[held("a", 30000)] * 2], 220),  # another host holds it all along
+                ([held("a", 30000), [], held("", 0), held("", 0)], 100),  # then nobody
+                ([held("a", 30000), [], mariadb.Error("no quorum"), mariadb.Error("no quorum")], 100),
             ):
                 clock.now = 100.0
                 with self.subTest(answers=answers):
-                    lease.run(cfg, Answers(*answers), lambda *a: None, later, rounds=3, now=clock)
+                    lease.run(cfg, Answers(*answers), **told([]), sleep=later, rounds=3, now=clock)
                     values = prom.parse(Path(cfg["textfile"]).read_text())
                     self.assertEqual(values[prom.key("deepops_failover_primary")], "0")
                     self.assertEqual(
@@ -129,29 +137,26 @@ class Daemon(unittest.TestCase):
         applied = []
         cfg = {**CFG, "textfile": f"{__file__}/failover_lease.prom"}  # its directory is a file
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            lease.run(
-                cfg, Answers(held("b", 30000)), lambda *a: applied.append(a[0]), lambda s: None, rounds=1
-            )
+            lease.run(cfg, Answers(held("b", 30000)), **told(applied), sleep=lambda s: None, rounds=1)
         self.assertEqual(applied, ["start", "stop"], "the stop is the end's own")
         self.assertIn(cfg["textfile"], said.getvalue())
 
     def test_stopping_while_holding_gives_the_lease_up(self):
         applied = []
         sql = Answers(held("b", 30000))
-        lease.run(CFG, sql, apply=lambda *a: applied.append(a), sleep=lambda s: None, rounds=1)
-        self.assertEqual(applied[-1], ("stop", CFG["target"]))
+        lease.run(CFG, sql, **told(applied), sleep=lambda s: None, rounds=1)
+        self.assertEqual(applied[-1], "stop")
         self.assertIn("SET holder = '', until = NOW(3) WHERE id = 1 AND holder =", sql.sent[-1])
 
     def test_a_start_that_fails_is_stopped_and_the_lease_given_up(self):
         applied, sql = [], Answers(held("b", 30000))
 
-        def apply(verb, target):
-            applied.append(verb)
-            if verb == "start":
-                raise OSError("no")
+        def start(target, seconds):
+            applied.append("start")
+            raise OSError("no")
 
         with self.assertRaises(OSError):
-            lease.run(CFG, sql, apply=apply, sleep=lambda s: None, rounds=1)
+            lease.run(CFG, sql, **{**told(applied), "start": start}, sleep=lambda s: None, rounds=1)
         self.assertEqual(applied, ["start", "stop"])
         self.assertIn("SET holder = '', until = NOW(3) WHERE id = 1 AND holder =", sql.sent[-1])
 
@@ -159,19 +164,105 @@ class Daemon(unittest.TestCase):
         said = []
         with (
             mock.patch.object(lease, "load", return_value={**CFG, "database": "d", "socket": "s"}),
-            mock.patch.object(lease, "systemctl", lambda *a: said.append(a)),
+            mock.patch.object(lease, "end", said.append),
             mock.patch.object(lease.mariadb, "run", side_effect=mariadb.Error("gone")),
             self.assertRaises(mariadb.Error),
         ):
             lease.main(["run", "c"])
-        self.assertEqual(said, [("stop", CFG["target"])])
+        self.assertEqual(said, [CFG["target"]])
 
-    def test_only_the_stop_is_waited_for(self):
+    def test_a_start_is_not_waited_for_and_has_what_is_left_of_the_lease(self):
+        """It was given ten minutes: one that systemd took up after the lease ran out started the
+        services beside those of the host that held it by then."""
+        clock, given = Clock(), []
+        sql = Answers(held("b", 30000))
+        with mock.patch.object(lease.Lease.__init__, "__defaults__", (clock,)):
+            lease.run(CFG, sql, start=lambda t, seconds: given.append(seconds), stop=lambda t: None,
+                      sleep=lambda s: None, rounds=1)  # fmt: skip
+        self.assertEqual(given, [20.0])
         with mock.patch.object(lease.proc, "run") as run:
-            lease.systemctl("start", "t")
-            lease.systemctl("stop", "t")
-        self.assertEqual([c.args[0] for c in run.call_args_list],
-                         [["systemctl", "--no-block", "start", "t"], ["systemctl", "stop", "t"]])  # fmt: skip
+            lease.begin("t", 20.0)
+        self.assertEqual(run.call_args.args[0], ["systemctl", "--no-block", "start", "t"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 20.0)
+
+    def stopped(self, hangs):
+        """What systemctl is told by end(), where the first stop HANGS or not."""
+        said, stops = [], iter((hangs, False))
+
+        def run(argv, *, timeout, **kwargs):
+            said.append((" ".join(argv[1:]), timeout))
+            if argv[1] == "stop" and next(stops):
+                raise lease.proc.TimeoutExpired(argv, timeout)
+            return mock.Mock(stdout="a.timer b.service\n" if argv[1] == "show" else "")
+
+        with mock.patch.object(lease.proc, "run", run), contextlib.redirect_stderr(io.StringIO()):
+            lease.end("t")
+        return said
+
+    def test_a_stop_waits_for_each_of_the_services(self):
+        """`systemctl stop` of the target alone returned with its services still stopping, and
+        the lease was given up to a host that started its own beside them."""
+        self.assertEqual([words for words, _ in self.stopped(False)],
+                         ["show --property=ConsistsOf --value t", "stop t a.timer b.service"])  # fmt: skip
+
+    def test_services_that_do_not_end_are_killed_within_the_time_the_others_wait(self):
+        said = self.stopped(True)
+        self.assertEqual([words for words, _ in said][2:],
+                         ["kill --signal=SIGKILL a.timer b.service", "stop t a.timer b.service"])  # fmt: skip
+        for interval in (1, 5, 30):
+            late = 1 + interval  # a statement gets a second at least, and the round sleeps after it
+            with self.subTest(interval=interval):
+                self.assertLessEqual(
+                    late + sum(timeout for _, timeout in said), lease.MARGIN * interval + lease.END_SECONDS
+                )
+
+    def test_the_services_start_once_those_of_the_host_before_have_ended(self):
+        applied, sql = [], Answers(held("b", 30000, "a"), [], held("b", 30000, "a"), held("b", 30000, "b"))
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            lease.run(CFG, sql, **told(applied), sleep=lambda s: applied.append("round"), rounds=3)
+        self.assertEqual(applied, ["stop", "round", "round", "start", "round", "stop"])
+        self.assertEqual(said.getvalue().count("waits until the services of a have ended"), 1)
+
+    def test_the_other_hosts_are_told_once_the_services_have_ended(self):
+        order = []
+
+        def sql(statement, seconds):
+            order.append("told" if statement == lease.ended_sql("b") else "asked")
+            return answers.pop(0) if statement.endswith(lease.HELD) else []
+
+        answers = [held("b", 30000), held("a", 30000)]
+        keep = {**told(order), "sleep": lambda s: None}
+        lease.run(CFG, sql, **keep, rounds=2)
+        self.assertEqual(order, ["asked", "start", "asked", "stop", "told"])
+        order.clear()
+        answers = [held("b", 30000)]
+        lease.run(CFG, sql, **keep, rounds=1)
+        self.assertEqual(order, ["asked", "start", "stop", "told", "asked"], "then the lease is given up")
+
+    def test_the_end_after_a_killed_daemon_is_told_too(self):
+        said, sql = [], []
+        with (
+            mock.patch.object(lease, "load", return_value={**CFG, "database": "d", "socket": "s"}),
+            mock.patch.object(lease, "end", said.append),
+            mock.patch.object(lease.mariadb, "run", lambda d, s, statement, seconds: sql.append(statement)),
+        ):
+            self.assertEqual(lease.main(["end", "c"]), 0)
+        self.assertEqual((said, sql), ([CFG["target"]], [lease.ended_sql("b")]))
+        unit = (
+            Path(__file__).resolve().parents[2] / "roles/failover_lease/templates/failover-lease.service.j2"
+        )
+        self.assertIn(
+            "ExecStopPost={{ _failover_lease_command }} end {{ _failover_lease_config }}\n", unit.read_text()
+        )
+
+    def test_a_silent_database_is_said_once(self):
+        """The services stopped with the lease, and the journal did not say why."""
+        sql = Answers(held("b", 30000), mariadb.Error("gone 1"), mariadb.Error("gone 2"), held("b", 30000))
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            lease.run(CFG, sql, **told([]), sleep=lambda s: None, rounds=4)
+        self.assertEqual(said.getvalue().splitlines(),
+                         ["failover-lease: the database gives no answer: gone 1",
+                          "failover-lease: the database answers again"])  # fmt: skip
 
     def test_a_lease_shorter_than_its_margin_is_refused(self):
         tmp = tempfile.TemporaryDirectory()
