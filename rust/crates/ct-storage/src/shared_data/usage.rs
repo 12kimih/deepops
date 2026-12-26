@@ -18,6 +18,7 @@ use ct_walk::{Clock, clock_known, last_use, table, walk};
 
 use super::config::{Config, Watch};
 use super::ledger::{Ledger, is, time_of, whole};
+use crate::at_once::at_once;
 use crate::names;
 
 /// The files looked at per entry when reading its last use: an entry is a download kept as
@@ -58,7 +59,7 @@ pub(super) fn sizes(config: &Config) -> Sizes {
         }
         (kind.clone(), found)
     };
-    config.kinds.iter().map(measured).collect()
+    at_once(&config.kinds, measured)
 }
 
 pub(super) fn by_kind(sizes: &Sizes) -> Vec<(String, i64)> {
@@ -255,15 +256,16 @@ pub(super) fn listing(config: &Config, now: f64) -> Result<Json, Failure> {
     let mut ledger = Ledger::read(config)?;
     let mut used = Map::new();
     let names: Vec<String> = ledger.0.keys().map(str::to_owned).collect();
-    for name in names {
+    // Each is a walk of its files, and whoever asked waits for all of them.
+    let lasts = at_once(&names, |name| {
+        let entry = ledger.0.get(name).filter(|entry| is(entry, "done"))?;
+        let opened = clock.opens.get(name).copied().unwrap_or(0);
+        Some(last_used(config, entry).map(|last| last.max(opened)))
+    });
+    for (name, last) in names.into_iter().zip(lasts) {
+        let last = last.transpose()?;
         let Some(entry) = ledger.0.get_mut(&name) else {
             continue;
-        };
-        let last = if is(entry, "done") {
-            let opened = clock.opens.get(&name).copied().unwrap_or(0);
-            Some(last_used(config, entry)?.max(opened))
-        } else {
-            None
         };
         if let Json::Map(entry) = entry {
             // Recorded by a button before the access times counted.
