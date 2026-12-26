@@ -2,6 +2,7 @@
 
 mod ask;
 mod audit;
+mod boots;
 mod container_conf;
 mod container_gc;
 mod docker;
@@ -29,6 +30,10 @@ use regex::Regex;
 
 /// The programs of this crate.
 pub const PROGRAMS: &[Program] = &[
+    Program {
+        name: "boots",
+        main: |arguments| boots::main(&arguments),
+    },
     Program {
         name: "container_conf",
         main: |arguments| container_conf::main(&arguments),

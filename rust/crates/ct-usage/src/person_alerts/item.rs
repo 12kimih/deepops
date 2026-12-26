@@ -4,8 +4,8 @@ use ct_notify::slack::text::escape_code;
 use ct_site::enforcement::REPORT_ONLY;
 use ct_site::rules::{BARRED, MUST_STOP, RULE};
 use ct_term::measure::size;
+use ct_text::Json;
 use ct_text::i18n::{Language, say};
-use ct_text::json::object;
 use ct_text::number::general;
 
 use super::{CANCELLED, Figure, Item, Kind, LEFT, RUNS, WAITING};
@@ -161,13 +161,15 @@ impl Item {
         self.labels.get("job_id").text()
     }
 
-    /// The item of a job Slurm judged never to run.
-    pub fn unrunnable(user: &str, host: &str, job: &str) -> Self {
+    /// The item of a job that can never run; `left`: a change of the cluster left it behind, which
+    /// its person did nothing for and is told.
+    pub fn unrunnable(user: &str, host: &str, job: &str, left: bool) -> Self {
+        let left = left.then(|| (LEFT, "yes".into()));
         Item {
             kind: Kind::UnrunnableJob,
             user: user.to_owned(),
             host: host.to_owned(),
-            labels: object([("job_id", job.into())]),
+            labels: Json::Map([("job_id", job.into())].into_iter().chain(left).collect()),
             outcome: String::new(),
             figure: Figure::None,
             limit: None,

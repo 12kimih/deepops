@@ -8,7 +8,7 @@ import random
 from cases.raid_metrics import edited, rows
 from devices import ENV, answers, broken_configs, by_arguments, config
 from fake_storcli import ANSWERS, SHOW_ALL, VALL, failed, ok
-from judge import NOW, Case
+from judge import NOW, SLEEPS_ALONE, Case
 
 SET = {"Controllers": [{"Command Status": {"Controller": 0, "Status": "Success", "Description": "VD is currently operating in WT mode.\n",
                                            "Detailed Status": [{"VD": 0, "Property": "wrCache", "Value": "WB", "Status": "Success", "ErrCd": 0, "ErrMsg": "-"}]}}]}  # fmt: skip
@@ -67,7 +67,7 @@ def cases():
     def plain(name, args, files, replies=WHOLE):
         given = {**answers(storcli=storcli(replies)), "now": f"{NOW}\n", **files}
         # The waits between two looks at a patrol read pass at once.
-        env = {**ENV, "JUDGE_NOW": "{dir}/now"}
+        env = {**ENV, **SLEEPS_ALONE}
         out.append(Case(name, "raid_policy", args, env, given, fakes="devices"))
 
     def add(name, action="check", keys=None, replies=WHOLE):

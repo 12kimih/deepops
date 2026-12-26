@@ -6,7 +6,7 @@ file `log`."""
 import json
 import random
 
-from judge import NOW, Case
+from judge import NOW, SLEEPS_ALONE, Case
 
 ME, OTHER = "host-b", "host-a"
 CONFIG = {"host": ME, "place": 1, "ttl": 30, "interval": 0, "target": "deepops-primary.target",
@@ -149,8 +149,6 @@ def cases():
 
     # Hours of it at the role's own times, the seconds passing at once (judge/clock.c): `log` has
     # when each thing was done.
-    # What the runs themselves take is no part of it: seven rounds of a busy host ate up a lease.
-    ticks = {"JUDGE_NOW": "{dir}/now", "JUDGE_MONOTONIC": "1000"}
     for seed in range(60):
         r = random.Random(seed)
         dated = 'echo "$(<now)" >>log\n'
@@ -159,14 +157,14 @@ def cases():
         while len(rounds) < 60:
             rounds += [r.choice(kinds)()] * r.choice((1, 1, 2, 3, 6))
         run(f"many rounds, {seed}", *(dated + answer for answer in rounds), config={**CONFIG, "interval": r.choice((5, 5, 3)), "place": r.randint(0, 2)}, last=r.choice((MINE, THEIRS)),
-            line='echo "$(<now) systemctl $*" >>log\n', files={"now": str(NOW)}, env=ticks)  # fmt: skip
+            line='echo "$(<now) systemctl $*" >>log\n', files={"now": str(NOW)}, env=SLEEPS_ALONE)  # fmt: skip
 
     # The metrics as each round finds them, five seconds after the one before: when the lease was
     # last seen held, and that they are written each minute while nothing changes.
     def watched(name, *rounds, config=None, **kw):
         shows = 'echo "$(<now)" >>log\ncat metrics/failover_lease.prom >>log 2>/dev/null\n'
         run(f"the metrics, {name}", *(shows + answer for answer in rounds), config={**CONFIG, "interval": 5, **(config or {})}, last=shows + kw.pop("last", NOBODY),
-            files={"now": str(NOW), **kw.pop("files", {})}, env=ticks, **kw)  # fmt: skip
+            files={"now": str(NOW), **kw.pop("files", {})}, env=SLEEPS_ALONE, **kw)  # fmt: skip
 
     watched("standing by", *[THEIRS] * 30, last=THEIRS)
     watched(

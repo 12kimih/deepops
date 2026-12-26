@@ -108,6 +108,7 @@ modules = [
   "bans",
   "blockdev",
   "bmc_reachability",
+  "boots",
   "bot_serve",
   "cards",
   "cleanup",

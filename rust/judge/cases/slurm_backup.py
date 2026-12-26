@@ -11,7 +11,7 @@ import socket
 import tarfile
 import zlib
 
-from judge import HOLDS, NOW, Case, held_by_another
+from judge import HOLDS, NOW, SLEEPS_ALONE, Case, held_by_another
 
 DAY = 86400
 MASKS = (
@@ -292,7 +292,7 @@ def cases():
     add("another run has the lock for good", **held_by_another("work/lock", 1000))
     late_for_ever = {
         "files": {"wsrep": late, "now": str(NOW)},
-        "env": {"WSREP_ON": "wsrep_on\tON", "JUDGE_NOW": "{dir}/now"},
+        "env": {"WSREP_ON": "wsrep_on\tON", **SLEEPS_ALONE},
     }
     add("a server cut off for good", **late_for_ever)
 

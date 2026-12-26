@@ -371,6 +371,7 @@ impl Reports<'_> {
                     label: &name,
                     said: seen.message(person, std::slice::from_ref(&source)),
                     key: None,
+                    is_told: None,
                     is_process: !is_job(&source),
                 };
                 state.begun.insert(id.as_str(), begun.record(now));

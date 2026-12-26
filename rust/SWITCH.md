@@ -79,14 +79,15 @@ nothing until the clone says once where and how:
     git config deepops.rustBuilds DIR
     git config deepops.rustBuildJob "sbatch --qos=short -c 16 -t 1:30:00 --wrap"
 
-The job works in a clone of its own. It judges what is not judged as it is now (`rust/tools/check.sh
-judge`), which leaves a record in the clone (`rust/tools/judged.py`), builds the binary, and writes
-`DIR/HASH/cluster-tools` and `judged.json`: the digest, the programs that are judged at this commit, and of
-every other one what put it behind. **A program runs in Rust only as it was judged**: with its Python,
+The job works in a clone of its own. It builds the binary and writes `DIR/HASH/cluster-tools` and
+`judged.json`: the digest, the programs that are judged at this commit, and of every other one what put it
+behind. That takes some minutes. Then it judges what is not judged as it is now (`rust/tools/check.sh
+judge`), a quarter of an hour where much is open, which leaves a record in the clone
+(`rust/tools/judged.py`), and writes `judged.json` anew where that added a program. **A program runs in Rust only as it was judged**: with its Python,
 every module that can load, its Rust and its cases. A commit that moves the Python of three programs
 puts these three behind and no other, until their port is judged; a difference found in one holds back
 that one and what uses it. A push that changes neither the Python, the Rust nor what judges them starts
-nothing.
+nothing, and a delivery that a later push has overtaken ends by itself.
 
 The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`), gives the host the
 Rust of the programs named in it, and says of each listed one that is behind which commit moved it. One

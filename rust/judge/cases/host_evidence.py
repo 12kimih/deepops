@@ -4,7 +4,7 @@ forbidden, which it alone runs)."""
 
 import random
 
-from hosts import ACCOUNTS, JOB, SERVICE, WAITING, Host, login, manager
+from hosts import ACCOUNTS, JOB, SERVICE, WAITING, Host, journal, login, manager
 from judge import NOW, Case, unreadable
 
 NAME = "host_evidence"
@@ -699,17 +699,6 @@ def units(out):
     out.add("a systemctl that hangs once", config(h))
 
 
-def record(kind, user=b""):
-    """One wtmp record (struct utmp): its type and its user."""
-    return (kind.to_bytes(2, "little") + bytes(42) + user).ljust(384, b"\0")
-
-
-BOOT, DOWN, LOGIN, RUNLEVEL = (
-    record(2, b"reboot"),
-    record(1, b"shutdown"),
-    record(7, b"alice"),
-    record(1, b"runlevel"),
-)
 SEL = """ 19c | 11/23/26 | 01:35:14 KST | Unknown #0xfe |  | Asserted
  19d | Pre-Init  |0000000012| Unknown #0xff |  | Asserted
  1a0 | 12/07/26 | 16:39:16 KST | Unknown #0xff |  | Asserted
@@ -728,26 +717,53 @@ no bar
 """
 
 
+def lost(h, **more):
+    """H, which was back from a crash as it booted, a crash before it too."""
+    return journal(h, (NOW - 3 * DAY, True), (NOW - 2 * DAY, False), (NOW - h.uptime, False), **more)
+
+
 def boots(out):
-    logs = {
-        "power lost": (BOOT + LOGIN + BOOT + RUNLEVEL + LOGIN, b""), "shut down": (BOOT + LOGIN + DOWN + BOOT + RUNLEVEL, b""),
-        "shut down once, then lost": (BOOT + DOWN + BOOT + BOOT, b""), "rotated between": (BOOT + RUNLEVEL, BOOT + DOWN),
-        "no earlier boot": (BOOT + LOGIN, b""), "empty": (b"", b""), "cut short": (BOOT + BOOT + BOOT[:100], b""), "rotated alone": (None, BOOT + BOOT),
-        "none": (None, None),
+    day = NOW - 2 * DAY
+    ends = {
+        "power lost": (True, False), "shut down": (False, True), "shut down once, then lost": (True, True, False), "no earlier boot": (),
     }  # fmt: skip
-    for name, (now, before) in logs.items():
-        for uptime in (60.5, 86399.5, 90000.5):
+    for name, clean in ends.items():
+        for uptime in (60.5, 86399.5, 86400, 90000.5):
             h = Host(uptime)
-            for path, content in (("var/log/wtmp", now), ("var/log/wtmp.1", before)):
-                if content is not None:
-                    h.put(path, content)
+            journal(h, *((day + n, one) for n, one in enumerate(clean)), (NOW - uptime, False))
             out.add(f"boot: {name}, up {uptime}", config(h))
+    for name, more in {
+        "in memory": {"kept": False}, "that fails": {"listed": "echo no >&2; exit 1"}, "that says nothing": {"listed": ":"}, "that is no JSON": {"listed": "echo {"},
+        "whose shutdowns fail": {"down": "exit 2"}, "whose shutdowns are no JSON": {"down": "echo x"}, "without a boot": {"listed": "echo '[]'"},
+    }.items():  # fmt: skip
+        for uptime in (60.5, 90000.5):
+            out.add(f"boot: a journal {name}, up {uptime}", config(lost(Host(uptime), **more)))
+    for name, record in {
+        "one the journal lost": {"x": day + 9, "b0": 5, "y": 5, "z": NOW}, "nothing": {}, "no JSON": "{", "no object": "[1]", "odd values": {"x": "1", "y": None, "z": True, "v": day + 1.5}, "nobody can read": unreadable,
+    }.items():  # fmt: skip
+        h = journal(Host(60.5), (day, True), (NOW - 60, False))
+        h.put("var/lib/deepops/boots.json", record)
+        out.add(f"boot: a record of {name}", config(h))
+    h = lost(Host(60.5))
+    h.put("etc/machine-id", "another\n")
+    out.add("boot: another machine's journal", config(h))
+    h = Host(60.5)
+    h.put("run/id", "m\n")
+    h.spec["dirs"].append("run/log/m")
+    one = f'[{{"index": 0, "boot_id": "a", "first_entry": {NOW * 10**6}}}]'
+    h.program("jctl", f"case \"$*\" in *--list-boots*) echo '{one}';; esac\n")
+    out.add(
+        "boot: a journal elsewhere", config(h, journalctl="jctl", journal="/run/log", machine_id="/run/id")
+    )
+    h = lost(Host(60.5))
+    out.add("boot: no journalctl", config(h, journalctl="no-journalctl"))
+    out.add("boot: the login records of before", config(lost(Host(60.5)), wtmp="/var/log/wtmp"))
     for name, uptime, change in (
         ("while it boots", 179.0, {}), ("the first time", 180.5, {}), ("within the hour", 3590.5, {}), ("after the hour", 3601.0, {}),
         ("without a BMC", 300.5, {"ipmi_device": "/run/none"}), ("without ipmitool", 300.5, {"ipmitool": "no-ipmitool"}),
     ):  # fmt: skip
         h = Host(uptime)
-        h.put("var/log/wtmp", BOOT + BOOT)
+        lost(h)
         h.put("run/ipmi0", "")
         h.program("ipmitool", f"cat <<'E'\n{SEL}E\n")
         out.add(f"the BMC's log {name}", config(h, **{"ipmi_device": "/run/ipmi0", **change}))
@@ -757,12 +773,12 @@ def boots(out):
         "no date": "echo ' 1 | a | b | c'\n",
     }.items():
         h = Host(300.5)
-        h.put("var/log/wtmp", BOOT + BOOT)
+        lost(h)
         h.put("run/ipmi0", "")
         h.program("ipmitool", script)
         out.add(f"the BMC's log says {name}", config(h, ipmi_device="/run/ipmi0"))
     h = Host(900.5)
-    h.put("var/log/wtmp", BOOT + BOOT)
+    lost(h)
     h.put("run/ipmi0", "")
     h.program("ipmitool", "echo asked again >&2\n")
     h.put(PROM, "".join(f'host_evidence_sel_event_info{{event="{e}",place="{n:02}"}} 1\n' for n, e in enumerate(
@@ -1507,6 +1523,11 @@ def made_up(out):
 
 
 BREAKS = [
+    ("host_evidence", "if judged and uptime < 86400", "if uptime < 86400"),
+    ("host_evidence", "if judged and uptime < 86400", "if judged and uptime <= 86400"),
+    ("host_evidence", "return not ends[-1][1] if ends else None", "return not ends[0][1] if ends else None"),
+    ("host_evidence", 'cfg.get("journal", boots.JOURNAL)', "boots.JOURNAL"),
+    ("boots", "if k not in began and first < v < began[this]", "if False"),
     ("login_leftovers", "if gap <= GAP:", "if gap < GAP:"),
     ("login_leftovers", "min(now, float(times[name]) + gap)", "float(times[name]) + gap"),
     ("login_leftovers", "min(now, p[name] + gap)", "p[name] + gap"),

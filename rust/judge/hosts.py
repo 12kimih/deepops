@@ -50,6 +50,36 @@ def mountinfo(mounts):
 MOUNTS = {20: ("8:1", "/"), 21: ("0:5", "/dev"), 22: ("0:21", "/proc"), 23: ("8:16", "/run/disk")}
 
 
+MACHINE = "36cc1f142ec5483cbb12cd1e37bc511c"
+
+
+def said(text):
+    """The shell lines that print TEXT, lines of it."""
+    return f"cat <<'E'\n{text}E" if text else ":"
+
+
+def journal(h, *ends, kept=True, listed=None, down=None):
+    """H with a journal that has a boot for each of ENDS, oldest first: (when it began, Unix time;
+    whether it ended in a shutdown), "b0" and on by name. LISTED, DOWN: the shell lines
+    journalctl is instead, asked for the boots or for the shutdowns. KEPT: it is on disk."""
+    h.put("etc/machine-id", f"{MACHINE}\n")
+    if kept:
+        h.spec["dirs"].append(f"var/log/journal/{MACHINE}")
+    boots = [
+        {"index": n + 1 - len(ends), "boot_id": f"b{n}", "first_entry": round(began * 1e6), "last_entry": 0}
+        for n, (began, _) in enumerate(ends)
+    ]
+    ended = [
+        {"_BOOT_ID": f"b{n}", "MESSAGE": "Reached target shutdown.target."}
+        for n, (_, clean) in enumerate(ends)
+        if clean
+    ]
+    listed = said(json.dumps(boots) + "\n") if listed is None else listed
+    down = said("".join(json.dumps(one) + "\n" for one in ended)) if down is None else down
+    h.program("journalctl", f'case "$*" in\n*--list-boots*)\n{listed}\n;;\n*)\n{down}\n;; esac\n')
+    return h
+
+
 class Host:
     def __init__(self, uptime=UPTIME):
         self.uptime = uptime

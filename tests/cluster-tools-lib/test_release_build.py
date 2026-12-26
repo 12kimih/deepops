@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -85,7 +86,7 @@ class Deliver(Made):
 
     def test_a_commit_is_judged_built_and_put_where_a_deploy_finds_it(self):
         said, commit = self.deliver(), self.git("rev-parse", "HEAD")
-        self.assertEqual(self.took(), ["judge", "cargo"])
+        self.assertEqual(self.took(), ["cargo", "judge"], "what is judged waits for none of the rest")
         place = self.builds / "r1"
         self.assertEqual(json.loads((place / "judged.json").read_text()), said)
         self.assertEqual((said["commit"], said["python"]), (commit, "r1"))
@@ -106,7 +107,20 @@ class Deliver(Made):
         self.assertEqual((self.deliver(), self.took()), (said, ["judge"]), "looked at again, not built again")
         self.behind["sq"] = ""
         self.assertEqual(self.deliver()["programs"], ["sq", "pin_watch"])
-        self.assertEqual(self.took(), ["judge", "cargo"], "the same content, judged since")
+        self.assertEqual(self.took(), ["cargo", "judge"], "the same content, judged since")
+
+    def test_what_the_judgement_adds_is_delivered_after_it(self):
+        self.behind["sq"] = "it was never judged"
+        judge, seen = release_build.judge, []
+
+        def judges(over):
+            seen.append(json.loads((self.builds / "r1/judged.json").read_text())["programs"])
+            self.behind["sq"] = ""
+            return judge(over)
+
+        with mock.patch.object(release_build, "judge", judges):
+            self.assertEqual(self.deliver()["programs"], ["sq", "pin_watch"])
+        self.assertEqual((seen, self.took()), ([["pin_watch"]], ["cargo", "judge", "cargo"]))
 
     def test_nothing_is_built_again_for_what_did_not_change(self):
         before = self.deliver()
@@ -115,10 +129,10 @@ class Deliver(Made):
         self.assertEqual((self.deliver(), self.took()), (before, ["judge"]))
         self.commit("rust/crates/x.rs", "3\n")
         self.assertNotEqual(self.deliver()["commit"], before["commit"])
-        self.assertEqual(self.took(), ["judge", "cargo"], "the same Python with another Rust")
+        self.assertEqual(self.took(), ["cargo", "judge"], "the same Python with another Rust")
         self.release = "r2"
         self.deliver()
-        self.assertEqual(self.took(), ["judge", "cargo"])
+        self.assertEqual(self.took(), ["cargo", "judge"])
 
     def test_no_binary_where_nothing_is_judged_or_the_tree_is_no_commit(self):
         self.behind = dict.fromkeys(self.behind, "it was never judged")
@@ -137,6 +151,40 @@ class Deliver(Made):
         found = release_build.delivered(self.builds)
         self.assertEqual((len(found), self.release in found), (release_build.KEPT, True))
 
+    def test_one_a_later_push_has_overtaken_ends_with_all_it_started(self):
+        (self.tree / "rust/tools/check.sh").write_text('#!/bin/sh\nsleep 300 &\necho $! >>"$ASKED"\nwait\n')
+        self.git("commit", "-qam", "x")
+        self.builds.mkdir()
+        newest = self.builds / release_build.NEWEST
+        newest.write_text(self.git("rev-parse", "HEAD") + "\n")
+        looks = []
+
+        def over():
+            looks.append(release_build.overtaken(self.builds))
+            newest.write_text("a later commit\n")
+            return looks[-1]
+
+        with mock.patch.object(release_build, "LOOK", 0.5):
+            self.assertIsNone(release_build.deliver(str(self.builds), over))
+        self.assertEqual(looks, [False, True])
+        cargo, started = self.took()
+        self.assertEqual(
+            json.loads((self.builds / "r1/judged.json").read_text())["programs"], ["sq", "pin_watch"]
+        )
+        for _ in range(100):  # a killed one is gone once init has taken it
+            if (
+                not Path("/proc", started).exists()
+                or "Z" in Path("/proc", started, "stat").read_text().split(")")[1]
+            ):
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the judgement runs on")
+        self.assertIsNone(
+            release_build.deliver(str(self.builds), lambda: release_build.overtaken(self.builds))
+        )
+        self.assertEqual((cargo, self.took()), ("cargo", []), "one that starts late does nothing")
+
 
 class Pushed(Made):
     def test_a_push_starts_the_job_only_where_the_clone_says_how_and_something_changed(self):
@@ -144,7 +192,7 @@ class Pushed(Made):
         commit = self.commit("rust/tools/release_build.py", "import os, subprocess, sys\n"
                              "open(os.environ['ASKED'], 'a').write(' '.join([os.getcwd(), *sys.argv]))\n"
                              "blob = subprocess.run(['git', 'hash-object', '-w', 'docs/x.md'], capture_output=True, text=True, errors='replace').stdout.strip()\n"
-                             "subprocess.run(['git', 'update-ref', 'refs/rust-judged/' + sys.argv[-1].split('/')[-1].replace(' ', '-'), blob], check=True)\n"
+                             "subprocess.run(['git', 'update-ref', 'refs/rust-judged/' + sys.argv[2].split('/')[-1].replace(' ', '-'), blob], check=True)\n"
                              "sys.exit(3)\n")  # fmt: skip
         self.assertEqual(release_build.pushed(commit), "")
         for key, value in (("rustBuilds", str(self.builds)), ("rustBuildJob", "sh -c")):
@@ -153,7 +201,10 @@ class Pushed(Made):
         with self.assertRaises(subprocess.CalledProcessError):  # the job's own status
             release_build.pushed(commit)
         ran = self.asked.read_text()
-        self.assertTrue(ran.endswith(f"/tree rust/tools/release_build.py deliver {self.builds}"), ran)
+        self.assertTrue(
+            ran.endswith(f"/tree rust/tools/release_build.py deliver {self.builds} --newest"), ran
+        )
+        self.assertEqual((self.builds / release_build.NEWEST).read_text().strip(), commit)
         self.assertFalse(Path(ran.split()[0]).exists(), "its clone goes with it")
         self.assertIn(
             "refs/rust-judged/the-builds", self.git("for-each-ref", "--format=%(refname)"), "its record stays"
