@@ -22,7 +22,7 @@ groups:
             Find it by its MAC (the switch's address table); add it to the inventory if
             it belongs to the cluster, or have it removed.
           # evidence: rows('Seen by', 'ingress_policy_neighbour_unknown{address=%q} == 1', '{host} on {interface} as {mac}', by='address')
-          evidence: "Seen by: {{ with printf `ingress_policy_neighbour_unknown{address=%q} == 1` $labels.address | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"interface\" (sortByLabel \"mac\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} on {{ $s.Labels.interface }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Seen by: {{ with printf `(ingress_policy_neighbour_unknown{address=%q} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((ingress_policy_neighbour_unknown{address=%q} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.address $labels.address | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"interface\" (sortByLabel \"mac\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} on {{ $s.Labels.interface }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A replaced network card whose MAC is not yet in the inventory, or a machine
       # taking a cluster host's address.
@@ -38,7 +38,7 @@ groups:
             cluster_mac and run the ingress policy on every host) or another machine
             answers for the host's address. With MAC binding on, its traffic is dropped.
           # evidence: rows('Seen by', 'ingress_policy_neighbour_mac_mismatch{address=%q} == 1', '{host} as {mac}', by='address')
-          evidence: "Seen by: {{ with printf `ingress_policy_neighbour_mac_mismatch{address=%q} == 1` $labels.address | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"mac\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Seen by: {{ with printf `(ingress_policy_neighbour_mac_mismatch{address=%q} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((ingress_policy_neighbour_mac_mismatch{address=%q} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.address $labels.address | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"mac\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The kernel adds the asker of an ARP request it answers to its table: a neighbour
       # on one interface inside another interface's network was answered across them.

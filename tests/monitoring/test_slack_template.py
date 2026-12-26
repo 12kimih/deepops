@@ -28,7 +28,8 @@ ADDRESS_SUBJECTS = {".Annotations.dashboard"}
 
 def site_text(**more):
     values = {**role_variables("alertmanager"), "alertmanager_dashboard_url": "https://grafana.example",
-              "alertmanager_runbook_url": "https://docs.example/alerts.md", **more}  # fmt: skip
+              "alertmanager_runbook_url": "https://docs.example/alerts.md",
+              "slurm_hosts_shown": ["login01", "n2", "n10"], **more}  # fmt: skip
     return render(SITE.read_text(), values)
 
 
@@ -103,9 +104,26 @@ class SlackTemplate(unittest.TestCase):
         text = re.search(r'{{ define "slack.text" -}}\n(.*?)\n{{- end }}', SLACK.read_text(), re.S).group(1)
         for state in ("Firing", "Resolved"):
             with self.subTest(state):
-                self.assertIn(f"range $i, $alert := .Alerts.{state} }}}}{{{{ if lt $i 10 }}}}", text)
-                self.assertNotIn(f"range .Alerts.{state}", text)
+                self.assertIn(f'{{{{ template "site.{state.lower()}" . -}}}}', text)
+                self.assertNotIn("range", text)
+                listed = re.search(
+                    rf'{{{{ define "site.{state.lower()}" -}}}}(.*?)\n{{{{- end }}}}\n', site_text(), re.S
+                )
+                self.assertIn("{{ if lt (len $seen) 10 }}", listed[1])
                 self.assertIn(f"10 of {{{{ len .Alerts.{state} }}}}", text, "what is left out is counted")
+
+
+class Order(unittest.TestCase):
+    def test_the_alerts_of_a_notice_stand_by_the_sites_order_of_its_hosts(self):
+        """Alertmanager hands them over by their labels' text, n10 before n2.
+        tests/monitoring-smoke renders it with amtool."""
+        text = site_text()
+        for state in ("Firing", "Resolved"):
+            places = 'range $place := stringSlice "login01" "n2" "n10" "" }}{{ range $alert := $.Alerts.'
+            self.assertIn(places + state, text)
+        self.assertEqual(
+            text.count('(not (match "^(login01|n2|n10)$" $host))'), 2, "an unlisted host is last"
+        )
 
 
 class Cluster(unittest.TestCase):

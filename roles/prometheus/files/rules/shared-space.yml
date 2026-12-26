@@ -37,7 +37,7 @@ groups:
             filesystem is mounted noatime: mount it relatime (host_baseline_mount_options).
           # evidence: rows('Entries', 'shared_data_entries{host=%q}', '{value}', by='host');
           #   rows('Open watch last heard', 'time() - shared_data_watch_last_success_timestamp_seconds', '{host} {value:duration} ago')
-          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Open watch last heard: {{ with query `time() - shared_data_watch_last_success_timestamp_seconds` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Open watch last heard: {{ with query `(time() - shared_data_watch_last_success_timestamp_seconds) * on (host) group_left (host_place) deepops:host_place:info or label_replace((time() - shared_data_watch_last_success_timestamp_seconds) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # A host's open watch (roles/shared_data_watch) silent: what its processes open goes
       # unrecorded, so the cleanup's clock is unknown until it reports again.

@@ -85,6 +85,7 @@ GENERAL_RULE_FILES = {
     "failover-lease.yml",  # cluster_tools.failover_lease, the services of one host at a time
     "gpu.yml",
     "host.yml",
+    "list-order.yml",  # the order every list has things in, for the alert texts
     "monitoring.yml",
     "pin-watch.yml",  # roles/pin_watch, a helper the declaring roles include, as tls.yml's
     "power.yml",
