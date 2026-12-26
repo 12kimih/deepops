@@ -2,6 +2,7 @@
 user's Slack ID; notices close together become one message updated in place; a
 muted person or a missing token gets nothing and the call still succeeds."""
 
+import io
 import json
 import sys
 import tempfile
@@ -166,6 +167,28 @@ class JobNotice(unittest.TestCase):
         self.prefs.unlink()
         Path(json.loads(self.cfg.read_text())["token_file"]).write_text("")
         self.assertEqual(self.run_notice("alice"), 0)
+        self.assertEqual(FakeSlack.calls, [])
+
+    def test_only_a_list_mutes(self):
+        """`muted` given as a text muted every login found inside it."""
+        for prefs, told in (({"muted": ["alice"]}, 0), ({"muted": "malice"}, 1), ({"muted": {"alice": 1}}, 1),
+                            ({"muted": None}, 1), (["alice"], 1), ("alice", 1)):  # fmt: skip
+            with self.subTest(prefs=prefs):
+                FakeSlack.calls = []
+                self.prefs.write_text(json.dumps(prefs))
+                self.assertEqual(self.run_notice("alice", now=1000.0 + 1000 * len(str(prefs))), 0)
+                self.assertEqual(len(FakeSlack.calls), told)
+
+    def test_a_token_file_that_cannot_be_read_is_one_line(self):
+        token = Path(json.loads(self.cfg.read_text())["token_file"])
+        for broken in (lambda: token.write_bytes(b"\xff\xfe"), token.unlink):
+            broken()
+            with mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(self.run_notice("alice"), 3)
+            self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+            self.assertIn(str(token), err.getvalue())
+        self.cfg.write_text(json.dumps({**json.loads(self.cfg.read_text()), "notify_medium": "none"}))
+        self.assertEqual(self.run_notice("alice"), 0, "a cluster that tells nobody needs no token")
         self.assertEqual(FakeSlack.calls, [])
 
     def test_a_job_whose_reply_slack_refused_comes_with_the_next(self):
