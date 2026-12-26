@@ -31,6 +31,7 @@ PLAY = f"""
 - hosts: localhost
   gather_facts: true
   gather_subset: [min]
+  fact_path: /nonexistent
   connection: local
   tasks:
     - ansible.builtin.command: echo visible-output
