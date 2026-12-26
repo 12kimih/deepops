@@ -1,0 +1,50 @@
+---
+# What a call of tasks/main.yml has left to do where a component goes, or where the record
+# holds items nothing needs any longer.
+
+# An item the record held that names nothing real (written before items were checked)
+# leaves it with its last owner; nothing is removed for it (library/component_record).
+- name: Say what the record drops without removing it
+  ansible.builtin.debug:
+    msg: >-
+      {{ component_record_name }}: items of the record dropped without a removal:
+      {{ component_record_result.dropped | join('; ') }}
+  when: component_record_result.dropped | default([]) | length > 0
+
+# The calling role, removed, has nothing to run again after a pending reboot.
+- name: Withdraw the removed component's reboot request
+  ansible.builtin.file:
+    path: "{{ maintenance_reboot_requests_dir }}/{{ component_record_role }}"
+    state: absent
+  when:
+    - component_record_action == 'absent'
+    - component_record_role | length > 0
+
+- name: Remove what no component needs any longer
+  ansible.builtin.include_tasks: orphans.yml
+  vars:
+    component_record_orphans: "{{ component_record_result.orphans }}"
+  when: component_record_result.deferred
+
+# The source digest (what decides the component on the host) is no business of this
+# call: the play that applied the component records it at its very end, after the
+# handlers (tasks_from: sources), the one path every managed role records through.
+- name: "Record without its orphans the component {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
+  component_record:
+    path: "{{ component_record_path }}"
+    name: "{{ component_record_name }}"
+    action: "{{ component_record_action }}"
+    items: "{{ component_record_items }}"
+    version: "{{ component_record_version | string }}"
+    exclusive_packages: "{{ component_record_exclusive_packages }}"
+    legacy: "{{ component_record_legacy }}"
+    role: "{{ component_record_role }}"
+  register: component_record_recorded
+  when: component_record_result.deferred
+
+- name: Note that this play wrote the record without them
+  ansible.builtin.set_fact:
+    component_record_play_wrote: true
+  when:
+    - component_record_action != 'begin'
+    - component_record_recorded.written | default(false)

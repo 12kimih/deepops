@@ -1,12 +1,4 @@
 ---
-- name: Check the request
-  ansible.builtin.assert:
-    that:
-      - component_record_name | length > 0
-      - component_record_action in ['begin', 'present', 'absent']
-    fail_msg: component_record needs a name and an action (begin, present or absent).
-    quiet: true
-
 # With orphans nothing is written yet: the record is written after they are gone (the last
 # task), so a removal that fails midway leaves it as it was and the next run finds the
 # same orphans again. Without any, as in nearly every run, this call writes it. A login
@@ -16,7 +8,7 @@
   component_record:
     path: "{{ component_record_path }}"
     name: "{{ component_record_name }}"
-    action: "{{ component_record_action }}"
+    action: "{{ component_record_action if component_record_action in ['begin', 'present', 'absent'] else 'not begin, present or absent' }}"
     items: "{{ component_record_items }}"
     version: "{{ component_record_version | string }}"
     exclusive_packages: "{{ component_record_exclusive_packages }}"
@@ -28,56 +20,23 @@
   register: component_record_result
   changed_when: component_record_result is changed and not component_record_result.deferred
 
-# An item the record held that names nothing real (written before items were checked)
-# leaves it with its last owner; nothing is removed for it (library/component_record).
-- name: Say what the record drops without removing it
-  ansible.builtin.debug:
-    msg: >-
-      {{ component_record_name }}: items of the record dropped without a removal:
-      {{ component_record_result.dropped | join('; ') }}
-  when: component_record_result.dropped | default([]) | length > 0
-
-# The calling role, removed, has nothing to run again after a pending reboot.
-- name: Withdraw the removed component's reboot request
-  ansible.builtin.file:
-    path: "{{ maintenance_reboot_requests_dir }}/{{ component_record_role }}"
-    state: absent
-  when:
-    - component_record_action == 'absent'
-    - component_record_role | length > 0
-
 # What this call removed, by kind: only what was there (an orphan adopted on a host that
 # never had it removes nothing). Callers restart or rebuild on this, never on the orphans.
+# And that the play wrote the record, which is exported once, at its end (tasks_from:
+# sources), with everything the play wrote; after a begin, what is there until the deploy
+# ends stays shown.
 - name: Start the list of what was removed
   ansible.builtin.set_fact:
     component_record_removed: {mount: [], container: [], unit: [], file: [], dir: [], tree: [], package: []}
+    component_record_play_wrote: >-
+      {{ component_record_play_wrote | default(false)
+         or (component_record_action != 'begin' and component_record_result.written) }}
 
-- name: Remove what no component needs any longer
-  ansible.builtin.include_tasks: orphans.yml
-  vars:
-    component_record_orphans: "{{ component_record_result.orphans }}"
-  when: component_record_result.deferred
-
-# The source digest (what decides the component on the host) is no business of this
-# call: the play that applied the component records it at its very end, after the
-# handlers (tasks_from: sources), the one path every managed role records through.
-- name: "Record without its orphans the component {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
-  component_record:
-    path: "{{ component_record_path }}"
-    name: "{{ component_record_name }}"
-    action: "{{ component_record_action }}"
-    items: "{{ component_record_items }}"
-    version: "{{ component_record_version | string }}"
-    exclusive_packages: "{{ component_record_exclusive_packages }}"
-    legacy: "{{ component_record_legacy }}"
-    role: "{{ component_record_role }}"
-  register: component_record_recorded
-  when: component_record_result.deferred
-
-# Exported once, at the play's end (tasks_from: sources), with everything the play wrote.
-- name: Note that this play wrote the record
-  ansible.builtin.set_fact:
-    component_record_play_wrote: true
-  when:
-    - component_record_action != 'begin'  # what is there until the deploy ends stays shown
-    - component_record_result.written or component_record_recorded.written | default(false)
+# Nearly every call ends here: what follows is a file of its own, as five skipped tasks cost
+# every host as much as five that run (docs/deepops/ansible.md, What a task costs the
+# controller), twice a component.
+- name: Remove what goes with the component, or with its last need
+  ansible.builtin.include_tasks: let_go.yml
+  when: >-
+    component_record_action == 'absent' or component_record_result.deferred
+    or component_record_result.dropped | default([]) | length > 0
