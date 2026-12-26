@@ -86,7 +86,6 @@ class Drained(unittest.TestCase):
         base = {
             "has_mig": {"rc": 0},
             "mig_in_place": {"rc": 0},
-            "mig_config": {"changed": False},
             "mig_config_file": "/etc/nvidia-mig-manager/config.yaml",
             "mig_manager_hooks": "/etc/nvidia-mig-manager/hooks.yaml",
             "mig_manager_profile": "all-1g.10gb",
@@ -97,6 +96,31 @@ class Drained(unittest.TestCase):
         self.assertTrue(render(pending, {**done, "mig_in_place": {"rc": 1}}))
         self.assertTrue(render(pending, {**done, "mig_persisted": {"stdout": ""}}))
         self.assertFalse(render(pending, {**done, "has_mig": {"rc": 1}}))
+
+
+class Layout(unittest.TestCase):
+    """What counts is the layout as nvidia-mig-parted reads it, never the file's bytes: a comment
+    changed in the site's file asked for a drained node (2026-12-27)."""
+
+    ASKED = next(t for t in PLAY["tasks"] if "is in place" in str(t.get("name")))
+    SAID = next(t for t in PLAY["tasks"] if "Say why" in str(t.get("name")))
+
+    def test_the_new_file_is_asked_about_before_it_is_written(self):
+        args = module(self.ASKED)[1]
+        self.assertEqual(args["argv"][-5:-1], ["assert", "-f", "-", "-c"])
+        self.assertEqual(self.ASKED["check_mode"], False)
+        generated = {"mig_manager_config_src": "", "mig_generated": {"stdout": "version: v1"}}
+        self.assertEqual(render(args["stdin"], generated), "version: v1")
+        self.assertIn("lookup('ansible.builtin.file', mig_manager_config_src)", args["stdin"])
+
+    def test_a_written_file_alone_is_no_pending_change(self):
+        self.assertNotIn("is changed", NOTE["set_fact"]["mig_change_pending"])
+
+    def test_the_reason_is_mig_parteds_own(self):
+        said = "Error parsing config file: unmarshal error"
+        refused = {"mig_in_place": {"rc": 1, "stderr_lines": [said]}}
+        self.assertEqual(render(self.SAID["debug"]["msg"], refused), said)
+        self.assertIn("boot-time reapply", render(self.SAID["debug"]["msg"], {"mig_in_place": {"rc": 0}}))
 
 
 class Specification(unittest.TestCase):
