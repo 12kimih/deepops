@@ -1,5 +1,6 @@
 //! A window's life: its looks before the start, its run, and its end, whichever way it comes.
 
+use ct_notify::cards::{Said, Severity};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 
 use super::host;
@@ -85,17 +86,34 @@ impl Run<'_> {
             return self.works_now(Rest::AsItStands);
         }
         if !self.state.is(Phase::Waiting) {
-            let whose = if hand.is_empty() {
-                "its works are not armed: ".to_owned()
+            let command = &self.config.command;
+            let (now, todo) = if hand.is_empty() {
+                (
+                    "Its work does not run by itself.".to_owned(),
+                    format!(
+                        "Run `{command} works`, which does the work, finishes and opens the \
+                         cluster."
+                    ),
+                )
             } else {
-                let hand = hand.join("; ");
-                format!("its works are the administrators': {hand}. Once done, ")
+                (
+                    format!("Work: {}.", hand.join("; ")),
+                    format!(
+                        "Do the work, then run `{command} works`, which finishes and opens the \
+                         cluster."
+                    ),
+                )
             };
-            let (start, command) = (&self.config.start, &self.config.command);
-            self.call(&format!(
-                "Maintenance window {start} is open, every job stopped, and {whose}run \
-                 `{command} works`."
-            ))?;
+            self.call(
+                Severity::Info,
+                "Maintenance started, waiting for its work",
+                &Said {
+                    effect: "Every job was stopped, and nobody can run one until it is finished.",
+                    now: &now,
+                    todo: &todo,
+                    ..Said::default()
+                },
+            )?;
             self.enter(Phase::Waiting, "")?;
         }
         Ok(OK)
@@ -224,19 +242,28 @@ impl Run<'_> {
             .map(|(label, why)| format!("{label}: {why}"))
             .collect();
         let reasons = reasons.join("; ");
-        let notes = self.state.notes().join("; ");
-        if !undone.is_empty() || !notes.is_empty() {
+        if !undone.is_empty() || !self.state.notes().is_empty() {
             let left = match (undone.join(", "), reasons.as_str()) {
-                (left, _) if left.is_empty() => left,
-                (left, "") => format!(" Not done: {left}."),
-                (left, reasons) => format!(" Not done: {left} ({reasons})."),
+                (left, _) if left.is_empty() => None,
+                (left, "") => Some(format!("Not done: {left}.")),
+                (left, reasons) => Some(format!("Not done: {left} ({reasons}).")),
             };
-            let notes = Some(notes).filter(|notes| !notes.is_empty());
-            let notes = notes.map(|notes| format!(" Notes: {notes}."));
-            let (start, notes) = (&config.start, notes.unwrap_or_default());
-            let said =
-                format!("Maintenance window {start}: ended, the cluster is open.{left}{notes}");
-            self.call(&said)?;
+            let (severity, what, todo) = if left.is_some() {
+                (
+                    Severity::Warning,
+                    "Maintenance over, but not all work was done",
+                    "Do the rest in another maintenance and tell people.",
+                )
+            } else {
+                (Severity::Info, "Maintenance over", "Nothing.")
+            };
+            let said = Said {
+                effect: "The cluster is open.",
+                now: &self.with_notes(left),
+                todo,
+                ..Said::default()
+            };
+            self.call(severity, what, &said)?;
         }
         let phase = if undone.is_empty() {
             Phase::Done
@@ -274,11 +301,17 @@ impl Run<'_> {
             // Its start: nothing was taken, the next look goes on from here.
             Err(Stop::Refused(why)) => self.log(&why)?,
             Err(Stop::Unanswered(why)) => {
-                self.call(&format!(
-                    "Maintenance window {} is over, but {why}: the cluster is not said open until \
-                     it does, and every look asks again.",
-                    self.config.start
-                ))?;
+                self.call(
+                    Severity::Warning,
+                    "Maintenance over, but the cluster may still be closed",
+                    &Said {
+                        effect: "People are told that it is open only once Slurm says so.",
+                        now: &format!("{why}."),
+                        todo: "Nothing at once: every look asks Slurm again. If it lasts, \
+                               `systemctl status slurmctld`.",
+                        ..Said::default()
+                    },
+                )?;
                 self.save()?;
             }
             Err(Stop::Hold(why)) => self.hold(&why)?,
@@ -318,13 +351,21 @@ impl Run<'_> {
         if ends.is_none() && self.keep_closed()? {
             self.say(&text::held(&self.config.title))?;
         }
-        let (start, command) = (&self.config.start, &self.config.command);
-        let ends = ends.map(|ends| format!("Its reservation is not extended: {ends}. "));
-        let ends = ends.unwrap_or_default();
-        self.call(&format!(
-            "Maintenance window {start} is HELD: {why}. {ends}After seeing to it, run `{command} \
-             works` to finish and open."
-        ))?;
+        let command = &self.config.command;
+        let ends = ends.map(|ends| format!(" Its reservation is not extended: {ends}."));
+        self.call(
+            Severity::Critical,
+            "Maintenance stopped, cluster closed",
+            &Said {
+                effect: "Nobody can run jobs until it is finished.",
+                now: &format!("{why}.{}", ends.unwrap_or_default()),
+                todo: &format!(
+                    "Fix the cause, then run `{command} works`, which finishes it and opens the \
+                     cluster."
+                ),
+                ..Said::default()
+            },
+        )?;
         self.enter(Phase::Held, why)
     }
 
@@ -348,23 +389,38 @@ impl Run<'_> {
     /// removed and the cluster said open. A reservation that cannot be removed leaves the phase
     /// as it is, so the next look tries again.
     fn call_off(&mut self) -> Result<u8, Failure> {
-        let (start, command) = (&self.config.start, &self.config.command);
+        let command = &self.config.command;
         match self.open() {
             Ok(()) => {}
             Err(Stop::Hold(why) | Stop::Unanswered(why)) => {
-                self.call(&format!(
-                    "Maintenance window {start} was never confirmed and is called off, but {why}."
-                ))?;
+                self.call(
+                    Severity::Warning,
+                    "Maintenance not confirmed, cluster still closed",
+                    &Said {
+                        effect: "Nobody can run jobs, though nothing is being done.",
+                        now: &format!("{why}."),
+                        todo: "Nothing at once: every look tries again to open it. If it lasts, \
+                               `systemctl status slurmctld`.",
+                        ..Said::default()
+                    },
+                )?;
                 return Ok(CANNOT_RUN);
             }
             Err(stop) => return Err(stop.failure()),
         }
         self.say(&text::called_off(&self.config.title))?;
-        self.call(&format!(
-            "Maintenance window {start} was never confirmed (`{command} confirm`) and is called \
-             off: nothing was stopped or done, and the cluster is open. Set a new window in the \
-             schedule and tell people."
-        ))?;
+        self.call(
+            Severity::Warning,
+            "Maintenance called off, as nobody confirmed it",
+            &Said {
+                effect: "The cluster is open. Nothing was stopped or done.",
+                todo: &format!(
+                    "If it is still needed, set a new one in the schedule, tell people, and \
+                     confirm it before its start with `{command} confirm`."
+                ),
+                ..Said::default()
+            },
+        )?;
         self.enter(Phase::Unconfirmed, "never confirmed")?;
         Ok(OK)
     }
@@ -392,6 +448,13 @@ impl Run<'_> {
         format!("{start} Done: {done}. Not done: {left}.")
     }
 
+    /// What is the case, then each note of the window, a sentence each.
+    pub(super) fn with_notes(&self, first: Option<String>) -> String {
+        let notes = self.state.notes().into_iter();
+        let notes = notes.map(|note| format!("{note}."));
+        first.into_iter().chain(notes).collect::<Vec<_>>().join(" ")
+    }
+
     /// A window under way without a go-ahead for what it is now: it takes nothing more, and stays
     /// closed until the end that was confirmed, for a work may be half done on the nodes. The
     /// administrators are told once for each such window.
@@ -400,14 +463,23 @@ impl Run<'_> {
         if *self.state.get(Key::Lost) == window {
             return Ok(());
         }
-        let (start, command) = (&self.config.start, &self.config.command);
-        let (end, stands) = (self.state.end(), self.stands());
-        self.call(&format!(
-            "Maintenance window {start} is under way and not confirmed as it is set now: nothing \
-             more is stopped, ended, carried or extended, and the cluster stays closed until {end}, \
-             then opens. {stands} `{command} confirm` goes on with it as it is now, `{command} \
-             call-off` opens the cluster."
-        ))?;
+        let (command, end) = (&self.config.command, self.end().plain());
+        self.call(
+            Severity::Critical,
+            "Maintenance changed while it runs, cluster closed",
+            &Said {
+                effect: &format!(
+                    "Nothing more is done, and nobody can run jobs until {end}, when the cluster \
+                     opens."
+                ),
+                now: &self.stands(),
+                todo: &format!(
+                    "`{command} confirm` goes on with it as it is set now. `{command} call-off` \
+                     opens the cluster."
+                ),
+                ..Said::default()
+            },
+        )?;
         self.state.set(Key::Lost, window);
         self.save()
     }

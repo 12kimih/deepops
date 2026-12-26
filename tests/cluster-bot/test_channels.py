@@ -47,6 +47,8 @@ class FakeSlack:
             return {"channels": [{"id": i, "name": c["name"]} for i, c in self.chan.items()]}
         if method == "conversations.info":
             tab = {"type": "canvas", "label": c.get("tab", ""), "data": {"file_id": c["canvas"]}}
+            if c.get("unnamed"):  # the channel's own canvas as Slack shows some: no ID, its own word
+                tab = {"type": "channel_canvas", "label": "Canvas", "id": "channel_canvas"}
             props = {"tabs": [tab]} if c["canvas"] else {}
             props["who_can_manage_tabs"] = c.get("tabs_by", "everyone")
             return {
@@ -67,6 +69,7 @@ class FakeSlack:
                 raise Refused("Slack conversations.canvases.create failed: channel_canvas_already_exists")
             c["canvas"] = self._id("F")
             c["tab"] = p["title"]  # named here for good: a rename leaves the tab as it was
+            c["unnamed"] = False
             self.canvases[c["canvas"]] = json.loads(p["document_content"])["markdown"]
             return {"canvas_id": c["canvas"]}
         elif method == "canvases.delete":
@@ -150,13 +153,6 @@ class Guides(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "announce, help"):
                 channels.round_(lambda d=doc: d, FakeSlack(), NAMES, self.state, "2026-01-01", log.append)
         self.assertIn("the docs site describes no guide for announce, help", log[-1])
-
-    def test_the_canvas_is_read_from_the_channels_tabs(self):
-        """conversations.info names a channel's canvas among its tabs (2026-12)."""
-        tabs = [{"type": "files"}, {"type": "canvas", "data": {"file_id": "F1"}}]
-        self.assertEqual(channels._canvas_of({"properties": {"tabs": tabs}}), "F1")
-        self.assertEqual(channels._canvas_of({"properties": {"canvas": {"file_id": "F2"}}}), "F2")
-        self.assertIsNone(channels._canvas_of({"properties": {"tabs": [{"type": "files"}]}}))
 
     def test_a_service_address_is_filled_from_the_config_or_its_line_left_out(self):
         """The public channels.json holds [[url:dashboard]], never the address."""
@@ -246,6 +242,23 @@ class Guides(unittest.TestCase):
         made = len(slack.made("conversations.canvases.create"))
         self.run_round(slack, "2026-01-02")
         self.assertEqual(len(slack.made("conversations.canvases.create")), made)
+
+    def test_a_tab_under_slacks_own_word_gets_the_guides_title(self):
+        """One status channel's tab read "Canvas" where the others' read the guide's title:
+        Slack names no canvas for such a tab, so nothing was compared (2026-12-26)."""
+        slack = FakeSlack()
+        self.run_round(slack)
+        news = slack.chan["C1"]
+        old, news["unnamed"] = news["canvas"], True
+        state = json.loads(Path(self.state).read_text())
+        del state["canvases"]["announce"]["title"]  # a record from before it kept the title
+        Path(self.state).write_text(json.dumps(state))
+        self.run_round(slack)
+        self.assertNotEqual(news["canvas"], old)
+        self.assertEqual((list(slack.canvases), news["tab"]), ([news["canvas"]], "About this channel"))
+        news["unnamed"], made = True, news["canvas"]
+        self.run_round(slack, "2026-01-02")
+        self.assertEqual(news["canvas"], made, "made again once, whatever Slack calls it then")
 
     def test_a_canvas_that_could_not_be_made_again_is_kept(self):
         """A channel whose tabs only its managers may change lost its canvas: Slack let the

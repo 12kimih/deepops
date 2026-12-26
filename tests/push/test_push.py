@@ -442,6 +442,16 @@ class Gate(Base):
         # Once before the queue (a hook's slot), once in it (the push's, fail-fast).
         self.assertEqual(runs.read_text(), "1 \n1 push\n")
 
+    def test_the_pushs_settings_reach_no_check(self):
+        """land.py's push checked the config's steps anew: they had no pass under its setting."""
+        seen = self.tmp / "seen"
+        self.check(self.wt, f"env | grep ^DEEPOPS_PUSH_ >>'{seen}'; true")
+        git(self.wt, "commit", "-qam", "a check that tells")
+        settings = {"DEEPOPS_PUSH_URGENT": "1", "DEEPOPS_PUSH_TRAIN": "2", "DEEPOPS_PUSH_GATE": "1"}
+        out = self.push(self.wt, env={**self.gated(), **settings})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(seen.read_text(), "")
+
     def test_the_push_guards_refuse_before_any_check(self):
         # They read only the commits; a refusal at the push came after a full check.
         runs, seen = self.counting(self.wt), self.tmp / "seen"

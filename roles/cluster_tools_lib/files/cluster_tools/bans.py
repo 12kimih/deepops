@@ -1,6 +1,8 @@
 """bans: fail2ban's bans on this host, read, added and lifted, for the cluster bot.
 
-    cluster-bans list         every banned address, as JSON: [{"ip", "jail", "since"}]
+    cluster-bans list         every banned address, as JSON: [{"ip", "jail", "since"}]; one
+                              the site declares (jail "blocklist") with the day it was first
+                              banned as its since, and where and why as its "note"
     cluster-bans unban IP     IP's ban lifted in every jail, as JSON: {"ip", "unbanned"}
     cluster-bans ban IP...    each IP banned in the sshd jail, as that jail bans (for its
                               ban time, on its ports), as JSON: {"banned": [IP, ...]}; one
@@ -33,6 +35,10 @@ JAIL = "sshd"
 # The jail of the bans the site declares (roles/fail2ban, fail2ban_blocklist_file): every
 # host has them from its configuration.
 BLOCKLIST = "blocklist"
+# That jail's log, the declared list as the deploy writes it (roles/fail2ban vars
+# fail2ban_blocklist): each line "YYYY-MM-DD ADDRESS NOTE". fail2ban keeps the address
+# alone, and a time of its own for the day.
+DECLARED = "/etc/fail2ban/deepops-blocklist"
 
 
 class Error(CannotRun):
@@ -85,8 +91,24 @@ def address(text):
     return str(getattr(ip, "ipv4_mapped", None) or ip)
 
 
-def list_bans(run=client):
-    return [b for jail in jails(run("status")) for b in bans(jail, run("get", jail, "banip", "--with-time"))]
+def declared(path=DECLARED):
+    """{address: (day, note)} of the site's declared list; {} where the host has none."""
+    try:
+        with open(path) as f:
+            lines = [line.split(None, 2) for line in f if line.strip() and not line.startswith("#")]
+    except FileNotFoundError:
+        return {}
+    return {address(ip): (day, " ".join(note).strip()) for day, ip, *note in lines}
+
+
+def list_bans(run=client, path=DECLARED):
+    out = [b for jail in jails(run("status")) for b in bans(jail, run("get", jail, "banip", "--with-time"))]
+    of_site = [b for b in out if b["jail"] == BLOCKLIST]
+    told = declared(path) if of_site else {}
+    for b in of_site:
+        if known := told.get(address(b["ip"])):
+            b["since"], b["note"] = known
+    return out
 
 
 def unban(ip, run=client):

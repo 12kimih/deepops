@@ -562,5 +562,6 @@ BREAKS = [
     ("slurm_backup", "    finally:\n        mysql(", "    finally:\n        print("),
     ("slurm_backup", "if not stale(k, paths, prefix)", "if True"),
     ("slurm_backup", 'with alone(lock, "backup", LOCK_WAIT, lock_path=lock):', "if True:"),
+    ("slurm_backup", "LOCK_WAIT = 330 * 60", "LOCK_WAIT = 33 * 60"),
     ("slurm_backup", "    except StillHeld as e:\n", "    except StillHeld as e:\n        raise\n"),
 ]  # fmt: skip

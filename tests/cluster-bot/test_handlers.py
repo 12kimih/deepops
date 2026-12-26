@@ -335,6 +335,18 @@ class Handlers(Harness):
         )
         self.assertNotIn("SADMINS", posts["#help"]["text"])
 
+    def test_a_request_reaches_the_administrators_of_a_cluster_with_no_help_channel(self):
+        """Its line in the help channel failed there (a post to no channel), and the request was
+        withdrawn before an administrator saw it."""
+        self.engine.submit.return_value = mock.Mock(status="held", text="held", key="k1", request={})
+        body, view = submitted({"ip": {"v": {"value": "192.0.2.1"}}, "reason": {"v": {"value": None}}},
+                               "UALICE", "unban.submit")  # fmt: skip
+        channels = {**CFG["channels"], "help": ""}
+        with mock.patch.dict(CFG["channels"], channels):
+            self.call("view", "unban.submit", body=body, view=view)
+        self.assertEqual([p["channel"] for p in self.dms.posts], ["#admin"])
+        self.engine.withdraw.assert_not_called()
+
     def test_the_shared_datas_cleanup_tells_the_requester_by_a_logged_dm(self):
         cfg = {
             **CFG,

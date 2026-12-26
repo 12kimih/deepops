@@ -190,6 +190,73 @@ TOMBSTONE = {"type": "message", "subtype": "tombstone", "text": "This message wa
              "user": "USLACKBOT", "hidden": True}  # fmt: skip
 
 
+class Canvases:
+    """The canvases of a workspace's channels as Slack keeps them, for the fakes: CALL answers
+    the canvas methods and conversations.info (None: not one of them). BY_ID: {canvas ID:
+    {channel, title, tab, markdown, access, main}}, the tabs in the order they were made. A
+    tab's name is given when the canvas is made: a rename leaves it. TABS_BY {channel ID}:
+    whose tabs only the managers may change. A table over Slack's 300 cells is refused, so no
+    test's Slack is kinder."""
+
+    def __init__(self):
+        self.by_id, self.tabs_by, self.calls, self.n = {}, {}, [], 0
+
+    def of(self, channel):
+        """{title: canvas} of CHANNEL."""
+        return {c["title"]: c for c in self.by_id.values() if c["channel"] == channel}
+
+    @staticmethod
+    def _read(content):
+        from cluster_tools.slack import Error
+
+        cells = 0
+        for line in content["markdown"].splitlines():
+            cells = cells + len(line.strip("|").split(" | ")) if line.startswith("|") else 0
+            if cells > 300 + 4:  # the rule under the header is no row
+                raise Error("Slack canvases.edit failed: canvas_editing_failed (a table over 300 cells)")
+        return content["markdown"]
+
+    def call(self, method, p):
+        from cluster_tools.slack import Error
+
+        if method == "conversations.info":
+            tabs = [{"type": "canvas", "label": c["tab"], "data": {"file_id": i}}
+                    for i, c in self.by_id.items() if c["channel"] == p["channel"]]  # fmt: skip
+            who = self.tabs_by.get(p["channel"], "everyone")
+            properties = {"tabs": [{"type": "bookmarks"}, *tabs], "who_can_manage_tabs": who}
+            return {"ok": True, "channel": {"properties": properties}}
+        if "canvases." not in method:
+            return None
+        self.calls.append((method, p))
+        main = method == "conversations.canvases.create"
+        if main or method == "canvases.create":
+            if self.tabs_by.get(p["channel_id"]) == "managers":
+                raise Error(f"Slack {method} failed: restricted_action")
+            if main and any(c["main"] and c["channel"] == p["channel_id"] for c in self.by_id.values()):
+                raise Error(f"Slack {method} failed: channel_canvas_already_exists")
+            self.n += 1
+            self.by_id[f"F{self.n}"] = {
+                "channel": p["channel_id"], "title": p["title"], "tab": p["title"], "access": "write",
+                "main": main, "markdown": self._read(json.loads(p["document_content"])),
+            }  # fmt: skip
+            return {"ok": True, "canvas_id": f"F{self.n}"}
+        if p["canvas_id"] not in self.by_id:
+            raise Error(f"Slack {method} failed: canvas_not_found")
+        held = self.by_id[p["canvas_id"]]
+        if method == "canvases.delete":
+            del self.by_id[p["canvas_id"]]
+        elif method == "canvases.access.set":
+            held["access"] = p["access_level"]
+        else:
+            [change] = json.loads(p["changes"])
+            assert "section_id" not in change, "a full replace names no section"
+            if change["operation"] == "rename":
+                held["title"] = change["title_content"]["markdown"]
+            else:
+                held["markdown"] = self._read(change["document_content"])
+        return {"ok": True}
+
+
 class FakeChannel:
     """A fake cluster_tools.slack.Slack over channels of messages, for what the bot keeps
     up to date (cluster_tools.slack.keep): posts, replies, edits, deletes and pins, with
@@ -211,6 +278,7 @@ class FakeChannel:
         self.refuse = set()
         self.usergroups = {}  # usergroup ID -> its members, as usergroups.users.list answers
         self.places = {}  # channel ID -> its role, as Slack(places=...) knows them
+        self.canvases = Canvases()
 
     @staticmethod
     def cid(channel):
@@ -278,7 +346,8 @@ class FakeChannel:
                 raise Error("Slack usergroups.users.list failed: no_such_subteam")
             return {"ok": True, "users": list(self.usergroups[p["usergroup"]])}
         if method == "auth.test":
-            return {"ok": True, "bot_id": self.BOT[0], "user_id": self.USER}
+            return {"ok": True, "bot_id": self.BOT[0], "user_id": self.USER,
+                    "url": "https://lab.slack.example/", "team_id": "T1"}  # fmt: skip
         if method == "bots.info":
             return {"ok": True, "bot": {"app_id": self.BOT[1]}}
         if method == "conversations.list":
@@ -299,6 +368,8 @@ class FakeChannel:
                     raise Error("Slack conversations.replies failed: thread_not_found")
                 return {"ok": True, "messages": [{**TOMBSTONE, "ts": p["ts"]}, *self.thread(p["ts"])]}
             return {"ok": True, "messages": [self.at(p["ts"]), *self.thread(p["ts"])]}
+        if (answer := self.canvases.call(method, p)) is not None:
+            return answer
         self.log.append((method, p.get("ts") or p.get("timestamp")))
         if method == "chat.delete":
             if not any(m["ts"] == p["ts"] for m in self.messages):

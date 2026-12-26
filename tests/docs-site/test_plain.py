@@ -39,7 +39,7 @@ class Plain(unittest.TestCase):
 
     def test_every_page_keeps_every_line(self):
         with sitekit.site() as root:
-            pages = repo_files.tracked("docs/*.md", "snippets/*.md", "slack/*.md", root=root)
+            pages = repo_files.tracked("docs/*.md", "snippets/*.md", root=root)
             self.assertGreater(len(pages), 5)
             for page in pages:
                 text = page.read_text()

@@ -1,5 +1,6 @@
 //! What an administrator asks of a window: their go-ahead, the works, an extension, and that it ends.
 
+use ct_notify::cards::{Said, Severity};
 use ct_sys::exits::Failure;
 use ct_sys::output;
 use ct_text::Json;
@@ -140,13 +141,16 @@ impl Run<'_> {
         };
         self.say(&line)?;
         self.step(&format!("called off by {who}"))?;
-        let (start, stands) = (&self.config.start, self.stands());
-        let notes = self.state.notes().join("; ");
-        let notes = Some(notes).filter(|notes| !notes.is_empty());
-        let notes = notes.map_or_else(String::new, |notes| format!(" Notes: {notes}."));
-        self.call(&format!(
-            "Maintenance window {start} was called off by {who}: the cluster is open. {stands}{notes}"
-        ))?;
+        self.call(
+            Severity::Info,
+            &format!("Maintenance called off by {who}"),
+            &Said {
+                effect: "The cluster is open.",
+                now: &self.with_notes(Some(self.stands())),
+                todo: "If it is still needed, set a new one in the schedule and tell people.",
+                ..Said::default()
+            },
+        )?;
         let phase = if begun {
             Phase::Skipped
         } else {

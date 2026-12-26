@@ -1,6 +1,9 @@
 //! A GPU node as Slurm has it: whether it is empty, and why it is not one to diagnose.
 
+use std::cell::LazyCell;
+
 use ct_slurm::gres::node_gpus;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_slurm::states::NodeState;
 use ct_text::Json;
@@ -40,14 +43,18 @@ pub(super) struct Node {
 }
 
 impl Node {
-    pub(super) fn of(record: &Json) -> Self {
+    /// The site's order is read once a node with GPUs is met, and not before: a facts file that is
+    /// broken is complained of there alone.
+    pub(super) fn of(record: &Json, order: &LazyCell<SiteOrder>) -> Self {
         let text = |key: &str| record.get(key).text().to_owned();
-        let mut gpus: Vec<(String, i64)> =
-            node_gpus(record.get("gres").text()).into_iter().collect();
+        let gpus = node_gpus(record.get("gres").text()).into_iter();
+        let mut gpus: Vec<_> = gpus
+            .map(|(kind, count)| (order.gpu_type(&kind), kind, count))
+            .collect();
         gpus.sort();
         let gres: Vec<String> = gpus
             .into_iter()
-            .map(|(kind, count)| {
+            .map(|(_, kind, count)| {
                 if kind.is_empty() {
                     format!("gpu:{count}")
                 } else {

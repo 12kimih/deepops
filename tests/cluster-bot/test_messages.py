@@ -19,7 +19,6 @@ from cluster_bot import (  # noqa: E402
     projects_blocks,
     remove,
 )
-from cluster_bot.requests import Failed  # noqa: E402
 from cluster_tools import rich  # noqa: E402
 from cluster_tools.slack import mentioning  # noqa: E402
 
@@ -36,17 +35,19 @@ PROJECT = {
 
 def messages():
     """(name, message) for each thing the bot shows: blocks, views, (text, blocks), texts."""
-    errors = {
-        "gpu1": Failed("the bot's key is not accepted", "run the playbook"),
-        "gpu2": Failed("timed out"),
-    }
-    for name, (card, thread) in (
-        ("ban list", bans_blocks.ban_list([BAN] * 3, errors, "/example")),
-        ("ban list, none", bans_blocks.ban_list([], {}, "/example")),
+    for name, card in (
+        (
+            "ban list",
+            bans_blocks.ban_list(
+                [BAN] * 3,
+                {"198.51.100.1": ["2025-01-02", "n1 (sshd)"]},
+                {"n1": "2026-11-20 03:10"},
+                "https://lab.slack.example/docs/T1/F1",
+            ),
+        ),
+        ("ban list, none", bans_blocks.ban_list([], {}, {})),
     ):
         yield name, card
-        for i, page in enumerate(thread):
-            yield f"{name}, reply {i + 1}", page
     for i, page in enumerate(bans_blocks.new_bans([BAN] * 2)):
         yield f"new bans, reply {i + 1}", page
     for i, page in enumerate(bans_blocks.lifted_bans([BAN])):

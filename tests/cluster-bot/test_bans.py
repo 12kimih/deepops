@@ -40,7 +40,7 @@ class Host:
     def __call__(self, *words):
         self.calls.append(words)
         if self.down:
-            raise requests.Failed("no route to host")
+            raise self.down if isinstance(self.down, Exception) else requests.Failed("no route to host")
         if words[0] == "list":
             return list(self.banned)
         if words[0] == "ban":
@@ -100,7 +100,7 @@ class Watch(unittest.TestCase):
         )
 
     def round(self):
-        bans.watch(self.feature, self.slack, "#admin", self.seen, self.said.append)
+        return bans.watch(self.feature, self.slack, "#admin", self.seen, self.said.append)
 
     def lists(self):
         return [m for m in self.slack.posts() if m["text"].startswith(("Banned addresses", "현재"))]
@@ -209,33 +209,110 @@ class Watch(unittest.TestCase):
         self.assertIn(BAN["ip"], self.logged())
         self.assertEqual(self.lists()[0]["text"], "Banned addresses: 1")
 
-    def test_the_list_is_a_summary_and_its_thread_every_ban(self):
-        """2026-11-26: "외 17개 (가장 최근 40개만 보입니다)", and a body far too long."""
-        many = [{"ip": f"203.0.113.{i}", "jail": "sshd", "since": f"2026-11-{1 + i // 10:02d} 00:00:{i % 60:02d}"}
-                for i in range(250)]  # fmt: skip
-        del self.hosts["node1"]  # which would keep its copies of what login lifts below
-        self.hosts["login"].banned = many
+    def declare(self, n=600, year=2024):
+        """N bans the site's configuration declares, on every host, as each host's tool lists them."""
+        of_site = [{"ip": f"198.18.{i // 250}.{i % 250 + 1}", "jail": "blocklist", "note": "old1 (sshd), old2 (tigervnc)",
+                    "since": f"{year}-{i * 12 // n + 1:02d}-{i % 28 + 1:02d}"} for i in range(n)]  # fmt: skip
+        for host in self.hosts.values():
+            host.banned = [*of_site, *host.banned]
+        return of_site
+
+    def canvas(self):
+        return self.slack.canvases.of("CADMIN")[bans.bans_blocks.LIST_TITLE]
+
+    def test_the_message_says_how_many_in_all_and_the_canvas_every_one(self):
+        """2026-12-26: "3 addresses" where 599 were banned, 596 of them a remark at the end,
+        listed nowhere, each host's count and a manual of the bot in between."""
+        of_site = self.declare()
+        mine = [{**BAN, "ip": f"192.0.2.{i}", "since": f"2026-12-0{i} 01:02:03"} for i in range(1, 8)]
+        self.hosts["login"].banned = [*of_site, *mine]
         self.round()
         (listed,) = self.lists()
-        body = rich.read(listed["blocks"])
-        self.assertNotIn("외 ", body)
-        self.assertNotIn("가장 최근 40", body)
-        self.assertIn("By host\n- login: 250", body)
-        self.assertIn("Newest: `203.0.113.249`", body)
-        self.assertLess(len(body), 600, "the body is a summary")
-        replies = self.slack.thread(listed["ts"])
-        shown = "\n".join(rich.read(r["blocks"]) for r in replies)
-        self.assertTrue(all(f"`{b['ip']}`" in shown for b in many), "every ban in the thread")
-        self.assertLess(shown.index("203.0.113.249"), shown.index("203.0.113.0"), "newest first")
-        self.hosts["login"].banned = many[:3]
-        self.round()
-        replies = self.slack.thread(listed["ts"])
-        pages = [r for r in replies if not slack.recorded(r)]
-        self.assertEqual(len(pages), 1, "the extra pages are deleted")
-        self.assertIn(
-            "Lifted bans\n247 addresses", self.logged(), "the 247 gone from the list are in its thread"
+        self.assertEqual(listed["text"], "Banned addresses: 607")
+        self.assertEqual([b["type"] for b in listed["blocks"]],
+                         ["header", "rich_text", "divider", "rich_text", "rich_text"])  # fmt: skip
+        self.assertEqual(
+            rich.read(listed["blocks"]).splitlines(),
+            [
+                "Banned addresses",
+                "607 addresses",
+                "- Banned automatically: 7",
+                "- Initial list: 600",
+                "Newest automatic bans",
+                "```",
+                "Since             Address    Where  Why",
+                *(f"2026-12-0{i} 01:02  192.0.2.{i}  login  Failed SSH logins" for i in (7, 6, 5, 4, 3)),
+                "```",
+                "Every address, with when, where and why it was banned: Banned addresses "
+                "(https://lab.slack.example/docs/T1/F1)",
+            ],
         )
-        self.assertEqual(rich.read(replies[0]["blocks"]).count("`203.0.113."), 3)
+        self.assertEqual(self.slack.thread(listed["ts"]), [], "no page: every ban is in the canvas")
+        shown = self.canvas()["markdown"]
+        rows = [line for line in shown.splitlines() if "| `" in line]
+        self.assertEqual(len(rows), 607)
+        self.assertEqual(rows[0], "| 2026-12-07 01:02 | `192.0.2.7` | login | Failed SSH logins |")
+        self.assertTrue(all(f"`{b['ip']}`" in shown for b in of_site + mine))
+        self.assertIn(
+            f"| {of_site[-1]['since']} | `{of_site[-1]['ip']}` | old1, old2 | Failed SSH and VNC logins |",
+            rows,
+        )
+        for part in (rows[:7], rows[7:]):
+            days = [row.split(" | ")[0] for row in part]
+            self.assertEqual(days, sorted(days, reverse=True), "newest first")
+        self.assertIn("| Total | 607 |", shown)
+        self.assertEqual(self.canvas()["access"], "read")
+
+    def test_the_canvas_is_written_only_when_the_bans_change(self):
+        self.declare(3)
+        self.round()
+        done = len(self.slack.canvases.calls)
+        self.round()
+        self.assertEqual(len(self.slack.canvases.calls), done, "nothing is new")
+        self.hosts["node1"].banned.append({**BAN, "ip": "198.51.100.9"})
+        self.round()
+        self.assertIn("198.51.100.9", self.canvas()["markdown"])
+        self.assertEqual(len(self.slack.canvases.by_id), 1, "the same canvas")
+
+    def test_an_address_in_both_parts_counts_once(self):
+        """The initial list was gathered from hosts that ban its addresses themselves too."""
+        [ban] = self.declare(1)
+        self.hosts["login"].banned.append({**ban, "jail": "sshd", "since": "2026-12-01 00:00:00"})
+        self.round()
+        self.assertEqual(self.lists()[0]["text"], "Banned addresses: 2")
+        self.assertEqual(self.canvas()["markdown"].count(f"`{ban['ip']}`"), 1)
+
+    def test_a_host_that_cannot_be_read_keeps_the_list_whole_and_dated(self):
+        self.declare(5)
+        with mock.patch.object(bans.dates, "minute", return_value="2026-12-26 19:09"):
+            self.round()
+        for host in self.hosts.values():
+            host.down = requests.Failed("the bot's key is not accepted", "run the playbook")
+        self.round()
+        (listed,) = self.lists()
+        self.assertEqual(listed["text"], "Banned addresses: 6")
+        for shown in (rich.read(listed["blocks"]), self.canvas()["markdown"]):
+            self.assertIn("login,node1: bans as of 2026-12-26 19:09", shown)
+            self.assertNotIn("key", shown, "why, and what to do, is the alert's")
+            self.assertNotIn("playbook", shown)
+
+    def test_a_canvas_slack_refuses_leaves_the_message_and_says_so(self):
+        self.slack.canvases.tabs_by["CADMIN"] = "managers"
+        self.assertEqual(self.round(), ({}, False))
+        self.assertNotIn("Every address", rich.read(self.lists()[0]["blocks"]), "no link to nothing")
+        self.assertIn("one of them opens the channel's details in Slack, Settings", self.said[-1])
+        self.slack.canvases.tabs_by.clear()
+        self.assertEqual(self.round(), ({}, True))
+        self.assertIn("Every address", rich.read(self.lists()[0]["blocks"]))
+
+    def test_the_pages_of_the_list_before_go_and_its_records_stay(self):
+        ts = self.slack.add("Banned addresses: 1", metadata=slack.marked("bans"))
+        page = self.slack.add("every ban", thread_ts=ts, metadata=slack.marked("bans", 1))
+        record = self.slack.add("New bans: 1", thread_ts=ts,
+                                metadata={"event_type": slack.RECORD, "event_payload": {"key": "ban-changes 1"}})  # fmt: skip
+        self.seen["list"] = {"channel": "CADMIN", "ts": ts, "replies": [page], "sums": {}}
+        self.round()
+        self.assertEqual([m["ts"] for m in self.slack.thread(ts)], [record])
 
     def test_a_lost_record_finds_the_list_and_posts_no_second(self):
         """2026-11-26: two copies of the list in the admin channel."""
@@ -293,10 +370,12 @@ class Watch(unittest.TestCase):
 
     def test_a_record_from_before_read_keeps_telling_new_bans(self):
         self.round()
-        del self.seen["read"]
+        self.seen["read"] = list(self.seen.pop("read_at"))
+        self.hosts["node1"].down = True
         self.hosts["login"].banned = [BAN, {**BAN, "ip": "198.51.100.9"}]
         self.round()
         self.assertIn("New bans\n1 address", self.logged())
+        self.assertIn("node1: bans as of an earlier look", rich.read(self.lists()[0]["blocks"]))
 
     def test_a_deleted_list_is_posted_again(self):
         self.round()
@@ -380,6 +459,7 @@ class Reasons(unittest.TestCase):
                 "cluster-bot.yml",
             ),
             (2, "cluster-bans: not banned 203.0.113.8\n", "not banned 203.0.113.8", ""),
+            (255, "", "the host closed the connection without a word", "journalctl -u sshd"),
         )
         for code, stderr, reason, fix in cases:
             with self.subTest(reason):
@@ -393,15 +473,17 @@ class Reasons(unittest.TestCase):
         said the bans had stopped while the hosts that were up got every one."""
         off = remote.failure(255, "ssh: connect to host 192.0.2.10 port 22: No route to host\n")
         down = remote.failure(255, "ssh: connect to host 192.0.2.10 port 22: Connection refused\n")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
         cfg = {"bans": {"hosts": {"a": "1", "b": "2"}, "seen": "/s"}, "command": "/c", "channels": {"admin": "#a"},
-               "ssh": {"key": "/k", "user": "u", "known_hosts": "/h"}}  # fmt: skip
+               "rounds": {"metrics": f"{tmp.name}/m.prom"}, "ssh": {"key": "/k", "user": "u", "known_hosts": "/h"}}  # fmt: skip
         for errors, failures in (
             ({}, []),
             ({"b": off}, []),
-            ({"b": down}, ["b: cannot connect"]),
+            ({"b": down}, []),
             ({"a": off, "b": off}, ["a: cannot connect", "b: cannot connect"]),
         ):
-            with self.subTest(errors), mock.patch.object(bans, "round_", lambda *a, _e=errors: _e), \
+            with self.subTest(errors), mock.patch.object(bans, "round_", lambda *a, _e=errors: (_e, True)), \
                     mock.patch("sys.stderr", io.StringIO()) as said:  # fmt: skip
                 self.assertEqual(rounds.bans_round(cfg, None), failures)
                 self.assertEqual("its bans wait" in said.getvalue(), bool(errors) and not failures)
@@ -415,21 +497,27 @@ class Reasons(unittest.TestCase):
             "gpu[1-8],master: the bot's key is not accepted; login: cannot connect",
         )
 
-    def test_the_list_of_no_host_read_says_so_once(self):
-        """2026-11-25: "현재 차단된 주소 0개", then "없음", then nine raw SSH errors."""
-        errors = {h: remote.failure(255, DENIED) for h in [f"gpu{i}" for i in range(1, 9)] + ["master"]}
-        (text, blocks), _ = bans.bans_blocks.ban_list([], errors, "/example", read=False)
-        shown = str(blocks)
-        self.assertEqual(text, "Banned addresses: unread")
-        self.assertNotIn("none", shown)
-        self.assertNotIn(": 0", rich.read(blocks))
-        self.assertNotIn("Permission denied", shown)
-        self.assertEqual(shown.count("gpu[1-8],master"), 1)
-        self.assertIn("cluster-bot.yml", shown)
-        (text, blocks), _ = bans.bans_blocks.ban_list([], {}, "/example")
-        self.assertEqual(text, "Banned addresses: none")
-        self.assertEqual([b["type"] for b in blocks], ["header", "rich_text", "context"])
-        self.assertEqual(rich.read(blocks[:2]), "Banned addresses\nNone", "a name, then how many")
+    def test_the_list_says_in_one_word_that_nothing_is_banned_or_known(self):
+        ban_list = bans.bans_blocks.ban_list
+        text, blocks = ban_list([], {}, {f"gpu{i}": "" for i in range(1, 9)})
+        self.assertEqual(text, "Banned addresses: not read yet")
+        self.assertEqual(rich.read(blocks), "Banned addresses\nNot read yet\ngpu[1-8]: bans not read yet")
+        text, blocks = ban_list([], {}, {})
+        self.assertEqual(text, "Banned addresses: 0")
+        self.assertEqual(rich.read(blocks), "Banned addresses\n0 addresses", "a name, then how many")
+
+    def test_why_an_address_was_banned_is_said_in_words(self):
+        rows = bans.bans_blocks.rows([
+            {**BAN, "host": "n2", "jail": "web"}, {**BAN, "host": "n1", "since": "2026-11-19 01:02:03"},
+            {**BAN, "ip": "2001:db8::5", "host": "n1", "jail": "mail"},
+        ])  # fmt: skip
+        self.assertEqual(
+            [tuple(r) for r in rows],
+            [("2026-11-20 03:12", "2001:db8::5", "n1", "fail2ban jail mail"),
+             ("2026-11-19 01:02", "192.0.2.7", "n[1-2]", "Failed SSH and web logins")],
+        )  # fmt: skip
+        noted = bans.bans_blocks.declared_rows({"192.0.2.1": ["2025-01-02", "asked by a person"]})
+        self.assertEqual([tuple(r) for r in noted], [("2025-01-02", "192.0.2.1", "asked by a person", "")])
 
 
 if __name__ == "__main__":

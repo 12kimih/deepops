@@ -342,6 +342,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a CA file without a certificate in it | OpenSSL's words | other words | two libraries |
 | job_notice: a token file that cannot be read | a traceback, status 1 | one line, status 3 | as the first row |
 | banner: a command named by a module other than sq, qos or usage | drawn from that module | refused, "no command" | no person runs those by that name |
+| node_recovery: Ctrl-C while nodes are asked | every question handed in is asked to its end, then the run ends | a question under way is cut off, the others are not begun | Ctrl-C ends a run at once; nothing is kept of a look that did not end, in either |
 | ssh_rate: a block factor so large that a float overflows (about 65,000, after 64 repeats) | the gate fails and lets the login in | the longest block | no such overflow |
 | submit_holds: an entry of `ends` without its days | a traceback once it is held | empty texts | as the first row |
 | usage: `login_tmp` without its figures | the login limits are unknown | they are taken as 0 | the role writes both |

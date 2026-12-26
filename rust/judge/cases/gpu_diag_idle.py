@@ -169,6 +169,21 @@ def cases():
     add("the one that waited longest", state=kept({"gpu1": record(9 * DAY), "gpu2": record(10 * DAY)}))
     add("no nodes with GPUs", [node("cpu1", gres=""), node("cpu2", gres="shard:3")])
     add("GPUs of two types", [node("gpu1", gres="gpu:h100:2(S:0),gpu:a10:4,shard:8")])
+    ranked = {"files": {"site.json": json.dumps({"hosts": ["gpu10", "gpu9", "gpu1"], "gpu_order": ["h100", "a10"]})}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}  # fmt: skip
+    several = [node(f"gpu{i}") for i in (9, 1, 10, 2)]
+    for name, how in {"by their numbers": {}, "by the site's list": ranked}.items():
+        add(f"GPUs of two types, {name}", [node("gpu1", gres="gpu:a10:4,gpu:h100:2,gpu:x:1")], **how)
+        add(f"several idle, {name}", several, **how)
+        add(f"several idle, {name}, one that waited longer", several, state=kept({"gpu2": record(9 * DAY), "gpu9": record(10 * DAY), "gpu1": record(10 * DAY), "gpu10": record(10 * DAY)}), **how)  # fmt: skip
+        busy = [node(f"gpu{i}", "MIXED") for i in (9, 1, 10, 2)]
+        until = [job(i, f"gpu{i}", NOW + 5 * HOUR) for i in (1, 2, 9, 10)]
+        add(f"several busy, {name}", busy, until, cfg=config(reserved_nodes=2), **how)
+        holds = [hold(f"gpu-diag-gpu{i}", NOW + 9 * HOUR) for i in (1, 2, 9, 10)]
+        add(f"several holds moved up, {name}", busy, until, holds, cfg=config(reserved_nodes=4), **how)
+    broken = {"files": {"site.json": "{"}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}
+    for name, nodes in {"no GPUs": [node("cpu1", gres="")], "one idle": [node("gpu1")], "one busy": [node("gpu1", "MIXED")]}.items():  # fmt: skip
+        add(f"broken site facts, {name}", nodes, [job(1, "gpu1")], **broken)
+        add(f"broken site facts, {name}, asked for", nodes, [job(1, "gpu1")], args=(*RUN, "--node", "gpu1"), **broken)  # fmt: skip
     add("GPUs of no type", [node("gpu1", gres="gpu:8")])
     for ago in (7 * DAY - 1, 7 * DAY, 7 * DAY + 1):
         add(f"diagnosed {ago} s ago", [node("gpu1")], state=kept({"gpu1": record(ago)}))
@@ -532,6 +547,10 @@ BREAKS = [
     ("gpu_diag_idle", "if other != own and name", "if name"),
     ("gpu_diag_idle", 'flags <= (FREE | RESERVED if ours else FREE)', "flags <= (FREE | RESERVED)"),
     ("gpu_diag_idle", '"POWERING_UP"))', '"POWERING"))'),
+    ("gpu_diag_idle", "key=lambda g: order.gpu_type(g[0])", "key=lambda g: g[0]"),
+    ("gpu_diag_idle", "key=lambda n: order.host(n[0])", "key=lambda n: n[0]"),
+    ("gpu_diag_idle", "waiting_since(kept, n, now), order.host(n))", "waiting_since(kept, n, now), n)"),
+    ("gpu_diag_idle", "key=lambda n: (last(n), order.host(n))", "key=lambda n: (last(n), n)"),
     ("gpu_diag_idle", "until[n] + waiting_since(kept, n, now)", "until[n]"),
     ("gpu_diag_idle", "if start == math.inf:\n", "if False:\n"),
     ("gpu_diag_idle", "            room -= 1\n", ""),

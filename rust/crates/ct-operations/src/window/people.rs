@@ -4,20 +4,20 @@
 use std::collections::HashSet;
 use std::fs;
 
-use ct_notify::cards;
+use ct_notify::cards::{self, Said, Severity};
 use ct_notify::notices::{Memory, due};
 use ct_notify::rich;
-use ct_notify::slack::{Class, DailyLog, Dm, Error, Post, Setup, Slack};
+use ct_notify::slack::{Class, DailyLog, Dm, Error, Post, Setup, Slack, mentioning};
 use ct_site::enforcement::REPORT_ONLY;
 use ct_sys::digest::{Algorithm, hex};
 use ct_sys::exits::{Failure, reason};
 use ct_text::i18n::{self, Language};
-use ct_text::text::{lstrip, strip};
+use ct_text::text::{strip, words};
 use ct_text::{Json, number};
 use indexmap::IndexMap;
 
 use super::config::Config;
-use super::jobs::{affected, in_order};
+use super::jobs::{Job, affected, in_order};
 use super::moment::Moment;
 use super::run::Run;
 use super::state::Key;
@@ -132,15 +132,33 @@ impl Run<'_> {
         }
     }
 
-    /// What the administrators must act on, mentioning their group, each thing once.
-    pub(super) fn call(&mut self, text: &str) -> Result<(), Failure> {
-        self.log(&format!("calls the administrators: {text}"))?;
-        let body = format!("{} {text}", admin_mention(self.config));
-        let digest = hex(Algorithm::Sha256, text.as_bytes());
+    /// What the administrators must know or do, in the form of an alert, mentioning their group,
+    /// each thing once. When the window is planned for is said here, for all of them.
+    pub(super) fn call(
+        &mut self,
+        severity: Severity,
+        what: &str,
+        said: &Said<'_>,
+    ) -> Result<(), Failure> {
+        let planned = if self.start == Moment(0.0) {
+            String::new()
+        } else {
+            format!("Planned for {}", self.start.plain())
+        };
+        let said = Said {
+            when: &planned,
+            ..*said
+        };
+        let (text, blocks) = cards::call(severity, what, &said);
+        let read = words(&rich::read(&blocks)).join(" ");
+        self.log(&format!("calls the administrators: {read}"))?;
+        let (text, blocks) = mentioning(&admin_mention(self.config), &text, &blocks);
+        let digest = hex(Algorithm::Sha256, read.as_bytes());
         let key = format!("maintenance:{}", digest.get(..16).unwrap_or(&digest));
         self.post(&Post {
             channel: &self.config.admin_channel,
-            text: lstrip(&body),
+            text: &text,
+            blocks: &blocks,
             class: Some(Class::Action(&key)),
             ..Post::default()
         })
@@ -194,18 +212,18 @@ impl Run<'_> {
     /// window.
     pub(super) fn tell_cancelled(
         &mut self,
-        owners: &IndexMap<&str, Vec<String>>,
+        owners: &IndexMap<&str, Vec<&Job>>,
     ) -> Result<(), Failure> {
         if owners.is_empty() || !self.makes_notices()? {
             return Ok(());
         }
         self.know_members();
         let mut owners: Vec<_> = owners.iter().collect();
-        owners.sort_unstable();
+        owners.sort_unstable_by_key(|&(login, _)| login);
         for (login, jobs) in owners {
             let key = format!("{}|cancelled|{login}", self.config.start);
             if self.state.get(Key::Told).find(&key).is_none() {
-                let text = text::cancelled(self.start, &in_order(jobs.iter().cloned()));
+                let text = text::cancelled(self.start, &in_order(jobs.iter().copied()));
                 self.tell(login, &CANCELLED, &text, &key)?;
             }
         }
@@ -266,9 +284,9 @@ impl Run<'_> {
         let mut owners: Vec<_> = affected(&jobs, &self.need(), self.start)
             .into_iter()
             .collect();
-        owners.sort_unstable();
-        for (login, ids) in owners {
-            let left = in_order(ids.into_iter().filter(|id| !spoken.contains(id)));
+        owners.sort_unstable_by_key(|&(login, _)| login);
+        for (login, own) in owners {
+            let left = in_order(own.into_iter().filter(|job| !spoken.contains(&job.id)));
             if !left.is_empty() {
                 let text = text::notice(self.start, self.stated_end(), &left);
                 add(login, &CANCEL, text);

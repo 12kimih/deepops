@@ -115,6 +115,24 @@ class TheClient(Sent):
         self.assertEqual(self.wire.to_people(), [], "refused here, before Slack is asked")
         self.assertFalse([m for m, _ in self.wire.sent if m.startswith("chat.")])
 
+    def test_a_canvas_is_a_channels_and_mentions_no_person(self):
+        client = slack.Slack("xoxb-x")
+        said, rings = (
+            json.dumps({"type": "markdown", "markdown": f"see ![]({to})"}) for to in ("#C1", f"@{MEMBER}")
+        )
+        for method in sorted(slack.CANVASES):
+            what = "changes" if method == "canvases.edit" else "document_content"
+            client.call(method, channel_id="C0", **{what: said})
+            with self.subTest(method), self.assertRaisesRegex(slack.Error, "tells no one"):
+                client.call(method, channel_id="C0", **{what: rings})
+            if method != "canvases.edit":
+                for place in ("", DM, MEMBER):
+                    with (
+                        self.subTest(method, place=place),
+                        self.assertRaisesRegex(slack.Error, "tells no one"),
+                    ):
+                        client.call(method, channel_id=place, document_content=said)
+
     def test_a_message_in_a_channel_mentions_no_person(self):
         """A mention rings for its person wherever the message stands. post() refuses one; so
         does the call below it, which an edit and a caller of its own reach."""
@@ -197,7 +215,7 @@ class TheClient(Sent):
         or is refused by the client: those of the quiet app reach channels alone."""
         for method, scope in commands.API_SCOPES.items():
             scopes = {scope} if isinstance(scope, str) else set(scope or ())
-            if slack.reaches_person(method, {"channel": "C0"}):
+            if slack.reaches_person(method, {"channel_id" if method in slack.CANVASES else "channel": "C0"}):
                 self.assertFalse(scopes and scopes <= commands.needed("channels"), method)
 
     def test_no_method_is_let_through_that_no_code_calls(self):

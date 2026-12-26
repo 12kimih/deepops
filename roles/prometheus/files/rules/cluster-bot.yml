@@ -80,10 +80,33 @@ groups:
             cluster-bot-scopes.timer` whether it runs.
           # evidence: stale('cluster-bot-scopes')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot-scopes)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # A host that answers the ban round and keeps the bot out, or cannot do what it asks
+      # (cluster_bot.rounds REFUSED; one that is off is HostDown's). It was a failed unit on
+      # the bot's host, and the bot's own words in the ban list (2026-12-26).
+      - alert: ClusterBotHostRefused
+        expr: |
+          cluster_bot_host_refused{round="bans"} == 1
+          unless on (host) deepops_failover_primary == 0
+        for: 20m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          title: "Host's bans not read"
+          summary: "The bans on {{ $labels.target }} cannot be read: {{ $labels.reason }}"
+          description: >-
+            Addresses banned on the other hosts are not banned there, and the list of
+            banned addresses shows its bans as they were last read.
+          action: >-
+            Run `playbooks/generic/cluster-bot.yml`, which names what to deploy on {{
+            $labels.target }}. Where it finds nothing, `journalctl -u cluster-bot-bans`
+            on {{ $labels.host }} has the host's answer.
+          # evidence: rows('Not read', 'cluster_bot_host_refused{host=%q} == 1', '{target}', by='host')
+          evidence: "Not read: {{ with printf `cluster_bot_host_refused{host=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"target\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.target }}{{ end }}{{ else }}no data{{ end }}."
       # Each of the bot's rounds records its last success only when it did all it had
-      # to (cluster_bot.rounds): the bans passed to every banning host, the shared data's
-      # removals due, the channels kept as the docs site says, and the Socket Mode bot's
-      # own rounds (reminders, account and project notices). A round that keeps failing
+      # to (cluster_bot.rounds): the bans passed between the banning hosts, their list
+      # kept (ban-list, by the bans' round), the shared data's removals due, the channels
+      # kept as the docs site says, and the Socket Mode bot's own rounds (reminders,
+      # account and project notices). A round that keeps failing
       # said so only in the journal before; one whose bot or timer stopped too. A deploy
       # drops the figure of a round that runs there no more.
       - alert: ClusterBotRoundStale
@@ -99,16 +122,20 @@ groups:
             $labels.round }} work for 3 hours
           description: >-
             {{ if eq $labels.round "bans" }}An address banned on one host is not
-            banned on the others.{{ else if eq $labels.round "shared-data" }}Unused
+            banned on the others.{{ else if eq $labels.round "ban-list" }}The pinned
+            list of banned addresses and its canvas are not kept up to date.{{ else if eq $labels.round "shared-data" }}Unused
             shared data is not removed and nobody is told that a download ended.{{
             else if eq $labels.round "channel-guides" }}The channels' guides in Slack
             are not kept up to date.{{ else if eq $labels.round "docs-notices" }}The
             announcement channel does not show the docs site's notices.{{ else }}What
             this work does for people in Slack is not done.{{ end }}
           action: >-
-            Read why on the host: `journalctl -u cluster-bot-{{ $labels.round }}`
-            where it has a timer of its own, else `journalctl -u cluster-bot`. The
-            usual causes are a host out of reach and a refused key.
+            {{ if eq $labels.round "ban-list" }}`journalctl -u cluster-bot-bans` on the
+            host says why: Slack out of reach, or a channel whose tabs only its managers
+            may change.{{ else }}Read why on the host: `journalctl -u cluster-bot-{{
+            $labels.round }}` where it has a timer of its own, else `journalctl -u
+            cluster-bot`. The usual causes are a host out of reach and a refused key.{{
+            end }}
           # evidence: fact('Last success {value:duration} ago');
           #   units('cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-disk-increases|cluster-bot-docs-notices|cluster-bot-channel-guides');
           #   booted()

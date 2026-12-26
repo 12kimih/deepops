@@ -1,8 +1,10 @@
 //! The diagnosis of a node once its monthly update has it back (the rolling updates): the node is
 //! held from before its reboot, so no job lands on it between Slurm's resume and the diagnosis.
 
+use std::cell::LazyCell;
 use std::path::Path;
 
+use ct_slurm::order::SiteOrder;
 use ct_slurm::{Error, Kind, Slurm};
 use ct_sys::exits::Failure;
 use ct_text::number::{ceil, float};
@@ -43,7 +45,7 @@ impl Said {
 fn read(node: &str, slurm: &Slurm) -> Result<Option<Node>, Error> {
     let mut found = slurm.load_some(Kind::Nodes, &[node])?.into_records();
     let own = found.find(|record| record.get("name").text() == node);
-    Ok(own.map(|record| Node::of(&record)))
+    Ok(own.map(|record| Node::of(&record, &LazyCell::new(SiteOrder::load))))
 }
 
 impl Diagnoses {

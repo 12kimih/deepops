@@ -271,8 +271,9 @@ through an app of its own.
   its posts show whose they are and a post-only app keeps its name when it takes the
   bot's scopes.
 - **Every cluster's channels alike.** Each cluster's bot keeps its own channels in one form:
-  purpose, topic, canvas and bookmarks from its docs site's `slack/` guides, the pinned
-  open alerts and bans, each alert's first notice and its thread, the status messages, and
+  purpose, topic, canvas and bookmarks from one set of guides
+  ([docs-site.md](docs-site.md#the-slack-channels-guides)), the pinned open alerts and bans,
+  the canvas of every ban, each alert's first notice and its thread, the status messages, and
   the administrators' group mentioned on a critical alert. A cluster that tells nobody has
   the same from the bot without its side for people
   ([cluster-bot.md](../slurm-cluster/cluster-bot.md#two-sides)).

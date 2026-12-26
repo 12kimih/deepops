@@ -30,7 +30,7 @@ pub(crate) struct Moving {
 /// What a person's jobs have to do with the move.
 #[derive(Default)]
 struct Mine<'a> {
-    jobs: Vec<(Fate, String)>,
+    jobs: Vec<(Fate, &'a Job)>,
     moves: BTreeSet<&'a str>,
 }
 
@@ -78,14 +78,14 @@ impl Moving {
             let hit: Vec<&str> = hit.map(String::as_str).collect();
             if !hit.is_empty() {
                 let mine = people.entry(&job.user).or_default();
-                mine.jobs.push((fate, job.id.clone()));
+                mine.jobs.push((fate, job));
                 mine.moves.extend(hit);
             }
         }
         let told = people.into_iter().map(|(user, mine)| {
             let of = |fate: Fate| {
                 let jobs = mine.jobs.iter().filter(|(own, _)| *own == fate);
-                in_order(jobs.map(|(_, id)| id.clone()))
+                in_order(jobs.map(|&(_, job)| job))
             };
             let (running, pending) = (of(Fate::Cancelled), of(Fate::Pending));
             let moves = moves
@@ -96,7 +96,7 @@ impl Moving {
             Told {
                 user: user.to_owned(),
                 text: text::moved(run.start, run.stated_end(), &moves, &running, &pending),
-                jobs: mine.jobs.into_iter().map(|(_, id)| id).collect(),
+                jobs: mine.jobs.iter().map(|(_, job)| job.id.clone()).collect(),
             }
         });
         told.collect()
