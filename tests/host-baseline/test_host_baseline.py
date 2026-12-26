@@ -29,7 +29,7 @@ packages_manual_plan = _packages.packages_manual_plan
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
 from ansible_yaml import condition, render  # noqa: E402
-from repo_scan import ansible_files  # noqa: E402
+from repo_scan import ansible_files, tracked  # noqa: E402
 
 SCRIPT = ROOT / "roles" / "host_baseline" / "files" / "orphan-services"
 ABSENT = ROOT / "roles" / "host_baseline" / "tasks" / "absent_remove.yml"
@@ -567,6 +567,31 @@ class NeededPackagesStay(unittest.TestCase):
         # Released by one owner, kept by another that stays: still protected.
         shared = {"package:yp-tools": ["nis_client", "nis_server"]}
         self.assertEqual(packages_recorded(shared, {}, ["nis_client"]), ["yp-tools"])
+
+    def test_component_record_needs_no_library_of_the_host(self):
+        """It runs on every host, and community.docker's modules want a Python library there: a
+        component that went from twenty nodes could not take its container along (2026-12-27)."""
+        used = set()
+        for path in tracked("roles/component_record/tasks/*.yml"):
+            used |= {key for task in walk(yaml.safe_load(path.read_text())) for key in task if "." in key}
+        self.assertIn("ansible.builtin.command", used)
+        others = {name for name in used if not name.startswith("ansible.builtin.")}
+        self.assertLessEqual(others, {"ansible.posix.mount"}, "the host's own commands, or a library it has")
+
+    def test_component_record_removes_the_containers_that_are_there(self):
+        """Docker lists what there is, and only what is there of the unwanted is removed."""
+        tasks = yaml.safe_load((ROOT / "roles/component_record/tasks/orphans.yml").read_text())
+        named = {t["name"]: t for t in tasks}
+        listing = named["List the host's containers"]
+        self.assertEqual(render(listing["ansible.builtin.command"]["argv"][-1], {}), "{{.Names}}")
+        removal = named["Remove containers"]
+        for shown, want in ((["a", "b", "ours"], ["ours"]), ([], []), (None, [])):
+            docker = {"rc": 127} if shown is None else {"rc": 0, "stdout_lines": shown}
+            values = {
+                "component_record_orphans": {"container": ["gone", "ours"]},
+                "component_record_docker": docker,
+            }
+            self.assertEqual(render(removal["loop"], values), want, shown)
 
     def test_component_record_releases_the_component_it_removes(self):
         text = (ROOT / "roles/component_record/tasks/orphans.yml").read_text()
