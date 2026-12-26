@@ -1792,6 +1792,19 @@ class OneRunAtATime(Base):
 
 
 class Config(Base):
+    def test_a_setting_of_another_kind_or_a_day_nobody_has_is_refused_in_words(self):
+        """Each ended in a traceback, on every look of the timer."""
+        for why, change in (
+            ("not '2026-02-30T09:00'", {"start": "2026-02-30T09:00"}),
+            ("logins is missing or not a dict", {"works": [self.move(logins=["alice"])]}),
+            ("source is missing or not a str", {"works": [{"kind": "move_to_owners"}]}),
+            ("conf_text is missing or not a str", {"works": [self.private(conf_text=["x"])]}),
+            ("nested is missing or not a list", {"works": [self.private(nested="/tmp/x")]}),
+            ("what is missing or not a str", {"works": [{"kind": "by_hand", "what": 5}]}),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(mw.config.ConfigError, why):
+                self.config(change.pop("works", [self.move()]), **change)
+
     def test_a_rehearsal_shares_nothing_with_the_live_window(self):
         """It asks for no go-ahead: `"rehearsal": true` over the live window's own paths would
         have moved people's directories with nobody's word for it."""
