@@ -165,6 +165,25 @@ class Land(test_push.Base):
         self.assertIn("ended without a result", said)
         self.assertIn("no room", said)
 
+    def test_a_landing_that_is_stopped_takes_its_job_with_it(self):
+        (self.bin / "sbatch").write_text("#!/bin/sh\necho 42\nexec sleep 60\n")
+        (self.bin / "scancel").write_text('#!/bin/sh\necho "cancelled $1" >>"$JOBS"\n')
+        for name in ("sbatch", "scancel"):
+            (self.bin / name).chmod(0o755)
+        shared = self.wt / "scripts/deepops/land.py"
+        shared.write_text(
+            shared.read_text().replace("os.stat(ROOT).st_dev in check_cache.digests().shared", "True")
+        )
+        landing = self.spawn(
+            [sys.executable, "scripts/deepops/land.py", "-m", "fix: b", "scripts"], cwd=self.wt, env=self.env,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+        )  # fmt: skip
+        self.addCleanup(landing.stdout.close)
+        self.assertIn("batch job 42", landing.stdout.readline())
+        landing.terminate()
+        self.assertEqual(landing.wait(timeout=bounds.CHILD), 130)
+        self.assertEqual(self.jobs.read_text(), "cancelled 42\n")
+
     def test_main_that_moves_under_the_push_is_checked_again_and_lands(self):
         (self.wt / "a").write_text("a")
         # Another's commit lands between the check and the push: the first push.sh finds it.

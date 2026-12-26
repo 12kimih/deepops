@@ -41,6 +41,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -241,6 +242,10 @@ def land(args):
     say(f"{git('log', '--oneline', '-1')} is on main, {time.monotonic() - began:.0f} s in all")
 
 
+def stopped(*_):
+    raise KeyboardInterrupt
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("paths", nargs="*", metavar="PATH", help="what to commit (default: what is staged)")
@@ -257,6 +262,10 @@ def main(argv):
         (args.stages / "stages.part").write_text(json.dumps(prove(args.stages, message)))
         os.replace(args.stages / "stages.part", args.stages / "stages.json")
         return 0
+    # A stop however it comes, and where a shell started this with Ctrl-C ignored: the job goes
+    # with it.
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        signal.signal(getattr(signal, name), stopped)
     try:
         if args.file:
             args.message = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()

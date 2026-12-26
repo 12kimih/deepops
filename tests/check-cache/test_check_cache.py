@@ -164,6 +164,7 @@ class Services(unittest.TestCase):
                 (["docker", "image", "inspect", pinned], [engine]),
                 (["docker", "pull", "--quiet", pinned], [engine]),
                 (["docker", "pull", "registry.example/x:1"], None),
+                (["docker", "load", "--input", "/x.tar"], [engine]),
                 (["docker", "images"], None),
                 (["docker", "run", pinned, "..."], None),
                 (["python3", "x.py"], None),

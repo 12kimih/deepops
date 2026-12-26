@@ -194,12 +194,62 @@ def still_fetching():
         os.utime(step)
 
 
+# How long an image nobody loaded stays beside the clone.
+KEPT_DAYS = 14
+
+
+def kept(image):
+    """Where IMAGE (NAME@sha256:DIGEST) is kept for every host that sees the clone, or None
+    outside one: once pulled, no other host asks the network for it."""
+    done = subprocess.run(
+        ["git", "-C", Path(__file__).parent, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, check=False,
+    )  # fmt: skip
+    if done.returncode:
+        return None
+    return (
+        Path(os.fsdecode(done.stdout).rstrip("\n")) / "deepops-images" / (image.rpartition(":")[2] + ".tar")
+    )
+
+
+def load(image, archive):
+    """Whether ARCHIVE gave IMAGE: loaded, it goes by its digest, which the engine checks as it
+    loads; the name is put to that."""
+    if not archive or not archive.exists():
+        return False
+    os.utime(archive)
+    name, _, digest = image.partition("@")
+    return all(
+        call(*args, capture_output=True).returncode == 0
+        for args in (("load", "--input", archive), ("tag", digest, name), ("image", "inspect", image))
+    )
+
+
+def keep(image, archive):
+    """IMAGE in ARCHIVE, whole or not at all, and those nobody loaded for KEPT_DAYS gone."""
+    if not archive:
+        return
+    archive.parent.mkdir(mode=0o700, exist_ok=True)
+    part = archive.with_suffix(f".{uuid.uuid4().hex}")
+    try:
+        if call("save", "--output", part, image, capture_output=True).returncode == 0:
+            os.replace(part, archive)
+    finally:
+        part.unlink(missing_ok=True)
+    for other in archive.parent.iterdir():
+        if time.time() - other.stat().st_mtime > KEPT_DAYS * 86400:
+            other.unlink(missing_ok=True)
+
+
 @functools.cache
 def fetch(image):
     """IMAGE on this host, pulled when it is not. docker run pulls too, inside the time its
     caller gives the container to start: on a host's first run over a slow network each test
     ran out of it, and said docker run was slow (2026-12-26)."""
     if call("image", "inspect", image, capture_output=True).returncode == 0:
+        return
+    archive = kept(image)
+    if load(image, archive):
         return
     said = ""
     with tempfile.TemporaryFile() as err:
@@ -218,6 +268,7 @@ def fetch(image):
     if said:
         raise NotHere(f"{image} is not on this host, and docker pull did not get it: {said}. "
                       "A pull goes on from what came: docker pull it, or run the check again.")  # fmt: skip
+    keep(image, archive)
 
 
 def docker(*args, **kw):

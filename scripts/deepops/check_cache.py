@@ -184,6 +184,8 @@ UNPACKED = 8
 MAX_PACKS = 16
 # Runners (runner_key) whose passes stay: a branch's that changes check.sh, main's, another's.
 RUNNERS = 6
+# In the clone's git directory, what a digest names.
+KEPT_THERE = ("deepops-check-cache", "deepops-images", "deepops-pre-commit")
 # A pass found good is said to be in use once it was last so this long ago.
 USED_SECONDS = 6 * 3600
 # What a step read stays known this long after it last ran, for reach.
@@ -856,7 +858,8 @@ class Places:
             if _under(path, top):
                 rest = path[len(top) + 1 :]
                 parts = rest.split("/")
-                if "objects" in parts or parts[-1] in ("gitdir", "commondir"):
+                # What the checks keep there goes by its digest too: this store, the images.
+                if "objects" in parts or parts[-1] in ("gitdir", "commondir") or parts[0] in KEPT_THERE:
                     return None
                 if parts[0] == "modules" and self.gitlinks == set(self.commits):
                     return None  # the submodules', judged by their commits
@@ -1357,6 +1360,8 @@ def service_questions(argv, places, own=lambda path: False):
         return None
     questions = [("S", json.dumps(["docker", argv[0]]), "s")]
     if words[0] in OWN_CONTAINERS:
+        return questions
+    if words[0] in ("load", "tag", "save"):  # tests/lib/containers.py, by the digest
         return questions
     if (words[0] == "pull" or words[:2] == ["image", "inspect"]) and PINNED.search(argv[-1]):
         return questions  # the same image wherever it is
