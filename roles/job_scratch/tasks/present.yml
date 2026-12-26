@@ -127,22 +127,25 @@
 
 # slurmd measures TmpFS (statvfs) for the TmpDisk it registers with when it starts, and
 # only then: on a running node the filesystem just mounted is unknown to it, and the
-# controller drains the node (Low TmpDisk) once slurm.conf gives it the new size. Its
-# restart touches no job: nothing used the directories before the mount (checked above).
-- name: Read whether slurmd runs
+# controller drains the node (Low TmpDisk) once slurm.conf gives it the new size. So one
+# that started before the mount restarts, whichever run mounted it. That touches no job:
+# nothing used the directories before the mount (checked above).
+- name: Look for a slurmd older than the mount
   ansible.builtin.command:
-    argv: [systemctl, is-active, --quiet, slurmd.service]
-  register: job_scratch_slurmd_active
+    argv: [sh, -c, "{{ _job_scratch_slurmd_older }}", sh, "{{ slurm_job_private_base }}"]
+  register: job_scratch_slurmd
   changed_when: false
-  failed_when: false
   check_mode: false  # read-only
-  when: _job_scratch_mount.source == '-' and _job_scratch_kind != 'none' and not deepops_containerized | bool and not deepops_image_build | bool
+  when: _job_scratch_kind != 'none' and not deepops_containerized | bool and not deepops_image_build | bool
 
 - name: Let slurmd measure the new filesystem
   systemd_unit:
     name: slurmd.service
     state: restarted
-  when: job_scratch_slurmd_active.rc | default(1) == 0
+  # A preview mounts nothing: it says the restart a first mount would bring.
+  when: >-
+    job_scratch_slurmd.stdout | default('') == 'older'
+    or (ansible_check_mode and job_scratch_slurmd.stdout | default('') == 'runs' and _job_scratch_mount.source == '-')
 
 - name: Create the local facts directory
   ansible.builtin.file:
