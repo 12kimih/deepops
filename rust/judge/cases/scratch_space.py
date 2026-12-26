@@ -74,6 +74,8 @@ class Tree:
             kind = what.get("kind", "file")
             if kind == "file":
                 path.write_bytes(b"x" * what.get("size", 1))
+                if "sparse" in what:  # as large as it says, and nothing on the disk
+                    os.truncate(path, what["sparse"])
             elif kind == "dir":
                 path.mkdir(exist_ok=True)
             elif kind == "link":
@@ -246,6 +248,8 @@ def walks():
         "nothing at all": Tree(), "a person with a file for a directory": Tree(("alice/x", 90), then=lambda at: ((at / "scratch/bob").rmdir(), (at / "scratch/bob").write_text("x"))), "a person whose directory is a link": Tree(("alice/x", 90), then=lambda at: ((at / "scratch/bob").rmdir(), (at / "scratch/bob").symlink_to("alice"))),
         "a list left": Tree(("alice/.purge-list", 90), ("alice/x", 1), ("bob/.purge-list", 1), ("bob/d/.purge-list", 90)), "files beside the folders": Tree(("projects/x", 90), ("projects/.hidden/y", 90)), "a project in a person's name": Tree(("projects/alice/a", 90), ("projects/alice/b/c", 90)),
         "from after now": Tree(("alice/a", -5), ("alice/b", 90)), "before 1970": Tree(("alice/a", 40000), ("alice/b/c", 30000)), "hard links": Tree(*old, then=lambda at: (os.link(at / "scratch/alice/p/a", at / "scratch/alice/p/same"), aged(at / "scratch/alice/p", 90))),
+        # Between them more than 64 bits hold; both in use, so that no figure of theirs is told.
+        "two sparse files past every disk": Tree(("alice/live/a", 1, {"sparse": 7 << 60}), ("alice/live/b", 1, {"sparse": 7 << 60}), ("alice/old/x", 90)),
         "root's folder beside": Tree(("alice/logs/a", 90, {"uid": 0, "size": 9}), ("alice/logs/b", 90)), "root's folder beside one of theirs": Tree(("alice/logs/a", 90, {"uid": 0, "size": 9}), ("alice/mine/x", 90)), "root's alone": Tree(("alice/logs/a", 90, {"uid": 0, "size": 9})),
     }  # fmt: skip
     for name, tree in trees.items():
@@ -301,6 +305,12 @@ def walks():
                 f"mounts {number}, by {clock}", SIMPLE, config(clock=clock), state=COME, mounts=table or "\n"
             )
         )
+    for one in found:  # PORTING.md, Known differences: the Python counts on, a figure of the Rust has 64 bits
+        if "sparse" in one.name:
+            one.masks = (
+                *MASKS,
+                (f"{14 << 60}|{(1 << 63) - 1}", "past every disk", "a figure of the Rust's has 64 bits"),
+            )
     return found
 
 
