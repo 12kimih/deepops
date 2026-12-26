@@ -348,6 +348,9 @@ slurm_conf_defaults:
   # Slurm's 5, the job that did as told was held at its fifth preemption. What the limit
   # is for, a job that fails at each launch, drains a node each time, which has its alert.
   MaxBatchRequeue: 1000
+  # What frees a step whose processes outlive SIGKILL on a FUSE mount that answers no more;
+  # the job's epilog then returns the node that Slurm drained for them.
+  UnkillableStepProgram: "{{ slurm_config_dir ~ '/shared/bin/unkillable-step.sh' if slurm_enable_prolog_epilog | bool else '' }}"
   # Scheduler, job, node and partition metrics on slurmctld's port, /metrics/<set>, for
   # Prometheus. https://slurm.schedmd.com/metrics.html
   MetricsType: metrics/openmetrics

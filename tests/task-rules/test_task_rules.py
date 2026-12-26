@@ -1224,7 +1224,7 @@ class TaskRules(unittest.TestCase):
         # out nowhere else.
         base = "roles/slurm/templates/etc/slurm"
         entries = [f"{base}/prolog.sh", f"{base}/epilog.sh", f"{base}/task-prolog.sh",
-                   "roles/bmc/templates/bmc-cold-reboot.j2"]  # fmt: skip
+                   f"{base}/shared/bin/unkillable-step.sh", "roles/bmc/templates/bmc-cold-reboot.j2"]  # fmt: skip
         for entry in entries:
             self.assertRegex(
                 (ROOT / entry).read_text(), r"(?m)^(export )?PATH=.*\{\{ deepops_system_path \}\}", entry

@@ -34,6 +34,7 @@ SchedulerType=sched/builtin
 AccountingStorageTRES=gres/gpu,license/cpu
 Licenses=cpu:1000
 KillWait=60
+UnkillableStepProgram=/etc/slurm/shared/bin/u.sh
 SelectType=select/linear
 SlurmstepdParameters=x
 NodeName=n[1-2] CPUs=16
@@ -52,7 +53,7 @@ class Carry(unittest.TestCase):
             RUNNING.replace("TRES=gres/gpu", "TRES=gres/gpu,license/cpu")
             .replace("AllowQos=short,long Default=YES  #", "AllowQos=low,high Default=no  #")
             .replace("Nodes=n2\nPartitionName=gone", "Nodes=n2 AllowQos=low\nPartitionName=gone")
-            + "KillWait=60\nLicenses=cpu:1000\n",
+            + "KillWait=60\nLicenses=cpu:1000\nUnkillableStepProgram=/etc/slurm/shared/bin/u.sh\n",
         )
         self.assertEqual(
             sc.slurm_conf_carry(got, WANTED, "slurm.conf", OLD), got, "a second run changes nothing"

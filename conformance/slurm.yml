@@ -342,6 +342,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/tasks/settings.yml, plugins/filter/slurm_conf.py#slurm_conf_carry]
         verdict: conforms
+      - id: unkillable-step
+        text: 'UnkillableStepProgram runs as SlurmdUser, in the job''s namespace, once processes outlive SIGKILL by UnkillableStepTimeout; slurmstepd then drains the node ("Kill task failed (JobId=N StepId=S)") whatever the program returns, waits for it 300 s at most, and passes over one that is not there (src/slurmd/slurmstepd/step_terminate_monitor.c). A namespace/linux job''s own directories are unmounted by then, so the mounts in them are in no mountinfo. The epilog "should not call Slurm commands": this one does for such a job alone.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#UnkillableStepProgram, roles/slurm/templates/etc/slurm/shared/bin/unkillable-step.sh, roles/slurm/templates/etc/slurm/epilog.d/15-all-unkillable-step]
+        verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
