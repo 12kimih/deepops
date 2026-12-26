@@ -1,0 +1,39 @@
+---
+# The directory of the last-resort homes (break_glass_home_root): on this host's own disk,
+# and labelled as /home.
+# The directory may not exist yet, or may be on a share whose server is gone.
+- name: Read the filesystem of the homes' directory
+  path_filesystem:
+    paths: ["{{ break_glass_home_root }}"]
+  register: break_glass_home_fs
+
+- name: Refuse a homes' directory on a network filesystem
+  ansible.builtin.assert:
+    that: not break_glass_home_fs.paths[break_glass_home_root].network
+    fail_msg: >-
+      break_glass_home_root {{ break_glass_home_root }} is on
+      {{ break_glass_home_fs.paths[break_glass_home_root].fstype }}: a local filesystem is the point.
+    quiet: true
+
+- name: Make the homes' directory
+  ansible.builtin.file:
+    path: "{{ break_glass_home_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Labelled as what is below /var/lib, a home's ~/.ssh is closed to sshd: no key logs in,
+# which the check does not see. semanage-fcontext(8) -e, as roles/move-home-dirs.
+- name: Install what sets SELinux file contexts
+  repo_package:
+    name: "{{ deepops_selinux_packages }}"
+    state: present
+  when: deepops_selinux_packages | length > 0
+
+- name: Have SELinux label the homes' directory as /home
+  community.general.sefcontext:
+    target: "{{ break_glass_home_root | regex_replace('(.)/+$', '\\1') }}"
+    substitute: /home
+    state: present
+  when: deepops_selinux | bool
