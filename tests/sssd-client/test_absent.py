@@ -1,7 +1,7 @@
 """roles/sssd_client taken off a host: PAM and nsswitch.conf stop naming SSSD before it
-goes. The packages went first, and until authselect's profile gave way the RHEL family's
-account stack named a pam_sss.so that was not there. The role's own tasks, the roles it
-includes replaced by one line each in a log."""
+goes. SSSD was stopped first, and the RHEL family's account stack then refused every account
+but root's: the run lost its own sudo there and left the host closed. The role's own
+tasks, the roles it includes replaced by one line each in a log."""
 
 import json
 import subprocess

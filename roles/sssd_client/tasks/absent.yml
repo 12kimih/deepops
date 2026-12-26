@@ -1,9 +1,10 @@
 ---
-# PAM and nsswitch.conf stop naming SSSD first, while it still answers. Removed before
-# them, it left the RHEL family's account stack with a pam_sss.so that was gone, which
-# counts as a refusal (default=bad) to every login that reaches it: a local account's too
-# where pam_localuser's line before it is out, as pam_slurm_adopt wants on a node. That
-# lasted until the profile gave way, and for good after a run cut short there.
+# PAM and nsswitch.conf stop naming SSSD first, while it still answers. Stopped before
+# them it closed a Rocky Linux 9 host (2026-12-26, a virtual machine): the account stack
+# there holds pam_sss's [default=bad] and, as pam_slurm_adopt wants it, no line of
+# pam_localuser's before it, so once SSSD was down every account but root's was refused
+# (PAM_AUTHINFO_UNAVAIL), over SSH and by sudo; the run then failed at its next task, with
+# no sudo left to finish.
 #
 # Only where deepops ran it (its record): a host whose SSSD the site runs itself keeps
 # its stacks and its nsswitch.conf.
