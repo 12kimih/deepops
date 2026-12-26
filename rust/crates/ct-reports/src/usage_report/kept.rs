@@ -11,8 +11,8 @@ use ct_sys::files::write_atomic;
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
 
-use super::Reports;
 use super::idle::is_begun;
+use super::{Reports, stored};
 
 /// A file of state, and what it held.
 pub(super) struct Kept {
@@ -149,6 +149,44 @@ impl Kept {
     /// Writes these alone, in this order.
     pub(super) fn save_as<const N: usize>(&self, state: [(&str, Json); N]) -> Result<(), Failure> {
         write_atomic(&self.path, &dumps(&object(state), Style::default()), 0o600)
+    }
+}
+
+/// A day message as the state has it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Day {
+    pub date: String,
+    pub samples: Vec<Json>,
+    /// What [`Slack::keep`] knows of it, null for nothing yet.
+    pub kept: Json,
+}
+
+impl Day {
+    pub(super) fn of(kept: &Kept, key: &str) -> Self {
+        let day = Json::Map(kept.map(key));
+        Day {
+            date: day.get("date").text().to_owned(),
+            samples: day.get("samples").items().to_vec(),
+            kept: day.get("kept").clone(),
+        }
+    }
+
+    pub(super) fn put(self, kept: &mut Kept, key: &str) {
+        if self.date.is_empty() {
+            return kept.put(key, Map::new());
+        }
+        kept.put(
+            key,
+            Map::from_iter([
+                ("date", self.date.into()),
+                ("samples", Json::List(self.samples)),
+                ("kept", self.kept),
+            ]),
+        );
+    }
+
+    pub(super) fn record(&self) -> Option<ct_notify::slack::Record> {
+        stored(&self.kept)
     }
 }
 

@@ -10,6 +10,7 @@
 
 mod alerts;
 mod begun;
+mod command;
 mod config;
 mod day;
 mod disk;
@@ -19,6 +20,7 @@ mod io;
 mod kept;
 mod logins;
 mod period;
+mod posts;
 mod site;
 mod ssh;
 
@@ -27,26 +29,20 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
-use ct_notify::cards::{self, BadLabel};
+use ct_notify::cards::BadLabel;
 use ct_notify::mail;
-use ct_notify::notices::{CLEARED, Medium, Memory};
-use ct_notify::slack::{
-    Class, Counts, DailyLog, Dm, Error as SlackError, Keep, Message, Page, Post, Record, Setup,
-    Slack,
-};
+use ct_notify::notices::{CLEARED, Memory};
+use ct_notify::slack::{Error as SlackError, Record, Slack};
 use ct_prom::Prometheus;
 use ct_prom::textfile::{Series, render};
 use ct_site::Site;
-use ct_site::rules::{Order, Rule, by_id};
 use ct_slurm::Slurm;
 use ct_slurm::gres::node_gpus;
 use ct_slurm::read::{Kind, num};
 use ct_slurm::states::NodeState;
 use ct_sys::exits::{AT_RISK, Failure, OK};
 use ct_sys::files::write_textfile;
-use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::json::Map;
@@ -237,171 +233,6 @@ impl Reports<'_> {
         } else {
             &self.config.channel
         }
-    }
-
-    /// The Slack client of a run: its messages to people logged for the administrators, counted,
-    /// and each action they are of kept for its person; a preview keeps nothing.
-    fn client(&self) -> Slack {
-        let config = self.config;
-        let log = &config.log_channel;
-        let places = [
-            (self.channel(), "status"),
-            (&*config.admin_channel, "admin"),
-            (&**log, "admin"),
-        ];
-        let mut roles: IndexMap<&str, &str> = IndexMap::new();
-        for (channel, role) in places
-            .into_iter()
-            .filter(|(channel, _)| !channel.is_empty())
-        {
-            roles.insert(channel, role);
-        }
-        let places = roles.into_iter();
-        let places = places.map(|(channel, role)| (channel.to_owned(), role.to_owned()));
-        let metrics = &config.dm_metrics;
-        Slack::new(
-            &config.token,
-            Setup {
-                tells: config.medium.tells(),
-                dry_run: self.asked.dry_run,
-                log: (!log.is_empty()).then(|| DailyLog::of_notices(log)),
-                counts: (!metrics.is_empty()).then(|| Counts::new(metrics, PROGRAM)),
-                ledger: config.ledger.clone().filter(|_| self.asked.to.is_none()),
-                places: places.collect(),
-                budget: Some(SLACK_BUDGET),
-                admins: config.admin_mention.clone(),
-                ..Setup::default()
-            },
-        )
-    }
-
-    /// Tells a person of what rules did, in one message; an error for one it did not reach.
-    fn send(
-        &self,
-        slack: &mut Slack,
-        users: &mut Map,
-        login: &str,
-        kind: &str,
-        parts: &[(&str, &str)],
-        events: &[(String, String)],
-    ) -> Result<(), SlackError> {
-        let config = self.config;
-        let member = slack.member(login, &config.members, &config.email_domain, users)?;
-        let rules: Vec<(&Rule, &str)> = parts
-            .iter()
-            .filter_map(|(rule, text)| Some((by_id(rule)?, *text)))
-            .collect();
-        let (text, blocks) = cards::notices(&rules);
-        slack.dm(&Dm {
-            member: &member,
-            login,
-            kind,
-            text: &text,
-            blocks: &blocks,
-            events,
-            ..Dm::default()
-        })?;
-        Ok(())
-    }
-
-    /// [`Reports::send`], where one that reached nobody is no failure.
-    fn dm(
-        &self,
-        slack: &mut Slack,
-        users: &mut Map,
-        login: &str,
-        kind: &str,
-        parts: &[(&str, &str)],
-        events: &[(String, String)],
-    ) -> Result<(), Failure> {
-        match self.send(slack, users, login, kind, parts, events) {
-            Ok(()) | Err(SlackError::NotDelivered { .. }) => Ok(()),
-            Err(why) => Err(why.into()),
-        }
-    }
-
-    fn keep(
-        &self,
-        slack: &mut Slack,
-        key: &str,
-        card: &Page,
-        thread: Option<&[Page]>,
-        record: Option<Record>,
-        about: Map,
-    ) -> Result<Record, Failure> {
-        self.keep_with(slack, key, card, thread, record, about, None)
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "what a kept message is made of")]
-    fn keep_with(
-        &self,
-        slack: &mut Slack,
-        key: &str,
-        card: &Page,
-        thread: Option<&[Page]>,
-        record: Option<Record>,
-        about: Map,
-        legacy: Option<&dyn Fn(&Message) -> bool>,
-    ) -> Result<Record, Failure> {
-        let kept = slack.keep(&Keep {
-            channel: self.channel(),
-            key,
-            card,
-            thread,
-            record,
-            legacy,
-            pin: false,
-            about,
-        });
-        Ok(kept?)
-    }
-
-    /// Where a preview goes: an operator's own messages, or a channel; None for no preview.
-    fn preview_channel(&self, slack: &mut Slack) -> Result<Option<String>, Failure> {
-        match &self.asked.to {
-            Some(to) if is_member(to) => Ok(Some(slack.dm_channel(to)?)),
-            to => Ok(to.clone()),
-        }
-    }
-
-    /// Posts a text where a preview goes.
-    fn preview_text(&self, slack: &mut Slack, text: &str) -> Result<(), Failure> {
-        let channel = self.preview_channel(slack)?.unwrap_or_default();
-        slack.post(&Post {
-            channel: &channel,
-            text,
-            class: Some(Class::Report),
-            ..Post::default()
-        })?;
-        Ok(())
-    }
-
-    /// Posts a card and its thread where a preview goes, else in the status channel.
-    fn post_thread(
-        &self,
-        slack: &mut Slack,
-        card: &Page,
-        thread: &[Page],
-    ) -> Result<String, Failure> {
-        let channel = self.preview_channel(slack)?;
-        let channel = channel.unwrap_or_else(|| self.channel().to_owned());
-        let ts = slack.post(&Post {
-            channel: &channel,
-            text: &card.text,
-            blocks: &card.blocks,
-            class: Some(Class::Report),
-            ..Post::default()
-        })?;
-        for page in thread {
-            slack.post(&Post {
-                channel: &channel,
-                text: &page.text,
-                blocks: &page.blocks,
-                thread_ts: Some(&ts),
-                ..Post::default()
-            })?;
-        }
-        Ok(ts)
     }
 
     /// The jobs that hold an allocation, and by person those that wait.
@@ -630,226 +461,9 @@ impl Reports<'_> {
     }
 }
 
-/// The runs beside the hourly one, by their options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Which {
-    Hourly,
-    Weekly,
-    Monthly,
-    Disk,
-    Io,
-    Fs,
-    Ssh,
-    Bill,
-    Alerts,
-}
-
-impl Which {
-    const OTHERS: [(&'static str, Which); 8] = [
-        ("weekly", Which::Weekly),
-        ("monthly", Which::Monthly),
-        ("disk", Which::Disk),
-        ("io", Which::Io),
-        ("fs", Which::Fs),
-        ("ssh", Which::Ssh),
-        ("bill", Which::Bill),
-        ("alerts", Which::Alerts),
-    ];
-
-    fn name(self) -> &'static str {
-        let found = Which::OTHERS.iter().find(|(_, which)| *which == self);
-        found.map_or("hourly", |(name, _)| name)
-    }
-}
-
-fn parser() -> Parser {
-    let about = "Post a Slurm GPU usage report to Slack and tell the owners of jobs leaving their";
-    let flag = |flag: &'static str, help: &'static str| Arg::flag(&[flag]).help(help);
-    let args = vec![
-        Arg::option(&["--config"]).default(CONFIG),
-        flag("--dry-run", "print instead of posting"),
-        Arg::option(&["--to"])
-            .metavar("CHANNEL_OR_MEMBER")
-            .help("post a preview there instead; notifies, cancels and records nothing"),
-        flag("--weekly", "post the weekly per-person summary instead"),
-        flag("--monthly", "post the last month's GPU usage instead"),
-        flag("--disk", "post the daily disk usage report instead"),
-        flag("--io", "tell who drives an NFS export's load instead"),
-        flag(
-            "--fs",
-            "end what holds a shared filesystem instead (or say what it would)",
-        ),
-        flag("--ssh", "tell who opens too many new SSH sessions instead"),
-        flag(
-            "--bill",
-            "mail the usage bill of the last period that ended instead",
-        ),
-        flag(
-            "--alerts",
-            "tell the people the firing alerts name as the ones to act instead",
-        ),
-        flag("--force", "with --bill: mail it even if that period was sent"),
-        Arg::option(&["--at"]).metavar("'YYYY-MM-DD HH:MM'").help(
-            "with --disk: that day's report as of that local time, from what Prometheus held then \
-             (a report deleted, posted again as its day's own message); no DM, no pin, nothing recorded",
-        ),
-    ];
-    let names = Which::OTHERS.map(|(name, _)| name);
-    Parser::new(PROGRAM, about, args).exclusive(&names)
-}
-
-/// A local time of a command line as a Unix time.
-fn local_time(text: &str) -> Option<f64> {
-    let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text).ok()?;
-    unix(at)
-}
-
-/// Whether another host posts the status messages now: the target of the services one host runs at
-/// a time is not active here. A preview posts wherever it runs.
-fn stands_by(config: &Config, asked: &Asked) -> Result<bool, Failure> {
-    let target = &config.posts_with;
-    if target.is_empty() || asked.is_preview() {
-        return Ok(false);
-    }
-    let call = Call::new(["systemctl", "is-active", target], Duration::from_secs(10));
-    let done = outcome(call);
-    let said = ct_text::text::strip(&done.stdout);
-    let states = [
-        "active",
-        "inactive",
-        "failed",
-        "activating",
-        "deactivating",
-        "unknown",
-    ];
-    if !states.contains(&said) {
-        let why = [ct_text::text::strip(&done.stderr), said]
-            .into_iter()
-            .find(|why| !why.is_empty())
-            .map_or_else(|| done.status.to_string(), str::to_owned);
-        return Err(Failure::NoAnswer(format!(
-            "systemctl is-active {target}: {why}"
-        )));
-    }
-    Ok(said != "active")
-}
-
-/// Refuses what this cluster cannot do as asked.
-fn check(
-    parser: &Parser,
-    config: &Config,
-    asked: &Asked,
-    which: Which,
-    posts: bool,
-) -> Result<(), Failure> {
-    let (makes, to) = (config.makes_notices(), asked.to.is_some());
-    if !makes && (which == Which::Ssh || (matches!(which, Which::Io | Which::Alerts) && to)) {
-        return Err(parser.refuse(
-            "this cluster tells no one (notify_medium none) and keeps no record of it (dm_log_channel): \
-             --ssh, --alerts and a preview of --io only make a person's notice",
-        ));
-    }
-    if which == Which::Monthly && !posts && !to {
-        return Err(
-            parser.refuse("this cluster has no status channel (channel): --monthly only reports")
-        );
-    }
-    if !makes && !posts && (matches!(which, Which::Weekly | Which::Disk) || to) {
-        return Err(parser.refuse(
-            "this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no \
-             status channel (channel): --weekly, --disk and --to only report",
-        ));
-    }
-    Ok(())
-}
-
-fn run(arguments: &[String]) -> Result<(), Failure> {
-    let parser = parser();
-    let given = parser.parse(arguments)?;
-    let asked = Asked {
-        dry_run: given.on("dry_run"),
-        to: given
-            .text("to")
-            .filter(|to| !to.is_empty())
-            .map(str::to_owned),
-        at: match given.text("at") {
-            None => None,
-            Some(text) => Some(local_time(text).ok_or_else(|| {
-                let text = ct_text::text::repr(text);
-                parser.refuse(&format!("argument --at: {text} is not 'YYYY-MM-DD HH:MM'"))
-            })?),
-        },
-        force: given.on("force"),
-    };
-    let others = Which::OTHERS.iter();
-    let which = others.clone().find(|(name, _)| given.on(name));
-    let which = which.map_or(Which::Hourly, |(_, which)| *which);
-    if asked.at.is_some() && which != Which::Disk {
-        return Err(parser.refuse("--at goes with --disk"));
-    }
-    let config = Config::load(given.text("config").unwrap_or_default())?;
-    if asked.force && which != Which::Bill {
-        return Err(parser.refuse("--force goes with --bill"));
-    }
-    if which == Which::Bill && (asked.to.is_some() || asked.at.is_some()) {
-        return Err(parser.refuse("--bill takes --dry-run and --force alone"));
-    }
-    if which == Which::Bill && config.bill.is_none() {
-        return Err(parser.refuse(
-            "this cluster mails no usage bill (bill in the config, slurm_usage_report_bill_recipients)",
-        ));
-    }
-    if asked.to.as_deref().is_some_and(is_member) && config.medium == Medium::None {
-        return Err(parser.refuse(
-            "this cluster tells no one (notify_medium none): --to previews in a channel, not to a person",
-        ));
-    }
-    let site = Site::load();
-    let slurm = Slurm::from_env();
-    let reports = Reports {
-        stands_by: stands_by(&config, &asked)?,
-        config: &config,
-        asked: &asked,
-        site: &site,
-        slurm: &slurm,
-        qos_order: Order::load().qos,
-    };
-    if reports.stands_by && matches!(which, Which::Weekly | Which::Monthly) {
-        return reports.succeeded(which.name());
-    }
-    check(
-        &parser,
-        &config,
-        &asked,
-        which,
-        !reports.channel().is_empty(),
-    )?;
-    // The window of each person's actions moves on every run, an action or none.
-    if let Some(ledger) = config.ledger.as_ref().filter(|_| !asked.is_preview())
-        && let Err(why) = ledger.publish(time::now())
-    {
-        let why = words::of(&why);
-        output::say(&format!(
-            "{PROGRAM}: the actions kept for each person: {why}"
-        ));
-    }
-    match which {
-        Which::Hourly => reports.hourly(),
-        Which::Weekly => reports.weekly(),
-        Which::Monthly => reports.monthly(),
-        Which::Disk => reports.disk(),
-        Which::Io => reports.io(),
-        Which::Fs => reports.fs(),
-        Which::Ssh => reports.ssh(),
-        Which::Bill => reports.bill(),
-        Which::Alerts => reports.alerts(),
-    }?;
-    reports.succeeded(which.name())
-}
-
 #[expect(clippy::needless_pass_by_value, reason = "every program is called so")]
 pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
-    run_main(PROGRAM, || match run(&arguments) {
+    run_main(PROGRAM, || match command::run(&arguments) {
         Ok(()) => Ok(OK),
         Err(ended @ (Failure::Stopped { .. } | Failure::Closed | Failure::Exit(_))) => Err(ended),
         Err(failure) => {

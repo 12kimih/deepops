@@ -16,9 +16,9 @@ use ct_text::number::{float, truncate};
 use ct_usage::idle::idle_now;
 use indexmap::IndexMap;
 
-use super::day::{Day, Fact, Moment, first_line};
+use super::day::{Fact, Moment, first_line};
 use super::hours::{Hours, facts, idle_share, in_jobs, outside_fact, outside_title, text, total};
-use super::kept::Kept;
+use super::kept::{Day, Kept};
 use super::period::{day_span, last_month};
 use super::{
     ANSWER, DAY_KEY, DISK_KEY, MONTH_KEY, PIN_LOOKBACK, Reports, WEEK_KEY, days_before, label,
