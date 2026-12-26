@@ -26,7 +26,7 @@ import re
 import stat
 import sys
 
-from . import config, logins, shares
+from . import blockdev, config, logins, shares
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
 from .files import held_open, made_directory, rename_seen
@@ -85,9 +85,9 @@ def plan(cfg):
     out = {"move": [], "kept": [], "blocked": []}
     if not os.path.lexists(source):
         return out
-    if os.path.islink(source) or not os.path.isdir(source):
+    if os.path.islink(source) or not shares.is_dir(source):
         raise Error(f"{source} is not a directory")
-    if os.stat(source).st_dev != os.stat(home_root).st_dev:
+    if blockdev.device_number(source) != blockdev.device_number(home_root):
         raise Error(
             f"{source} is on another filesystem than {home_root}: a move there is a rename,"
             " across filesystems it would copy"
@@ -194,7 +194,7 @@ def apply(cfg):
             os.close(source_fd)
     removed = ""
     source = cfg["source"]
-    if cfg.get("remove_source") and os.path.isdir(source) and not os.path.islink(source):
+    if cfg.get("remove_source") and not os.path.islink(source) and shares.is_dir(source):
         try:
             os.rmdir(source)
             removed = source

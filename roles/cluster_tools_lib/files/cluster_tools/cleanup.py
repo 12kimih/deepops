@@ -109,7 +109,8 @@ class Disk:
 
 def walk(host, top, dev, skip, budget, dirs=None):
     """(path, lstat) of every regular file and symbolic link under TOP (str) on device
-    DEV, never following a link nor entering another filesystem, SKIP (paths) left out;
+    DEV, never following a link nor entering another filesystem, SKIP (paths) left out and
+    the shares mounted there too, unasked (shares.below);
     BUDGET ([n]) counts the entries looked at down to 0, which stops the walk. DIRS, when
     given, is called (path, lstat) for each directory below TOP it enters. HOST has
     scandir and lstat (Disk's, or a test's).
@@ -122,6 +123,9 @@ def walk(host, top, dev, skip, budget, dirs=None):
     charged to the walk's cgroup (Documentation/admin-guide/cgroup-v2.rst, "Memory":
     "Kernel data structures such as dentries and inodes"), which the units that walk
     bound with MemoryHigh= (the weekly home scan's peaked at 107 GiB without it)."""
+    from . import shares  # it reads the types below
+
+    skip = {*skip, *shares.below(top)}
     stack = [top]
     while stack:
         path = stack.pop()

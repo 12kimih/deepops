@@ -242,7 +242,7 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
     """Fetch every repository, publish today's snapshot when all were fetched, prune,
     and write the textfile. The exit status: 0, or 1 when a repository failed."""
     root = cfg["root"]
-    if not os.path.isdir(os.path.dirname(root.rstrip("/")) or "/"):
+    if not shares.is_dir(os.path.dirname(root.rstrip("/")) or "/"):
         raise CannotRun(f"{root}: its parent directory is missing (is the shared storage mounted?)")
     os.makedirs(root, mode=0o755, exist_ok=True)
     values, failed = {}, []

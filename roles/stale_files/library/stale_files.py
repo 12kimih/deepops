@@ -97,6 +97,7 @@ the site declares it for removal; never a file that may hold a secret.
 
 import fnmatch
 import glob
+import functools
 import hashlib
 import os
 import re
@@ -104,7 +105,7 @@ import shutil
 import struct
 
 from ansible.module_utils import deepops_command, deepops_diff
-from ansible.module_utils import package_files
+from ansible.module_utils import fstypes, package_files, path_placement
 from ansible.module_utils.package_files import FS, canonical, owned_paths, shipped_checksums, staged_paths
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.host_audit import (
@@ -117,6 +118,7 @@ from ansible.module_utils.host_audit import (
     superseded_copy,
     text_matches,
     unclaimed,
+    walk,
 )
 
 DOCUMENTATION = r"""
@@ -237,17 +239,33 @@ def shebang(path):
     return words[0] if words else None
 
 
+@functools.lru_cache(maxsize=1)
+def _look():
+    return path_placement.Look(path_placement.network_types(fstypes.SHARED_PROMQL))
+
+
+def silent(path):
+    """Whether PATH leads to a share whose file server gives no answer (the software tree's):
+    a look at it would not return, and what is not seen there is not gone."""
+    return bool(_look().silent(path))
+
+
 def interpreter_present(place):
-    """Whether an interpreter is at PLACE, a path or a shell pattern of one."""
-    return any(os.path.exists(p) for p in glob.glob(place))
+    """Whether an interpreter is at PLACE, a path or a shell pattern of one; so where only a
+    share that does not answer could say."""
+    if silent(re.split(r"[*?[]", place, maxsplit=1)[0]):
+        return True
+    return any(silent(p) or os.path.exists(p) for p in glob.glob(place))
 
 
 def files_in(dirs):
+    """Each file below DIRS, and each link to one or to nothing; none that leads to a share
+    that does not answer."""
     for top in dirs:
-        for root, _, names in os.walk(top):
+        for root, names in () if silent(top) else walk(top):
             for name in names:
                 path = os.path.join(root, name)
-                if os.path.isfile(path) or os.path.islink(path):
+                if not silent(path) if os.path.islink(path) else os.path.isfile(path):
                     yield path
 
 
@@ -266,7 +284,10 @@ def unmounted(path, fstab="/etc/fstab"):
     except OSError:
         return False
     points = [e[1] for e in entries if len(e) > 2 and e[1].startswith("/") and e[1] != "/"]
-    return any((path == p or path.startswith(p.rstrip("/") + "/")) and not os.path.ismount(p) for p in points)
+    mounted = {point for point, _ in _look().table}  # ismount() asks the point itself
+    return any(
+        (path == p or path.startswith(p.rstrip("/") + "/")) and (p.rstrip("/") not in mounted) for p in points
+    )
 
 
 # The lists each rule type needs: an empty one (a name list computed from packages not
@@ -425,7 +446,7 @@ def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
                 dirs = [ln.split("#")[0].strip() for ln in f]
             dirs = [d for d in dirs if d and not d.startswith("include")]
             fstab = rule.get("fstab", "/etc/fstab")
-            if dirs and not any(os.path.isdir(d) or unmounted(d, fstab) for d in dirs):
+            if dirs and not any(silent(d) or os.path.isdir(d) or unmounted(d, fstab) for d in dirs):
                 found.append(path)
     elif kind == "obsolete_conffiles":
         found += obsolete_conffiles(rule["packages"])
@@ -438,7 +459,12 @@ def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
                     link = os.path.join(wants, name)
                     # A link to something there is a unit file; one to nothing may still
                     # name a unit found elsewhere by its name, which stays.
-                    if os.path.islink(link) and not os.path.exists(link) and unit_state(name) == "not-found":
+                    if (
+                        os.path.islink(link)
+                        and not silent(link)
+                        and not os.path.exists(link)
+                        and unit_state(name) == "not-found"
+                    ):
                         found.append(link)
     elif kind == "prompt_copies":
         shipped = shipped_checksums()

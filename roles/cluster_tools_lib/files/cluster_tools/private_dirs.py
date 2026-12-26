@@ -515,7 +515,7 @@ def give_back(paths, logins, owned=PARENT, looking=lookers, take_off=uncover):
     for path in (p.rstrip("/") for p in paths):
         for login in logins:
             theirs = instance(path, login)
-            if not os.path.isdir(theirs) or os.path.islink(theirs):
+            if os.path.islink(theirs) or not os.path.isdir(theirs):
                 continue
             source, target = os.open(theirs, _DIR), os.open(path, _DIR)
             try:
