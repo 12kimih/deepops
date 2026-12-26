@@ -10,6 +10,8 @@
      space SIZE BLOCKS FREE AVAILABLE    what statvfs says; `space ERRNO`: it fails so
      passwd FILE, group FILE the accounts and groups, and no others
      euid UID                who the program runs as
+     chown real              a new owner is given and not written down, for a run that is root of
+                             a host of its own (world.py)
      at ACT NAME NTH errno N        the NTH time ACT is done to an entry whose name matches NAME
                                     (fnmatch) it fails
      at ACT NAME NTH run COMMAND    COMMAND is run just before it: a person who is as fast
@@ -309,6 +311,8 @@ static int chowned(int fd, const char *path, uid_t uid, gid_t gid, int flags) {
     else if (*path == '/' || fd == AT_FDCWD) snprintf(whole, sizeof whole, "%s", path);
     else snprintf(whole, sizeof whole, "%s/%s", of_fd(fd, directory), path);
     if (event("chown", whole)) return -1;
+    if (rule("chown", "real"))
+        return (int)syscall(SYS_fchownat, fd, itself ? "" : path, uid, gid, itself ? AT_EMPTY_PATH : flags);
     struct stat st;
     busy++; /* looking at it is no act of the program's */
     int gone = itself ? fstat(fd, &st) : fstatat(fd, path, &st, flags & AT_SYMLINK_NOFOLLOW);

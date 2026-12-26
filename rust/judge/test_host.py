@@ -93,6 +93,23 @@ say([here, int(child)])
         self.assertEqual((self.dir / "calls").read_bytes().split(b"\0\n")[:-1], [
             b"chown\0" + here + b"/a\x007\x008", b"chown\0b\x009\0-1", b"chown\0" + here + b"/c\0-1\x005"])  # fmt: skip
 
+    def test_a_real_chown_is_the_system_s_own(self):
+        for name in "ab":
+            (self.dir / name).touch()
+        said = self.python("""
+fd = os.open("a", os.O_RDONLY)
+def refused(uid, *args, **kwargs):
+    try: (os.fchown if args and isinstance(args[0], int) else os.chown)(*args, uid, -1, **kwargs)
+    except PermissionError: return True
+    return False
+say([refused(7, fd), refused(7, "b"), refused(os.getuid(), fd), refused(os.getuid(), "b"),
+     os.stat("a").st_uid == os.getuid()])
+""", "chown\treal")  # fmt: skip
+        # Nobody but root gives a file away, and nothing is written down of either.
+        self.assertEqual(said, [True, True, False, False, True])
+        self.assertFalse((self.dir / "calls").exists())
+        self.assertEqual(self.used, [0])
+
     def test_paths_read_from_elsewhere(self):
         (self.dir / "mounts").write_text("made up")
         (self.dir / "sys").mkdir()

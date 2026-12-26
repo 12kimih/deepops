@@ -436,7 +436,7 @@ def differences(old, new):
             continue
         if what == "files":
             names = sorted(n for n in {*a, *b} if a.get(n) != b.get(n))
-            found.append((what, "\n".join(f"{n}: {a.get(n)!r:.300} | {b.get(n)!r:.300}" for n in names)))
+            found.append((what, "\n".join(f"{n}: {file_difference(a.get(n), b.get(n))}" for n in names)))
         elif isinstance(a, bytes):
             lines = difflib.unified_diff(shown(a), shown(b), "python", "rust", lineterm="", n=1)
             found.append((what, "\n".join(list(lines)[:40])))
@@ -449,6 +449,15 @@ def differences(old, new):
     return found
 
 
+def file_difference(old, new):
+    """How a file, (mode, content) or None, differs; one of many lines by its lines."""
+    texts = [f[1] for f in (old, new) if f and isinstance(f[1], bytes) and f[1].count(b"\n") > 1]
+    if len(texts) == 2 and old[0] == new[0]:
+        lines = difflib.unified_diff(*map(shown, texts), "python", "rust", lineterm="", n=0)
+        return "\n".join(f"{line:.300}" for line in list(lines)[2:30])
+    return f"{old!r:.300} | {new!r:.300}"
+
+
 def shown(data):
     return [line.encode("unicode_escape").decode() if "\x1b" in line else line
             for line in data.decode(errors="backslashreplace").split("\n")]  # fmt: skip
@@ -458,6 +467,10 @@ def judge(runner, case, place, ours, theirs):
     """The differences between the two programs' runs of one case."""
     old, new = runner.run(case, ours, place), runner.run(case, theirs, place)
     cleared(place)
+    if old.status in (-signal.SIGABRT, 128 + signal.SIGABRT):
+        return [
+            ("status", "the Python was aborted, as a command of the case's HOST that fails does: no case")
+        ]
     if old.status == "hung":
         return [("status", "the Python hung: no case")]
     if case.through and REFUSED.encode() in old.stderr + new.stderr:
