@@ -178,6 +178,21 @@ class Tree(unittest.TestCase):
         self.assertEqual(directory.ldap_reader_dn("sssd", SUFFIX), f"cn=sssd,ou=services,{SUFFIX}")
 
 
+class ClusterGroups(unittest.TestCase):
+    """The site's groups and the projects' come from two lists, checked apart: a GID or a
+    name both have made one group of two, its members whichever was written last."""
+
+    def test_one_gid_for_two_groups_is_refused(self):
+        groups = [{"name": "lab", "gid": 50001, "members": ["alice"]}, {"name": "vision", "gid": 50001}]
+        with self.assertRaisesRegex(Exception, "group vision: gid 50001 is also lab's"):
+            build(groups=groups)
+
+    def test_one_name_declared_twice_is_refused(self):
+        groups = [{"name": "vision", "gid": 4001}, {"name": "vision", "gid": 50001, "members": ["bob"]}]
+        with self.assertRaisesRegex(Exception, f"cn=vision,ou=groups,{SUFFIX}: declared 2 times"):
+            build(groups=groups)
+
+
 class Changes(unittest.TestCase):
     def test_exact_values_and_removal(self):
         current = {"loginshell": ["/bin/bash"], "shadowexpire": ["1"], "cn": ["a"]}

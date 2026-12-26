@@ -407,8 +407,14 @@ def directory_entries(
             }
         )
 
+    shared = {}  # a cluster group's GID -> its name
     for g in groups or ():
         gid, members = str(g["gid"]), list(g.get("members") or [])
+        if gid in shared:
+            problems.append(
+                f"group {g['name']}: gid {gid} is also {shared[gid]}'s, whose members would be its own"
+            )
+        shared.setdefault(gid, g["name"])
         if g["name"] in people:
             problems.append(f"group {g['name']}: a person's login, whose per-user group it would replace")
         if gid in own:
@@ -483,6 +489,9 @@ def directory_entries(
         for dns in by_dn.values()
         if len(set(dns)) > 1
     ]
+    # Two declarations of one name (a group of directory_groups and a project's): each run
+    # would write one over the other, and whose members it has would be the last one's.
+    problems += [f"{dns[0]}: declared {len(dns)} times" for dns in by_dn.values() if len(dns) > len(set(dns))]
     if problems:
         raise AnsibleFilterError("the directory cannot be built:\n  " + "\n  ".join(problems))
     return {
