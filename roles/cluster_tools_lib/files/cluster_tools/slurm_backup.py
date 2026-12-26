@@ -257,11 +257,13 @@ def add_tree(tar, root):
             raise error
 
     tar.add(root, arcname=root.name, recursive=False)
-    for dirpath, dirnames, filenames, there in os.fwalk(root, onerror=unread):
+    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree.
+    real = os.path.realpath(root)
+    for dirpath, dirnames, filenames, there in os.fwalk(real, onerror=unread):
         for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
             with contextlib.suppress(FileNotFoundError):
-                add_entry(tar, path, there, str(root.name / path.relative_to(root)))
+                add_entry(tar, path, there, str(root.name / path.relative_to(real)))
 
 
 class Opened:
