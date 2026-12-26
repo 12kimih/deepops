@@ -90,6 +90,11 @@ pub(crate) fn measure(paths: Vec<PathBuf>, values: &mut Values) -> Result<(), St
     Ok(())
 }
 
+/// The paths of the cleaning rules with an age in a file's text, in their order.
+pub(crate) fn paths(text: &str) -> Result<Vec<String>, String> {
+    Ok(rules(text)?.into_iter().map(|rule| rule.path).collect())
+}
+
 /// The cleaning rules with an age; an age of 0 or "-" cleans nothing.
 fn rules(text: &str) -> Result<Vec<Rule>, String> {
     let mut found = Vec::new();

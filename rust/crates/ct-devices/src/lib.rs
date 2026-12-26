@@ -14,6 +14,7 @@ mod io_fairness;
 mod io_usage;
 mod journald;
 mod log_search;
+mod log_server;
 mod login_reserve;
 mod metrics;
 mod nfsd_usage;

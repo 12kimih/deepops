@@ -31,6 +31,7 @@ FREE = {
 
 # Label names that carry an identifier, a number or a word of a fixed set.
 PLAIN = {
+    "client": "a host the log server files lines of: its connection's name, or its address",
     "traced": "yes or no",
     "account": "a Slurm account",
     "address": "an IP address (a listener, a neighbour)",

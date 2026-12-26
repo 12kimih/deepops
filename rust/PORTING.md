@@ -404,7 +404,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | 1 | notify | 4,192 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
 | 1 | storage | 6,387 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
-| 1 | devices | 4,838 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
+| 1 | devices | 4,886 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,565 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
 | 2 | operations | 5,576 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
 | 3 | reports | 5,962 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
@@ -465,7 +465,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | io_usage | 539 | devices | blockdev, config, files, job_cgroup, proc, procfs, prom | - | ported |
 | job_cgroup | 149 | base | procfs | - | ported |
 | job_notice | 248 | notify | config, files, notices, render, slack, slurm, vocab | - | ported |
-| journald | 86 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | ported |
+| journald | 134 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | ported |
 | ladder | 139 | reports | slurm, vocab | - | ported |
 | ldap_backup | 260 | operations | config, proc, slurm_backup | - | ported |
 | ldap_replication | 87 | operations | config, files, proc, prom | - | ported |
