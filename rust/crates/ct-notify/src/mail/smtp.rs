@@ -57,6 +57,13 @@ pub struct Reply {
 }
 
 impl Reply {
+    pub fn new(code: i32, said: &[u8]) -> Self {
+        Reply {
+            code,
+            said: said.to_vec(),
+        }
+    }
+
     pub fn code(&self) -> i32 {
         self.code
     }

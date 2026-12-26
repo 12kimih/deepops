@@ -19,6 +19,7 @@ ct-hosts = { path = "crates/ct-hosts" }
 ct-devices = { path = "crates/ct-devices" }
 ct-prom = { path = "crates/ct-prom" }
 ct-queue = { path = "crates/ct-queue" }
+ct-reports = { path = "crates/ct-reports" }
 ct-site = { path = "crates/ct-site" }
 ct-slurm = { path = "crates/ct-slurm" }
 ct-state = { path = "crates/ct-state" }

@@ -1,0 +1,13 @@
+#!/bin/bash
+# Slurm's clients as a case of the reports has them: the text of slurm/NAME, or of
+# slurm/NAME.WORD where the call has WORD (a kind of record, the day a read begins). One that
+# is not there fails as a client whose server is away.
+for word in "$@"; do
+    word=${word#--starttime=}
+    if [ -e "slurm/${0##*/}.${word//:/}" ]; then
+        exec cat "slurm/${0##*/}.${word//:/}"
+    fi
+done
+[ -e "slurm/${0##*/}" ] && exec cat "slurm/${0##*/}"
+echo "${0##*/}: error: Unable to contact slurm controller (connect failure)" >&2
+exit 1
