@@ -472,6 +472,56 @@ class Commands(unittest.TestCase):
             self.assertEqual((status, os.path.dirname(where)), (0, top), "in a directory that goes with it")
             self.assertEqual(sorted(os.listdir(top)), ["bin"])
 
+    def test_a_command_the_config_names_is_known_by_its_key_and_its_arguments_stay_on_the_list(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = os.path.realpath(top)
+            real, link = Path(top, "opt/real"), Path(top, "sbin/vendorcli")
+            for path in (real, link):
+                path.parent.mkdir()
+            real.write_text("")
+            real.chmod(0o755)
+            link.symlink_to(real)
+            modes, stat = {}, os.stat
+
+            def by_root(path, **more):  # as root's own files, but for what MODES says of one
+                uid, mode = modes.get(str(path), (0, 0o755))
+                return (
+                    mock.Mock(st_uid=uid, st_mode=mode)
+                    if str(path).startswith(("/tmp", top)) or str(path) == "/"
+                    else stat(path, **more)
+                )
+
+            config = {"storcli": str(link), "textfile": f"{top}/none"}
+            with (
+                mock.patch.object(shadow.os, "stat", by_root),
+                mock.patch.object(shadow.os.path, "isfile", lambda path: str(path) == str(real)),
+            ):
+                named = shadow.named_by(config)
+                self.assertEqual(named, {str(link): ("storcli", str(real))})
+                # Whoever may write in a directory above it could exchange the file.
+                for place, uid, mode in (
+                    (real, 1000, 0o755),
+                    (real, 0, 0o775),
+                    (real.parent, 1000, 0o755),
+                    (real.parent, 0, 0o1777),
+                    (top, 0, 0o757),
+                ):
+                    modes = {str(place): (uid, mode)}
+                    self.assertEqual(shadow.named_by(config), {}, (str(place), uid, oct(mode)))
+            commands = shadow.Commands(top, top, shadow.READS["raid_metrics"], named)
+            self.addCleanup(commands.stop)
+            ran = []
+            commands.read = lambda argv: ran.append(argv) or (0, "", "")
+            for line in (
+                "vendorcli /call show all J",
+                "vendorcli /c0/v0 set wrcache=WB J",
+                "othercli /call show all J",
+                "vendorcli /call show all J -H",
+            ):
+                commands.answer(line.split(" "))
+            self.assertEqual(ran, [[str(real), "/call", "show", "all", "J"]], "the file that was looked at")
+            self.assertEqual(len(commands.refused), 3)
+
     def test_a_question_is_data_and_no_way_for_roots_writes(self):
         with tempfile.TemporaryDirectory() as top:
             asks, answers, live = (Path(top, name) for name in ("asks", "answers", "live"))

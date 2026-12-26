@@ -45,7 +45,8 @@ where it runs. One line does more than read: `rpm -Va` and `rpm -Vf` run the ver
 the packages, as root, which `host_drift` does in each live run too.
 
 A command that has no stand-in runs in the box itself, by an account that may do nothing: the tool looks
-for the commands in the system's directories, in Storage Scale's and where the config names them.
+for the commands in the system's directories, in Storage Scale's and where the config names them. One the config names is known by the config's key
+(a vendor's build of `storcli`), and only if root alone can change the file and every directory above it.
 Slurm's shared answers (`slurm_share`) are asked by a socket, so both sides are told of no share and
 ask `scontrol`. `TMPDIR` is an empty directory of each run's own.
 

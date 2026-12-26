@@ -235,12 +235,17 @@ class Commands:
 
     The questions come from the box, in a directory its account writes: each is read as data, a
     regular file and no link. The answers go to a directory of root's, so nothing there can
-    lead a write of root's elsewhere. PATHS: where a command is that is in none of the system's
+    lead a write of root's elsewhere. NAMED (named_by): where a command is that is in none of the system's
     directories, by the live config."""
 
-    def __init__(self, asks, answers, reads, paths=()):
+    def __init__(self, asks, answers, reads, named=None):
         self.asks, self.answers = str(asks), str(answers)
-        self.reads, self.paths = [pattern(one) for one in reads], {os.path.basename(p): p for p in paths}
+        self.reads = [pattern(one) for one in reads]
+        self.paths = {os.path.basename(name): path for name, (_, path) in (named or {}).items()}
+        # A vendor's build of storcli has another name: the config's key says what it is.
+        self.known_as = {
+            os.path.basename(name): key.replace("_", "-") for name, (key, _) in (named or {}).items()
+        }
         self.given, self.refused, self.asked, self.over = {}, [], [], False
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
@@ -280,8 +285,9 @@ class Commands:
         line = APART.join(argv)
         self.asked.append(" ".join(argv))
         if line not in self.given:
+            known = APART.join([self.known_as.get(argv[0], argv[0]), *argv[1:]])
             if not any(APART in word or "\0" in word for word in argv) and any(
-                one.fullmatch(line) for one in self.reads
+                one.fullmatch(asked) for one in self.reads for asked in (line, known)
             ):
                 self.given[line] = self.read([self.paths.get(argv[0], argv[0]), *argv[1:]])
             else:
@@ -321,19 +327,24 @@ ALWAYS = (
 )
 
 
+def roots_alone(path):
+    """Whether root alone can change what is at PATH, a path without links: the file and every
+    directory above it are root's and nobody else may write in them. In a sticky directory another
+    may not move root's file, but could have put this one there."""
+    return all(
+        one.st_uid == 0 and not one.st_mode & 0o022 for one in map(os.stat, [path, *Path(path).parents])
+    )
+
+
 def named_by(config):
-    """The commands CONFIG names by their whole path, where root alone can change them."""
-    found = []
-    for value in config.values():
-        if (
-            isinstance(value, str)
-            and value.startswith("/")
-            and os.path.isfile(value)
-            and os.access(value, os.X_OK)
-        ):
-            st = os.stat(value)
-            if st.st_uid == 0 and not st.st_mode & 0o022:
-                found.append(value)
+    """{a command as CONFIG names it, by its whole path: (the config's key, the file it leads to)},
+    where root alone can change that file. Root runs the file that was looked at, not the name."""
+    found = {}
+    for key, value in config.items():
+        if isinstance(value, str) and value.startswith("/"):
+            path = os.path.realpath(value)
+            if os.path.isfile(path) and os.access(path, os.X_OK) and roots_alone(path):
+                found[value] = (key, path)
     return found
 
 
