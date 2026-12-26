@@ -25,6 +25,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 
 use crate::signals;
+use crate::time::deadline;
 pub use ends::{Done, Error, Failed, How, Raw};
 pub use stream::Stream;
 
@@ -163,7 +164,7 @@ impl Call {
     /// [`Call::run`], its output as the bytes it wrote.
     pub fn run_raw(mut self) -> Result<Raw, Error> {
         let program = self.argv.first().cloned().unwrap_or_default();
-        let deadline = Instant::now() + self.timeout;
+        let until = deadline(self.timeout);
         let mut child = self.start().map_err(|error| not_started(&program, error))?;
         let mut group = Group {
             leader: leader(&child),
@@ -173,7 +174,7 @@ impl Call {
             Input::Bytes(bytes) => bytes.as_slice(),
             Input::Inherited | Input::File(_) => &[],
         };
-        match communicate(&mut child, input, deadline) {
+        match communicate(&mut child, input, until) {
             Ok((status, stdout, stderr)) => {
                 group.ended = true;
                 Ok(Raw {
@@ -185,7 +186,7 @@ impl Call {
             Err(why) => {
                 drop(group);
                 // Its words no longer count, and a process that left the group may hold the pipes.
-                drop(communicate(&mut child, &[], Instant::now() + REAP));
+                drop(communicate(&mut child, &[], deadline(REAP)));
                 Err(match why {
                     Cut::Timeout => Error::Timeout(self.timeout),
                     Cut::Stopped => Error::Stopped,
@@ -472,6 +473,12 @@ mod tests {
             began.elapsed() < Duration::from_secs(4),
             "the pipe was held by a process that lived on"
         );
+    }
+
+    #[test]
+    fn a_limit_past_the_clock_is_a_long_one() {
+        let done = Call::new(["true"], Duration::MAX).run().unwrap();
+        assert_eq!(done.status, 0);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use std::sync::{Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use ct_sys::exits::Failure;
+use ct_sys::time::deadline;
 use ct_sys::{output, signals};
 use ct_text::number;
 use nix::poll::{PollFd, PollFlags, poll};
@@ -194,7 +195,7 @@ impl Live {
             signals::sleep(time)?;
             return Ok(Reader::Stays);
         }
-        let until = Instant::now() + time;
+        let until = deadline(time);
         let lines: Vec<&str> = text.trim_end_matches('\n').split('\n').collect();
         let mut drawn = None;
         loop {

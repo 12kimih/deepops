@@ -203,6 +203,7 @@ pub fn rename_seen<'a>(
 
 /// A state file held by this process alone until this is dropped.
 #[derive(Debug)]
+#[must_use = "dropped, it lets the file go"]
 pub struct Held {
     /// Its lock goes with the file, however the process ends.
     _lock: File,
@@ -225,7 +226,7 @@ const LOCK_LOOK: Duration = Duration::from_millis(200);
 /// A caught signal ends the wait: flock(2) by itself would go on with it, restarted after the
 /// signal, and a program told to stop would hang on another's lock.
 pub fn lock(file: &File, path: &Path, wait: Option<Duration>) -> Result<bool, Failure> {
-    let until = wait.map(|wait| Instant::now() + wait);
+    let until = wait.map(time::deadline);
     // Most holders are done at once, so the first looks come soon.
     let mut pause = Duration::from_millis(1);
     loop {

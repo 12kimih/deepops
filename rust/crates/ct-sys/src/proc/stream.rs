@@ -12,6 +12,8 @@ use nix::sys::signal::{Signal, killpg};
 use nix::sys::wait::{Id as WaitId, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::Pid;
 
+use crate::time::deadline;
+
 use super::{Call, Cut, Error, PIPE, REAP, leader, not_started, number, remaining, take};
 
 /// Lines a program prints as it runs until it is stopped (a probe). Its bound is silence, not an
@@ -49,7 +51,7 @@ impl Stream {
     /// The next line, None once the program closed its output; an error after too long a
     /// silence. An end without a newline is no line.
     pub fn next_line(&mut self) -> Result<Option<String>, Error> {
-        let mut until = Instant::now() + self.silence;
+        let mut until = deadline(self.silence);
         loop {
             if let Some(line) = self.ready.pop_front() {
                 return Ok(Some(line));
@@ -68,7 +70,7 @@ impl Stream {
             let mut buffer = vec![0; PIPE];
             let ended = take(Some(&mut self.stdout), &mut buffer, &mut self.pending)
                 .map_err(|error| not_started("read", error))?;
-            until = Instant::now() + self.silence;
+            until = deadline(self.silence);
             self.part();
             if ended && self.ready.is_empty() {
                 return Ok(None);
@@ -92,7 +94,7 @@ impl Stream {
     /// The program's exit status, once it closed its output and is about to end; one that does
     /// not is killed.
     pub fn status(&mut self) -> io::Result<i32> {
-        let until = Instant::now() + REAP;
+        let until = deadline(REAP);
         while Instant::now() < until {
             if let Some(status) = self.child.try_wait()? {
                 return Ok(number(status));
@@ -117,7 +119,7 @@ impl Drop for Stream {
             && let Some(leader) = leader(&self.child)
         {
             _ = killpg(leader, Signal::SIGTERM);
-            let until = Instant::now() + REAP;
+            let until = deadline(REAP);
             while Instant::now() < until && still_runs(leader) {
                 std::thread::sleep(Duration::from_millis(20));
             }
