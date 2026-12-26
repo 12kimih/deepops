@@ -1100,6 +1100,13 @@ class Edit(unittest.TestCase):
         done = self.run_people("add", "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_an_accounting_file_the_site_names_and_does_not_have_is_refused(self):
+        """2026-12-26: read as no accounting at all, any account and QoS was taken."""
+        self.point("{{ inventory_dir }}/slurm/moved.yml")
+        done = self.run_people("add", "eve", "--account", "nosuch", "--slack", "U0X")
+        self.assertEqual((done.returncode, self.roster.read_text()), (1, self.before), done.stderr)
+        self.assertIn("slurm/moved.yml, which is no file", done.stderr)
+
     def test_a_vaulted_setting_beside_the_accounting_file_is_read_over(self):
         """2026-12-08: the first inline !vault value in group_vars/all.yml stopped every add."""
         (self.dir / "group_vars" / "all.yml").write_text(

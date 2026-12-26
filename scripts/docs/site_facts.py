@@ -1271,9 +1271,14 @@ def components_on(config, settings_):
     def on(rule):
         switch = rule.get("switch", True)
         hosts = groups.get(rule["group"]) or []
-        return any(
-            to_bool(switch if isinstance(switch, bool) else _render(switch, own(h)) or False) for h in hosts
-        )
+        if isinstance(switch, bool):
+            return switch and bool(hosts)
+        said = [_render(switch, own(h)) for h in hosts]
+        if None in said:  # read as off, the pages left out what the cluster runs
+            raise SystemExit(
+                f"site_facts: the switch {switch} of {rule['group']} does not render from the settings"
+            )
+        return any(map(to_bool, said))
 
     return {name for name, component in registry.items() if any(map(on, component.get("rules") or []))}
 
@@ -1456,10 +1461,13 @@ def submit_policy(p):
 
 def accounting_spec(config):
     """The site's accounting file (slurm_accounting_file, named under inventory_dir, the
-    config itself), as roles/slurm reads it; None when it names none."""
+    config itself), as roles/slurm reads it; None when it names none. One it names and this
+    cannot read is refused: the pages then said the site sets no QoS and no limits (2026-12-26)."""
     raw = site_vars(config, "group_vars", *GROUPS)
     path = re.sub(r"\{\{\s*inventory_dir\s*\}\}", str(config), str(raw.get("slurm_accounting_file") or ""))
-    return _yaml(path) if path and "{{" not in path else None
+    if path and not Path(path).is_file():
+        raise SystemExit(f"site_facts: slurm_accounting_file names {path}, which is no file here")
+    return _yaml(path) if path else None
 
 
 def qos_shown(qos, config):

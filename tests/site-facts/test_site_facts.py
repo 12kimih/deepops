@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -196,6 +197,24 @@ class Slurm(unittest.TestCase):
                 (config / "host_vars" / host).write_text("")
             self.assertEqual(sf.slurm_values(config)["clusters"], 1, "no names: one cluster")
         self.assertIn("clusters", sf.PUBLIC["slurm"])
+
+    def test_what_the_facts_cannot_read_is_refused_never_said_as_off(self):
+        """2026-12-26: an accounting file the site names and does not have read as a site
+        without QoS or limits, and a switch that does not render as a component that is off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/moved.yml"\n')
+            with self.assertRaisesRegex(SystemExit, "moved.yml, which is no file"):
+                sf.accounting_spec(config)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            registry = {
+                "grafana": {"rules": [{"group": "slurm-cluster", "switch": "{{ only_the_host_knows }}"}]}
+            }
+            with (
+                mock.patch.object(sf, "_yaml", return_value={"deepops_component_registry": registry}),
+                self.assertRaisesRegex(SystemExit, "does not render"),
+            ):
+                sf.components_on(config, {})
 
     def test_killwait_as_slurm_reads_it_and_a_qos_grace_of_its_own(self):
         """2026-12-09: "KillWait = 120" or a trailing comment lost the times, and a
