@@ -33,6 +33,7 @@ groups:
       # is charged for it each day until somebody ends it there.
       - alert: EnergyLedgerUnknownRuns
         expr: energy_ledger_unknown_runs > 0
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Accounting holds runs as running that the Slurm controller on {{ $labels.host }} does not know"
