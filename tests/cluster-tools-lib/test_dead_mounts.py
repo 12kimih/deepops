@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/lib")]
-from cluster_tools import (accounts, egress_metrics, forbidden, login_leftovers, login_load, login_procs,  # noqa: E402
+from cluster_tools import (editors, egress_metrics, forbidden, login_leftovers, login_load, login_procs,  # noqa: E402
                            procfs)  # fmt: skip
 import dead_mount  # noqa: E402
 
@@ -51,11 +51,11 @@ class Dead(unittest.TestCase):
             other = login_leftovers.Proc(1, 1, 1001, "S", 0, "1", 0.0, "node", "", "/usr/bin/node", [])
             entry = pwd.struct_passwd(("user1", "x", 1001, 1001, "", home, "/bin/bash"))
             with mock.patch.object(pwd, "getpwuid", return_value=entry), \
-                    mock.patch.object(login_procs, "EDITOR_PROGRAM", os.path.basename(os.readlink("/proc/self/exe"))):  # fmt: skip
+                    mock.patch.object(login_procs.os, "readlink", lambda path: server.exe):  # fmt: skip
                 kept = login_procs.editor_server("/proc/self", 1001)
             return [login_leftovers.is_ide(server, home), login_leftovers.is_ide(other, home), kept]
 
-        self.assertEqual(dead_mount.run(look), [True, False, False])
+        self.assertEqual(dead_mount.run(look), [True, False, True])
 
     def test_login_procs_says_who_has_a_file_there_and_who_works_there(self):
         def look(directory, fds):
@@ -135,7 +135,7 @@ class Home(unittest.TestCase):
             ("", "/home/user1", False),
         ):
             with self.subTest(path=path, home=home):
-                self.assertIs(accounts.in_home(path, home, (".vscode-server",)), own)
+                self.assertIs(editors.installed(path, home), own)
 
 
 if __name__ == "__main__":

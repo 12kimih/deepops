@@ -387,8 +387,8 @@ login_leftovers_former_mode: enforce
 # A process stopped (Ctrl-Z, state T) this long.
 login_leftovers_stopped_mode: enforce
 login_leftovers_stopped_hours: 72
-# An editor's or notebook's server (VS Code, Cursor, Windsurf, VSCodium, JetBrains'
-# remote IDE, Jupyter) whose owner has had no login this long: longer than an editor's
+# An editor's (cluster_tools.editors: VS Code, Cursor, Windsurf, VSCodium, JetBrains'
+# IDEs, Zed) or notebook's (Jupyter) server whose owner has had no login this long: longer than an editor's
 # server waits by itself for its client to come back (VS Code's server takes
 # --reconnection-grace-time, 3 hours when not given).
 login_leftovers_ide_mode: enforce

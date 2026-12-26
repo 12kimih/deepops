@@ -42,9 +42,9 @@ terminal (a login shell, a terminal multiplexer's pane: ending it ends the perso
 session, and the bytes of the commands it ran are in its count) and the programs a
 session stands on (NEVER, by the process's name, a name or a shell-style pattern: a
 closed pane's bytes move into the multiplexer's server), and an editor's server: a
-process whose executable is the `node` in an editor server's folder in the user's home
-(EDITOR_DIRS, by the path /proc/<pid>/exe gives, never the process's name, which Node.js
-lets a program set; root's to read). What the editor
+process whose executable is the server in the folder its editor installs it in, below the
+user's home (cluster_tools.editors, by the path /proc/<pid>/exe gives, never the process's
+name, which Node.js lets a program set; root's to read). What the editor
 starts runs its own program (a terminal's shell, a search's rg) and is judged as any
 other. All can be put on by a person who means to (a command run as a pane's own, a
 process renamed): the rule then still tells them, and names no process.
@@ -59,7 +59,7 @@ import pwd
 import re
 import time
 
-from . import accounts, blockdev, forbidden, job_cgroup, procfs
+from . import blockdev, editors, forbidden, job_cgroup, procfs
 from .procfs import read as _read
 
 USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
@@ -69,11 +69,6 @@ NEVER = frozenset(
     {"sshd", "sshd-session", "systemd", "(sd-pam)", "login", "tmux: server", "tmux: client", "screen",
      "mosh-server", "code-*"}
 )  # fmt: skip
-# The folders in a user's home an editor's server is installed in (the VS Code docs'
-# Remote troubleshooting: "rm -rf $HOME/.vscode-server # Or ~/.vscode-server-insiders",
-# "the folder where the server was installed"); its node is kept by this path.
-EDITOR_DIRS = (".vscode-server", ".vscode-server-insiders")
-EDITOR_PROGRAM = "node"
 
 
 def describe(proc_root, pid):
@@ -121,19 +116,17 @@ def home_of(uid):
 
 
 def editor_server(base, uid):
-    """Whether the process at BASE (/proc/<pid>) of UID is an editor's server: its
-    executable, by the path its exe link gives, is an EDITOR_PROGRAM inside one of
-    EDITOR_DIRS in UID's home. False where the link cannot be read: judged as any other.
-    True for an EDITOR_PROGRAM of an account whose home the host cannot tell (the directory
-    does not answer): it may be one, and a server that is ended takes its person's work."""
+    """Whether the process at BASE (/proc/<pid>) of UID is an editor's server
+    (cluster_tools.editors), by the path its exe link gives, in UID's home. False where the
+    link cannot be read: judged as any other. In any home for an account whose own the host
+    cannot tell (the directory does not answer): a server that is ended takes its person's
+    work."""
     try:
         exe = os.readlink(os.path.join(base, "exe")).removesuffix(" (deleted)")  # replaced since it started
     except OSError:
         return False
-    if os.path.basename(exe) != EDITOR_PROGRAM:
-        return False
-    home = home_of(uid)
-    return home is None or accounts.in_home(exe, home, EDITOR_DIRS)
+    # The account is asked for only where the program may be one.
+    return editors.is_server(exe, None) and editors.is_server(exe, home_of(uid))
 
 
 def device_of(path):
