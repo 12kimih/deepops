@@ -243,6 +243,14 @@ def cases():
         usual,
         env={"JUDGE_NOW": str(at("2026-12-01 00:20"))},
     )
+    for began in ("2026-10-31", "2026-11-02"):
+        add(
+            f"a month with days it lacks, the ledger begun on {began}",
+            day,
+            {**slurm(), f"ledger/days/{began}.json": day_file(began), "ledger/days/readme.json": ""},
+            usual,
+            env={"JUDGE_NOW": str(at("2026-12-01 00:20"))},
+        )
     add(
         "the end of February in a leap year",
         ("day", "{dir}/c.json"),
@@ -365,6 +373,9 @@ BREAKS = [
     (F, 'if r["open"] and r["job"]["job_id"] not in known', 'if r["open"]'),
     (F, "if today.day == 1 and not (args.date or args.first):", "if today.day == 1 and args.date:"),
     (F, "return 1 if failed else 0", "return 0"),
+    (F, "failed += [first] if _began(cfg) <= first else []", "pass"),
+    (F, "failed += [first] if _began(cfg) <= first else []", "failed += [first]"),
+    (F, "_began(cfg) <= first", "_began(cfg) < first"),
     (F, "\"energy-ledger\", refuse=True)", "\"energy-ledger\")"),
     (F, "    except OSError:\n        return True\n", "    except OSError:\n        return False\n"),
     (F, "return round(joules / J_PER_KWH, 6)", "return round(joules / J_PER_KWH, 5)"),

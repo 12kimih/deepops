@@ -322,12 +322,17 @@ impl Ledger {
 
     /// The last day there is a file of, by its name.
     fn newest(&self) -> Option<Date> {
-        let entries = fs::read_dir(self.config.directory.join("days")).ok()?;
-        let named = entries.filter_map(|entry| {
+        self.named().into_iter().max()
+    }
+
+    /// The days there is a file of, by its name.
+    fn named(&self) -> Vec<Date> {
+        let entries = fs::read_dir(self.config.directory.join("days"));
+        let named = entries.into_iter().flatten().filter_map(|entry| {
             let name = entry.ok()?.file_name();
             days::parse(name.to_str()?.strip_suffix(".json")?)
         });
-        named.max()
+        named.collect()
     }
 
     /// Keeps a report beside the days, as JSON and as text.
@@ -453,7 +458,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
             .filter(|day| *day == yesterday || ledger.lacks(*day))
             .collect()
     };
-    let all = ledger.make_days(&todo)?;
+    let mut all = ledger.make_days(&todo)?;
     ledger.publish(today)?;
     if today.day() == 1 && by_hand.is_none() {
         let first = yesterday.first_of_month();
@@ -464,6 +469,9 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
             Err(why @ Unusable::Missing(_)) => {
                 let month = first.strftime("%Y-%m");
                 output::say(&format!("{PROGRAM}: no report of {month}: {why}"));
+                // Tried this once alone: a failed run says it. The month the ledger began in has none.
+                let began = ledger.named().into_iter().min().unwrap_or(today);
+                all &= began > first;
             }
         }
     }

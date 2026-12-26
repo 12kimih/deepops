@@ -63,6 +63,10 @@ MANY = [alert("DiskFull", "warning", f"disk {i} is full") for i in range(7)] + [
     alert("Empty", "critical", ""),
     alert("Own", "info", "x"),
     alert("None", ""),
+    alert("Watchdog", "none"),
+    alert("Leftovers", "warning", "kim leaves 3 processes", **{"class": "user"}),
+    alert("Blocked", "critical", "lee is blocked", **{"class": "user"}),
+    alert("Node", "warning", "n3 is slow", **{"class": "node"}),
     alert("Later", "critical", "y", state="pending"),
     alert("A", "warning", "z"),
 ]
@@ -80,6 +84,8 @@ SENT = (
     "a cluster that is well",
     "many alerts",
     "alerts nobody need act on",
+    "a person's own state alone",
+    "the heartbeat alone",
     "nothing but alerts",
     "one part refused",
     "Prometheus is away",
@@ -131,6 +137,9 @@ def cases():
         "alerts nobody need act on",
         {"instant": WELL, **alerts(alert("Own", "info", "x"), alert("Other", "none", "x"))},
     )
+    of_a_person = alert("Leftovers", "warning", "kim leaves 3 processes", **{"class": "user"})
+    add("a person's own state alone", {"instant": WELL, **alerts(of_a_person)})
+    add("the heartbeat alone", {"instant": WELL, **alerts(alert("Watchdog", "none"))})
     add("a look", {"instant": WELL, **alerts(*MANY)}, None, "--dry-run")
     add("nothing but alerts", {"instant": {}, **alerts(alert("NodeDown", "critical", "down"))})
     add(
@@ -214,7 +223,9 @@ def cases():
 
 S = "status_mail"
 BREAKS = [
-    (S, "if a.get(\"state\") != \"firing\":", "if False:"),
+    (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if severity == \"none\":"),
+    (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if a.get(\"state\") != \"firing\":"),
+    (S, " or a[\"labels\"].get(\"class\") == \"user\":", ":"),
     (S, "            info += 1\n            continue\n", "            continue\n"),
     (S, "said = sorted(set(said))", "said = sorted(said)"),
     (S, "severity != \"critical\", a[", "severity == \"critical\", a["),

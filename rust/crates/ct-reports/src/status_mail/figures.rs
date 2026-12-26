@@ -60,7 +60,8 @@ fn by_two(
 pub(super) struct Alerts {
     /// The worst first, those of one name together.
     pub(super) said: Vec<Said>,
-    /// How many ask for nothing.
+    /// How many are only counted: those that ask for nothing, and those of a person's own state,
+    /// which the mail, that may go to people outside, does not name.
     pub(super) info: usize,
 }
 
@@ -69,12 +70,13 @@ pub(super) fn alerts(api: &Prometheus) -> Result<Alerts, Error> {
     let mut found: BTreeMap<(bool, String), BTreeSet<String>> = BTreeMap::new();
     let mut info = 0;
     for alert in reply.dig(&["data", "alerts"]).items() {
-        if alert.get("state").text() != "firing" {
-            continue;
-        }
         let label = |name: &str| alert.dig(&["labels", name]).text();
         let severity = label("severity");
-        if !matches!(severity, "warning" | "critical") {
+        // The heartbeat, of no severity, is no alert.
+        if alert.get("state").text() != "firing" || severity == "none" {
+            continue;
+        }
+        if !matches!(severity, "warning" | "critical") || label("class") == "user" {
             info += 1;
             continue;
         }
