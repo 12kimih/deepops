@@ -329,7 +329,7 @@ class Trace:
         # (family, address, port, ok, errno, the program's arguments) of each connect.
         self.reached = []
         self.datagram = set()  # its sockets that send single messages (UDP), by inode
-        self.handles = {}  # (pid, descriptor) -> the directory opened to name others by it
+        self.handles = {}  # (pid, descriptor) -> the path opened (O_PATH) to be named by it
         self.routed = set()  # the address families whose routes it asked for (_socket)
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
@@ -468,7 +468,11 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
             t.datagram.add(ret_path)
         return
     if name in ("connect", "bind", "getsockname"):
-        _socket(t, pid, name, args, ok, errno)
+        leader, seen = pid, set()
+        while leader not in t.argv and leader in parent and leader not in seen:
+            seen.add(leader)  # a thread, or a child that runs no program of its own
+            leader = parent[leader]
+        _socket(t, pid, name, args, ok, errno, t.argv.get(leader))
         return
     # Each path named, with the directory it is relative to: (directory, string).
     named = []
@@ -599,10 +603,10 @@ def told(argv):
     return TELLS.get(name, [])
 
 
-HANDLE = re.compile(r"^/proc/self/fd/(\d+)(?=/)")
+HANDLE = re.compile(r"^/proc/self/fd/(\d+)(?=/|$)")
 
 
-def _socket(t, pid, name, args, ok, errno):
+def _socket(t, pid, name, args, ok, errno, argv):
     m = SOCKADDR.search(args)
     if not m:
         return
@@ -611,10 +615,11 @@ def _socket(t, pid, name, args, ok, errno):
         if port and ok:
             t.ports.add(int(port))
         return
-    argv = tuple(t.argv.get(pid) or ())
+    argv = tuple(argv or ())
     if family == "AF_UNIX":
         path = unescape(path or "")
-        # A socket named through its directory's descriptor, the name being too long.
+        # A socket named through a descriptor of its own or its directory's, the name being
+        # too long.
         path = HANDLE.sub(lambda h: t.handles.get((pid, h[1]), h[0]), path)
         t.reached.append(("unix", (abstract or "") + path, None, ok, errno, argv))
     elif family in ("AF_INET", "AF_INET6"):
@@ -1309,7 +1314,7 @@ def _port(family, address, port):
 # again. A unit by what a step may tell it by, not its counters and times; the container
 # engine by its version, for an image named by its digest is the same on any.
 UNIT_ASKS = {"show", "is-active", "is-enabled", "is-failed"}
-UNIT_FLAGS = {"--quiet", "-q", "--property", "--value", "--no-pager"}
+UNIT_FLAGS = {"--quiet", "-q", "--property", "--value", "--no-pager", "-l", "--full"}
 UNIT_SAYS = "LoadState,ActiveState,SubState,UnitFileState,Type,FragmentPath"
 # What a step asks of containers of its own (tests/lib/containers.py lets it ask no other).
 OWN_CONTAINERS = {
@@ -1338,6 +1343,8 @@ def service_questions(argv, places):
         return None
     if name == "systemctl":
         flags = {a.partition("=")[0] for a in argv[1:] if a.startswith("-")}
+        if words == ["list-unit-files"]:  # what is installed: the same words again
+            return [("S", json.dumps(["ask", list(argv)]), "s")]
         if len(words) < 2 or words[0] not in UNIT_ASKS or not flags <= UNIT_FLAGS:
             return None
         return [("S", json.dumps(["unit", unit]), "s") for unit in words[1:]]
@@ -1362,10 +1369,12 @@ def service_questions(argv, places):
 
 def _service(what, about):
     """The answer now to a question of service_questions."""
-    ask = {
-        "unit": ["systemctl", "show", f"--property={UNIT_SAYS}", about],
-        "docker": [about, "version", "--format", "{{.Server.Version}}"],
-    }[what]
+    if what == "ask":
+        ask = about
+    elif what == "unit":
+        ask = ["systemctl", "show", f"--property={UNIT_SAYS}", about]
+    else:
+        ask = [about, "version", "--format", "{{.Server.Version}}"]
     try:
         done = subprocess.run(ask, capture_output=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):

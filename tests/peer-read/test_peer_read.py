@@ -7,6 +7,7 @@ are root's on a host). Each reader in its act, converged and refuse cases."""
 
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import host_guard  # noqa: E402
 import controller_platform  # noqa: E402
 import in_tree  # noqa: E402
+import sandbox_path  # noqa: E402
 
 peer_read_f = in_tree.load("plugins/filter/peer_read.py")
 networks_f = in_tree.load("plugins/filter/networks.py")
@@ -102,6 +104,16 @@ class Run(unittest.TestCase):
         self.base = Path(tmp.name)
         (self.base / "inventory").write_text(INVENTORY)
 
+    def names(self):
+        """A directory with a getent that asks this host's files alone for a host's names:
+        the resolver behind them is another on each host, and may be the network's."""
+        getent = self.base / "names" / "getent"
+        if not getent.exists():
+            getent.parent.mkdir()
+            getent.write_text(f'#!/bin/sh\nexec {sandbox_path.system("getent")} -s hosts:files "$@"\n')
+            getent.chmod(0o755)
+        return getent.parent
+
     def play(self, text, *args, check=False, **extra):
         (self.base / "play.yml").write_text(text)
         argv = [
@@ -116,7 +128,7 @@ class Run(unittest.TestCase):
         done = subprocess.run(
             [*argv, *args, "-e", json.dumps(extra)],
             cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
-            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
+            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), PATH=f"{self.names()}:{os.environ['PATH']}"),
         )  # fmt: skip
         return done
 

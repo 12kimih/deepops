@@ -228,15 +228,16 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
 def main_worktree(root: Path) -> Path:
     """The clone's main worktree, where the git-ignored config/ lives; a linked worktree
     has none of its own (and read only the built-in rules before)."""
-    listing = subprocess.run(
-        ["git", "worktree", "list", "--porcelain"],
+    # Not from git worktree list, which reads every other worktree's branch: the check of the
+    # tree was then another step whenever anybody committed anywhere.
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
         cwd=root,
         capture_output=True,
         text=True,
         errors="surrogateescape",
-    ).stdout
-    first = listing.splitlines()[0] if listing else ""
-    return Path(first.removeprefix("worktree ")) if first.startswith("worktree ") else root
+    ).stdout.strip()
+    return Path(common).parent if common and Path(common).name == ".git" else root
 
 
 def site_files(root: Path) -> list[Path]:

@@ -149,6 +149,9 @@ class Services(unittest.TestCase):
                 (["systemctl", "is-active", "--quiet", "a", "b"], [("S", ["unit", "a"]), ("S", ["unit", "b"])]),
                 (["systemctl", "restart", "a.service"], None),
                 (["systemctl", "show"], None),
+                (["systemctl", "list-unit-files", "--type=service"],
+                 [("S", ["ask", ["systemctl", "list-unit-files", "--type=service"]])]),
+                (["systemctl", "list-units"], None),
                 (["systemctl", "show", "-H", "other", "a"], None),
                 (["docker", "run", "--rm", pinned, "x"], [engine]),
                 (["docker", "run", "--rm", "registry.example/x:1", "x"], None),
@@ -187,6 +190,20 @@ class Services(unittest.TestCase):
             '10 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/proc/self/fd/5/s"}, 110) = 0\n'
         )
         self.assertEqual(trace.reached[0][1], "/tmp/a/s")
+        trace = parsed(
+            '10 openat(AT_FDCWD</w>, "/tmp/a/s", O_RDONLY|O_PATH|O_CLOEXEC) = 5</tmp/a/s>\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/proc/self/fd/5"}, 110) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][1], "/tmp/a/s")
+
+    def test_a_thread_asks_for_its_program(self):
+        """docker connects from a thread of its own: no question of it was known."""
+        trace = parsed(
+            '10 execve("/usr/bin/docker", ["docker", "version"], 0x7f /* 9 vars */) = 0\n'
+            "10 clone(child_stack=0x1, flags=CLONE_VM|CLONE_THREAD) = 11\n"
+            '11 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/var/run/docker.sock"}, 23) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][-1], ("docker", "version"))
 
     def test_a_datagram_socket_connected_to_no_host_reads_the_routes_alone(self):
         trace = parsed(
