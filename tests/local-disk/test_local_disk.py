@@ -27,7 +27,10 @@ MAKE_TASKS = list(flat(MAKE))
 BLOCK = next(t for t in MAKE if same_name(t.get("name"), "Make the filesystem on the disks"))
 TMP = list(flat(load("roles/local_tmp/tasks/present.yml")))
 DEFAULTS = role_defaults("local_tmp")
-VARS = role_vars("local_tmp")
+# deploy_defaults' own, which reads the inventory, stands in values() as what it gives.
+VARS = {
+    k: v for k, v in role_vars("local_tmp").items() if k not in load("roles/deploy_defaults/vars/main.yml")
+}
 TWO = ["/dev/disk/by-id/a", "/dev/disk/by-id/b"]
 
 

@@ -30,6 +30,7 @@
   become: true
   gather_facts: false
   roles:
+    - role: deploy_defaults
     - role: directory_defaults  # directory_groups_all, directory_service
     - role: people_defaults  # people
     - role: deepops_paths  # deepops_admin_group

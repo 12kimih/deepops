@@ -3,6 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: root_access}
   - role: people_defaults  # people, people_break_glass
+  - role: deploy_defaults  # what people_defaults reads of it
 
 galaxy_info:
   namespace: deepops

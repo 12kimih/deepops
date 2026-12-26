@@ -24,6 +24,7 @@
   tags:
     - check-id-consistency
   roles:
+    - role: deploy_defaults
     - role: directory_defaults  # directory_groups_all
   tasks:
     - name: Skip when the directory publishes no groups

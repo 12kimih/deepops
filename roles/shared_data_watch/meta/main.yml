@@ -15,3 +15,4 @@ dependencies:
   - role: people_defaults  # people_uid_min, people_uid_max
   - role: system_accounts  # system_account_uids (the services, never people)
   - role: prometheus_paths  # node_exporter_prom_dir
+  - role: deploy_defaults  # what people_defaults, prometheus_paths and shared_space_defaults read of it

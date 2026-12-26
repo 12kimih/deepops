@@ -8,3 +8,4 @@ dependencies:
   - role: deepops_paths  # deepops_state_dir, deepops_selinux, deepops_selinux_packages
   - role: people_defaults  # people_uid_min, people_uid_max
   - role: system_accounts  # system_account_uids (never a person)
+  - role: deploy_defaults  # what people_defaults reads of it

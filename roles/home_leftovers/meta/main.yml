@@ -11,3 +11,4 @@ dependencies:
     vars: {platforms_role: home_leftovers}
   - role: people_defaults  # people, people_home_root
   - role: deepops_paths  # deepops_state_dir, where the record is kept
+  - role: deploy_defaults  # what people_defaults reads of it

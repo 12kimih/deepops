@@ -8,6 +8,7 @@ dependencies:
   - role: system_accounts  # system_accounts (user-path-check)
   # nvidia_container_toolkit_ctk, nvidia_container_toolkit_cdi_spec (tasks/cdi.yml)
   - role: nvidia_container_toolkit_defaults
+  - role: deploy_defaults  # what people_defaults reads of it
 
 galaxy_info:
   namespace: deepops

@@ -4,6 +4,7 @@ dependencies:
     vars: {platforms_role: nis_server}
   - role: directory_defaults  # directory_groups, directory_netgroups, nis_domain
   - role: network_defaults  # cluster_networks, the securenets
+  - role: deploy_defaults  # what directory_defaults, people_defaults and shared_space_defaults read of it
 
 galaxy_info:
   namespace: deepops

@@ -4,6 +4,7 @@ dependencies:
     vars: {platforms_role: job_scratch}
   - role: slurm_paths  # slurm_job_private_base, slurm_job_private_dirs
   - role: local_disk  # local_disk_devices, local_disk_uses (the disks' filesystem and its mount)
+  - role: deploy_defaults  # what local_disk reads of it
   - role: deepops_paths  # deepops_containerized, deepops_memory_filesystems
 
 galaxy_info:

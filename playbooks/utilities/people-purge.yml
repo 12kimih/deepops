@@ -18,6 +18,7 @@
   become: true
   gather_facts: false
   roles:
+    - role: deploy_defaults
     - role: people_defaults
   vars:
     people_purge_confirm: ""

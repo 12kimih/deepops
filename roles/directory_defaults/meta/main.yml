@@ -6,7 +6,8 @@ galaxy_info:
   description: What the directory roles (NIS, LDAP, SSSD) agree on
   license: BSD-3-Clause
   min_ansible_version: "2.17"
+# Reads directory_service, ldap_suffix, nis_domain of deploy_defaults, which the role
+# that uses this one names (docs/deepops/ansible.md, What a task costs the controller).
 dependencies:
-  - role: deploy_defaults  # directory_service, ldap_suffix, nis_domain
   - role: people_defaults  # people_admins (a site's directory_netgroups reads it)
   - role: shared_space_defaults  # shared_projects, whose groups join directory_groups_all

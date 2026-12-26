@@ -36,6 +36,9 @@ from undefined_names import template_locals  # noqa: E402
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import settings  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests" / "role-dependencies"))
+import test_role_dependencies as role_dependencies  # noqa: E402
+
 KUBESPRAY = "kubespray"
 ROLES_PATH = [ROOT / "roles", ROOT / "roles" / "galaxy", ROOT / "submodules" / "kubespray" / "roles"]
 
@@ -298,7 +301,9 @@ class SharedRoleDefaultTests(unittest.TestCase):
     def test_a_role_reading_another_roles_default_depends_on_it(self):
         """Inside a role, another role's default exists only when that role is loaded
         too: a meta dependency, or an include. A fallback to exactly the owner's empty
-        default is the one alternative (the reader works without the owner)."""
+        default is the one alternative (the reader works without the owner). A role of
+        settings alone leaves deploy_defaults to the roles and plays that use it."""
+        only_settings, of_every_play = role_dependencies.settings_only(), role_closure(["deploy_defaults"])
         owners = settings.owners()
         scan, missing = Scan(ROLE_READS_OK, minimum=80), []
         roles = sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/*/*")} - {"galaxy"})
@@ -309,6 +314,8 @@ class SharedRoleDefaultTests(unittest.TestCase):
                 owner = owners.get(name)
                 if owner is None or owner.roles & loaded or scan.excuse((role, name)):
                     continue
+                if role in only_settings and owner.roles & of_every_play:
+                    continue  # what uses it names deploy_defaults: tests/role-dependencies
                 if owner.value in ("", [], {}, None) and empty_fallbacks_only(role, name):
                     continue
                 missing.append(f"roles/{role} reads {name} ({', '.join(sorted(owner.roles))})")

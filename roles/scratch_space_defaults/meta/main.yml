@@ -1,6 +1,7 @@
 ---
-dependencies:
-  - role: deploy_defaults  # cluster_user_stale_days
+# Reads cluster_user_stale_days of deploy_defaults, which the role that uses this one
+# names (docs/deepops/ansible.md, What a task costs the controller).
+dependencies: []
 
 galaxy_info:
   namespace: deepops
