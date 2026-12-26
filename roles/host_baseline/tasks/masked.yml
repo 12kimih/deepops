@@ -34,10 +34,18 @@
       {{ ((host_baseline_masked_before.content | default('') | b64decode).split()
           | difference(host_baseline_masked_units)) | sort }}
 
-- name: Stop and mask the units
+# Apart, as one task masks before it stops: a timer still active then loses the unit it
+# starts and is left failed ("Unit to trigger vanished"), an alert on every new Ubuntu host
+# (sysstat's two, 2026-12-26).
+- name: Stop the units
   systemd_unit:
     name: "{{ item }}"
     state: stopped
+  loop: "{{ _host_baseline_mask }}"
+
+- name: Mask the units
+  systemd_unit:
+    name: "{{ item }}"
     enabled: false
     masked: true
   loop: "{{ _host_baseline_mask }}"

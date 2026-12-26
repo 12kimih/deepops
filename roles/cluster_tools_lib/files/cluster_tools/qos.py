@@ -49,7 +49,7 @@ COMMAND = Command(
     "the QoS levels you can submit against",
     [
         opt_me("only the QoS you may submit against", renamed=("--mine",)),
-        opt_all("include QoS held by no user (Slurm's built-in normal)"),
+        opt_all("include QoS held by no user"),
         opt_user("answer for someone else instead of you", metavar="NAME"),
         Opt(
             "--usage",

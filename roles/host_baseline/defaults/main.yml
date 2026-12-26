@@ -268,7 +268,10 @@ host_baseline_server_sets:
 # when a graphical session asks for it, and its unit conflicts with tuned's, so an
 # administrator's session stopped a server's tuned (2026-12-23). A set named as a kept one
 # is kept with it; the power daemon is a set of its own, as a server that keeps a desktop
-# is where it does this: roles/power_policy holds the power settings there too.
+# is where it does this: roles/power_policy holds the power settings there too. Rocky Linux's
+# cloud images bring Cockpit with its socket on: a web console that takes passwords on every
+# address of the host, and holds the port Prometheus serves (9090), whose install it stopped
+# (2026-12-26).
 host_baseline_server_units:
   san: [multipathd.service, multipathd.socket, iscsid.socket, iscsid.service, open-iscsi.service]
   virtual_machine: [open-vm-tools.service, vgauth.service]
@@ -277,6 +280,7 @@ host_baseline_server_units:
   lxd: [lxd-installer.socket]
   desktop: [gpu-manager.service]
   power: [power-profiles-daemon.service]
+  web_console: [cockpit.socket, cockpit.service]
 # The sets a host keeps, protected like host_baseline_protected_packages: a removal that
 # would take one along is refused. Kept beside them without a word here: vnc and desktop
 # where roles/tigervnc serves desktops,

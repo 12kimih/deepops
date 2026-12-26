@@ -353,6 +353,10 @@ def hourly(add):
             series=series,
             messages=[message("Daily GPU usage 2026-12-25", ago=DAY, channel="CSTATUS")],
         )
+    # The states of other runs, which the hour's record names: refused, and no cancel held back.
+    for other in ("io", "alerts"):
+        for text in BROKEN:
+            add(f"hourly: a damaged state of {other} {text!r}", state={other: text}, slurm={"jobs": ours}, series=series)  # fmt: skip
     for name, text in {
         "damaged": "{",
         "no object": "[1]",
@@ -698,6 +702,12 @@ def killed(run, rule, **more):
     several = {**begun_by(rule, "9", user="bob", went=True), **begun_by(rule, "8", went=True), **left_}
     run("several cancels begun", {"jobs": [job]}, several)
     run("a cancel begun, of nobody on Slack", {"jobs": [job]}, begun_by(rule, user="zed", went=True, **more))
+    # Slack does not say who a person is: that is said once, not at every run from then on.
+    silent = [Fault("users.lookupByEmail", 0, status=500)]
+    run("a cancel begun, Slack silent on who it is of", {"jobs": [job]}, begun_by(rule, user="zed", went=True, **more), faults=silent)  # fmt: skip
+    # With nobody to tell they leave the record before anything else that may end the run.
+    kept = "alerts.json" if more else "io.json"
+    run("several cancels begun, nobody told, stopped at 2", {"jobs": [job]}, several, config={"slack_token": ""}, stopped=(kept, 2))  # fmt: skip
     # Stopped before the first is told, and between the two: the next run tells who is left.
     kept = "alerts.json" if more else "io.json"
     for nth in range(1, 5 if more else 3):
@@ -779,6 +789,12 @@ def alerts(add):
         state={"alerts": {**on, "begun": begun_by("gpu-per-node")}},
         slurm={"events": [{"on": "jobs", "at": 1, "fail": "timed out"}]},
     )
+    fired(
+        "a cancel nobody can tell the outcome of",
+        [person_alerts.alert("gpu-per-node", job_id="7")],
+        state={"alerts": on},
+        slurm={"events": [{"on": "scancel", "at": 1, "fail": "timed out"}, {"on": "jobs", "at": 2, "fail": "timed out"}]},
+    )  # fmt: skip
     fired(
         "a level Prometheus does not give",
         both,
@@ -1723,6 +1739,7 @@ BREAKS = [
     (U, '        begun[job]["went"] = True\n', ''),
     (U, '    elif gone is False:\n        del begun[job]\n', ''),
     (U, '    elif gone is False:\n        del begun[job]\n', '    else:\n        del begun[job]\n'),
+    (U, 'if (job := i["labels"].get("job_id")) in went_now else None', 'if (job := i["labels"].get("job_id")) else None'),
     (U, 'or job in begun:', ':'),
     (U, '        late = left_over(begun, now, failures)\n        for job', '        for job'),
     (U, '            del begun[job]\n        save()\n', '            del begun[job]\n'),

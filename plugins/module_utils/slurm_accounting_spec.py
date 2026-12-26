@@ -15,6 +15,8 @@ people roster's member options are checked with it), standard library only.
     inherited(account, key, accounts, current) an account's value as Slurm resolves it
     submit_caps(spec)                         each association's cap on queued jobs
     limits_running(spec)                      whether anything caps what runs at once
+    default_qos(spec)                         the QoS of a job nobody names one for
+    default_qos_problems(spec)                who would submit with no QoS once `normal` goes
     user_name_problems(spec, preserve_case)   user names slurmdbd would merge or lower
 """
 
@@ -702,6 +704,49 @@ def limits_running(spec):
         rows += [a for name, a in user["associations"].items() if name != ROOT]
     rows.append(defaults(spec, "member"))
     return any(row.get(key) not in (None, {}) for row in rows for key in RUNNING_LIMITS)
+
+
+# The QoS slurmdbd makes at every start, and gives a new cluster's root, unless its
+# DefaultQOS names another (accounting_storage_mysql.c _as_mysql_acct_check_tables, 26.05.6
+# and 26.11.1). It is also what a job falls to that nothing else gives a QoS.
+BUILTIN_QOS = "normal"
+
+
+def default_qos(spec):
+    """The QoS SPEC gives a job that names none and whose association has no default: that of
+    the root account, as slurmctld takes it (assoc_mgr_get_default_qos_info). None where the
+    spec leaves it to BUILTIN_QOS."""
+    return (desired_accounts(spec).get(ROOT) or {}).get("default_qos")
+
+
+def default_qos_problems(spec):
+    """Why a job that names no QoS would be refused where SPEC does not declare BUILTIN_QOS,
+    one message each: slurmctld takes the association's default QoS, its own or the nearest
+    account's above it, up to root's, and refuses one the association may not use."""
+    declared, accounts = desired_qos(spec), desired_accounts(spec)
+    if not declared or BUILTIN_QOS in declared:
+        return []
+    if default_qos(spec) is None:
+        return [
+            f"the spec does not declare the QoS {BUILTIN_QOS}, Slurm's own, so accounts.root has to say what"
+            f" root's jobs and a job without a QoS run on: root: {{qos: [...], default_qos: ...}} ({DOC})"
+        ]
+    problems = []
+    named = [(f"account {n}", a, n) for n, a in accounts.items()]
+    named += [
+        (f"{user}@{account}", a, account)
+        for user, u in desired_users(spec, accounts, {}).items()
+        for account, a in u["associations"].items()
+    ]
+    for who, a, account in named:
+        held = a["qos"] or inherited(account, "qos", accounts, {}) or []
+        taken = a["default_qos"] or inherited(account, "default_qos", accounts, {})
+        if taken not in held:
+            problems.append(
+                f"{who}: a job without a QoS would run on {taken}, which it may not use"
+                f" (its QoS: {', '.join(held) or 'none'})"
+            )
+    return problems
 
 
 def user_name_problems(spec, preserve_case):

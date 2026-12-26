@@ -56,7 +56,7 @@ account's above it.",
 pub fn command() -> Command {
     let options = vec![
         Opt::me("only the QoS you may submit against").renamed(&["--mine"]),
-        Opt::all("include QoS held by no user (Slurm's built-in normal)"),
+        Opt::all("include QoS held by no user"),
         Opt::user("NAME", "answer for someone else instead of you"),
         Opt::switch(
             &["--usage"],

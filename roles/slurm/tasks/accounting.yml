@@ -17,6 +17,10 @@
     sacctmgr: "{{ slurm_install_prefix }}/bin/sacctmgr"
     cluster: "{{ slurm_cluster_name }}"
     prune: "{{ slurm_accounting_prune }}"
+    # Every cluster of this inventory: one database may serve several, and a QoS is all of theirs.
+    clusters: "{{ groups | machines('slurm-cluster') | map('extract', hostvars) | map(attribute='slurm_cluster_name', default='') | select | list | union([slurm_cluster_name]) }}"
+    retired_clusters: "{{ slurm_accounting_retired_clusters }}"
+    conf_qos: "{{ _slurm_conf_rendered | slurm_conf_qos }}"
     removal_limit: "{{ slurm_accounting_removal_limit }}"
     revoke: "{{ slurm_accounting_revoke }}"
     priority_flags: "{{ (_slurm_conf_values.priorityflags | default('')).split(',') | select | list }}"

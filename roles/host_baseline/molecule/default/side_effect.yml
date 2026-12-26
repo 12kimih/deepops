@@ -10,6 +10,13 @@
       changed_when: false
       failed_when: false
 
+    # Masked while active, a timer is left failed.
+    - name: Read whether the timer went quietly
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, "LoadState,ActiveState", deepops-ticks.timer]
+      register: masked_timer
+      changed_when: false
+
     - name: Read the test owner's record
       ansible.builtin.slurp:
         src: /var/lib/deepops/masked-units/test
@@ -19,8 +26,9 @@
       ansible.builtin.assert:
         that:
           - masked_state.stdout_lines == ['masked']
-          - masked_first.content | b64decode == masked_test.unit ~ '\ndeepops-gone.service\n'
-        fail_msg: "{{ masked_state.stdout_lines }}"
+          - masked_timer.stdout_lines | sort == ['ActiveState=inactive', 'LoadState=masked']
+          - (masked_first.content | b64decode).split() == [masked_test.unit, 'deepops-gone.service', 'deepops-ticks.timer'] | sort
+        fail_msg: "{{ masked_state.stdout_lines }} {{ masked_timer.stdout_lines }} {{ masked_first.content | b64decode }}"
 
     # apt: Pin-Priority -1 leaves the package no candidate; dnf: excludepkgs filters out
     # every package of that name (its words, not those for a name no repository has).

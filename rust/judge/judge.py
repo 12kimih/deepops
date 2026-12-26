@@ -116,6 +116,12 @@ while [ ! -e held ]; do sleep 0.02; done
 "$@"; s=$?; : >over; wait; exit $s"""
 
 
+# The clocks of a case (**) whose program sleeps to an end, moved on by the file `now` and by its
+# sleeps alone (clock.c): what the run takes on a busy host brings no such end nearer. For a
+# program that waits for nothing else, for a time limit never comes.
+SLEEPS_ALONE = {"JUDGE_NOW": "{dir}/now", "JUDGE_MONOTONIC": "1000"}
+
+
 def held_by_another(lock, pace):
     """What a case (**) needs to find the lock file LOCK of its directory another's for good, its
     clock PACE times as fast: how long a program waits, and what it says and leaves then. The pace is for

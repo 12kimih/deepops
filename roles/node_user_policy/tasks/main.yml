@@ -25,6 +25,32 @@
     quiet: true
   when: node_user_policy_jobs_only | bool
 
+# The account the deploy connects as too, where it is a person's: its SSH connection is a
+# process in no job, and a deploy ended its own within the minute (2026-12-26). roles/slurm
+# asks the same of the logins without a job (tasks/localusers.yml).
+- name: Keep the deploy's own connection on a jobs-only host
+  when: node_user_policy_jobs_only | bool and not deepops_image_build | bool
+  vars:
+    _connects: "{{ ansible_user | default(lookup('ansible.builtin.env', 'USER'), true) }}"
+  block:
+    - name: Read the number of the account the deploy connects as
+      ansible.builtin.command:
+        argv: [id, -u, "{{ _connects }}"]
+      register: node_user_policy_connects
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Require that it may work outside jobs here
+      ansible.builtin.assert:
+        that: >-
+          _connects in node_user_policy_jobs_only_users
+          or not people_uid_min | int <= node_user_policy_connects.stdout | int <= people_uid_max | int
+        fail_msg: >-
+          Ansible connects as {{ _connects }}, which is not in node_user_policy_jobs_only_users, so
+          {{ inventory_hostname }} would end this deploy's own connection as a process outside
+          every job. Add it there (for a roster, give the person the admin role).
+        quiet: true
+
 - name: Restrict lingering
   when: node_user_policy_manage_linger | bool
   vars:

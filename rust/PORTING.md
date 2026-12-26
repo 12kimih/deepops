@@ -161,6 +161,8 @@ Three parts of the judge are for what a run of one program with its files cannot
   time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
   that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
   then live ten times as fast, each limit still met before or after the same things.
+  Where the program sleeps to an end by the monotonic clock, `SLEEPS_ALONE` has its sleeps alone move that
+  clock on: else a busy host decides on which side of the end the last one falls.
 - **Several asked at once**: which call came first says nothing where a program asks several hosts at a
   time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
   answers by whom it is asked for, not by its turn.

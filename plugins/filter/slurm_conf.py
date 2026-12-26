@@ -73,13 +73,20 @@ import shlex
 import sys
 from pathlib import Path
 
+
 # Loaded from its file: plugins/module_utils on sys.path would shadow other modules of
 # the same name for the whole process (tests/python-rules).
-_spec = importlib.util.spec_from_file_location(
-    "deepops_sizes", Path(__file__).resolve().parents[1] / "module_utils" / "sizes.py"
-)
-sizes = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sizes)
+def _module_util(name):
+    spec = importlib.util.spec_from_file_location(
+        f"deepops_{name}", Path(__file__).resolve().parents[1] / "module_utils" / f"{name}.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+sizes = _module_util("sizes")
+_accounting_spec = _module_util("slurm_accounting_spec")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools import pools  # noqa: E402
@@ -1122,6 +1129,23 @@ def slurm_conf_values(conf, name="slurm.conf"):
     return {k: v[-1] for k, v in slurm_conf_parse(conf, name)["global"].items()}
 
 
+def slurm_conf_qos(conf):
+    """The QoS the partitions of slurm.conf text CONF name (QOS, AllowQos, DenyQos), sorted;
+    ALL is every one."""
+    found = set()
+    for (part, _), fields in slurm_conf_parse(conf, "slurm.conf")["records"].items():
+        if part == "partition":
+            for key in ("qos", "allowqos", "denyqos"):
+                found |= {q.strip().lower() for q in fields.get(key, "").split(",")}
+    return sorted(found - {"", "all", "n/a"})
+
+
+def slurm_accounting_default_qos(spec):
+    """The QoS a slurm_accounting SPEC gives a job without one (its root account's
+    default_qos), "" where it leaves that to Slurm's own `normal`."""
+    return _accounting_spec.default_qos(spec or {}) or ""
+
+
 def slurm_conf_node_values(conf, key):
     """{node: its KEY} of every NodeName line of slurm.conf text CONF that sets KEY, a
     line's host list given to each of its nodes."""
@@ -1400,6 +1424,8 @@ class FilterModule:
             "slurm_conf_cluster": slurm_conf_cluster,
             "slurm_conf_values": slurm_conf_values,
             "slurm_conf_node_values": slurm_conf_node_values,
+            "slurm_conf_qos": slurm_conf_qos,
+            "slurm_accounting_default_qos": slurm_accounting_default_qos,
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,

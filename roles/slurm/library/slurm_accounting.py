@@ -53,7 +53,14 @@ options:
     type: str
     required: true
   prune:
-    description: Delete QoS, accounts and associations that I(spec) does not list.
+    description:
+      - "Delete QoS, accounts and associations that I(spec) does not list. The QoS are the
+        whole database's: one goes last, and only once nothing of any cluster that runs has
+        it: no association, no partition (its own QoS, which no association holds and no job
+        names) and no job that waits or runs; until then it is kept, and why is said
+        (C(kept)). Jobs that ended keep its name in sacct. I(spec) has to say what a
+        job without a QoS runs on then: the root account's C(default_qos), where it does not
+        declare C(normal), Slurm's own."
     type: bool
     default: false
   removal_limit:
@@ -79,6 +86,29 @@ options:
         C(require_qos_tiers: true) in I(spec), the module fails when association
         priority, fairshare and age could lift a job past the next QoS tier."
     type: dict
+  clusters:
+    description:
+      - The names of the clusters the site has. Any other the database holds is reported
+        (C(unmanaged)), and its associations keep no QoS alive while no controller of it is
+        registered. Unset, no cluster is judged.
+    type: list
+    elements: str
+  retired_clusters:
+    description:
+      - "Clusters to delete from the database, with their associations: names of old ones
+        (a cluster renamed). Refused for one of I(clusters) or one whose controller is
+        registered. The jobs it ran stay in the database (C(sacct -M name))."
+    type: list
+    elements: str
+    default: []
+  conf_qos:
+    description:
+      - The QoS slurm.conf names (its partitions' QOS, AllowQos and DenyQos). One that
+        I(spec) does not declare fails the run, since slurmctld does not start on a
+        QoS the database lacks.
+    type: list
+    elements: str
+    default: []
   revoke:
     description:
       - Users whose associations here all go, those I(spec) does not list: people who
@@ -120,8 +150,10 @@ options:
     default: sacctmgr
 """
 
+import re
 import shlex
 import traceback
+from pathlib import Path
 from typing import NamedTuple
 
 from ansible.module_utils import deepops_command, deepops_diff
@@ -131,6 +163,7 @@ from ansible.module_utils.slurm_accounting_spec import (
     ASSOC,
     QOS,
     ROOT,
+    default_qos_problems,
     desired_accounts,
     desired_qos,
     desired_users,
@@ -145,6 +178,9 @@ from ansible.module_utils.basic import AnsibleModule
 QOS_FIELDS = ",".join(["name"] + [f.name for f in fields(QOS)])
 ASSOC_FIELDS = ",".join(["account", "user", "parentname"] + [f.name for f in fields(ASSOC)])
 ACCOUNT_FIELDS = ",".join(["account"] + [f.name for f in fields(ACCOUNT)])
+EVERYWHERE_FIELDS = "cluster,account,user,qos,defaultqos"
+# The states of a job that is not over (squeue --states).
+UNFINISHED = "PENDING,RUNNING,SUSPENDED,COMPLETING,CONFIGURING,REQUEUED"
 
 
 # --- parsing sacctmgr -nP output -------------------------------------------------
@@ -288,6 +324,17 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
                         *sets,
                     ]
                 )
+    # root's own association, which every cluster has though no spec need list it: the root
+    # account's QoS and default, before the account takes them (Slurm refuses an account a
+    # default that an association below it with a QoS list of its own may not use).
+    own, of_root = cur_users.get(ROOT, {}).get(ROOT), want_accounts.get(ROOT)
+    if own and of_root and ROOT not in want_users.get(ROOT, {}).get("associations", {}):
+        want = {**own, **{k: of_root[k] for k in ("qos", "default_qos") if of_root[k] is not None}}
+        sets = assoc_sets(want, own, account_level=False)
+        if sets:
+            cmds.append(
+                ["modify", "user", "where", "name=root", "account=root", *where_cluster, "set", *sets]
+            )
     # Resolved against the users' current default accounts in main(), once they are read.
     for name in sorted(want_users):
         if want_users[name]["default_account"]:
@@ -307,6 +354,7 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
     # revokes. An association of theirs it does not list goes whatever prune says: an
     # account taken from a person in the roster ends at the deploy.
     managed = set(want_users) | set(revoke)
+    # The QoS go last, by themselves (qos_holders): they are every cluster's.
     going = {}
     for item in unmanaged["associations"]:
         user, account = item.split("@")
@@ -348,10 +396,43 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
         cmds.append(["delete", "account", "where", f"name={name}"])
     for name in sorted(set(orphans.get("users", ())) - set(want_users) - {ROOT}):
         cmds.append(["delete", "user", "where", f"name={name}"])
-    if prune:
-        for name in unmanaged["qos"]:
-            cmds.append(["delete", "qos", "where", f"name={name}"])
     return cmds, unmanaged
+
+
+def delete_qos(name):
+    return ["delete", "qos", "where", f"name={name}"]
+
+
+def qos_holders(names, everywhere, live, but=()):
+    """{QoS: [who, ...]} of NAMES that associations still hold, of EVERYWHERE ([{cluster,
+    account, user, qos, defaultqos}]) on the clusters LIVE (lower case) alone: slurmdbd
+    takes a deleted QoS out of every association of every cluster without a word, and one
+    left with none has its jobs refused. BUT: clusters that this run is about to
+    converge."""
+    held = {}
+    for r in everywhere:
+        if r["cluster"].lower() not in live or r["cluster"].lower() in but:
+            continue
+        for name in {*acct_spec.names(r["qos"]), r["defaultqos"]} & set(names):
+            who = f"{r['user'] or 'account'} {'in ' if r['user'] else ''}{r['account']}"
+            held.setdefault(name, []).append(f"{who} on cluster {r['cluster']}")
+    return held
+
+
+def retired(names, registered, declared):
+    """The commands that delete the clusters NAMES, those the database has: REGISTERED
+    {name: its controller's address, "" where none is registered}, DECLARED the site's."""
+    cmds = []
+    for name in sorted(names):
+        if name.lower() in {c.lower() for c in declared}:
+            raise ValueError(f"cluster {name} is one of the site's: it cannot be retired")
+        if registered.get(name.lower()):
+            raise ValueError(
+                f"cluster {name} has a controller registered ({registered[name.lower()]}): stop it first"
+            )
+        if name.lower() in registered:
+            cmds.append(["delete", "cluster", "where", f"name={name}"])
+    return cmds
 
 
 # The most a run removes whatever its share: a few people leaving a small cluster at once.
@@ -407,12 +488,11 @@ def delete_account(name, cluster, elsewhere):
     return ["delete", "account", "where", f"name={name}"]
 
 
-def assoc_scope(everywhere_text, account_text, user_text, cluster):
-    """(elsewhere, orphans) from the associations of every cluster (EVERYWHERE_TEXT,
-    format=cluster,account,user), the account records and the user records: the accounts
+def assoc_scope(every, account_text, user_text, cluster):
+    """(elsewhere, orphans) from the associations of every cluster (EVERY, rows of
+    EVERYWHERE_FIELDS), the account records and the user records: the accounts
     and users with associations on another cluster than CLUSTER, and the records that
     hold no association anywhere. {"accounts": set, "users": set} each."""
-    every = rows(everywhere_text, "cluster,account,user")
     other = [r for r in every if r["cluster"].lower() != cluster.lower()]
     elsewhere = {"accounts": {r["account"] for r in other}, "users": {r["user"] for r in other if r["user"]}}
     orphans = {
@@ -516,10 +596,22 @@ def check_tres_limits(spec, tracked=None, totals=False):
     return errors
 
 
+def check_conf_qos(spec, conf_qos):
+    """The errors of the QoS slurm.conf names (CONF_QOS) that SPEC does not declare."""
+    unknown = sorted(set(conf_qos) - set(desired_qos(spec)) - {"ALL"})
+    if not unknown:
+        return []
+    return [
+        f"slurm.conf names the QoS {', '.join(unknown)}, which the spec does not declare: slurmctld does"
+        " not start on a partition whose QoS the database lacks"
+    ]
+
+
 def still_running(cmd, output):
-    """Whether sacctmgr refused to delete an association because jobs still run under
-    it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish."""
-    return cmd[:2] == ["delete", "user"] and "active" in output.lower() and "job" in output.lower()
+    """Whether sacctmgr refused to delete an association or a QoS because jobs still run
+    under it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish."""
+    kinds = (["delete", "user"], ["delete", "qos"])
+    return cmd[:2] in kinds and "active" in output.lower() and "job" in output.lower()
 
 
 # --- module ----------------------------------------------------------------------
@@ -573,6 +665,9 @@ def main():
             "accounting_storage_tres": {"type": "list", "elements": "str"},
             "preserve_case_user": {"type": "bool", "default": False},
             "removal_limit": {"type": "float", "default": 0.25},
+            "clusters": {"type": "list", "elements": "str"},
+            "retired_clusters": {"type": "list", "elements": "str", "default": []},
+            "conf_qos": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
     )
@@ -593,6 +688,9 @@ def converge(module):
         errors = check_tres_limits(
             spec, module.params["accounting_storage_tres"], bool(spec.get("require_gres_totals"))
         )
+        errors += check_conf_qos(spec, module.params["conf_qos"])
+        if module.params["prune"]:
+            errors += default_qos_problems(spec)
     except ValueError as exc:
         module.fail_json(msg=str(exc))
     if errors:
@@ -621,10 +719,21 @@ def converge(module):
         account_text,
     )
     # Every cluster's associations (no cluster= reads them all) and every user's record.
-    elsewhere, orphans = assoc_scope(
-        read("show", "assoc", "format=cluster,account,user"), account_text, read("show", "user", "format=user"),
-        cluster,
-    )  # fmt: skip
+    everywhere = read("show", "assoc", f"format={EVERYWHERE_FIELDS}")
+    registered = {
+        r["cluster"].lower(): r["controlhost"]
+        for r in rows(read("show", "cluster", "format=cluster,controlhost"), "cluster,controlhost")
+    }
+    try:
+        retiring = retired(
+            module.params["retired_clusters"], registered, module.params["clusters"] or [cluster]
+        )
+    except ValueError as exc:
+        module.fail_json(msg=str(exc))
+    # What a retired cluster holds is as good as gone: its accounts and users go with it.
+    gone = {n.lower() for n in module.params["retired_clusters"]}
+    staying = [r for r in rows(everywhere, EVERYWHERE_FIELDS) if r["cluster"].lower() not in gone]
+    elsewhere, orphans = assoc_scope(staying, account_text, read("show", "user", "format=user"), cluster)
     default_accounts = {
         r["user"]: r["defaultaccount"]
         for r in rows(
@@ -650,22 +759,107 @@ def converge(module):
     except ValueError as exc:
         module.fail_json(msg=str(exc))
 
-    cmds = commands(planned, default_accounts, cluster)
+    cmds = retiring + commands(planned, default_accounts, cluster)
+    leaving = unmanaged["qos"] if module.params["prune"] else []
     if module.params["new_qos_only"]:
-        cmds = new_qos(cmds)
+        cmds, leaving = new_qos(cmds), []
+    # The clusters whose associations count: the site's, and any with a controller.
+    declared = {c.lower() for c in module.params["clusters"] or registered}
+    live = {c for c in registered if c in declared or registered[c]}
+    if module.params["clusters"]:
+        unmanaged["clusters"] = sorted(set(registered) - declared - gone)
 
-    lines = [shlex.join(["sacctmgr", "-i", *c]) for c in cmds]
-    result = {"changed": bool(cmds), "commands": lines, "unmanaged": unmanaged}
-    result["diff"] = deepops_diff.actions(lines) if cmds else {}
+    def held(text, but=()):
+        """{QoS of LEAVING: why it stays}: who holds it, else what of a cluster needs it."""
+        why = {
+            name: f"held by {', '.join(who[:3])}{' ...' if len(who) > 3 else ''}"
+            for name, who in qos_holders(leaving, rows(text, EVERYWHERE_FIELDS), live, but).items()
+        }
+        return {**clusters_need(module, [n for n in leaving if n not in why], cluster, registered), **why}
+
+    # As this run leaves this cluster: every association here has a QoS of the spec's.
+    kept = held(everywhere, but={cluster.lower()}) if leaving else {}
+    lines = [
+        shlex.join(["sacctmgr", "-i", *c]) for c in cmds + [delete_qos(n) for n in leaving if n not in kept]
+    ]
+    lines += [f"kept for now: QoS {name}, {why}" for name, why in sorted(kept.items())]
+    result = {"changed": bool(cmds or set(leaving) - set(kept)), "commands": lines, "unmanaged": unmanaged}
+    result["kept"] = kept
+    result["diff"] = deepops_diff.actions(lines) if lines else {}
+
+    def apply(cmd):
+        rc, out, err = deepops_command.run(module, [sacctmgr, "-i", *cmd])
+        if rc != 0 and "Nothing new added" not in (out + err) and "Nothing modified" not in (out + err):
+            if still_running(cmd, out + err):  # the next run deletes it
+                module.warn(f"sacctmgr {' '.join(cmd)}: jobs still run under it; kept for now")
+                return
+            module.fail_json(msg=f"sacctmgr {' '.join(cmd)} failed: {(err or out).strip()}", **result)
+
     if not module.check_mode:
         for cmd in cmds:
-            rc, out, err = deepops_command.run(module, [sacctmgr, "-i", *cmd])
-            if rc != 0 and "Nothing new added" not in (out + err) and "Nothing modified" not in (out + err):
-                if still_running(cmd, out + err):  # the next run deletes it
-                    module.warn(f"sacctmgr {' '.join(cmd)}: jobs still run under it; kept for now")
-                    continue
-                module.fail_json(msg=f"sacctmgr {' '.join(cmd)} failed: {(err or out).strip()}", **result)
+            apply(cmd)
+        if leaving:
+            # Read again: clusters of one database may be converged at the same time, and the
+            # one that comes last finds what all of them let go.
+            result["kept"] = kept = held(read("show", "assoc", f"format={EVERYWHERE_FIELDS}"))
+            for name in leaving:
+                if name not in kept:
+                    apply(delete_qos(name))
+            for name, why in sorted(kept.items()):
+                module.warn(f"QoS {name} is not in the spec and stays for now: {why}")
     module.exit_json(**result)
+
+
+# A QoS in `scontrol -o show partition` and `show reservation`: the partition's own, and those
+# either takes or refuses (a reservation's with a leading "-").
+NAMED_QOS = re.compile(r"(?:^|\s)(?:QoS|AllowQos|DenyQos)=(\S+)", re.IGNORECASE)
+
+
+def in_use(names, records, queue):
+    """{QoS of NAMES: why a cluster cannot lose it}, of its partitions and
+    reservations (RECORDS, `scontrol -o show`) and its QUEUE (`squeue -o "%q %A"`). A partition's own QoS is held by no
+    association and no job names it, and slurmctld does not start without it."""
+    out = {}
+    for line in records.splitlines():
+        named = {q.lstrip("-").lower() for found in NAMED_QOS.findall(line) for q in found.split(",")}
+        for q in sorted(named & set(names)):
+            out.setdefault(q, f"named by {line.split()[0].replace('Name=', ' ').lower()}")
+    jobs = {}
+    for line in queue.splitlines():
+        qos, _, job = line.partition(" ")
+        jobs.setdefault(qos, []).append(job)
+    for q in names:
+        if q in jobs:
+            more = " ..." if len(jobs[q]) > 3 else ""
+            out.setdefault(q, f"used by the jobs {', '.join(jobs[q][:3])}{more}")
+    return out
+
+
+def clusters_need(module, names, cluster, registered):
+    """{QoS of NAMES: why it stays} (in_use) over CLUSTER and every other cluster with a
+    controller (REGISTERED). slurmdbd refuses to delete a QoS while its own records have a
+    job on it that is not over, but knows nothing of partitions, nor of a job that is held or
+    whose dependency is not met. One cluster that does not answer keeps them all."""
+    out, sacctmgr = {}, module.params["sacctmgr"]
+
+    def ask(tool, *args):
+        path = str(Path(sacctmgr).with_name(tool)) if "/" in sacctmgr else tool
+        rc, text, err = deepops_command.run(module, [path, *args])
+        if rc != 0:
+            raise LookupError((err or text).strip())
+        return text
+
+    for name in sorted({cluster.lower(), *(c for c in registered if registered[c])}) if names else ():
+        where = [] if name == cluster.lower() else ["-M", name]
+        try:
+            records = ask("scontrol", *where, "--all", "--oneliner", "show", "partition")
+            records += "\n" + ask("scontrol", *where, "--all", "--oneliner", "show", "reservation")
+            queue = ask("squeue", *where, "--all", "--noheader", f"--states={UNFINISHED}", "--format=%q %A")
+        except LookupError as exc:
+            return {q: out.get(q, f"cluster {name} does not answer: {exc}") for q in names}
+        for q, why in in_use(names, records, queue).items():
+            out.setdefault(q, f"{why} on cluster {name}")
+    return out
 
 
 if __name__ == "__main__":

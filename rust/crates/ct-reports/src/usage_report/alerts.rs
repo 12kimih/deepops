@@ -80,6 +80,12 @@ impl State {
         of.iter().any(|jobs| jobs.contains_key(job))
     }
 
+    /// Whether a cancel begun is known to have gone.
+    fn has_gone(&self, job: &str) -> bool {
+        let begun = self.begun.get(job);
+        begun.is_some_and(|begun| begun.get("went").truthy())
+    }
+
     /// Takes the cancels of a message out of those begun ([`begun::telling`]).
     fn telling(&mut self, parts: &[Part]) -> Result<(), Failure> {
         let jobs = parts.iter().filter_map(|part| part.job.as_deref());
@@ -408,7 +414,8 @@ impl Reports<'_> {
                     key: key.clone(),
                     text: item.message(),
                     of: None,
-                    job: Some(item.job_id().to_owned()).filter(|job| !job.is_empty()),
+                    // One whose outcome nobody can tell yet stays among those begun.
+                    job: Some(item.job_id().to_owned()).filter(|job| state.has_gone(job)),
                 };
                 (item.user.as_str(), item.is_told(), part)
             })

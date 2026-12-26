@@ -6,9 +6,10 @@
                                        cluster-tools-COMMIT, with what is said of it beside it
                                        (.json): {"path", "sha256", "commit", "python", "programs",
                                        "behind", "files"}; prints that without the files
-    release_build.py deliver DIR       judges what is not judged as it is now, builds that binary
-                                       and puts it where a deploy takes it from:
-                                       DIR/RELEASE/cluster-tools and judged.json
+    release_build.py deliver DIR       builds that binary and puts it where a deploy takes it from:
+                                       DIR/RELEASE/cluster-tools and judged.json; then judges what is
+                                       not judged as it is now, and does so again if that adds one.
+                                       With --newest it ends once a later push asked for a delivery
     release_build.py pushed COMMIT     starts the job that does so for COMMIT, where the clone
                                        says where and how (below); scripts/push.sh
 
@@ -32,6 +33,7 @@ Judging and building are work for a batch job; the toolchain as rust/tools/check
 Needs PyYAML (the checkout's .venv).
 """
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -39,6 +41,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -82,6 +85,8 @@ def said_by(*argv):
 
 # The Rust, the Python it goes with, and what the judge takes from the tests.
 CONTENT = ("rust", "roles/cluster_tools_lib", "plugins/module_utils", "plugins/filter", "tests/cluster-tools", "tests/lib")  # fmt: skip
+NEWEST = "newest"  # in DIR: the commit the last push asked a delivery for
+LOOK = 10  # seconds between two looks whether there is a later one
 KEPT = 10  # builds in DIR: more releases than any host is behind
 
 
@@ -148,34 +153,73 @@ def content(revision):
     return hashlib.sha256(said_by("git", "ls-tree", "-r", revision, "--", *CONTENT).encode()).hexdigest()[:16]
 
 
-def deliver(directory):
-    """This commit's binary in DIRECTORY, unless one of the same content and programs is there."""
+def put(directory, good):
+    """This commit's binary in DIRECTORY for the programs GOOD, those judged, unless one of the same
+    content is there that has them all."""
     python, now = python_release(), content("HEAD")
-    with tempfile.TemporaryDirectory(prefix="cluster-tools-") as target:
-        os.environ.setdefault("CARGO_TARGET_DIR", target)  # one for the judgement and the build
-        # What differs is not recorded, and so stays behind; the others go on.
-        subprocess.run([str(ROOT / "rust/tools/check.sh"), "judge"], stdout=sys.stderr)
-        there = delivered(directory).get(python, {})
-        good = [name for name, why in judged.programs().items() if not why]
-        if there.get("content") == now and not set(there["behind"]) & set(good):
-            return there
-        beside = Path(directory, f".{python}.{os.getpid()}")
-        try:
-            said = {**build(beside), "content": now}
-            made = said.pop("path")
-            Path(made).rename(beside / "cluster-tools")
-            Path(f"{made}.json").unlink()
-            (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
-            place = Path(directory, python)
-            if place.exists():
-                place.rename(beside / "before")
-            beside.rename(place)
-            shutil.rmtree(place / "before", ignore_errors=True)
-        finally:
-            shutil.rmtree(beside, ignore_errors=True)
+    there = delivered(directory).get(python, {})
+    if there.get("content") == now and not set(there["behind"]) & set(good):
+        return there
+    beside = Path(directory, f".{python}.{os.getpid()}")
+    try:
+        said = {**build(beside), "content": now}
+        made = said.pop("path")
+        Path(made).rename(beside / "cluster-tools")
+        Path(f"{made}.json").unlink()
+        (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
+        place = Path(directory, python)
+        if place.exists():
+            place.rename(beside / "before")
+        beside.rename(place)
+        shutil.rmtree(place / "before", ignore_errors=True)
+    finally:
+        shutil.rmtree(beside, ignore_errors=True)
     for old in list(delivered(directory))[:-KEPT]:
         shutil.rmtree(Path(directory, old))
     return said
+
+
+def overtaken(directory):
+    """Whether a later push than this commit's has asked for a delivery into DIRECTORY."""
+    try:
+        return Path(directory, NEWEST).read_text().strip() != said_by("git", "rev-parse", "HEAD")
+    except FileNotFoundError:
+        return False
+
+
+def judge(over):
+    """The judgement of what is not judged; ended, and False, once OVER() is true."""
+    argv = [str(ROOT / "rust/tools/check.sh"), "judge"]
+    with subprocess.Popen(argv, stdout=sys.stderr, start_new_session=True) as run:
+        try:
+            while True:
+                try:
+                    run.wait(LOOK)
+                    return True
+                except subprocess.TimeoutExpired:
+                    if over():
+                        return False
+        finally:  # whatever it started goes with it, however this ends
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(run.pid, signal.SIGKILL)
+
+
+def deliver(directory, over=lambda: False):
+    """This commit's binary in DIRECTORY: at once for what is judged already, which is most of it at a
+    push, and once more where the judgement of the rest, a quarter of an hour, adds a program. None
+    where OVER() became true: another delivery is wanted, and this one's CPUs with it."""
+
+    def good():
+        return [name for name, why in judged.programs().items() if not why]
+
+    with tempfile.TemporaryDirectory(prefix="cluster-tools-") as target:
+        os.environ.setdefault("CARGO_TARGET_DIR", target)  # one for the judgement and the builds
+        if over():
+            return None
+        if first := good():
+            put(directory, first)
+        # What differs is not recorded, and so stays behind; the others go on.
+        return put(directory, good()) if judge(over) else None
 
 
 def pushed(commit):
@@ -213,12 +257,14 @@ def pushed(commit):
             f"git fetch -q origin {refs}",
             *([f"ln -s {shlex.quote(environment)} .venv"] if environment else []),
             "status=0",
-            f"{shlex.quote(python)} -B rust/tools/release_build.py deliver {shlex.quote(directory)} || status=$?",
+            f"{shlex.quote(python)} -B rust/tools/release_build.py deliver {shlex.quote(directory)} --newest || status=$?",
             f"git push -q origin {refs} || :",  # the record stays, whatever came of the build
             "exit $status",
         )
     )
     argv = [*shlex.split(job), line]
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    Path(directory, NEWEST).write_text(f"{commit}\n")
     subprocess.run(argv, check=True, stdout=sys.stderr)
     return f"{argv[0]}: the Rust of {commit[:12]} is judged and built into {directory}"
 
@@ -226,6 +272,9 @@ def pushed(commit):
 def main(argv):
     if argv == ["python"]:
         print(python_release())
+    elif argv[:1] == ["deliver"] and argv[2:] == ["--newest"]:
+        if not deliver(argv[1], lambda: overtaken(argv[1])):
+            print("release_build: a later push has a delivery of its own; this one ends")
     elif len(argv) == 2 and argv[0] in ("build", "deliver"):
         said = {"build": build, "deliver": deliver}[argv[0]](argv[1])
         print(json.dumps({key: value for key, value in said.items() if key != "files"}))

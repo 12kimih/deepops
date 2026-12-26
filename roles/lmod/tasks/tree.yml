@@ -81,14 +81,30 @@
       opts: "bind,nofail,x-systemd.requires-mounts-for={{ sm_storage }}"
   when: sm_storage | length > 0
 
-- name: Create the shared software and module trees
-  ansible.builtin.file:
+# The host whose own disk holds the tree makes the directories first, then the ones that mount
+# it find them there: over NFS a client's root may write nothing (root_squash), and one that
+# came before the server failed its deploy (2026-12-26). A tree no host of the play has on
+# its own disk (another server's export) is made by whoever may.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
+- name: Create the shared software and module trees on the host that holds them
+  ansible.builtin.file: &tree
     path: "{{ item }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
-  loop:
-    - "{{ sm_software_path }}"
-    - "{{ sm_module_root }}"
-    - "{{ sm_module_path }}"
+  loop: &trees ["{{ sm_software_path }}", "{{ sm_module_root }}", "{{ sm_module_path }}"]
+  when: not _lmod_tree_served | bool
+  vars: &served
+    _lmod_tree_served: >-
+      {{ ansible_facts.mount_points[sm_prefix | mount_point(ansible_facts.mount_points)].fstype | network_fstype }}
+
+- name: Create the shared software and module trees where they are mounted
+  ansible.builtin.file: *tree
+  loop: *trees
+  when: _lmod_tree_served | bool
+  vars: *served

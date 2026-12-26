@@ -279,7 +279,7 @@
 # by set (host_baseline_server_sets: desktop, display_manager, oom_killer, printing, mobile, remote_desktop,
 # vnc, discovery, reporters, cloud, networking, monitors, firmware, mail, schedulers,
 # tools), and the units of what no server runs are masked (host_baseline_server_units:
-# san, virtual_machine, pollinate, statistics, lxd, desktop); a host keeps a set by naming
+# san, virtual_machine, pollinate, statistics, lxd, desktop, power, web_console); a host keeps a set by naming
 # it, and the packages of a kept set are never taken along by another removal. vnc and
 # desktop are kept where roles/tigervnc runs, cloud where roles/netplan does not write
 # the network, virtual_machine on one.
