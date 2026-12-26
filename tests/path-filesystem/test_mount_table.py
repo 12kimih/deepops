@@ -65,6 +65,11 @@ class Table(unittest.TestCase):
                 table = disk_quota.mounts(disk_quota.Host().read(path))
                 self.assertEqual(sorted(table), sorted(["/", f"/home/u/a{odd}b", "/data"]))
 
+    def test_a_disk_is_named_as_its_mount_is(self):
+        table = "41 20 8:17 / /a\\040b rw - ext4 /dev/sdb1 rw\n"
+        with self.table("", table) as path:
+            self.assertEqual(host_evidence.mount_of(path.parents[1], "sdb1"), "/a b", "as every other metric")
+
     def test_no_second_mount_can_be_made_up(self):
         table = "40 20 0:50 / /home/u/a\\012b\\040-\\040xfs rw - fuse.x x rw\n"
         self.assertEqual(path_placement.mounts(table), [("/home/u/a\nb - xfs", "fuse.x")])

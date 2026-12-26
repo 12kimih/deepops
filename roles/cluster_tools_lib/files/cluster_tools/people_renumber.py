@@ -62,7 +62,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cleanup, config, files, path_placement, procfs
+from . import cleanup, config, files, path_placement, procfs, shares
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CannotRun
@@ -590,6 +590,7 @@ def places_taken(templates, uids):
     """Why move_uid_dirs could not rename: [each name it would give away that is there]. Asked
     before anything changes, since it renames when the files are renumbered already."""
     refused = []
+    shares.require(*map(os.path.dirname, templates))
     for template in templates:
         for old, new in sorted(uids.items()):
             path, target = template.format(uid=old), template.format(uid=new)

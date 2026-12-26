@@ -548,6 +548,7 @@ def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), 
     before its folder are moved into it first, so a test before the next backup finds
     them."""
     owner = dest.get("owner", "root")
+    mounted(dest["path"], timeout)
     adopt_earlier(dest, producer, allowed, timeout)
     daily = Path(dest["path"]) / producer / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()
