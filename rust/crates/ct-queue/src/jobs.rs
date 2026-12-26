@@ -263,9 +263,10 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
         (false, _) if job.holds && job.elapsed != 0 => duration(job.elapsed, Clock::Short),
         (false, _) => NONE.to_owned(),
     };
-    let limit = match job.limit_minutes.filter(|&minutes| minutes != 0) {
+    let limit = job.limit_minutes.filter(|&minutes| minutes != 0);
+    let limit = match limit.and_then(|minutes| minutes.checked_mul(60)) {
         _ if job.limit_unlimited => theme.glyphs.infinite.to_owned(),
-        Some(minutes) => duration(minutes * 60, Clock::Short),
+        Some(seconds) => duration(seconds, Clock::Short),
         None => NONE.to_owned(),
     };
     let (_, ascii, mark) = state_style(&job.state);

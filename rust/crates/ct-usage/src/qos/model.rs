@@ -169,6 +169,11 @@ impl Partitions {
     }
 }
 
+/// The seconds of a limit in minutes; None for none, or for more than a count holds.
+fn seconds(minutes: Option<i64>) -> Option<i64> {
+    minutes.filter(|&minutes| minutes != 0)?.checked_mul(60)
+}
+
 /// The most threads a core has on the nodes of each partition.
 fn threads(nodes: Option<&Reply>) -> BTreeMap<&str, i64> {
     let mut found = BTreeMap::new();
@@ -269,7 +274,6 @@ impl Beside<'_> {
             self.partitions.time(&partitions, wall)
         };
         let set = |value: &Json| num(value).filter(|&seconds| seconds != 0);
-        let seconds = |minutes: Option<i64>| minutes.filter(|&n| n != 0).map(|n| n * 60);
         let threads = partitions
             .iter()
             .filter_map(|name| self.threads.get(name.as_str()));
@@ -450,5 +454,18 @@ impl Row {
                 ]),
             ),
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_past_every_count_is_none_and_ends_nothing() {
+        assert_eq!(seconds(Some(90)), Some(5400));
+        for none in [None, Some(0), Some(i64::MAX)] {
+            assert_eq!(seconds(none), None, "{none:?}");
+        }
     }
 }
