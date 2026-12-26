@@ -1177,7 +1177,7 @@ def _read(path):
                     for f in (fields[2] if fields[2][:2] != b"0:" else b"0:", *fields[3:])
                 ]
             kept.append(COUNTED.sub(b"", b" ".join(fields)))
-        data = b"\n".join(kept)
+        data = b"\n".join(sorted(kept))  # shared disks mount in any order
     elif path in PROC_STEADY:
         data = b"\n".join(line for line in data.split(b"\n") if PROC_STEADY[path].match(line))
         # Hosts of one make have a few kilobytes more or less, as the kernel took its own.
@@ -1293,8 +1293,9 @@ def _meta_of(path, st):
     if stat.S_ISREG(st.st_mode):
         if st.st_dev in digests().shared:
             return f"f:{own}:{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
-        # One this account cannot read tells a step no more than that.
-        return f"h:{own}:{digests().of(path, st) or st.st_size}"
+        # One this account cannot read tells a step no more than that it is there (a list of
+        # who may log in, which every job on the host rewrites).
+        return f"h:{own}:{digests().of(path, st) or ('unread' if st.st_size else 'empty')}"
     return f"t:{stat.S_IFMT(st.st_mode):o}:{own}"
 
 

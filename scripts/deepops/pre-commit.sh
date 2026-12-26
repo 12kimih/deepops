@@ -30,13 +30,18 @@ export PRE_COMMIT_HOME
 work=""
 scratch_dir work hook
 on_exit 'drop_tree "${repo}" "${work}/tree"; drop_config_tree; scratch_drop "${work}"'
-export_tree "${repo}" "${tree}" "${work}/tree"
-cd "${work}/tree"
 if [ -n "${DEEPOPS_CHECK_WHOLE:-}" ] && [ "${DEEPOPS_CONFIG_DIR:-}" != none ] && [ -e "${repo}/config" ]; then
-    # What it proves is the push's proof: of the config the push will have.
+    # What it proves is the push's proof: of the config the push will have, made from this
+    # tree, and its config/ is that one.
     config="$(readlink -f "${DEEPOPS_CONFIG_DIR:-${repo}/config}")"
+    export_tree "${repo}" "${tree}" "${work}/tree" "${work}/config"
+    cd "${work}/tree"
     make_config_tree
+    ln -s "${config_tree_dir}" "${work}/config"
     export DEEPOPS_CONFIG_DIR="${config_tree_dir}"
+else
+    export_tree "${repo}" "${tree}" "${work}/tree"
+    cd "${work}/tree"
 fi
 export DEEPOPS_CHECK_TREE="${tree}"  # what a whole check's pass is recorded under (check.sh)
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,

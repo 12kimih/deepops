@@ -396,6 +396,14 @@ class Steps(unittest.TestCase):
             os.utime(self.outside, (2000, 2000))
             self.assertNotEqual(cc._meta(str(self.outside)), state)
 
+    def test_a_file_this_account_cannot_read_counts_by_its_being_there(self):
+        with unittest.mock.patch.object(cc.Digests, "of", lambda *_: ""):  # as open() refused it
+            first = cc._meta(str(self.outside))
+            self.outside.write_text("longer than it was\n")
+            self.assertEqual(cc._meta(str(self.outside)), first)
+            self.outside.write_text("")
+            self.assertNotEqual(cc._meta(str(self.outside)), first)
+
     def test_what_a_program_says_of_the_host_is_an_input(self):
         """hostname(1), uname -n and ip(8) ask the kernel, and open no file that says it."""
         for argv, files in ((["uname", "-n"], [cc.NAME]), (["uname", "-s"], []), (["/bin/hostname"], [cc.NAME]),
@@ -860,6 +868,8 @@ class States(unittest.TestCase):
                 second = cc._read(str(table))
                 table.write_text(base + devices.format(65962201))
                 self.assertEqual(cc._read(str(table)), second, "what each host's kernel counted")
+                table.write_text("".join(reversed(base.splitlines(keepends=True))) + devices.format(1))
+                self.assertEqual(cc._read(str(table)), second, "in another order")
                 table.write_text(base + "server:/export /home nfs4 rw 0 0\n")
                 self.assertNotEqual(cc._read(str(table)), first)
 
