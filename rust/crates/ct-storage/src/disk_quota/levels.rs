@@ -125,11 +125,15 @@ pub(super) fn levels(
         );
     }
     if let Some(increase) = limit.increase.filter(|_| block != 0) {
-        let more = block + increase.bytes.div_euclid(1024);
+        let more = block.saturating_add(increase.bytes.div_euclid(1024));
         files = narrow((i128::from(files) * i128::from(more)).div_euclid(i128::from(block)));
         block = more;
     }
-    block = (block + block_kib - 1).div_euclid(block_kib) * block_kib;
+    // The largest figure stays one: none is rounded past it.
+    block = block
+        .saturating_add(block_kib - 1)
+        .div_euclid(block_kib)
+        .saturating_mul(block_kib);
     Ok(Levels {
         block_warn: times(block, config.warn_fraction),
         block_hard: block,

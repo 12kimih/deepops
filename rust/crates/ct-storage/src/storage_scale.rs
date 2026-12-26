@@ -151,8 +151,8 @@ pub fn fileset_quota(text: &str) -> Result<FilesetQuota, Error> {
         ));
     };
     Ok(FilesetQuota {
-        block_soft: figure(field(record, "blockQuota"))? * 1024,
-        block_hard: figure(field(record, "blockLimit"))? * 1024,
+        block_soft: figure(field(record, "blockQuota"))?.saturating_mul(1024),
+        block_hard: figure(field(record, "blockLimit"))?.saturating_mul(1024),
     })
 }
 

@@ -86,7 +86,11 @@ impl Measured {
     ) {
         let labels = [("filesystem", mount), ("user", user)];
         let row = account.row;
-        self.put("disk_quota_used_bytes", &labels, row.blocks * 1024);
+        self.put(
+            "disk_quota_used_bytes",
+            &labels,
+            row.blocks.saturating_mul(1024),
+        );
         self.put("disk_quota_used_inodes", &labels, row.files);
         let shown = want.map_or(
             Levels {
@@ -109,7 +113,11 @@ impl Measured {
         ] {
             let labels = [("kind", kind), ("filesystem", mount), ("user", user)];
             if blocks != 0 {
-                self.put("disk_quota_limit_bytes", &labels, blocks * 1024);
+                self.put(
+                    "disk_quota_limit_bytes",
+                    &labels,
+                    blocks.saturating_mul(1024),
+                );
             }
             if files != 0 {
                 self.put("disk_quota_limit_inodes", &labels, files);
@@ -132,7 +140,11 @@ impl Measured {
                 ("project", &named),
                 ("project_id", &id),
             ];
-            self.put("disk_quota_project_used_bytes", &labels, has.used * 1024);
+            self.put(
+                "disk_quota_project_used_bytes",
+                &labels,
+                has.used.saturating_mul(1024),
+            );
             let projects = trees.iter().filter_map(|tree| config.projects.get(*tree));
             for owner in projects.flat_map(|project| &project.owners) {
                 let labels = [
@@ -145,7 +157,11 @@ impl Measured {
             for (kind, blocks) in [("warn", warn), ("hard", has.hard)] {
                 if blocks != 0 {
                     let labels = [&[("kind", kind)], labels.as_slice()].concat();
-                    self.put("disk_quota_project_limit_bytes", &labels, blocks * 1024);
+                    self.put(
+                        "disk_quota_project_limit_bytes",
+                        &labels,
+                        blocks.saturating_mul(1024),
+                    );
                 }
             }
         }

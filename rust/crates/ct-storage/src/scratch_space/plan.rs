@@ -12,6 +12,7 @@ use nix::sys::statvfs::statvfs;
 use super::config::Config;
 use super::walk::{Found, parent_of};
 use super::{DAY, say};
+use crate::amount::total;
 use crate::fault::Error;
 use crate::names;
 
@@ -328,9 +329,8 @@ pub(super) fn schedule(config: &Config, plan: &mut Plan, now: f64) -> Result<Opt
     let going = plan
         .values()
         .filter(|entry| entry.due.is_some_and(|due| due <= soon))
-        .map(|entry| entry.bytes)
-        .sum();
-    let mut left = space.used - float(going);
+        .map(|entry| entry.bytes);
+    let mut left = space.used - float(total(going));
     let mut undated: Vec<(f64, &String, &mut Entry)> = plan
         .iter_mut()
         .filter(|(_, entry)| entry.due.is_none())

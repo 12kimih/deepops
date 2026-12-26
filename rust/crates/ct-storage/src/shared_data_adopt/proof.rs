@@ -167,9 +167,10 @@ pub fn part_sizes(size: i64, count: i64) -> Vec<i64> {
     let up = |n: i64, by: i64| n.div_euclid(by) + i64::from(n.rem_euclid(by) != 0);
     let mut found = Vec::new();
     let mut mebibytes = up(up(size, count), MIB).max(LEAST_PART);
-    while mebibytes * MIB * (count - 1) < size
+    // The largest part first: past it the product may be past what a figure holds.
+    while mebibytes <= LARGEST_PART
+        && mebibytes * MIB * (count - 1) < size
         && found.len() < SIZES_TRIED
-        && mebibytes <= LARGEST_PART
     {
         if up(size, mebibytes * MIB) == count {
             found.push(mebibytes * MIB);

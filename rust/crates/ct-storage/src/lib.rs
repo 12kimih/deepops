@@ -1,5 +1,6 @@
 //! Quotas, the scratch space, shared data and the trees of people.
 
+mod amount;
 pub mod bot_serve;
 pub mod disk_increase;
 pub mod disk_quota;

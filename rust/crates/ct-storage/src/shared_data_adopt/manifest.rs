@@ -10,6 +10,7 @@ use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, parse};
 use ct_text::text::repr;
 
+use crate::amount::total;
 use crate::names;
 
 /// The strongest proof of a file its publisher gives.
@@ -261,7 +262,7 @@ impl Manifest {
 
     /// How many bytes the files are.
     pub(crate) fn bytes(&self) -> i64 {
-        self.files.values().map(Published::bytes).sum()
+        total(self.files.values().map(Published::bytes))
     }
 
     /// The text kept beside the ledger.

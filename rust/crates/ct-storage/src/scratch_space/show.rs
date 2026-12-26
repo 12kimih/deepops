@@ -16,6 +16,7 @@ use ct_walk::Clock;
 use super::lists::{NO_DATE, escape, unescape};
 use super::tree::{Entry, Kind};
 use super::{DAY, REMOVED, SERVICE, read_record};
+use crate::amount::Amount;
 use crate::bot_serve::{client_argv, joined};
 use crate::fault::Error;
 use crate::names;
@@ -110,7 +111,7 @@ impl Shown {
 
 /// The entries of a list that is cut after so many, and the files and bytes of all of it where
 /// some are not shown.
-fn cut(text: &str, top: usize) -> Result<(List, Option<(i64, i64)>), Error> {
+fn cut(text: &str, top: usize) -> Result<(List, Option<Amount>), Error> {
     let (mut head, mut shown, mut rest) = (String::new(), 0, text);
     // One line at least, as reading them one by one takes one before it counts.
     while !rest.is_empty() {
@@ -124,21 +125,19 @@ fn cut(text: &str, top: usize) -> Result<(List, Option<(i64, i64)>), Error> {
         }
     }
     let list = read_list(&head)?;
-    let (mut files, mut bytes) = (0, 0);
+    let mut all = Amount::default();
     for line in rest.split_inclusive('\n') {
         if let Some(row) = row(line)? {
-            files += row.files;
-            bytes += row.bytes;
+            all.add(row.files, row.bytes);
         }
     }
-    let of_rows = |figure: fn(&Row) -> i64| list.rows.iter().map(figure).sum::<i64>();
-    let all = (files != 0).then(|| {
-        (
-            of_rows(|row| row.files) + files,
-            of_rows(|row| row.bytes) + bytes,
-        )
-    });
-    Ok((list, all))
+    if all.files == 0 {
+        return Ok((list, None));
+    }
+    for row in &list.rows {
+        all.add(row.files, row.bytes);
+    }
+    Ok((list, Some(all)))
 }
 
 /// What of a person's is due to go, each entry looked at again: a file by the list's clock, a
@@ -181,7 +180,7 @@ pub fn show(
     let mode = said("mode").unwrap_or(&enforce);
     let acts = mode == enforce;
     let cutoff = now - float(stale) * DAY;
-    let (mut due, mut open, mut spared) = ((0, 0), (0, 0), 0_usize);
+    let (mut due, mut open, mut spared) = (Amount::default(), Amount::default(), 0_usize);
     let mut table = Vec::with_capacity(list.rows.len());
     for row in &list.rows {
         let folder = row.path.ends_with('/');
@@ -194,10 +193,10 @@ pub fn show(
                     let day = time::day(time::local(truncate(used.floor())));
                     format!("spared (used {day})")
                 } else if row.date == NO_DATE {
-                    open = (open.0 + row.files, open.1 + row.bytes);
+                    open.add(row.files, row.bytes);
                     "listed, no date".to_owned()
                 } else {
-                    due = (due.0 + row.files, due.1 + row.bytes);
+                    due.add(row.files, row.bytes);
                     let goes = if acts { "goes" } else { "would go" };
                     format!("{goes} {}", row.date)
                 }
@@ -230,15 +229,15 @@ pub fn show(
     let head = match listed {
         None => format!(
             "Files of yours on {root} unused for {stale} days: each with a date goes then unless you use it (read or write) before. {} due ({}), {} without a date ({}), {spared} spared since the list was written.{whole}",
-            grouped(due.0),
-            size(float(due.1)),
-            grouped(open.0),
-            size(float(open.1)),
+            grouped(due.files),
+            size(float(due.bytes)),
+            grouped(open.files),
+            size(float(open.bytes)),
         ),
-        Some((files, bytes)) => format!(
+        Some(all) => format!(
             "Files of yours on {root} unused for {stale} days: {} listed ({}), each with a date going then unless you use it (read or write) before.{whole} The first {} entries:",
-            grouped(files),
-            size(float(bytes)),
+            grouped(all.files),
+            size(float(all.bytes)),
             list.rows.len()
         ),
     };
@@ -383,6 +382,22 @@ mod tests {
         let paths: Vec<&str> = list.rows.iter().map(|row| row.path.as_str()).collect();
         assert_eq!(paths, ["/s/a\tb", "/s/d/"]);
         let (list, all) = cut(text, 1).unwrap();
-        assert_eq!((list.rows.len(), all), (1, Some((3, 12))));
+        assert_eq!(
+            (list.rows.len(), all),
+            (
+                1,
+                Some(Amount {
+                    files: 3,
+                    bytes: 12
+                })
+            )
+        );
+        // The list is its owner's, who may write any figure into it.
+        let largest = format!("-\t{0}\t{0}\t/a\n-\t{0}\t{0}\t/b\n", i64::MAX);
+        let (_, all) = cut(&largest, 1).unwrap();
+        assert_eq!(
+            all.map(|all| (all.files, all.bytes)),
+            Some((i64::MAX, i64::MAX))
+        );
     }
 }

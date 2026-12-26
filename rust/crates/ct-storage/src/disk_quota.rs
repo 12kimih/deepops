@@ -128,11 +128,11 @@ fn disk(config: &Config, filesystem: &str, now: f64) -> Result<Disk, Error> {
     let (size, used) = space(filesystem)?;
     let people = report::held(filesystem, config)?
         .into_iter()
-        .map(|(user, account)| (user, account.row.blocks * 1024))
+        .map(|(user, account)| (user, account.row.blocks.saturating_mul(1024)))
         .collect();
     let limits = levels::wanted(config.people(filesystem), config, Some(now), 1)?
         .into_iter()
-        .map(|(user, levels)| (user, levels.block_hard * 1024))
+        .map(|(user, levels)| (user, levels.block_hard.saturating_mul(1024)))
         .collect();
     Ok(Disk {
         size,

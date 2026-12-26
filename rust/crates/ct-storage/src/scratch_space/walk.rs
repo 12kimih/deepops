@@ -11,6 +11,7 @@ use indexmap::IndexMap;
 use super::DAY;
 use super::config::{Config, Mixed};
 use super::tree::{Entry, Kind, listed, open_directory};
+use crate::amount::Amount;
 use crate::bot_serve::joined;
 use crate::fault::Error;
 use crate::names;
@@ -110,8 +111,7 @@ struct Directory<'c> {
     units: IndexMap<String, Unit>,
     newest: f64,
     owners: BTreeSet<Option<&'c str>>,
-    files: i64,
-    bytes: i64,
+    amount: Amount,
     /// Every entry under it was seen, and all are files or directories.
     complete: bool,
     /// A marker says it is one thing: never taken apart.
@@ -127,8 +127,7 @@ impl<'c> Directory<'c> {
             units: IndexMap::new(),
             newest: 0.0,
             owners: BTreeSet::from([owner]),
-            files: 0,
-            bytes: 0,
+            amount: Amount::default(),
             complete: true,
             whole: false,
         }
@@ -305,8 +304,7 @@ impl<'c> Walk<'c, '_> {
         self.folders.add(&path, who, entry.size(), used);
         here.newest = here.newest.max(used);
         here.owners.insert(who);
-        here.files += 1;
-        here.bytes += entry.size();
+        here.amount.add(1, entry.size());
         if let Some(who) = who.filter(|_| used < self.cutoff) {
             let unit = Unit {
                 user: who.to_owned(),
@@ -336,8 +334,8 @@ impl<'c> Walk<'c, '_> {
         if let Some(person) = person {
             let unit = Unit {
                 user: person.to_owned(),
-                bytes: here.bytes,
-                files: here.files,
+                bytes: here.amount.bytes,
+                files: here.amount.files,
                 used: newest,
                 identity: here.entry.identity(),
                 directory: true,
@@ -348,8 +346,7 @@ impl<'c> Walk<'c, '_> {
         }
         parent.newest = parent.newest.max(newest);
         parent.owners.extend(here.owners);
-        parent.files += here.files;
-        parent.bytes += here.bytes;
+        parent.amount.add(here.amount.files, here.amount.bytes);
         parent.complete &= here.complete;
     }
 }

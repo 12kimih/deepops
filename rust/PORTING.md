@@ -304,6 +304,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
+| disk_quota, scratch_space, shared_data: sizes whose sum is past 8 EiB (a person's sparse files) | counted on | the largest figure, 8 EiB less a byte | a figure has 64 bits, and none may end the run |
 | shared-data, an answer that is no HTTP | http.client's words | the HTTP library's | two libraries |
 | shared-data, a host name that is not ASCII | looked up in its IDNA form | refused as no address of a source | such a source has not been asked for; its name in xn-- form works |
 | shared-data, members of a zip archive packed with bzip2 or LZMA | unpacked and checked | "not a whole zip archive: compression type 12 (bzip2)" | two more decoders for archives nobody has brought |
