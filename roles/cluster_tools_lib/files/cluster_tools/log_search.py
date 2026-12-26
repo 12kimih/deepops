@@ -20,15 +20,16 @@ import sys
 
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_atomic
+from .files import matching, write_atomic
 from .prom import key, render
 
 
 def queued(queue):
     """The bytes of QUEUE's files; one rsyslog has just worked off is gone, and counts
-    none. Its .qi file, the queue's own state, is no line."""
+    none. Its .qi file, the queue's own state, is no line. A work directory that cannot be
+    read is an OSError, never a queue that holds nothing."""
     total = 0
-    for path in glob.glob(glob.escape(queue) + ".[0-9]*"):
+    for path in matching(glob.escape(queue) + ".[0-9]*"):
         try:
             total += os.stat(path).st_size
         except FileNotFoundError:
