@@ -7,9 +7,20 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
+# And the size of the filesystem mounted from it (its data blocks), 0 where none is.
 - name: Read the image's size
   ansible.builtin.command:
-    argv: [sh, -c, 'stat -c %s -- "$1" 2>/dev/null || echo 0', read-job-scratch, "{{ job_scratch_file }}"]
+    argv:
+      - sh
+      - -c
+      - |
+        stat -c %s -- "$1" 2>/dev/null || echo 0
+        [ "$2" = - ] && { echo 0; exit; }
+        xfs_info "$3" | awk '/^data/ { gsub(/[a-z]+=|,/, ""); print $3 * $4; found = 1 } END { if (!found) print 0 }'
+      - read-job-scratch
+      - "{{ job_scratch_file }}"
+      - "{{ _job_scratch_mount.source }}"
+      - "{{ slurm_job_private_base }}"
   register: job_scratch_found
   changed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -32,6 +43,9 @@
         {{ ((_lines[0] | int) + (_fs[1] | int) - (_fs[0] | int) * (job_scratch_reserve[:-1] | int) // 100)
            // (_gib | int) * (_gib | int) }}
       current: "{{ _lines[0] | int }}"
+      # The image grown and its filesystem not: a run cut short, or one on a host that had
+      # it unmounted. Of a new filesystem only a few MiB at its end may be left out.
+      short: "{{ 0 < (_lines[1] | int) < (_lines[0] | int) - 512 * 1024**2 }}"
 
 - name: Check the image only grows
   ansible.builtin.assert:
@@ -66,12 +80,14 @@
       (job_scratch_size {{ _job_scratch.asked | int | human_readable }}, room
       {{ _job_scratch.room | int | human_readable }}, now {{ _job_scratch.current | int | human_readable }})
 
+# Made beside its name and moved there once it holds a filesystem: a run cut short left an
+# image without one, which the next run took for finished and could not mount.
 - name: Create the image
   change_command:
     argv:
       - sh
       - -c
-      - 'umask 077 && fallocate --length "$2" -- "$1" && mkfs.xfs -q -L job-scratch -- "$1"'
+      - 'umask 077 && rm -f -- "$1.new" && fallocate --length "$2" -- "$1.new" && mkfs.xfs -q -L job-scratch -- "$1.new" && mv -- "$1.new" "$1"'
       - create-job-scratch
       - "{{ job_scratch_file }}"
       - "{{ _job_scratch.wanted }}"
@@ -90,4 +106,4 @@
       - "{{ _job_scratch.wanted }}"
       - "{{ _job_scratch_mount.source }}"
       - "{{ slurm_job_private_base }}"
-  when: 0 < _job_scratch.current | int < _job_scratch.wanted | int
+  when: 0 < _job_scratch.current | int < _job_scratch.wanted | int or _job_scratch.short | bool
