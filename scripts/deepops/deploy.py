@@ -17,7 +17,8 @@ present on the hosts it would watch is behind: the first run is the whole deploy
 everything on a host that answers but exports no component record (roles/os_updates not
 deployed there: deepops:component_record_unreported:info), which is said, and the
 playbook that starts the records (RECORDER's) then runs first. What the site holds back
-(deepops_deploy_holds) is never run, and always said with its reason. A playbook picked
+(deepops_deploy_holds) is never run, and always said with its reason and what of it is not
+held (Slurm's job scripts and submit policy, slurm-jobs.yml). A playbook picked
 with --only brings with it the one the others refuse to run without (the cluster_tools
 package's), where that one is behind on its hosts. A node image that is behind (a
 Warewulf cluster: deepops:image_component_behind:info, the alert NodeImageBehind) is always
@@ -693,7 +694,8 @@ def main(argv):
     if rest:
         print(f"renewed by any whole run: {', '.join(rest)}")
     for h in held:
-        print(f"held back by the site: {h['component']}: {h['reason']}")
+        said = component_playbooks.held(h["component"], h["reason"], {x["component"] for x in held})
+        print(f"held back by the site: {said}")
     if not runs:
         print("nothing is behind")
     if args.list or not runs:

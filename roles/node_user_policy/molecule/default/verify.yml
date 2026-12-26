@@ -55,4 +55,5 @@
           - "'50-linger.rules' in _names[3]"
           - check.results | map(attribute='rc') | list == [0, 0, 1]
           - unit.stdout is search('ExecCondition=/usr/local/libexec/deepops-user-manager-allowed %i')
+          - unit.stdout is search('(?m)^OOMScoreAdjust=0$')
         fail_msg: "{{ _text }} {{ _names }} {{ check.results | map(attribute='rc') | list }}"

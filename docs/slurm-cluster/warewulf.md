@@ -178,7 +178,9 @@ drained first); it runs only on the machine running Ansible, through the node's 
   taken out of a group, a shell set to nologin) never reached a booted node. The runtime
   overlay holds templates that merge as syncuser does, the server's files first
   (`warewulf_accounts_from_server`, on by default), and the nodes fetch it again while
-  they run. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
+  they run. A group several service accounts share (`system_groups`) keeps the members of
+  both, as an account only the image has is in no line of the server's; every other
+  group's members are the server's alone. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
   password logins and an administrator's sudo password where no directory holds them.
   A path unit on the server (`warewulf-accounts.path`, `warewulf_syncuser_rebuild`)
   builds the overlays again when one of the four files changes, which Warewulf's own
@@ -293,7 +295,10 @@ since the next node to reboot boots the new build, a new kernel or driver in it 
 uv run scripts/deepops/deploy.py --images   # on the Warewulf server, as yourself
 ```
 
-builds those that are behind, with the command above. A node that booted a build with a
+builds those that are behind, with the command above. Where the site holds Slurm back
+(`deepops_deploy_holds`) the image keeps its Slurm and still gets the job scripts and node
+access ([Holding Slurm back](slurm-upgrade.md#holding-slurm-back)); a node down when only a
+live deploy brought them would lose them at its next boot. A node that booted a build with a
 record is behind on exactly what changed since, and `deploy.py` brings that alone.
 
 A node booted before its image was built again runs the earlier build until it reboots.

@@ -272,3 +272,40 @@ dcgm_diag_program: /usr/local/sbin/dcgm-diag
 source_build_root: "{{ deepops_cache_dir }}/build"
 source_build_archives: "{{ deepops_cache_dir }}/src"
 source_build_manifests: "{{ deepops_state_dir }}/source-builds"
+
+# The directories a role's textfiles and what is published from them go to. Here, not with
+# the monitoring's other settings (roles/prometheus_paths): every play's record
+# (roles/component_record) reads one, and each role a role names costs every include of it.
+# node_exporter's textfile collector directory, which every textfile writer fills.
+node_exporter_prom_dir: /run/prometheus
+# On a Prometheus host, a second textfile directory: what each host should have of each
+# component as the checkouts are now (scripts/deepops/component_expected.py), written by
+# roles/prometheus at each run and by scripts/deepops/sync.py after each move of the
+# checkouts. Persistent (it changes only then), and writable by the administrators
+# (deepops_admin_group), so each of them writes it without root (roles/textfile_keep,
+# tasks_from: expected).
+component_expected_dir: "{{ deepops_state_dir }}/expected"
+# A third textfile directory, on every host: the textfiles of producers that do not run as
+# root (the cluster bot, slurmctld's MailProg), which cannot write node_exporter_prom_dir.
+# Persistent, root's and group node_exporter_unprivileged_group's, setgid and sticky
+# (3775): a member writes its own <name>.prom (atomically, through a temporary file it
+# renames), and no one renames over or deletes another's. A service account joins the
+# group through its declaration in roles/system_accounts (groups), so the role that makes
+# the account adds it (roles/textfile_keep, tasks_from: unprivileged). A producer's file
+# goes with its component (its component record lists it).
+node_exporter_unprivileged_dir: "{{ deepops_state_dir }}/textfile-unprivileged"
+node_exporter_unprivileged_group: cluster-metrics
+component_expected_file: component-expected.prom
+# A textfile that changes only when a role runs (a fact the deploy knows, roles/
+# textfile_keep): kept here and copied into node_exporter_prom_dir at every boot,
+# since that directory is a tmpfs.
+node_exporter_prom_keep_dir: "{{ deepops_state_dir }}/textfile"
+# The TLS certificates whose expiry is published, one <service>.json each (roles/
+# tls_expiry): written by the role that installs the certificate, listed in its record.
+tls_expiry_dir: /etc/deepops/tls-expiry
+# The pinned downloads roles/pin_watch compares with what their URLs serve, one file each.
+pin_watch_dir: /etc/deepops/pin-watch
+# The tmpfiles entry that makes node_exporter_prom_dir at every boot (roles/textfile_keep,
+# tasks_from: directory; node_exporter owns it). Named to sort before each kept file's
+# restore line.
+node_exporter_prom_dir_tmpfiles: /etc/tmpfiles.d/deepops-textfile-directory.conf

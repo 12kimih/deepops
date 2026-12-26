@@ -176,14 +176,16 @@ class OffDefault(unittest.TestCase):
                 "tasks": value(1), "cpus_per_tres": "", "submit_time": value(100), "array_job_id": value(0),
                 "array_task_id": {"set": False}, "array_task_string": "", **extra}  # fmt: skip
 
-    def shares(self, *job, threads=2, config=None, policy=None, since=0, **extra):
+    def shares(self, *job, threads=2, config=None, policy=None, since=0, policy_of="current", **extra):
         nodes = {"nodes": [{"name": f"n{i}", "partitions": [p], "gres": g, "threads": threads} for i, (p, g) in
                            enumerate((("big", "gpu:x:8"), ("small", "gpu:x:8"), ("whole", "gpu:y:8"), ("cpu", "")), 1)]}  # fmt: skip
         text = metrics.off_default({"jobs": [self.job(*job, **extra)]}, nodes, self.TEXT, config or self.CORES,
                                    self.POLICY if policy is None else policy, since)  # fmt: skip
         return {
             what: float(n)
-            for what, n in re.findall(r'^slurm_job_off_default\{.*what="(\w+)"\} (\S+)$', text, re.M)
+            for what, n in re.findall(
+                rf'^slurm_job_off_default\{{.*what="(\w+)",policy="{policy_of}"\}} (\S+)$', text, re.M
+            )
         }
 
     def test_a_job_with_its_whole_share_has_no_series(self):
@@ -237,7 +239,12 @@ class OffDefault(unittest.TestCase):
         halved = "cpu=16,mem=145G,node=1,gres/gpu=4,gres/gpu:x=4"
         self.assertNotEqual(self.shares("big", halved), {})
         self.assertEqual(self.shares("big", halved, "COMPLETED"), {})
-        self.assertEqual(self.shares("big", halved, since=101), {})  # from before the policy of today
+        # From before the policy of today: no fault of this one, but seen until it ends. A node
+        # looked half used on 2026-12-26 and nothing named the job.
+        self.assertEqual(self.shares("big", halved, since=101), {})
+        self.assertEqual(
+            self.shares("big", halved, since=101, policy_of="earlier"), self.shares("big", halved)
+        )
         self.assertEqual(self.shares("big", halved, policy={"cpu_jobs_use_default_memory": True}), {})
 
 

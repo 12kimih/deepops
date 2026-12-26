@@ -2,13 +2,14 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: shared_space}
-  - role: shared_space_defaults  # the layout, shared_projects
-  - role: system_accounts  # the writer's account
-  - role: deploy_defaults  # cluster_user_warn_fraction (the budget's warn level)
+  # shared_space_defaults, through cluster_tools_lib: the layout, shared_projects
+  # system_accounts, through slack_defaults: the writer's account
+  # deploy_defaults, through slack_defaults: cluster_user_warn_fraction (the budget's warn level)
   - role: model_cache_defaults  # model_cache_hub, a tree of the site's inside the shared data
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)
   - role: cluster_tools_lib  # cluster_tools.shared_data
-  - role: prometheus_paths  # node_exporter_prom_dir
+  # prometheus_paths, through cluster_tools_lib: prometheus_url
+  # deepops_paths, through slack_defaults: node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops

@@ -2,14 +2,13 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: warewulf}
-  - role: deepops_paths  # deepops_cache_dir, where the release RPM is kept; deepops_package_mark
-  - role: slurm_paths  # slurm_munge_key_file, the key the nodes get
+  # deepops_paths, through deploy_defaults: deepops_cache_dir, where the release RPM is kept; deepops_package_mark, node_exporter_prom_dir, where the image metrics go
+  # slurm_paths, through deploy_defaults: slurm_munge_key_file, the key the nodes get
   - role: deploy_defaults  # deepops_component_registry: the nodes each use of their disks is on; package_mirror_read
   - role: local_disk  # local_disk_uses: the mounts of a node's own disks
-  - role: people_defaults  # people_uid_min and people_uid_max, the directory's range in an image
+  # people_defaults, through directory_defaults: people_uid_min and people_uid_max, the directory's range in an image
   - role: directory_defaults  # directory_sssd_reader_file, a secret the roles write in an image
-  - role: system_accounts  # system_account_uids, the services an image keeps in the people range
-  - role: prometheus_paths  # node_exporter_prom_dir, where the image metrics go
+  # system_accounts, through directory_defaults: system_account_uids, the services an image keeps in the people range
   - role: os_updates_defaults  # os_updates_metrics_command, each image's packages fingerprint
 
 galaxy_info:

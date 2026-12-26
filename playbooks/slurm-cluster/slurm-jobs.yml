@@ -1,0 +1,19 @@
+---
+# What Slurm runs around each job (the prolog, the epilog, the task prolog), who may log in
+# beside the jobs, and the submit policy (job_submit.lua), without Slurm's packages, its
+# configuration or a restart (roles/slurm tasks/jobs.yml): the same files slurm.yml runs,
+# the nodes before the controllers. It brings them where the site holds Slurm back
+# (deepops_deploy_holds), on the hosts and, through the whole deploy, in their node images;
+# anywhere else slurm.yml does. Refused where the slurm.conf that runs lacks what they need.
+#
+#   ansible-playbook -K playbooks/slurm-cluster/slurm-jobs.yml [-l <hosts>] --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults  # deepops_deploy_holds, where the whole deploy imports this
+    - role: slurm_jobs
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

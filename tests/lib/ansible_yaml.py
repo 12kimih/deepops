@@ -51,6 +51,12 @@ def _dependencies(role):
     return [d["role"] if isinstance(d, dict) else d for d in deps]
 
 
+def brought(role):
+    """The roles ROLE's meta dependencies bring, to any depth: one another brings is not
+    named again (tests/role-dependencies)."""
+    return {d for name in _dependencies(role) for d in (name, *brought(name))}
+
+
 def role_vars(role):
     """A role's vars/main.yml over its meta dependencies' (recursively, in order): a
     play's roles see their dependencies' vars too (private_role_vars is unset)."""

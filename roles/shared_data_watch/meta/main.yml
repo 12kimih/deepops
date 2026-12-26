@@ -13,6 +13,6 @@ dependencies:
     vars: {platforms_role: shared_data_watch}
   - role: shared_space_defaults  # shared_space_root, shared_space_data
   - role: people_defaults  # people_uid_min, people_uid_max
-  - role: system_accounts  # system_account_uids (the services, never people)
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deploy_defaults  # what people_defaults, prometheus_paths and shared_space_defaults read of it
+  # system_accounts, through shared_space_defaults: system_account_uids (the services, never people)
+  - role: deploy_defaults  # what people_defaults and shared_space_defaults read of it
+  # deepops_paths, through shared_space_defaults: node_exporter_prom_dir

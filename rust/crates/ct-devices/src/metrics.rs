@@ -195,7 +195,7 @@ fn settings<'l>(line: &'l str, name: &'l str) -> impl Iterator<Item = &'l str> {
 }
 
 /// When the sizes jobs get last changed: the later of slurm.conf's and the submit policy's
-/// writing, 0 without either. A job from before has what held then.
+/// writing, 0 without either. A job from before has what held then, right or wrong, until it ends.
 fn policy_since() -> f64 {
     let written = |name: &str| {
         // One that is not there says nothing of when.
@@ -364,8 +364,8 @@ impl Textfile {
         });
     }
 
-    /// What of each job is not its partitions' default, of the jobs submitted since the policy
-    /// that sizes them was written.
+    /// What of each job is not its partitions' default. One submitted before the policy that sizes
+    /// them was written is of an earlier one, and is told so.
     fn off_default(
         &mut self,
         jobs: &Reply,
@@ -382,14 +382,18 @@ impl Textfile {
         let since = policy_since();
         let defaults = jobs::partition_defaults(partitions);
         for job in jobs.records() {
-            if float(num(job.get("submit_time")).unwrap_or(0)) < since {
-                continue;
-            }
+            let submitted = float(num(job.get("submit_time")).unwrap_or(0));
+            let policy = if submitted < since {
+                "earlier"
+            } else {
+                "current"
+            };
             let off = jobs::off_default(job, &defaults, nodes, select, judged);
             for (what, share) in [("cpu", off.cpu), ("memory", off.memory)] {
                 if let Some(share) = share {
                     let mut labels = job_labels(job);
                     labels.push(("what", what.to_owned()));
+                    labels.push(("policy", policy.to_owned()));
                     self.series(FAMILY, &labels, &float_repr(share));
                 }
             }

@@ -12,7 +12,7 @@ dependencies:
   - role: deploy_defaults
   - role: rsyslog_defaults  # rsyslog_validate, rsyslog_server_calls_dir, rsyslog_log_retention_days
   - role: cluster_tools_lib  # cluster_tools.log_search
-  - role: prometheus_paths  # log_search_port, log_search_password, node_exporter_prom_dir
-  - role: slurm_paths  # slurm_log_files, the files it searches by default
-  - role: system_accounts
-  - role: deepops_paths  # deepops_services_slice, deepops_selinux
+  # prometheus_paths, through cluster_tools_lib: log_search_port, log_search_password
+  # slurm_paths, through cluster_tools_lib: slurm_log_files, the files it searches by default
+  # system_accounts, through cluster_tools_lib
+  # deepops_paths, through cluster_tools_lib: deepops_services_slice, deepops_selinux, node_exporter_prom_dir

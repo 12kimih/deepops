@@ -344,10 +344,11 @@ groups:
       # (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged
       # on what Slurm says of its partitions and allocated, never on what the policy was
       # told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy
-      # working out a wrong share is seen at its first job. Only jobs submitted since
-      # slurm.conf and the policy were last written count: the older hold what held then.
+      # working out a wrong share is seen at its first job. This one is about the policy and
+      # the slurm.conf there are: the jobs submitted before either was last written hold what
+      # held then (SlurmJobSizeOffEarlier).
       - alert: SlurmJobSizeOffDefault
-        expr: count by (instance, host, what) (slurm_job_off_default)
+        expr: count by (instance, host, what) (slurm_job_off_default{policy="current"})
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -361,8 +362,26 @@ groups:
             A waiting job is put right with `scontrol update JobId=<id>
             MinMemoryCPU=<MiB>`; a running one keeps what it has.
           # dashboard: none()
-          # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
-          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="current"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
+          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+      # The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was
+      # mended, those that still wait can be put right, those that run keep it to their end.
+      # Without this nobody saw them any more, and a node half used looked like a new fault
+      # (2026-12-26).
+      - alert: SlurmJobSizeOffEarlier
+        expr: count by (instance, host, what) (slurm_job_off_default{policy="earlier"})
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: info, class: backlog}
+        annotations:
+          summary: "{{ $value }} Slurm jobs from before the last change of the sizes have another {{ $labels.what }} than jobs get now"
+          description: >-
+            They were submitted before slurm.conf or the submit policy was last written. A
+            waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a
+            running one keeps what it has until it ends. New jobs are not concerned.
+          # dashboard: none()
+          # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="earlier"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
+          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # The textfile error counts only on the host that writes the allocation data. Stale
       # past the age the writer publishes with it (its interval's, roles/slurm_metrics).
       - alert: SlurmGpuMetricsStale

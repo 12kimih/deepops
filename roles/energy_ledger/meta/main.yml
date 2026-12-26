@@ -3,10 +3,10 @@ dependencies:
   - role: platforms
     vars: {platforms_role: energy_ledger}
   - role: cluster_tools_lib
-  - role: deploy_defaults  # energy_ledger_group_attribute
-  - role: prometheus_paths  # prometheus_url, node_exporter_prom_dir, node_exporter_prom_keep_dir
-  - role: slurm_paths  # energy_ledger_dir
-  - role: deepops_paths  # deepops_admin_group
+  # deploy_defaults, through cluster_tools_lib: energy_ledger_group_attribute
+  # prometheus_paths, through cluster_tools_lib: prometheus_url
+  # slurm_paths, through cluster_tools_lib: energy_ledger_dir
+  # deepops_paths, through cluster_tools_lib: deepops_admin_group, node_exporter_prom_dir, node_exporter_prom_keep_dir
   - role: people_defaults  # people
 
 galaxy_info:

@@ -59,7 +59,7 @@ upstreams:
       - id: tmpfiles-order-claim
         text: The claim that the directory line is "Named to sort before each kept file's restore line" assumes tmpfiles orders lines by file name across files, which the doc text read does not say (harmless, the parent path sorts first).
         source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
-        code: [roles/prometheus_paths/defaults/main.yml#node_exporter_prom_dir_tmpfiles]
+        code: [roles/deepops_paths/defaults/main.yml#node_exporter_prom_dir_tmpfiles]
         verdict: open
         finding: monitoring node_exporter unverified claim (tmpfiles ordering)
         until: 2027-01-05

@@ -1,0 +1,158 @@
+---
+# What Slurm runs around each job and the rules it takes a job by, without the packages, the
+# configuration or the daemons: the job scripts (job_scripts.yml) and who may log in beside
+# the jobs (node-access.yml) on the nodes, then the submit policy (job_submit.yml) on the
+# controllers. The same files slurm.yml runs, in the same order, for a site that holds Slurm
+# back (deepops_deploy_holds): roles/slurm_jobs runs this alone, on the nodes, on the
+# controllers and in a node image. As people.yml is the role's share of the roster, this is
+# its share that needs no other Slurm: both only include files the role's own run includes.
+#
+# slurmctld goes on with the slurm.conf it has, which an older release of this role or older
+# settings may have written. So nothing here is worked out of the settings that slurm.conf
+# decides: what the scripts and the policy count on in it is read from it and asked first,
+# and the policy is sized by it. slurm.conf names the scripts by the paths they keep, slurmd
+# starts them anew for each job, and slurmctld reads a newer job_submit.lua at the next
+# submission: nothing is restarted. tests/slurm-jobs holds this file to that. What is read
+# and refused runs under any --tags, as what it guards may.
+- name: Read this host's platform
+  ansible.builtin.include_tasks: setup-role.yml
+  tags: always
+
+- name: Read which Slurm runs here
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/sbin/{{ 'slurmd' if is_compute else 'slurmctld' }}", -V]
+  register: slurm_jobs_version
+  changed_when: false
+  failed_when: false  # none installed: refused below
+  check_mode: false  # read-only
+  when: is_compute or is_controller
+  tags: always
+
+- name: Refuse a host whose Slurm these are not written for
+  vars:
+    _version: "{{ slurm_jobs_version.stdout | default('') | regex_search('[0-9]+[.][0-9]+[.][0-9]+') | default('', true) }}"
+  ansible.builtin.assert:
+    that: _version | length > 0 and _version is version(_slurm_jobs_oldest, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ('Slurm ' ~ _version) if _version else 'no Slurm this role installed' }}:
+      the job scripts and the submit policy are for {{ _slurm_jobs_oldest }} and later. Nothing was
+      changed; they come with Slurm itself (playbooks/slurm-cluster/slurm.yml, slurm-upgrade.yml).
+    quiet: true
+  when: is_compute or is_controller
+  tags: always
+
+# Resolved here: peer_read evaluates its arguments in its own scope.
+- name: Note how to read the configuration slurmctld runs on
+  ansible.builtin.set_fact:
+    slurm_jobs_read: "{{ ['sh', '-c', _slurm_jobs_read, _slurm_jobs_mark, slurm_config_dir] + slurm_conf_includes }}"
+  tags: always
+
+# On the primary controller of each cluster in the run, as slurmctld reads it and serves it
+# to the nodes (configless): a node's own copy goes with its slurmd, and a node image has
+# none. The files it includes are part of it.
+- name: Read the configuration slurmctld runs on
+  ansible.builtin.include_role:
+    name: peer_read
+    apply:
+      tags: always
+  vars:
+    peer_read_hosts: >-
+      {%- set out = [] -%}
+      {%- for cluster in slurm_clusters -%}
+      {%- set _ = out.extend((groups | machines('slurm-master') | select('in', cluster) | failover_order(groups) | list)[:1]) -%}
+      {%- endfor -%}
+      {{ out }}
+    peer_read_argv: "{{ slurm_jobs_read }}"
+    peer_read_what: the slurm.conf slurmctld runs on
+  tags: always
+
+- name: Refuse to go on without the slurm.conf slurmctld runs on
+  ansible.builtin.assert:
+    that: slurm_cluster_primary in peer_read_output
+    fail_msg: >-
+      {{ slurm_config_dir }}/slurm.conf could not be read on {{ slurm_cluster_primary or 'any controller' }},
+      so whether the job scripts and the submit policy fit the Slurm that runs is not known.
+      Nothing was changed on {{ inventory_hostname }}.
+    quiet: true
+  when: is_compute or is_controller
+  tags: always
+
+- name: Note what it gives the scripts and the policy
+  vars:
+    _read: "{{ peer_read_output[slurm_cluster_primary].split(_slurm_jobs_mark) }}"
+    _wanted:
+      Prolog: "{{ _slurm_conf_computed.Prolog }}"
+      Epilog: "{{ _slurm_conf_computed.Epilog }}"
+      TaskProlog: "{{ _slurm_conf_computed.TaskProlog }}"
+      PrologFlags: "{{ _slurm_conf_computed.PrologFlags }}"
+  ansible.builtin.set_fact:
+    slurm_jobs_conf: "{{ _read[0] | slurm_conf_policy }}"
+    slurm_jobs_plugins: "{{ (_read[0] | slurm_conf_values).jobsubmitplugins | default('') }}"
+    slurm_jobs_unmet: "{{ _read[0] | slurm_jobs_unmet(_read[1] | from_yaml, _wanted, slurm_job_private_dirs) }}"
+  when: is_compute or is_controller
+  tags: always
+
+- name: Refuse a slurm.conf the job scripts do not fit
+  ansible.builtin.assert:
+    that: slurm_jobs_unmet | length == 0
+    fail_msg: >-
+      The slurm.conf {{ slurm_cluster_primary }} runs on is not what this checkout's job scripts and
+      submit policy count on: {{ slurm_jobs_unmet | join('; ') }}. Nothing was changed on
+      {{ inventory_hostname }}. Give the settings the values that run, or deploy Slurm's
+      configuration with them (playbooks/slurm-cluster/slurm.yml).
+    quiet: true
+  when: is_compute or is_controller
+  tags: always
+
+- name: Install what the nodes run around each job
+  ansible.builtin.include_tasks: job_scripts.yml
+  when: is_compute
+  tags: always
+
+- name: Set up node access (pam_slurm_adopt)
+  ansible.builtin.include_tasks: node-access.yml
+  when: is_compute
+  tags: always
+
+# The plugin, and the CPUs each GPU brings a job: the policy leaves a GPU job's CPUs to
+# DefCpuPerGPU (gpu_jobs_use_defaults), so without it there such a job would get one.
+- name: Refuse a slurm.conf the submit policy does not fit
+  vars:
+    _gpu: "{{ slurm_submit_policy.gpu_partitions.values() | flatten | unique | list if slurm_submit_policy.gpu_jobs_use_defaults | bool else [] }}"
+    # By the settings alone: a node's facts, which its memory is worked out of, may not be here.
+    _all: "{{ ([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).DefCPUPerGPU | default('') }}"
+    _sized: >-
+      {%- set out = [] -%}
+      {%- for one in slurm_partitions -%}
+      {%- if ([slurm_partition_conf_defaults, slurm_partition_conf, one] | slurm_partition_settings).DefCPUPerGPU | default(_all) -%}
+      {%- set _ = out.append(one.PartitionName) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+    _unsized: "{{ _gpu | select('in', _sized) | reject('in', slurm_jobs_conf.gpu_defaults) | list }}"
+  ansible.builtin.assert:
+    that:
+      - "'lua' in slurm_jobs_plugins.split(',')"
+      - _unsized | length == 0
+    fail_msg: >-
+      The submit policy was not changed: the slurm.conf slurmctld runs on has
+      {{ ((['no lua in JobSubmitPlugins, so nothing would read it'] if 'lua' not in slurm_jobs_plugins.split(',') else [])
+         + (['no DefCpuPerGPU, which the settings have, for ' ~ (_unsized | join(', '))] if _unsized else [])) | join('; ') }}.
+      It comes with Slurm's configuration (playbooks/slurm-cluster/slurm.yml).
+    quiet: true
+  when: is_controller and 'lua' in slurm_job_submit_plugins
+  tags: [config]
+
+- name: Configure the submit policy by the slurm.conf that runs
+  ansible.builtin.include_tasks:
+    file: job_submit.yml
+    apply:
+      tags: [config]
+  vars:
+    _slurm_conf_partitions: "{{ slurm_jobs_conf.partitions }}"
+    _slurm_conf_licenses: "{{ slurm_jobs_conf.licenses }}"
+    _slurm_core_cpus: "{{ slurm_jobs_conf.core_cpus }}"
+    _slurm_gpu_defaults: "{{ slurm_jobs_conf.gpu_defaults }}"
+    _slurm_partition_cores: "{{ slurm_jobs_conf.partition_cores }}"
+  when: is_controller
+  tags: always

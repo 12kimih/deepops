@@ -4,6 +4,15 @@
 # a part of one counts on what a part of the other does (a prolog that makes what an
 # epilog keeps). Either tag, prolog or epilog, deploys all of it, never half;
 # tests/slurm-prolog-tags holds every task here and in job_scripts.yml to both.
+#
+# killall (psmisc) ends what a job left (epilog.d/40-lastuserjob-processes), so it is there
+# before the epilog is. Both families name it alike.
+- name: Install what the epilog runs
+  repo_package:
+    name: psmisc
+    state: present
+  tags: [prolog, epilog]
+
 - name: Copy prolog script
   ansible.builtin.template:
     src: etc/slurm/prolog.sh

@@ -124,8 +124,9 @@ fn tasks_apart(jobs: Vec<Cow<'_, Job>>) -> Vec<Cow<'_, Job>> {
 }
 
 fn sorted<'a>(mut jobs: Vec<Cow<'a, Job>>, group: bool, sort: &[Sort]) -> Vec<Cow<'a, Job>> {
-    if sort.is_empty() {
-        jobs.sort_by_key(|job| (if group { -job.priority } else { 0 }, job.id));
+    // Grouped, they stay as the model has them.
+    if sort.is_empty() && !group {
+        jobs.sort_by_key(|job| job.id);
     }
     // Each sort keeps the order of equals, so the first column has the last word.
     for by in sort.iter().rev() {

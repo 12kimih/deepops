@@ -1,9 +1,7 @@
 ---
 dependencies:
-  - role: deepops_paths  # deepops_service_retry
+  - role: deepops_paths  # deepops_service_retry, tls_expiry_dir (the certificates' expiry)
   - role: galera_defaults  # galera_name, the ports
-  - role: prometheus_paths  # tls_expiry_dir (the certificates' expiry)
-  - role: deploy_defaults  # what prometheus_paths reads of it
 
 galaxy_info:
   namespace: deepops

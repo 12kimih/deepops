@@ -302,7 +302,9 @@ class FirstNotices(unittest.TestCase):
             "Keep the notices on one host of the cluster while the alerts go through the bot", self.NOTICES
         )
         stop = task("Stop the alert notices while the alerts do not go through the bot", self.NOTICES)
-        self.assertEqual(keep["include_role"], {"name": "failover_lease", "tasks_from": "one_host_unit"})
+        self.assertEqual(
+            keep["include_role"], {"name": "failover_lease", "tasks_from": "one_host_unit", "public": True}
+        )
         self.assertEqual((stop["systemd_unit"]["enabled"], stop["systemd_unit"]["state"]), (False, "stopped"))
         for bot in (True, False):
             with self.subTest(bot=bot):

@@ -7,9 +7,9 @@ dependencies:
   - role: directory_defaults  # ldap_server_names, ldap_ca_file, ldap_reader_passwords
   - role: slack_defaults  # slack_members, slack_team_id
   - role: cluster_info_defaults  # cluster_info.name: the sign-in app's name
-  - role: people_defaults  # people_admins
-  - role: deepops_paths  # deepops_cache_dir
-  - role: system_accounts  # system_accounts.grafana: the image's user
+  # people_defaults, through directory_defaults: people_admins
+  # deepops_paths, through prometheus_paths: deepops_cache_dir
+  # system_accounts, through directory_defaults: system_accounts.grafana: the image's user
 
 galaxy_info:
   namespace: deepops

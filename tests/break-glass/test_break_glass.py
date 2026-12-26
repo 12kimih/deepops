@@ -16,7 +16,7 @@ import jinja2
 ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "roles" / "break_glass"
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import load  # noqa: E402
+from ansible_yaml import brought, load  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 
@@ -163,8 +163,7 @@ class Role(unittest.TestCase):
             self.assertNotIn("break-glass-check", (ROOT / path).read_text(), path)
         for path, role in readers.items():
             self.assertIn("people_break_glass", (ROOT / path).read_text(), path)
-            meta = (ROOT / "roles" / role / "meta/main.yml").read_text()
-            self.assertIn("role: people_defaults", meta, role)
+            self.assertIn("people_defaults", brought(role), role)
         written = [
             str(path.relative_to(ROOT))
             for path in tracked("roles/*.yml", "roles/*.j2")
