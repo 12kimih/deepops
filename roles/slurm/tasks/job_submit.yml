@@ -1,12 +1,14 @@
 ---
 # The submit policy, also run alone by playbooks/slurm-cluster/job-submit.yml:
 # job_submit.lua when the lua plugin is enabled, the role's template rendered from
-# slurm_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own
-# file installed as it is. Only slurmctld reads it, anew at the next submission once the
-# file is newer (src/lua/slurm_lua.c slurm_lua_loadscript), so nothing is restarted; a
-# script it cannot load it logs, and goes on with the one before. So a script is
-# compiled (luac -p, which loads nothing and runs nothing) before it replaces the one in
-# place, and refused there when Lua cannot parse it: one in place stays.
+# slurm_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own file
+# installed as it is. Only slurmctld reads it, anew at the next submission once the file is
+# newer (src/lua/slurm_lua.c slurm_lua_loadscript, the same in 26.05 and 26.11), so nothing
+# is restarted; a script it cannot load it logs, and goes on with the one before, but one it
+# finds at its own start stops it. So the role's script is loaded (_slurm_lua_load) before
+# it replaces the one in place, at once (a rename), and a site's own compiled (luac -p,
+# which runs nothing of it): one refused there leaves the one in place, and one slurmctld
+# refuses all the same is taken back.
 # https://slurm.schedmd.com/job_submit_plugins.html
 - name: Configure the submit policy
   when: "'lua' in slurm_job_submit_plugins"
@@ -84,7 +86,7 @@
         quiet: true
       when: slurm_job_submit_template is match('.*[.]j2$')
 
-    - name: Install the Lua compiler that checks the script
+    - name: Install the Lua that checks the script
       repo_package:
         name: "{{ _slurm_lua_package }}"
         state: present
@@ -97,13 +99,19 @@
         get_attributes: false
       register: slurm_job_submit_log
 
+    - name: Read the script in place, to go back to
+      ansible.builtin.slurp:
+        src: "{{ slurm_config_dir }}/job_submit.lua"
+      register: slurm_job_submit_before
+      failed_when: false  # none yet
+
     # It reads the submission holds where roles/submit_holds writes them.
     - name: Render job_submit.lua
       ansible.builtin.template:
         src: "{{ slurm_job_submit_template }}"
         dest: "{{ slurm_config_dir }}/job_submit.lua"
         mode: "0644"
-        validate: "{{ _slurm_luac }} -p %s"
+        validate: "{{ _slurm_lua }} -e '{{ _slurm_lua_load }}' %s"
       vars:
         job_submit_holds_file: "{{ slurm_submit_holds_file if deepops_components.submit_holds == 'present' else '' }}"
         job_submit_holds_max_age: "{{ submit_holds_max_age }}"
@@ -158,10 +166,21 @@
           changed_when: false
           check_mode: false  # read-only; --check needs the result
 
+    # Left in place it would stop slurmctld at its next start, which has no script
+    # before it to go on with.
+    - name: Take back a script slurmctld could not load
+      when: slurm_job_submit_logged.stdout | default('') is search('using previous script')
+      block:
+        - name: Put the script before it back
+          ansible.builtin.copy:
+            content: "{{ slurm_job_submit_before.content | b64decode }}"
+            dest: "{{ slurm_config_dir }}/job_submit.lua"
+            mode: "0644"
+          when: slurm_job_submit_before.content is defined
+
         - name: Refuse a script slurmctld could not load
-          ansible.builtin.assert:
-            that: slurm_job_submit_logged.stdout is not search('using previous script')
-            fail_msg: >-
-              slurmctld goes on with the submit policy it had:
+          ansible.builtin.fail:
+            msg: >-
+              slurmctld goes on with the submit policy it had, whose file is
+              {{ 'back' if slurm_job_submit_before.content is defined else 'not known' }}:
               {{ slurm_job_submit_logged.stdout_lines | select('search', 'using previous script') | join('; ') }}
-            quiet: true

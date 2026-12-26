@@ -375,10 +375,25 @@ slurm_pam_account_block: |-
 slurm_node_access_items: >-
   {{ ['file:/etc/localusers', 'file:' ~ slurm_config_dir ~ '/localusers.backup']
      + (['edit:/etc/pam.d/sshd'] if slurm_enable_pam_slurm_adopt | bool else []) }}
-# The Lua that checks job_submit.lua before it is installed (luac -p): the release the
+# The Lua that checks job_submit.lua before it is installed: the release the
 # packages are built against (slurm_deb_lua_dev, liblua5.4-dev: lua5.4 and its luac5.4).
 _slurm_lua_package: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"
 _slurm_luac: "{{ slurm_deb_lua_dev | regex_replace('^liblua([0-9.]+)-dev$', 'luac\\1') if ansible_facts.os_family == 'Debian' else 'luac' }}"
+_slurm_lua: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"
+# What that Lua runs to load the role's own script as slurmctld does (src/lua/slurm_lua.c
+# slurm_lua_loadscript, the same in 26.05 and 26.11): its body, which must end well and
+# return nothing or 0, then the two functions slurmctld asks for. Of slurmctld's own table
+# only names are here: its constants 0, its functions doing nothing. arg[0] is the script.
+# No percent sign and no single quote: Ansible fills in the file's name, a shell's quotes
+# hold the rest (job_submit.yml, validate).
+_slurm_lua_load: >-
+  slurm = setmetatable({}, {__index = function(_, name)
+  if name == name:upper() then return 0 end return function() return 0 end end})
+  local got = dofile(arg[0])
+  assert(got == nil or got == 0, "it returned " .. tostring(got) .. " on load")
+  for _, name in ipairs({"slurm_job_submit", "slurm_job_modify"}) do
+  assert(type(_G[name]) == "function", "it has no function " .. name) end
+  os.exit(0)
 # The digest of the namespace.yaml slurmd last started with on a compute node
 # (tasks/compute.yml): a node whose record differs restarts slurmd when it runs no job.
 slurm_namespace_applied_file: "{{ deepops_state_dir }}/slurmd-namespace.sha256"

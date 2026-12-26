@@ -318,9 +318,14 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_return_to_service]
         verdict: conforms
       - id: job-submit-lua
-        text: job_submit.lua sits in the slurm.conf directory, must be fast (it runs under slurmctld's locks) and is reloaded when its mtime changes.
+        text: job_submit.lua sits in the slurm.conf directory and must be fast (it runs under slurmctld's locks).
         source: https://slurm.schedmd.com/job_submit_plugins.html
         code: [roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
+        verdict: conforms
+      - id: job-submit-reload
+        text: 'slurm_lua_loadscript runs at each submission and modification and loads the script again when its mtime is later than the loaded one''s, so a new policy needs no restart; the script must load, run to its end, return nothing or 0 and define slurm_job_submit and slurm_job_modify. One that does not is logged ("using previous script") and the loaded one kept, but at a start there is none to keep, and slurmctld ends ("failed to initialize job_submit plugin"). The same in 26.05.6 (tag slurm-26-05-6-1) and 26.11.1. The role loads the script the same way before it replaces the one in place, and takes back one slurmctld refuses.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/lua/slurm_lua.c
+        code: [roles/slurm/vars/main.yml#_slurm_lua_load, roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/tasks/job_submit.yml#Take back a script slurmctld could not load]
         verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
