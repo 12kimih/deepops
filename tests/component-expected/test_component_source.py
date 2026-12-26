@@ -318,6 +318,25 @@ class Digest(unittest.TestCase):
         self.edit("roles/app/tasks/main.yml", "dest: /etc/app.conf", "dest: /etc/app.conf\n    mode: '0644'")
         self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
 
+    def test_a_collection_bump_moves_the_components_that_use_it(self):
+        """2026-12-26: a new version of a collection put no host behind, though its modules
+        are what the tasks run there."""
+        pins = self.repo / "roles/requirements.yml"
+        pins.write_text(
+            "collections:\n  - {name: acme.net, version: 1.0.0}\n  - {name: acme.idle, version: 1.0.0}\n"
+        )
+        self.edit(
+            "roles/app/tasks/main.yml",
+            "dest: /etc/app.conf",
+            "dest: /etc/app.conf\n- acme.net.link: {name: a}",
+        )
+        git(self.repo, "add", "-A")
+        before = self.digests()
+        self.edit("roles/requirements.yml", "acme.idle, version: 1.0.0", "acme.idle, version: 2.0.0")
+        self.assertEqual(self.moved(before, self.digests()), set(), "no component names it")
+        self.edit("roles/requirements.yml", "acme.net, version: 1.0.0", "acme.net, version: 1.1.0")
+        self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
+
     def test_what_the_component_runs_counts_and_what_it_does_not_never(self):
         cases = [
             (
