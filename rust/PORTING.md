@@ -223,6 +223,11 @@ The guides these come from agree on them; where they did not, one was chosen.
     command's table): the one who wrote it and one who did not. Each line is read for what a free word
     could become, an option above all.
 11. **Comments say why**, for a reader who never saw the Python. Nothing says "ported from".
+12. **Every source a rule decides by is asked what the rule does while it is silent**, slow, or answers for
+    some only. "None", "no answer" and "it cannot tell which" are three things, and an `Option` holds two of
+    them. The judge finds no such fault: both programs do the same wrong thing. An exempt administrator's
+    processes were ended so while the directory did not answer (`ct_sys::accounts::is_unnamed`;
+    [testing](../docs/deepops/testing.md#what-a-rule-does-while-a-source-is-silent)).
 
 ## Where a thing goes
 
