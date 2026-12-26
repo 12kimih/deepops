@@ -75,11 +75,14 @@ def bans(jail, text):
 
 
 def address(text):
-    """TEXT as an IP address (v4 or v6), or an Error."""
+    """TEXT as an IP address (v4 or v6), or an Error. An IPv4 address written as IPv6
+    (::ffff:192.0.2.1) is the IPv4 one, as fail2ban bans and ignores it: compared as
+    written it was in no network of the ignored ones, the cluster's own."""
     try:
-        return str(ipaddress.ip_address(text.strip()))
+        ip = ipaddress.ip_address(text.strip())
     except ValueError:
         raise Error(f"not an IP address: {text!r}") from None
+    return str(getattr(ip, "ipv4_mapped", None) or ip)
 
 
 def list_bans(run=client):
