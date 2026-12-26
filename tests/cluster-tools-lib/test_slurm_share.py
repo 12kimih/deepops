@@ -155,6 +155,14 @@ class OverTheSocket(unittest.TestCase):
                 slurm.load("nodes")
         self.assertEqual(run.call_count, 3)
 
+    def test_a_service_that_may_open_no_socket_reads_slurm_itself(self):
+        """RestrictAddressFamilies= or a seccomp filter refuses the socket, not its connection."""
+        self.serve(Reads(), idle=0.2)
+        refused = mock.patch.object(slurm.socket, "socket", side_effect=PermissionError(1, "refused"))
+        with refused, mock.patch.object(slurm, "run", return_value=NODES) as run:
+            slurm.load("nodes")
+        run.assert_called_once()
+
     def test_named_records_are_read_by_each(self):
         reads = Reads()
         self.serve(reads, idle=0.2)
