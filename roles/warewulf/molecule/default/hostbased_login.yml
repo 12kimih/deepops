@@ -1,0 +1,58 @@
+---
+# Host-based login on a node of the image `scenario_image`, as its own OpenSSH does it: the
+# image's root gets the runtime overlay built for n1 (the host keys, the accounts), as
+# wwclient writes it, and what roles/sshd writes for host-based logins. Its sshd must take
+# every host key, and a user without a key must log in through its ssh-keysign. The image
+# is not used after it.
+- name: Give the image of {{ scenario_image }} what a node gets
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      cpio --extract --make-directories --unconditional --preserve-modification-time --quiet \
+        < /var/lib/warewulf/provision/overlays/n1/__RUNTIME__.img
+      cat etc/ssh/ssh_host_*_key.pub | sed 's/^/localhost,127.0.0.1 /' > etc/ssh/ssh_known_hosts
+      printf '127.0.0.1\nlocalhost\n' > etc/ssh/shosts.equiv
+      printf 'EnableSSHKeysign yes\nHost *\n    HostbasedAuthentication yes\n' > etc/ssh/ssh_config.d/20-hostbased.conf
+      cp --remove-destination /etc/resolv.conf etc/resolv.conf
+      mount --bind /dev dev
+      mount --bind /proc proc
+    chdir: "{{ scenario_root }}"
+  changed_when: false
+
+# Rocky Linux 10 packs it apart; roles/sshd installs it on the hosts.
+- name: Install ssh-keysign in it
+  ansible.builtin.command:
+    argv: [timeout, "1200", chroot, "{{ scenario_root }}", dnf, -y, install, openssh-keysign]
+  changed_when: false
+  when: scenario_image is match('rockylinux-10')
+
+- name: Let its sshd read its configuration and every host key
+  ansible.builtin.shell:
+    cmd: |
+      stat -c '%n %u:%g %a' etc/ssh/ssh_host_*_key usr/libexec/openssh/ssh-keysign
+      chroot . /usr/sbin/sshd -t 2>&1
+    chdir: "{{ scenario_root }}"
+  register: scenario_sshd
+  changed_when: false
+  failed_when: scenario_sshd.rc != 0 or 'UNPROTECTED' in scenario_sshd.stdout
+
+- name: Log in to it by host-based authentication alone
+  ansible.builtin.shell:
+    cmd: |
+      chroot . /usr/sbin/sshd -D -p 2222 -o UsePAM=no -o HostbasedAuthentication=yes > sshd.log 2>&1 < /dev/null &
+      for try in 1 2 3 4 5 6 7 8 9 10; do grep -q 'Server listening' sshd.log && break; sleep 1; done
+      timeout 60 chroot . setpriv --reuid tester --regid tester --clear-groups --reset-env \
+        ssh -v -p 2222 -o BatchMode=yes -o PreferredAuthentications=hostbased 127.0.0.1 id -un 2>&1 < /dev/null
+      rc=$?
+      kill $!
+      cat sshd.log
+      exit $rc
+    chdir: "{{ scenario_root }}"
+  register: scenario_login
+  changed_when: false
+  failed_when: scenario_login.rc != 0 or 'tester' not in scenario_login.stdout_lines
+
+- name: Unmount what it needed
+  ansible.builtin.command:
+    argv: [umount, "{{ scenario_root }}/dev", "{{ scenario_root }}/proc"]
+  changed_when: false

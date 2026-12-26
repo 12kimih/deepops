@@ -95,9 +95,12 @@ read them. Node_exporter textfile series, every minute:
       DNS server first, and each lookup took five seconds for years (2026-12).
   host_evidence_boot_unclean
       In the first day after a boot: 1 when the host went down without shutting down
-      (power lost, a crash, a reset), 0 after a shutdown, by the login records (wtmp(5):
-      systemd writes a shutdown record on the way down). No series where they do not
-      reach back to the boot before.
+      (power lost, a crash, a reset), 0 after a shutdown, by its journal
+      (cluster_tools.boots). No series where that does not reach back to the boot before.
+  host_evidence_boots_judged
+      1 where the journal outlives a boot, 0 where it does not (a root filesystem in
+      memory): nothing on such a host can tell a crash from a reboot, and its health check
+      does not count them (roles/nhc check_unclean_boots).
   host_evidence_sel_event_info{place,event}  1
       In the first hour after an unclean boot, the last SEL_ENTRIES entries of the BMC's
       event log (ipmitool sel elist) dated within a day of its newest, read once: what
@@ -200,40 +203,35 @@ import sys
 import time
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 
-from . import (accounts, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
+from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
 from .accounts import name_of
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_textfile
+from .files import listed, write_textfile
 from .procfs import read
 from .procfs import uid as uid_of
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
-CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
+CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "journalctl": str, "journal": str, "machine_id": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
                    "docker": dict, "site_info": str, "login_leftovers": dict, "login_load": dict, "gres": dict}  # fmt: skip
 # The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
 # from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
-CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
+CONFIG_RETIRED = {"exempt_uids": "2026-12-14", "wtmp": "2026-12-26"}
 DOCKER_KEYS = {"socket", "label", "mode"}
 # How long a process has run in no job before it is ended: one an SSH session starts
 # is moved into the job's cgroup within the login.
 OUTSIDE_AFTER = 60
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
 SUBUID = "/etc/subuid"
-WTMP = "/var/log/wtmp"
 RUN = "/run"
 RESOLV_CONF = "/etc/resolv.conf"
 # How long a DNS server has to answer (seconds), and how often it is asked: a datagram is
 # lost now and then, and the libc itself gives it five seconds.
 DNS_WAIT, DNS_TRIES = 2, 3
 IPMI_DEVICE = "/dev/ipmi0"
-# struct utmp of utmp(5), 384 bytes on x86-64 and arm64: ut_type and ut_user are read.
-UTMP, UT_USER = 384, slice(44, 76)
-RUN_LVL, BOOT_TIME = 1, 2
 SEL_ENTRIES = 16
 # When after an unclean boot the BMC's log is read: the BMC and its driver are up.
 SEL_AFTER, SEL_UNTIL = 180, 3600
@@ -813,25 +811,19 @@ def boot_units(systemctl):
     return unit_guard.parse(shown or "")
 
 
-def boot_unclean(wtmp):
-    """Whether the host went down without a shutdown before its last boot, by WTMP and
-    the one rotated before it (WTMP.1); None where they hold no earlier boot."""
-    booted = False
-    for path in (wtmp, wtmp + ".1"):
-        try:
-            with open(path, "rb") as f:
-                data = f.read()
-        except OSError:
-            continue
-        for at in range(len(data) // UTMP * UTMP - UTMP, -1, -UTMP):
-            kind = int.from_bytes(data[at : at + 2], sys.byteorder)
-            if kind == BOOT_TIME:
-                if booted:
-                    return True
-                booted = True
-            elif kind == RUN_LVL and booted and data[at : at + UTMP][UT_USER].rstrip(b"\0") == b"shutdown":
-                return False
-    return None
+def boot_unclean(cfg):
+    """Whether the host went down without a shutdown before its last boot (cluster_tools.boots);
+    None where its journal cannot tell, or has no earlier boot."""
+    try:
+        ends = boots.read(cfg.get("journalctl", "journalctl"), *journal_paths(cfg))[:-1]
+    except (boots.NoAnswer, OSError) as e:
+        print(f"host-evidence: {e}", file=sys.stderr)
+        return None
+    return not ends[-1][1] if ends else None
+
+
+def journal_paths(cfg):
+    return cfg.get("journal", boots.JOURNAL), cfg.get("machine_id", boots.MACHINE_ID)
 
 
 def sel_events(ipmitool):
@@ -866,10 +858,12 @@ def sel_time(day, clock):
 
 def boot_facts(cfg, uptime):
     """{series: value} of how the host came to this boot (see the module's text)."""
-    unclean = boot_unclean(cfg.get("wtmp", WTMP)) if uptime < 86400 else None
+    judged = boots.on_disk(*journal_paths(cfg))
+    values = {prom.key("host_evidence_boots_judged"): int(judged)}
+    unclean = boot_unclean(cfg) if judged and uptime < 86400 else None
     if unclean is None:
-        return {}
-    values = {prom.key("host_evidence_boot_unclean"): int(unclean)}
+        return values
+    values[prom.key("host_evidence_boot_unclean")] = int(unclean)
     ipmitool = cfg.get("ipmitool", "ipmitool")
     if unclean and SEL_AFTER <= uptime < SEL_UNTIL and os.path.exists(cfg.get("ipmi_device", IPMI_DEVICE)):
         name = "host_evidence_sel_event_info"
@@ -978,7 +972,13 @@ def missing_tables(run, nft):
     """The (family, name) of each nftables table a unit loaded and the kernel lacks (see
     the module's text)."""
     meant = set()
-    for note in sorted(Path(run).glob("*.loaded")):
+    try:
+        notes = listed(run, ".loaded")
+    except OSError as e:  # not known: the part has not answered
+        print(f"host-evidence: nft: {run}: {e.strerror}", file=sys.stderr)
+        PARTS["nft"] = False
+        return []
+    for note in notes:
         _, _, ruleset = (read(note) or "").strip().partition("  ")
         if ruleset.endswith(".nft"):
             meant |= tables_left(read(ruleset) or "")

@@ -1,7 +1,7 @@
 # The Rust port's map: which package of work each Python program and module is in
-# (rust/PORTING.md). rust/tools/port_map.py reads it: `check` fails on a module of the
-# package this file does not name, and on a package that uses one not of an earlier wave
-# (one wave's packages are ported side by side).
+# (rust/PORTING.md). rust/tools/port_map.py reads it: `check` says which module of the
+# package this file does not name, and which package uses one not of an earlier wave (one
+# wave's packages are ported side by side).
 
 # The modules every other package stands on, ported with the base.
 [packages.base]
@@ -10,7 +10,7 @@ crates = "ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk,
 why = "what more than one package uses, ported once and judged function by function"
 modules = [
   "accounts", "blockdev", "cleanup", "cli", "config", "dates", "enforcement", "exits", "files", "fstypes",
-  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
+  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "pools", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
   "slurm", "state", "vocab",
 ]
 
@@ -43,7 +43,7 @@ wave = 1
 crates = "ct-hosts"
 why = "every minute on every node over all of /proc: the most CPU the package takes from jobs"
 modules = [
-  "container_conf", "container_gc", "docker_containers", "egress_metrics", "forbidden", "host_audit", "host_drift",
+  "boots", "container_conf", "container_gc", "docker_containers", "egress_metrics", "forbidden", "host_audit", "host_drift",
   "host_evidence", "login_leftovers", "login_load", "login_procs", "neighbour_metrics", "package_copies",
   "package_files", "deepops_marks", "dpkg_status", "unit_guard", "units_kept", "unix_http",
 ]

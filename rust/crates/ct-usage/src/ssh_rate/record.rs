@@ -5,8 +5,10 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ct_sys::exits::Failure;
+use ct_sys::files;
 use ct_text::Json;
 use ct_text::json::{self, Style, dumps, object};
 use ct_text::number::truncate;
@@ -66,6 +68,9 @@ impl Record {
     }
 }
 
+/// How long a login waits for another's count, written in no time: the gate lets it in then.
+const WAIT: Duration = Duration::from_secs(5);
+
 /// A person's file, locked until this is dropped.
 pub(super) struct Held {
     pub(super) record: Record,
@@ -102,7 +107,10 @@ impl Held {
                 .mode(0o600)
                 .open(&path)
                 .map_err(|error| Failure::file(&path, error))?;
-            file.lock().map_err(unnamed)?;
+            if !files::lock(&file, &path, WAIT)? {
+                let holder = "another login or the metrics run";
+                return Err(files::still_held(&path, WAIT, holder));
+            }
             // The metrics run removes an empty file under this lock: one opened before that and
             // locked after is no longer the file at the path, and what was written to it would
             // be lost.

@@ -39,6 +39,7 @@ from cluster_tools import (
     job_cgroup,
     live,
     mariadb,
+    pools,
     procfs,
     prom,
     render,
@@ -253,7 +254,7 @@ def _hold(directory, who, held_by):
     """A state file asked for while another has it, and once it is free."""
     path, said = str(Path(directory, "a", "state.json")), []
     if held_by is not None:
-        with files.held(path, held_by), files.held(path, who, 0) as theirs:
+        with files.held(path, held_by, 0), files.held(path, who, 0) as theirs:
             said.append(theirs)
     with files.held(path, who, 0) as theirs:
         said.append(theirs)
@@ -318,6 +319,9 @@ FUNCTIONS = {
     "device_name": blockdev.device_name,
     "partition_defaults": slurm.partition_defaults,
     "own_partition": slurm.own_partition,
+    "job_unrunnable": slurm.job_unrunnable,
+    "of_before": slurm.of_before,
+    "elsewhere": slurm.elsewhere,
     "one_pool": _one_pool,
     "off_default": _off_default,
     "job_ends": lambda jobs: {k: None if v == math.inf else v for k, v in slurm.job_ends(jobs).items()},
@@ -388,6 +392,7 @@ FUNCTIONS = {
     "expand_ranges": slurm.expand_ranges,
     "hostnames": slurm.hostnames,
     "hostlist": slurm.hostlist,
+    "id_lists": lambda ids: list(slurm.id_lists(ids)),
     "size_parse": sizes.parse,
     "size_text": sizes.text,
     "binary_round": sizes.binary_round,
@@ -396,7 +401,11 @@ FUNCTIONS = {
     "job_state": _job_state,
     "reason_family": vocab.reason_class,
     "qos_tier": vocab.qos_tier,
-    "gpu_order": lambda kinds: sorted(kinds, key=vocab.gpu_order),
+    "gpu_rank": lambda kinds: sorted(kinds, key=vocab.gpu_rank),
+    "gpu_order": lambda kinds, order: sorted(kinds, key=lambda kind: vocab.gpu_order(kind, order)),
+    "pools_ordered": lambda on, types, by: pools.ordered(on, types, by, site.natural),
+    "pools_partitions": pools.partitions,
+    "pools_gpu_types": lambda nodes, by: pools.gpu_types(nodes, by, site.natural),
     "qos_order": lambda names, order: sorted(names, key=lambda q: vocab.qos_order(q, order)),
     "array_tasks": slurm.array_tasks,
     "array_task_ids": slurm.array_task_ids,
@@ -500,6 +509,42 @@ class MadeUp:
                 + text[at + self.r.randint(0, 2) :]
             )
         return text
+
+    def pools(self):
+        """Pools of a few nodes each, one of them now and then all of another's and more."""
+        r, nodes = self.r, [f"n{n}" for n in range(1, 13)]
+        found = {
+            name: r.sample(nodes, r.choice((0, 1, 2, 3, 5)))
+            for name in r.sample(("gpu", "a-1", "cpu", "빠른", "all"), r.randint(0, 5))
+        }
+        for name in found:
+            if r.random() < 0.2:
+                found[name] = sorted({n for own in found.values() for n in own} | set(found[name]))
+        return found
+
+    def typed(self, kinds):
+        """What GPUs a few nodes have."""
+        r = self.r
+        return {
+            f"n{n}": r.sample(list(kinds), r.choice((0, 1, 1, 2)))
+            for n in r.sample(range(1, 13), r.randint(0, 9))
+        }
+
+    def pooled(self, kinds):
+        """Slurm's partitions and nodes, the order asked for; now and then no nodes."""
+        r = self.r
+        parts = [
+            {"name": name, "nodes": {"configured": ",".join(nodes)}} for name, nodes in self.pools().items()
+        ]
+        nodes = [
+            {"name": n, "gres": ",".join(f"gpu:{kind}:4" if kind else "gpu:2" for kind in own)}
+            for n, own in self.typed(kinds).items()
+        ]
+        return [
+            parts and {"partitions": parts},
+            r.choice(({"nodes": nodes}, {"nodes": nodes}, None)),
+            r.choice(("gpus", "nodes")),
+        ]
 
     def hosts(self):
         r = self.r
@@ -743,6 +788,7 @@ class MadeUp:
             "tres_alloc_str": ",".join(tres),
             "tres_req_str": r.choice((",".join(tres), "", None)),
             "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8")),
+            "tasks": r.choice((None, 0, 1, 3, 5)),
         }
 
     def sizing(self):
@@ -780,6 +826,57 @@ class MadeUp:
         blank = dict.fromkeys(slurm.FIELDS[kind], "")
         records = [{**blank, **own(name)} for name in listed]
         return [kind, json.dumps({slurm.QUERIES[kind][1]: records}, ensure_ascii=False)]
+
+    def figure(self, *some):
+        """A number as Slurm's JSON has them: plain, set, unset or missing."""
+        n = self.r.choice(some)
+        return self.r.choice((n, {"set": True, "infinite": False, "number": n}, {"set": True, "infinite": False, "number": n}, {"set": False, "infinite": False, "number": n}, None))  # fmt: skip
+
+    def placed(self):
+        """A job that waits, and whether its partitions let it have what it asks for."""
+        r, tasks = self.r, self.r.choice((0, 1, 1, 2, 9, 16))
+        gpus = r.choice(((), (), (), ("gres/gpu=1",), ("gres/gpu=2", "gres/gpu:x=2"), ("gres/gpu=2", "gres/gpu:x=1", "gres/gpu:y=1"), ("gres/gpu=0",)))  # fmt: skip
+        some = [r.choice(("a", "b", "c", "aside", "gone", "", " b")) for _ in range(r.randint(0, 3))]
+        return {
+            "job_state": r.choice((["PENDING"], ["PENDING"], ["PENDING"], ["pending"], ["RUNNING"], None)),
+            "state_reason": r.choice(
+                ("PartitionCpuLimit", "PartitionConfig", "PartitionConfig", "BadConstraints", "Resources", "")
+            ),
+            "priority": self.figure(0, 0, 0, 7),
+            "partition": r.choice((",".join(some), ",".join(some), "a", "a,b", None)),
+            "tres_req_str": ",".join((f"cpu={r.choice((1, 8, 9, 16, 17, 28, 29))}", "mem=1G", *gpus)),
+            "tasks": self.figure(tasks),
+            "cpus_per_task": self.figure(1, 8, 9),
+            "qos": r.choice(("high", "low", "", None)),
+        }
+
+    def limits(self):
+        """Partitions with a limit for the jobs without GPUs, each with the QoS it takes."""
+        r = self.r
+        return [
+            {
+                "name": name,
+                "nodes": r.choice((None, {}, {"total": 0}, {"total": 1}, {"total": 2})),
+                "maximums": r.choice((None, {}, *({"cpu_jobs_per_node": n} for n in (None, 8, 28, 0)))),
+                "qos": r.choice(
+                    (None, {}, *({"allowed": q} for q in ("ALL", "", "high", "high, low", "low")))
+                ),
+            }
+            for name in r.sample(("a", "b", "c", "aside"), r.randint(0, 4))
+        ]
+
+    def policy(self):
+        """A site's submit_policy: where jobs without a partition go, and which are left out."""
+        r = self.r
+        listed = lambda: r.choice(("a,b", ["b", "c"], "c", " a , aside", ["a", "a", "gone"], None, "", []))  # noqa: E731
+        kinds = {kind: listed() for kind in ("x", "y") if r.random() < 0.8}
+        given = {
+            "cpu_partitions": listed(),
+            "gpu_partitions": r.choice((kinds, kinds, None)),
+            "named_partitions": r.choice((None, ["aside"], "aside", "")),
+            "partition_access": r.choice((None, {}, {"c": ["lab"]})),
+        }
+        return {key: value for key, value in given.items() if r.random() < 0.9}
 
     def ending(self):
         r = self.r
@@ -1061,12 +1158,15 @@ class MadeUp:
             "moved": lambda: [r.choice(("up", "down", "page up", "page down", "top", "bottom", "quit")), r.randint(0, 60), r.randint(1, 50), r.randint(0, 90)],
             "minute": lambda: [moment()], "zoned_second": lambda: [moment()], "week": lambda: [moment()], "weekday_minute": lambda: [moment(), language()], "moment": lambda: [moment(), moment()],
             "expand_ranges": lambda: [self.spec()], "hostnames": lambda: [self.hostlist()], "hostlist": lambda: [self.hosts()],
+            "id_lists": lambda: [[str(self.r.randrange(10 ** self.r.randint(1, 9))) for _ in range(self.r.choice((0, 1, 5, 9000, 30000)))]],
             "size_parse": lambda: [self.size(), r.choice(list(sizes.FORMS))], "size_text": lambda: [r.choice((abs(self.number()), r.randint(0, 2048) * 2 ** r.randint(0, 40)))],
             "binary_round": lambda: [r.choice((self.number(), 3 * 2 ** r.randint(0, 40)))], "memory_mib": lambda: [self.size()],
             "node_state": lambda: [r.choice((self.state(*nodes), "+".join(self.state(*nodes)), None))], "job_state": lambda: [r.choice((self.state(*vocab.JOB_CODES, "NEW"), None))],
             "reason_family": lambda: [r.choice((self.text(5), "QOSMaxGRESPerJob", "QOSGrpGRES", "AssocMaxJobsLimit", "MaxJobsPerAccount", "", "None", "Reservation", "InvalidQOS", "JobHeldAdmin",
                                                 "DependencyNeverSatisfied", "BurstBufferStageIn", "QOSMinGRES", "AssociationResourceLimit", "MaxMemPerLimit"))],
-            "qos_tier": lambda: [r.choice(qos)], "gpu_order": lambda: [sample(kinds)], "qos_order": lambda: [sample(qos), sample(qos)],
+            "qos_tier": lambda: [r.choice(qos)], "gpu_rank": lambda: [sample(kinds)], "gpu_order": lambda: [sample(kinds), sample(kinds)],
+            "pools_ordered": lambda: [self.pools(), self.typed(kinds), r.choice(("gpus", "nodes"))], "pools_gpu_types": lambda: [self.typed(kinds), r.choice(("gpus", "nodes"))],
+            "pools_partitions": lambda: self.pooled(kinds), "qos_order": lambda: [sample(qos), sample(qos)],
             "array_tasks": lambda: [self.spec()], "array_task_ids": lambda: [self.spec()], "array_has": lambda: [self.spec(), r.randint(0, 40)],
             "job_label": lambda: [self.job()], "expected_cpus": lambda: [self.job(), r.choice((0, 1, 2, 4)),
                                                                         {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], ["CR_Core_Memory", "CR_ONE_TASK_PER_CORE"], "CR_SOCKET", None))}}],
@@ -1079,6 +1179,8 @@ class MadeUp:
             "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
             "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
             "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), self.sizing(), r.random() < 0.9, r.random() < 0.9],
+            "job_unrunnable": lambda: [self.placed(), self.limits()], "elsewhere": lambda: [self.placed(), self.limits(), self.policy()],
+            "of_before": lambda: [{k: v for k, v in (("submit_time", self.figure(5, 1000, 0)), ("restart_cnt", self.figure(0, 1))) if r.random() < 0.8}, r.choice((0, 5, 5.5, 1000.25))],
             "own_partition": lambda: [r.choice((None, ",".join(r.choice(("a", "a.cpu", "b.cpu", ".cpu", "", "a.cpu.cpu", "가.cpu", "b.CPU")) for _ in range(r.randint(0, 5)))))], "one_pool": self.twins,
             "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
             "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
@@ -1120,8 +1222,34 @@ def _alike(name, ours, theirs):
     return ours == theirs
 
 
+def modules_of(name):
+    """The modules of the package the Python that answers for NAME is in, by its code and that of the
+    functions of the probe it calls; none where Python itself answers, which every program stands on."""
+    found, left, done = set(), [FUNCTIONS[name]], set()
+    while left:
+        one = left.pop()
+        home = getattr(one, "__module__", None) or ""
+        if home.startswith("cluster_tools."):
+            found.add(home.split(".")[1])
+        code = getattr(one, "__code__", None)
+        if not (home == __name__ or home.startswith("probe")) or code is None or code in done:
+            continue
+        codes = [code]
+        for inside in codes:  # what it holds in itself: a lambda, a comprehension
+            done.add(inside)
+            codes += [const for const in inside.co_consts if hasattr(const, "co_names")]
+            for used in (one.__globals__.get(word) for word in inside.co_names):
+                if getattr(used, "__name__", "").startswith("cluster_tools."):
+                    found.add(used.__name__.split(".")[1])
+                elif callable(used):
+                    left.append(used)
+    return sorted(found)
+
+
 def main(python, binary, seed):
-    """Runs under the reference PYTHON, whose words and tables the answers are; the exit status."""
+    """Runs under the reference PYTHON, whose words and tables the answers are; the exit status: 3
+    where every call was answered and some differ, which keeps back the programs that load the modules
+    named (rust/tools/judged.py)."""
     if os.path.realpath(sys.executable) != os.path.realpath(python):
         return subprocess.run([python, str(Path(__file__)), str(binary), str(seed)], check=False).returncode
     os.environ["TZ"] = "Asia/Seoul"
@@ -1150,7 +1278,7 @@ def main(python, binary, seed):
         if ours != theirs and not _alike(name, json.loads(ours), json.loads(theirs)):
             wrong.setdefault(name, []).append((arguments, ours, theirs))
     for name, found in wrong.items():
-        print(f"DIFFERS {name}: {len(found)} of {ROUNDS}")
+        print(f"DIFFERS {name}: {len(found)} of {ROUNDS}, of {' '.join(modules_of(name)) or '?'}")
         for arguments, ours, theirs in found[:4]:
             print(
                 f"  {json.dumps(arguments, ensure_ascii=False)[:300]}\n    python {ours[:300]}\n    rust   {theirs[:300]}"
@@ -1158,7 +1286,7 @@ def main(python, binary, seed):
     print(
         f"summary: {len(FUNCTIONS)} functions, {len(said)} of {len(calls)} calls answered, {sum(map(len, wrong.values()))} differ"
     )
-    return 1 if wrong or len(said) != len(calls) else 0
+    return 1 if len(said) != len(calls) or done.returncode or unasked else 3 if wrong else 0
 
 
 if __name__ == "__main__":

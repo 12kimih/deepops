@@ -347,7 +347,7 @@ fn tell(config: &Config, slack: &mut Slack, login: &str, job: &Job) -> Result<()
     let mut builder = fs::DirBuilder::new();
     let made = builder.recursive(true).mode(0o700).create(directory);
     made.map_err(|error| Failure::file(directory, error))?;
-    let _held = match files::hold(path, NAME, Some(LOCK_WAIT))? {
+    let _held = match files::hold(path, NAME, LOCK_WAIT)? {
         Hold::Ours(held) => held,
         Hold::Theirs(holder) => {
             let (path, wait) = (path.display(), LOCK_WAIT.as_secs());

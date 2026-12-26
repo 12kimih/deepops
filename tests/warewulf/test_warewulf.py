@@ -639,7 +639,7 @@ class Renumbered(unittest.TestCase):
             self.assertEqual(self.modes("check", rows), 0)
 
     def test_the_bits_come_back_after_the_last_new_owner(self):
-        close = yaml.safe_load((ROOT / "roles/warewulf/tasks/image_close_set.yml").read_text())
+        close = yaml.safe_load((ROOT / "roles/warewulf/tasks/image_accounts.yml").read_text())
         at = [i for i, t in enumerate(close) if "_warewulf_package_modes" in str(t)]
         owners = [
             i for i, t in enumerate(close) if re.search("chgrp|chown|syncuser", str(t.get("change_command")))

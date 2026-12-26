@@ -1,6 +1,7 @@
 //! A program read line by line while it runs.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::io;
 use std::os::fd::AsFd as _;
 use std::process::{Child, ChildStdout, Stdio};
@@ -14,7 +15,7 @@ use nix::unistd::Pid;
 
 use crate::time::deadline;
 
-use super::{Call, Cut, Error, PIPE, REAP, leader, not_started, number, remaining, take};
+use super::{Call, Cut, Error, PIPE, REAP, leader, not_started, remaining, take};
 
 /// Lines a program prints as it runs until it is stopped (a probe). Its bound is silence, not an
 /// end. When this is dropped the program gets SIGTERM, so it can end cleanly (bpftrace
@@ -91,20 +92,16 @@ impl Stream {
         self.pending = rest;
     }
 
-    /// The program's exit status, once it closed its output and is about to end; one that does
-    /// not is killed.
-    pub fn status(&mut self) -> io::Result<i32> {
-        let until = deadline(REAP);
-        while Instant::now() < until {
-            if let Some(status) = self.child.try_wait()? {
-                return Ok(number(status));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        if let Some(leader) = leader(&self.child) {
-            _ = killpg(leader, Signal::SIGKILL);
-        }
-        self.child.wait().map(number)
+    /// How the program ended whose lines did: its exit status, or that it closed its output and
+    /// runs on, waited for [`REAP`] at most.
+    pub fn ending(&mut self) -> io::Result<Ending> {
+        // Left to be waited for: its pid names its group until this is dropped.
+        let how = leader(&self.child).and_then(exit_awaited);
+        Ok(match how {
+            Some(WaitStatus::Exited(_, status)) => Ending::Exited(status),
+            Some(WaitStatus::Signaled(_, signal, _)) => Ending::Exited(-(signal as i32)),
+            _ => Ending::RunsOn,
+        })
     }
 
     pub fn id(&self) -> u32 {
@@ -114,29 +111,59 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        // While the program is not waited for, its pid names its group and nobody else's.
-        if matches!(self.child.try_wait(), Ok(None))
-            && let Some(leader) = leader(&self.child)
-        {
+        // Nothing waits for the program before this: its pid names its group and nobody else's,
+        // also once it has ended, and what it left running goes with it.
+        if let Some(leader) = leader(&self.child) {
             _ = killpg(leader, Signal::SIGTERM);
-            let until = deadline(REAP);
-            while Instant::now() < until && still_runs(leader) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            _ = exit_awaited(leader);
             _ = killpg(leader, Signal::SIGKILL);
+            // One stuck in the kernel, where no signal ends it, is not waited for: it is init's
+            // once this process ends.
+            _ = exit_awaited(leader);
+            drop(self.child.try_wait());
         }
-        // It has ended, or was killed: the wait is short.
-        drop(self.child.wait());
     }
 }
 
-/// Whether a child has not ended yet, leaving it to be waited for.
-fn still_runs(child: Pid) -> bool {
+/// How a program ended whose lines did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// Its exit status; minus the signal that ended it.
+    Exited(i32),
+    /// It closed its output and did not exit.
+    RunsOn,
+}
+
+impl fmt::Display for Ending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Ending::Exited(status) => write!(f, "exited {status}"),
+            Ending::RunsOn => {
+                let bound = REAP.as_secs();
+                write!(
+                    f,
+                    "closed its output and did not exit in {bound} s: stopped"
+                )
+            }
+        }
+    }
+}
+
+/// How a child ended, waited for [`REAP`] at most, None where it has not; it is left to be waited
+/// for, so its pid is still its own.
+fn exit_awaited(child: Pid) -> Option<WaitStatus> {
     let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
-    matches!(
-        waitid(WaitId::Pid(child), flags),
-        Ok(WaitStatus::StillAlive)
-    )
+    let until = deadline(REAP);
+    loop {
+        match waitid(WaitId::Pid(child), flags) {
+            Ok(WaitStatus::StillAlive) => {}
+            ended => return ended.ok(),
+        }
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[cfg(test)]
@@ -164,6 +191,20 @@ mod tests {
             lines.push(line);
         }
         assert_eq!(lines, ["a", "", "bc"]);
-        assert_eq!(stream.status().unwrap(), 0);
+        assert_eq!(stream.ending().unwrap(), Ending::Exited(0));
+    }
+
+    #[test]
+    fn the_wait_for_an_end_has_one() {
+        let within = Duration::from_secs(20);
+        let mut killed = Stream::start(&["sh", "-c", "kill -9 $$"], within).unwrap();
+        assert_eq!(killed.next_line().unwrap(), None);
+        assert_eq!(killed.ending().unwrap(), Ending::Exited(-9));
+        let mut stream = Stream::start(&["sh", "-c", "exec >&-; sleep 60"], within).unwrap();
+        assert_eq!(stream.next_line().unwrap(), None);
+        let began = Instant::now();
+        assert_eq!(stream.ending().unwrap(), Ending::RunsOn);
+        drop(stream);
+        assert!(began.elapsed() < REAP * 3, "{:?}", began.elapsed());
     }
 }

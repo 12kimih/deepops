@@ -35,7 +35,9 @@ backup raises an alert. The last success per destination, and of the restore tes
 are node_exporter textfile metrics, kept in metrics_file (persistent; the textfile
 directory is usually tmpfs) and copied into the textfile directory. Series of
 destinations no longer configured are dropped. backup and restore-test hold one lock,
-so they never overlap or interleave their metric updates.
+so they never overlap or interleave their metric updates. What a run puts in its work_dir
+(whole dumps) goes with the run, a stopped one too, and what one left that was killed or
+cut off by a reboot goes at the next (workspace).
 
 Runs as root on the controller (mariadb root authenticates over the unix socket, so no
 password is ever on a command line). Python 3.9 or newer, standard library only.
@@ -43,11 +45,12 @@ password is ever on a command line). Python 3.9 or newer, standard library only.
 
 import contextlib
 import datetime as dt
-import fcntl
+import errno
 import gzip
 import hashlib
 import os
 import re
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -57,7 +60,7 @@ from pathlib import Path
 
 from . import config, proc
 from .cleanup import mount_of, unescape_mount
-from .files import write_textfile
+from .files import StillHeld, alone, write_textfile
 from .prom import key, parse, render
 
 DB_FILE = "slurm_acct_db.sql.gz"
@@ -73,7 +76,11 @@ PREFIX = "slurm_backup_"
 # has its own): the dated names alone cannot tell whose a set is.
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
+# How long a backup or a restore test waits for the other: the longest a unit of theirs runs.
+LOCK_WAIT = 6 * 3600
 FSTAB = "/etc/fstab"
+# What the directory of a run in work_dir begins with (workspace).
+WORKSPACES = ("backup-", "restore-")
 # How long a dump waits for a server that is catching up, and between two looks (seconds).
 READY_WAIT, READY_EVERY = 1200, 10
 KEEP = {"daily": 14, "weekly": 8}
@@ -190,12 +197,29 @@ def run_as(owner, argv, timeout, **kwargs):
 
 @contextlib.contextmanager
 def locked(cfg):
-    """Hold the one lock backup and restore-test share (waits for the other)."""
+    """Hold the one lock backup and restore-test share (waits for the other, LOCK_WAIT)."""
     work = Path(cfg["work_dir"])
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(work / "lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    lock = str(work / "lock")
+    with alone(lock, "backup", LOCK_WAIT, lock_path=lock):
         yield work
+
+
+@contextlib.contextmanager
+def workspace(cfg, command):
+    """An empty directory for the run of COMMAND (one of WORKSPACES), under the lock and gone
+    after it. Those of earlier runs go first: under the lock no run has one, so each is of a
+    run that was killed or cut off by a reboot, with a whole dump of the database in it."""
+
+    def stays(_, path, why):
+        print(f"{path}: left by an earlier run and not removed: {why[1]}", file=sys.stderr)
+
+    with locked(cfg) as work:
+        for left in work.iterdir():
+            if left.name.startswith(WORKSPACES) and left.is_dir() and not left.is_symlink():
+                shutil.rmtree(left, onerror=stays)
+        with tempfile.TemporaryDirectory(prefix=f"{command}-", dir=work) as tmp:
+            yield Path(tmp)
 
 
 def publish(cfg, values=None, prefix=PREFIX):
@@ -223,7 +247,8 @@ def publish(cfg, values=None, prefix=PREFIX):
 def add_tree(tar, root):
     """Archive a directory a live daemon keeps rewriting: slurmctld replaces its state
     files by rename, so a file listed a moment ago may be gone; it is skipped, as GNU
-    tar does, and its replacement is either archived or the next run's. A directory that
+    tar does, and its replacement is either archived or the next run's. One replaced a
+    moment later is archived as it was opened (add_entry). A directory that
     cannot be read fails the archive: one left out without a word is a backup that lacks
     it and says it is whole."""
 
@@ -232,11 +257,48 @@ def add_tree(tar, root):
             raise error
 
     tar.add(root, arcname=root.name, recursive=False)
-    for dirpath, dirnames, filenames in os.walk(root, onerror=unread):
+    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree.
+    real = os.path.realpath(root)
+    for dirpath, dirnames, filenames, there in os.fwalk(real, onerror=unread):
         for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
             with contextlib.suppress(FileNotFoundError):
-                tar.add(path, arcname=str(root.name / path.relative_to(root)), recursive=False)
+                add_entry(tar, path, there, str(root.name / path.relative_to(real)))
+
+
+class Opened:
+    """The descriptor FD as tarfile asks a file for its own: what is described is what is open."""
+
+    def __init__(self, fd, name):
+        self.fd, self.name = fd, str(name)
+
+    def fileno(self):
+        return self.fd
+
+
+def add_entry(tar, path, there, arcname):
+    """Archive the entry PATH, of the directory open as THERE, as ARCNAME: opened first, never
+    through a link, and then described and read from that one descriptor. tar.add() describes
+    the path and opens it after: a state file slurmctld replaced in between was cut to the
+    size of the one before, or failed the archive when it was shorter, and a link its account
+    put there was followed by root."""
+    try:
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=there)
+    except OSError as e:
+        if e.errno not in (errno.ELOOP, errno.ENXIO):  # a link, a socket: they hold no bytes
+            raise
+        fd = os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=there)
+    try:
+        info = tar.gettarinfo(arcname=arcname, fileobj=Opened(fd, path))
+        if info is None:  # a socket, which an archive has no kind for
+            return
+        if info.isreg():
+            with open(fd, "rb", closefd=False) as f:
+                tar.addfile(info, f)
+        else:
+            tar.addfile(info)
+    finally:
+        os.close(fd)
 
 
 def await_database(timeout, sleep=time.sleep, clock=time.monotonic):
@@ -419,8 +481,7 @@ def backup(cfg):
     timeout = int(cfg.get("step_timeout", STEP_TIMEOUT))
     values = {series("last_run_timestamp_seconds"): stamp}
     failed = False
-    with locked(cfg) as work, tempfile.TemporaryDirectory(prefix="backup-", dir=work) as tmp:
-        staging = Path(tmp)
+    with workspace(cfg, "backup") as staging:
         try:
             files = build(cfg, staging, timeout)
         except FAILURES as exc:
@@ -559,13 +620,11 @@ def restore_test(cfg):
     """Fetch the first destination's newest set, verify it, restore it, compare."""
     timeout = int(cfg.get("step_timeout", STEP_TIMEOUT))
     newest, problems = cfg["destinations"][0]["path"], []
-    with locked(cfg) as work, tempfile.TemporaryDirectory(prefix="restore-", dir=work) as tmp:
+    with workspace(cfg, "restore") as files:
         try:
-            newest, problems = fetch_newest(
-                cfg["destinations"][0], Path(tmp), timeout, PRODUCER, required(cfg)
-            )
+            newest, problems = fetch_newest(cfg["destinations"][0], files, timeout, PRODUCER, required(cfg))
             if not problems:
-                problems = restore(cfg, Path(tmp), timeout)
+                problems = restore(cfg, files, timeout)
         except FAILURES as exc:
             problems.append(str(exc))
         now = int(dt.datetime.now().timestamp())
@@ -593,7 +652,12 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"slurm-backup: {e}", file=sys.stderr)
         return 2
-    return commands[argv[0]](cfg)
+    try:
+        with proc.unwound():
+            return commands[argv[0]](cfg)
+    except StillHeld as e:
+        print(f"slurm-backup: {e}", file=sys.stderr)
+        return e.status
 
 
 if __name__ == "__main__":

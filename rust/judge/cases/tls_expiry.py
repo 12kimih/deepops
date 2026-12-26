@@ -220,6 +220,7 @@ def cases():
         prepare=lambda top: (top / "declared").chmod(0),
         uncaught="tls-expiry",
     )
+    add("a pattern in a directory nobody may read", {"web": json.dumps({"cert": "{dir}/sub/*.crt"})}, {"sub/web.crt": good}, prepare=lambda top: ((top / "declared/web.json").write_text(json.dumps({"cert": f"{top}/sub/*.crt"})), (top / "sub").chmod(0)))  # fmt: skip
     patterns = {
         "a pattern": "web-*.crt", "a pattern of one character": "web-?.crt", "a pattern of a set": "web-[b-z].crt", "a pattern of none": "other-*.crt", "a pattern of directories": "*/web-a.crt", "a pattern of a hidden one": ".web*", "a pattern that is no set": "web-[a.crt", "a pattern in Korean": "인증*",
         "a pattern of a directory": "sub*", "a pattern below a file": "web-a.crt/*", "a pattern in the middle": "s*/deep/*.crt",

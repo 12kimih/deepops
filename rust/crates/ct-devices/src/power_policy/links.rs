@@ -59,8 +59,12 @@ fn read(device: &str) -> Option<Register> {
 
 /// Turns it off on a device's end of its link; an error where it does not hold.
 fn turn_off(device: &str, register: Register) -> io::Result<()> {
-    let mut knobs = paths(&format!("{device}/link/*_aspm"));
-    knobs.extend(paths(&format!("{device}/link/*_pcipm")));
+    let named = |kind: &str| match paths(&format!("{device}/link/*_{kind}")) {
+        Err(Failure::File { error, .. }) => Err(error),
+        found => found.map_err(io::Error::other),
+    };
+    let mut knobs = named("aspm")?;
+    knobs.extend(named("pcipm")?);
     knobs.sort();
     for knob in &knobs {
         put(knob, "0")?;
@@ -84,7 +88,7 @@ fn turn_off(device: &str, register: Register) -> io::Result<()> {
 /// first (drivers/pci/pcie/aspm.c).
 pub(super) fn row(sys_root: &str, action: Action) -> Result<Row, Failure> {
     let mut row = Row::new("pcie/aspm");
-    let mut devices = paths(&below(sys_root, "bus/pci/devices/*"));
+    let mut devices = paths(&below(sys_root, "bus/pci/devices/*"))?;
     let depth = |device: &String| {
         let whole = fs::canonicalize(device).unwrap_or_else(|_| device.into());
         whole.components().count()

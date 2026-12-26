@@ -6,6 +6,7 @@ use ct_site::config::{Keys, Kind as Holds, require};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::text::repr;
+use ct_walk::names_in;
 use jiff::civil::Date;
 use regex::Regex;
 
@@ -170,23 +171,12 @@ impl Config {
     }
 
     /// apt's history and its rotated copies.
-    pub(super) fn apt_logs(&self) -> Vec<PathBuf> {
+    pub(super) fn apt_logs(&self) -> Result<Vec<PathBuf>, Failure> {
         // Without the directory there is no apt here.
-        let entries = std::fs::read_dir(Path::new(&self.apt_history))
-            .into_iter()
-            .flatten();
-        let paths = entries.filter_map(Result::ok);
-        let mut logs: Vec<PathBuf> = paths
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("history.log")
-            })
-            .map(|entry| entry.path())
-            .collect();
-        logs.sort();
-        logs
+        let directory = Path::new(&self.apt_history);
+        let mut names = names_in(directory)?;
+        names.retain(|name| name.to_string_lossy().starts_with("history.log"));
+        Ok(names.iter().map(|name| directory.join(name)).collect())
     }
 }
 

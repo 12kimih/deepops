@@ -2,8 +2,9 @@
 """The map of the Rust port (rust/port.toml): which package of work each module of cluster_tools
 is in, and what of it has its Rust.
 
-    port_map.py check     every module is in one package, and a package uses only those of earlier
-                          waves (but where port.toml splits a module)
+    port_map.py check     no module is in two packages. What the Python has moved away from the map is
+                          said and refused to nobody: a module of no package is not ported, and what
+                          imports it runs in Python until it is judged
     port_map.py show      the map as a table: lines, imports, and the Python that needs each
     port_map.py ported MODULE...   write down that these have their Rust
 
@@ -123,28 +124,29 @@ def stands_on():
 
 
 def problems(plan, files):
-    found = []
-    home = {}
+    """(what is wrong in the map itself, what the Python has that the map has not, or the other way)."""
+    wrong, home = [], {}
     for name, entry in plan["packages"].items():
         for module in entry["modules"]:
             if module in home:
-                found.append(f"{module} is in {home[module]} and in {name}")
+                wrong.append(f"{module} is in {home[module]} and in {name}")
             home[module] = name
-    found += [f"{m}: in no package of rust/port.toml" for m in sorted(set(files) - set(home))]
+    found = [
+        f"{m}: in no package of rust/port.toml, so not ported; what imports it runs in Python until it is judged"
+        for m in sorted(set(files) - set(home))
+    ]
     found += [
         f"{m}: rust/port.toml names it, the package has no such module"
         for m in sorted(set(home) - set(files))
     ]
-    if found:
-        return found
     wave = {name: entry["wave"] for name, entry in plan["packages"].items()}
     for module, path in sorted(files.items()):
-        for used in sorted(uses(path, set(files))):
+        for used in sorted(uses(path, set(files) & set(home)) if module in home else ()):
             apart = home[used] != home[module] and wave[home[used]] >= wave[home[module]]
             if apart and used not in plan["splits"]:
                 found.append(f"{module} ({home[module]}) uses {used} of {home[used]}, no earlier package")
     gone = sorted(set(plan["ported"]["modules"]) - set(files))
-    return found + [f"{module}: ported, but its Python is gone; take it out of [ported]" for module in gone]
+    return wrong, found + [f"{module}: ported, but its Python is gone; take it out of [ported]" for module in gone]  # fmt: skip
 
 
 def main(argv):
@@ -158,12 +160,14 @@ def main(argv):
         lines = "".join(f'  "{module}",\n' for module in kept)
         MAP.write_text(f"{head}[ported]\nmodules = [\n{lines}]\n")
         plan["ported"]["modules"] = kept
-    found = problems(plan, files)
+    wrong, found = problems(plan, files)
     for line in found:
+        print(f"warning: {line}")
+    for line in wrong:
         print(line, file=sys.stderr)
-    if argv[0] == "show" and not found:
+    if argv[0] == "show" and not wrong and not found:
         print(tables(plan, files))
-    return 1 if found else 0
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":

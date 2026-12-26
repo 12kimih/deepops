@@ -1069,13 +1069,16 @@ class Wiring(unittest.TestCase):
         )
         given = {
             "PATH": os.environ["PATH"], "HOME": "/h", "LC_ALL": "C", "DEEPOPS_X": "1", "UV_CACHE_DIR": "/u",
-            "DOCKER_CONFIG": "/d", "CONTAINERS_STORAGE_CONF": "/c", "SLURM_JOB_ID": "7", "HOSTNAME": "a", "LS_COLORS": "x", "ANSIBLE_ROLES_PATH": "/r",
+            "GIT_PAGER": "cat", "GIT_CONFIG_COUNT": "0", "DOCKER_CONFIG": "/d", "CONTAINERS_STORAGE_CONF": "/c", "SLURM_JOB_ID": "7", "HOSTNAME": "a", "LS_COLORS": "x", "ANSIBLE_ROLES_PATH": "/r",
             "UV_CONCURRENT_BUILDS": "48", "CARGO_BUILD_JOBS": "48", "OMP_NUM_THREADS": "48", "MAKEFLAGS": "-j48",
         }  # fmt: skip
         said = subprocess.run(["bash", "-c", f"{block[0]}\nenv"], env=given, capture_output=True, text=True,
                               errors="replace", check=True).stdout  # fmt: skip
         self.assertEqual({line.split("=")[0] for line in said.splitlines()} - {"SHLVL", "_"},
                          {"PATH", "HOME", "LC_ALL", "DEEPOPS_X", "UV_CACHE_DIR", "DOCKER_CONFIG", "CONTAINERS_STORAGE_CONF"})  # fmt: skip
+        said = subprocess.run(["bash", "-c", f"{block[0]}\nenv"], env={**given, "CI": "1"}, capture_output=True,
+                              text=True, errors="replace", check=True).stdout  # fmt: skip
+        self.assertIn("GIT_CONFIG_COUNT=0", said.splitlines())
         self.assertRegex(CHECK, r"export .*\bOMP_NUM_THREADS=1\b.*\bCARGO_BUILD_JOBS=1\b")
 
     def test_check_sh_runs_every_step_without_the_cache_when_told_or_in_ci(self):

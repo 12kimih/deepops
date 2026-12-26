@@ -1,5 +1,6 @@
 //! A bpftrace program that prints its maps' totals every 30 seconds until it is stopped.
 
+use std::io;
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
@@ -7,8 +8,6 @@ use ct_sys::proc::{self, Stream};
 use ct_sys::{output, signals};
 use ct_text::Json;
 use ct_text::text::{all_digits, strip};
-
-use crate::said::{died, of_program};
 
 /// How many seconds such a program may print nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +25,17 @@ impl Silence {
         let seconds = seconds.as_int().and_then(|seconds| seconds.try_into().ok());
         let bound = seconds.filter(|&seconds| seconds > 0).map(Self);
         bound.ok_or_else(|| Failure::CannotRun(format!("{path}: stall_seconds must be 1 or more")))
+    }
+}
+
+/// A program that did not start, or whose output could not be read, as the file it is.
+fn failed(error: proc::Error) -> Failure {
+    match error {
+        proc::Error::NotFound(program) => {
+            Failure::file(program, io::Error::from_raw_os_error(nix::libc::ENOENT))
+        }
+        proc::Error::NotStarted { program, error } => Failure::file(program, error),
+        proc::Error::Timeout(_) | proc::Error::Stopped => Failure::NoAnswer(error.to_string()),
     }
 }
 
@@ -52,7 +62,7 @@ impl Probe {
         let stream = Stream::start(&argv, Duration::from_secs(silence.0));
         Ok(Probe {
             name,
-            stream: stream.map_err(|error| died(name, &of_program(&error)))?,
+            stream: stream.map_err(failed)?,
             silence,
         })
     }
@@ -66,9 +76,9 @@ impl Probe {
                 Ok(Some(line)) if self.is_end(&line) => return Ok(lines),
                 Ok(Some(line)) => lines.push(line),
                 Ok(None) => {
-                    let status = self.stream.status();
-                    let status = status.map_err(|error| Failure::File { path: None, error })?;
-                    output::say(&format!("{}: bpftrace exited {status}", self.name));
+                    let ending = self.stream.ending();
+                    let ending = ending.map_err(|error| Failure::File { path: None, error })?;
+                    output::say(&format!("{}: bpftrace {ending}", self.name));
                     return Err(Failure::Exit(1));
                 }
                 Err(proc::Error::Timeout(_)) => {
@@ -81,7 +91,7 @@ impl Probe {
                 Err(proc::Error::Stopped) => {
                     return Err(signals::check().err().unwrap_or(Failure::Closed));
                 }
-                Err(error) => return Err(died(self.name, &of_program(&error))),
+                Err(error) => return Err(failed(error)),
             }
         }
     }

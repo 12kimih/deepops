@@ -194,18 +194,16 @@ impl Tally {
         }
     }
 
-    pub(super) fn json(&self) -> Json {
-        let done = self
-            .done
+    /// What the next run begins with: everything counted, the running program's too.
+    pub(super) fn json(&self, totals: &IndexMap<String, Row>) -> Json {
+        let done = totals
             .iter()
             .map(|(key, row)| (key.as_str(), object(row.entries())));
-        let waited = self
-            .waited
-            .iter()
-            .map(|((mount, fstype, operation), &seconds)| {
-                let key = vec![mount.as_str(), fstype, operation];
-                (dumps(&key.into(), Style::default()), Json::from(seconds))
-            });
+        let waited = self.waited_so_far();
+        let waited = waited.iter().map(|((mount, fstype, operation), &seconds)| {
+            let key = vec![mount.as_str(), fstype, operation];
+            (dumps(&key.into(), Style::default()), Json::from(seconds))
+        });
         object([
             ("done", Json::Map(done.collect::<Map>())),
             ("node", Json::Map(waited.collect::<Map>())),
@@ -293,7 +291,7 @@ impl Tally {
     }
 
     /// The totals of every source on every filesystem, earlier runs' and the running one's.
-    fn totals(&self) -> IndexMap<String, Row> {
+    pub(super) fn totals(&self) -> IndexMap<String, Row> {
         type Counted = fn(&mut Row) -> &mut IndexMap<String, i64>;
         let maps: [(_, &[(i64, &str)], Counted); 2] = [
             (&self.current.operations, &OPERATIONS, |row| {

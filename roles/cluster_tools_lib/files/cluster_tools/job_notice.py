@@ -131,7 +131,7 @@ def locked_state(path):
     when another still holds them after LOCK_WAIT. Where they cannot be read the notice goes
     as a message of its own and the file stays as it is (files.take_state)."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    with held(path, "job-notice", wait=LOCK_WAIT) as holder:
+    with held(path, "job-notice", LOCK_WAIT) as holder:
         if holder:
             raise NoAnswer(f"notice not sent: {path} is still held after {LOCK_WAIT} s by {holder}")
         state, writable = take_state(path, "job-notice", "the notice is a message of its own")

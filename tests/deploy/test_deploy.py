@@ -28,7 +28,9 @@ import yaml_load  # noqa: E402
 
 
 # What main() reads of the Monitoring it asked, with no run of an earlier deploy unfinished.
-ASKED = types.SimpleNamespace(cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}))
+ASKED = types.SimpleNamespace(
+    cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}, sources={}), hosts=[], unported={}
+)
 
 
 def behind(host, component, playbook):
@@ -211,7 +213,7 @@ class Monitor(unittest.TestCase):
         )
 
     def test_what_every_prometheus_says_alike_is_said_once(self):
-        held = {"json": {"data": {"result": [{"metric": {"component": "people", "reason": "r"}}]}}}
+        held = {"json": {"data": {"result": [{"metric": {"host": "s2", "component": "people"}}]}}}
         config, state = self.servers(scope="host")
 
         def run(a, **kw):
@@ -232,8 +234,8 @@ class Monitor(unittest.TestCase):
             return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
 
         with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
-            behind, found, *_ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
-        self.assertEqual(found, [{"component": "people", "reason": "r"}])
+            found, *_ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+        self.assertEqual(found, [{"host": "s2", "component": "people"}])
 
     def test_an_argument_holding_a_template_is_refused(self):
         m, _ = self.monitoring(lambda module, host, args: {})
@@ -326,7 +328,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
+            behind, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual([h for h, _ in asked], [["s2"]] * 4)
         self.assertEqual(unreported, ["s3"], "a new host exports no record yet")
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
@@ -361,7 +363,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
+            behind, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual(unreported, ["s1", "s3"])
         # judged here as a new host is: a Prometheus whose rules predate the record says
         # nothing of them
@@ -480,7 +482,9 @@ class Runs(unittest.TestCase):
             ran.append(playbook)
             return codes.get(playbook, 0), set(hosts) - set(missed.get(playbook, ()))
 
-        return deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None), ran
+        done = deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None)
+        self.assertEqual([p for p, _ in done.took], ran)
+        return done.failed, ran
 
     def test_a_failure_stops_no_other(self):
         self.assertEqual(self.go({"one": 2}), ([("one", "exit 2")], ["tools", "one", "two"]))
@@ -497,6 +501,12 @@ class Runs(unittest.TestCase):
         left = [("one", "not run"), ("two", "not run")]
         self.assertEqual(self.go({"tools": 4}, first=()), ([("tools", "exit 4"), *left], ["tools"]))
         self.assertEqual(self.go({"tools": 2}), ([("tools", "exit 2"), *left], ["tools"]))
+
+    def test_the_closing_says_each_playbooks_time_slowest_first(self):
+        self.assertEqual(
+            deploy.times([("a", 5.4), ("b", 754.0), ("c", 61)]),
+            ["    12:34  b", "     1:01  c", "     0:05  a"],
+        )
 
     def preview(self, codes=(), at_once=8):
         """deploy() over previews(): (what failed, the playbooks run, how many at once at
@@ -520,7 +530,7 @@ class Runs(unittest.TestCase):
         shown = io.TextIOWrapper(io.BytesIO())
         with mock.patch.object(deploy, "run", run), mock.patch.object(sys, "stdout", shown):
             left = deploy.previews(self.RUNS, "x", at_once)
-            failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left))
+            failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left)).failed
             left.close()
         shown.flush()
         return failed, ran, max(most), shown.buffer.getvalue().decode()
@@ -623,11 +633,11 @@ class Images(unittest.TestCase):
 
     def main(self, *argv, behind=(), samples=SAMPLES):
         said, built, ran = io.StringIO(), [], []
-        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples), ASKED]), \
+        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], list(samples), ASKED]), \
                 mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
                 mock.patch.object(deploy, "unsynced", list), \
                 mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \
-                mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or []), \
+                mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or deploy.Outcome([], [], [])), \
                 mock.patch("sys.stdout", said):  # fmt: skip
             self.assertEqual(deploy.main(list(argv)), 0)
         return said.getvalue(), built, ran

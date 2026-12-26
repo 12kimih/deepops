@@ -1071,6 +1071,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     "?", never "ok". HERE: on the host whose login limits count (the bot is not). ENDS:
     the membership ends to read instead of the person's own file (the bot's)."""
     now = time.time() if now is None else now
+    load = slurm.once(load)
     out = []
     # The login limits' CPU sample starts first and runs while the other rules read their
     # sources, less this run's own work (login). Measured on the login node itself (its

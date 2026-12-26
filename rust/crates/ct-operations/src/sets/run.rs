@@ -14,7 +14,8 @@ use super::delivery::{Due, deliver};
 use super::destination::Destination;
 use super::fetch::fetch_newest;
 use super::publish::{Places, Values, publish};
-use super::{Error, Producer, Temporary, locked};
+use super::work::{Command, workspace};
+use super::{Error, Producer};
 use crate::ended::{UNPLANNED, unplanned};
 
 /// What the runs of every producer go by, as its config has it.
@@ -45,10 +46,11 @@ impl From<ct_site::config::Error> for Refused {
     }
 }
 
-/// Runs a program to its exit status. Ctrl-C ends it as any program, once what it had begun is
-/// cleared away.
+/// Runs a program to its exit status. Ctrl-C and SIGTERM end it as any program, once what it had
+/// begun is cleared away.
 pub(crate) fn run(name: &str, body: impl FnOnce() -> Result<u8, Refused>) -> ExitCode {
     let done = signals::catch_interrupt()
+        .and_then(|()| signals::catch_terminate())
         .map_err(|error| Error::from(Failure::File { path: None, error }).into())
         .and_then(|()| body());
     ExitCode::from(match done {
@@ -61,6 +63,11 @@ pub(crate) fn run(name: &str, body: impl FnOnce() -> Result<u8, Refused>) -> Exi
             // It does not come back, and nothing is left to do where it does.
             drop(emulate_default_handler(signal.into()));
             UNPLANNED
+        }
+        // The other of the two had the work for as long as this one waits.
+        Err(Refused::Failed(Error::File(failure @ Failure::NoAnswer(_)))) => {
+            output::say(&format!("{name}: {failure}"));
+            failure.status().0
         }
         Err(Refused::Failed(error)) => unplanned(name, &error.to_string()).status().0,
     })
@@ -131,8 +138,7 @@ impl Plan {
             stamp.to_string(),
         );
         let mut failed = false;
-        let _turn = locked(&self.places.work)?;
-        let staging = Temporary::make(&self.places.work, "backup-")?;
+        let (_turn, staging) = workspace(&self.places.work, Command::Backup)?;
         let files = build(&staging.path);
         signals::check()?;
         if let Err(error) = &files {
@@ -189,8 +195,7 @@ impl Plan {
             return Err(Error::Said("no destinations".to_owned()));
         };
         let mut from = destination.path.clone();
-        let turn = locked(&self.places.work)?;
-        let place = Temporary::make(&self.places.work, "restore-")?;
+        let (turn, place) = workspace(&self.places.work, Command::Restore)?;
         let set = prepare(&place.path)?;
         let fetched = fetch_newest(destination, &self.producer, required, &set, self.time);
         let problems = fetched.and_then(|fetched| {

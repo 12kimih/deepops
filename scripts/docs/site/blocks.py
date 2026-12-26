@@ -230,9 +230,34 @@ def policy(data, field):
         return gpus_per_node(data) + "\n"
     if field == "gpus_by_partition":
         return gpus_by_partition(data)
+    if field == "cpu_jobs_on_gpu_nodes":
+        return cpu_jobs_on_gpu_nodes(data)
     if field == "warn_percent":
         return f"{round(p['warn_fraction'] * 100)}%\n"
     return f"{p[field]}\n"
+
+
+def cpu_jobs_on_gpu_nodes(data):
+    """The policy:cpu_jobs_on_gpu_nodes block: how many CPUs of one GPU node the jobs without
+    GPUs may hold; without a number where the config does not know the nodes' cores. Refused
+    where the site has no such limit: the page has nothing to say."""
+    each = data["policy"].get("cpu_jobs_on_gpu_nodes", [])
+    if each is None:
+        return (
+            "GPU를 요청하지 않은 잡(CPU 잡)은 GPU 노드에서 GPU 잡의 몫을 뺀 나머지 CPU를 함께 씁니다. "
+            "지금 비어 있는 수는 `sq` 자원 표의 맨 오른쪽 `CPU` 열에 나옵니다. "
+            "쓸 수 있는 수보다 많이 요청하면 제출이 거부되고, 그 노드에서 요청할 수 있는 수가 화면에 표시됩니다.\n"
+        )
+    if not each:
+        raise ValueError(
+            "policy.cpu_jobs_on_gpu_nodes is empty: no limit on CPU jobs on this site's GPU nodes"
+        )
+    most = f"최대 **{each[0]}개**" if len(each) == 1 else f"노드에 따라 최대 **{each[0]}~{each[-1]}개**"
+    return (
+        f"GPU를 요청하지 않은 잡(CPU 잡)은 GPU 노드 한 대에서 CPU를 {most}까지 쓸 수 있습니다. "
+        "그 노드의 CPU 잡이 모두 함께 쓰는 수이며, 나머지 CPU는 GPU 잡의 몫입니다. "
+        "더 많이 요청하면 제출이 거부되고, 그 노드에서 요청할 수 있는 수가 화면에 표시됩니다.\n"
+    )
 
 
 def gpus_per_node(data):
@@ -863,8 +888,7 @@ def container_rule(data):
 
 def unrunnable_rule(data):
     """A job Slurm judged never to run as asked (BadConstraints at priority 0): cancelled
-    after its alert's time where the rule is on enforce (cluster_cancel_unrunnable_jobs),
-    with no notice to anyone's person (person_alerts.QUIET)."""
+    after its alert's time where the rule is on enforce (cluster_cancel_unrunnable_jobs)."""
     r = rule(data, "unrunnable-job")
     if not r["active"]:
         return "\n"
@@ -872,9 +896,16 @@ def unrunnable_rule(data):
         "Slurm이 요청을 받아들일 노드가 없다고 판정한 잡(대기 사유 `BadConstraints`)은 실행되지 않습니다. "
         "클러스터 구성이 바뀌어 요청한 GPU 타입이나 노드가 없어지면 이렇게 됩니다."
     )
+    if data["policy"].get("cpu_jobs_on_gpu_nodes", []) != []:
+        said += " CPU 잡이 쓸 수 있는 CPU 수가 요청보다 적어졌을 때도 같습니다."
     if r["values"].get("cluster_cancel_unrunnable_jobs") != "enforce":
         return f"{said} 요청을 바꿔 다시 제출하세요.\n"
-    return f"{said} 이런 잡은 **{_span(r['after_seconds'])}** 뒤 자동으로 취소합니다. 요청을 바꿔 다시 제출하세요.\n"
+    how = f"취소한 뒤 {told(data)} 알려 드립니다" if tells(data) else "취소합니다"
+    return (
+        f"{said} 이런 잡은 **{_span(r['after_seconds'])}** 뒤 자동으로 취소합니다. "
+        f"제출한 뒤에 클러스터 설정이 바뀌어 실행할 수 없게 된 잡은 먼저 실행할 수 있는 다른 파티션으로 옮기고, "
+        f"그런 파티션이 없으면 {how}. 요청을 바꿔 다시 제출하세요.\n"
+    )
 
 
 def container_cache_rule(data):

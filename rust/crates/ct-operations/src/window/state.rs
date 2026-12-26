@@ -2,7 +2,7 @@
 
 use std::{fs, io};
 
-use ct_sys::exits::Failure;
+use ct_sys::exits::{Failure, reason};
 use ct_sys::files::write_atomic;
 use ct_sys::kept;
 use ct_text::Json;
@@ -134,21 +134,26 @@ impl Edge {
 pub(super) struct State(Map);
 
 impl State {
-    /// The state on file, a new one where there is none. One that is damaged ends the run, as one
-    /// that cannot be read does: whether the logins are closed, what a work has begun and whether
-    /// the administrators gave their go-ahead stand in it alone.
-    pub(super) fn load(config: &Config) -> Result<Self, Failure> {
+    /// The state of a window that was never looked at.
+    pub(super) fn blank() -> Self {
+        State(Map::new())
+    }
+
+    /// The state on file, a new one where there is none. One that is damaged or cannot be read is
+    /// none, with why: whether the logins are closed, what a work has begun and whether the
+    /// administrators gave their go-ahead stand in it alone.
+    pub(super) fn load(config: &Config) -> Result<Self, String> {
         let path = &config.state_file;
         let read = match fs::read(path) {
             Ok(bytes) => kept::object(String::from_utf8_lossy(&bytes).into_owned().into_bytes()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
-            Err(error) => return Err(Failure::file(path, error)),
+            Err(error) => Err(format!("not read ({})", reason(&error))),
         };
         let mut state = State(read.map_err(|why| {
-            Failure::CannotRun(format!(
+            format!(
                 "{}: {why}: nothing done; put it right, or move it away to begin the window anew",
                 path.display()
-            ))
+            )
         })?);
         let nothing = || Json::Map(Map::new());
         if state.get(Key::Window).as_str() != Some(&config.start) {

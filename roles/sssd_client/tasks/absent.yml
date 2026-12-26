@@ -1,6 +1,27 @@
 ---
-# libpam-sss's purge takes its PAM profile off; on the RHEL family authselect's sssd
-# base gives way to the profile for local users below.
+# PAM and nsswitch.conf stop naming SSSD first, while it still answers. Stopped before
+# them it closed a Rocky Linux 9 host (2026-12-26, a virtual machine): the account stack
+# there holds pam_sss's [default=bad] and, as pam_slurm_adopt wants it, no line of
+# pam_localuser's before it, so once SSSD was down every account but root's was refused
+# (PAM_AUTHINFO_UNAVAIL), over SSH and by sudo; the run then failed at its next task, with
+# no sudo left to finish.
+#
+# Only where deepops ran it (its record): a host whose SSSD the site runs itself keeps
+# its stacks and its nsswitch.conf.
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+- name: Note whether the client is recorded
+  ansible.builtin.set_fact:
+    sssd_client_recorded: "{{ 'sssd_client' in (component_record_read.components | default({})) }}"
+
+- name: Stop asking SSSD
+  ansible.builtin.include_tasks: unasked.yml
+  when: sssd_client_recorded | bool
+
+# libpam-sss's purge takes its PAM profile off (Debian).
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record
@@ -10,30 +31,9 @@
     component_record_items: "{{ sssd_client_items }}"
     component_record_exclusive_packages: "{{ sssd_client_packages }}"
 
-# Lookups stop asking SSSD only where deepops ran it (its record, or what it just
-# removed): a host whose SSSD the site runs itself keeps its nsswitch.conf.
-- name: Stop asking SSSD (RHEL)
-  ansible.builtin.include_role:
-    name: pam_profile
-  vars:
-    pam_profile_name: sss
-    pam_profile_enabled: false
-    pam_profile_module: pam_sss.so
-    pam_profile_stack: auth
+# A client from before the records is known as deepops' by what was just removed.
+- name: Stop asking an SSSD that no record named
+  ansible.builtin.include_tasks: unasked.yml
   when:
-    - ansible_facts.os_family == 'RedHat'
-    - >-
-      component_record_result.before | length > 0
-      or component_record_removed.values() | map('length') | sum > 0
-
-- name: Stop reading accounts from SSSD (Debian)
-  ansible.builtin.include_role:
-    name: nsswitch
-  vars:
-    nsswitch_source: sss
-    nsswitch_state: absent
-  when:
-    - ansible_facts.os_family == 'Debian'
-    - >-
-      component_record_result.before | length > 0
-      or component_record_removed.values() | map('length') | sum > 0
+    - not sssd_client_recorded | bool
+    - component_record_removed.values() | map('length') | sum > 0

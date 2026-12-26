@@ -9,6 +9,7 @@ use ct_cli::{Command, Opt, run_main};
 use ct_prom::api::{At, Error, Prometheus, value};
 use ct_site::Site;
 use ct_slurm::jobs::accounting_label;
+use ct_slurm::order::GpuOrder;
 use ct_slurm::read::{Error as SlurmError, Kind, Slurm, num, seconds};
 use ct_slurm::tres::{Stat, listed, step_usage};
 use ct_sys::exits::{CANNOT_RUN, Failure, Judges};
@@ -181,7 +182,7 @@ fn span_seconds(span: &str) -> Option<i64> {
     let number = parse_int(number).filter(|_| all_digits(number))?;
     match strip(unit) {
         "" | "s" | "sec" => Some(number),
-        "m" | "min" => Some(number * 60),
+        "m" | "min" => number.checked_mul(60),
         _ => None,
     }
 }
@@ -464,7 +465,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         vec![job.to_owned()]
     } else {
         let listed = context.slurm.load(Kind::JobsDetail)?;
-        let (mut mine, _) = idle::jobs(listed.records(), asked.now);
+        let (mut mine, _) = idle::jobs(listed.records(), asked.now, &GpuOrder::default());
         mine.retain(|job| job.user == context.user && !job.gpus.is_empty());
         mine.into_iter().map(|job| job.label).collect()
     };
@@ -519,4 +520,15 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
 
 pub fn main(words: Vec<String>) -> ExitCode {
     run_main(NAME, || show(words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_past_every_count_is_none() {
+        assert_eq!(span_seconds(" 2min "), Some(120));
+        assert_eq!(span_seconds("9223372036854775807min"), None);
+    }
 }

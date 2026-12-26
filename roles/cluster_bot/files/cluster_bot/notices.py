@@ -45,11 +45,9 @@ never touched, only said.
 """
 
 import argparse
-import fcntl
 import hashlib
 import http.client
 import json
-import os
 import sys
 import urllib.error
 import urllib.request
@@ -57,7 +55,13 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import cards, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import (
+    cards,
+    dates,
+    files,
+    rich,
+    state,
+)  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (
     Error,
     Slack,
@@ -414,6 +418,8 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
     notices.json with no notice changes nothing: an empty export is a broken one, never
     "delete every post"."""
     document = fetch()
+    if not isinstance(document, dict) or not isinstance(document.get("notices"), list):
+        raise ValueError('notices.json: no "notices" list')  # not the bot's to read as "no notice yet"
     notes = notices_of(document, mention)
     if not notes:
         log("notices.json lists no notice: nothing changed")
@@ -453,13 +459,12 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
 
 @contextmanager
 def _one_round(seen_path, dry_run):
-    """One round at a time, the bot's and an owner's run alike (a flock beside SEEN_PATH)."""
+    """One round at a time, the bot's and an owner's run alike (a lock beside SEEN_PATH, waited
+    for as a document is: state.WAIT)."""
     if dry_run:
         yield
         return
-    os.makedirs(os.path.dirname(seen_path) or ".", exist_ok=True)
-    with open(f"{seen_path}.round", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with files.alone(seen_path, "cluster-bot docs-notices", state.WAIT, lock_path=f"{seen_path}.round"):
         yield
 
 

@@ -8,6 +8,8 @@ pub mod gres_conf;
 pub mod hosts;
 pub mod jobs;
 pub mod order;
+pub mod placing;
+pub mod pools;
 pub mod read;
 pub mod sizes;
 pub mod states;

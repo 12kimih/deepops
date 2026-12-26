@@ -8,6 +8,7 @@ use ct_cli::{Command, Group, Opt, Said, Subcommand, run_main};
 use ct_prom::Prometheus;
 use ct_site::{Site, rules as facts};
 use ct_slurm::Slurm;
+use ct_slurm::read::Once;
 use ct_sys::exits::{Failure, Judges};
 use ct_sys::{accounts, output, signals, time};
 use ct_term::grid::{Cell, Column, Grid};
@@ -148,7 +149,7 @@ impl Context {
             site: &self.site,
             rules: &self.rules,
             prometheus: self.prometheus.as_ref(),
-            slurm: &self.slurm,
+            slurm: Once::of(&self.slurm),
             now: time::now(),
         }
     }

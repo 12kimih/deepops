@@ -282,7 +282,11 @@ class PackageInfoTests(unittest.TestCase):
 
 
 DNF = """case " $* " in
-  *" needs-restarting "*) [ -z "$REBOOT" ] || { echo "Reboot is required to fully utilize these updates."; exit 1; } ;;
+  *" needs-restarting "*)
+    if [ -n "${LOCKED:-}" ]; then
+      case " $* " in *" --setopt=exit_on_lock=True "*) exit 200 ;; *) echo "waits for the lock" >&2; exit 9 ;; esac
+    fi
+    [ -z "$REBOOT" ] || { echo "Reboot is required to fully utilize these updates."; exit 1; } ;;
   *" --installonly "*) echo "M|kernel-core" ;;
   *" --extras "*) echo "L|by-hand" ;;
   *" check-update "*)
@@ -333,6 +337,14 @@ class DnfTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertIn("os_updates_reboot_required 0\n", self.measure(d))
             self.assertIn("os_updates_reboot_required 1\n", self.measure(d, REBOOT="1"))
+
+    def test_the_last_answer_stands_while_another_dnf_holds_the_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("os_updates_reboot_required 0\n", self.measure(d, LOCKED="1"), "none yet")
+            self.measure(d, REBOOT="1")
+            self.assertIn("os_updates_reboot_required 1\n", self.measure(d, LOCKED="1"))
+            self.measure(d)
+            self.assertIn("os_updates_reboot_required 0\n", self.measure(d, LOCKED="1"))
 
     def test_packages_kept_in_several_versions_are_no_series(self):
         with tempfile.TemporaryDirectory() as d:

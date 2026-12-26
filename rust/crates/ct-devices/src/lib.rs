@@ -8,7 +8,6 @@ mod cpus;
 mod dcgm_diag;
 mod declared;
 mod fs_usage;
-mod glob;
 mod gres_topology;
 mod io_fairness;
 mod io_usage;

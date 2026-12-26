@@ -8,6 +8,7 @@ every address. The registry role is the first to declare config_files."""
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -183,6 +184,19 @@ class Pushed(unittest.TestCase):
     def test_an_absent_store_holds_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(pushed(Path(d) / "absent"), [])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every directory")
+    def test_a_store_that_cannot_be_read_is_not_one_without_pushed_content(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.store(d, "library/evil", "ccc")
+            shut = Path(d) / "docker/registry/v2/repositories/library"
+            shut.chmod(0)
+            try:
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    pushed(d)
+            finally:
+                shut.chmod(0o755)
+            self.assertIn("Permission denied", failed.exception.stderr)
 
     def test_what_the_cache_scheduled_is_its_own_and_the_rest_was_pushed(self):
         with tempfile.TemporaryDirectory() as d:

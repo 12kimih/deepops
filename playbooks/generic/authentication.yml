@@ -11,6 +11,20 @@
 
 - hosts: "{{ hostlist | default('all') }}"
   become: true
+  pre_tasks:
+    # Before anything is written: NIS serves one list of accounts to every host, so whom
+    # the roster keeps to some hosts would log in to all of them, with nothing said.
+    - name: Refuse people of some hosts where NIS holds the accounts
+      ansible.builtin.assert:
+        that: directory_service != 'nis' or _limited | length == 0
+        fail_msg: >-
+          The roster keeps {{ _limited | join(', ') }} to some hosts (hosts), which NIS cannot
+          enforce: they would log in to every host. Move the accounts to LDAP
+          (docs/deepops/accounts.md), or take `hosts` off them, knowing that.
+        quiet: true
+      vars:
+        _limited: "{{ people | default({}) | people_of_some_hosts }}"
+      tags: [people]
   roles:
     - role: deploy_defaults
     - role: move-home-dirs

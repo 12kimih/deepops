@@ -15,7 +15,7 @@ use std::io;
 use ct_prom::Prometheus;
 use ct_site::Site;
 use ct_site::rules::{NEAR, by_id};
-use ct_slurm::Slurm;
+use ct_slurm::read::Once;
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::i18n::{Language, say};
@@ -28,7 +28,6 @@ pub use row::{NOTHING, Part, Row, State, document, exit_status, grouped};
 pub use told::{membership, scratch};
 
 /// Who the rules are measured for, by what, and in whose language.
-#[derive(Clone, Copy)]
 pub struct Asked<'a> {
     /// English in a terminal, Korean in a message.
     pub language: Language,
@@ -39,7 +38,7 @@ pub struct Asked<'a> {
     pub rules: &'a Map,
     /// None where neither the rules file nor the site facts name one.
     pub prometheus: Option<&'a Prometheus>,
-    pub slurm: &'a Slurm,
+    pub slurm: Once<'a>,
     pub now: f64,
 }
 

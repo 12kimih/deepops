@@ -24,13 +24,14 @@ use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ct_notify::mail::{Attachment, Mail, Refusal, Refused, SendError, Smtp, mailbox};
 use ct_site::Site;
 use ct_slurm::Slurm;
 use ct_sys::digest::{Algorithm, hex};
 use ct_sys::exits::Failure;
-use ct_sys::files::{Hold, hold, set_aside, write_atomic};
+use ct_sys::files::{Held, alone, set_aside, write_atomic};
 use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
@@ -65,6 +66,8 @@ const KEPT: Style = Style {
     unicode: false,
     sort_keys: true,
 };
+/// How long a run waits for another, which may be sending the period's mails.
+const STATE_WAIT: Duration = Duration::from_secs(600);
 const WORKBOOK: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /// The record of the bills, each by its period's key with when: those whose mail was begun and not
@@ -194,11 +197,11 @@ fn stamp(now: f64) -> Json {
 
 /// The bills' directory, made, and their record held by this run alone: two at once would both
 /// find a period not sent.
-fn held(bill: &Bill, who: &str) -> Result<(PathBuf, Hold), Failure> {
+fn held(bill: &Bill, who: &str) -> Result<(PathBuf, Held), Failure> {
     make_directory(&bill.directory)?;
     let path = bill.directory.join("state.json");
-    let hold = hold(&path, who, None)?;
-    Ok((path, hold))
+    let lock = alone(&path, who, STATE_WAIT)?;
+    Ok((path, lock))
 }
 
 /// Notes the bill of a period, which was being sent, as sent: a person saw that it arrived.

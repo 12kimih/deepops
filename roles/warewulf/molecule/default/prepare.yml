@@ -1,6 +1,9 @@
 ---
-# The site's MUNGE key on the controller (the site_secrets play's), and munge's account on
-# the server, which a Slurm head node has from roles/slurm.
+# The site's MUNGE key on the controller (the site_secrets play's); munge's account and the
+# package fingerprint's command on the server, which a Slurm head node has from
+# roles/slurm and roles/os_updates; a user to log in on a node; and on Rocky Linux 9
+# another number than the images' 101 for the group ssh-keysign runs as, as a server
+# has that made the group before the package fixed its number.
 - name: Prepare
   hosts: warewulf-server
   become: true
@@ -21,3 +24,23 @@
         create_home: false
         shell: /sbin/nologin
       when: ansible_facts.os_family == 'RedHat'
+
+    - name: Install the package fingerprint's command
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../../os_updates/files/os-updates-metrics"
+        dest: /usr/local/sbin/os-updates-metrics
+        mode: "0755"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Make a user of the server's
+      ansible.builtin.user:
+        name: tester
+        create_home: false
+        shell: /bin/bash
+
+    - name: Give the host keys' group another number than the images'
+      ansible.builtin.group:
+        name: ssh_keys
+        gid: 970
+        system: true
+      when: ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9'

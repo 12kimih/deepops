@@ -12,6 +12,7 @@ use ct_slurm::acting::{self, On};
 use ct_slurm::jobs::label;
 use ct_slurm::states::{JobState, rule_cancel_comment};
 use ct_slurm::{Error, Slurm};
+use ct_sys::accounts;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 
@@ -116,7 +117,8 @@ pub enum Outcome {
 
 /// The record of the job meant, read here just before; None for one that is left alone, since it no
 /// longer runs (or waits) or is not what was judged. An error for one Slurm does not have, names
-/// otherwise or says is not the person's, and for one that would take others with it.
+/// otherwise or says is not the person's, for a person without a name (nobody could be told), and
+/// for one that would take others with it.
 fn found(slurm: &Slurm, target: Target<'_>) -> Result<Option<Json>, Error> {
     let not = |why: String| Error::NotOneJob(why);
     let jobs = if target.same.is_some() {
@@ -129,6 +131,16 @@ fn found(slurm: &Slurm, target: Target<'_>) -> Result<Option<Json>, Error> {
     let now = label(job);
     if let Some(label) = target.label.filter(|label| *label != now) {
         return Err(not(format!("it is {now} now, not {label}")));
+    }
+    if let Some(judged) = target.user.filter(|user| accounts::is_unnamed(user)) {
+        let judged = if judged.is_empty() {
+            "none given"
+        } else {
+            judged
+        };
+        return Err(not(format!(
+            "whose it is has no name ({judged}): the directory did not answer"
+        )));
     }
     let user = job.get("user_name").text();
     if let Some(judged) = target.user.filter(|judged| *judged != user) {

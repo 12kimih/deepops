@@ -174,7 +174,7 @@ Why: A job Slurm judged never to run is judged anew before its rule cancels it (
 
 {name} failed in Rust on {host}, and {program} went back to the Python there (severity `warning`)
 
-Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `cluster-tools-side again {program}` on the host.
+Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `/usr/local/sbin/cluster-tools-side again {program}` on the host.
 
 Evidence: Verdict, Also failed.
 
@@ -192,7 +192,7 @@ Evidence: Unit, Fails so on, Host up for.
 
 {program} is held back on the Python on {host} (severity `info`, after `1d`)
 
-`cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
+`/usr/local/sbin/cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `/usr/local/sbin/cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
 
 Evidence: Held back on.
 
@@ -200,7 +200,7 @@ Evidence: Held back on.
 
 {host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `5m`)
 
-The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again {program}`.
+The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `/usr/local/sbin/cluster-tools-side again {program}`.
 
 Evidence: Held back on, Host up for.
 
@@ -219,6 +219,24 @@ Evidence: Runs in Python on.
 Its work may have grown since: run both beside each other (`rust/tools/shadow.py run {program}`, rust/SHADOW.md) before blaming the Rust.
 
 Evidence: Last run.
+
+### ClusterToolsShadowDiffers
+
+The Rust of {program} said otherwise than its Python in a shadow on {host} (severity `warning`)
+
+Nothing was changed by it. `/usr/local/sbin/cluster-tools-shadow show {program}` on {host}, as root, has the lines, with a sign for each name. A difference of the port is mended in the Rust, and the alert ends when the mended one is live there. One of the host's own is ended by `/usr/local/sbin/cluster-tools-shadow settled {program} WHY`, as root: the program's days begin again. Until then keep the program off cluster_tools_lib_rust_programs.
+
+Evidence: Differed on, Same on.
+
+Why: The shadows a host runs by itself (roles/cluster_tools_lib tasks/shadow.yml, rust/SHADOW.md): the Rust and the Python of a program on one moment of this host, neither of which can act.
+
+### ClusterToolsShadowBlind
+
+The shadow of {program} on {host} compares nothing: {verdict} (severity `info`, class `backlog`, after `1d`)
+
+`journalctl -u cluster-tools-shadow` and `/usr/local/sbin/cluster-tools-shadow show {program}` on the host say why. `write refused`: the program writes a file that rust/tools/shadow.py does not know (WRITTEN). `not run`: there was no box, or its Python here is not the judged one.
+
+Evidence: So on.
 
 ## container-storage.yml
 
@@ -970,6 +988,16 @@ Evidence: Servers of the host (1 answers).
 
 Why: A name server of /etc/resolv.conf that answers nothing: every name still resolves, through the next one, after the libc's five seconds for this one, so nothing fails and every lookup is slow.
 
+### HostRebootsOften
+
+{host} booted {value} times within a day (severity `warning`, after `5m`)
+
+Its journal is in memory, so nothing on {host} says whether it shut down before. If nobody rebooted it, it crashes over and over and takes new jobs each time: `scontrol update nodename={host} state=drain reason=<why>`, then `ipmitool sel elist` there and what log search has of it before each boot.
+
+Evidence: Last boot.
+
+Why: A host whose journal is in memory (host_evidence_boots_judged 0) forgets each boot, so neither its health check (roles/nhc check_unclean_boots) nor HostBootedAfterCrash tells a crash from a reboot: its boots are counted here, whatever began them.
+
 ### HostBootedAfterCrash
 
 {host} went down without shutting down and booted at {value} (severity `warning`, after `5m`)
@@ -978,7 +1006,7 @@ Power lost, a crash or a reset. `journalctl -b -1 -e` on {host} ends where it st
 
 Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
 
-Why: A host that went down without shutting down (its login records have no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
+Why: A host that went down without shutting down (its journal has no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 
 ### HostServiceRestarted
 
@@ -1530,9 +1558,9 @@ Evidence: Not responding since, Slurm state.
 
 ### NodeRecoveryUnasked
 
-node-recovery cannot tell whether {node} is alive: its ping could not ask, so it is left alone (severity `warning`, after `5m`)
+node-recovery cannot tell whether {node} is alive: it could not be asked, so it is left alone (severity `warning`, after `5m`)
 
-`journalctl -u node-recovery` on {host} has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC.
+`journalctl -u node-recovery` on {host} says on which way and why: no ping there, no route to the node, an address nobody knows (NodeAddr) or a network that filters. Until that is right the node is not cycled, dead or not: look at it through its BMC.
 
 Evidence: Not responding since, Slurm state.
 
@@ -2370,9 +2398,9 @@ Why: A job holding a number of GPUs on a node outside the per-node counts the su
 
 Job {job_id} of {user} can never run as asked (severity `info`, class `user`, after `1h`)
 
-Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to {user}. `scontrol show job {job_id}` shows the request.
+No node of its partitions can hold it (Slurm's BadConstraints at priority 0, or more CPUs than a job without GPUs may have there). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs); one submitted before slurm.conf or the submit policy last changed is first offered to its other partitions, and {user} told of a cancel. `scontrol show job {job_id}` shows the request.
 
-Why: A job Slurm judged never to run as asked (cluster_tools.metrics slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0), as after a change of the nodes, partitions or GPU types took away what it asks for. It would wait for good and count against its person's queued jobs. The hour leaves time to give back what a change took by mistake; then the run that tells people (cluster_tools.usage_report alerts) cancels it (cluster_cancel_unrunnable_jobs). No DM: the job never ran (person_alerts.QUIET); the administrators' record of notices has the cancel.
+Why: A job Slurm judged never to run as asked (cluster_tools.metrics slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0, or more CPUs than its partitions let a job without GPUs have, which Slurm tries for ever), as after a change of the nodes, partitions or GPU types took away what it asks for. It would wait for good and count against its person's queued jobs. The hour leaves time to give back what a change took by mistake; then the run that tells people (cluster_tools.usage_report alerts) cancels it (cluster_cancel_unrunnable_jobs). One submitted before slurm.conf or the submit policy last changed is first offered to the other partitions that may hold it, and its person told of a cancel; of any other none is told, the job never ran (person_alerts.QUIET). The administrators' record of notices has each cancel.
 
 ### GpuStuck
 
@@ -2388,7 +2416,7 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 {value} Slurm jobs have another {what} than their GPUs or CPUs should bring (severity `warning`, after `5m`)
 
-The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has.
+The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right as root, all in one: `scontrol update JobId=<id> CPUsPerTask=<CPUs of its GPUs / tasks> NumCPUs=<CPUs of its GPUs> MinMemoryCPU=<DefMemPerCPU>` (a CPU job: MinMemoryCPU alone); a running one keeps what it has.
 
 Evidence: Share of the default.
 

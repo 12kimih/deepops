@@ -22,13 +22,13 @@ most as old as systemd's. A tree past BUDGET entries is measured over the first 
 Python 3.9 or newer, standard library only.
 """
 
-import glob
 import os
 import re
 import stat
 from collections import namedtuple
 
 from . import cleanup
+from .files import matching
 from .prom import key
 
 # Lines whose age cleans (tmpfiles.d(5): "The age field only applies to lines starting
@@ -118,7 +118,7 @@ def oldest(rule, budget=BUDGET):
                     found.append(t)
         return False
 
-    for top in sorted(glob.glob(rule.path)):
+    for top in matching(rule.path):
         try:
             dev = os.lstat(top).st_dev
         except OSError:

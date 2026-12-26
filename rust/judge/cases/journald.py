@@ -248,6 +248,10 @@ def cases():
         (top / "tree/n1").chmod(0)
         (top / "tree/n2/2026-12-25").chmod(0)
 
+    def barred(top):
+        stood(top)
+        (top / "tree").chmod(0)
+
     def unread(top):
         stood(top)
         (top / "conf/deepops-rsyslog-server.conf").chmod(0)
@@ -261,6 +265,8 @@ def cases():
         ("a log server's tree that is not there", "e nothing - - - mM:90d\n", stood),
         ("a log server's tree by a pattern", "e t* - - - mM:90d\n", stood),
         ("a log server's tree partly closed", "e tree - - - mM:90d\n", shut),
+        ("a log server's tree nobody may read", "e tree - - - mM:90d\n", barred),
+        ("a log server's tree nobody may read, by a pattern", "e tree/n* - - - mM:90d\n", barred),
         ("a log server's rule nobody may read", "e tree - - - mM:90d\n", unread),
         ("a log server's rule of no age", "e tree - - - soon\n", stood),
     ):
@@ -335,7 +341,8 @@ BREAKS = [
     ("tmpfiles_age", "stat.S_ISSOCK(st.st_mode)", "False"),
     ("tmpfiles_age", "return max(picked) if picked else None", "return min(picked) if picked else None"),
     ("tmpfiles_age", "and not _has_entries(child)", ""),
-    ("tmpfiles_age", "for top in sorted(glob.glob(rule.path)):", "for top in [rule.path]:"),
+    ("tmpfiles_age", "for top in matching(rule.path):", "for top in [rule.path]:"),
+    ("journald", "except (FileNotFoundError, NotADirectoryError):", "except OSError:"),
     ("tmpfiles_age", 'rstrip("!-=~^+")', 'rstrip("!-")'),
     ("tmpfiles_age", '"w": 604800', '"w": 60480'),
     ("tmpfiles_age", "return min(found) if found else None", "return found[0] if found else None"),

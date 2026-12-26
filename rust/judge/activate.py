@@ -4,8 +4,9 @@ socket (sd_listen_fds(3)), and asks it what PLAN says; a Case.through.
 The socket is the file `sock`, its descriptor 3 in the program. PLAN is a JSON list of clients,
 each with "at" (seconds after the start), "say" (what it sends) and what else it does: "wait"
 seconds before it sends, "hold" to send nothing and stay so long, "leave" to close without
-reading, "deaf" to stay so many seconds without reading. What a client was answered is in the file answers/N, N its place in PLAN; of one that holds
-or is deaf, whether the program had let go of it by then."""
+reading, "deaf" to stay so many seconds without reading, "trickle" to send a byte every half
+second for so long. What a client was answered is in the file answers/N, N its place in PLAN; of
+one that holds, is deaf or trickles, whether the program had let go of it by then."""
 
 import json
 import os
@@ -39,6 +40,16 @@ def ask(number, client):
         time.sleep(client.get("wait", 0))
         if "hold" in client:
             time.sleep(client["hold"])
+            left(number, s)
+            return
+        if "trickle" in client:
+            until = time.monotonic() + client["trickle"]
+            try:
+                while time.monotonic() < until:
+                    s.send(b"n")
+                    time.sleep(0.5)
+            except OSError:  # it was let go
+                pass
             left(number, s)
             return
         s.sendall(client["say"].encode("latin-1"))

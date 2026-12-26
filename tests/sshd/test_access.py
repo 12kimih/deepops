@@ -7,6 +7,7 @@ import getpass
 import grp
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import bounds  # noqa: E402
 import role_tasks  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
 ROSTER = {
@@ -44,6 +46,7 @@ def variables(**site):
         "ansible_managed": "test",
         "ansible_facts": facts,
         "people": ROSTER,
+        "cluster_bot_access_logins": [],
         **site,
     }
 
@@ -120,6 +123,26 @@ class Checks(unittest.TestCase):
         text = dropin(**HEAD, sshd_admins_only_logins=["svc", "vendor"])
         self.assertIn("Match Group *,!wheel User *,!root,!vendor,!svc\n", text)
 
+    def test_the_cluster_bot_is_let_in_by_the_list_of_its_way_in(self):
+        """The bot was refused on its own controller, whose sshd lets administrators in
+        alone, after compute nodes had refused it by a list of their own (2026-12-26)."""
+        text = dropin(**HEAD, cluster_bot_access_logins=["cluster-bot"])
+        self.assertIn("Match Group *,!wheel User *,!root,!vendor,!cluster-bot\n", text)
+
+    def test_every_gate_that_names_who_may_log_in_knows_the_bot(self):
+        """A role that lets only listed accounts log in reads the bot's from the one list."""
+        gate = re.compile(r"^(?!\s*#).*(DenyUsers \*|pam_listfile\.so .*sense=allow|pam_access\.so)", re.M)
+        files = [str(p.relative_to(ROOT)) for p in tracked("roles") if "molecule" not in p.parts]
+        text = {p: (ROOT / p).read_text(errors="replace") for p in files}
+        roles = {
+            p.split("/")[1] for p in files if p.endswith((".yml", ".j2", ".conf")) and gate.search(text[p])
+        }
+        self.assertGreaterEqual(roles, {"sshd", "slurm"})
+        for role in sorted(roles):
+            with self.subTest(role=role):
+                own = [text[p] for p in files if p.startswith(f"roles/{role}/")]
+                self.assertTrue(any("cluster_bot_access_logins" in t for t in own))
+
     def test_off_writes_no_block(self):
         self.assertNotIn("DenyUsers", dropin())
         self.assertNotIn("sshd-admins-only", value("sshd_items", sshd_package_files={}))
@@ -156,6 +179,7 @@ class WhoRunsThePlaybooks(unittest.TestCase):
             "people_deployers": list(deployers),
             "deepops_admin_group": "no-such-group",
             "sshd_door_users": [],
+            "cluster_bot_access_logins": [],
             "sshd_admins_only_logins": [],
             **site,
         }

@@ -92,7 +92,7 @@ fn act(given: &Given) -> Result<u8, Failure> {
     // One look at a time (the timer's, a person's): two would diagnose one node at once.
     let mut turn = config.state_file.clone().into_os_string();
     turn.push(".look");
-    let _turn = match files::hold(&PathBuf::from(turn), NAME, Some(Duration::ZERO))? {
+    let _turn = match files::hold(&PathBuf::from(turn), NAME, Duration::ZERO)? {
         Hold::Ours(turn) => turn,
         Hold::Theirs(holder) => {
             let busy = format!("another look is under way: {holder}");

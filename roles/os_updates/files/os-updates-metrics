@@ -91,11 +91,16 @@ reboot_flag=${OS_UPDATES_REBOOT_FLAG:-/var/run/reboot-required}  # overridable f
 reboot_stamp=${OS_UPDATES_RUN:-/run}/os-updates-reboot-required-since
 # The RHEL family's packages write no flag; its answer is needs-restarting's, which exits
 # 1 and says so for a core package newer than the boot (and 1 for an error, so the words
-# count). The flag counts there too: a role asks for a reboot through it.
+# count). The flag counts there too: a role asks for a reboot through it. dnf waits for the
+# lock another dnf holds, though it reads nothing that one writes: dnf-makecache.timer over a
+# slow link held it past this unit's minute, and a deploy failed at recording what it did
+# (2026-12-26). It is told not to, and the last answer stands until the next publish.
 reboot_asked() {
     [ -f "$reboot_flag" ] && return 0
     [ "$family" = dnf ] || return 1
-    LC_ALL=C dnf -q -C needs-restarting --reboothint 2>/dev/null | grep -q '^Reboot is required'
+    said=$(LC_ALL=C dnf -q -C --setopt=exit_on_lock=True needs-restarting --reboothint 2>/dev/null) && rc=0 || rc=$?
+    [ "$rc" != 200 ] || { [ -s "$reboot_stamp" ]; return; }
+    printf '%s\n' "$said" | grep -q '^Reboot is required'
 }
 reboot_state() {
     if reboot_asked; then

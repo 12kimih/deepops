@@ -20,9 +20,9 @@ Python, and with them every module they import.
 ## What is ported, and in what order
 
 [`port.toml`](port.toml) puts every module of the `cluster_tools` package in one package of work, and
-`tools/port_map.py check` (a part of `tools/check.sh lint`) holds it to the imports as they are: a new
-module without a package and a package that stands on one of its own wave fail, for whoever changes the
-Rust next; the Python's own commits wait for none of it.
+`tools/port_map.py check` (a part of `tools/check.sh lint`) says where the imports have left it: a new
+module without a package, and a package that stands on one of its own wave. It refuses nobody for them: a
+module the map does not name is not ported, and what imports it runs in Python until it is judged.
 
 The packages of one wave share no file and no crate, so each has one agent:
 
@@ -161,6 +161,9 @@ Three parts of the judge are for what a run of one program with its files cannot
   time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
   that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
   then live ten times as fast, each limit still met before or after the same things.
+- **Several asked at once**: which call came first says nothing where a program asks several hosts at a
+  time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
+  answers by whom it is asked for, not by its turn.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
@@ -243,7 +246,7 @@ judged by `judge/probe.py`, which calls each pair with the same values at every 
 
 **Each program is judged by itself.** What a judgement proves holds for three things as they were: the
 program's Python with every module of the package it can load, its crate with those it stands on (and
-`Cargo.lock` and the toolchain), and its cases. `tools/judged.py` makes one word of the three, the mark,
+the toolchain, and what of `Cargo.lock` the hosts' binary is built from), and its cases. `tools/judged.py` makes one word of the three, the mark,
 and keeps the marks of a run that differed nowhere under the commit it judged (`refs/rust-judged/`, in
 this clone alone). A program is judged as long as its mark is there, and that of each module it can load
 that has cases of its own. So:
@@ -251,11 +254,14 @@ that has cases of its own. So:
 - A change of the Python puts behind exactly the programs that can load what it changed. They run in
   Python on every host until the port follows and is judged; no check of anybody's fails for it.
   `tools/judged.py programs` says of each what put it behind.
-- A change of a shared crate, of `Cargo.lock` or of the toolchain puts every program behind, one of a
-  package's crate that package and those that stand on it.
-- `tools/check.sh ready`, a step of the full check, refuses a push that changes a program's Rust or
-  cases and has no judgement of it. It looks up marks and takes seconds; the judging is done before,
-  in a job.
+- A change of a shared crate, of the toolchain or of a dependency the binary uses puts every program
+  behind, one of a package's crate that package and those that stand on it. A crate of another binary of
+  the workspace puts none behind.
+- A shared function that the probe finds to differ keeps back the programs that load the module it is
+  in; the others of that run are recorded.
+- `tools/check.sh ready`, a step of the full check, says which programs a push puts behind, and warns of
+  one the site runs in Rust, which the next deploy puts back on the Python. It refuses nothing: Python is
+  what such a program runs in, and the job a push starts judges what is open.
 - `tools/release_build.py` builds the binary of a commit and names the programs that are judged in it: a
   deploy gives a host the Rust of these alone ([SWITCH.md](SWITCH.md)).
 
@@ -310,7 +316,6 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
-| fs_usage, nfsd_usage: bpftrace closes its output and does not end | waited for without a bound | killed after 5 s | a bound on every wait |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
 | disk_quota, scratch_space, shared_data: sizes whose sum is past 8 EiB (a person's sparse files) | counted on | the largest figure, 8 EiB less a byte | a figure has 64 bits, and none may end the run |
@@ -344,7 +349,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | slurm_backup, ldap_backup: "timed out after 0.99995 seconds" where nothing is captured | what was left when the wait began | "after 1 seconds" | - |
 | slurm_backup: the restore test of a bz2 or xz archive | opens it | "file could not be opened successfully" | the program writes gzip alone |
 | package_mirror: extended attributes of the metadata | copied | not copied | the hosts read the mirror by path and nothing sets any; labels and default ACLs are inherited from the directory. Not tried on a host with SELinux |
-| node_recovery: an address past ASCII | looked up in its IDNA form | the run ends with an error and cycles nothing | no node has one, and the error is the safe side |
+| node_recovery: an address past ASCII, or with a part that is empty or too long | looked up in its IDNA form, or refused in the codec's words | asked for as it is, in the C library's words | no node has one; either way it is left alone |
+| slurm_backup, ldap_backup: a dead run's directory that cannot be removed | a line for each entry that stays | one line, for the first | the run goes on either way |
 | maintenance_window: why a rehearsal cannot read the live config | the Python's words | other words | - |
 | rolling_updates: an answer of Prometheus' of success without a result | a traceback | the updates are unknown | as the first row |
 | status_mail: a mail server's refusal | with the name of Python's exception class (`SMTPDataError: (552, b'too big')`) | without it | as the first row |

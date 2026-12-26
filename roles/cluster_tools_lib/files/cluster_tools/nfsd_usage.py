@@ -44,6 +44,7 @@ from collections import defaultdict
 
 from . import config, proc
 from .cleanup import unescape_mount
+from .cli import run_main
 from .files import write_textfile
 from .prom import label_value as label
 
@@ -192,7 +193,7 @@ def run(cfg, once=None):
                 elif time.time() - started >= once:
                     break
             else:
-                print(f"nfsd-usage: bpftrace exited {child.wait()}", file=sys.stderr)
+                print(f"nfsd-usage: bpftrace {proc.ending(child)}", file=sys.stderr)
                 return 1
     except proc.TimeoutExpired as e:
         print(f"nfsd-usage: bpftrace printed nothing for {e.timeout} s: stopped", file=sys.stderr)
@@ -216,7 +217,7 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"nfsd-usage: {e}", file=sys.stderr)
         return 2
-    return run(cfg, once=int(argv[2]) if len(argv) == 3 else None)
+    return run_main("nfsd-usage", lambda: run(cfg, once=int(argv[2]) if len(argv) == 3 else None))
 
 
 if __name__ == "__main__":

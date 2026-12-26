@@ -258,7 +258,7 @@ upstreams:
         code: [roles/sshd/tasks/package_config.yml#Find the package's configuration files changed or gone, roles/sshd/tasks/package_config.yml#Read them from the installed version's own package, roles/sshd/files/package-config#rpm2archive]
         verdict: conforms
       - id: el-keysign
-        text: 'Host-based clients need EnableSSHKeysign yes in the global ssh_config and ssh-keysign installed (ssh-keysign(8)): the openssh package ships it on Rocky Linux 9, openssh-keysign (AppStream) on 10.'
+        text: 'Host-based clients need EnableSSHKeysign yes in the global ssh_config and ssh-keysign installed (ssh-keysign(8)): the openssh package ships it on Rocky Linux 9, openssh-keysign (AppStream) on 10. How it reads the private host keys is the packages'' own, and the role leaves their owners and modes alone: setgid ssh_keys and keys root:ssh_keys 0640 on 9, setuid root and keys root:root 0600 on 10, whose openssh-server upgrade takes the group off older keys (openssh.spec, sshd-keygen, ssh-host-keys-migration.sh).'
         source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/ssh-keysign.8"
         code: [roles/sshd/vars/main.yml#_sshd_keysign_packages, roles/sshd/tasks/hostbased.yml#Let the members' clients sign with their host key]
         verdict: conforms

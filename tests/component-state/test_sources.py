@@ -45,6 +45,12 @@ def whole(play):
     return roles, tasks
 
 
+def records(play):
+    """Whether PLAY ends with the record of what a play deployed."""
+    args = (play.get("post_tasks") or [{}])[-1].get("ansible.builtin.include_role") or {}
+    return (args.get("name"), args.get("tasks_from")) == ("component_record", "sources")
+
+
 class Sources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -231,24 +237,64 @@ class Sources(unittest.TestCase):
         ]
         self.assertEqual(left, [])
 
-    def test_every_play_that_applies_one_records_at_its_end(self):
-        """The record is the play's last post_task, so it runs after its roles, tasks and
-        (flushed first) handlers; it names the roles the tasks include whole, which
-        the play's own roles are not."""
+    def test_what_a_playbook_applies_is_recorded_once_it_is_finished(self):
+        """The record is a play's last post_task, so it runs after its roles, tasks and
+        (flushed first) handlers. It names the roles the play's tasks include whole, which
+        its own roles are not, and those an earlier play applied and left to it."""
+        for rel, plays in self.files().items():
+            left = set()
+            for play in plays:
+                roles, tasks = whole(play)
+                also = {r for r in tasks if r in self.recorded}
+                with self.subTest(playbook=rel, play=play.get("name") or play.get("hosts")):
+                    if not records(play):
+                        left |= also | roles & self.recorded
+                        continue
+                    said = play["post_tasks"][-1].get("vars", {}).get("component_record_sources_also", [])
+                    self.assertEqual(len(said), len(set(said)))
+                    self.assertGreaterEqual(set(said), also | left, "component_record_sources_also")
+                    left = set()
+            self.assertEqual(left, set(), f"{rel}: applied and recorded by no play")
+            said = {r for play in filter(records, plays)
+                    for r in play["post_tasks"][-1].get("vars", {}).get("component_record_sources_also", [])}  # fmt: skip
+            named = {
+                r
+                for r in self.recorded
+                if re.search(rf"\b(name|role): {re.escape(r)}\b", self.tree.text(rel))
+            }
+            self.assertLessEqual(said, named, f"{rel}: records a role it never names")
+
+    def files(self):
+        out = {}
         for rel, play in self.plays:
-            roles, tasks = whole(play)
-            also = [r for r in tasks if r in self.recorded]
-            if not (roles & self.recorded or also):
-                continue
-            with self.subTest(playbook=rel, play=play.get("name") or play.get("hosts")):
-                last = (play.get("post_tasks") or [{}])[-1]
-                args = last.get("ansible.builtin.include_role") or {}
-                self.assertEqual(
-                    (args.get("name"), args.get("tasks_from")), ("component_record", "sources"),
-                    "end the play with the record (post_tasks, last)",
-                )  # fmt: skip
-                said = (last.get("vars") or {}).get("component_record_sources_also", [])
-                self.assertEqual(sorted(said), sorted(also), "component_record_sources_also")
+            out.setdefault(rel, []).append(play)
+        return out
+
+    # The playbooks with a play after their first record that neither records what it did nor
+    # stops every host where it fails, before one that records: why its failure is not unseen.
+    AFTER = {
+        "playbooks/provisioning/warewulf-image.yml": "its first play records the nodes' facts, which it "
+        "ran whole; an image whose close failed stays mounted, and warewulf-image-metrics then keeps the "
+        "series it had, so NodeImageBehind goes on",
+        "playbooks/slurm-cluster/slurm-cluster-rename.yml": "the last play only restarts slurmd and sackd: "
+        "one that does not come back is a unit that failed and a node Slurm has down, each alerted",
+        "playbooks/slurm-cluster/slurm-upgrade.yml": "each play records the hosts it upgraded; the job test "
+        "after them asks the cluster and installs nothing, and is asked again by validate_slurm.py",
+        "playbooks/utilities/nvidia-driver-switch.yml": "it records roles/facts alone; the driver is judged "
+        "by its version (ComponentVersionNotPinned), and the last play compares the hosts and changes none",
+    }
+
+    def test_no_play_after_the_record_fails_unseen(self):
+        """2026-12-26: cluster-bot.yml recorded the bot, then its last play proved that it
+        reached no host; the next deploy found nothing behind."""
+        unseen = set()
+        for rel, plays in self.files().items():
+            first = next((i for i, play in enumerate(plays) if records(play)), len(plays))
+            for i, play in enumerate(plays[first + 1 :], first + 1):
+                stops = play.get("any_errors_fatal") and any(map(records, plays[i + 1 :]))
+                if not records(play) and not stops:
+                    unseen.add(rel)
+        self.assertEqual(unseen, set(self.AFTER), "record at the playbook's end, or say here why not")
 
 
 class PlayRoles(unittest.TestCase):

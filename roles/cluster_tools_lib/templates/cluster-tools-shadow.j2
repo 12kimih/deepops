@@ -1,0 +1,4 @@
+#!/bin/sh
+{{ ansible_managed | comment }}
+# rust/tools/shadow_watch.py: status, show PROGRAM, settled PROGRAM WHY; turn is the timer's.
+exec {{ cluster_tools_lib_python }} -I -B {{ _cluster_tools_lib_shadow_tool }}/shadow_watch.py "$@"

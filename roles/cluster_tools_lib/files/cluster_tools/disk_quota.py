@@ -131,7 +131,6 @@ Python 3.9 or newer, standard library only.
 """
 
 import csv
-import glob
 import io
 import json
 import os
@@ -146,7 +145,7 @@ from pathlib import Path
 from . import cleanup, config, disk_increase, proc, sizes, state, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
-from .files import write_atomic, write_textfile
+from .files import matching, write_atomic, write_textfile
 from .prom import key, render
 
 MOUNTS = "/proc/self/mounts"
@@ -559,7 +558,7 @@ class Host:
         return cleanup.scandir(path)
 
     def glob(self, pattern):
-        return sorted(p for p in glob.glob(pattern) if os.path.isdir(p) and not os.path.islink(p))
+        return [p for p in matching(pattern) if os.path.isdir(p) and not os.path.islink(p)]
 
     def owner(self, uid):
         try:
@@ -1075,7 +1074,7 @@ def space(host, cfg, now):
 def increase_round(host, cfg, now):
     """The increases' round of the metrics run."""
     settings = cfg["increase"]
-    with state.locked(settings["state"], disk_increase.empty()) as doc:
+    with state.locked(settings["state"], disk_increase.empty(), who="disk-quota") as doc:
         disk_increase.advance(doc, now, settings["rule"], space(host, cfg, now))
 
 

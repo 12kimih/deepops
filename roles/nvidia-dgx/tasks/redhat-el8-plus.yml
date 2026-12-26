@@ -149,8 +149,10 @@
     state: present
   when: dgx_redhat_install_cachefilesd
 
-- name: Populate Red Hat DGX service facts
-  ansible.builtin.service_facts:
+- name: Look for the Red Hat DGX services
+  installed:
+    services: "{{ dgx_redhat_services + dgx_redhat_fabricmanager_services }}"
+  register: dgx_redhat_units
 
 - name: Enable available Red Hat DGX services
   ansible.builtin.systemd:
@@ -159,4 +161,4 @@
     enabled: true
     daemon_reload: true
   loop: "{{ dgx_redhat_services + (dgx_redhat_fabricmanager_services if dgx_redhat_platform.nvswitch else []) }}"
-  when: item in ansible_facts.services | services_installed
+  when: item in dgx_redhat_units.services | services_installed

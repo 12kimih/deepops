@@ -65,7 +65,6 @@ def cases():
                 **base,
                 **(files or {}),
             }
-            own = {k: v for k, v in kw.items() if k != "uncaught" or action == "apply"}
             out.append(
                 Case(
                     f"{action}: {name}",
@@ -73,8 +72,7 @@ def cases():
                     (action, "config.json"),
                     ENV,
                     given,
-                    fakes=own.pop("fakes", "devices"),
-                    **own,
+                    **{"fakes": "devices", **kw},
                 )
             )
 
@@ -132,7 +130,7 @@ def cases():
     for path in names:
         both(f"a path of {path}", keys={"settings": [{"path": path, "value": "performance"}]})
     for textfile in ("/proc/x.prom", "config.json/x.prom"):
-        both(f"a textfile of {textfile}", keys={"textfile": textfile}, uncaught="power-policy")
+        both(f"a textfile of {textfile}", keys={"textfile": textfile})
     link_cases(both)
     gpu_cases(both)
     for seed in range(40):
@@ -220,6 +218,13 @@ def link_cases(both):
         knobs,
         prepare=lambda top: (top / at / "0000:01:00.0/link/l1_aspm").chmod(0o444),
     )
+
+    both(
+        "devices nobody may list",
+        prepare=lambda top: ((top / at).mkdir(parents=True, exist_ok=True), (top / at).chmod(0)),
+    )
+    both("knobs nobody may list", knobs, prepare=lambda top: (top / at / "0000:01:00.0/link").chmod(0))
+    both("CPUs nobody may list", prepare=lambda top: (top / "sys/devices/system/cpu").chmod(0))
 
     def bridged(top):
         """Ports and what is behind them, as sysfs has them: links to a tree."""

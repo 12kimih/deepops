@@ -102,9 +102,9 @@ impl Ledger {
 
     /// The ledger to this process alone, in a directory open to nobody else: the lock is the first
     /// file in it, and would have one made with the default mode.
-    fn hold(&self) -> Result<files::Hold, Failure> {
+    fn hold(&self) -> Result<files::Held, Failure> {
         make_private(&self.path)?;
-        files::hold(&self.path, "actions", None)
+        files::alone(&self.path, "actions", files::COUNT_WAIT)
     }
 
     /// The people of the file; none of a missing one, of one that is damaged (set aside) and of a

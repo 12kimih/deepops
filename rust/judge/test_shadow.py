@@ -198,6 +198,9 @@ def whole(top):
     prom, place = top / "run/prom", top / "private"
     for path in (prom, place):
         path.mkdir(parents=True)
+    world.called(
+        world.libc.mount(b"none", os.fsencode(place), b"tmpfs", 2 | 4 | 8, b"mode=755")
+    )  # /run as Ubuntu has it
     (prom / "neighbours.prom").write_text("live 1\n")
     config = {"networks": ["10.9.0.0/16"], "hosts": {}, "recent_seconds": 900}
     (top / "config.json").write_text(json.dumps(config))

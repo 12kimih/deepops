@@ -39,10 +39,13 @@ LIMIT = re.compile(
     r"|MemorySwapMax|TasksMax|CPUSchedulingPolicy|CPUAffinity)=",
     re.M,
 )
-# A limit with a purpose the budget does not serve: unit -> its directive.
+# A limit with a purpose the budget does not serve: unit -> its directives.
 KEEPS = {
-    "roles/disk_quota/templates/disk-quota-scan.service.j2": "MemoryHigh",
-    "roles/scratch_space/templates/scratch-space-purge.service.j2": "MemoryHigh",
+    "roles/disk_quota/templates/disk-quota-scan.service.j2": {"MemoryHigh"},
+    "roles/scratch_space/templates/scratch-space-purge.service.j2": {"MemoryHigh"},
+    # Never a service's normal work: it gives way to all of them, and its copies in memory end it
+    # and none of them (docs/deepops/service-budget.md).
+    "roles/cluster_tools_lib/templates/cluster-tools-shadow.service.j2": {"CPUWeight", "MemoryMax"},
 }
 
 
@@ -89,12 +92,13 @@ class ServiceBudget(unittest.TestCase):
         found, used = [], set()
         for where, text in units():
             for directive in LIMIT.findall(text):
-                if KEEPS.get(where) == directive:
-                    used.add(where)
+                if directive in KEEPS.get(where, ()):
+                    used.add((where, directive))
                 else:
                     found.append(f"{where}: {directive}=")
         self.assertEqual(found, [], "a service shares the budget: no limit of its own")
-        self.assertEqual(used, set(KEEPS), "an exception no unit needs any more")
+        kept = {(where, directive) for where, directives in KEEPS.items() for directive in directives}
+        self.assertEqual(used, kept, "an exception no unit needs any more")
 
     def test_the_units_found_are_the_ones_meant(self):
         texts = dict(units())

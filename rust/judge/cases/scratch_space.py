@@ -430,6 +430,7 @@ def running():
     for name, jobs in {
         "none": (), "alice's": [("alice", ["RUNNING"])], "alice's to start": [("alice", ["PENDING"])], "alice's configuring": [("alice", ["RUNNING", "CONFIGURING"])], "alice's completing": [("alice", ["COMPLETED", "COMPLETING"])], "suspended": [("alice", ["SUSPENDED"])],
         "ended": [("alice", ["COMPLETED"])], "carol's, of vision": [("carol", ["RUNNING"])], "a stranger's": [("dave", ["RUNNING"])], "several": [("carol", ["RUNNING"]), ("alice", ["RUNNING"]), ("bob", ["RUNNING"])], "of no state": [("alice", [])],
+        "one of a number, not a name": [("1001", ["RUNNING"])], "one of nobody's name, ended": [("", ["COMPLETED"])],
         "no JSON": "{", "of another shape": "[]", "nothing": "", "without fields": '{"jobs": [{"user_name": "alice"}]}',
     }.items():  # fmt: skip
         for state, planned in (("come", COME), ("deferred", come(deferred=AT - 60 * DAY))):
@@ -991,6 +992,7 @@ def made_up():
 
 
 BREAKS = [
+    ('scratch_space', 'None if any(map(unnamed, users)) else users', 'users'),
     ("config", '"null" if k is type(None) else k.__name__', "k.__name__"),
     ("scratch_space", '(cfg[key].rstrip("/") for key in', "(cfg[key] for key in"),
     ("scratch_space", 'return f"{escape(name)}/{why}"', 'return f"{name}/{why}"'),

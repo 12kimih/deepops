@@ -18,6 +18,8 @@ fingerprint and what the image was deployed from, as node_exporter textfile metr
   warewulf_image_recorded{image} 0 or 1           whether that record says anything: an image
                                                   built before it did holds none
 
+METRICS_COMMAND "" (a server without roles/os_updates' metrics): the first alone.
+
 A node whose own fingerprint (os_updates_packages_digest_info) is not its image's runs an
 earlier build of it, or a package changed on it by hand: NodeImageNotBooted says so, and
 the alerts that compare hosts leave it out until it boots the image
@@ -199,8 +201,10 @@ def main(argv=None):
     textfile, metrics_command, chroot_dir, record = argv
     try:
         by_node = node_images(wwctl("node", "list", "--json"), wwctl("profile", "list", "--json"))
-        by_image = digests(set(by_node.values()), metrics_command, chroot_dir, kept(textfile))
-        by_source = sources(by_node, metrics_command, chroot_dir, record, kept_sources(textfile))
+        by_image = by_source = {}
+        if metrics_command:
+            by_image = digests(set(by_node.values()), metrics_command, chroot_dir, kept(textfile))
+            by_source = sources(by_node, metrics_command, chroot_dir, record, kept_sources(textfile))
         write(textfile, render(by_node, by_image, by_source))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         print(f"warewulf-image-metrics: {e}", file=sys.stderr)

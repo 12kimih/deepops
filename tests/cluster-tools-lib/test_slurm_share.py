@@ -1,5 +1,6 @@
 """cluster_tools.slurm_share and the tools' side of it (cluster_tools.slurm.shared)."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -7,6 +8,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -132,6 +134,33 @@ class OverTheSocket(unittest.TestCase):
             silent.connect(self.path)
             thread.join(5)
         self.assertFalse(thread.is_alive())
+
+    def test_a_client_that_trickles_its_request_holds_nobody_up(self):
+        """Each byte began the time anew: sixty of them, one every few seconds, held the server
+        and all who waited for its next start for minutes."""
+        with mock.patch.object(slurm_share._Handler, "timeout", 0.5):
+            thread = self.serve(Reads(), idle=0.2)
+            slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(slow.close)
+            slow.connect(self.path)
+            began = time.monotonic()
+            while thread.is_alive() and time.monotonic() - began < 4:
+                with contextlib.suppress(OSError):  # it was let go
+                    slow.send(b"j")
+                thread.join(0.2)
+        self.assertLess(time.monotonic() - began, 3)
+
+    def test_a_request_is_a_line_however_it_comes(self):
+        reads = Reads()
+        self.serve(reads)
+        for parts in ((b"no", b"des", b"\n"), (b"nodes\nand more",), (b"nodes",)):
+            with self.subTest(parts=parts), socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(self.path)
+                for part in parts:
+                    client.sendall(part)
+                    time.sleep(0.02)
+                client.shutdown(socket.SHUT_WR)
+                self.assertEqual(client.recv(3), b"ok\n")
 
     def test_a_failed_read_fails_the_tool(self):
         self.serve(Reads(fail=True))

@@ -63,12 +63,14 @@
     os_updates_policy: "off"
   when: dgx_os7_disable_unattended_upgrades
 
-- name: Populate DGX OS 7 service facts
-  ansible.builtin.service_facts:
-
 - name: Build DGX OS 7 service list
   ansible.builtin.set_fact:
     dgx_os7_enabled_services: "{{ dgx_os7_base_services + (dgx_os7_fabricmanager_services if dgx_os7_platform.nvswitch else []) + (dgx_os7_imex_services if dgx_os7_platform.imex else []) }}"
+
+- name: Look for them
+  installed:
+    services: "{{ dgx_os7_enabled_services }}"
+  register: dgx_os7_units
 
 - name: Enable available DGX OS 7 services
   ansible.builtin.systemd:
@@ -77,4 +79,4 @@
     enabled: true
     daemon_reload: true
   loop: "{{ dgx_os7_enabled_services }}"
-  when: item in ansible_facts.services | services_installed
+  when: item in dgx_os7_units.services | services_installed

@@ -224,7 +224,7 @@ class JobNotice(unittest.TestCase):
         from cluster_tools import files
 
         state = json.loads(self.cfg.read_text())["state_file"]
-        with files.held(state, "job-notice"), mock.patch.object(jn, "LOCK_WAIT", 0.3), \
+        with files.held(state, "job-notice", 0), mock.patch.object(jn, "LOCK_WAIT", 0.3), \
                 mock.patch("sys.stderr", io.StringIO()) as err:  # fmt: skip
             self.assertEqual(self.run_notice("alice"), 3)
         self.assertEqual(FakeSlack.calls, [])

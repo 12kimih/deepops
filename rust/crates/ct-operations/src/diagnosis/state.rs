@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
+use std::time::Duration;
 
 use ct_sys::exits::Failure;
-use ct_sys::files::{self, Hold, write_atomic};
+use ct_sys::files::{self, Held, write_atomic};
 use ct_sys::kept::{self, Reader};
 use ct_sys::time;
 use ct_text::Json;
@@ -222,9 +223,12 @@ fn part<T>(
     whole
 }
 
-/// The state file held by this process alone, for as long as it takes to get it.
-fn held(config: &Config) -> Result<Hold, Failure> {
-    files::hold(&config.state_file, NAME, None)
+/// How long a record waits for another's to be written, which takes no time.
+const STATE_WAIT: Duration = Duration::from_secs(60);
+
+/// The state file held by this process alone.
+fn held(config: &Config) -> Result<Held, Failure> {
+    files::alone(&config.state_file, NAME, STATE_WAIT)
 }
 
 /// Keeps a node's diagnosis beside the others', and what dcgmi wrote.

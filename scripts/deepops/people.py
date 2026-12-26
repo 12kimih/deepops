@@ -184,10 +184,14 @@ def accounting_file(config):
 
 
 def accounting(config):
-    """The site's accounting file as read (its qos and accounts), or None without one."""
+    """The site's accounting file as read (its qos and accounts), or None where the site names
+    none. One it names and does not have is refused: read as none, every account and QoS an
+    edit names passed unchecked (2026-12-26)."""
     path = accounting_file(config)
-    if path is None or not path.is_file():
+    if path is None:
         return None
+    if not path.is_file():
+        raise SystemExit(f"slurm_accounting_file names {path}, which is no file")
     return yaml_load.load(path.read_text()) or {}
 
 

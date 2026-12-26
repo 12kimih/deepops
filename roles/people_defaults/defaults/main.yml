@@ -93,3 +93,6 @@ people_break_glass: "{{ people | people_with_role('break_glass') }}"
 # The check that proves such a login on a host (roles/break_glass installs it; tasks_from:
 # last_resort asks it before another way in is taken away).
 break_glass_check_command: /usr/local/libexec/break-glass-check
+# How it is asked, the last-resort door (sshd_door_check_args, roles/network_defaults) and
+# the logins after it.
+break_glass_check_argv: "{{ [break_glass_check_command, '--network-fstypes', 'network' | fstype_patterns | join('|')] }}"

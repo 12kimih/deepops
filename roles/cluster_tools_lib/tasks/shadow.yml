@@ -1,0 +1,107 @@
+---
+# The shadows a host runs by itself (cluster_tools_lib_rust_shadows, rust/SHADOW.md). Included after
+# tasks/side.yml, by the package's playbook and a site deploy. Off, nothing of it is on the host but
+# what it found, which is root's.
+- name: Look for the command that runs the shadows
+  ansible.builtin.stat:
+    path: "{{ _cluster_tools_lib_shadow_command }}"
+    get_checksum: false
+  register: cluster_tools_lib_shadow_there
+  tags: [always]  # the record below reads it
+
+- name: Let this host run its shadows
+  when: cluster_tools_lib_rust_shadows | bool
+  block:
+    # Root's alone to write, in every directory above it: root runs them.
+    - name: Create the directory of the shadow tool
+      ansible.builtin.file:
+        path: "{{ _cluster_tools_lib_shadow_tool }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the shadow tool
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../rust/tools/{{ item }}"
+        dest: "{{ _cluster_tools_lib_shadow_tool }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _cluster_tools_lib_shadow_files }}"
+
+    - name: Install the command that runs the shadows
+      ansible.builtin.template:
+        src: cluster-tools-shadow.j2
+        dest: "{{ _cluster_tools_lib_shadow_command }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the configuration of the shadows
+      ansible.builtin.copy:
+        content: "{{ _config | to_nice_json }}\n"
+        dest: "{{ _cluster_tools_lib_shadow_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        _config:
+          binary: "{{ cluster_tools_lib_dir }}/cluster_tools/../cluster-tools"
+          textfile: "{{ _cluster_tools_lib_shadow_textfile }}"
+          state: "{{ _cluster_tools_lib_shadow_state }}"
+          every_hours: "{{ cluster_tools_lib_rust_shadow_hours | float }}"
+          compute: "{{ 'slurm-node' in group_names }}"
+
+    - name: Install the units of the shadows
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _cluster_tools_lib_shadow_units }}"
+      register: cluster_tools_lib_shadow_unit_files
+
+    - name: Enable the timer of the shadows
+      systemd_unit:
+        name: cluster-tools-shadow.timer
+        enabled: true
+        state: "{{ 'restarted' if cluster_tools_lib_shadow_unit_files is changed else 'started' }}"
+        daemon_reload: true
+
+- name: Take the shadows away
+  when: not cluster_tools_lib_rust_shadows | bool and cluster_tools_lib_shadow_there.stat.exists
+  block:
+    - name: Stop the timer of the shadows
+      systemd_unit:
+        name: cluster-tools-shadow.timer
+        enabled: false
+        state: stopped
+
+    # A turn under way ends with its unit: it acts on nothing.
+    - name: Stop a turn that is under way
+      systemd_unit:
+        name: cluster-tools-shadow.service
+        state: stopped
+
+    - name: Remove what ran the shadows
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ [_cluster_tools_lib_shadow_command, _cluster_tools_lib_shadow_config, _cluster_tools_lib_shadow_textfile,
+            _cluster_tools_lib_shadow_tool]
+           + _cluster_tools_lib_shadow_units | map('regex_replace', '^', '/etc/systemd/system/') | list }}
+
+- name: Record what runs the shadows
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: cluster_tools_lib_shadow
+    component_record_items: "{{ cluster_tools_lib_shadow_items if cluster_tools_lib_rust_shadows | bool else [] }}"
+  when: cluster_tools_lib_rust_shadows | bool or cluster_tools_lib_shadow_there.stat.exists
+  tags: [always]

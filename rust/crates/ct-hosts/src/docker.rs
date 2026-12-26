@@ -211,6 +211,7 @@ pub(crate) fn remove_outside(
         .filter(past)
         .map(|container| Item {
             user: container.owner(homes).to_owned(),
+            listed: false,
             what: format!("container {}", container.name),
             thing: container,
         })

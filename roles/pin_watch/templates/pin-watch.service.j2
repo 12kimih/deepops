@@ -3,6 +3,11 @@
 Description=Compare the declared pinned downloads with what their URLs publish
 Wants=network-online.target
 After=network-online.target
+{% if pin_watch_hosts | length > 1 %}
+# With its timer: a run under way ends where the one-host services do, before another host
+# begins one.
+PartOf={{ failover_target }}
+{% endif %}
 StartLimitIntervalSec={{ deepops_calendar_retry.window }}
 StartLimitBurst={{ deepops_calendar_retry.starts }}
 
@@ -13,6 +18,8 @@ TimeoutStartSec=5min
 # A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
 Restart=on-failure
 RestartSec={{ deepops_calendar_retry.delay }}
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _pin_watch_command }} {{ pin_watch_dir }} {{ node_exporter_prom_dir }}/{{ _pin_watch_name }}.prom {{ node_exporter_prom_keep_dir }}/{{ _pin_watch_name }}.prom

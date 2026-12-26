@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
-use ct_sys::files::hold;
+use ct_sys::files::alone;
 use ct_sys::{output, signals, time};
 use ct_text::Json;
 
@@ -62,7 +62,7 @@ fn one_listing(config: &Config, now: f64) -> Result<Json, Failure> {
     // A read of a disk that does not answer cannot be broken off: it ends with the process.
     thread::spawn(move || {
         let one = own.beside_ledger(".list");
-        let listed = hold(&one, "shared-data list", None).and_then(|_held| {
+        let listed = alone(&one, "shared-data list", LIST_LIMIT).and_then(|_held| {
             ledger::settle(&own, now)?;
             usage::listing(&own, now)
         });

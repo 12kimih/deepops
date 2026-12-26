@@ -31,6 +31,8 @@ pub(super) enum Status {
     Off,
     /// Its BMC, or Slurm, did not do what was asked.
     BmcError,
+    /// Silent with its power on, not yet for long enough.
+    Silent,
     /// Cycled so often that it is left for a person.
     Capped,
     /// One of too many at once.
@@ -40,7 +42,7 @@ pub(super) enum Status {
 }
 
 impl Status {
-    const ALL: [Status; 11] = [
+    const ALL: [Status; 12] = [
         Status::Planned,
         Status::Person,
         Status::Cooldown,
@@ -48,6 +50,7 @@ impl Status {
         Status::Unasked,
         Status::Off,
         Status::BmcError,
+        Status::Silent,
         Status::Capped,
         Status::Held,
         Status::WouldCycle,
@@ -63,6 +66,7 @@ impl Status {
             Status::Unasked => "unasked",
             Status::Off => "off",
             Status::BmcError => "bmc_error",
+            Status::Silent => "silent",
             Status::Capped => "capped",
             Status::Held => "held",
             Status::WouldCycle => "would_cycle",
@@ -75,6 +79,8 @@ impl Status {
 pub(super) struct Record {
     /// Since when Slurm has had the node not responding.
     pub(super) since: Option<Stamp>,
+    /// Since when every run found it silent with its power on.
+    pub(super) silent: Option<Stamp>,
     /// Its power cycles, those within the window.
     pub(super) cycles: Vec<Stamp>,
     /// All its power cycles.
@@ -91,6 +97,7 @@ impl Default for Record {
     fn default() -> Self {
         Record {
             since: None,
+            silent: None,
             cycles: Vec::new(),
             total: 0,
             last: Stamp::NEVER,
@@ -123,6 +130,7 @@ impl Record {
         let status = record.get("status").text();
         Ok(Record {
             since: stamp("since"),
+            silent: stamp("silent"),
             total: record.get("total").as_int().unwrap_or(count),
             last: latest.or_else(|| stamp("last")).unwrap_or(Stamp::NEVER),
             unpowered: stamp("unpowered").unwrap_or(Stamp::NEVER),
@@ -134,6 +142,7 @@ impl Record {
     fn json(&self) -> Json {
         object([
             ("since", self.since.map(Stamp::json).into()),
+            ("silent", self.silent.map(Stamp::json).into()),
             (
                 "cycles",
                 Json::List(self.cycles.iter().map(|cycle| cycle.json()).collect()),

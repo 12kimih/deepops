@@ -136,6 +136,19 @@
       deepops_host_order{for_host="{{ name }}",place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
       {% endfor %}
 
+# The order every list has the GPU types in (slurm_pool_order, cluster_tools.pools).
+- name: Publish the GPU types' order
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: gpu-type-order
+    textfile_keep_content: |
+      # HELP deepops_gpu_type_order A GPU type's place in the site's order (slurm_pool_order); place says it with zeros in front, to sort by.
+      # TYPE deepops_gpu_type_order gauge
+      {% for name in slurm_gpu_types_shown %}
+      deepops_gpu_type_order{gpu_type={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
+      {% endfor %}
+
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Check the I/O rule's basis and share

@@ -193,6 +193,27 @@ class ClusterGroups(unittest.TestCase):
             build(groups=groups)
 
 
+class ServerIds(unittest.TestCase):
+    """Each server's olcServerID, by its name. Two of one number read none of each other's
+    changes: a password changed on one was the old one on the other, and nothing said so."""
+
+    def test_a_name_keeps_its_number_whoever_else_serves(self):
+        self.assertEqual(directory.ldap_server_ids(["ldap1"]), {"ldap1": 696})
+        self.assertEqual(directory.ldap_server_ids(["ldap2", "ldap1"])["ldap1"], 696)
+
+    def test_two_names_of_one_number_are_refused(self):
+        with self.assertRaisesRegex(Exception, r"ldap60 and ldap72 get one server ID \(2177\)"):
+            directory.ldap_server_ids(["ldap72", "ldap60"])
+
+    def test_the_role_asks_it_before_anything_is_done(self):
+        from ansible_yaml import load as tasks
+        from ansible_yaml import role_variables
+
+        self.assertIn("ldap_server_hosts", role_variables("ldap_server")["ldap_server_id"])
+        first = tasks("roles/ldap_server/tasks/present.yml")[0]
+        self.assertIn("ldap_server_id | int > 0", first["assert"]["that"])
+
+
 class Changes(unittest.TestCase):
     def test_exact_values_and_removal(self):
         current = {"loginshell": ["/bin/bash"], "shadowexpire": ["1"], "cn": ["a"]}

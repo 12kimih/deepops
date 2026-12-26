@@ -4,13 +4,17 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import bounds  # noqa: E402
 from cluster_tools import slurm  # noqa: E402
 
 
@@ -166,6 +170,17 @@ class JobTests(unittest.TestCase):
         asked.clear()
         slurm.accounting_runs({("7", "a", "x")}, start, start + 86400, read)
         self.assertEqual(len(asked), 1, "all in the window: one read")
+
+        # The kernel starts no program with an argument past 128 KiB: the ids left out are
+        # read in as many calls as that takes, every id once.
+        asked.clear()
+        many = [str(10_000_000 + n) for n in range(30_000)]
+        slurm.accounting_runs({(job, "a", "x") for job in many}, start, start + 86400, read)
+        lists = [a[len("--jobs=") :] for cmd in asked for a in cmd if a.startswith("--jobs=")]
+        self.assertEqual(",".join(lists).split(","), many)
+        self.assertEqual(len(asked), 1 + len(lists))
+        for ids in lists:
+            subprocess.run(["true", f"--jobs={ids}"], check=True, timeout=bounds.CHILD)
 
         def down(*cmd):
             raise slurm.Failed("sacct: no answer in 20 s")
@@ -465,6 +480,35 @@ class NearestDefault(unittest.TestCase):
     def test_of_two_defaults_as_near_it_is_the_smaller_in_any_order(self):
         for wants in ([2000, 4000], [4000, 2000]):
             self.assertEqual(slurm._off("memory", 3000, wants), {"memory": 1.5})
+
+
+class NeverRuns(unittest.TestCase):
+    def test_a_job_over_every_partitions_limit_never_runs(self):
+        def number(n):
+            return {"set": True, "infinite": False, "number": n}
+
+        parts = [{"name": n, "nodes": {"total": 2}, "maximums": {"cpu_jobs_per_node": most} if most else {}}
+                 for n, most in (("small", 8), ("big", 28), ("free", 0))]  # fmt: skip
+        for partition, reason, tres, tasks, a_task, want in (
+            ("small", "PartitionCpuLimit", "cpu=12,mem=1G", 1, 12, True),
+            ("small", "PartitionConfig", "cpu=12,mem=1G", 1, 12, True),
+            ("small", "Resources", "cpu=12,mem=1G", 1, 12, False),
+            ("small,big", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+            ("small,free", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+            ("small", "PartitionCpuLimit", "cpu=16,mem=1G", 16, 1, False),
+            ("small", "PartitionCpuLimit", "cpu=17,mem=1G", 17, 1, True),
+            ("small", "PartitionCpuLimit", "cpu=18,mem=1G", 2, 9, True),
+            ("small", "PartitionConfig", "cpu=12,mem=1G,gres/gpu=1", 1, 12, False),
+            ("gone", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+        ):
+            job = {"job_state": ["PENDING"], "state_reason": reason, "priority": number(5), "partition": partition,
+                   "tres_req_str": tres, "tasks": number(tasks), "cpus_per_task": number(a_task)}  # fmt: skip
+            with self.subTest(partition=partition, reason=reason, tres=tres, tasks=tasks):
+                self.assertEqual(slurm.job_unrunnable(job, parts), want)
+                self.assertFalse(slurm.job_unrunnable({**job, "job_state": ["RUNNING"]}, parts))
+        self.assertTrue(
+            slurm.job_unrunnable({**job, "state_reason": "BadConstraints", "priority": number(0)})
+        )
 
 
 class DefaultsOfTheCluster(unittest.TestCase):

@@ -3,6 +3,7 @@
     proc.run(argv, timeout=SECONDS, **subprocess.run options)
     rc, out, err = proc.outcome(argv, timeout=SECONDS, input=None, env=None)
     proc.become(argv, env)                  the process becomes ARGV and never returns
+    with proc.unwound(): ...                SIGTERM ends the block by its finally clauses
     with proc.stream(argv, silence=SECONDS) as (child, lines): ...   a long-running ARGV's output
 
 A process that never answers (a Slurm RPC the client retries for ever, a read from a
@@ -29,7 +30,13 @@ stream() is for a program that runs until stopped and prints as it goes (a probe
 bound is silence, not an end. Its stdout lines come as they are printed; when it prints
 nothing for SILENCE seconds the reader gets TimeoutExpired. When the block ends, for any
 reason, its whole session gets SIGTERM, and SIGKILL once the program exited or
-REAP_TIMEOUT later, whichever comes first.
+REAP_TIMEOUT later, whichever comes first. A program can close its output and go on, or be
+stuck in the kernel past any signal: nothing here waits for its end without a bound, and
+ending(child) says in words how one whose lines ended did.
+
+unwound() is for a run that takes something back at its end (a directory of its own, a
+setting it made): SIGTERM, which systemd sends at a stop and at the end of a unit's time,
+ends Python where it stands, and no finally clause ran.
 
 become() is for a front command that only picks what runs (cluster-bot-serve): it
 starts nothing and waits for nothing, so it has no timeout of its own; whatever called
@@ -42,6 +49,7 @@ import os
 import select
 import signal
 import subprocess
+import sys
 import time
 
 CalledProcessError = subprocess.CalledProcessError
@@ -145,20 +153,65 @@ def stream(argv, *, silence):
                 os.killpg(child.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-            deadline = time.monotonic() + REAP_TIMEOUT
-            while time.monotonic() < deadline and not exited(child.pid):
-                time.sleep(0.05)
+            _exit_awaited(child.pid)
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        child.wait()
+        try:
+            child.wait(timeout=REAP_TIMEOUT)
+        except TimeoutExpired:  # stuck in the kernel, where no signal ends it
+            child.returncode = -signal.SIGKILL  # nobody waits for it: it is init's once we end
         child.stdout.close()
 
 
-def exited(pid):
-    """Whether child PID has exited, leaving it unreaped (a zombie still holds its pid)."""
-    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+def _exit_awaited(pid):
+    """How child PID exited (waitid's result), waited for REAP_TIMEOUT at most, None when it
+    has not; it is left unreaped, a zombie that still holds its pid."""
+    deadline = time.monotonic() + REAP_TIMEOUT
+    while True:
+        end = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if end is not None or time.monotonic() >= deadline:
+            return end
+        time.sleep(0.05)
+
+
+def ending(child):
+    """How the program of a stream() whose lines ended did, in words: "exited 3" (-9: by
+    that signal), or that it closed its output and runs on. The block's end still ends its
+    session."""
+    end = _exit_awaited(child.pid)
+    if end is None:
+        return f"closed its output and did not exit in {REAP_TIMEOUT} s: stopped"
+    return f"exited {end.si_status if end.si_code == os.CLD_EXITED else -end.si_status}"
+
+
+class _Stopped(BaseException):
+    """SIGTERM came (unwound): no failure, so nothing that catches those takes it for one."""
+
+
+@contextlib.contextmanager
+def unwound():
+    """The block, its with and finally clauses carried out at a SIGTERM too, with what they
+    started; the process then ends by the signal as it would have. Another SIGTERM meanwhile
+    changes nothing (SIGKILL is what follows). For the main thread, around the whole of a
+    run."""
+
+    def stop(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise _Stopped
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    except _Stopped:
+        for output in (sys.stdout, sys.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                output.flush()  # the signal's own end writes nothing out
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, before)
 
 
 def become(argv, env):

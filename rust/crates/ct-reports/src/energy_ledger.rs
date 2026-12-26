@@ -272,7 +272,7 @@ impl Ledger {
                 kept.insert(date, day);
             }
         }
-        let newest = match self.newest() {
+        let newest = match self.kept_days()?.pop() {
             Some(day) => self.read(day)?,
             None => None,
         };
@@ -320,19 +320,13 @@ impl Ledger {
         )
     }
 
-    /// The last day there is a file of, by its name.
-    fn newest(&self) -> Option<Date> {
-        self.named().into_iter().max()
-    }
-
-    /// The days there is a file of, by its name.
-    fn named(&self) -> Vec<Date> {
-        let entries = fs::read_dir(self.config.directory.join("days"));
-        let named = entries.into_iter().flatten().filter_map(|entry| {
-            let name = entry.ok()?.file_name();
-            days::parse(name.to_str()?.strip_suffix(".json")?)
-        });
-        named.collect()
+    /// The days there is a file of, by its name, the oldest first.
+    fn kept_days(&self) -> Result<Vec<Date>, Failure> {
+        let names = ct_walk::names_in(&self.config.directory.join("days"))?;
+        let day = |name: &PathBuf| days::parse(name.to_str()?.strip_suffix(".json")?);
+        let mut kept: Vec<Date> = names.iter().filter_map(day).collect();
+        kept.sort_unstable();
+        Ok(kept)
     }
 
     /// Keeps a report beside the days, as JSON and as text.
@@ -470,7 +464,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
                 let month = first.strftime("%Y-%m");
                 output::say(&format!("{PROGRAM}: no report of {month}: {why}"));
                 // Tried this once alone: a failed run says it. The month the ledger began in has none.
-                let began = ledger.named().into_iter().min().unwrap_or(today);
+                let began = ledger.kept_days()?.first().copied().unwrap_or(today);
                 all &= began > first;
             }
         }

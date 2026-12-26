@@ -103,6 +103,20 @@ def held(name, reason, holds, root=ROOT):
     return f"{name}: {reason}" + (f" (not held, deployed as ever: {', '.join(left)})" if left else "")
 
 
+def held_lines(holds, every, names=None, root=ROOT):
+    """A line for each component HOLDS ({host: {name: reason}}) hold back, of NAMES alone when
+    given: held(), with its hosts where some of EVERY host do not hold it."""
+    rows = {}
+    for host, row in holds.items():
+        for name, reason in row.items():
+            if names is None or name in names:
+                rows.setdefault((name, held(name, reason, row, root)), []).append(host)
+    return [
+        line + ("" if set(hosts) >= set(every) else f" on {', '.join(hosts)}")
+        for (_, line), hosts in sorted(rows.items())
+    ]
+
+
 def movers(root=ROOT):
     """The playbooks that alone move a component others only depend on, first those the
     rest refuse to run without: the one whose play moves the cluster_tools package

@@ -45,6 +45,12 @@ impl Answers {
         answer.ok()
     }
 
+    /// Notes a part whose source is no command as one that did not answer, and says why.
+    pub(super) fn unanswered(&mut self, part: &'static str, why: &str) {
+        output::say(&format!("host-evidence: {part}: {why}"));
+        self.parts.insert(part, false);
+    }
+
     /// When each part last answered: now for one that did, else what the last textfile holds,
     /// else now, since when it has not.
     pub(super) fn report(&self, kept: &Values, now: f64, report: &mut Report) {

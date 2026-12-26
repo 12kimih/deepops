@@ -188,7 +188,7 @@ class Held(unittest.TestCase):
         """Or the runs of the account whose state it is could not open it."""
         with tempfile.TemporaryDirectory() as d, swaps.given() as given:
             owner = os.stat(d)
-            with mock.patch.object(os, "geteuid", return_value=0), files.held(f"{d}/state", "x") as holder:
+            with mock.patch.object(os, "geteuid", return_value=0), files.held(f"{d}/state", "x", 0) as holder:
                 self.assertEqual(holder, "")
             self.assertEqual(given, [], "the same owner already")
             other = os.stat_result([*owner[:4], owner.st_uid + 1, *owner[5:10]])
@@ -196,7 +196,7 @@ class Held(unittest.TestCase):
             with (
                 mock.patch.object(os, "geteuid", return_value=0),
                 mock.patch.object(os, "stat", lambda p, **k: other if p == d else real(p, **k)),
-                files.held(f"{d}/state", "x"),
+                files.held(f"{d}/state", "x", 0),
             ):
                 pass
             self.assertEqual(given, [real(f"{d}/state.lock").st_ino])

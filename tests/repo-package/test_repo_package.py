@@ -16,8 +16,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -296,35 +294,60 @@ class PreviewVerdict(unittest.TestCase):
 
 
 class Downloads(unittest.TestCase):
-    """An install dnf could not download every package for is run again."""
+    """What an install brings is downloaded first, in time (plugins/packages/bounded.sh)."""
 
-    LOST = {
-        "failed": True,
-        "msg": "Failed to download packages: big-1-1.noarch: Cannot download, all mirrors were "
-        "already tried without success",
-    }
+    DNF = {"results": ["Installed: big-2:1-1.noarch", "Removed: big-0-1.noarch", "Installed /tmp/x.rpm"]}
 
-    def install(self, answers):
-        """What _install returns for the module's ANSWERS in turn, and the waits it made."""
-        action, waits = object.__new__(rp.ActionModule), []
-        action._display = mock.Mock()
-        action._execute_module = mock.Mock(side_effect=answers)
-        done = action._install("dnf", {"name": ["big"]}, {}, sleep=waits.append)
-        self.assertEqual(action._execute_module.call_count, len(waits) + 1)
-        return done, waits
+    def install(self, fetched, use="dnf", previewed=None):
+        """What _install returns, and the (module, arguments) it ran."""
+        action = object.__new__(rp.ActionModule)
+        action._templar, ran = mock.Mock(), []
+        answers = [fetched, {"changed": True}]
+        action._execute_module = lambda module_name, module_args, task_vars: (
+            ran.append((module_name.rpartition(".")[2], module_args)) or answers[len(ran) - 1]
+        )
+        with mock.patch.object(rp, "task_var", lambda templar, task_vars, name, default: default):
+            done = action._install(use, {"name": ["big"]}, self.DNF if previewed is None else previewed, {})
+        return done, ran
 
-    def test_a_broken_download_is_run_again_until_it_is_through(self):
-        done, waits = self.install([self.LOST, self.LOST, {"changed": True}])
-        self.assertEqual((done, len(waits)), ({"changed": True}, 2))
+    def test_the_transaction_the_module_resolved_is_fetched_then_installed_from_the_cache(self):
+        done, ran = self.install({"rc": 0})
+        self.assertEqual(done, {"changed": True})
+        (fetch, line), (use, args) = ran
+        self.assertEqual((fetch, use, args), ("command", "dnf", {"name": ["big"], "cacheonly": True}))
+        self.assertEqual(line["argv"][3:6], ["bounded", "3600", "--fetch"])
+        self.assertEqual(line["argv"][-2:], ["install", "big-2:1-1.noarch"])
 
-    def test_it_ends_after_the_download_roles_retries(self):
-        limits = yaml.safe_load((ROOT / "roles/download/defaults/main.yml").read_text())
-        done, waits = self.install([self.LOST] * (limits["download_retries"] + 1))
-        self.assertEqual((done, waits), (self.LOST, [limits["download_delay"]] * limits["download_retries"]))
+    def test_a_download_not_through_in_time_installs_nothing(self):
+        done, ran = self.install({"rc": 124, "failed": True, "stderr": "bounded: not downloaded"})
+        self.assertEqual(done, {"failed": True, "changed": False, "msg": "bounded: not downloaded"})
+        self.assertEqual(len(ran), 1)
 
-    def test_any_other_failure_is_the_modules_own(self):
-        refused = {"failed": True, "msg": "Depsolve Error occurred"}
-        self.assertEqual(self.install([refused]), (refused, []))
+    def test_any_other_trouble_is_left_for_the_module_to_name(self):
+        self.assertEqual(self.install({"rc": 1, "failed": True})[1][1], ("dnf", {"name": ["big"]}))
+
+    def test_a_transaction_that_brings_nothing_is_the_modules_alone(self):
+        action = {"results": ["Removed: big-0-1.noarch"]}
+        self.assertEqual(rp.fetch_argv("dnf", {}, action, 600), [])
+        self.assertEqual(rp.fetch_argv("apt", {}, {"stdout": "Remv big [1]\n"}, 600), [])
+
+    def test_dnf_reads_the_repositories_the_task_names(self):
+        args = {
+            "enablerepo": "crb",
+            "disablerepo": ["a", "b"],
+            "disable_excludes": "all",
+            "disable_gpg_check": True,
+        }
+        line = rp.fetch_argv("dnf", args, self.DNF, 600)
+        for option in ("--enablerepo=crb", "--disablerepo=a,b", "--disableexcludes=all", "--nogpgcheck"):
+            self.assertIn(option, line)
+
+    def test_apt_fetches_each_package_at_the_version_simulated(self):
+        out = (
+            "Inst big [1-1] (1-2 Ubuntu:24.04/noble-updates [amd64])\n"
+            "Inst libx:i386 (2:3.4 Ubuntu:24.04/noble [i386]) []\nConf big (1-2 Ubuntu:24.04/noble-updates [amd64])\n"
+        )
+        self.assertEqual(rp.apt_specs(out), ["big=1-2", "libx:i386=2:3.4"])
 
 
 class Simulation(unittest.TestCase):

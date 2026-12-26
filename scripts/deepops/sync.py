@@ -9,7 +9,9 @@ hand-written "is a run going?" check that was wrong. This holds exclusive the ch
 locks every ansible-playbook run holds shared for its whole life (previews too;
 scripts/deepops/deploy_lock.py): each checkout's own, in the account's directory and in
 the one every administrator of the host shares. It refuses while a run of any account reads
-them, naming it, and no run can start while it moves the checkouts. It holds them alone
+them, naming it, or with --wait takes its turn: a wide deploy lets the checkouts go between
+two playbooks (deploy.py), and plans the rest again on what this brought. No run can start
+while it moves the checkouts. It holds them alone
 for the moves only (the fetch comes before, a second at most): the report after them
 took minutes on a loaded host, and a deploy started then was refused. The report runs
 with them held shared: runs may start, another sync may not move the trees it reads. A
@@ -30,6 +32,7 @@ Prometheus, or prometheus.yml has not run since) it says so and moves on; the ne
 prometheus.yml run writes it.
 
   sync.py            fast-forward this clone and its config to origin's branch
+  sync.py --wait     the same, between two playbooks of a deploy under way
   sync.py --dry-run  say what would move, move nothing
 """
 
@@ -45,18 +48,24 @@ import deploy_lock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BUSY = 75  # EX_TEMPFAIL (sysexits.h): a run reads the checkouts, try again once it ended
+WAIT = 3600  # seconds --wait waits by default
+REFETCH = 20  # seconds the fetch after a wait may take: it holds the checkouts
 
 
-def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+def git(repo: Path, *args: str, check: bool = True, timeout=None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", check=check
-    )
+        ["git", "-C", str(repo), *args],
+        capture_output=True, text=True, errors="replace", check=check, timeout=timeout,
+    )  # fmt: skip
 
 
-def fetch(repo: Path) -> str:
+def fetch(repo: Path, timeout=None) -> str:
     """REPO's remote refs brought up to date; no file a run reads moves. Why it could not,
     or empty: without it a checkout looks up to date at whatever was fetched last."""
-    done = git(repo, "fetch", "--quiet", "origin", check=False)
+    try:
+        done = git(repo, "fetch", "--quiet", "origin", check=False, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"git fetch took more than {timeout} s"
     if done.returncode == 0:
         return ""
     return done.stderr.strip() or f"git fetch exited {done.returncode}"
@@ -161,7 +170,18 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="move the site config alone (a change of the roster brings no newer deepops with it)",
     )
+    parser.add_argument(
+        "--wait",
+        type=int,
+        nargs="?",
+        const=WAIT,
+        default=0,
+        metavar="SECONDS",
+        help=f"take a turn between two playbooks of a deploy under way, waiting this long for it ({WAIT})",
+    )
     opts = parser.parse_args(argv[1:])
+    if opts.wait < 0:
+        parser.error("--wait takes a number of seconds")
 
     config = [ROOT / "config"] if (ROOT / "config" / ".git").exists() else []
     if opts.config_only and not config:
@@ -175,13 +195,22 @@ def main(argv: list[str]) -> int:
     if failed:
         return 1
     holder = f"pid {os.getpid()}, scripts/deepops/sync.py moving the shared checkouts, {deploy_lock.since()}"
-    held, busy = deploy_lock.hold_checkouts(holder, [str(r) for r in repos])
+    asked = time.monotonic()
+    held, busy = deploy_lock.hold_checkouts(
+        holder, [str(r) for r in repos], wait=opts.wait, say=lambda line: print(f"sync: {line}", flush=True)
+    )
     try:
         if busy:
             for by in busy:
                 print(f"sync: a run reads the checkouts ({by}); not moving them", file=sys.stderr)
+            if not opts.wait:
+                print("sync: --wait takes a turn between two playbooks of a deploy", file=sys.stderr)
             return BUSY
         start = time.monotonic()
+        if start - asked > REFETCH:  # what was pushed during the wait comes too
+            for repo in repos:
+                if why := fetch(repo, REFETCH):
+                    print(f"sync: {repo} moves to what was fetched before the wait: {why}", file=sys.stderr)
         revs = {}
         if opts.config_only:
             here = git(ROOT, "rev-parse", "HEAD").stdout.strip()

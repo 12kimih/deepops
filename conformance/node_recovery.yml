@@ -31,7 +31,7 @@ upstreams:
       - id: cycle-when-on
         text: 'chassis power cycle "Provides a power off interval of at least 1 second. No action should occur if chassis power is in S4/S5 state, but it is recommended to check power state first and only issue a power cycle command if the system power is on": the program reads chassis power status first and cycles only a chassis whose power is on.'
         source: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)"
-        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#def power_on", "roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#elif not power"]
+        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#def power_on", "roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#if not power:"]
         verdict: conforms
       - id: package
         text: The distribution's package is named ipmitool on both families.

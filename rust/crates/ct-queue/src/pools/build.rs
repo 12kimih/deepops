@@ -2,15 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::facts::Place;
 use ct_slurm::Reply;
-use ct_slurm::order::{GpuPlace, gpu_place};
+use ct_slurm::pools::{Pool, ordered};
 use ct_slurm::states::NodeState;
 use ct_text::Json;
 use ct_text::text::{all_digits, listed};
 use indexmap::{IndexMap, IndexSet};
 
-use super::{Family, Kind, PoolFigures, PoolOrder, Pools, Row, Shown};
+use super::{Family, Kind, PoolFigures, Pools, Row, Shown};
 use crate::model::{Amount, Job, Node};
 
 /// The sums over a pool's nodes.
@@ -209,12 +208,30 @@ impl Pools {
             held,
             shown,
         };
-        let mut families = gather(&listed, &builder.members);
+        let families = gather(&listed, &builder.members);
+        let on: Vec<Pool> = families
+            .iter()
+            .map(|(name, own)| {
+                let nodes = own.iter().flat_map(|name| builder.nodes_of(name));
+                (name.clone(), nodes.map(|node| node.name.clone()).collect())
+            })
+            .collect();
+        let by_name: IndexMap<&str, &Node> = nodes
+            .iter()
+            .map(|node| (node.name.as_str(), node))
+            .collect();
+        let types = |node: &str| {
+            let node = by_name.get(node).into_iter();
+            let types = node.flat_map(|node| node.gres_types.keys());
+            types.map(String::as_str).collect()
+        };
         // Pools alike stay as slurm.conf lists them.
-        match shown.order {
-            PoolOrder::Gpus => families.sort_by_cached_key(|(_, own)| builder.newest_gpu(own)),
-            PoolOrder::Nodes => families.sort_by_cached_key(|(_, own)| builder.first_node(own)),
-        }
+        let places = ordered(&on, types, shown.order, |host| shown.site.host_key(host));
+        let mut gathered: Vec<_> = families.into_iter().map(Some).collect();
+        let families: Vec<_> = places
+            .into_iter()
+            .filter_map(|place| gathered.get_mut(place)?.take())
+            .collect();
         let cluster = builder.pool(
             Kind::Cluster,
             shown.title,
@@ -253,29 +270,6 @@ impl<'a> Builder<'a> {
             .into_iter()
             .flatten()
             .filter_map(|&place| self.nodes.get(place))
-    }
-
-    /// The place of the newest type of GPU in a pool, that of no GPU where it has none.
-    fn newest_gpu(&self, partitions: &[&str]) -> GpuPlace {
-        let types = partitions
-            .iter()
-            .flat_map(|name| self.nodes_of(name))
-            .flat_map(|node| node.gres_types.keys());
-        types
-            .map(|kind| gpu_place(kind))
-            .min()
-            .unwrap_or_else(|| gpu_place(""))
-    }
-
-    /// The place of a pool's first node. The nodes stand in the site's order already; two whose
-    /// names say the same number (n1, n01) are alike in it.
-    fn first_node(&self, partitions: &[&str]) -> Option<Place> {
-        let places = partitions
-            .iter()
-            .filter_map(|name| self.members.get(name))
-            .flatten();
-        let first = self.nodes.get(*places.min()?)?;
-        Some(self.shown.site.host_key(&first.name))
     }
 
     /// The partition whose state a pool shows: the first, when every one of them is closed to
@@ -396,6 +390,7 @@ impl<'a> Builder<'a> {
 mod tests {
     use ct_site::Site;
     use ct_slurm::Kind as Read;
+    use ct_slurm::pools::By;
     use ct_text::json;
 
     use super::*;
@@ -403,7 +398,7 @@ mod tests {
     use crate::model::{Model, Snapshot, View};
 
     /// The pools of made-up nodes, NAME PARTITION GRES each, in an order.
-    fn pools_in(order: PoolOrder, nodes: &[(&str, &str, &str)]) -> Vec<String> {
+    fn pools_in(order: By, nodes: &[(&str, &str, &str)]) -> Vec<String> {
         let site = Site::default();
         let records = nodes.iter().map(|(name, partition, gres)| {
             let text = format!(
@@ -450,17 +445,11 @@ mod tests {
             ("n2", "cpu", ""),
             ("n1", "cpu", ""),
         ];
-        assert_eq!(
-            pools_in(PoolOrder::Gpus, &nodes),
-            ["new", "fast", "half", "cpu"]
-        );
-        assert_eq!(
-            pools_in(PoolOrder::Nodes, &nodes),
-            ["cpu", "fast", "half", "new"]
-        );
+        assert_eq!(pools_in(By::Gpus, &nodes), ["new", "fast", "half", "cpu"]);
+        assert_eq!(pools_in(By::Nodes, &nodes), ["cpu", "fast", "half", "new"]);
         // One number written in two ways is one place: the pools stay as they are listed.
         let alike = [("n01", "b", ""), ("n1", "a", ""), ("n01x", "a", "")];
-        assert_eq!(pools_in(PoolOrder::Nodes, &alike), ["b", "a"]);
+        assert_eq!(pools_in(By::Nodes, &alike), ["b", "a"]);
     }
 
     #[test]

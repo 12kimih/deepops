@@ -40,6 +40,10 @@
         _warewulf_job: "{{ warewulf_build.value }}"
         _warewulf_job_name: "the build of {{ warewulf_build.key }}"
 
+    # The images' groups may have new numbers.
+    - name: Write the nodes' host key overlay
+      ansible.builtin.include_tasks: host_keys.yml
+
     # A secret no image holds any more (the directory's client taken off every node set)
     # leaves the runtime overlay too.
     - name: Remove the secrets no image has from the runtime overlay

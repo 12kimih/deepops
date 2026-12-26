@@ -11,7 +11,7 @@ use ct_sys::exits::Failure;
 use ct_text::chars::decimal;
 use ct_text::number::{float, truncate};
 use ct_text::text::of_file;
-use ct_walk::open_directory;
+use ct_walk::names_in;
 
 use crate::tmpfiles_age;
 use crate::values::Values;
@@ -28,8 +28,8 @@ pub(crate) fn measure(paths: &[PathBuf], values: &mut Values) -> Result<(), Fail
         // tmpfiles_age has read every file there: one that is no rules' ended the run.
         let text = of_file(bytes).unwrap_or_default();
         for tree in tmpfiles_age::paths(&text).unwrap_or_default() {
-            for client in names(Path::new(&tree)) {
-                if let Some(when) = last_line(&Path::new(&tree).join(&client)) {
+            for client in names(Path::new(&tree))? {
+                if let Some(when) = last_line(&Path::new(&tree).join(&client))? {
                     values.put(
                         "rsyslog_server_client_last_line_timestamp_seconds",
                         &[("client", &client)],
@@ -44,25 +44,23 @@ pub(crate) fn measure(paths: &[PathBuf], values: &mut Values) -> Result<(), Fail
 
 /// When the last line in a client's directory was written, by its two newest days: a line may
 /// still go to yesterday's file.
-fn last_line(client: &Path) -> Option<f64> {
-    let mut days = names(client);
+fn last_line(client: &Path) -> Result<Option<f64>, Failure> {
+    let mut days = names(client)?;
     days.retain(|name| is_day(name));
     days.sort_unstable();
     let newest = days.iter().rev().take(2);
     // One that its age took since the look has no time.
     let written = newest.filter_map(|day| fs::metadata(client.join(day).join("syslog.log")).ok());
-    written
+    Ok(written
         .map(|entry| float(entry.mtime()) + float(entry.mtime_nsec()) * 1e-9)
-        .reduce(f64::max)
+        .reduce(f64::max))
 }
 
 /// The names in a directory; none for one that is not there, or a file.
-fn names(directory: &Path) -> Vec<String> {
-    let open = open_directory(directory).ok();
-    let listed = open.into_iter().flat_map(ct_walk::names);
-    listed
-        .map(|name| name.to_string_lossy().into_owned())
-        .collect()
+fn names(directory: &Path) -> Result<Vec<String>, Failure> {
+    let names = names_in(directory)?;
+    let text = |name: &PathBuf| name.to_string_lossy().into_owned();
+    Ok(names.iter().map(text).collect())
 }
 
 /// Whether a name is a day's: "2026-12-26".

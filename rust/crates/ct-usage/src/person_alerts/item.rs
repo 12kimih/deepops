@@ -8,7 +8,7 @@ use ct_text::i18n::{Language, say};
 use ct_text::json::object;
 use ct_text::number::general;
 
-use super::{CANCELLED, Figure, Item, Kind, RUNS, WAITING};
+use super::{CANCELLED, Figure, Item, Kind, LEFT, RUNS, WAITING};
 
 impl Item {
     /// A label between backticks: a process's name is whatever its program called itself.
@@ -63,7 +63,15 @@ impl Item {
                 } else {
                     state
                 };
-                format!("{} {state}", self.job(language))
+                let why = if self.is_left() {
+                    say(
+                        language,
+                        ", 제출 후 클러스터 설정이 바뀌어 실행 불가, 다시 제출 필요",
+                    )
+                } else {
+                    ""
+                };
+                format!("{} {state}{why}", self.job(language))
             }
             Kind::LoginLimits => fill("{limit} 도달로 로그인 프로세스 {state}")
                 .replace("{limit}", &self.memory(language)),
@@ -134,13 +142,18 @@ impl Item {
 
     /// Whether the person is sent a message: only of what was done, or of new connections
     /// refused while the alert fires; never of a job Slurm judged never to run, which took
-    /// nothing from anyone.
+    /// nothing from anyone. But one that could run until the cluster changed is told of: its
+    /// person did nothing wrong and waits for it.
     pub fn is_told(&self) -> bool {
         match self.kind {
-            Kind::UnrunnableJob => false,
+            Kind::UnrunnableJob if !self.is_left() => false,
             Kind::OutboundConnections => true,
             _ => !self.outcome.is_empty(),
         }
+    }
+
+    fn is_left(&self) -> bool {
+        !self.labels.get(LEFT).text().is_empty()
     }
 
     /// The job an alert names, "" for one of something else.

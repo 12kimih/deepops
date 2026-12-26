@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use std::thread;
 use std::time::Duration;
 
-use ct_sys::procfs;
+use ct_sys::{kept, procfs};
 use ct_text::text::strip;
 use indexmap::IndexMap;
 use regex::Regex;
@@ -48,15 +48,15 @@ fn tables_left(text: &str) -> BTreeSet<Table> {
 /// longer holds: somebody deleted it or flushed every rule, and the unit stays active.
 pub(super) fn missing_tables(config: &Config, answers: &mut Answers, report: &mut Report) {
     // A host without the directory has no such unit.
-    let notes = fs::read_dir(&config.run)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok);
-    let mut meant = BTreeSet::new();
-    for note in notes.map(|entry| entry.path()) {
-        if note.extension().is_none_or(|kind| kind != "loaded") {
-            continue;
+    let notes = match kept::listed(Path::new(&config.run), ".loaded") {
+        Ok(notes) => notes,
+        Err(why) => {
+            answers.unanswered("nft", &why.to_string());
+            return;
         }
+    };
+    let mut meant = BTreeSet::new();
+    for note in notes.iter().map(|name| Path::new(&config.run).join(name)) {
         let note = procfs::read(&note).unwrap_or_default();
         let ruleset = strip(&note)
             .split_once("  ")

@@ -95,5 +95,19 @@ cluster_tools_lib_side_items: >-
       'file:' ~ _cluster_tools_lib_side_config, 'file:' ~ _cluster_tools_lib_side_textfile]
      + _cluster_tools_lib_side_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + cluster_tools_lib_side_dropins.files | map(attribute='path') | map('regex_replace', '^', 'file:') | list }}
+# The shadows a host runs by itself (rust/tools/shadow_watch.py, tasks/shadow.yml): the command, its
+# config, its state with the lines of the differences, its units, and the three files of the tool.
+_cluster_tools_lib_shadow_command: /usr/local/sbin/cluster-tools-shadow
+_cluster_tools_lib_shadow_config: "{{ cluster_tools_lib_config_dir }}/shadow.json"
+_cluster_tools_lib_shadow_state: "{{ deepops_state_dir }}/cluster-tools-shadow"
+_cluster_tools_lib_shadow_textfile: "{{ node_exporter_prom_dir }}/cluster-tools-shadow.prom"
+_cluster_tools_lib_shadow_units: [cluster-tools-shadow.service, cluster-tools-shadow.timer]
+_cluster_tools_lib_shadow_tool: "{{ cluster_tools_lib_dir }}/shadow"
+_cluster_tools_lib_shadow_files: [shadow.py, shadow_box.py, shadow_watch.py]
+# What tasks/shadow.yml writes. The state is data and stays.
+cluster_tools_lib_shadow_items: >-
+  {{ ['file:' ~ _cluster_tools_lib_shadow_command, 'file:' ~ _cluster_tools_lib_shadow_config,
+      'file:' ~ _cluster_tools_lib_shadow_textfile, 'dir:' ~ _cluster_tools_lib_shadow_tool]
+     + _cluster_tools_lib_shadow_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}
 # What the role writes (component_record claim): the library, every release in it.
 cluster_tools_lib_items: ["dir:{{ cluster_tools_lib_dir }}"]

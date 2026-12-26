@@ -5,20 +5,25 @@
 //! [`KEEP`] seconds, kept from one run to the next in the producer's own textfile; an alert
 //! reads it, and the person is told from that alert.
 //!
+//! Nothing is ended of an account the host has no name for: who is exempt is known by name, and a
+//! silent directory made an exempt administrator a number, whose processes were ended. How many
+//! a rule left for that is published while it is so, and an alert reads it.
+//!
 //! No process is signalled by its number. A descriptor of it is opened first, then it is looked
 //! at once more (still the process that was judged, still what the rule forbids), so nothing
 //! else can take the number in between.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ct_prom::textfile::Series;
 use ct_site::enforcement::Mode;
 use ct_sys::exits::numbered;
+use ct_sys::{accounts, at_once};
 use ct_text::number;
 use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
@@ -31,6 +36,7 @@ const POLL: Duration = Duration::from_millis(200);
 /// How many are ended at a time.
 const WORKERS: usize = 16;
 const SERIES: &str = "rule_ended_timestamp_seconds";
+const UNNAMED: &str = "rule_unnamed_accounts";
 /// How long an end is published: the alert that tells the person stands well within it.
 const KEEP: f64 = 3600.0;
 /// Clock ticks a second in /proc: Linux gives every program 100, whatever the kernel's own are.
@@ -196,6 +202,8 @@ pub(crate) fn nudge(process: Judged<'_>, proc_root: &Path) -> bool {
 #[derive(Debug, Clone)]
 pub(crate) struct Item<T> {
     pub(crate) user: String,
+    /// Known by its number from a list of the site's own, so the lack of a name spares nothing.
+    pub(crate) listed: bool,
     /// The thing in words, for the record.
     pub(crate) what: String,
     pub(crate) thing: T,
@@ -203,8 +211,9 @@ pub(crate) struct Item<T> {
 
 /// Carries out a rule on what a run found. On enforce `end_one` ends each, [`WORKERS`] at a
 /// time (a unit's time is short, and one may take twice [`GRACE`]), and one that fails is left;
-/// on any other mode all are left. (Ended, left), each in the order found; each end and each
-/// failure is one line to `log`.
+/// on any other mode all are left, and so is what is of an account without a name
+/// ([`accounts::is_unnamed`]) that is not listed: who is exempt is known by name. (Ended, left);
+/// each end and each failure is one line to `log`, and the accounts without a name are one.
 pub(crate) fn act<T: Sync>(
     mode: Mode,
     rule: &str,
@@ -215,13 +224,22 @@ pub(crate) fn act<T: Sync>(
     if found.is_empty() || mode != Mode::Enforce {
         return (Vec::new(), found);
     }
-    let mut results = at_once(&found, |item| end_one(&item.thing));
-    let (mut ended, mut left) = (Vec::new(), Vec::new());
-    for (place, item) in found.into_iter().enumerate() {
-        let (done, said) = match results.remove(&place) {
-            Some(Ok(true)) => (true, "ended".to_owned()),
-            Some(Err(why)) => (false, format!("not ended: {why}")),
-            Some(Ok(false)) | None => (false, "still there after SIGKILL".to_owned()),
+    let is_spared = |item: &Item<T>| !item.listed && accounts::is_unnamed(&item.user);
+    let (spared, found): (Vec<_>, Vec<_>) = found.into_iter().partition(is_spared);
+    let news = note_spared(rule, &spared);
+    if !news.is_empty() {
+        log(&format!(
+            "{rule}: nothing ended of UID {}: no name here (the directory does not answer, or the account is gone)",
+            news.join(", ")
+        ));
+    }
+    let results = at_once(&found, WORKERS, |item| end_one(&item.thing));
+    let (mut ended, mut left) = (Vec::new(), spared);
+    for (item, result) in found.into_iter().zip(results) {
+        let (done, said) = match result {
+            Ok(true) => (true, "ended".to_owned()),
+            Err(why) => (false, format!("not ended: {why}")),
+            Ok(false) => (false, "still there after SIGKILL".to_owned()),
         };
         log(&format!("{rule}: {} of {}: {said}", item.what, item.user));
         if done { &mut ended } else { &mut left }.push(item);
@@ -229,26 +247,19 @@ pub(crate) fn act<T: Sync>(
     (ended, left)
 }
 
-/// What `work` gives for each of the items, by its place, some at a time.
-fn at_once<I: Sync, R: Send>(items: &[I], work: impl Fn(&I) -> R + Sync) -> BTreeMap<usize, R> {
-    let next = AtomicUsize::new(0);
-    let worker = || {
-        let mut done = Vec::new();
-        loop {
-            let place = next.fetch_add(1, Ordering::Relaxed);
-            match items.get(place) {
-                Some(item) => done.push((place, work(item))),
-                None => return done,
-            }
-        }
-    };
-    thread::scope(|scope| {
-        let count = WORKERS.min(items.len());
-        let workers: Vec<_> = (0..count).map(|_| scope.spawn(worker)).collect();
-        // A worker that panicked ended the program: there is nothing else to join.
-        let done = workers.into_iter().filter_map(|worker| worker.join().ok());
-        done.flatten().collect()
-    })
+/// The accounts without a name each rule left alone in this run, until [`ended_series`] publishes
+/// how many: a rule may be carried out in several goes.
+static SPARED: Mutex<BTreeMap<String, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
+
+/// Notes the accounts of these for the rule; the ones it had not noted before.
+fn note_spared<T>(rule: &str, spared: &[Item<T>]) -> Vec<String> {
+    // Taken from a lock whose holder panicked too: a name is in the set or not.
+    let mut noted = SPARED.lock().unwrap_or_else(PoisonError::into_inner);
+    let users: BTreeSet<_> = spared.iter().map(|item| item.user.clone()).collect();
+    let known = noted.entry(rule.to_owned()).or_default();
+    let news = users.difference(known).cloned().collect();
+    known.extend(users);
+    news
 }
 
 /// The labels of an end, its rule left out.
@@ -258,7 +269,7 @@ pub(crate) type Labels = Vec<(&'static str, String)>;
 pub(crate) type Values = BTreeMap<Series, String>;
 
 /// The ends of a rule to publish: those of this run, and those of the producer's last textfile
-/// that are younger than [`KEEP`].
+/// that are younger than [`KEEP`]; and how many accounts without a name the rule left alone.
 pub(crate) fn ended_series(rule: &str, ended: &[Labels], kept: &Values, now: f64) -> Values {
     let own = |series: &Series| {
         let of_rule = |(key, value): &(String, String)| key == "rule" && value == rule;
@@ -271,6 +282,15 @@ pub(crate) fn ended_series(rule: &str, ended: &[Labels], kept: &Values, now: f64
         .filter(|(_, at)| (0.0..KEEP).contains(&(now - at)))
         .map(|(series, at)| (series, number::truncate(at).to_string()))
         .collect();
+    let spared = SPARED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(rule)
+        .unwrap_or_default();
+    if !spared.is_empty() {
+        let series = Series::new(UNNAMED, &[("rule", rule)]);
+        out.insert(series, spared.len().to_string());
+    }
     for labels in ended {
         let mut all: Vec<_> = labels
             .iter()

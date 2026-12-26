@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Give one program a turn in the box every ten minutes, each host at its own time
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=10min
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

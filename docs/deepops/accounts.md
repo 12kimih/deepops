@@ -444,8 +444,15 @@ whoever has the attribute without that host in it (`ldap_access_filter`). The ac
 UID stay the same on every host, so files keep their owner. On the Slurm clusters of the other
 hosts they hold no association (`people_accounting` and `people_former` with the cluster's
 hosts), so `sbatch -M` does not lead there either. A local copy of the account answers before
-the directory and knows nothing of this: retire it first
-([Moving to LDAP](#moving-to-ldap)).
+the directory: `roles/people` ends its login on a host that is not theirs where it runs;
+elsewhere retire the copy first ([Moving to LDAP](#moving-to-ldap)).
+
+Without a directory (`directory_service: none`, `playbooks/generic/people.yml`) each host
+has their account, so files name their owner, but on a host not in the list it is expired:
+PAM refuses the login, by password or key. A name no host of the inventory has is refused.
+NIS serves one list of accounts to every host and cannot keep anyone to some of them:
+`authentication.yml` refuses such a roster with it. A last-resort account (role
+`break_glass`) has no `hosts`: it is every host's.
 
 ### The clients on Rocky Linux
 
@@ -598,9 +605,10 @@ a second network such as IPoIB too), resolves each address's names on the host i
 writes (`/etc/hosts`: `<host>-ib0`), and writes from that one list
 `/etc/ssh/ssh_known_hosts`, `/etc/ssh/shosts.equiv` and the client setting
 (`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`), so a member
-reached by any of its names or addresses is admitted the same way. On the
-RHEL family `ssh-keysign` reads the host keys as group `ssh_keys`; Warewulf's nodes get
-theirs that way from roles/warewulf (Warewulf 4 serves every node the same keys from
+reached by any of its names or addresses is admitted the same way. On
+Rocky Linux 9 `ssh-keysign` reads the host keys as group `ssh_keys` (0640), on 10 and on
+Ubuntu as root (0600), as each distribution's packages make them; Warewulf's nodes get
+theirs as their image needs them from roles/warewulf (Warewulf 4 serves every node the same keys from
 `/etc/warewulf/keys`, so they stay across reboots). It also retires the old login scripts
 that made every user an unprotected key pair and authorized it
 (`stale_files_login_key_scripts`: a hand-written `ssh-key.sh` and `.csh`, and Warewulf's
@@ -612,8 +620,8 @@ group back to `""` removes the files.
 
 `sshd_admins_only` (roles/sshd) makes a host the administrators': a controller or a
 management host no person works on. Every account but root, the members of
-`deepops_admin_group`, the last-resort accounts (`people_break_glass`) and
-`sshd_admins_only_logins` (a vendor's or a service's account that logs in there) is shown
+`deepops_admin_group`, the last-resort accounts (`people_break_glass`), the cluster bot's
+account where there is a bot and `sshd_admins_only_logins` (a vendor's or a service's account that logs in there) is shown
 `sshd_admins_only_message` (sshd's `Banner`, sent before authentication; point it at the
 login nodes) and refused (`DenyUsers *` in a `Match Group`/`Match User` block), asked for
 no password or key. Root

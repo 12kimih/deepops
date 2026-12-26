@@ -43,6 +43,7 @@ PLAIN = {
     "client_host": "an inventory host that is an NFS client, or its address",
     "clock": "whether a clock is trusted",
     "component": "a component name from the component map",
+    "mark": "a fingerprint of a program's code as it was judged, hex (rust/tools/judged.py)",
     "digest": "a fingerprint of a system's installed packages, hex (os-updates-metrics --digest)",
     "configured_write": "a RAID write policy word",
     "controller": "a RAID controller index",
@@ -82,6 +83,7 @@ PLAIN = {
     "partition": "a Slurm partition",
     "per": "a fixed unit word",
     "phase": "a maintenance phase word",
+    "platform": "a platform of deepops' table (roles/platforms: ubuntu24.04)",
     "pinned": "the first 12 hex digits of a pinned SHA-256",
     "place": "a Slack place word",
     "port": "a port number",
@@ -138,6 +140,8 @@ REVIEWED = {
         "roles/cluster_tools_lib/files/side.py",
         "verdict",
     ): "a fixed word: whose fault a failure is (waits, rust, both)",
+    ("rust/tools/shadow_watch.py", "program"): "a program of the cluster_tools package",
+    ("rust/tools/shadow_watch.py", "verdict"): "a fixed word: what a shadow said (same, moved, differs)",
     ("roles/shared_data_watch/files/shared-data-watch.py", "entry"): (
         "a shared data entry, kind/name: a directory under the shared root, escaped as the format asks"
     ),

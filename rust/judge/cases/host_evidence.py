@@ -4,7 +4,7 @@ forbidden, which it alone runs)."""
 
 import random
 
-from hosts import JOB, SERVICE, WAITING, Host, login, manager
+from hosts import ACCOUNTS, JOB, SERVICE, WAITING, Host, login, manager
 from judge import NOW, Case, unreadable
 
 NAME = "host_evidence"
@@ -232,6 +232,7 @@ def gpus(out):
     h.program("nvidia-smi", SMI)
     out.add("nvidia-smi without a card", config(h))
     h.put("proc/driver/nvidia/gpus/x", "")  # the directory, with something in it
+    out.add("nvidia-smi and what is no card", config(h))
     for name, smi in {"fails": "echo 'no devices' >&2; exit 9", "says nothing": "", "says odd bytes": "printf 'GPU-aaa, 900, 1\\377\\n\\r\\nGPU\\r, 1'",
                       "is killed": "kill -9 $$"}.items():  # fmt: skip
         h = Host()
@@ -373,6 +374,17 @@ def forbidden_ends(out):
         "twenty at once",
         lambda h: [h.real("die" if n % 3 else "exit", uid=2001 + n % 3, comm=f"p{n}") for n in range(20)],
     )
+
+    def unnamed(h, *lost):
+        """The directory names nobody of LOST: the exempt administrator, or a person."""
+        h.put(
+            "etc/passwd",
+            "".join(f"{row}\n" for row in ACCOUNTS.splitlines() if row.split(":")[0] not in lost),
+        )
+        return [h.real(uid=uid, comm=f"of{uid}") for uid in (2001, 2002, 2004)]
+
+    both("while the directory names not the exempt", lambda h: unnamed(h, "admin1"))
+    both("while it names nobody", lambda h: unnamed(h, "admin1", "user1", "user2"))
 
     def moved(h, path, *texts, **what):
         pid = h.real(uid=2001, **what)
@@ -797,6 +809,7 @@ def tables(out):
     }.items():
         out.add(f"tables: {name} held", host(f"printf '{held}'\n", both))
     out.add("tables: nft fails", host("exit 1\n", both))
+    out.add("tables: notes nobody may list", host("echo asked\n", both), host=["at\tlist\trun\t1\terrno\t13"])
     out.add("tables: nothing loaded", host("echo asked\n", {"other": "yes"}))
 
 
@@ -1087,12 +1100,33 @@ def left_behind(out):
             config(h, login_leftovers=leftovers(ended_logins=ended)),
             env={"TZ": zone},
         )
+    # Time nobody watched counts for no span: more than ten minutes without a run.
+    long = {"seen_ago": DAY + 300, "busy_ago": DAY + 300, "since_ago": 30 * DAY}
+    for name, more in {
+        "600 seconds": {"at": 600}, "601 seconds": {"at": 601}, "601 seconds and whole numbers that are floats": {"at": 601.0, "busy_ago": 5.5}, "25 hours": {"at": 25 * HOUR},
+        "a clock set back": {"at": -DAY}, "less than the span": {"at": DAY, "seen_ago": 2 * DAY + 60, "busy_ago": 3 * DAY}, "what was seen after it began": {"at": 700, "seen_ago": 100, "busy_ago": 100, "since_ago": 100},
+    }.items():  # fmt: skip
+        add(f"no run for {name}", shell, **{**long, **more})
+        add(
+            f"no run for {name}, stopped",
+            lambda h: [h.process(900, comm="vim", state="T")],
+            [HERE],
+            **{**long, "st": "T", **more},
+        )
+    for n, more in enumerate(({"at": 601}, {"at": 600})):
+        add(f"no run while a multiplexer had no client, {n}", tmux, **{**long, "clients": {"2001 tmux": NOW - 30 * DAY - 300}, **more})  # fmt: skip
     # What is remembered.
     for name, state in {
         "none": None,
         "no JSON": "{",
         "other shapes": {"seen": [], "clients": None, "procs": {}, "told": "x"},
         "empty": "",
+        "no process": {
+            "seen": {"2001": NOW - 25 * HOUR},
+            "clients": {"2001 tmux": NOW - 40 * DAY},
+            "procs": {},
+            "told": {},
+        },
         "odd bytes": b"\xff{}",
         "a list": "[]",
         "nobody": unreadable,
@@ -1160,6 +1194,14 @@ def left_behind_ended(out):
         return [top, below, h.real(comm="worker", ppid=below, **more)]
 
     add("a tree of someone long gone", tree)
+
+    def of_nobody(h):
+        h.put("etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+        return tree(h)
+
+    add("a tree of one the directory does not name", of_nobody)
+    ended = {"ended_logins": {"2001": "2026-01-01"}}
+    add("a tree of one it does not name, whose login has ended", of_nobody, spec=ended)
     add("a tree whose top ignores SIGTERM", lambda h: tree(h, "ignore"))
     add("a tree whose top no signal ends", lambda h: tree(h, end="stay"))
     add("a tree whose top becomes a zombie", lambda h: tree(h, end="zombie"))
@@ -1286,6 +1328,11 @@ def loads(out):
         mounts=shared,
     )
     host("no shared storage", du, mounts="")
+    host(
+        "a du on a disk of the host's own",
+        du,
+        mounts="/dev/sda / ext4 rw 0 0\n/dev/sdb /run/data xfs rw 0 0\nfs /data gpfs rw 0 0\n",
+    )
     host(
         "a du on a filesystem that does not answer",
         lambda h: (h.dead("/run/dead"), du(h, where="/run/dead/x")),
@@ -1460,6 +1507,15 @@ def made_up(out):
 
 
 BREAKS = [
+    ("login_leftovers", "if gap <= GAP:", "if gap < GAP:"),
+    ("login_leftovers", "min(now, float(times[name]) + gap)", "float(times[name]) + gap"),
+    ("login_leftovers", "min(now, p[name] + gap)", "p[name] + gap"),
+    ("login_leftovers", 'for name in ("busy", "since"):', 'for name in ("busy",):'),
+    ("login_leftovers", '(state["seen"], state["clients"])', '(state["seen"],)'),
+    ("login_leftovers", 'state["procs"].values()), default=now)', 'state["procs"].values()), default=0)'),
+    ('forbidden', '(spared if accounts.unnamed(item["user"]) and not item.get("listed") else found)', 'found'),
+    ('forbidden', ' and not item.get("listed")', ''),
+    ('host_evidence', 'if barred(item["pid"]) != item["user"]:', 'if not barred(item["pid"]):'),
     ("forbidden", ' or stat_fields(stat)[0] in ("Z", "X")', ""),
     ("forbidden", "start_of(stat) != str(start) or", ""),
     ("procfs", 'text or "").split("\\n")', 'text or "").splitlines()'),
@@ -1503,6 +1559,7 @@ BREAKS = [
     ("login_leftovers", "        and parent.comm != \"systemd\"\n", ""),
     ("login_leftovers", "for p in reversed(f.procs)]", "for p in f.procs]"),
     ("login_leftovers", "return day if day and day <= today else None", "return day if day and day < today else None"),
+    ("login_load", "fields[2] in filesystems", "fields[2]"),
     ("login_load", "unescape_mount(fields[1])", "fields[1].replace(\"\\\\040\", \" \")"),
     ("host_evidence", " + count.get(\"hugetlb\", 0)", ""),
     ("login_load", "if said and said[0] & os.O_DIRECTORY:", "if said:"),

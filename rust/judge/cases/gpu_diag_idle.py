@@ -5,10 +5,10 @@ others, a hold over a job that runs on is refused, and the diagnosis passes, fai
 import json
 import random
 
-from judge import NOW, Case
+from judge import HOLDS, NOW, Case, held_by_another
 
 HOUR, DAY = 3600, 86400
-MASKS = ((r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),)
+MASKS = (HOLDS,)
 FIELDS = {"partitions": ["p"], "cpus": 8, "alloc_cpus": 0, "effective_cpus": 8, "real_memory": 1000, "alloc_memory": 0, "specialized_memory": 0, "threads": 1,
           "res_cores_per_gpu": 0, "gpu_spec": "", "tres": "", "tres_used": "", "reason_changed_at": 0, "address": ""}  # fmt: skip
 JOB = {"name": "j", "user_name": "user1", "account": "a", "partition": "p", "qos": "q", "state_reason": "", "state_description": "", "node_count": 1, "cpus": 1, "tres_req_str": "", "tres_alloc_str": "", "tres_per_node": "",
@@ -422,6 +422,7 @@ def cases():
     add("metrics nobody may write", files={"prom": "x"})
     add("no place for what was said", files={"raw": "x"})
     look = '/usr/bin/mkdir state; printf "%s" "$HELD" >state/state.json.look.lock; (exec 9<>state/state.json.look.lock; /usr/bin/flock 9; : >held; while [ ! -e over ]; do sleep 0.02; done) & while [ ! -e held ]; do sleep 0.02; done; "$@"; s=$?; : >over; wait; exit $s'
+    add("another has the records for good", **held_by_another("state/state.json.lock", 100))
     for args in (RUN, (*RUN, "--node", "gpu1"), (*RUN, "--dry-run"), ("publish", "config.json")):
         add(
             f"another look is under way: {' '.join(args)}",

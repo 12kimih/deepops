@@ -47,7 +47,7 @@ pub fn running(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
         };
         Part::new(name, figure(limit.used), cap, State::Ok).when(when)
     };
-    let limits = person_limits(asked.user, jobs, asked.slurm, asked.rules)?;
+    let limits = person_limits(asked.user, jobs, &asked.slurm, asked.rules, asked.site)?;
     if limits.is_empty() {
         return Ok(Row::off(language, RUNNING));
     }

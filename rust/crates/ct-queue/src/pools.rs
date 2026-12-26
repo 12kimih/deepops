@@ -1,13 +1,15 @@
 //! Partitions as pools of nodes: the cluster, each partition, each family of partitions, with
 //! what is in use and what is left.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use ct_site::Site;
+use ct_slurm::pools::By;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 
 mod build;
+use indexmap::IndexMap;
 
 use crate::filters::Filters;
 use crate::model::{Amount, Model, Node, count};
@@ -137,7 +139,7 @@ pub(crate) struct Pools {
     pub(crate) cluster: Row,
     pub(crate) families: Vec<Family>,
     /// The place of each partition's pool among the pools.
-    places: BTreeMap<String, usize>,
+    places: IndexMap<String, usize>,
 }
 
 impl Pools {
@@ -149,18 +151,9 @@ impl Pools {
     }
 }
 
-/// What the pools stand in the order of (--pool-order).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PoolOrder {
-    /// The newest GPUs first, those without a GPU last.
-    Gpus,
-    /// By the first of their nodes, so the table under them counts the nodes up.
-    Nodes,
-}
-
 /// What of the pools is shown, in which order, and whose nodes are marked.
 pub(crate) struct Shown<'a> {
-    pub(crate) order: PoolOrder,
+    pub(crate) order: By,
     pub(crate) site: &'a Site,
     pub(crate) filters: &'a Filters,
     pub(crate) groups: Option<&'a BTreeSet<String>>,
@@ -169,6 +162,12 @@ pub(crate) struct Shown<'a> {
 }
 
 impl Pools {
+    /// Puts the partitions a job is offered to as the table under it has them, one it does not
+    /// have after them.
+    pub(crate) fn arrange(&self, partitions: &mut [String]) {
+        partitions.sort_by_key(|name| self.places.get_index_of(name).unwrap_or(usize::MAX));
+    }
+
     /// Every row of the tree in its order, as --json lists them.
     pub(crate) fn every_row(&self, model: &Model) -> Vec<Row> {
         let shown = |rows: &[Row]| -> Vec<Row> {

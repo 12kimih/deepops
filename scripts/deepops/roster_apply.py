@@ -109,11 +109,13 @@ def publish(config, change, message, say=print):
 
 
 def move_config(config, commit, say=print, call=subprocess.run, sleep=time.sleep):
-    """Bring the config of this checkout to its origin (sync.py), waiting for a deploy that
-    reads it, and see that COMMIT is in it."""
+    """Bring the config of this checkout to its origin (sync.py), between two playbooks of a
+    deploy that reads it, and see that COMMIT is in it."""
     told = False
     while True:
-        done = call([sys.executable, str(ROOT / "scripts/deepops/sync.py"), "--config-only"], cwd=ROOT)
+        done = call(
+            [sys.executable, str(ROOT / "scripts/deepops/sync.py"), "--config-only", "--wait"], cwd=ROOT
+        )
         if done.returncode != sync.BUSY:
             break
         if not told:
@@ -135,7 +137,9 @@ def playbooks_of(config, commit):
         after = component_expected.state(config, None, commit)
         for host, components in component_expected.moved(before.sources, after.sources).items():
             row = after.playbooks.get(host, {})
-            names |= {Path(row[c]).stem for c in components if c in row and c not in after.holds}
+            names |= {
+                Path(row[c]).stem for c in components if c in row and c not in after.holds.get(host, {})
+            }
     return sorted(names)
 
 

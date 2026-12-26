@@ -4,6 +4,7 @@
 pub const ENGLISH: &[(&str, &str)] = &[
     (" (내 폴더 {folders}개 {size})", " ({folders} of my folders, {size})"),
     (", 반복 차단 {count}번째", ", repeat block {count}"),
+    (", 제출 후 클러스터 설정이 바뀌어 실행 불가, 다시 제출 필요", ", cannot run since the cluster's settings changed after it was submitted, submit it again"),
     (", 한도 {hard}", ", limit {hard}"),
     ("/scratch 정리", "/scratch purge"),
     ("CPU {n:g}개", "{n:g} CPUs"),

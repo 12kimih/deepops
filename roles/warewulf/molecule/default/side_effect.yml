@@ -1,0 +1,66 @@
+---
+# The nodes move to the image of the other release than the server's, whose OpenSSH wants
+# its host keys otherwise; then the component is removed.
+- name: Boot the nodes from the other release's image
+  hosts: warewulf-server
+  become: true
+  # Docker's bind-mounted /etc/hosts, as in converge.yml.
+  environment:
+    ANSIBLE_UNSAFE_WRITES: "1"
+  vars:
+    _other: "{{ 'rocky-10' if ansible_facts.distribution_major_version == '9' else 'rocky-9' }}"
+  tasks:
+    - name: Stop here on Ubuntu
+      ansible.builtin.meta: end_host
+      when: ansible_facts.os_family != 'RedHat'
+
+    - name: Give each node its address on the server's network
+      ansible.builtin.include_tasks: addresses.yml
+
+    - name: Include warewulf
+      ansible.builtin.include_role:
+        name: warewulf
+        public: true  # its include arguments read its own variables
+      vars:
+        warewulf_node_platform: "{{ _other }}"
+
+    - name: Log in on a node of the image
+      ansible.builtin.include_tasks: hostbased_login.yml
+      vars:
+        scenario_image: "{{ 'rockylinux-10.3' if _other == 'rocky-10' else 'rockylinux-9.9' }}"
+        scenario_root: /var/lib/warewulf/chroots/{{ scenario_image }}/rootfs
+
+    - name: Remove the component
+      ansible.builtin.include_role:
+        name: warewulf
+        public: true  # its include arguments read its own variables
+      vars:
+        warewulf_state: absent
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: warewulf_record
+
+    - name: Look for what absent removes and what it keeps
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/warewulf/nodes.conf
+        - /var/lib/warewulf/overlays/deepops-secrets
+        - /var/lib/warewulf/chroots
+      register: warewulf_after
+
+    - name: Check absent took the package, its settings and overlays, and kept the images
+      ansible.builtin.assert:
+        that:
+          - "'warewulf' not in ansible_facts.packages"
+          - not warewulf_after.results[0].stat.exists
+          - not warewulf_after.results[1].stat.exists
+          - warewulf_after.results[2].stat.exists
+          - "'warewulf' not in record.components"
+      vars:
+        record: "{{ warewulf_record.content | b64decode | from_json }}"

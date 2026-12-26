@@ -15,7 +15,9 @@ or a table cell:
     runs <!-- BEGIN GENERATED: setting:submit_holds_interval:every -->every 5 minutes<!-- END GENERATED: setting:submit_holds_interval:every -->
 
 The pages are deepops' tracked *.md (a users' docs site's left to its toolkit) and, when the site config (DEEPOPS_CONFIG_DIR,
-default config/) has them, its README.md, README.ko.md and admin-docs/*.md. Under a commit hook the
+default config/) has them, its README.md, README.ko.md and admin-docs/*.md; from a linked
+worktree the clone's own config, which the deploys read, is only read: a worktree's code
+writes its pages into a config of its own. Under a commit hook the
 site is read as settings.site_rev() says (what is being committed, or its HEAD).
 
 Generators:
@@ -87,6 +89,7 @@ import conformance  # noqa: E402
 import settings  # noqa: E402
 from repo_files import submodules, tracked  # noqa: E402
 import readmes  # noqa: E402
+import worktree  # noqa: E402
 import yaml_load  # noqa: E402
 from cluster_tools import vocab  # noqa: E402
 from cluster_tools.site import natural  # noqa: E402
@@ -517,10 +520,10 @@ def gen_group(group, page=None):
     return ", ".join(code(h) for h in sorted(site.config.group_hosts[group], key=natural)) + "\n"
 
 
-def gpu_kinds(counts):
+def gpu_kinds(counts, listed=()):
     """{type: count} (cluster_tools.slurm node_gpus, "" for GPUs of no type) as the table
-    shows them: `type` N, in the order every table has, untyped GPUs as `gpu`."""
-    order = sorted(counts.items(), key=lambda kc: vocab.gpu_order(kc[0]))
+    shows them: `type` N, as LISTED has them (the site's order), untyped GPUs as `gpu`."""
+    order = sorted(counts.items(), key=lambda kc: vocab.gpu_order(kc[0], listed))
     return ", ".join(f"{code(k or 'gpu')} {c}" for k, c in order)
 
 
@@ -551,13 +554,13 @@ def gen_partitions(_arg, page=None):
         for n in names:
             for kind, c in nodes.get(n, {}).items():
                 total[kind] = total.get(kind, 0) + c
-        types = gpu_kinds(total) or "-"
+        types = gpu_kinds(total, cluster["gpu_order"]) or "-"
         rows.append(f"| {code(part['name'])} | {shown} | {types} | {part['max_time'] or '-'} |")
     every_gpu = {}
     for kinds in nodes.values():
         for kind, c in kinds.items():
             every_gpu[kind] = every_gpu.get(kind, 0) + c
-    summary = gpu_kinds(every_gpu)
+    summary = gpu_kinds(every_gpu, cluster["gpu_order"])
     last = f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}" if summary else ""
     return "\n".join(rows) + last + "\n"
 
@@ -743,6 +746,17 @@ def main(argv):
     if args.site and not config.is_dir():
         print(f"no site config at {config} (DEEPOPS_CONFIG_DIR): no page of it was read", file=sys.stderr)
         return 2
+    if not args.check and config.is_dir() and worktree.clones_config(config, ROOT):
+        print(
+            f"the site's pages are left as they are: {config.resolve()} is the clone's config, and this a "
+            "worktree of it (DEEPOPS_CONFIG_DIR names another, e.g. a git worktree of the config)",
+            file=sys.stderr,
+        )
+        if args.site:
+            return 2
+        for path in stale:
+            print(f"updated: {path}")
+        return 0
     rev = settings.site_rev(config) if args.check and config.is_dir() else None
     with tempfile.TemporaryDirectory() as tmp:
         root = config

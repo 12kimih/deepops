@@ -48,7 +48,7 @@ class Made(unittest.TestCase):
         self.behind = {"sq": "", "pin_watch": "", "slack": "it was never judged"}
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(release_build, "ROOT", self.tree),
                       mock.patch.object(judged, "ROOT", self.tree), mock.patch.object(judged, "programs", lambda: self.behind),
-                      mock.patch.object(judged, "present", lambda: dict.fromkeys(self.behind, {"ids": {"rust/crates/x.rs": "a blob"}})),
+                      mock.patch.object(judged, "present", lambda: dict.fromkeys(self.behind, {"ids": {"rust/crates/x.rs": "a blob"}, "mark": "a mark"})),
                       mock.patch.object(release_build, "python_release", lambda: self.release)):  # fmt: skip
             patch.start()
             self.addCleanup(patch.stop)
@@ -93,6 +93,7 @@ class Deliver(Made):
         self.assertEqual(said["behind"], {"unix_http": "it has no cases"}, "slack is none of the binary's")
         files = {"x.rs": hashlib.sha256((self.tree / "rust/crates/x.rs").read_bytes()).hexdigest()}
         self.assertEqual(said["files"], {"sq": files, "pin_watch": files}, "what a shadow holds a host to")
+        self.assertEqual(said["marks"], {"sq": "a mark", "pin_watch": "a mark"}, "and counts its days by")
         self.assertEqual(sorted(path.name for path in self.builds.iterdir()), ["r1"])
         self.assertTrue(os.access(place / "cluster-tools", os.X_OK))
 
@@ -157,6 +158,14 @@ class Pushed(Made):
         self.assertIn(
             "refs/rust-judged/the-builds", self.git("for-each-ref", "--format=%(refname)"), "its record stays"
         )
+        # The clone's own environment before the pusher's, which may lie where no job sees it.
+        clone = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+        own = clone.with_name(".venv") / "bin/python"
+        own.parent.mkdir(parents=True)
+        own.write_text(f'#!/bin/sh\necho "$0" > "{self.builds}.python"\n')
+        own.chmod(0o755)
+        self.assertIn("is judged and built", release_build.pushed(commit))
+        self.assertEqual(Path(f"{self.builds}.python").read_text().strip(), str(own))
         self.took()
         place = self.builds / "r1"
         place.mkdir(parents=True)

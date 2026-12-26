@@ -37,7 +37,7 @@ mod signals_end {
             std::env::temp_dir().join(format!("ct-sys-lock-{}", std::process::id()));
         let (held, asked) = (File::create(&place).unwrap(), File::open(&place).unwrap());
         held.lock().unwrap();
-        let (ended, took) = interrupted(|| files::lock(&asked, &place, None));
+        let (ended, took) = interrupted(|| files::lock(&asked, &place, Duration::from_secs(20)));
         std::fs::remove_file(&place).unwrap();
         assert!(
             matches!(ended, Err(Failure::Stopped { signal: 2 })),

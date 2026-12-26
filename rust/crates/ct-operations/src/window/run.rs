@@ -30,17 +30,40 @@ pub(super) struct Run<'a> {
     pub(super) slurm: Slurm,
     /// None where nobody can be told anything: a window never fails for it.
     pub(super) slack: Option<Slack>,
+    /// Why its token could not be read, until that is said.
+    pub(super) mute: Option<String>,
 }
 
 impl<'a> Run<'a> {
+    /// The window with its state. One whose state is damaged or cannot be read does nothing and
+    /// stands still at every look, which the administrators are told.
     pub(super) fn new(config: &'a Config) -> Result<Self, Failure> {
-        Ok(Run {
+        let (slack, mute) = match super::people::client(config) {
+            Ok(slack) => (slack, None),
+            Err(why) => (None, Some(why)),
+        };
+        let mut run = Run {
             config,
-            state: State::load(config)?,
+            state: State::blank(),
             start: Moment::of(&config.start),
             slurm: Slurm::from_env(),
-            slack: super::people::client(config),
-        })
+            slack,
+            mute,
+        };
+        match State::load(config) {
+            Ok(state) => run.state = state,
+            Err(why) => {
+                let start = Some(config.start.as_str()).filter(|start| !start.is_empty());
+                run.call(&format!(
+                    "Maintenance window {}: {why}. Until then nothing is stopped, carried or \
+                     opened: a window under way stays closed until its reservation ends, and one to \
+                     come does not start.",
+                    start.unwrap_or("(none set)")
+                ))?;
+                return Err(Failure::CannotRun(why));
+            }
+        }
+        Ok(run)
     }
 
     pub(super) fn is_set(&self) -> bool {

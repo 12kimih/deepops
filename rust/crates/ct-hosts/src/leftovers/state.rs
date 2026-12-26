@@ -13,6 +13,9 @@ use ct_text::number;
 
 use super::RULE;
 
+/// Seconds without a run after which the time between is not counted (a run is each minute).
+const GAP: f64 = 600.0;
+
 /// A moment in seconds since 1970, written back as it was read (a whole number stays one).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Moment {
@@ -130,6 +133,25 @@ impl State {
             told: moments(state.get("told")),
         };
         Ok((state, leave))
+    }
+
+    /// Leaves the time since the last run out of every span, where that was more than [`GAP`]
+    /// ago: who logged in meanwhile, and what worked, nobody saw.
+    pub(super) fn leave_out_gap(&mut self, now: f64) {
+        let looks = self.processes.values();
+        let last = looks.map(|look| look.at.unwrap_or(now)).reduce(f64::max);
+        let gap = now - last.unwrap_or(now);
+        if gap <= GAP {
+            return;
+        }
+        let people = self.seen.values_mut().chain(self.clients.values_mut());
+        let trees = self
+            .processes
+            .values_mut()
+            .flat_map(|look| [&mut look.busy, &mut look.since]);
+        for moment in people.chain(trees.flatten()) {
+            *moment = Moment::Exact((moment.seconds() + gap).min(now));
+        }
     }
 
     pub(super) fn save(&self, path: &str) -> Result<(), Failure> {

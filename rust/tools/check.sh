@@ -6,8 +6,8 @@
 #                                functions, and the Python tests that call a command; records what
 #                                differed nowhere (rust/tools/judged.py): a batch job, sbatch -c 16
 #   rust/tools/check.sh whole    the same for every program
-#   rust/tools/check.sh ready    whether each program is judged whose Rust or cases differ from
-#                                origin/main: some seconds
+#   rust/tools/check.sh ready    says which programs run in Python by what differs from origin/main,
+#                                and warns of one the site runs in Rust; refuses nothing: seconds
 # Where the host has no Rust toolchain a check says so and passes: the Python is what runs,
 # and CI has one. The toolchain is cargo on PATH, else the one DEEPOPS_RUST_TOOLCHAIN names (a
 # directory with rustup/ and cargo/ in it), by default ~/.cache/rust-toolchain.
@@ -16,12 +16,16 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$(cd .. && pwd)"
 # Whoever changes no Rust waits for none of this: main's rust/ was held to it when it came.
-if [ "${1:-}" = lint ] || [ "${1:-}" = ready ]; then
+if [ "${1:-}" = lint ]; then
     main="$(git merge-base HEAD origin/main 2>/dev/null || true)"
     if [ -n "${main}" ] && git diff --quiet "${main}" -- . && [ -z "$(git ls-files --others --exclude-standard -- .)" ]; then
         echo "summary: nothing under rust/ differs from origin/main"
         exit 0
     fi
+fi
+if [ "${1:-}" = ready ]; then  # it reads git and the record alone
+    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
+    exec python3 tools/judged.py ready
 fi
 own="${DEEPOPS_RUST_TOOLCHAIN:-${HOME}/.cache/rust-toolchain}"
 if ! command -v cargo >/dev/null && [ -x "${own}/cargo/bin/cargo" ]; then
@@ -96,7 +100,8 @@ judge | whole)
         "${python}" judge/test_shadow.py
         # What differs is left out of the record below; the rest stands.
         "${python}" judge/judge.py run "${names[@]}" --told "${run}/cases.json" || [ -s "${run}/cases.json" ]
-        for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}"; done
+        # A shared function that differs (3) keeps back who loads its module, nobody else.
+        for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}" || [ $? = 3 ]; done
         # The Python tests that call a program from outside, for those the binary has.
         for program in $("${CLUSTER_TOOLS_BINARY}" --list); do
             if [ -e "${root}/tests/cluster-tools/test_${program}.py" ] && [[ "${#names[@]}" = 0 || " ${names[*]} " = *" ${program} "* ]]; then
@@ -105,10 +110,6 @@ judge | whole)
         done
     } 2>&1 | tee -a "${run}/told"
     python3 tools/judged.py record "${run}"
-    ;;
-ready)
-    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
-    python3 tools/judged.py ready
     ;;
 *)
     sed -n '2,11s/^# \{0,1\}//p' tools/check.sh >&2

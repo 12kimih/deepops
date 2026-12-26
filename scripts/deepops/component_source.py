@@ -12,6 +12,8 @@ What decides a component, read from the tree, never listed apart:
     repository files they name by path (scripts/deepops/component_expected.py; every file
     of a directory they install from by names they work out, src/dashboards), with the
     Python modules those import beside them;
+  - the version of each Ansible collection whose modules, filters or plugins those files
+    name (roles/requirements.yml): a new one may do another thing on the host;
   - per host, the config values of the settings those roles own or their code names
     (whichever role owns it, or none: a setting only the config sets), of the settings
     those values or the defaults read in turn (their templates, in a mapping or a list
@@ -105,6 +107,8 @@ CHECKS = (
     "scripts/deepops/tool_modules.py",
     "scripts/deepops/vault_set.py",
 )
+# Where the collections (and Galaxy roles) are pinned.
+REQUIREMENTS = "roles/requirements.yml"
 COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
 # A read of the inventory's groups in an expression: groups (one by a literal name, or
 # all), the host's own (group_names, or whether it is in a group by name), or the play's
@@ -261,6 +265,12 @@ class Closure:
         self.actions = {
             PurePosixPath(p).stem for p in self.files if p.startswith(ACTIONS + "/") and p.endswith(".py")
         }
+
+    @functools.cached_property
+    def collections(self):
+        """{collection: its version} of the tree's requirements."""
+        listed = (_load(self.text(REQUIREMENTS)) or {}).get("collections") or []
+        return {c["name"]: str(c.get("version", "")) for c in listed}
 
     def text(self, rel):
         if rel not in self._texts:
@@ -691,8 +701,8 @@ class Closure:
                     run.add(p)
             files |= run
         files |= self.playbooks({role})
-        if any(not self.role_files(r) for r in roles) and "roles/requirements.yml" in self.blobs:
-            files.add("roles/requirements.yml")  # a Galaxy role: pinned there
+        if any(not self.role_files(r) for r in roles) and REQUIREMENTS in self.blobs:
+            files.add(REQUIREMENTS)  # a Galaxy role: pinned there
         files |= self.named(files)
         texts = [self.text(p) for p in sorted(files)]
         exprs = [e for p in sorted(files) for e in self.expressions(p)]
@@ -752,6 +762,13 @@ class Closure:
                 if more in entries:
                     todo.append(more)
         lines = [f"{p} {self.blobs[p]}" for p in sorted(files)]
+        # What the code names of a collection, a module's or a filter's full name
+        # (ansible.posix.mount), brings its version: a bump put nothing behind (2026-12-26).
+        said = COMMENT.sub("", code)
+        lines += [
+            f"{REQUIREMENTS}:{name} {version}" for name, version in sorted(self.collections.items())
+            if re.search(rf"\b{re.escape(name)}\.[a-z]", said)
+        ]  # fmt: skip
         for name, (rel, value) in sorted(taken.items()):
             dumped = json.dumps(value, sort_keys=True, default=str)
             lines.append(f"{rel}:{name} {hashlib.sha256(dumped.encode()).hexdigest()}")

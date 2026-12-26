@@ -10,7 +10,7 @@ use ct_notify::rich;
 use ct_notify::slack::{Class, DailyLog, Dm, Error, Post, Setup, Slack};
 use ct_site::enforcement::REPORT_ONLY;
 use ct_sys::digest::{Algorithm, hex};
-use ct_sys::exits::Failure;
+use ct_sys::exits::{Failure, reason};
 use ct_text::i18n::{self, Language};
 use ct_text::text::{lstrip, strip};
 use ct_text::{Json, number};
@@ -59,14 +59,18 @@ fn admin_mention(config: &Config) -> String {
     }
 }
 
-/// The client; None without a token, and for a rehearsal.
-pub(super) fn client(config: &Config) -> Option<Slack> {
+/// The client; None without a token, and for a rehearsal. An error says why the token was not read.
+pub(super) fn client(config: &Config) -> Result<Option<Slack>, String> {
     if config.token_file.is_empty() || config.rehearsal {
-        return None;
+        return Ok(None);
     }
-    let token = fs::read(&config.token_file).unwrap_or_default();
+    let token = fs::read(&config.token_file)
+        .map_err(|error| format!("{}: {}", config.token_file, reason(&error)))?;
     let token = String::from_utf8_lossy(&token);
-    let token = Some(strip(&token)).filter(|token| !token.is_empty())?;
+    let token = strip(&token);
+    if token.is_empty() {
+        return Ok(None);
+    }
     let mut places = vec![(config.admin_channel.clone(), "admin".to_owned())];
     places.push((config.channel.clone(), "status".to_owned()));
     let log = Some(&config.dm_log_channel).filter(|channel| !channel.is_empty());
@@ -77,7 +81,7 @@ pub(super) fn client(config: &Config) -> Option<Slack> {
         admins: admin_mention(config),
         ..Setup::default()
     };
-    Some(Slack::new(token, setup))
+    Ok(Some(Slack::new(token, setup)))
 }
 
 impl Run<'_> {
@@ -111,7 +115,16 @@ impl Run<'_> {
         self.post(&post)
     }
 
+    /// Whether anybody can be told anything; why not is said, once, where the token is to blame.
+    fn can_tell(&mut self) -> Result<bool, Failure> {
+        if let Some(why) = self.mute.take() {
+            self.log(&format!("slack: {why}: nobody is told anything"))?;
+        }
+        Ok(self.slack.is_some())
+    }
+
     fn post(&mut self, post: &Post<'_>) -> Result<(), Failure> {
+        self.can_tell()?;
         let slack = self.slack.as_mut().filter(|_| !post.channel.is_empty());
         match slack.map(|slack| slack.post(post)) {
             Some(Err(error)) => self.heard("", error),
@@ -135,9 +148,9 @@ impl Run<'_> {
 
     /// Whether a person's notice is made at all: someone is told, or the administrators keep a
     /// record of it.
-    fn makes_notices(&self) -> bool {
+    fn makes_notices(&mut self) -> Result<bool, Failure> {
         let records = !self.config.dm_log_channel.is_empty();
-        self.config.medium.makes(records) && self.slack.is_some()
+        Ok(self.config.medium.makes(records) && self.can_tell()?)
     }
 
     /// The Slack members looked up so far have their place in the state, whether one is or not.
@@ -183,7 +196,7 @@ impl Run<'_> {
         &mut self,
         owners: &IndexMap<&str, Vec<String>>,
     ) -> Result<(), Failure> {
-        if owners.is_empty() || !self.makes_notices() {
+        if owners.is_empty() || !self.makes_notices()? {
             return Ok(());
         }
         self.know_members();
@@ -225,7 +238,7 @@ impl Run<'_> {
     /// is told.
     pub(super) fn notify(&mut self) -> Result<(), Failure> {
         let now = Moment::now();
-        if !self.config.acts() || !self.makes_notices() || now >= self.start {
+        if !self.config.acts() || !self.makes_notices()? || now >= self.start {
             return Ok(());
         }
         let looked = self.state.get(Key::Looked).as_float().unwrap_or(0.0);

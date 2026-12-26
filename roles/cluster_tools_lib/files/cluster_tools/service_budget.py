@@ -67,9 +67,9 @@ def cpu_list(cpus):
 
 
 def settings(cpus, memory):
-    """The slice's properties: CPUS a kernel CPU list ("" every CPU), MEMORY in bytes
-    (0 or "" no bound)."""
-    return [f"AllowedCPUs={cpus}", f"MemoryMax={memory or 'infinity'}"]
+    """The slice's properties: CPUS a kernel CPU list ("" every CPU, None as they are),
+    MEMORY in bytes (0 or "" no bound)."""
+    return [*([] if cpus is None else [f"AllowedCPUs={cpus}"]), f"MemoryMax={memory or 'infinity'}"]
 
 
 def apply(slice_name, cpus, memory):

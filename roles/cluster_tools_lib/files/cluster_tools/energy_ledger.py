@@ -62,16 +62,17 @@ Python 3.9 or newer, standard library only.
 
 import argparse
 import datetime
+import glob
 import json
 import os
 import sys
 import time
 from pathlib import Path
 
-from . import slurm
+from . import pools, slurm
 from .cli import run_main
 from .config import ConfigError, require
-from .files import read_state, write_atomic, write_textfile
+from .files import matching, read_state, write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
 from .site import host_key, natural
@@ -500,7 +501,7 @@ def report(days, cfg, exclude=()):
     """Each lab's energy over DAYS ({date: ledger}) as the report shows it. The runs of the
     logins in EXCLUDE (who operate the cluster and pay for none) are the pool's, beside
     the maintenance."""
-    labs, pool = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}
+    labs, pool, first = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}, {}
     rated_for = 0.0  # what charged() took from the ratings
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
@@ -512,9 +513,9 @@ def report(days, cfg, exclude=()):
     for day, led in sorted(days.items()):
         today = 0.0
         for node, o in led["nodes"].items():
-            pool["idle"][o["partition"] or node] = (
-                pool["idle"].get(o["partition"] or node, 0.0) + o["idle_allocated_kwh"]
-            )
+            named = o["partition"] or node
+            first[named] = min(first.get(named, host_key(node)), host_key(node))
+            pool["idle"][named] = pool["idle"].get(named, 0.0) + o["idle_allocated_kwh"]
             today += o["idle_allocated_kwh"]
             measured_pool += o["idle_measured_kwh"]
             total_measured += o["wall_kwh"]
@@ -572,11 +573,14 @@ def report(days, cfg, exclude=()):
             "measured_kwh": r["measured"], "measured_percent": _pct(r["measured"], totals["measured"]),
             "rated_kwh": r["rated"], "rated_percent": _pct(r["rated"], totals["rated"]),
         })  # fmt: skip
+    # The pools in the site's order (cluster_tools.pools); a ledger knows no GPU's type.
+    by_node = pools.by() == "nodes"
+    idle = dict(sorted(pool["idle"].items(), key=lambda r: first[r[0]] if by_node else natural(r[0])))
     first, last = min(days), max(days)
     return {
         "from": first.isoformat(), "to": last.isoformat(), "pool_split": cfg["pool_split"],
         "bill_figure": cfg["bill_figure"], "labs": rows, "measured_total_kwh": total_measured,
-        "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": pool["idle"],
+        "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": idle,
                  "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
         "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
@@ -624,10 +628,7 @@ def render_text(model):
         )
     pool = model["pool"]
     out += ["", "Common pool:"]
-    out += [
-        f"  idle {p}: {v:.1f} kWh"
-        for p, v in sorted(pool["idle_by_partition_kwh"].items(), key=lambda r: natural(r[0]))
-    ]
+    out += [f"  idle {p}: {v:.1f} kWh" for p, v in pool["idle_by_partition_kwh"].items()]
     out += [
         f"  shared host {h}: {v:.1f} kWh"
         for h, v in sorted(pool["shared_hosts_kwh"].items(), key=lambda r: host_key(r[0]))
@@ -777,8 +778,8 @@ def publish(cfg, today=None):
             days[d] = led
         d += datetime.timedelta(days=1)
     values = {}
-    newest = max((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    last = (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}) if newest else {}
+    kept = kept_days(cfg)
+    last = (read_day(cfg, kept[-1]) or {}) if kept else {}
     computed = last.get("computed")
     if computed:
         # When the newest day was computed: a deploy's publish does not make it fresh.
@@ -797,10 +798,15 @@ def publish(cfg, today=None):
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
 
 
+def kept_days(cfg):
+    """The days the ledger holds, the oldest first."""
+    found = matching(os.path.join(glob.escape(cfg["dir"]), "days", "????-??-??.json"))
+    return [datetime.date.fromisoformat(Path(p).stem) for p in found]
+
+
 def _began(cfg):
     """The oldest day the ledger holds (today where none)."""
-    oldest = min((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    return datetime.date.fromisoformat(oldest.stem) if oldest else datetime.date.today()
+    return (kept_days(cfg) or [datetime.date.today()])[0]
 
 
 def _month(text):

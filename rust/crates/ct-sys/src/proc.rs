@@ -27,7 +27,7 @@ use nix::unistd::Pid;
 use crate::signals;
 use crate::time::deadline;
 pub use ends::{Done, Error, Failed, How, Raw};
-pub use stream::Stream;
+pub use stream::{Ending, Stream};
 
 /// Between two looks whether a signal asked this process to end. A signal ends the wait of the
 /// one thread it is given to, and which one that is the kernel says.

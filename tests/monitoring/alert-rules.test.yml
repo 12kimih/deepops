@@ -2034,7 +2034,7 @@ tests:
             exp_annotations:
               evidence: "Job 88 of kim (a, p, normal), waiting since 2023-11-14 22:13:20 +0000 UTC."
               summary: "Job 88 of kim can never run as asked"
-              description: "Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to kim. `scontrol show job 88` shows the request."
+              description: "No node of its partitions can hold it (Slurm's BadConstraints at priority 0, or more CPUs than a job without GPUs may have there). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs); one submitted before slurm.conf or the submit policy last changed is first offered to its other partitions, and kim told of a cancel. `scontrol show job 88` shows the request."
 
   # One alert for the cluster and what is off, however many jobs: the policy is the fault.
   - name: jobs of another size than their partition's defaults
@@ -2057,7 +2057,7 @@ tests:
             exp_annotations:
               evidence: "Share of the default: job 88 of kim on p 50%, job 89 of lee on p 50%."
               summary: "2 Slurm jobs have another memory than their GPUs or CPUs should bring"
-              description: "The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has."
+              description: "The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right as root, all in one: `scontrol update JobId=<id> CPUsPerTask=<CPUs of its GPUs / tasks> NumCPUs=<CPUs of its GPUs> MinMemoryCPU=<DefMemPerCPU>` (a CPU job: MinMemoryCPU alone); a running one keeps what it has."
       - eval_time: 6m
         alertname: SlurmJobSizeOffEarlier
         exp_alerts:
@@ -3055,7 +3055,7 @@ tests:
             exp_annotations:
               evidence: "Verdict: waits. Also failed: n1 waits."
               summary: "a.service failed in Rust on n1, and p1 went back to the Python there"
-              description: "Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u a.service` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `cluster-tools-side again p1` on the host."
+              description: "Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u a.service` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `/usr/local/sbin/cluster-tools-side again p1` on the host."
 
   - name: "a program that fails on both sides blames neither"
     interval: 1m
@@ -3097,7 +3097,7 @@ tests:
             exp_annotations:
               evidence: "Held back on: n1 by person, kept no. Host up for: no data."
               summary: "n1 forgets at its next boot that p2 is held back on the Python"
-              description: "The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again p2`."
+              description: "The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `/usr/local/sbin/cluster-tools-side again p2`."
       - eval_time: 23h
         alertname: ClusterToolsHeldBack
         exp_alerts: []
@@ -3108,7 +3108,7 @@ tests:
             exp_annotations:
               evidence: "Held back on: n1 by config."
               summary: "p1 is held back on the Python on n1"
-              description: "`cluster-tools-side status` on n1 says who held it and why. It stays so over deploys and reboots: `cluster-tools-side again p1` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held."
+              description: "`/usr/local/sbin/cluster-tools-side status` on n1 says who held it and why. It stays so over deploys and reboots: `/usr/local/sbin/cluster-tools-side again p1` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held."
       - eval_time: 1445m
         alertname: ClusterToolsRustNotJudged
         exp_alerts: []
@@ -3157,6 +3157,40 @@ tests:
               evidence: "Last run: python 10s, rust 30s."
               summary: "a.service on n1 takes more than twice as long in Rust as it did in Python"
               description: "Its work may have grown since: run both beside each other (`rust/tools/shadow.py run p1`, rust/SHADOW.md) before blaming the Rust."
+
+  - name: "a shadow that differed is told until it is settled, and one that compares nothing for a day too"
+    interval: 1m
+    input_series:
+      - series: 'cluster_tools_shadow_differed{program="p1", mark="0123456789ab", host="n1", instance="n1:9100"}'
+        values: '2x1500'
+      - series: 'cluster_tools_shadow_differed{program="p2", mark="0123456789ab", host="n1", instance="n1:9100"}'
+        values: '0x1500'
+      - series: 'cluster_tools_shadow_same_days{program="p1", mark="0123456789ab", host="n1", instance="n1:9100"}'
+        values: '3x1500'
+      - series: 'cluster_tools_shadow_verdict{program="p2", mark="0123456789ab", verdict="write refused", host="n1", instance="n1:9100"}'
+        values: '1x1500'
+      - series: 'cluster_tools_shadow_verdict{program="p1", mark="0123456789ab", verdict="same", host="n1", instance="n1:9100"}'
+        values: '1x1500'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClusterToolsShadowDiffers
+        exp_alerts:
+          - exp_labels: {severity: warning, program: p1, mark: "0123456789ab", host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Differed on: n1 2 times. Same on: 1 hosts."
+              summary: "The Rust of p1 said otherwise than its Python in a shadow on n1"
+              description: "Nothing was changed by it. `/usr/local/sbin/cluster-tools-shadow show p1` on n1, as root, has the lines, with a sign for each name. A difference of the port is mended in the Rust, and the alert ends when the mended one is live there. One of the host's own is ended by `/usr/local/sbin/cluster-tools-shadow settled p1 WHY`, as root: the program's days begin again. Until then keep the program off cluster_tools_lib_rust_programs."
+      - eval_time: 23h
+        alertname: ClusterToolsShadowBlind
+        exp_alerts: []
+      - eval_time: 1445m
+        alertname: ClusterToolsShadowBlind
+        exp_alerts:
+          - exp_labels: {severity: info, class: backlog, program: p2, mark: "0123456789ab", verdict: write refused, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "So on: n1 write refused."
+              summary: "The shadow of p2 on n1 compares nothing: write refused"
+              description: "`journalctl -u cluster-tools-shadow` and `/usr/local/sbin/cluster-tools-shadow show p2` on the host say why. `write refused`: the program writes a file that rust/tools/shadow.py does not know (WRITTEN). `not run`: there was no box, or its Python here is not the judged one."
 
   - name: an unreadable TLS certificate warns, and never reads as expired
     interval: 1m
@@ -4101,6 +4135,37 @@ tests:
       - eval_time: 95m
         alertname: HostBootedAfterCrash
         exp_alerts: []
+
+  # Three boots in a day of a host that cannot say whether it shut down; the like of one that
+  # can is its own check's, and two are a repair.
+  - name: a host whose journal is in memory boots again and again
+    interval: 5m
+    input_series:
+      - series: 'node_boot_time_seconds{host="n1", instance="n1:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n1", instance="n1:9100"}'
+        values: '0x60'
+      - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n2", instance="n2:9100"}'
+        values: '1x60'
+      - series: 'node_boot_time_seconds{host="n3", instance="n3:9100"}'
+        values: '0x10 3300x10 6600x40'
+      - series: 'host_evidence_boots_judged{host="n3", instance="n3:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 160m
+        alertname: HostRebootsOften
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: HostRebootsOften
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Last boot: 1970-01-01 02:45:00 +0000 UTC."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 booted 3 times within a day"
+              description: "Its journal is in memory, so nothing on n1 says whether it shut down before. If nobody rebooted it, it crashes over and over and takes new jobs each time: `scontrol update nodename=n1 state=drain reason=<why>`, then `ipmitool sel elist` there and what log search has of it before each boot."
 
   - name: services that ended by themselves and run again are one alert a host
     interval: 1m
@@ -5821,8 +5886,8 @@ tests:
             exp_annotations:
               evidence: "Not responding since: no data. Slurm state: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n8&"
-              summary: "node-recovery cannot tell whether n8 is alive: its ping could not ask, so it is left alone"
-              description: "`journalctl -u node-recovery` on m has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC."
+              summary: "node-recovery cannot tell whether n8 is alive: it could not be asked, so it is left alone"
+              description: "`journalctl -u node-recovery` on m says on which way and why: no ping there, no route to the node, an address nobody knows (NodeAddr) or a network that filters. Until that is right the node is not cycled, dead or not: look at it through its BMC."
       - eval_time: 4m
         alertname: NodeRecoveryBmcFailed
         exp_alerts: []

@@ -87,15 +87,24 @@ class Filesystems(unittest.TestCase):
         self.assertIsNotNone(mounts, "no default printed")
         self.assertEqual(DEFAULTS["node_exporter_mounts_exclude_default"], mounts.group(1).split("|"))
 
+    @staticmethod
+    def left_out(mount, storage=""):
+        names = {**DEFAULTS, "sm_prefix": "/sw", "sm_storage": storage}
+        mounts = "|".join(render(DEFAULTS["node_exporter_mounts_exclude"], names))
+        return re.match(f"^/({mounts})($|/)", mount) is not None
+
+    def test_a_jobs_own_directory_is_no_disk_of_its_own(self):
+        """2026-12-26: a server's full disk fired once more for each job it ran."""
+        base = DEFAULTS["slurm_job_private_base"]
+        self.assertTrue(self.left_out(f"{base}/42"))
+        self.assertTrue(self.left_out(f"{base}/42/.ns/mnt"))
+        self.assertFalse(self.left_out(base), "the filesystem the jobs' directories are on")
+        self.assertFalse(self.left_out(f"{base}2"))
+
     def test_a_software_tree_on_a_data_disk_is_that_disk_once(self):
         """2026-12-22: its bind mount showed the same filesystem twice, and a full disk
         fired two alerts."""
-
-        def left_out(mount, storage):
-            names = {**DEFAULTS, "sm_prefix": "/sw", "sm_storage": storage}
-            mounts = "|".join(render(DEFAULTS["node_exporter_mounts_exclude"], names))
-            return re.match(f"^/({mounts})($|/)", mount) is not None
-
+        left_out = self.left_out
         self.assertTrue(left_out("/sw", "/media/data/sw"))
         self.assertFalse(left_out("/sw", ""), "a filesystem of its own")
         for mount in ("/", "/swap", "/media/data"):

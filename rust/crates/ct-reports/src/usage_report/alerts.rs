@@ -18,7 +18,7 @@ use ct_prom::textfile::{self, Change, Series};
 use ct_site::enforcement::Mode;
 use ct_site::rules::by_id;
 use ct_slurm::acting::{self, On};
-use ct_slurm::jobs::unrunnable;
+use ct_slurm::placing;
 use ct_slurm::states::JobState;
 use ct_sys::exits::Failure;
 use ct_sys::time;
@@ -41,6 +41,11 @@ use crate::words;
 const ASKED_FOR: f64 = 600.0;
 const ASKED_UNTIL: f64 = 7200.0;
 const REJUDGED: &str = "slurm_usage_report_jobs_rejudged_total";
+
+/// Whether Slurm itself judged a job never to run: its partitions' limits are not asked here.
+fn unrunnable(job: &Json) -> bool {
+    placing::unrunnable(job, &[])
+}
 
 /// What the runs keep between them.
 struct State {

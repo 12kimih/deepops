@@ -6,10 +6,14 @@ import json
 import os
 import random
 import shutil
+import signal
+import socket
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -19,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from sandbox_path import sandbox_path  # noqa: E402
 
 # What slurm_backup runs besides the database clients the tests fake.
-TOOLS = ("sh", "bash", "gzip", "cat", "ls", "rm", "mkdir", "mv", "sha256sum", "timeout")
+TOOLS = ("sh", "bash", "gzip", "cat", "ls", "rm", "mkdir", "mv", "sha256sum", "timeout", "sleep")
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles" / "cluster_tools_lib" / "files"))
@@ -290,28 +294,123 @@ class Backup(Controller):
                 sb.await_database(5, sleep=self.fail, clock=lambda: 0)
 
     def test_a_state_file_replaced_during_the_archive_is_skipped(self):
-        real = sb.os.walk
+        real = sb.os.fwalk
 
         def walk(root, onerror):
-            for dirpath, dirnames, filenames in real(root, onerror=onerror):
-                yield dirpath, dirnames, [*filenames, "job_state.new"]  # renamed away since
+            for dirpath, dirnames, filenames, there in real(root, onerror=onerror):
+                yield dirpath, dirnames, [*filenames, "job_state.new"], there  # renamed away since
 
-        with mock.patch.object(sb.os, "walk", walk):
+        with mock.patch.object(sb.os, "fwalk", walk):
             self.assertEqual(self.run_on("2026-11-21", 6), 0)
+
+    def archived(self, day="2026-11-21"):
+        with tarfile.open(self.base / "primary" / "slurm" / "daily" / day / sb.STATE_FILE) as tar:
+            return {m.name: tar.extractfile(m).read() if m.isreg() else m.type for m in tar.getmembers()}
+
+    def test_a_state_file_replaced_while_it_is_archived_is_whole(self):
+        """It was described, then opened: slurmctld's rename in between left the new file cut
+        to the old one's size, which nothing said, or failed the whole backup."""
+        state = self.base / "slurmctld" / "job_state"
+        for old, new in (("jobs", "more of the jobs"), ("more of the jobs", "jobs")):
+            state.write_text(old)
+            real = tarfile.TarFile.gettarinfo
+
+            def gettarinfo(tar, *args, new=new, **kwargs):
+                info = real(tar, *args, **kwargs)
+                if info.name.endswith("job_state"):
+                    state.with_name("job_state.new").write_text(new)
+                    state.with_name("job_state.new").rename(state)
+                return info
+
+            with self.subTest(old=old), mock.patch.object(tarfile.TarFile, "gettarinfo", gettarinfo):
+                self.assertEqual(self.run_on("2026-11-21", 6), 0)
+                self.assertEqual(self.archived()["slurmctld/job_state"], old.encode())
+
+    def test_a_link_in_the_state_directory_is_never_followed(self):
+        """Its account could have root archive any file: a link put there after the look."""
+        secret, state = self.base / "secret", self.base / "slurmctld" / "job_state"
+        secret.write_text("root's own")
+        real = os.open
+
+        def swapped(path, flags, *args, **kwargs):
+            if path == "job_state" and not state.is_symlink():
+                state.unlink()
+                state.symlink_to(secret)
+            return real(path, flags, *args, **kwargs)
+
+        with mock.patch.object(sb.os, "open", swapped):
+            self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        self.assertEqual(self.archived()["slurmctld/job_state"], tarfile.SYMTYPE)
+
+    def test_every_kind_of_entry_is_archived_as_tar_describes_it(self):
+        state = self.base / "slurmctld"
+        (state / "hash.0").mkdir()
+        (state / "hash.0" / "job.7").write_text("script")
+        (state / "link").symlink_to("job_state")
+        os.link(state / "job_state", state / "job_state.old")
+        os.mkfifo(state / "pipe")
+        with socket.socket(socket.AF_UNIX) as s:
+            s.bind(str(state / "socket"))
+        members = {}
+        for how in ("ours", "tar's"):
+            with tarfile.open(self.base / "x.tar", "w") as tar:
+                sb.add_tree(tar, state) if how == "ours" else tar.add(state, arcname=state.name)
+            with tarfile.open(self.base / "x.tar") as tar:
+                members[how] = {
+                    m.name: (m.type, m.mode, m.uid, m.uname, m.size, m.mtime, m.linkname) for m in tar
+                }
+        self.assertEqual(members["ours"], members["tar's"])
+        self.assertEqual(len(members["ours"]), 7)
+
+    def test_a_state_directory_that_is_a_link_is_archived_with_all_in_it(self):
+        kept, state = self.base / "elsewhere", self.base / "slurmctld"
+        state.rename(kept)
+        state.symlink_to(kept)
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        self.assertEqual(self.archived(), {"slurmctld": tarfile.SYMTYPE, "slurmctld/job_state": b"jobs"})
+
+    def left(self):
+        return [n for n in os.listdir(self.base / "state") if n.startswith(sb.WORKSPACES)]
+
+    def test_what_a_killed_run_left_goes_at_the_next(self):
+        """Each run killed or cut off by a reboot left a whole dump in work_dir, for ever."""
+        for command in sb.WORKSPACES:
+            (self.base / "state" / f"{command}abc").mkdir(parents=True)
+            (self.base / "state" / f"{command}abc" / sb.DB_FILE).write_text("a dump")
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        self.assertEqual(self.left(), [])
+
+    def test_a_stopped_run_leaves_no_dump(self):
+        dump, begun = self.base / "bin" / "mariadb-dump", self.base / "begun"
+        dump.write_text(f"#!/bin/sh\necho a dump\n: >{begun}\nexec sleep 60\n")
+        config = self.base / "config.json"
+        config.write_text(json.dumps(self.cfg | {"step_timeout": 100}))
+        run = subprocess.Popen(
+            [sys.executable, "-B", "-m", "cluster_tools.slurm_backup", "backup", str(config)],
+            env={**os.environ, "PYTHONPATH": str(ROOT / "roles/cluster_tools_lib/files")},
+        )
+        for _ in range(600):
+            if begun.exists():
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.left()), 1)
+        run.terminate()
+        self.assertEqual(run.wait(timeout=30), -signal.SIGTERM, "as a program that catches nothing")
+        self.assertEqual(self.left(), [])
 
     def test_a_directory_that_cannot_be_read_fails_the_backup(self):
         """os.walk leaves one out without a word: the set lacked it and was reported whole."""
         kept = self.base / "slurmctld" / "hash.1"
         kept.mkdir()
         (kept / "job.7").write_text("script")
-        real = os.scandir
+        real = os.open
 
-        def scandir(path):
-            if str(path) == str(kept):
+        def opened(path, flags, *args, **kwargs):
+            if path == "hash.1":
                 raise error
-            return real(path)
+            return real(path, flags, *args, **kwargs)
 
-        with mock.patch.object(sb.os, "scandir", scandir):
+        with mock.patch.object(sb.os, "open", opened):
             error = PermissionError(13, "Permission denied", str(kept))
             self.assertEqual(self.run_on("2026-11-21", 6), 1)
             self.assertNotIn("2026-11-21", self.sets())

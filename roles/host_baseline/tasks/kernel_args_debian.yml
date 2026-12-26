@@ -1,0 +1,60 @@
+---
+# The boot loader's settings and kernel arguments on the Debian family (kernel_args.yml),
+# whose variables (_file, _wanted) it reads.
+- name: Create the grub defaults directory
+  ansible.builtin.file:
+    path: /etc/default/grub.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: _wanted
+
+- name: Write the boot loader settings
+  ansible.builtin.copy:
+    dest: "{{ _file }}"
+    content: |
+      # deepops: roles/{{ host_baseline_kernel_args_requester }} ({{ host_baseline_kernel_args_owner }})
+      {% if host_baseline_kernel_args | length > 0 %}
+      GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} {{ host_baseline_kernel_args | join(' ') }}"
+      {% endif %}
+      {% for name, value in host_baseline_kernel_args_grub.items() %}
+      {{ name }}="{{ value }}"
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+  when: _wanted
+
+- name: Remove the boot loader settings no longer wanted
+  ansible.builtin.file:
+    path: "{{ _file }}"
+    state: absent
+  when: not _wanted
+
+# A source newer than grub.cfg: the defaults, the drop-in directory (a removed
+# drop-in changes it) or a drop-in in it.
+- name: Compare the boot configuration with its sources
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      cfg=/boot/grub/grub.cfg
+      [ -e "$cfg" ] || { echo none; exit 0; }
+      for src in /etc/default/grub /etc/default/grub.d /etc/default/grub.d/*.cfg; do
+        [ -e "$src" ] && [ "$src" -nt "$cfg" ] && { echo stale; exit 0; }
+      done
+      echo current
+    executable: /bin/bash
+  register: host_baseline_grub_state
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+# grub-mkconfig (GRUB 2.12) writes grub.cfg.new and checks it with grub-script-check,
+# then copies it over grub.cfg (`cat grub.cfg.new > grub.cfg`), not a rename, so the
+# replacement is not atomic: a crash or power loss during that copy can leave a
+# partly written grub.cfg, newer than its sources, which the check above reads as
+# current.
+- name: Rebuild the boot configuration
+  change_command:
+    cmd: update-grub
+  when: host_baseline_grub_state.stdout == 'stale'

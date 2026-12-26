@@ -31,7 +31,6 @@ use indexmap::IndexMap;
 
 use crate::io_usage::make_parent;
 use crate::probe::{Asked, Probe, Silence};
-use crate::said::unforeseen;
 use host::{Host, Mounts};
 use tally::{Counts, Row, Tally};
 
@@ -71,7 +70,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
         match done {
             // The service manager's stop is an end like any other.
             Err(Failure::Stopped { signal: 15 }) => Ok(OK),
-            done => done.map_err(|failure| unforeseen(NAME, failure)),
+            done => done,
         }
     })
 }
@@ -160,10 +159,10 @@ impl Config {
         Probe::start(NAME, &self.bpftrace, &arguments, self.stall)
     }
 
-    fn save(&self, tally: &Tally) -> Result<(), Failure> {
+    fn save(&self, tally: &Tally, totals: &IndexMap<String, Row>) -> Result<(), Failure> {
         let path = Path::new(&self.state_file);
         make_parent(path)?;
-        files::write_atomic(path, &dumps(&tally.json(), Style::default()), 0o600)
+        files::write_atomic(path, &dumps(&tally.json(totals), Style::default()), 0o600)
     }
 }
 
@@ -205,22 +204,28 @@ fn stoppable() -> Result<(), Failure> {
     signals::catch_terminate().map_err(|error| Failure::File { path: None, error })
 }
 
-/// Writes the counts at every print until the program ends or this is stopped; what was counted
-/// is kept either way.
+/// Writes the counts at every print until the program ends or this is stopped. What was counted is
+/// saved before it is shown, so a run that was killed, or whose disk is full, never showed more
+/// than the next one begins with: a counter that goes back reads as new traffic. Whatever ended
+/// it, the textfile goes.
 fn watch(config: &Config) -> Result<u8, Failure> {
+    let ended = count(config);
+    match fs::remove_file(&config.textfile) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(Failure::file(&config.textfile, error))
+        }
+        _ => ended,
+    }
+}
+
+/// Counts from what an earlier run left, and leaves the next one what there is by the end.
+fn count(config: &Config) -> Result<u8, Failure> {
     let path = Path::new(&config.state_file);
     let state = kept::read(path, NAME, "every count begins at 0", Reader::Holding)?;
     let mut tally = Tally::of(&Json::Map(state.unwrap_or_default()));
     let done = write_each(config, &mut tally);
     tally.end_run();
-    // BUG(port): where the state cannot be saved (a full disk) the textfile stays, frozen.
-    config.save(&tally)?;
-    match fs::remove_file(&config.textfile) {
-        Err(error) if error.kind() != ErrorKind::NotFound => {
-            return Err(Failure::file(&config.textfile, error));
-        }
-        _ => {}
-    }
+    config.save(&tally, &tally.totals())?;
     Err(done)
 }
 
@@ -246,9 +251,9 @@ fn write_each(config: &Config, tally: &mut Tally) -> Failure {
             loop {
                 let print = probe.next_print()?;
                 let (after, totals) = take(config, &print, tally)?;
+                config.save(tally, &totals)?;
                 let text = text::textfile(tally, totals);
                 files::write_textfile(Path::new(&config.textfile), &text, None)?;
-                config.save(tally)?;
                 if after == After::Full {
                     break;
                 }

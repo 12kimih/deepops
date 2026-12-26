@@ -24,6 +24,9 @@ use crate::rules::{self, NOTHING, Part, Row, State, Unread};
 
 /// What was done about the thing an alert names, by its label of this name.
 const OUTCOME: &str = "outcome";
+/// Its label where a job was submitted before what places jobs last changed
+/// ([`ct_slurm::placing::of_before`]).
+const LEFT: &str = "left_by_change";
 const RUNS: &str = "실행 중";
 const WAITING: &str = "대기 중";
 /// The outcome of a job a rule cancelled.

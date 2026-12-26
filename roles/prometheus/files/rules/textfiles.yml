@@ -28,6 +28,9 @@ groups:
         labels: {name: cluster-tools-side.service, textfile: cluster-tools-side.prom, one_host: "no"}
       - record: deepops:textfile_producer:info
         expr: vector(1)
+        labels: {name: cluster-tools-shadow.service, textfile: cluster-tools-shadow.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
         labels: {name: gpu-diag-idle.service, textfile: gpu-diag-idle.prom, one_host: "no"}
       - record: deepops:textfile_producer:info
         expr: vector(1)
@@ -100,6 +103,9 @@ groups:
       - record: deepops:textfile_producer:max_age_seconds
         expr: vector(3600)
         labels: {textfile: cluster-tools-side.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(7200)
+        labels: {textfile: cluster-tools-shadow.prom, one_host: "no"}
       - record: deepops:textfile_producer:max_age_seconds
         expr: vector(259200)
         labels: {textfile: home-links.prom, one_host: "no"}

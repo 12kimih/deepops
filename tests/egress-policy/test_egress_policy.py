@@ -141,6 +141,21 @@ class Filters(unittest.TestCase):
         self.assertEqual(networks.addresses_in_networks(["203.0.113.5", "10.0.1.2", "10.0.1.3"], ["10.0.0.0/16"]),
                          ["10.0.1.2", "10.0.1.3"])  # fmt: skip
 
+    def test_a_host_on_two_networks_is_known_by_the_first_named(self):
+        """Whatever order its facts list its addresses in: one host of 31 was reached over
+        IPoIB, from where the bot's key was not allowed (2026-12-26)."""
+        ethernet, ipoib = "10.0.1.7", "10.0.9.7"
+        for listed in ([ethernet, ipoib], [ipoib, ethernet]):
+            for default in ({}, {"address": ipoib}, {"address": "192.0.2.7"}):
+                facts = {"all_ipv4_addresses": listed, "default_ipv4": default}
+                with self.subTest(listed=listed, default=default):
+                    for nets, want in (
+                        (["10.0.1.0/24", "10.0.9.0/24"], ethernet),
+                        (["10.0.9.0/24", "10.0.1.0/24"], ipoib),
+                    ):
+                        got = networks.cluster_addresses({"h": {"ansible_facts": facts}}, ["h"], nets)
+                        self.assertEqual(got, {"h": want})
+
     def test_cluster_addresses(self):
         nets = ["10.0.0.0/16"]
         hostvars = {
@@ -846,7 +861,7 @@ class ResolverAddress(unittest.TestCase):
         ):  # fmt: skip
             with self.subTest(family=family, link=link, text=text, image=image):
                 values = {
-                    "ansible_facts": {"os_family": family, "services": services}, "deepops_image_build": image,
+                    "ansible_facts": {"os_family": family}, "dns_resolver_units": {"services": services}, "deepops_image_build": image,
                     "dns_resolver_resolv": {"stat": {"lnk_source": link} if link else {}},
                     "dns_resolver_resolv_text": {"content": base64.b64encode(text.encode()).decode()},
                 }  # fmt: skip

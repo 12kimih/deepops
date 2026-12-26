@@ -4,11 +4,14 @@
 //! Every read, and the fields relied on in it, stands in one table: a release that renames a
 //! field fails the read with that field's name, never with figures quietly read as zero.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::env;
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -353,6 +356,32 @@ fn timeout_setting() -> u64 {
         })
     });
     *SETTING
+}
+
+/// Slurm as one answer made of several parts asks it: each kind is read the first time a part asks
+/// for it, and its failure is as final as its reply, so a database that does not answer is waited
+/// for once.
+pub struct Once<'s> {
+    slurm: &'s Slurm,
+    known: RefCell<HashMap<Kind, Result<Rc<Reply>, Error>>>,
+}
+
+impl<'s> Once<'s> {
+    pub fn of(slurm: &'s Slurm) -> Self {
+        Once {
+            slurm,
+            known: RefCell::default(),
+        }
+    }
+
+    pub fn load(&self, kind: Kind) -> Result<Rc<Reply>, Error> {
+        if let Some(known) = self.known.borrow().get(&kind) {
+            return known.clone();
+        }
+        let read = self.slurm.load(kind).map(Rc::new);
+        self.known.borrow_mut().insert(kind, read.clone());
+        read
+    }
 }
 
 /// The partition people know of a partition or of its twin; of several, each once.

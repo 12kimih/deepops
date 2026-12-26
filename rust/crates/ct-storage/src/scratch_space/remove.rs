@@ -6,7 +6,7 @@ use std::time::Duration;
 use ct_prom::api::{At, Prometheus, value};
 use ct_slurm::states::JobState;
 use ct_slurm::{Kind, Slurm};
-use ct_sys::{signals, time};
+use ct_sys::{accounts, signals, time};
 use ct_text::Json;
 use ct_text::json::{Style, dumps, object};
 use ct_text::number::{float, truncate};
@@ -182,18 +182,18 @@ fn notices(config: &Config) -> Option<BTreeMap<String, f64>> {
     Some(latest)
 }
 
-/// The logins with a job that holds its allocation, or None when Slurm cannot be read.
+/// The logins with a job that holds its allocation, or None when Slurm cannot be read or has no
+/// name for whose one of them is, so that whose files are in use is not known.
 fn running() -> Option<BTreeSet<String>> {
     let reply = Slurm::from_env().load(Kind::Jobs).ok()?;
     let holding = reply
         .records()
         .iter()
         .filter(|job| JobState::of(job.get("job_state")).holds());
-    Some(
-        holding
-            .map(|job| job.get("user_name").text().to_owned())
-            .collect(),
-    )
+    holding
+        .map(|job| job.get("user_name").text())
+        .map(|user| (!accounts::is_unnamed(user)).then(|| user.to_owned()))
+        .collect()
 }
 
 /// Who has running jobs that may read a unit.
@@ -302,7 +302,7 @@ pub(super) fn remove(
     let Some(busy) = busy else {
         signals::check()?;
         say(
-            "Slurm could not be read: nothing is removed this run (a running job's files must not go)",
+            "Slurm could not be read, or names no user for a job: nothing is removed this run (a running job's files must not go)",
         )?;
         return Ok(done);
     };

@@ -22,6 +22,8 @@ from . import dates, render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
 from .live import Live
+from .pools import ORDERS as POOL_ORDERS
+from .pools import ordered as pools_ordered
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
 from .site import host_key, natural, order_key
@@ -38,7 +40,6 @@ OUTSIDE_ROOM = 24  # the columns the GPU view keeps for OUTSIDE_SLURM before its
 TEMP_HOT, TEMP_CRIT, TEMP_FALLBACK = 15, 5, 90
 # The resource table's layouts (--view).
 VIEWS = ("grouped", "partitions", "nodes", "gpus")
-POOL_ORDERS = ("gpus", "nodes")
 FAMILY = re.compile(r"^(.+)-[0-9]+$")  # partitions differing only by this index form one pool
 
 
@@ -394,19 +395,12 @@ def _pools(partitions, members):
 
 
 def _ordered(families, members, by_name, order):
-    """The pools FAMILIES in ORDER (POOL_ORDERS): gpus, by their GPUs, the newest type first
-    (vocab.gpu_order, the one order every table has), those without a GPU after them; nodes,
-    by the first of their nodes as every list has them (host_key), so the table under them
-    counts the nodes up. Those alike are as slurm.conf lists them."""
+    """The pools FAMILIES in ORDER (cluster_tools.pools). Those alike are as slurm.conf lists
+    them."""
 
-    def key(name):
-        nodes = {n for p in families[name] for n in members[p]}
-        if order == "nodes":
-            return min(map(host_key, nodes))
-        types = {t for n in nodes for t in by_name[n]["gres_types"]}
-        return min((vocab.gpu_order(t) for t in types), default=vocab.gpu_order(""))
-
-    return {name: families[name] for name in sorted(families, key=key)}
+    on = {name: [n for p in parts for n in members[p]] for name, parts in families.items()}
+    types = {name: n["gres_types"] for name, n in by_name.items()}
+    return {name: families[name] for name in pools_ordered(on, types, order)}
 
 
 def _placed(jobs, families):
@@ -695,6 +689,10 @@ def build(
         for n in members[p]:
             add(f"p/{p}", by_name[n])
     families = _ordered(_pools(partitions, members), members, by_name, pool_order)
+    rank = {p: i for i, p in enumerate(p for parts in families.values() for p in parts)}
+    for j in jobs:  # a job offered to several names them as the table under it does
+        j["partitions"].sort(key=lambda p: rank.get(p, len(rank)))
+        j["partition"] = ",".join(j["partitions"])
     family_members = {}
     for fam, parts in families.items():
         names = sorted({n for p in parts for n in members[p]}, key=host_key)

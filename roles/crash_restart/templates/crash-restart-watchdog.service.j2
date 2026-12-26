@@ -1,9 +1,12 @@
 {{ ansible_managed | comment }}
 # The BMC's watchdog, on a host whose chipset offers none (roles/crash_restart). The system
-# manager opens the driver's /dev/watchdog once it is there.
+# manager opens the driver's /dev/watchdog once it is there. The BMC's driver makes no
+# /dev/watchdog0, so its own presence never keeps this from starting again.
 [Unit]
 Description=Load the driver of the BMC's watchdog
+After=systemd-modules-load.service
 ConditionPathExists=/dev/ipmi0
+ConditionPathExists=!/dev/watchdog0
 
 [Service]
 Slice={{ deepops_services_slice }}
