@@ -168,6 +168,32 @@ class SlackTests(unittest.TestCase):
                 ):
                     slack.Slack("xoxb-test").post("#c", "x", thread_ts="1.0")
 
+    def test_a_dm_that_went_is_delivered_whatever_becomes_of_its_journal_line(self):
+        """job_notice forgot a message whose line it could not print, so the next job opened a
+        second one beside it."""
+
+        class Sent(slack.Slack):
+            def call(self, method, **params):
+                return {"ok": True, "ts": "1.2", "channel": {"id": "D1"}, "permalink": ""}
+
+        class Gone(io.StringIO):
+            def write(self, text):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        closed = io.StringIO()
+        closed.close()
+        for stream in (Gone(), closed):
+            broken = mock.Mock(record=mock.Mock(side_effect=OSError("no log")))
+            with (
+                self.subTest(type(stream).__name__),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch("sys.stdout", stream),
+                mock.patch("sys.stderr", stream),
+            ):
+                counts = slack.DmCounts(f"{tmp}/gone/x.prom", "test")
+                client = Sent("xoxb-test", tells=True, dm_log=broken, counts=counts)
+                self.assertEqual(client.dm("U1", "x", kind="job", login="kim"), ("D1", "1.2"))
+
     def test_a_budget_spent_sends_nothing_more_and_bounds_each_wait(self):
         """A run with a time to keep (the usage report's SLACK_BUDGET): no call is made once
         the budget is spent, and a timeout or a wait never runs past it."""

@@ -381,6 +381,16 @@ def _day_start(now):
     return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+def _say(line, file=None):
+    """LINE in the journal (stdout, or FILE). Where it cannot be written (a pipe whose reader
+    is gone, a full disk) nothing is raised: what it tells of has happened, a message sent
+    among it, and a caller told that it failed would send that again."""
+    try:
+        print(line, file=file)
+    except (OSError, ValueError):  # ValueError: the stream is closed
+        pass
+
+
 class DmCounts:
     """What a sender's DMs and posts came to, for Prometheus: the textfile PATH (every
     sender's in node_exporter_unprivileged_dir, root's and the service accounts' alike)
@@ -420,7 +430,7 @@ class DmCounts:
         try:
             count_in_textfile(self.path, **changes)
         except OSError as e:
-            print(f"slack: the DM counts were not written to {self.path}: {e}", file=sys.stderr)
+            _say(f"slack: the DM counts were not written to {self.path}: {e}", sys.stderr)
 
 
 class Slack:
@@ -734,7 +744,7 @@ class Slack:
             self._count(kind, "log_failed")
             raise Error(f"the {kind} notice about {login} was not recorded: {e}") from e
         self._count(kind, "recorded")
-        print(f"notice {kind} {login} recorded")
+        _say(f"notice {kind} {login} recorded")
         return "", ""
 
     def _log_dm(self, kind, login, msg, link):
@@ -742,9 +752,9 @@ class Slack:
             self.dm_log.record(self, _logged(kind, login, dm_log_entry(kind, login, msg, link)))
         except (Error, OSError) as e:
             self._count(kind, "log_failed")
-            print(
+            _say(
                 f"slack: the DM to {login} ({kind}) was {'sent' if link else 'not sent'}; logging it failed: {e}",
-                file=sys.stderr,
+                sys.stderr,
             )
 
     def _dm(self, member, text, blocks, *, kind, login, log, thread_ts):
@@ -774,13 +784,13 @@ class Slack:
         if self.dry_run:
             raise NotDelivered(f"dry run: the {kind} DM to {login} was printed, not sent", code="dry_run")
         self._count(kind, "sent")
-        print(f"dm {kind} {login} {channel} {ts}")
+        _say(f"dm {kind} {login} {channel} {ts}")
         if logged and not self.dry_run:
             try:
                 link = self.call("chat.getPermalink", channel=channel, message_ts=ts).get("permalink", "")
             except (Error, OSError) as e:
                 self._count(kind, "log_failed")
-                print(f"slack: the DM to {login} ({kind}) was sent; logging it failed: {e}", file=sys.stderr)
+                _say(f"slack: the DM to {login} ({kind}) was sent; logging it failed: {e}", sys.stderr)
             else:
                 self._log_dm(kind, login, msg, link)
         return channel, ts
