@@ -26,7 +26,8 @@ A move copies, then swaps: the content is copied beside the destination (with wh
 destination held, the newer of two files kept), renamed into place, the entry renamed aside and replaced by the link, what was written into it
 meanwhile copied over (newer files only), and the old directory removed. A move cut
 short is finished by the next run (the entry's .home-links-old beside it); until the
-swap the entry is untouched. Everything in a person's own directories is done as that
+swap the entry is untouched. Nothing is removed before what replaces it is in place: what
+the destination held is set aside (.home-links-was) until then. Everything in a person's own directories is done as that
 person (setpriv): root reads the accounts and the processes, and makes <root>/<login>
 where it is missing, so no path a person controls can lead root's writes elsewhere.
 
@@ -65,25 +66,40 @@ TIMEOUT = 6 * 3600  # one entry's copy
 # entry there (copy, swap, catch up, remove), or finish a move cut short.
 SCRIPT = r"""
 set -eu
-src=$1 dst=$2 old=$1.home-links-old tmp=$2.home-links-new
+src=$1 dst=$2 old=$1.home-links-old tmp=$2.home-links-new was=$2.home-links-was
+# What the destination held, set aside by a swap that was cut short: it goes back, or into
+# what took its place.
+back() {
+  if [ -d "$was" ] && [ ! -L "$was" ]; then
+    if [ -e "$dst" ]; then
+      cp -a -u -T -- "$was" "$dst"
+      rm -rf -- "$was"
+    else
+      mv -T -- "$was" "$dst"
+    fi
+  fi
+}
 case $3 in
 make)
+  back
   mkdir -p -- "$dst"
   if [ ! -L "$src" ]; then ln -s -- "$dst" "$src"; fi
   ;;
 move)
   if [ ! -e "$old" ] && [ ! -L "$old" ]; then
+    back
     rm -rf -- "$tmp"
     cp -a -T -- "$src" "$tmp"
     if [ -d "$dst" ] && [ ! -L "$dst" ]; then
       cp -a -u -T -- "$dst" "$tmp"
-      rm -rf -- "$dst"
+      mv -T -- "$dst" "$was"
     fi
     mv -T -- "$tmp" "$dst"
     mv -T -- "$src" "$old"
   fi
   if [ ! -L "$src" ]; then ln -s -- "$dst" "$src"; fi
   cp -a -u -T -- "$old" "$dst"
+  rm -rf -- "$was"
   rm -rf -- "$old"
   ;;
 esac
