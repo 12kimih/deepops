@@ -110,7 +110,8 @@ struct Reports<'a> {
     site: &'a Site,
     slurm: &'a Slurm,
     /// The site's `QoS`, the first to be served first.
-    qos_order: Vec<String>,
+    /// The site's one order of each kind of thing its lists name.
+    order: SiteOrder,
     /// Another host posts the site's messages now; this one still acts on its own jobs.
     stands_by: bool,
 }
@@ -237,11 +238,10 @@ impl Reports<'_> {
 
     /// The jobs that hold an allocation, and by person those that wait.
     fn jobs(&self, now: f64) -> Result<(Vec<Job>, IndexMap<String, Waiting>), Failure> {
-        let order = SiteOrder::of(self.site);
         Ok(jobs(
             self.slurm.load(Kind::JobsDetail)?.records(),
             now,
-            &order,
+            &self.order,
         ))
     }
 
@@ -305,7 +305,6 @@ impl Reports<'_> {
             out.push(Named {
                 user: user.to_owned(),
                 label: item.get("label").as_str().unwrap_or(job).to_owned(),
-                gpus: Vec::new(),
             });
         }
         Ok(out)

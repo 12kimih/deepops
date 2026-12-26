@@ -17,11 +17,11 @@ use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, truncate};
-use ct_usage::idle::{Gpu, words};
+use ct_usage::idle::words;
 
 use self::tables::{nodes_part, pending_part, people_part};
 use super::hours::{Hours, facts, outside_title};
-use super::idle::{Gone, Owned, by_owner};
+use super::idle::{Gone, by_owner};
 use super::kept::{Day, Kept};
 use super::period::day_span;
 use super::{DAY_KEY, PIN_LOOKBACK, Reports, Seen, State, UNKNOWN, label, went_on};
@@ -124,8 +124,9 @@ fn mean_use<'s>(jobs: impl IntoIterator<Item = &'s Seen>) -> Option<f64> {
     (gpus > 0).then(|| total / float(i64::try_from(gpus).unwrap_or(i64::MAX)))
 }
 
-fn owners<'j, J: Owned + 'j>(jobs: impl IntoIterator<Item = &'j J>) -> String {
-    let owners: Vec<String> = by_owner(jobs).keys().map(|user| escape(user)).collect();
+fn owners<'j>(users: impl IntoIterator<Item = &'j String>) -> String {
+    let owners: BTreeSet<&String> = users.into_iter().collect();
+    let owners: Vec<String> = owners.into_iter().map(|user| escape(user)).collect();
     owners.join(", ")
 }
 
@@ -203,10 +204,17 @@ impl State {
         ];
         if now.idle_jobs > 0 {
             let idle = cards::counted(now.idle_jobs, "idle GPU job", "idle GPU jobs");
-            parts.push(format!("{idle} ({})", owners(self.idle())));
+            parts.push(format!(
+                "{idle} ({})",
+                owners(self.idle().map(|seen| &seen.job.user))
+            ));
         }
         if !gone.is_empty() {
-            parts.push(format!("{} auto-cancelled ({})", gone.len(), owners(gone)));
+            parts.push(format!(
+                "{} auto-cancelled ({})",
+                gone.len(),
+                owners(gone.iter().map(|one| &one.user))
+            ));
         }
         for (mount, said) in hot {
             let said: Vec<String> = said.iter().map(|said| escape(said)).collect();
@@ -221,21 +229,6 @@ impl State {
 pub(super) struct Named {
     pub user: String,
     pub label: String,
-    pub gpus: Vec<Gpu>,
-}
-
-impl Owned for Named {
-    fn user(&self) -> &str {
-        &self.user
-    }
-
-    fn label(&self) -> &str {
-        &self.label
-    }
-
-    fn gpus(&self) -> &[Gpu] {
-        &self.gpus
-    }
 }
 
 impl From<Gone> for Named {
@@ -243,7 +236,6 @@ impl From<Gone> for Named {
         Named {
             user: gone.user,
             label: gone.label,
-            gpus: gone.gpus,
         }
     }
 }

@@ -2,11 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::Site;
+use ct_slurm::order::SiteOrder;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
-use ct_text::text::natural;
 use indexmap::IndexMap;
 use jiff::civil::Date;
 
@@ -403,11 +402,12 @@ impl Report {
     }
 
     fn pool_text(&self, out: &mut Vec<String>) {
-        let site = Site::load();
+        let order = SiteOrder::load();
+        // A node's label may name several partitions: it stands at its first.
         let mut idle: Vec<_> = self.pool.idle.iter().collect();
-        idle.sort_by_cached_key(|(partition, _)| natural(partition));
+        idle.sort_by_cached_key(|(partitions, _)| order.first_pool(partitions.split('+')));
         let mut shared: Vec<_> = self.pool.shared_hosts.iter().collect();
-        shared.sort_by_cached_key(|(host, _)| site.host_key(host));
+        shared.sort_by_cached_key(|(host, _)| order.host(host));
         out.extend([String::new(), "Common pool:".to_owned()]);
         for (partition, kwh) in idle {
             out.push(format!("  idle {partition}: {kwh:.1} kWh"));

@@ -121,6 +121,18 @@ def hourly(add):
     ours = [idle.job(1), idle.job(2, "bob", gres=("gpu:h100:1(IDX:1)",))]
     add("hourly: nothing runs", slurm={"jobs": []})
     add("hourly: a job leaving its GPU idle", series=series, slurm={"jobs": ours})
+    # A person's jobs stand as every list has them, those an earlier run cancelled after them.
+    held = {"n1 0": 4, "n1 1": 1, "n2 0": 3, "n2 1": 3, "n9 0": 2, "n9 1": 100}
+    several = [idle.job(100, nodes="n9", gres=("gpu:h100:1(IDX:1)",)), idle.job(2, nodes="n9"), idle.job(3, nodes="n2", gres=("gpu:h100:2(IDX:0-1)",), partition="cpu,gpu"),
+               idle.job(4, qos="low"), idle.job(1, qos="low", gres=("gpu:h100:1(IDX:1)",), partition="big"), idle.job(5, "bob", nodes="n2", partition="big")]  # fmt: skip
+    many = idle.series_of({k: idle.gpu() for k in held})
+    for name, facts in {"no order of its own": {}, "pools in its order": {"pools": ["big", "gpu", "cpu"]}, "jobs by their GPUs": {"job_order": "gpus", "hosts": ["n9", "n2"]}}.items():  # fmt: skip
+        for args in ((), ("--dry-run",)):
+            add(f"hourly: one person leaves several GPUs idle, {name} {args}", args, series=many, slurm={"jobs": several}, site=facts)  # fmt: skip
+    marked = {"job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel gpu-idle"}
+    before = [{**idle.job(n, ran=30 * H), **marked} for n in (20, 9)]
+    begun = left(*((n, "ann", before[0]["start_time"]["number"]) for n in (20, 9)))
+    add("hourly: jobs cancelled now and by a run that was killed", series=many, slurm={"jobs": [*several, *before]}, state={"state": {"idle_cancels": begun}})  # fmt: skip
     for mode in ("report", "off", None):
         add(f"hourly: idle_cancel {mode}", series=series, slurm={"jobs": ours}, config={"idle_cancel": mode})
         told = {"state": {"idle": {"1": {"since": NOW - 9 * H, "seen": NOW - H, "reported": NOW - H}}}}
@@ -1761,6 +1773,10 @@ U = "usage_report"
 U = "usage_report"
 U = "usage_report"
 BREAKS = [
+    (U, '(j["user"], "order" not in j, j.get("order", order.natural(j["label"])))', '(j["user"], j["label"])'),
+    (U, '"order" not in j, j.get', '"order" in j, j.get'),
+    (U, 'key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"]))', 'key=lambda r: (r["gpu_type"], order.qos(r["qos"]))'),
+    (U, 'names = sorted({r["qos"] for r in mine}, key=order.qos)', 'names = sorted({r["qos"] for r in mine})'),
     (U, 'found["running"] and found["run"] == j["run"]', 'found["running"]'),
     (U, 'if found["running"] and found["run"]', 'if found["run"]'),
     (U, ' and set(j["idle_on"]) <= set(found["gpus"])', ''),
@@ -1870,7 +1886,7 @@ BREAKS = [
     (U, '    for key in set(kept) - set(seen):\n        del kept[key]\n', ''),
     (U, '    if not cfg["ssh_rate"]:\n', '    if False:\n'),
     (U, 'if not k.startswith("ssh warn ")', 'if True'),
-    (U, 'sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
+    (U, 'sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
     (U, 'kind=kinds.pop() if len(kinds) == 1 else "alerts"', 'kind=kinds.pop()'),
     (U, '        if not is_told:', '        if False:'),
