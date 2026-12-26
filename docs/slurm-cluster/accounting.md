@@ -3,8 +3,7 @@
 QoS, the account tree and every association's limits are declared in one file,
 `slurm_accounting_file` (`config.example/files/slurm/accounting.yml`), and the people
 in them come from the roster (`slurm_accounting_users: "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"`,
-[accounts.md](../deepops/accounts.md)). `playbooks/slurm-cluster/slurm.yml --tags
-accounting` makes the accounting database match it with `sacctmgr`
+[accounts.md](../deepops/accounts.md)). `playbooks/slurm-cluster/slurm-people.yml` makes the accounting database match it with `sacctmgr`
 (`roles/slurm/library/slurm_accounting.py`); with `--check --diff` it shows the
 commands first. A converged database plans no command.
 

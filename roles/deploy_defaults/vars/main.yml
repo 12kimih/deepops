@@ -846,6 +846,25 @@ deepops_managed_roles:
       - gpu_idle_check
       - gpu_job
       - gpu_allocation
+  # What of Slurm needs neither a new version nor a new slurm.conf: slurm.yml brings it with
+  # the rest (part_of: a play that applies that role whole records this one too), its own
+  # playbook where the site holds slurm back.
+  slurm_jobs:
+    kind: permanent
+    part_of: slurm
+    playbook: "{{ 'playbooks/slurm-cluster/slurm-jobs.yml' if 'slurm' in deepops_deploy_holds else 'playbooks/slurm-cluster/slurm.yml' }}"
+    user:
+      - job_environment
+      - job_ssh_adopt
+      - cpu_rule_cpus
+      - cpu_rule_memory
+      - gpu_rule_baseline
+      - gpu_rule_unknown_type
+      - gpu_rule_untyped
+      - gpu_rule_count
+      - gpu_rule_memory
+      - gpu_rule_two_types
+      - gpu_rule_interactive_qos
   sshd:
     kind: permanent
     playbook: playbooks/generic/sshd.yml

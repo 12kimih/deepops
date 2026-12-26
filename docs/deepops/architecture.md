@@ -291,6 +291,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── slack_defaults
 │   ├── slurm
 │   ├── slurm_backup
+│   ├── slurm_jobs
 │   ├── slurm_metrics
 │   ├── slurm_paths
 │   ├── slurm_usage_report

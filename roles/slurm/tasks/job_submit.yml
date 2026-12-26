@@ -1,14 +1,14 @@
 ---
-# The submit policy, also run alone by playbooks/slurm-cluster/job-submit.yml:
-# job_submit.lua when the lua plugin is enabled, the role's template rendered from
-# slurm_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own file
-# installed as it is. Only slurmctld reads it, anew at the next submission once the file is
-# newer (src/lua/slurm_lua.c slurm_lua_loadscript, the same in 26.05 and 26.11), so nothing
-# is restarted; a script it cannot load it logs, and goes on with the one before, but one it
-# finds at its own start stops it. So the role's script is loaded (_slurm_lua_load) before
-# it replaces the one in place, at once (a rename), and a site's own compiled (luac -p,
-# which runs nothing of it): one refused there leaves the one in place, and one slurmctld
-# refuses all the same is taken back.
+# The submit policy, also run without the rest of the controller's configuration
+# (tasks/jobs.yml): job_submit.lua when the lua plugin is enabled, the role's template
+# rendered from slurm_submit_policy (only its [1] block is Jinja; the Lua is raw), or a
+# site's own file installed as it is. Only slurmctld reads it, anew at the next submission
+# once the file is newer (src/lua/slurm_lua.c slurm_lua_loadscript, the same in 26.05 and
+# 26.11), so nothing is restarted; a script it cannot load it logs, and goes on with the
+# one before, but one it finds at its own start stops it. So the role's script is loaded
+# (_slurm_lua_load) before it replaces the one in place, at once (a rename), and a site's
+# own compiled (luac -p, which runs nothing of it): one refused there leaves the one in
+# place, and one slurmctld refuses all the same is taken back.
 # https://slurm.schedmd.com/job_submit_plugins.html
 - name: Configure the submit policy
   when: "'lua' in slurm_job_submit_plugins"
@@ -23,7 +23,7 @@
     - name: Check the submit policy against the partitions
       vars:
         _policy: "{{ slurm_submit_policy }}"
-        _defined: "{{ slurm_partitions | map(attribute='PartitionName') | list }}"
+        _defined: "{{ _slurm_conf_partitions }}"
         _cpu: "{{ (_policy.cpu_partitions | string).split(',') | map('trim') | select | list }}"
         _gpu: >-
           {%- set out = [] -%}
@@ -56,11 +56,7 @@
           {%- endif -%}
           {{ out }}
         _default: "{{ _policy.default_gpu_type }}"
-        _declared_licenses: >-
-          {{ (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
-               else slurm_conf.Licenses | join(',')).split(',')) | map('trim') | select
-             | map('regex_replace', '[:=].*$', '') | list }}
-        _undeclared: "{{ _policy.qos_licenses.values() | reject('in', _declared_licenses) | unique | list }}"
+        _undeclared: "{{ _policy.qos_licenses.values() | reject('in', _slurm_conf_licenses) | unique | list }}"
         _tiers: "{{ _policy.time_qos }}"
         _bad_tiers: >-
           {{ _tiers | length > 0 and (

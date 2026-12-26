@@ -172,7 +172,8 @@ or a run from another operator's machine.
   `deepops:component_record_unreported:info`) has nothing to compare, so everything wanted
   present there counts as never deployed (2026-12-02: master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site
-  holds back (`deepops_deploy_holds`, `deepops_component_held_info`) never warns. A shared plugin is code of
+  holds back (`deepops_deploy_holds`, `deepops_component_held_info`) never warns, while a
+  part of it that is not held (`slurm_jobs`, below) warns as any does. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
   notification, grouped by alert): the whole deploy brings them level.
   `scripts/deepops/deploy.py` brings every host level in one command: it reads what is
@@ -182,7 +183,7 @@ or a run from another operator's machine.
   first they run eight at a time, each one's output shown whole in the same order. `--only X`
   brings `cluster-tools.yml` first where that package is behind on X's hosts: the other
   playbooks refuse to run on another package than the checkout's.
-  It says what the site holds back, with the reason, every time, and the hosts that export
+  It says what the site holds back, with the reason and what of it is not held, every time, and the hosts that export
   no record; with any such host the playbook that starts the records runs first.
   `scripts/deepops/sync.py` prints which hosts' expected versions and sources a move
   changed and the playbooks to run; `component_expected.py changes --from REV` says the
@@ -313,6 +314,15 @@ role back from a deploy with `deepops_deploy_holds` ({name: reason}): sync.py na
 apart, with the reason, and never among the playbooks to run. The whole deploy
 (`playbooks/slurm-cluster.yml`) leaves a held `slurm` alone too, so a node image built
 meanwhile keeps the Slurm its cluster runs.
+
+A part of a role that a hold of the role need not stop has an entry of its own that names
+the role (`part_of`), so its own digest: a play that applies the role whole records both, and
+a playbook of its own brings the part alone. `slurm_jobs` is Slurm's (the job scripts, node
+access, the submit policy: `roles/slurm/tasks/jobs.yml`). Its playbook is `slurm.yml`, and
+`slurm-jobs.yml` where the site holds `slurm` back, which the whole deploy then runs in
+`slurm.yml`'s place, in a node image too. Slurm's own digest stays behind until the hold is
+lifted, and `deploy.py` says both: what is held, and what of it is not. Holding `slurm_jobs`
+as well stops that too ([Holding Slurm back](../slurm-cluster/slurm-upgrade.md#holding-slurm-back)).
 
 A role's coverage starts with its first whole run: until then it has no digest and
 ComponentNotDeployed does not compare it; a component (not the other kinds) wanted

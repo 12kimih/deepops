@@ -327,6 +327,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/lua/slurm_lua.c
         code: [roles/slurm/vars/main.yml#_slurm_lua_load, roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/tasks/job_submit.yml#Take back a script slurmctld could not load]
         verdict: conforms
+      - id: held-version
+        text: 'Prolog, Epilog and TaskProlog are programs slurmd and slurmstepd start for each job and task, so a changed one needs no restart. Under a hold of Slurm''s version they, node access and the submit policy are deployed alone, for 26.05 and later: the job''s variables the prolog and the epilog read (SLURM_JOB_ID, SLURM_JOB_UID, SLURM_JOB_GID, SLURM_JOB_USER, SLURM_JOB_EXCLUSIVE) are in both releases'' prolog_epilog.html, and what they count on in slurm.conf is asked of the one that runs.'
+        source: https://slurm.schedmd.com/prolog_epilog.html
+        code: [roles/slurm/tasks/jobs.yml, roles/slurm/vars/main.yml#_slurm_jobs_oldest, plugins/filter/slurm_conf.py#slurm_jobs_unmet, plugins/filter/slurm_conf.py#slurm_conf_policy]
+        verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5

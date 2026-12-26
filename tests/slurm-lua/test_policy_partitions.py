@@ -37,6 +37,7 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_partitions": PARTITIONS,
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
+            **{k: DEFAULTS[k] for k in ("_slurm_conf_partitions", "_slurm_conf_licenses")},
             **(variables or {}),
         },
     )

@@ -228,6 +228,13 @@ def shared_roles(tree):
     return {n for n, kind in managed_roles(tree).items() if kind == "shared"}
 
 
+def parts(tree):
+    """{role: the role it is a part of} (deepops_managed_roles, part_of): a play that
+    applies the whole has run the part's own tasks files too, and records both."""
+    data = _load(tree.text(MANAGED_FILE)) or {}
+    return {str(n): e["part_of"] for n, e in (data.get(MANAGED) or {}).items() if (e or {}).get("part_of")}
+
+
 def recorded(tree):
     """{name: role} of everything whose source is recorded: the components and the
     managed roles that are no operation."""
@@ -653,10 +660,19 @@ class Closure:
                 ]
             )
             globs, dirs = installed_by(named)
+            # and a template or a file one of its defaults names alone, which the code reads
+            # by that setting (the submit policy, slurm_job_submit_template).
+            chosen = {
+                value for name, (_, value) in self.entries(r).items()
+                if isinstance(value, str) and "/" in value and re.search(rf"\b{re.escape(name)}\b", said)
+            }  # fmt: skip
             for p in self.role_files(r):
                 part = PurePosixPath(p).parts
                 if part[2] in ("templates", "files") and (
-                    "/".join(part[3:]) in said or part[-1] in said or matches("/".join(part[2:]), globs, dirs)
+                    "/".join(part[3:]) in said
+                    or part[-1] in said
+                    or "/".join(part[3:]) in chosen
+                    or matches("/".join(part[2:]), globs, dirs)
                 ):
                     run.add(p)
                 elif part[2] == "library" and re.search(
@@ -1064,7 +1080,7 @@ def _state_key(config_dir):
 def role_records(tree):
     """What a play that applied a role records, read once from TREE: {recorded: {name:
     role} (recorded()), managed: the names that are no component, pulls: {role: the shared
-    roles it pulls in whole}}."""
+    roles it pulls in whole}, parts: parts()}."""
     pulls = {}
     if shared_roles(tree):
         closure = Closure(tree)
@@ -1072,7 +1088,9 @@ def role_records(tree):
             PurePosixPath(p).parts[1] for p in closure.files if p.startswith("roles/") and p.count("/") > 1
         }
         pulls = {r: sorted(closure.pulls(r)) for r in sorted(roles)}
-    return {"recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls}
+    return {
+        "recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls, "parts": parts(tree),
+    }  # fmt: skip
 
 
 def cached(config_dir, names=None):
@@ -1124,6 +1142,7 @@ def applied_names(roles, records):
     """The names a play that applied ROLES whole records (applied()); RECORDS:
     role_records()."""
     roles = set(roles).union(*(records["pulls"].get(r, ()) for r in roles))
+    roles |= {part for part, of in records["parts"].items() if of in roles}
     return {n for n, r in records["recorded"].items() if r in roles} | {RECORD}
 
 

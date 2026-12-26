@@ -1,0 +1,12 @@
+---
+# The part of roles/slurm that depends neither on Slurm's version nor on a new slurm.conf:
+# the job scripts, node access and the submit policy, by that role's own tasks. A role of
+# its own for its record alone: slurm.yml, which runs the same files within roles/slurm,
+# records it too (deepops_managed_roles, part_of), and where the site holds Slurm back
+# playbooks/slurm-cluster/slurm-jobs.yml brings it while Slurm's own record stays behind.
+- name: Set up what Slurm runs around each job and the submit policy
+  ansible.builtin.include_role:
+    name: slurm
+    tasks_from: jobs
+    public: true  # its include arguments read its own variables
+  tags: always

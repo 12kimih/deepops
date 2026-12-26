@@ -80,13 +80,13 @@
       major releases: upgrade through an intermediate release.
     quiet: true
 
-# A run for the people's tag alone (playbooks/roster.yml) changes none: it installs no
-# package and writes no slurm.conf, and accounts go on while an upgrade is held back.
+# Under any --tags. What needs no other version goes on by playbooks of its own, which run
+# task files of the role that install no Slurm package, write no slurm.conf and restart
+# nothing: people.yml (slurm-people.yml, the roster) and jobs.yml (slurm-jobs.yml).
 - name: Refuse a version change outside the upgrade playbook
   ansible.builtin.assert:
     that: >-
       slurm_upgrade | bool
-      or ansible_run_tags | list == ['people']
       or slurm_installed_version | length == 0
       or (slurm_installed_version == slurm_version and not slurm_source_build | bool
           and slurm_foreign_packages | length == 0)
@@ -97,7 +97,8 @@
       {{ _slurm_pkg.main }} {{ slurm_version }} packages. Changing it needs the daemons upgraded in
       order with a backup first: {{ ('the site holds it back (' ~ deepops_deploy_holds.slurm ~ ')')
       if 'slurm' in deepops_deploy_holds | default({}) else 'playbooks/slurm-cluster/slurm-upgrade.yml
-      (docs/slurm-cluster/slurm-upgrade.md)' }}.
+      (docs/slurm-cluster/slurm-upgrade.md)' }}. The job scripts and the submit policy need none of
+      it (playbooks/slurm-cluster/slurm-jobs.yml), nor do the accounts (slurm-people.yml).
     quiet: true
 
 # Every file the role writes is Slurm's newest release's (slurm_conf_predates); an older

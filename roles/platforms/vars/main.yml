@@ -155,6 +155,7 @@ deepops_platforms:
       - slack_apps
       - slurm
       - slurm_backup
+      - slurm_jobs
       - slurm_metrics
       - slurm_usage_report
       - ssh_rate

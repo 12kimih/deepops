@@ -365,8 +365,9 @@ who has freed space; `SubmitHoldsStale` warns at half of it without a run, and
 own `job_submit.lua` (not the role's template) does not read the holds.
 
 Turning them on: set the switch and the date, run
-`playbooks/slurm-cluster/submit-holds.yml`, then `playbooks/slurm-cluster/slurm.yml` so
-the controllers' `job_submit.lua` reads the file (`--check --diff` first, both).
+`playbooks/slurm-cluster/submit-holds.yml`, then `playbooks/slurm-cluster/slurm.yml`
+(`slurm-jobs.yml` where the site holds Slurm back) so the controllers' `job_submit.lua` reads
+the file (`--check --diff` first, both).
 Announce the date before it comes.
 
 ## Mount options

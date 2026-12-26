@@ -715,6 +715,11 @@ tests:
         values: '1x80'
       - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
         values: '1x80'
+      # its part that is not held, by the playbook that brings it alone
+      - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="slurm_jobs", source="5555"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="slurm_jobs", source="6666", playbook="playbooks/slurm-cluster/slurm-jobs.yml"}'
+        values: '1x80'
       # left alone on the host (its play's condition is off there): a run changes nothing, quiet
       - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="kerberos_client", source="3333"}'
         values: '1x80'
@@ -735,6 +740,11 @@ tests:
               evidence: "Components: nvidia_power_limit."
               summary: "2 host(s) run playbooks/nvidia-software/nvidia-power-limit.yml as deployed from older code or config"
               description: "`uv run scripts/deepops/deploy.py --only nvidia-power-limit -l n1,n2` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind."
+          - exp_labels: {severity: warning, class: backlog, playbook: playbooks/slurm-cluster/slurm-jobs.yml}
+            exp_annotations:
+              evidence: "Components: slurm_jobs."
+              summary: "1 host(s) run playbooks/slurm-cluster/slurm-jobs.yml as deployed from older code or config"
+              description: "`uv run scripts/deepops/deploy.py --only slurm-jobs -l n1` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind."
           - exp_labels: {severity: warning, class: backlog, role: site_role}
             exp_annotations:
               evidence: "Components: site_role."
@@ -749,6 +759,8 @@ tests:
           - labels: 'deepops:component_behind:info{host="n2", component="nvidia_power_limit", reason="older", playbook="playbooks/nvidia-software/nvidia-power-limit.yml"}'
             value: 1
           - labels: 'deepops:component_behind:info{host="n1", component="site_role", reason="older", role="site_role"}'
+            value: 1
+          - labels: 'deepops:component_behind:info{host="n1", component="slurm_jobs", reason="older", playbook="playbooks/slurm-cluster/slurm-jobs.yml"}'
             value: 1
 
   - name: a component the deploy wants present but never recorded on a host warns after a day

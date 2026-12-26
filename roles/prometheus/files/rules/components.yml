@@ -369,6 +369,9 @@ groups:
         labels: {component: slurm_exporter, playbook: playbooks/slurm-cluster/prometheus-slurm-exporter.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: slurm_jobs, playbook: playbooks/slurm-cluster/slurm-jobs.yml or playbooks/slurm-cluster/slurm.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: slurm_metrics, playbook: playbooks/slurm-cluster/slurm-metrics.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

@@ -86,6 +86,23 @@ def managed(root=ROOT):
     )
 
 
+def parts(root=ROOT):
+    """{role: its parts with a record of their own} (deepops_managed_roles, part_of): what
+    a site that holds the role back is still brought."""
+    out = {}
+    for name, entry in sorted(managed(root).items()):
+        if (entry or {}).get("part_of"):
+            out.setdefault(entry["part_of"], []).append(name)
+    return out
+
+
+def held(name, reason, holds, root=ROOT):
+    """How a hold is said: NAME, why, and which of its parts HOLDS (the names held back)
+    leave to be deployed."""
+    left = [part for part in parts(root).get(name, []) if part not in holds]
+    return f"{name}: {reason}" + (f" (not held, deployed as ever: {', '.join(left)})" if left else "")
+
+
 def movers(root=ROOT):
     """The playbooks that alone move a component others only depend on, first those the
     rest refuse to run without: the one whose play moves the cluster_tools package

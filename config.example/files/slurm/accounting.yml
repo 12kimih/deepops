@@ -1,6 +1,6 @@
 ---
 # Slurm QoS and accounts, declared in one place. Point slurm_accounting_file at this
-# file (group_vars/slurm-cluster.yml); slurm.yml with --tags accounting makes the
+# file (group_vars/slurm-cluster.yml); slurm-people.yml (or slurm.yml) makes the
 # accounting database match it, and --check --diff shows the sacctmgr commands first.
 # Entities missing here are reported, not deleted. Every QoS, association and account
 # setting sacctmgr has is a key (docs/slurm-cluster/accounting.md lists them); a limit

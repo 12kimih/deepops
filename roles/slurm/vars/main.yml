@@ -394,6 +394,25 @@ _slurm_lua_load: >-
   for _, name in ipairs({"slurm_job_submit", "slurm_job_modify"}) do
   assert(type(_G[name]) == "function", "it has no function " .. name) end
   os.exit(0)
+# What of slurm.conf the submit policy is checked against and sized by, beside
+# _slurm_core_cpus, _slurm_gpu_defaults and _slurm_partition_cores: the partitions and the
+# licenses it declares. From the settings here, as the role writes slurm.conf from them;
+# from the slurm.conf slurmctld runs on where the policy goes alone (tasks/jobs.yml).
+_slurm_conf_partitions: "{{ slurm_partitions | map(attribute='PartitionName') | list }}"
+_slurm_conf_licenses: >-
+  {{ (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
+       else slurm_conf.Licenses | join(',')).split(',')) | map('trim') | select
+     | map('regex_replace', '[:=].*$', '') | list }}
+# The oldest Slurm the job scripts and the submit policy are written and tested for: the
+# names of a job's cgroup (epilog-job-scope.sh), what a submission holds (job_submit.lua).
+# tasks/jobs.yml, which no version check comes before, refuses an older one.
+_slurm_jobs_oldest: "26.05"
+# How it reads the slurm.conf slurmctld runs on: with the files it includes, then, after
+# the mark, the namespace.yaml beside it ($0 the mark, $1 the directory, the rest the files).
+_slurm_jobs_mark: "# deepops: namespace.yaml"
+_slurm_jobs_read: >-
+  cd "$1" && shift && cat slurm.conf "$@" && echo && echo "$0" &&
+  if [ -e namespace.yaml ]; then cat namespace.yaml; fi
 # The digest of the namespace.yaml slurmd last started with on a compute node
 # (tasks/compute.yml): a node whose record differs restarts slurmd when it runs no job.
 slurm_namespace_applied_file: "{{ deepops_state_dir }}/slurmd-namespace.sha256"

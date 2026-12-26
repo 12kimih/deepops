@@ -1,0 +1,12 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: slurm_jobs}
+
+galaxy_info:
+  namespace: deepops
+  role_name: slurm_jobs
+  author: DeepOps
+  description: Slurm's job scripts, node access and submit policy, apart from its version
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

@@ -372,7 +372,7 @@ class Changes(unittest.TestCase):
         )  # fmt: skip
         self.assertIn("    uv run ansible-playbook -K playbooks/a.yml", lines)
         self.assertNotIn("    uv run ansible-playbook -K playbooks/s.yml", lines)
-        self.assertIn("    slurm: the template window", lines)
+        self.assertIn("    slurm: the template window (not held, deployed as ever: slurm_jobs)", lines)
 
     def test_a_shared_role_takes_the_fewest_of_its_playbooks_that_reach_its_hosts(self):
         """The package's own playbook runs on slurm-cluster; journald.yml, which pulls it in
@@ -421,6 +421,27 @@ class Changes(unittest.TestCase):
             config_dir(self, all={"deepops_deploy_holds": {"slurm": "window"}})
         ).holds
         self.assertEqual(holds, {"slurm": "window"})
+
+    def test_a_held_slurm_is_brought_its_job_scripts_by_their_own_playbook(self):
+        """Without a hold slurm.yml brings both; under one, slurm-jobs.yml what is not held."""
+        slurm, jobs = "playbooks/slurm-cluster/slurm.yml", "playbooks/slurm-cluster/slurm-jobs.yml"
+        for holds, want in (({}, slurm), ({"slurm": "window"}, jobs)):
+            with self.subTest(holds=holds):
+                state = component_expected.state(config_dir(self, all={"deepops_deploy_holds": holds}))
+                self.assertEqual({row["slurm"] for row in state.playbooks.values()}, {slurm})
+                self.assertEqual({row["slurm_jobs"] for row in state.playbooks.values()}, {want})
+                self.assertEqual({row["slurm_jobs"] for row in state.states.values()}, {"present"})
+                text = component_expected.textfile(state, component_playbooks.playbooks())
+                self.assertRegex(text, rf'component="slurm_jobs",source="\w+",playbook="{want}"')
+                self.assertNotIn('held_info{component="slurm_jobs"', text)
+                moved = {"node1": ["slurm", "slurm_jobs"]}
+                lines = component_expected.describe({}, moved, component_playbooks.playbooks(),
+                                                    per_host=state.playbooks, holds=state.holds)  # fmt: skip
+                self.assertEqual([line.split(" -K ")[1] for line in lines if " -K " in line], [want])
+                said = "    slurm: window (not held, deployed as ever: slurm_jobs)"
+                self.assertEqual(said in lines, bool(holds), lines)
+        self.assertEqual(component_playbooks.held("slurm", "r", {"slurm", "slurm_jobs"}), "slurm: r")
+        self.assertEqual(component_playbooks.held("nhc", "r", {"nhc"}), "nhc: r")
 
     def test_what_others_need_runs_first_and_a_playbook_without_hosts_is_left_out(self):
         """fail2ban.yml refuses a host whose cluster_tools package is behind, so the list
