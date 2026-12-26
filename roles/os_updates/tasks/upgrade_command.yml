@@ -1,6 +1,6 @@
 ---
 # The one full upgrade both the rolling maintenance (roles/maintenance) and Slurm's
-# RebootProgram run, and that RebootProgram. Debian family.
+# RebootProgram run, and that RebootProgram.
 
 # Not on a fresh Ubuntu host (/usr/local/libexec). No owner or mode, as for the cluster
 # commands there (roles/cluster_tools_lib command.yml): a new one is root's with 0755.

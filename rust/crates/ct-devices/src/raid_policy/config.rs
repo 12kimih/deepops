@@ -7,7 +7,7 @@ use ct_text::json::Map;
 use indexmap::IndexMap;
 
 use super::drives::Setting;
-use super::schedule::{Check, Figure, Schedule};
+use super::schedule::{Check, Schedule};
 use crate::storcli::Storcli;
 
 /// The settings declared for a drive, in the order they stand in the config.
@@ -154,12 +154,7 @@ impl Checked<'_> {
         }
         let whole = |key: &str, fits: &dyn Fn(i64) -> bool| match declared.get(key) {
             None => Some(None),
-            // BUG(port): a null passes here, and is set as "None" on the controller.
-            Some(Json::Null) => Some(Some(Figure::Null)),
-            Some(value) => value
-                .as_int()
-                .filter(|&n| fits(n))
-                .map(|n| Some(Figure::Whole(n))),
+            Some(value) => value.as_int().filter(|&n| fits(n)).map(Some),
         };
         schedule.delay_hours = whole("delay_hours", &|hours| hours >= 1).ok_or_else(|| {
             self.wrong(&format!(
@@ -167,7 +162,9 @@ impl Checked<'_> {
             ))
         })?;
         if let Some(start) = declared.get("start") {
-            let text = start.as_str().filter(|text| Start::of(text).is_some());
+            let text = start
+                .as_str()
+                .filter(|text| Start::of(text).and_then(Start::hours).is_some());
             schedule.start = Some(
                 text.ok_or_else(|| {
                     self.wrong(&format!(
@@ -186,6 +183,11 @@ impl Checked<'_> {
         if schedule.is_on() && (schedule.delay_hours.is_none() || schedule.start.is_none()) {
             return Err(self.wrong(&format!("{name} on needs its delay_hours and start")));
         }
+        // The controller takes both with the mode alone.
+        let timed = schedule.delay_hours.is_some() || schedule.start.is_some();
+        if schedule.mode.is_none() && timed {
+            return Err(self.wrong(&format!("{name}'s delay_hours and start need its mode")));
+        }
         Ok(schedule)
     }
 
@@ -200,17 +202,14 @@ impl Checked<'_> {
                 "patrol_read and consistency_check on together share one delay_hours, so their starts stay apart",
             ));
         }
-        let Some(Figure::Whole(period)) = patrol.delay_hours else {
+        let Some(period) = patrol.delay_hours else {
             return Ok(());
         };
         let hours = |schedule: &Schedule| {
             let start = schedule.start.as_deref().and_then(Start::of);
-            start.map_or(Ok(0), Start::hours)
+            start.and_then(Start::hours).unwrap_or_default()
         };
-        // BUG(port): a start of a month 13 is a failure with no words of its own.
-        let unforeseen = |why: String| crate::said::died(super::NAME, &why);
-        let apart = (hours(check).map_err(unforeseen)? - hours(patrol).map_err(unforeseen)?)
-            .rem_euclid(period);
+        let apart = (hours(check) - hours(patrol)).rem_euclid(period);
         if !(gap..=period - gap).contains(&apart) {
             return Err(self.wrong(&format!(
                 "the consistency check starts {apart} hours after the patrol read in a {period}-hour period: keep them gap_hours ({gap}) apart both ways round"
@@ -252,18 +251,15 @@ impl Start {
         rest.is_empty().then_some(start)
     }
 
-    /// Hours since 1970 by the calendar alone. A day past its month's end counts on.
-    fn hours(self) -> Result<i64, String> {
-        if self.year == 0 {
-            return Err("year 0 is out of range".to_owned());
-        }
-        let first = i16::try_from(self.year)
-            .ok()
-            .zip(i8::try_from(self.month).ok())
-            .and_then(|(year, month)| jiff::civil::Date::new(year, month, 1).ok())
-            .ok_or("month must be in 1..12")?;
-        let days = first.duration_since(jiff::civil::Date::constant(1970, 1, 1));
-        Ok(days.as_hours() + (self.day - 1) * 24 + self.hour)
+    /// Hours since 1970 by the calendar alone; None for an hour the calendar does not have.
+    fn hours(self) -> Option<i64> {
+        let year = i16::try_from(self.year).ok().filter(|&year| year > 0)?;
+        let (month, day) = (self.month.try_into().ok()?, self.day.try_into().ok()?);
+        let date = jiff::civil::Date::new(year, month, day).ok()?;
+        let days = date.duration_since(jiff::civil::Date::constant(1970, 1, 1));
+        (0..24)
+            .contains(&self.hour)
+            .then(|| days.as_hours() + self.hour)
     }
 }
 
@@ -273,11 +269,18 @@ mod tests {
 
     #[test]
     fn a_start_counts_its_hours_by_the_calendar() {
-        let hours = |text| Start::of(text).map(Start::hours);
-        assert_eq!(hours("1970/01/02 03"), Some(Ok(27)));
-        assert_eq!(hours("1970/01/32 00"), hours("1970/02/01 00"));
-        assert_eq!(hours("2026/12/28"), None);
-        assert_eq!(hours("2026/12/28 03:00"), None);
-        assert!(hours("2026/13/01 00").is_some_and(|hours| hours.is_err()));
+        let hours = |text| Start::of(text).and_then(Start::hours);
+        assert_eq!(hours("1970/01/02 03"), Some(27));
+        for none in [
+            "1970/01/32 00",
+            "2026/02/30 03",
+            "2026/12/28",
+            "2026/12/28 03:00",
+            "2026/12/28 24",
+            "2026/13/01 00",
+            "0000/01/01 00",
+        ] {
+            assert_eq!(hours(none), None, "{none}");
+        }
     }
 }

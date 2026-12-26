@@ -2,10 +2,18 @@
 _break_glass_command: /usr/local/libexec/break-glass-session
 _break_glass_profile: deepops-break-glass
 _break_glass_profile_file: "{{ deepops_pam_configs_dir }}/{{ _break_glass_profile }}"
+# What opens root's hourly session through the hook, its heartbeat (the hook's comment):
+# Debian's cron opens one for every job of /etc/crontab. The RHEL family's asks PAM only
+# for other users' jobs and personal crontabs (cronie's security.c: "PAM is called only
+# for non-root users or non-system crontab"), so there a job of this role's own goes
+# through su.
+_break_glass_heartbeat_file: "{{ '/etc/cron.d/deepops-break-glass' if ansible_facts.os_family == 'RedHat' else '' }}"
+_break_glass_heartbeat_files: "{{ [_break_glass_heartbeat_file] if _break_glass_heartbeat_file | length > 0 else [] }}"
 # What this role writes while it reports, for its claim (roles/component_record
 # tasks_from: claim).
 break_glass_items: >-
-  {{ (['file:' ~ _break_glass_command, 'file:' ~ _break_glass_profile_file] if _break_glass_reporting | bool else [])
+  {{ (['file:' ~ _break_glass_command, 'file:' ~ _break_glass_profile_file]
+      + _break_glass_heartbeat_files | map('regex_replace', '^', 'file:') | list if _break_glass_reporting | bool else [])
      + (['file:' ~ break_glass_check_command] if break_glass_users | length > 0 else []) }}
 # Whether the session report is on: a last-resort account, and its sessions reported.
 _break_glass_reporting: "{{ break_glass_users | length > 0 and break_glass_report_sessions | bool }}"

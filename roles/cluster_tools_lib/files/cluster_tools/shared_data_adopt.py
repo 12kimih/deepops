@@ -75,6 +75,14 @@ class Error(CannotRun):
     """A manifest or a source that is refused, said plainly."""
 
 
+def account_of(login):
+    """LOGIN's passwd entry, or Error: nothing is anybody's where the account is missing."""
+    try:
+        return pwd.getpwnam(login)
+    except KeyError:
+        raise Error(f"no account {login!r} on this host") from None
+
+
 def proof(want):
     """The proof a manifest's file carries: "git", "s3" or None (PROOFS)."""
     return "git" if "oid" in want else "s3" if "etag" in want else None
@@ -208,16 +216,38 @@ def take(source, staged, path, want, uid, dev, writer, link):
             raise Error(f"{path}: {why}")
         if not rename_seen(name, name, st, src_dir_fd=up, dst_dir_fd=to):
             raise Error(f"{path}: changed while it was moved")
-        os.fchown(fd, *writer)
-        os.fchmod(fd, 0o644)
-        try:
-            os.removexattr(fd, _ACL)
-        except OSError:  # none
-            pass
+        _hand_over(fd, writer)
     finally:
         os.close(fd)
     os.symlink(link, name, dir_fd=up)
     os.chown(name, uid, st.st_gid, dir_fd=up, follow_symlinks=False)
+
+
+def _hand_over(fd, writer):
+    """The open file FD the WRITER's (uid, gid), read-only to everyone else."""
+    os.fchown(fd, *writer)
+    os.fchmod(fd, 0o644)
+    try:
+        os.removexattr(fd, _ACL)
+    except OSError:  # none
+        pass
+
+
+def finish(source, staged, path, owner, writer, link):
+    """What take() does after its rename, for a file that a run cut short brought: made the
+    writer's, and LINK left where it was when nothing is there (OWNER, its (uid, gid))."""
+    up, name = staged.at(path)
+    fd = os.open(name, _FILE, dir_fd=up)
+    try:
+        _hand_over(fd, writer)
+    finally:
+        os.close(fd)
+    try:
+        up, name = source.at(path)
+        os.symlink(link, name, dir_fd=up)
+    except (FileExistsError, FileNotFoundError, NotADirectoryError):
+        return  # the link, or what its owner did there since
+    os.chown(name, *owner, dir_fd=up, follow_symlinks=False)
 
 
 def _not_as_published(wrong, total):
@@ -232,7 +262,7 @@ def survey(where, partial, source, manifest, requester, writer, part=False):
     has (none published, the size found), and, with PART, only those SOURCE has, "of" the
     publication's count; Error when a file is not as published (without PART, a missing
     one too) or none is there. Nothing moves."""
-    uid, files = pwd.getpwnam(requester).pw_uid, manifest["files"]
+    uid, files = account_of(requester).pw_uid, manifest["files"]
     above = open_dir(os.path.dirname(where))
     trees = []
     try:
@@ -244,7 +274,7 @@ def survey(where, partial, source, manifest, requester, writer, part=False):
         chosen, wrong = {}, []
         for path in sorted(files):
             want = files[path]
-            st = staged.stat(path, want, writer[0])
+            st = staged.stat(path, want, (writer[0], uid))
             if st is None:
                 st, err = stat_at(src, path)
                 if st is None and part and err in (errno.ENOENT, errno.ENOTDIR):
@@ -271,7 +301,8 @@ def survey(where, partial, source, manifest, requester, writer, part=False):
 def adopt(where, partial, source, manifest, requester, writer):
     """MANIFEST's files (survey's: each there, of its size) from SOURCE (REQUESTER's) to
     WHERE by way of PARTIAL, WRITER's (uid, gid); {"files", "bytes"}."""
-    uid, files = pwd.getpwnam(requester).pw_uid, manifest["files"]
+    account, files = account_of(requester), manifest["files"]
+    uid = account.pw_uid
     above = open_dir(os.path.dirname(where))
     src = out = None
     try:
@@ -279,10 +310,12 @@ def adopt(where, partial, source, manifest, requester, writer):
         src = Tree(open_dir(source))
         out = Tree(above, writer)
         at = Staged(out, os.path.basename(partial))
-        todo = [p for p in sorted(files) if at.stat(p, files[p], writer[0]) is None]
+        todo = [p for p in sorted(files) if at.stat(p, files[p], (writer[0], uid)) is None]
         wrong = [f"{p}: {why}" for p in todo if (why := _why(src, p, files[p], uid, dev))]
         if wrong:
             raise _not_as_published(wrong, len(files))
+        for path in sorted(set(files) - set(todo)):
+            finish(src, at, path, (uid, account.pw_gid), writer, os.path.join(where, path))
         for path in todo:
             take(src, at, path, files[path], uid, dev, writer, os.path.join(where, path))
         os.rename(os.path.basename(partial), os.path.basename(where), src_dir_fd=above, dst_dir_fd=above)
@@ -309,11 +342,12 @@ class Staged:
     def at(self, path):
         return self.tree.at(f"{self.name}/{path}")
 
-    def stat(self, path, want, writer):
-        """PATH's stat where an earlier run brought it (a plain file of the writer's, of
-        the published size), or None."""
+    def stat(self, path, want, owners):
+        """PATH's stat where an earlier run brought it (a plain file of the published size, of
+        one of OWNERS: the writer, and the requester where it stopped right after the
+        rename; nobody else can put a file there), or None."""
         st, _ = stat_at(self, path)  # where no run made it, its directory is not there either
-        ok = st and stat.S_ISREG(st.st_mode) and st.st_uid == writer
+        ok = st and stat.S_ISREG(st.st_mode) and st.st_uid in owners
         return st if ok and st.st_size == want.get("size", st.st_size) else None
 
 
@@ -431,9 +465,9 @@ def zip_fault(path, pace):
                     with archive.open(member) as f:
                         while f.read(1 << 20):
                             pass
-                except (zipfile.BadZipFile, zlib.error, EOFError):
+                except (zipfile.BadZipFile, zlib.error, EOFError, UnicodeDecodeError):
                     bad.append(member.filename)
-    except (zipfile.BadZipFile, OSError, NotImplementedError, RuntimeError) as e:
+    except (zipfile.BadZipFile, OSError, NotImplementedError, RuntimeError, UnicodeDecodeError) as e:
         return f"not a whole zip archive: {e}"
     if not bad:
         return ""

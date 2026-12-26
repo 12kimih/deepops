@@ -33,7 +33,6 @@ RUNS = ok(
 )
 WHOLE = {**ANSWERS, "/c0 show patrolread": rows(PATROL), "/call show patrolread": rows(PATROL), "/c0 show cc": rows(CHECK), "/c0/vall show cc": QUIET,
          "/c0 show prrate": rows({"Patrol Read Rate": "30%"}), "/c0 show ccrate": rows({"CC Rate": "30%"})}  # fmt: skip
-NO_MONTH = ("config starts of 2026/13", "config starts of 2026/00", "config starts of 0000")
 ON = {"patrol_read": {"mode": "auto", "delay_hours": 168, "start": "2026/12/28 03", "rate": 30},
       "consistency_check": {"mode": "seq", "delay_hours": 168, "start": "2026/12/31 03", "rate": 30}}  # fmt: skip
 
@@ -65,18 +64,14 @@ def storcli(replies):
 def cases():
     out = []
 
-    def plain(name, args, files, replies=WHOLE, uncaught=""):
-        # A start of no month is refused by the calendar, not by the config's check.
-        uncaught = uncaught or ("raid-policy" if name.startswith(NO_MONTH) else "")
+    def plain(name, args, files, replies=WHOLE):
         given = {**answers(storcli=storcli(replies)), "now": f"{NOW}\n", **files}
         # The waits between two looks at a patrol read pass at once.
         env = {**ENV, "JUDGE_NOW": "{dir}/now"}
-        out.append(Case(name, "raid_policy", args, env, given, fakes="devices", uncaught=uncaught))
+        out.append(Case(name, "raid_policy", args, env, given, fakes="devices"))
 
-    def add(name, action="check", keys=None, replies=WHOLE, **kw):
-        plain(
-            f"{action}: {name}", (action, "config.json"), config(**{**CONFIG, **(keys or {})}), replies, **kw
-        )
+    def add(name, action="check", keys=None, replies=WHOLE):
+        plain(f"{action}: {name}", (action, "config.json"), config(**{**CONFIG, **(keys or {})}), replies)
 
     for args in (
         (),
@@ -260,7 +255,7 @@ def schedule_cases(add):
         add("a start alone", action, {"patrol_read": {"start": "2026/12/28 03"}}, held)
         add("a period of null", action, {"patrol_read": {**ON["patrol_read"], "delay_hours": None}}, held)
         period = {"consistency_check": {"delay_hours": 24}}
-        add("a period alone", action, period, held, uncaught="raid-policy" if action == "apply" else "")
+        add("a period alone", action, period, held)
         add(
             "a mode refused",
             action,
@@ -438,7 +433,9 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
-    ("raid_policy", "if delay is not None and (not isinstance(delay, int) or isinstance(delay, bool) or delay < 1):", "if delay is not None and (not isinstance(delay, int) or isinstance(delay, bool) or delay < 0):"),
+    ('raid_policy', '{"delay_hours", "start"} & set(want)', '{"delay_hours"} & set(want)'),
+    ('raid_policy', 'want.get("rate", 1)', 'want.get("rate") or 1'),
+    ("raid_policy", "isinstance(delay, bool) or delay < 1:", "isinstance(delay, bool) or delay < 0:"),
     ("raid_policy", 'not 1 <= rate <= cfg["rate_max"]', 'not 1 <= rate <= 100'),
     ("raid_policy", "if not gap <= apart <= period - gap:", "if not gap <= apart:"),
     ("raid_policy", 'cfg.setdefault("gap_hours", 72)', 'cfg.setdefault("gap_hours", 48)'),

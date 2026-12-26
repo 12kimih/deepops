@@ -59,6 +59,19 @@ pub fn iso_second(at: DateTime) -> String {
     format!("{}T{}:{:02}", day(at), clock(at), at.second())
 }
 
+/// "2026-12-07T14:00:05+09:00": a moment of a record, its place on the globe with it.
+pub fn zoned_second(seconds: i64) -> String {
+    let at = Timestamp::from_second(seconds).unwrap_or(Timestamp::UNIX_EPOCH);
+    let offset = TimeZone::system().to_offset(at).seconds();
+    let (hours, minutes) = (offset.abs().div_euclid(3600), offset.abs().rem_euclid(3600));
+    let sign = if offset < 0 { '-' } else { '+' };
+    let minutes = minutes.div_euclid(60);
+    format!(
+        "{}{sign}{hours:02}:{minutes:02}",
+        iso_second(local(seconds))
+    )
+}
+
 /// "2026-11-30 14:00 ~ 2026-12-07 14:00"
 pub fn period(start: DateTime, end: DateTime) -> String {
     format!("{} ~ {}", minute(start), minute(end))

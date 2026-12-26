@@ -148,6 +148,9 @@ finishes with `grafana_reconcile.py`, which converges those, deletes
 it would do.
 The Prometheus datasource has the fixed uid `prometheus`.
 
+The search over every host's log lines is apart from all this, in an organisation only the
+administrators are in: [Log search](log-search.md).
+
 ### Who signs in, and where
 
 Grafana signs people in itself, each as a Viewer of every dashboard:
@@ -815,7 +818,8 @@ controller, every minute. A node is cycled only when every check holds, the chea
 3. Its last cycle was `node_recovery_cooldown_minutes` (30, or longer where a boot is) ago
    or more.
 4. It answers neither a ping nor a TCP connection to its SSH port: a node that answers is
-   never cycled (slurmd down there is a person's, `SlurmNodeOutOfService`).
+   never cycled (slurmd down there is a person's, `SlurmNodeOutOfService`), nor is one the
+   ping could not ask (no route, a name nobody knows).
 5. Its BMC says the chassis power is on (`ipmitool chassis power status`).
 6. It was cycled fewer than `node_recovery_max_cycles` (3) times within
    `node_recovery_window_hours` (24); else it is left DOWN with the reason
@@ -831,7 +835,8 @@ it stays DOWN for a person. The BMCs are each node's `bmc_ipaddr`, `bmc_user_nam
 
 The alerts (`rules/node-recovery.yml`): `NodePowerCycled` (each cycle, for an hour),
 `NodeRecoveryCapped` and `NodeRecoveryHeld` (critical: a person must look),
-`NodeRecoveryWouldCycle` (report's), `NodeRecoveryBmcFailed` and `NodeRecoveryStale`.
+`NodeRecoveryWouldCycle` (report's), `NodeRecoveryUnasked`, `NodeRecoveryBmcFailed` and
+`NodeRecoveryStale`.
 Preview a run with
 `sudo node-recovery run /etc/cluster-tools/node-recovery.json --dry-run`; the journal
 (`journalctl -u node-recovery`) says each action and why.

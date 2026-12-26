@@ -51,6 +51,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 from . import config, proc
@@ -78,7 +79,17 @@ KEEP = {"daily": 14, "weekly": 8}
 # Failures one step can raise; each is reported, none ends the run without metrics.
 # ValueError: a malformed answer (a count that is no number, a row of the wrong shape)
 # fails the step and is recorded, never a traceback that skips the metrics.
-FAILURES = (proc.CalledProcessError, proc.TimeoutExpired, OSError, tarfile.TarError, RuntimeError, ValueError)
+# EOFError, zlib.error: a compressed file cut short, or damaged inside.
+FAILURES = (
+    proc.CalledProcessError,
+    proc.TimeoutExpired,
+    OSError,
+    tarfile.TarError,
+    RuntimeError,
+    ValueError,
+    EOFError,
+    zlib.error,
+)
 
 
 # --- pure helpers (unit tested) ----------------------------------------------------
@@ -211,9 +222,16 @@ def publish(cfg, values=None, prefix=PREFIX):
 def add_tree(tar, root):
     """Archive a directory a live daemon keeps rewriting: slurmctld replaces its state
     files by rename, so a file listed a moment ago may be gone; it is skipped, as GNU
-    tar does, and its replacement is either archived or the next run's."""
+    tar does, and its replacement is either archived or the next run's. A directory that
+    cannot be read fails the archive: one left out without a word is a backup that lacks
+    it and says it is whole."""
+
+    def unread(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
     tar.add(root, arcname=root.name, recursive=False)
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unread):
         for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
             with contextlib.suppress(FileNotFoundError):

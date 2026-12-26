@@ -87,8 +87,8 @@
     - deepops_components.nvidia_driver | default('absent') != 'present'
     - cuda_toolkit_running_driver.stdout is defined
 
-# On the RHEL family NVIDIA ships a release for some RHEL releases only (the catalog's
-# shipped: RHEL 10's start at 13.0). cuda_versions offers only those; a site's own list
+# NVIDIA ships a release for some platforms only (the catalog's shipped: RHEL 10's start
+# at 13.0, Ubuntu 26.04's at 13.3). cuda_versions offers only those; a site's own list
 # naming another is refused.
 - name: Refuse toolkits NVIDIA does not ship for this platform
   ansible.builtin.assert:

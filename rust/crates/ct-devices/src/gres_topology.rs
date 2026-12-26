@@ -22,7 +22,7 @@ use ct_text::text::{all_digits, of_file as text_of, partition, strip};
 use indexmap::IndexMap;
 
 use crate::cpu_list::shortest;
-use crate::said::{died, integer, of_file};
+use crate::said::{integer, of_file};
 
 const NAME: &str = "gres-topology";
 pub(crate) const SLURM_DIR: &str = "/etc/slurm";
@@ -72,7 +72,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
             }
         };
         let (lines, autodetect) = node_lines(&text.map_err(refused)?, &node);
-        let problems = judge(&lines, &gpus, &sockets, autodetect != "off")?;
+        let problems = judge(&lines, &gpus, &sockets, autodetect != "off");
         if problems.is_empty() {
             return Ok(OK);
         }
@@ -210,14 +210,7 @@ fn device_minor(about: &str) -> Option<&str> {
 
 /// What is wrong with the lines. Under `AutoDetect` a line without Cores is Slurm's to complete:
 /// it takes each device's from the detection, and only checks the ones that are given.
-fn judge(
-    lines: &[Line],
-    gpus: &Gpus,
-    sockets: &Sockets,
-    detected: bool,
-) -> Result<Vec<String>, Failure> {
-    // BUG(port): a list in a line that is no list ends the check with no word of the line.
-    let unforeseen = |why: String| died(NAME, &why);
+fn judge(lines: &[Line], gpus: &Gpus, sockets: &Sockets, detected: bool) -> Vec<String> {
     let mut problems = Vec::new();
     for line in lines {
         let gpu = line.get("Name").is_none_or(|name| name == "gpu");
@@ -227,32 +220,38 @@ fn judge(
         if detected && cores.is_none() {
             continue;
         }
-        let named = device_files(file).map_err(unforeseen)?;
-        // One the driver does not show is the count of GPUs' to judge.
-        let seen: Vec<Option<usize>> = named
-            .iter()
-            .filter_map(|file| gpus.get(file).copied())
-            .collect();
-        let Some(first) = seen.first() else {
-            continue;
-        };
-        let Some(socket) = first.filter(|_| seen.iter().all(|socket| socket == first)) else {
-            problems.push(format!("File={file}: its GPUs are not on one socket"));
-            continue;
-        };
-        let want = sockets.list(socket);
-        let have = match cores {
-            Some(cores) => shortest(ranges(cores).map_err(unforeseen)?),
-            None => String::new(),
-        };
-        if have != want {
-            let have = if have.is_empty() { "none" } else { &have };
-            problems.push(format!(
-                "File={file} Cores={have}: its socket's cores are {want}"
-            ));
-        }
+        let problem = problem(file, cores.map(String::as_str), gpus, sockets);
+        problems.extend(problem.unwrap_or_else(|_no_list| {
+            let cores = cores.map_or("none", String::as_str);
+            Some(format!("File={file} Cores={cores}: not lists of numbers"))
+        }));
     }
-    Ok(problems)
+    problems
+}
+
+/// What is wrong with a line of these files and cores; an error where one of them is no list.
+fn problem(
+    file: &str,
+    cores: Option<&str>,
+    gpus: &Gpus,
+    sockets: &Sockets,
+) -> Result<Option<String>, String> {
+    let named = device_files(file)?;
+    // One the driver does not show is the count of GPUs' to judge.
+    let seen: Vec<Option<usize>> = named
+        .iter()
+        .filter_map(|file| gpus.get(file).copied())
+        .collect();
+    let Some(first) = seen.first() else {
+        return Ok(None);
+    };
+    let Some(socket) = first.filter(|_| seen.iter().all(|socket| socket == first)) else {
+        return Ok(Some(format!("File={file}: its GPUs are not on one socket")));
+    };
+    let want = sockets.list(socket);
+    let have = cores.map_or(Ok(String::new()), |cores| ranges(cores).map(shortest))?;
+    let shown = if have.is_empty() { "none" } else { &have };
+    Ok((have != want).then(|| format!("File={file} Cores={shown}: its socket's cores are {want}")))
 }
 
 /// The device files of a line's File: /dev/nvidia0, /dev/nvidia[0-3,5].

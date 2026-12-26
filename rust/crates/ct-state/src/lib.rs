@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, How};
-use ct_sys::{files, output, time};
+use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
 use ct_text::text::{lines, of_file, repr, strip};
@@ -302,11 +302,11 @@ impl Store {
             Ok(Err(error)) => format!("not JSON ({error})"),
             Err(error) => format!("not JSON ({error})"),
         };
-        let aside = format!("{}.bad.{}", path.display(), time::seconds_now());
-        fs::rename(path, &aside).map_err(failed)?;
+        let aside = files::set_aside(path)?;
         output::say(&format!(
-            "cluster-bot: {}: {why}; set aside as {aside}, starting afresh",
-            path.display()
+            "cluster-bot: {}: {why}; set aside as {}, starting afresh",
+            path.display(),
+            aside.display()
         ));
         Ok(Map::new())
     }

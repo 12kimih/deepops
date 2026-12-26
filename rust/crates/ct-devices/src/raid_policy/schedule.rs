@@ -82,29 +82,13 @@ pub(super) fn mode_of(text: &str) -> Option<&'static str> {
     })
 }
 
-/// A number the config gives, or the null it was given for one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Figure {
-    Whole(i64),
-    Null,
-}
-
-impl fmt::Display for Figure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Figure::Whole(number) => write!(f, "{number}"),
-            Figure::Null => f.write_str("None"),
-        }
-    }
-}
-
 /// What is declared of a check; what is not is left as the controller has it.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Schedule {
     pub(super) mode: Option<&'static str>,
-    pub(super) delay_hours: Option<Figure>,
+    pub(super) delay_hours: Option<i64>,
     pub(super) start: Option<String>,
-    pub(super) rate: Option<Figure>,
+    pub(super) rate: Option<i64>,
 }
 
 /// What a schedule sets and the controller shows.
@@ -136,18 +120,11 @@ impl Schedule {
     }
 
     /// storcli's arguments that set the parts that differ.
-    pub(super) fn commands(
-        &self,
-        check: Check,
-        parts: &BTreeSet<Part>,
-    ) -> Result<Vec<Vec<String>>, Failure> {
+    pub(super) fn commands(&self, check: Check, parts: &BTreeSet<Part>) -> Vec<Vec<String>> {
         let words = |words: &[&str]| words.iter().map(|&word| word.to_owned()).collect();
         let mut found: Vec<Vec<String>> = Vec::new();
-        if parts.contains(&Part::Mode) || parts.contains(&Part::DelayHours) {
-            // BUG(port): a period declared without a mode is a failure with no words of its own.
-            let mode = self
-                .mode
-                .ok_or_else(|| crate::said::died(super::NAME, "'mode'"))?;
+        let timed = parts.contains(&Part::Mode) || parts.contains(&Part::DelayHours);
+        if let Some(mode) = self.mode.filter(|_| timed) {
             let delay = self.delay_hours.map(|hours| hours.to_string());
             let delay = format!("delay={}", delay.unwrap_or_default());
             let start = self.start.as_deref().unwrap_or_default();
@@ -171,7 +148,7 @@ impl Schedule {
             let rate = format!("{}={rate}", check.rate_word());
             found.push(words(&["set", &rate]));
         }
-        Ok(found)
+        found
     }
 }
 

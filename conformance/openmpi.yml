@@ -13,29 +13,34 @@ upstreams:
     roles: [openmpi]
     release_notes: https://github.com/open-mpi/ompi/blob/v5.0.x/NEWS
     documents:
-      - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: Launching with Slurm (v5.0.x), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: Launching with Slurm (v5.0.11), read: 2026-12-26}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.11), read: 2026-12-26}
       - {url: https://docs.open-mpi.org/en/v5.0.x/tuning-apps/networking/ib-and-roce.html, title: InfiniBand / RoCE support (v5.0.x), read: 2026-12-14}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/required-support-libraries.html, title: Required support libraries (v5.0.11), read: 2026-12-26}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/required-support-libraries.html, title: "configure options: required support libraries (v5.0.11)", read: 2026-12-26}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/runtime.html, title: "configure options: run-time systems (v5.0.11)", read: 2026-12-26}
+      - {url: https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2, title: "Release tarball 5.0.11 (VERSION, 3rd-party/prrte)", read: 2026-12-26}
     requirements:
       - id: external-pmix
-        text: '"Any application compiled against PMIx should use the same PMIx or at least a PMIx with the same security domain than the one Slurm is using ... if building OpenMPI using an external PMIx installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc installations." The role default builds Open MPI''s internal PMIx; config.example''s override (--with-pmix=external --with-hwloc=external --with-libevent=external) is the documented way. The default''s reason, that the bundled PMIx is "wire-compatible with no cross-version risk", is unverified (PMIx compatibility docs not read).'
-        source: https://slurm.schedmd.com/mpi_guide.html
-        code: [roles/openmpi/defaults/main.yml#openmpi_configure, config.example/group_vars/slurm-cluster.yml]
-        verdict: open
-        finding: scheduler 8 deviation (internal PMIx), its reason an unverified claim
-        until: 2027-01-05
+        text: '"If possible, use your OS / environment''s package manager to install as many of these support libraries -- including their development headers -- as possible before invoking Open MPI''s configure script"; external "will abort if it cannot find suitable header files and libraries". The release takes PMIx 4.2.0 or newer (VERSION, pmix_min_version). Ubuntu''s (5.0.1 on 24.04, 5.0.9 on 26.04) is external, found through pmix.pc, as its headers are in no default search path. hwloc and libevent are external everywhere.'
+        source: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/required-support-libraries.html
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure, roles/openmpi/vars/ubuntu.yml#openmpi_pmix, roles/openmpi/vars/ubuntu.yml#openmpi_deps]
+        verdict: conforms
+      - id: internal-pmix-rocky
+        text: '"internal: Use Open MPI''s internal/bundled copy." Rocky Linux 9''s PMIx is 3.2.3, older than Open MPI takes; against 10''s 4.2.8 the bundled PRRTE 3.0.14 does not compile (implicit declaration of pmix_path_nfs, which PMIx has from 4.2.9). The mpi guide asks for the PMIx Slurm uses "or at least a PMIx with the same security domain": the bundled 5.0.11 under Slurm''s pmix_v3 (9) and pmix_v4 (10) ran four ranks by srun --mpi=pmix and by mpirun.'
+        source: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/required-support-libraries.html
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure, roles/openmpi/vars/redhat.yml#openmpi_pmix]
+        verdict: conforms
       - id: srun-pmix
         text: srun launches Open MPI 5 through Slurm's PMIx plugin; "PMI-2 is not supported in Open MPI 5.0.0 and later".
         source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
         code: [roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/defaults/main.yml#MpiDefault]
         verdict: conforms
-      - id: v5-configure-claim
-        text: 'The role says "v5 removed --with-pmi/--with-slurm"; the launch page only says mpirun''s Slurm support "should always be available" (the installation docs were not read).'
-        source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
+      - id: slurm-support
+        text: '"--with-slurm: Force the building of Slurm scheduler support"; mpirun''s Slurm support "should always be available, regardless of how Open MPI or Slurm was installed". configure said "Slurm: yes" without it on every platform.'
+        source: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/runtime.html
         code: [roles/openmpi/defaults/main.yml#openmpi_configure]
-        verdict: open
-        finding: scheduler 8 unverified claim (v5 configure options)
-        until: 2027-01-05
+        verdict: conforms
       - id: ib-through-ucx
         text: '"In the Open MPI v5.0.x series, InfiniBand and RoCE devices are supported via the UCX (ucx) PML", and "If Open MPI includes UCX support, then UCX is enabled and selected by default for InfiniBand and RoCE network devices"; v5.0.x "no longer includes the openib BTL". Configure includes UCX only where it finds its headers: without them (the role''s dependencies until 2026-12-14) configure reported "Open UCX: no" and TCP as the only transport between nodes, measured on Rocky Linux 9.7; with the UCX headers and --with-ucx, "Open UCX: yes".'
         source: https://docs.open-mpi.org/en/v5.0.x/tuning-apps/networking/ib-and-roce.html
@@ -52,5 +57,10 @@ upstreams:
         text: The role removes the distribution's Open MPI so it cannot shadow the build; the documents read do not speak to it.
         source: "observed: roles/openmpi/tasks/present.yml, Ubuntu 24.04"
         code: [roles/openmpi/defaults/main.yml#openmpi_distro_packages]
+      - id: built-and-run
+        kind: other
+        text: 'configure, make and an MPI_Allreduce of four ranks under the role''s Slurm packages, by srun --mpi=pmix and by mpirun, with "Open UCX: yes" on each.'
+        source: "observed: Open MPI 5.0.11 with the role's configure line in ubuntu:26.04, rockylinux/rockylinux:9 and :10 containers, one node, 2026-12-26"
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure]
     own_settings:
       openmpi_force_rebuild: Rebuilds Open MPI even when deepops' build record matches; no Open MPI capability.

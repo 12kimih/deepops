@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -263,8 +264,41 @@ class Probes(unittest.TestCase):
         def refuse(*a, **k):
             raise OSError("refused")
 
-        self.assertTrue(nr.answers("n1", 22, run=lambda *a, **k: (0, "", "")))
-        self.assertFalse(nr.answers("n1", 22, run=lambda *a, **k: (1, "", ""), connect=refuse))
+        self.assertEqual(nr.answers("n1", 22, run=lambda *a, **k: (0, "", "")), (True, ""))
+        self.assertEqual(nr.answers("n1", 22, run=lambda *a, **k: (1, "", ""), connect=refuse), (False, ""))
+
+    def test_a_ping_that_could_not_ask_is_no_silence(self):
+        """No ping here, no route, a name nobody knows: with its SSH port closed to this host a
+        live node looked dead, and was cycled."""
+
+        def refuse(*a, **k):
+            raise OSError("refused")
+
+        def no_name(*a, **k):
+            raise UnicodeError("label empty or too long")
+
+        for code, said in ((127, "command not found: ping"), (126, "ping: Permission denied"),
+                           (2, "ping: n1: Name or service not known"), (124, "timeout after 5s"), (2, "")):  # fmt: skip
+            for connect in (refuse, no_name):
+                with self.subTest(code=code, connect=connect.__name__):
+                    got = nr.answers("n1", 22, run=lambda *a, code=code, said=said, **k: (code, "", said),
+                                     connect=connect)  # fmt: skip
+                    self.assertEqual(got, (None, said or f"ping ended with {code}"))
+        connected = mock.MagicMock()
+        self.assertEqual(
+            nr.answers("n1", 22, run=lambda *a, **k: (127, "", "x"), connect=connected), (True, "")
+        )
+
+    def test_a_node_that_could_not_be_asked_is_left_alone_and_its_bmc_too(self):
+        with (
+            mock.patch.object(nr, "answers", lambda *a: (None, "no ping")),
+            mock.patch.object(nr, "bmc") as bmc,
+        ):
+            said, kept = [], kept_since("n1")
+            found = nr.look([gone("n1")], kept, CFG, NOW, nr.probe_with(CFG), said.append)
+        self.assertEqual((found, bmc.called), ({"n1": "unasked"}, False))
+        self.assertEqual(kept["n1"]["unpowered"], 0, "nothing was learned of its power")
+        self.assertIn("could not be asked whether it is alive: no ping", said[0])
 
 
 class Files(unittest.TestCase):
@@ -276,6 +310,10 @@ class Files(unittest.TestCase):
             Path(f"{d}/bad.json").write_text(json.dumps({**cfg, "targets": {"n1": {"address": "a"}}}))
             with self.assertRaises(config.ConfigError):
                 nr.load_config(f"{d}/bad.json")
+            for port in (0, -1, 65536):
+                Path(f"{d}/port.json").write_text(json.dumps({**cfg, "ssh_port": port}))
+                with self.subTest(port=port), self.assertRaisesRegex(config.ConfigError, "ssh_port"):
+                    nr.load_config(f"{d}/port.json")
             kept = kept_since(
                 "n1", cycles=[NOW - 90000, NOW - 100], total=4, last=NOW - 100, status="cooldown"
             )

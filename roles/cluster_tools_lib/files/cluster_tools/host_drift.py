@@ -298,6 +298,7 @@ def run(cfg, now=None):
     new = new_items(left, first, now, cfg.get("new_hours", NEW_HOURS))
     state = {"at": int(now), "full": int(full), "kinds": found, "slow": raw, "first": first, "claims": claims, "left": left,
              "accepted": accepted, "unused": unused, "expired": expired}  # fmt: skip
+    os.makedirs(os.path.dirname(cfg["state"]), exist_ok=True)  # the first tool on a host to keep state
     write_atomic(cfg["state"], json.dumps(state, indent=1, sort_keys=True) + "\n", mode=0o600)
     write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"], new, expired))
 

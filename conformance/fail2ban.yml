@@ -1,7 +1,7 @@
 ---
 # fail2ban's bans after repeated failed logins (roles/fail2ban): on Ubuntu fail2ban's own
-# package (its release's signed .deb, pinned by sha256; Ubuntu's archive has 1.0.2, in
-# universe), on Rocky Linux EPEL's fail2ban-server 1.1.0 (1.1.0-6 on EPEL 9 and 10,
+# package (its release's signed .deb, pinned by sha256; Ubuntu's archive has 1.0.2 in
+# 24.04 and 1.1.0 in 26.04, both in universe), on Rocky Linux EPEL's fail2ban-server 1.1.0 (1.1.0-6 on EPEL 9 and 10,
 # 2026-12-10). The Ubuntu record's requirements are from the package's own files
 # (jail.conf, paths-debian.conf, filter.d, action.d, its Python source), observed in
 # 1.1.1-1~upstream2 (2026-12-14), and fail2ban's documents for 1.1.1; the Rocky Linux
@@ -87,6 +87,11 @@ upstreams:
         code: ["roles/fail2ban/templates/deepops.local.j2#[blocklist]", roles/fail2ban/templates/blocklist.j2, roles/fail2ban/files/deepops-blocklist.conf, tests/fail2ban/test_blocklist.py]
         verdict: conforms
     assumptions:
+      - id: python-314
+        kind: other
+        text: '1.1.1 runs on Ubuntu 26.04''s Python 3.14 as on 24.04''s 3.12: the role''s configuration passes --test, the server starts, counts OpenSSH''s sshd-session lines, bans in nftables 1.1.6 and lifts the ban at a stop.'
+        source: "observed: the role run in an Ubuntu 26.04 container, fail2ban-server in the foreground and tests/fail2ban against it (2026-12-26)"
+        code: [roles/fail2ban/vars/main.yml#fail2ban_platform_config, tests/fail2ban/test_sshd_failures.py, tests/fail2ban/test_nftables_stop.py]
       - id: auth-limit-lines
         kind: other
         text: 'The packaged sshd filter counts "maximum authentication attempts exceeded" in its common set (cmnfailre), so in every mode, and its publickey parameter (default nofail) never counts "Failed publickey" for a valid user; OpenSSH 9.6''s "Disconnecting authenticating user ...: Too many authentication failures" matches none of its lines (the filter has only the older "Disconnecting: Too many" form). A jail''s ignoreregex drops the limit''s lines; "Failed password" still counts.'
@@ -118,7 +123,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Ubuntu takes fail2ban's own package, the record above.
     roles: [fail2ban]
     packages: {rocky-9: fail2ban-server, rocky-10: fail2ban-server}

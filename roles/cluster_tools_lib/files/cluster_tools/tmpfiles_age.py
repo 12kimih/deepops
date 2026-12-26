@@ -50,7 +50,8 @@ Rule = namedtuple("Rule", "path age keep_first age_by_file age_by_dir")
 def duration(text):
     """Seconds of a tmpfiles age ("90d", "2w", "1h 30min"; a bare number is seconds)."""
     parts = _PART.findall(text)
-    if not parts or "".join(n + u for n, u in parts) != re.sub(r"\s+", "", text):
+    whole = "".join(n + u for n, u in parts) == re.sub(r"\s+", "", text)
+    if not parts or not whole or any(u and u not in _UNITS for _, u in parts):
         raise ValueError(f"not an age: {text!r}")
     return sum(float(n) * _UNITS[u or "s"] for n, u in parts)
 

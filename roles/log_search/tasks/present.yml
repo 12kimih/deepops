@@ -1,0 +1,143 @@
+---
+# The password guards every line: without it any account of the host, a job's too, reads
+# them all over loopback.
+- name: Refuse an index anyone on the host could read
+  ansible.builtin.assert:
+    that: log_search_password | length > 0 or ansible_check_mode
+    fail_msg: >-
+      {{ log_search_password_file or 'log_search_password_file' }} is missing or empty: run
+      playbooks/slurm-cluster/site-secrets.yml, which makes it.
+    quiet: true
+
+# The index answers on loopback alone, so its Grafana is this host's.
+- name: Check the administrators have a Grafana here
+  ansible.builtin.assert:
+    that: deepops_components.grafana | default('absent') != 'absent'
+    fail_msg: >-
+      The log server {{ inventory_hostname }} runs no Grafana, where administrators search
+      its lines: put it in slurm-metric, or set slurm_enable_log_search to false.
+    quiet: true
+
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: rsyslog.service
+    restart_due_paths:
+      - "{{ _log_search_feed_file }}"
+      - "{{ _log_search_call_file }}"
+    restart_due_handler: Restart rsyslog
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: log_search
+    component_record_action: begin
+    component_record_items: "{{ log_search_items }}"
+
+# An account of its own: what runs as nobody on a host (other containers, NFS' squashed
+# root) may not read the index.
+# Resolved here: local_accounts evaluates its arguments in its own scope.
+- name: Note the account the index belongs to
+  ansible.builtin.set_fact:
+    _log_search_accounts: "{{ {_log_search_account: system_accounts[_log_search_account]} }}"
+    _log_search_groups: "{{ system_groups }}"
+
+- name: Create the account the index belongs to
+  ansible.builtin.include_role:
+    name: local_accounts
+  vars:
+    local_accounts: "{{ _log_search_accounts }}"
+    local_accounts_groups: "{{ _log_search_groups }}"
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ log_search_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ _log_search_account }}"
+    mode: "0750"
+
+- name: Create the index's directory
+  ansible.builtin.file:
+    path: "{{ log_search_data_dir }}"
+    state: directory
+    owner: "{{ _log_search_account }}"
+    group: "{{ _log_search_account }}"
+    mode: "0700"
+
+- name: Pull the image
+  ansible.builtin.include_role:
+    name: container_image
+  vars:
+    container_image: "{{ log_search_container }}"
+
+# VictoriaLogs reads it again by itself when it changes, no restart; rsyslog's side follows
+# at once (feed.yml), as lines refused meanwhile stay out of the search.
+- name: Install the password
+  ansible.builtin.copy:
+    content: "{{ log_search_password }}"
+    dest: "{{ _log_search_password_file }}"
+    owner: root
+    group: "{{ _log_search_account }}"
+    mode: "0640"
+  no_log: true
+
+- name: Run VictoriaLogs
+  ansible.builtin.include_role:
+    name: container_service
+  vars:
+    container_service:
+      unit: "{{ log_search_svc_name }}"
+      description: VictoriaLogs, the search over the log server's lines
+      image: "{{ log_search_container }}"
+      options:
+        - --network host
+        - "--user={{ system_accounts[_log_search_account].uid }}:{{ system_accounts[_log_search_account].gid | default(system_accounts[_log_search_account].uid) }}"
+      mounts:
+        - {src: "{{ log_search_config_dir }}", dst: "{{ log_search_config_dir }}", readonly: true}
+        - {src: "{{ log_search_data_dir }}", dst: "{{ log_search_data_dir }}"}
+      args: "{{ _log_search_args }}"
+      config_files: ["{{ _log_search_password_file }}"]
+      notify: [Restart victoria-logs]
+      health_url: "http://127.0.0.1:{{ log_search_port }}/health"
+
+# After VictoriaLogs, so the first line finds it there.
+- name: Feed it from rsyslog
+  ansible.builtin.include_tasks: feed.yml
+
+- name: Install the queue's measurement
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _log_search_queue_command }}"
+      module: cluster_tools.log_search
+
+- name: Install the queue's units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _log_search_queue_units }}"
+  register: log_search_queue_units
+
+- name: Measure the queue every minute
+  systemd_unit:
+    name: log-search-queue.timer
+    enabled: true
+    state: "{{ 'restarted' if log_search_queue_units is changed else 'started' }}"
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: log_search
+    component_record_action: present
+    component_record_items: "{{ log_search_items }}"
+    component_record_version: "{{ log_search_container | regex_replace('@.*', '') }}"

@@ -34,10 +34,10 @@ upstreams:
         source: "observed: the CUDA repositories' indexes, scripts/deepops/cuda_releases.py"
         code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_releases, roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_repos_url, "roles/nvidia_cuda_toolkit/tasks/compat_one.yml#Download the compat package of {{ cuda_compat.version }}"]
         verdict: conforms
-      - id: rhel-shipped
-        text: On the RHEL family a toolkit is offered only where NVIDIA ships it for the release (cuda-toolkit-<X>-<Y> at its version in the release's repository; RHEL 10's starts at 13.0), and a site's own list naming another is refused.
-        source: "observed: the rhel9 and rhel10 repositories' primary indexes, scripts/deepops/cuda_releases.py"
-        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_versions, plugins/filter/cuda_toolkit.py#cuda_shipped, "roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits NVIDIA does not ship for this platform"]
+      - id: shipped
+        text: 'A toolkit is offered only where NVIDIA ships it for the platform (cuda-toolkit-<X>-<Y> at its version in the platform''s repository; RHEL 10''s starts at 13.0, Ubuntu 26.04''s at 13.3), and a site''s own list naming another is refused. Ubuntu 24.04 is offered every release, shipped there or not (NVIDIA ships 12.5 and later): the compile check of a deploy judges each module.'
+        source: "observed: the ubuntu2404, ubuntu2604, rhel9 and rhel10 repositories' indexes, scripts/deepops/cuda_releases.py, 2026-12-26"
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_versions, roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_platforms, plugins/filter/cuda_toolkit.py#cuda_shipped, "roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits NVIDIA does not ship for this platform", roles/nvidia_cuda_toolkit/tasks/present.yml#Check every CUDA module builds a CUDA program as a user]
         verdict: conforms
       - id: runfile-options
         text: Runfile advanced options --silent --toolkit --toolkitpath=<path> --override --no-man-page --tmpdir=<path>.
@@ -96,6 +96,11 @@ upstreams:
         text: Both the deb and the RPM of cuda-compat-<X>-<Y> hold the libraries under usr/local/cuda-<X>.<Y>/compat, libcuda.so.1 among them.
         source: "observed: rpm -qpl of cuda-compat-13-5 (rhel9) and dpkg-deb -c of cuda-compat-13-5 (ubuntu2404), 2026-12-11"
         code: ["roles/nvidia_cuda_toolkit/tasks/compat_one.yml#Put the libraries in place for {{ cuda_compat.version }}"]
+      - id: glibc-2-43
+        kind: other
+        text: 'On Ubuntu 26.04 (glibc 2.43-2ubuntu2.9) nvcc of 11.8.0, 12.2.2, 12.6.3, 12.9.2, 13.0.3 and 13.1.2 compiles no C++ program with the newest g++ it accepts (g++-11 to g++-15): "bits/mathcalls.h: error: exception specification is incompatible with that of previous function" cospi, sinpi, rsqrt (13.0 and 13.1: rsqrt alone). 13.2.2, 13.3.1, 13.4.3 and 13.5.1 compile, link and run it with g++ 15.2.0.'
+        source: "observed: each release's cuda_nvcc and cuda_cudart archives (NVIDIA's redist) in ubuntu:26.04, nvcc -ccbin with no -std, c++14 and c++17, 2026-12-26"
+        code: [roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_platforms]
       - id: runfile-name
         kind: path
         text: Each runfile is cuda_<version>[_<driver>]_linux.run under developer.download.nvidia.com/compute/cuda/<version>/local_installers.

@@ -5,9 +5,7 @@
 openmpi_state: present
 
 # OpenMPI built from source for the Slurm cluster. 5.0.x is the current stable
-# series; 4.0.x is EOL. When built against the distribution PMIx
-# (config.example's override below), it compiles against the libpmix-dev headers Slurm
-# also uses (5.0.x needs PMIx >= 4.2.0; Ubuntu 24.04 ships 5.0.1).
+# series; 4.0.x is EOL.
 # upstream: git https://github.com/open-mpi/ompi v(\d+)\.(\d+)\.(\d+)
 openmpi_version: 5.0.11
 openmpi_tag: "v{{ openmpi_version.split('.')[0] }}.{{ openmpi_version.split('.')[1] }}"
@@ -19,8 +17,9 @@ openmpi_checksums:
 # version builds in its own tree, so the installed version is uninstalled from the tree
 # that installed it; the older trees are removed.
 openmpi_install_prefix: /usr/local
-# Built against the distribution's PMIx, hwloc and libevent, the ones Slurm's packages
-# use (openmpi_deps installs their headers): mpi_guide.html, "Any application compiled
+# Built against the distribution's hwloc and libevent, and its PMIx where that is new enough
+# (openmpi_pmix, by OS family in vars/), the ones Slurm's packages use (openmpi_deps
+# installs their headers): mpi_guide.html, "Any application compiled
 # against PMIx should use the same PMIx or at least a PMIx with the same security domain
 # than the one Slurm is using", and "if building OpenMPI using an external PMIx
 # installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc
@@ -34,7 +33,7 @@ openmpi_install_prefix: /usr/local
 # UCX support only where it finds UCX's headers (openmpi_deps), and without them an MPI
 # job between nodes runs over TCP and says nothing (Open UCX: no, TCP: yes in
 # configure's summary). --with-ucx makes a build without them fail instead.
-openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external --with-ucx"
+openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix={{ openmpi_pmix }} --with-hwloc=external --with-libevent=external --with-ucx"
 # Rebuild Open MPI even when the installed build matches its record.
 openmpi_force_rebuild: false
 # What the installed Open MPI was built from (roles/build_record).

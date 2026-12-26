@@ -177,6 +177,8 @@
         creates: "{{ _sshd_check_key }}"
       when: deepops_image_build | bool
 
+    # The ports, and whether this sshd has penalties to exempt the cluster from
+    # (_sshd_has_penalties).
     - name: Read the ports sshd listens on now
       ansible.builtin.command:
         argv: "{{ sshd_effective_argv }}"
@@ -184,6 +186,7 @@
       changed_when: false
       failed_when: false
       check_mode: false  # read-only; --check needs the result
+      tags: [always]  # the record below holds the drop-in as it would write it
 
     # What ssh.socket really holds: a run that stopped between the files and the socket
     # leaves them apart, and the next finds the files already right.

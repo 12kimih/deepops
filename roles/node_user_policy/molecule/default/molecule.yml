@@ -8,5 +8,6 @@ provisioner:
       all:
         node_user_policy_jobs_only: true
         node_user_policy_jobs_only_users: [op1]
+        node_user_policy_jobs_only_keepers: [op1]
         node_user_policy_manage_linger: true
         node_user_policy_linger_users: [op1]

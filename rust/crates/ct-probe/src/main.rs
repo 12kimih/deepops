@@ -412,6 +412,7 @@ fn term_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         )),
         "minute" => time::minute(time::local(call.int(0))).into(),
         "midnight" => time::midnight(time::local(call.int(0)).date()).into(),
+        "zoned_second" => time::zoned_second(call.int(0)).into(),
         "week" => time::week(time::local(call.int(0))).into(),
         "weekday_minute" => time::weekday_minute(time::local(call.int(0)), call.language(1)).into(),
         "moment" => time::moment(

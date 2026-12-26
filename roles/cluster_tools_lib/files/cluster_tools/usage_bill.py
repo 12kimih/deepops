@@ -523,9 +523,11 @@ def run(
     if dry_run:
         log(f"usage bill: {_fmt_span(span)} written to {base}.html and .xlsx; not sent (--dry-run)")
         return 0
-    sender(bill["smtp"], message(bill, model, page, base + ".xlsx"))
+    refused = sender(bill["smtp"], message(bill, model, page, base + ".xlsx"))
     state["sent"][key(span)] = datetime.datetime.fromtimestamp(now).isoformat(timespec="seconds")
     write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True), mode=0o600)
+    if refused:
+        raise mail.Refused(refused)
     log(f"usage bill: {_fmt_span(span)} sent to {len(bill['recipients'])} recipient(s): "
         f"{model['people']} people, {model['groups']} groups")  # fmt: skip
     return 0

@@ -128,7 +128,14 @@ def locked_state(path):
             state = json.loads(Path(path).read_text())
         except (OSError, ValueError):
             state = {}
-        yield state
+        try:
+            yield state
+        except SlackError:
+            # What Slack refused (the reply under a message it had just taken) is in the
+            # state's lines: the next job's notice brings it, where a state not written
+            # lost the job.
+            write_atomic(path, json.dumps(state), mode=0o600)
+            raise
         write_atomic(path, json.dumps(state), mode=0o600)
 
 

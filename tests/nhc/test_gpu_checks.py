@@ -327,21 +327,26 @@ class FailedTools(unittest.TestCase):
 
     def test_a_shared_mount_whose_server_is_gone_is_named(self):
         """A hard mount of a dead server blocks what touches it: the check says which one,
-        within its bound, instead of hanging until NHC's watchdog ends the run."""
-        with tempfile.TemporaryDirectory() as tmp:
-            fstab, stat = Path(tmp, "fstab"), Path(tmp, "stat")
-            fstab.write_text("server:/data /data nfs4 defaults 0 0\n")
-            stat.write_text("#!/bin/sh\nexec sleep 30\n")
-            stat.chmod(0o755)
-            env = {**os.environ, "NHC_FSTAB": str(fstab), "NHC_MOUNT_ANSWER_SECONDS": "1",
-                   "PATH": f"{tmp}:{os.environ['PATH']}"}  # fmt: skip
-            stubs = "check_file_test() { sleep 30; }; check_fs_mount_rw() { sleep 30; }; "
-            proc = subprocess.run(argv(stubs + "check_shared_mount /data"), env=env, timeout=bounds.CHILD,
-                                  capture_output=True, text=True, check=False)  # fmt: skip
-            self.assertEqual(
-                (proc.returncode, proc.stdout.strip()),
-                (1, "check_shared_mount: /data: its file server does not answer"),
-            )
+        within its bound, instead of hanging until NHC's watchdog ends the run. GNU's timeout
+        says a KILL with 137, the one of Ubuntu 26.04 with 124 (uutils coreutils 0.10)."""
+        for said in (None, 124, 137):
+            with self.subTest(timeout=said or "the host's"), tempfile.TemporaryDirectory() as tmp:
+                fstab, stat = Path(tmp, "fstab"), Path(tmp, "stat")
+                fstab.write_text("server:/data /data nfs4 defaults 0 0\n")
+                stat.write_text("#!/bin/sh\nexec sleep 30\n")
+                stat.chmod(0o755)
+                if said:
+                    Path(tmp, "timeout").write_text(f"#!/bin/sh\nexit {said}\n")
+                    Path(tmp, "timeout").chmod(0o755)
+                env = {**os.environ, "NHC_FSTAB": str(fstab), "NHC_MOUNT_ANSWER_SECONDS": "1",
+                       "PATH": f"{tmp}:{os.environ['PATH']}"}  # fmt: skip
+                stubs = "check_file_test() { sleep 30; }; check_fs_mount_rw() { sleep 30; }; "
+                proc = subprocess.run(argv(stubs + "check_shared_mount /data"), env=env, timeout=bounds.CHILD,
+                                      capture_output=True, text=True, check=False)  # fmt: skip
+                self.assertEqual(
+                    (proc.returncode, proc.stdout.strip()),
+                    (1, "check_shared_mount: /data: its file server does not answer"),
+                )
 
     def test_acs_reason_is_one_line_without_quotes(self):
         tools = {"acs": ("ACS on at 0000:01:00.0\nit's on at 0000:02:00.0\n", 1)}

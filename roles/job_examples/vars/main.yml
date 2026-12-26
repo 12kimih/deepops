@@ -2,13 +2,13 @@
 # The GPUs per node the policy takes for job_examples_gpu_type: each of its partitions'
 # own rule, else the cluster's. A policy without one takes any count: one and four.
 _job_examples_counts: >-
-  {%- set policy = slurm_job_submit_policy -%}
-  {%- set by_partition = policy.gpus_per_node_by_partition | default({}, true) -%}
+  {%- set policy = slurm_submit_policy -%}
+  {%- set by_partition = policy.gpus_per_node_by_partition -%}
   {%- set counts = [] -%}
-  {%- for name in (policy.gpu_partitions | default({}, true)).get(job_examples_gpu_type, []) -%}
-  {%-   set _ = counts.extend(by_partition.get(name) or policy.gpus_per_node | default([], true)) -%}
+  {%- for name in policy.gpu_partitions.get(job_examples_gpu_type, []) -%}
+  {%-   set _ = counts.extend(by_partition.get(name) or policy.gpus_per_node) -%}
   {%- endfor -%}
-  {{ counts | unique | sort or policy.gpus_per_node | default([], true) | sort or [1, 4] }}
+  {{ counts | unique | sort or policy.gpus_per_node | sort or [1, 4] }}
 
 # Each script with what the list of them (README.md) says of it; the GPU ones where the
 # policy names a GPU type, the container one where Pyxis runs.

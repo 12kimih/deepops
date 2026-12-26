@@ -78,8 +78,6 @@ fn read(path: &Path) -> Result<Json, String> {
 /// Whether a name is one a metric may have: small letters, digits and underscores, no digit
 /// first.
 pub(crate) fn is_metric_name(name: &str) -> bool {
-    // BUG(port): a newline at the end passes, as `$` of a pattern lets it.
-    let name = name.strip_suffix('\n').unwrap_or(name);
     name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && name
             .chars()

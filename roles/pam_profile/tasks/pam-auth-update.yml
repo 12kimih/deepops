@@ -27,6 +27,18 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
+# A profile that is on already, changed since pam-auth-update wrote its lines, is not the
+# host's until it runs again (a changed option never reached a host that had the profile).
+- name: Read the profile and the stacks {{ pam_profile_name }}
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: >-
+    {{ [deepops_pam_configs_dir ~ '/' ~ pam_profile_name]
+       + (_pam_profile_stacks | map('regex_replace', '^', (_pam_profile_file | dirname) ~ '/common-') | list) }}
+  register: pam_profile_texts
+  failed_when: false  # a stack a host lacks holds no line
+  when: pam_profile_enabled | bool
+
 - name: Turn the PAM profile on or off as wanted {{ pam_profile_name }}
   change_command:
     argv: [pam-auth-update, --force, "{{ '--enable' if pam_profile_enabled else '--disable' }}", "{{ pam_profile_name }}"]
@@ -35,6 +47,9 @@
   when: >-
     (pam_profile_read.rc == 0) != (pam_profile_enabled | bool)
     or (pam_profile_name in (pam_profile_recorded.stdout | pam_profiles_recorded)) != (pam_profile_enabled | bool)
+    or (pam_profile_enabled | bool and not _texts[0] | pam_profile_held(dict(_pam_profile_stacks | zip(_texts[1:]))))
+  vars:
+    _texts: "{{ pam_profile_texts.results | default([]) | map(attribute='content', default='') | map('b64decode') | list }}"
 
 # Checked, not assumed: pam-auth-update exits 0 even when it leaves the files alone.
 - name: Require the PAM profile in the wanted state {{ pam_profile_name }}

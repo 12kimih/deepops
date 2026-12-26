@@ -157,16 +157,15 @@ fn item(der: &[u8]) -> Result<Item<'_>, Error> {
 /// A certificate's notAfter: past the optional version, the serial number, the signature and the
 /// issuer to the validity, whose second time it is.
 fn not_after(der: &[u8]) -> Result<i64, Error> {
-    // BUG(port): an element is held to the end of the whole file, not of the one it is in.
     let whole = item(der)?;
     if whole.tag != SEQUENCE {
         return Err(Error::NotOne);
     }
-    let signed = item(after(der, &whole))?;
+    let signed = item(whole.content)?;
     if signed.tag != SEQUENCE {
         return Err(Error::NotOne);
     }
-    let mut field = item(after(der, &signed))?;
+    let mut field = item(signed.content)?;
     if field.tag == VERSION {
         field = item(field.rest)?;
     }
@@ -177,15 +176,9 @@ fn not_after(der: &[u8]) -> Result<i64, Error> {
     if validity.tag != SEQUENCE {
         return Err(Error::NoValidity);
     }
-    let not_before = item(after(der, &validity))?;
+    let not_before = item(validity.content)?;
     let end = item(not_before.rest)?;
     time(end.tag, end.content)
-}
-
-/// Everything from an element's content on.
-fn after<'d>(der: &'d [u8], element: &Item<'_>) -> &'d [u8] {
-    der.get(der.len() - element.content.len() - element.rest.len()..)
-        .unwrap_or_default()
 }
 
 /// A `Time` in Unix seconds: `UTCTime` `YYMMDDHHMMSSZ` (a year below 50 is of this century) or

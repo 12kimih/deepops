@@ -5,19 +5,36 @@ use std::time::Duration;
 use ct_sys::exits::Failure;
 use ct_sys::proc::{self, Stream};
 use ct_sys::{output, signals};
+use ct_text::Json;
 use ct_text::text::{all_digits, strip};
 
 use crate::said::{died, of_program};
 
-/// How long it may print nothing: three missed prints, and it is stuck.
-pub(crate) const STALL: i64 = 90;
+/// How many seconds such a program may print nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Silence(u64);
+
+impl Silence {
+    /// Three missed prints, and it is stuck.
+    const USUAL: Self = Self(90);
+
+    /// The one a config gives.
+    pub(crate) fn of(path: &str, config: &Json) -> Result<Self, Failure> {
+        let Some(seconds) = config.find("stall_seconds") else {
+            return Ok(Self::USUAL);
+        };
+        let seconds = seconds.as_int().and_then(|seconds| seconds.try_into().ok());
+        let bound = seconds.filter(|&seconds| seconds > 0).map(Self);
+        bound.ok_or_else(|| Failure::CannotRun(format!("{path}: stall_seconds must be 1 or more")))
+    }
+}
 
 /// The running program, read print by print.
 pub(crate) struct Probe {
     /// What the messages and the end of a print begin with.
     name: &'static str,
     stream: Stream,
-    silence: i64,
+    silence: Silence,
 }
 
 impl Probe {
@@ -26,18 +43,13 @@ impl Probe {
         name: &'static str,
         bpftrace: &str,
         arguments: &[&str],
-        silence: i64,
+        silence: Silence,
     ) -> Result<Self, Failure> {
-        let Some(bound) = u64::try_from(silence).ok().filter(|&seconds| seconds > 0) else {
-            // BUG(port): the config's check lets a silence of nothing through.
-            let why = format!("{bpftrace}: a stream needs a positive silence bound");
-            return Err(died(name, &why));
-        };
         let argv: Vec<&str> = [bpftrace, "-q", "-B", "line"]
             .into_iter()
             .chain(arguments.iter().copied())
             .collect();
-        let stream = Stream::start(&argv, Duration::from_secs(bound));
+        let stream = Stream::start(&argv, Duration::from_secs(silence.0));
         Ok(Probe {
             name,
             stream: stream.map_err(|error| died(name, &of_program(&error)))?,
@@ -62,7 +74,7 @@ impl Probe {
                 Err(proc::Error::Timeout(_)) => {
                     output::say(&format!(
                         "{}: bpftrace printed nothing for {} s: stopped",
-                        self.name, self.silence
+                        self.name, self.silence.0
                     ));
                     return Err(Failure::Exit(1));
                 }

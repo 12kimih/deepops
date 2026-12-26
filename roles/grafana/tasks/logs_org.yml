@@ -1,0 +1,31 @@
+---
+# The logs' organisation (grafana_logs_org) in the running Grafana: its number alone
+# (grafana_logs_org_state query), or as this role keeps it (present, absent). Leaves
+# grafana_logs_org_found.
+# The first use of the administrator's password: refused while it is the placeholder.
+- name: Refuse a placeholder Grafana admin password before Grafana is asked
+  ansible.builtin.assert:
+    that: grafana_cfg_pass | required_secret('grafana_cfg_pass') | length > 0
+    quiet: true
+
+- name: "Ask Grafana for the logs' organisation ({{ grafana_logs_org_state }})"
+  grafana_logs_org:
+    url: "{{ _grafana_url }}"
+    user: "{{ grafana_cfg_user }}"
+    password: "{{ grafana_cfg_pass }}"
+    org: "{{ grafana_logs_org }}"
+    state: "{{ grafana_logs_org_state }}"
+    members: "{{ grafana_logs_admins }}"
+    role: "{{ _grafana_logs_role }}"
+    datasource: "{{ _grafana_logs_datasource }}"
+    datasource_password: "{{ log_search_password }}"
+    dashboard: "{{ _grafana_logs_dashboard }}"
+  register: grafana_logs_org_found
+
+# An organisation made now, or a member removed (library/grafana_logs_org.py).
+- name: Restart Grafana for the organisation's sign-in
+  ansible.builtin.debug:
+    msg: "{{ grafana_logs_org_found.actions }}"
+  changed_when: true
+  when: grafana_logs_org_found.restart | default(false)
+  notify: Restart grafana

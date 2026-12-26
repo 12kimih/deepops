@@ -50,6 +50,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import config, job_cgroup, proc, procfs
+from .cleanup import unescape_mount
 from .files import write_atomic, write_textfile
 from .io_usage import listpids
 from .nfsd_usage import kernel_device
@@ -103,6 +104,8 @@ def load_config(path):
         )
     if len(magics(cfg["filesystems"])) > MAGIC_SLOTS:
         raise config.ConfigError(f"{path}: the program watches at most {MAGIC_SLOTS} kinds of filesystem")
+    if cfg.get("stall_seconds", STALL) < 1:
+        raise config.ConfigError(f"{path}: stall_seconds must be 1 or more")
     return cfg
 
 
@@ -150,7 +153,7 @@ def mounts(mountinfo, filesystems):
         fields, rest = head.split(), tail.split()
         if len(fields) < 5 or not rest or rest[0] not in filesystems:
             continue
-        dev, root, point = fields[2], fields[3], fields[4].replace("\\040", " ")
+        dev, root, point = fields[2], fields[3], unescape_mount(fields[4])
         if dev not in out or (root == "/" and out[dev][2] != "/"):
             out[dev] = (point, rest[0], root)
     return {dev: (point, fstype) for dev, (point, fstype, _) in out.items()}
@@ -429,6 +432,10 @@ def run(cfg, once=None):
     params = [str(level(root))] + [str(m) for m in magics(cfg["filesystems"])]
     argv = [cfg["bpftrace"], "-q", "-B", "line", cfg["program"], *params]
     started = time.time()
+
+    def ask_pids():
+        return listpids(cfg.get("scontrol", "scontrol"), "fs-usage")
+
     try:
         while True:
             full = False
@@ -437,9 +444,7 @@ def run(cfg, once=None):
                     for block in prints(lines):
                         maps, now, paths = parse(block), time.time(), cgroups(root)
                         devs = mounts(cfg.get("mountinfo", "/proc/self/mountinfo"), cfg["filesystems"])
-                        tally.update(
-                            maps, paths, devs, cfg, lambda: listpids(cfg.get("scontrol", "scontrol")), now
-                        )
+                        tally.update(maps, paths, devs, cfg, ask_pids, now)
                         if once is None:
                             write_textfile(cfg["textfile"], textfile(tally, now))
                             save(cfg, tally)

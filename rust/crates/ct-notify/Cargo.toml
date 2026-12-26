@@ -9,6 +9,16 @@ publish.workspace = true
 
 [dependencies]
 ct-cli.workspace = true
+ct-prom.workspace = true
+ct-site.workspace = true
+ct-slurm.workspace = true
+ct-sys.workspace = true
+ct-term.workspace = true
+ct-text.workspace = true
+ct-web.workspace = true
+indexmap.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

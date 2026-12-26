@@ -42,8 +42,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(tmpfiles_age.duration("2w"), 14 * DAY)
         self.assertEqual(tmpfiles_age.duration("1h 30min"), 5400)
         self.assertEqual(tmpfiles_age.duration("45"), 45)
-        with self.assertRaises(ValueError):
-            tmpfiles_age.duration("soon")
+        for text in ("soon", "3 fortnights", "1h 2x"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, f"not an age: '{text}'"):
+                tmpfiles_age.duration(text)
 
 
 class Tree(unittest.TestCase):

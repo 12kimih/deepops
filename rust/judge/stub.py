@@ -36,13 +36,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # All the cases ask at once: a connection past the queue is tried again a second or more
+    # later, and a program with a short time gives up.
+    request_queue_size = 1024
+
+
 def url(name, **answer):
     """The address of a Prometheus called NAME that gives ANSWER: series ({query: result list}),
     or body and status as they are; delay seconds first; short bytes fewer than it says."""
     global _server
     if _server is None:
-        _server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        _server.daemon_threads = True
+        _server = _Server(("127.0.0.1", 0), _Handler)
         threading.Thread(target=_server.serve_forever, daemon=True).start()
     _answers[name] = answer
     return f"http://127.0.0.1:{_server.server_address[1]}/{name}"

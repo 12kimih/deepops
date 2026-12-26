@@ -87,7 +87,7 @@ def cases():
     for name, data in {
         "no version": certificate(version=False), "a long issuer": certificate(issuer=b"CN=" + b"x" * 300), "a very long issuer": certificate(issuer=b"x" * 70000), "cut": certificate()[:-1], "of nothing": b"", "one byte": b"\x30", "not a sequence": der(0x31, b"xx"),
         "a sequence of another": der(0x30, der(0x02, b"\1")), "an endless length": b"\x30\x80" + certificate()[2:], "a length of five": b"\x30\x85\0\0\0\0\1x", "a length past it": b"\x30\x82\xff\xff" + b"x" * 9, "a length cut": b"\x30\x82\x01", "a validity that is none": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 2 + der(2, b"1"))),
-        "fields that end early": der(0x30, der(0x30, der(2, b"1") + der(0x30, b""))), "a validity of nothing": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 3)), "a validity of one time": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 2 + der(0x30, der(0x17, b"250101000000Z")))),
+        "fields that end early": der(0x30, der(0x30, der(2, b"1") + der(0x30, b""))), "a validity of nothing": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 3)), "a validity cut before its second time": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 2 + der(0x30, der(0x17, b"250101000000Z")) + der(0x17, b"261226000000Z"))), "a field longer than what it is in": der(0x30, der(0x30, der(2, b"1") + b"\x30\x7f") + b"x" * 200), "a validity of one time": der(0x30, der(0x30, der(2, b"1") + der(0x30, b"") * 2 + der(0x30, der(0x17, b"250101000000Z")))),
     }.items():  # fmt: skip
         one(f"a certificate {name}", pem(data))
     times = [
@@ -244,14 +244,15 @@ BREAKS = [
     ("tls_expiry", "return min(not_after", "return max(not_after"),
     ("tls_expiry", "if tag == 0xA0:  # version", "if True:"),
     ("tls_expiry", "validate=True", "validate=False"),
-    ("tls_expiry", "if not 1 <= n <= 4 or pos + n > len(der):", "if not 1 <= n <= 2 or pos + n > len(der):"),
-    ("tls_expiry", "if pos + length > len(der):", "if pos + length > len(der) + 9:"),
+    ("tls_expiry", "if not 1 <= n <= 4 or pos + n > end:", "if not 1 <= n <= 2 or pos + n > end:"),
+    ("tls_expiry", "if pos + length > end:", "if pos + length > end + 9:"),
     ("tls_expiry", "key=lambda p: (p.stat().st_mtime, str(p))", "key=lambda p: str(p)"),
     ("tls_expiry", 'or not cert.startswith("/")', ""),
     ("tls_expiry", "return 1 if problems else 0", "return 1 if problems or unread else 0"),
     ("tls_expiry", 'key(f"{service}_tls_cert_readable")', 'key(f"{service}_tls_cert_read")'),
     ("tls_expiry", 'argv[2] if len(argv) == 3 else ""', '""'),
     ("tls_expiry", '"%Y%m%d%H%M%SZ"', '"%Y%m%d%H%M%S%z"'),
-    ("tls_expiry", 'r"^[a-z_][a-z0-9_]*$"', 'r"^[a-z][a-z0-9_]*$"'),
+    ("tls_expiry", 'r"[a-z_][a-z0-9_]*"', 'r"[a-z][a-z0-9_]*"'),
+    ("tls_expiry", "_item(der, before_end, validity_end)", "_item(der, before_end, len(der))"),
     ("tls_expiry", "if tag != 0x30:\n        raise ValueError(\"no validity\")", "if False:\n        raise ValueError(\"no validity\")"),
 ]  # fmt: skip

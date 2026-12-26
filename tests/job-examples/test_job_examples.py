@@ -20,6 +20,9 @@ BY_PARTITION = {
     "gpus_per_node_by_partition": {"whole": [8], "half": [4], "small": [1]},
 }
 SHARED = {"default_gpu_type": "a30", "gpu_partitions": {"a30": ["small"]}, "gpus_per_node": [1, 2, 4, 8]}
+POLICY_DEFAULTS = yaml.safe_load((ROLE.parent / "slurm_paths/defaults/main.yml").read_text())[
+    "slurm_job_submit_policy_defaults"
+]
 NONE = {"default_gpu_type": "", "gpu_partitions": {}, "gpus_per_node": []}
 
 
@@ -34,7 +37,7 @@ def trusted(value):
 def rendered(policy, **settings):
     """{file name: text} of what the role writes under POLICY."""
     values = {
-        "slurm_job_submit_policy": policy,
+        "slurm_submit_policy": {**POLICY_DEFAULTS, **policy},
         "job_examples_dir": "/sw/examples",
         "scratch_space_root": "/scratch",
         "slurm_enable_scratch_space": False,

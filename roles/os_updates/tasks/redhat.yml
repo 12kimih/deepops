@@ -1,4 +1,7 @@
 ---
+- name: Install the full upgrade and Slurm's reboot program
+  ansible.builtin.include_tasks: upgrade_command.yml
+
 - name: Install dnf-automatic
   repo_package:
     use: dnf

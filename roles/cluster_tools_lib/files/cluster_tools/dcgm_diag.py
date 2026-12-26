@@ -65,10 +65,11 @@ def power_limits(listing):
     for line in listing.splitlines():
         name, _, watts = line.rpartition(",")
         try:
-            found.setdefault(name.strip(), []).append(float(watts))
+            limit = float(watts)
         except ValueError:
-            found.setdefault(name.strip(), []).append(None)
-    return {name: min(w) for name, w in found.items() if name and None not in w}
+            limit = math.nan
+        found.setdefault(name.strip(), []).append(limit)
+    return {name: min(w) for name, w in found.items() if name and all(map(math.isfinite, w))}
 
 
 def power_args(name, limits):

@@ -1,22 +1,23 @@
 ---
 # The break-glass path for root over SSH (roles/root_access): root's authorized_keys as
 # the distribution's OpenSSH server reads it. Read on 2026-12-11 for Rocky Linux 9.9 and
-# 10.3, both OpenSSH 9.9p1, from the installed sshd(8) and sshd_config(5).
+# 10.3, both OpenSSH 9.9p1, from the installed sshd(8) and sshd_config(5), and on
+# 2026-12-26 for Ubuntu 24.04 (9.6p1) and 26.04 (10.2p1) from upstream's of each release.
 upstreams:
-  - name: OpenSSH server, root's authorized_keys (Rocky Linux package)
+  - name: OpenSSH server, root's authorized_keys
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The role's Ubuntu path came before the records and was not read for this one, which
-      was written in the Rocky Linux port (conformance/sshd.yml reads Ubuntu's sshd).
+    version: [rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04]
     roles: [root_access]
     release_notes: https://www.openssh.com/releasenotes.html
     documents:
       - {url: "man:sshd(8)", title: "sshd(8), openssh-server-9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (10.3)", read: 2026-12-11}
       - {url: "man:sshd_config(5)", title: "sshd_config(5), the same packages", read: 2026-12-11}
       - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth.c, title: "OpenSSH 9.9p1 auth.c, auth_log(): the Accepted line", read: 2026-12-11}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/sshd.8, title: "OpenSSH 9.6p1, sshd(8) (Ubuntu 24.04)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/sshd.8, title: "OpenSSH 10.2p1, sshd(8) (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/sshd_config.5, title: "OpenSSH 10.2p1, sshd_config(5)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/auth.c, title: "OpenSSH 10.2p1 auth.c, auth_log(): the Accepted line", read: 2026-12-26}
     requirements:
       - id: authorized-keys-file
         text: >-
@@ -52,9 +53,9 @@ upstreams:
       - id: session-process
         kind: other
         text: >-
-          Both releases' OpenSSH 9.9p1 runs each session as /usr/libexec/openssh/sshd-session
-          (OpenSSH 9.8 and later), whose journal entries carry _COMM=sshd-session; the role
-          reads sshd's and sshd-session's.
-        source: "observed: rpm -ql openssh-server on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+          OpenSSH 9.8 and later (Rocky Linux 9.9 and 10.3, Ubuntu 26.04) runs each session as
+          sshd-session, whose journal entries carry _COMM=sshd-session; Ubuntu 24.04's 9.6 as
+          sshd. The role reads both names.
+        source: "observed: rpm -ql openssh-server on Rocky Linux 9.9 and 10.3 (2026-12-11), dpkg -L openssh-server on Ubuntu 24.04 and 26.04 (2026-12-26)"
         code: [roles/root_access/tasks/present.yml#Read how sshd let this run's root login in]
     commands: []

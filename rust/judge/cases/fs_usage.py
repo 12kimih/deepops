@@ -139,6 +139,8 @@ def cases():
     add("two prints", two)
     add("stopped by the service manager", two, end=STOPPED)
     add("silent for too long", [(30, rows())], end="pause 1500", keys={"stall_seconds": 1})
+    for seconds in (0, -5):
+        add(f"a silence of {seconds} seconds", two, keys={"stall_seconds": seconds})
     for name, comm in NAMES.items():
 
         def named(top, comm=comm):
@@ -158,7 +160,7 @@ def cases():
         "odd mounts",
         two,
         files={
-            "mountinfo": "\nx - gpfs\n1 2 0:52 / - gpfs x\n1 2 0:52 /a /b\\040c\\011d - gpfs x\n1 2 0:60 / /n - \n"
+            "mountinfo": "\nx - gpfs\n1 2 0:52 / - gpfs x\n1 2 0:52 /a /b\\040c\\011d\\134e - gpfs x\n1 2 0:60 / /n - \n"
         },
     )
     add("no cgroups", two, keys={"cgroup_root": "none"})
@@ -306,11 +308,13 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
+    ("fs_usage", "unescape_mount(fields[4])", 'fields[4].replace("\\\\040", " ")'),
+    ("fs_usage", 'cfg.get("stall_seconds", STALL) < 1', 'cfg.get("stall_seconds", STALL) < 0'),
+    ("fs_usage", '"scontrol"), "fs-usage")', '"scontrol"))'),
     ("procfs", '(text or "").split("\\n")', '(text or "").splitlines()'),
     ("procfs", '.decode("utf-8", "replace")', '.decode("utf-8")'),
     ("fs_usage", "RESTART_AT = 0.75", "RESTART_AT = 0.7"),
     ("fs_usage", 'if dev not in out or (root == "/" and out[dev][2] != "/"):', "if dev not in out:"),
-    ("fs_usage", 'replace("\\\\040", " ")', 'replace("\\\\041", " ")'),
     ("fs_usage", "value / 1e9", "value / 1e6"),
     ("fs_usage", "return found[0].count(\"/\") + 1 if found else LEVEL", "return LEVEL"),
     ("fs_usage", "return list(dict.fromkeys(MAGIC[f] for f in filesystems))", "return sorted(set(MAGIC[f] for f in filesystems))"),

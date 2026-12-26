@@ -239,8 +239,9 @@ LOGIN_RULE = "login-limits"
 OOM_KILLS = "host_evidence_user_oom_kills"
 # memory.stat's counts of what cannot be dropped under pressure (Linux cgroup v2,
 # conformance/host_evidence.yml): anonymous and shared memory, and the kernel's own
-# memory less its reclaimable slab, with the socket buffers, charged apart from it;
-# before "kernel" (Linux 5.18), the parts it sums.
+# memory less its reclaimable slab, with the socket buffers, charged apart from it, and
+# huge pages, listed where the hierarchy counts them (memory_hugetlb_accounting, as
+# Ubuntu 26.04's systemd mounts it); before "kernel" (Linux 5.18), the parts it sums.
 HELD = ("anon", "shmem")
 KERNEL_PARTS = ("kernel_stack", "pagetables", "percpu", "vmalloc", "slab_unreclaimable")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
@@ -296,6 +297,10 @@ def load_config(path):
         )
         if len(cfg.get("people_uids", ())) != 2:
             raise config.ConfigError(f"{path}: gpu_outside_mode needs people_uids: [first, last]")
+    if "outside_mode" in cfg:
+        cfg["outside_mode"] = enforcement.mode(
+            cfg["outside_mode"], "outside_mode", path, enforcement.SETTINGS
+        )
     if "docker" in cfg:
         docker = cfg["docker"]
         if set(docker) != DOCKER_KEYS or not all(isinstance(v, str) for v in docker.values()):
@@ -463,7 +468,7 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
         if stat and user and forbidden.running_for(stat, uptime) >= OUTSIDE_AFTER:
             items[pid] = {"pid": pid, "start": forbidden.start_of(stat), "user": user, "what": what(row)}
     ended, _ = forbidden.act(
-        mode, rule_id, items.values(), end_one, lambda line: print(f"host-evidence: {line}")
+        mode, rule_id, items.values(), end_one, lambda line: forbidden.say(f"host-evidence: {line}")
     )
     users = {i["pid"]: i["user"] for i in ended}
     return [dict(r, user=users[r["pid"]]) for r in rows if r["pid"] in users], [
@@ -471,7 +476,7 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
     ]
 
 
-def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}")):
+def containers_outside(cfg, kept, now, log=lambda line: forbidden.say(f"host-evidence: {line}")):
     """{series: value} of the docker containers outside Slurm (cluster_tools.docker_containers),
     a person's that runs past OUTSIDE_AFTER stopped on the config's mode; {} without a
     dockerd, or with one that does not answer (said on stderr)."""
@@ -524,7 +529,7 @@ def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
 
 
 def end_gpu_containers(
-    cfg, found, now, services=frozenset(), log=lambda line: print(f"host-evidence: {line}")
+    cfg, found, now, services=frozenset(), log=lambda line: forbidden.say(f"host-evidence: {line}")
 ):
     """Stop and remove, on CFG's gpu_outside_mode, each person's docker container that holds
     a GPU process of FOUND (gpu_processes: in no job). dockerd starts a container's
@@ -669,7 +674,7 @@ def held(cgroup):
         kernel = count["kernel"] - count.get("slab_reclaimable", 0)
     else:
         kernel = sum(count.get(k, 0) for k in KERNEL_PARTS)
-    return sum(count[k] for k in HELD) + max(kernel, 0) + count.get("sock", 0)
+    return sum(count[k] for k in HELD) + max(kernel, 0) + count.get("sock", 0) + count.get("hugetlb", 0)
 
 
 def meminfo(proc_root):
