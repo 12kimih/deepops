@@ -5381,7 +5381,7 @@ tests:
             exp_annotations:
               evidence: "The start was 1970-01-01 03:00:00 +0000 UTC. Units: no data. Host up for: no data."
               summary: "The maintenance window maintenance passed its start and was not run"
-              description: "`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on m1. People were told of this window: run it (`maintenance-window <config> works`) or move it in the schedule and say so."
+              description: "`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on m1. People were told of this window: run it before its end (`maintenance-window <config> works`) or move it in the schedule and say so."
       - eval_time: 4h9m
         alertname: MaintenanceWindowWorkNotDone
         exp_alerts: []

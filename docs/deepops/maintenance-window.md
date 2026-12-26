@@ -97,8 +97,8 @@ another's (`move_to_owners`: the move runs as root where its owner writes); one 
 root's or a system account's, or whose name the instance already holds (`private_dirs`);
 one that cannot be read or renamed (a mount point, a dead FUSE mount). The rest move. A
 move cut short leaves the work not done, and takes the settings back (no login opens
-on an instance its entries never reached): the administrators are called and
-`maintenance-window <config> works` carries it again.
+on an instance its entries never reached): the administrators are called, and another
+window carries it again.
 
 ## The go-ahead
 
@@ -116,6 +116,15 @@ the run calls the window off: nothing is cancelled, ended or carried, the reserv
 removed, the status channel says the cluster stays open, and the administrators hear
 why; its works end not done (`MaintenanceWindowWorkNotDone`), for another window. A
 window on `report` takes nothing and asks for none.
+
+Nothing the window takes (a cancel, an end of sessions, a work, an extension) is taken
+without that go-ahead for the window as it stands, before its start, past its end or once
+it is over, whoever asks, `works` included, and whatever the tool's state file says. A
+window whose works or end change once it is under way has lost its go-ahead: it takes
+nothing more and keeps its reservation until the end that was confirmed, since a work may
+be half done on the nodes. The administrators are told once what was done and what not;
+`confirm` goes on with it as it is now, `call-off` opens the cluster, and the end that was
+confirmed opens it as any window's does.
 
 A schedule entry is not the go-ahead. The window is stated, and announced, days or
 weeks ahead; the go-ahead is given by a person who knows it is still wanted, close
@@ -157,12 +166,13 @@ hears of it again. At a confirmed start the run:
    each of `maintenance_window_login_users` can read their key file), removes the
    reservation, and says the end. The cluster is open as soon as the work ends.
 
-A work that begins within ten minutes of the window's end, or after it (the works before
-it ran long, or an administrator's `works` came late), first extends the window by
-`maintenance_window_extend_minutes` from then and says so. A run that cannot end well (a fault of
+A work that begins within ten minutes of the window's end first extends the window by
+`maintenance_window_extend_minutes` and says so; past the end none begins, and the window
+finishes and opens. A run that cannot end well (a fault of
 the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
-out, and again for as long as it is held, the administrators' group is mentioned in their channel, and `maintenance-window
-<config> works` finishes and opens once someone has seen to it. A window whose works were
+out, and again for as long as it is held (never once its end is past: Slurm has let the
+jobs in), the administrators' group is mentioned in their channel, and
+`maintenance-window <config> works` finishes and opens once someone has seen to it. A window whose works were
 never run or never said done by its end is not held: it finishes and opens (see
 `by_hand` above).
 
@@ -211,9 +221,10 @@ them. Run the rehearsal, then `maintenance-window.yml` again.
 |---|---|
 | `maintenance-window <config> check` | what would refuse each work now; changes nothing |
 | `maintenance-window <config> needs` | what the works need stopped, as JSON |
-| `maintenance-window <config> works` | the works now, then the finish; on a window whose start never ran (`MaintenanceWindowNotRun`), the start's line and cancel first |
-| `maintenance-window <config> confirm` | the go-ahead for the window as it is set (above); refused once its start has run |
-| `maintenance-window <config> extend MINUTES` | a window under way ends MINUTES past its end (or past now, when the end is gone), said in the status channel |
+| `maintenance-window <config> works` | what it takes, said, then the works and the finish; on a window whose start never ran (`MaintenanceWindowNotRun`), the start's line and cancel first. Refused without the go-ahead, before the start, past the end and once the window is over |
+| `maintenance-window <config> confirm` | the go-ahead for the window as it is set (above); once its start has run, only for one changed since |
+| `maintenance-window <config> extend MINUTES` | a confirmed window under way ends MINUTES past its end, said in the status channel |
+| `maintenance-window <config> call-off` | the window ended as it stands: nothing more stopped or done, the reservation removed, the administrators told what was done and what not |
 | `maintenance-window <config> tick` | what the timer runs |
 
 `<config>` is `/etc/cluster-tools/maintenance-window.json`.
