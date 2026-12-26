@@ -1,0 +1,17 @@
+[package]
+name = "ct-site"
+description = "What Slurm cannot know: the site facts, the rules file and the order of things"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-sys.workspace = true
+ct-text.workspace = true
+nix.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

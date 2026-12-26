@@ -1,0 +1,94 @@
+# deepops' own programs in Rust (PORTING.md). One workspace, its crates flat in crates/;
+# versions, lints and profiles stand here once.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license-file = "../LICENSE"
+publish = false
+
+[workspace.dependencies]
+ct-cli = { path = "crates/ct-cli" }
+ct-notify = { path = "crates/ct-notify" }
+ct-operations = { path = "crates/ct-operations" }
+ct-hosts = { path = "crates/ct-hosts" }
+ct-devices = { path = "crates/ct-devices" }
+ct-prom = { path = "crates/ct-prom" }
+ct-queue = { path = "crates/ct-queue" }
+ct-site = { path = "crates/ct-site" }
+ct-slurm = { path = "crates/ct-slurm" }
+ct-state = { path = "crates/ct-state" }
+ct-storage = { path = "crates/ct-storage" }
+ct-sys = { path = "crates/ct-sys" }
+ct-term = { path = "crates/ct-term" }
+ct-text = { path = "crates/ct-text" }
+ct-walk = { path = "crates/ct-walk" }
+ct-web = { path = "crates/ct-web" }
+# Every crate from outside the workspace, each with what it is for. A new one is a decision
+# (PORTING.md, Decisions); these programs run as root.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }     # digests, from the cryptography rustls brings already
+indexmap = "2.15"                                                                         # maps in the order of insertion, as Python's dict
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }  # local time, by the host's own zone files
+nix = { version = "0.32", default-features = false, features = ["dir", "fs", "hostname", "poll", "process", "sched", "signal", "user"] }  # accounts through NSS, signals, pipes
+rustix = { version = "1.1", default-features = false, features = ["std", "termios"] }          # the terminal: its size and its settings
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }  # its cryptography named outright (ct-web alone)
+signal-hook = { version = "0.4", default-features = false }                                # a flag set by a signal
+thiserror = "2"                                                                           # an error type per area
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }   # HTTP without async (ct-web alone)
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -2 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
+get_unwrap = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+iter_over_hash_type = "warn"
+integer_division = "warn"
+debug_assert_with_mut_call = "warn"
+allow_attributes_without_reason = "warn"
+unused_result_ok = "warn"
+map_err_ignore = "warn"
+redundant_clone = "warn"
+# Pedantic lints that ask for more than they find here (uv and ruff switch them off too).
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+match_same_arms = "allow"
+map_unwrap_or = "allow"
+struct_excessive_bools = "allow"
+fn_params_excessive_bools = "allow"
+too_many_arguments = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# One thread's panic ends the program, so a daemon that lost a part of itself is seen dead
+# and started again, never half alive. Integers never wrap in Python; here a sum that does
+# is a panic, not a wrong figure. A panic names its file and line without debug information,
+# which would make the one binary four times as large.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+overflow-checks = true
+strip = "debuginfo"

@@ -1,0 +1,862 @@
+{
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ },
+ "nodes": [
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node01",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 54,
+   "alloc_memory": 233280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node02",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=54,mem=233280M"
+  },
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node03",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 32,
+   "alloc_memory": 138240,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node04",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=32,mem=135G"
+  },
+  {
+   "alloc_cpus": 60,
+   "alloc_memory": 259200,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node05",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=60,mem=259200M"
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node06",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 88,
+   "alloc_memory": 380160,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node07",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=88,mem=380160M"
+  },
+  {
+   "alloc_cpus": 74,
+   "alloc_memory": 319680,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node08",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=74,mem=319680M"
+  },
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node09",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node10",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node11",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 104,
+   "alloc_memory": 449280,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node12",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "ALLOCATED"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": "cpu=104,mem=449280M"
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node13",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node14",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node15",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node16",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node17",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node18",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node19",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 0,
+   "alloc_memory": 0,
+   "cpus": 112,
+   "effective_cpus": 104,
+   "gpu_spec": "",
+   "gres": "",
+   "gres_used": "",
+   "name": "node20",
+   "partitions": [
+    "cpu",
+    "maint"
+   ],
+   "real_memory": 515072,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 0,
+   "specialized_memory": 65536,
+   "state": [
+    "IDLE"
+   ],
+   "threads": 2,
+   "tres": "cpu=104,mem=503G,billing=104",
+   "tres_used": ""
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 1781760,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node21",
+   "partitions": [
+    "a10x8",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 1781760,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node22",
+   "partitions": [
+    "a10x8",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=1740G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 890880,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node23",
+   "partitions": [
+    "a10x4",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 1336320,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node24",
+   "partitions": [
+    "a10x4",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 890880,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node25",
+   "partitions": [
+    "a10x4",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=870G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 1336320,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node26",
+   "partitions": [
+    "a10x4",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 192,
+   "alloc_memory": 1336320,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a10:8(S:0-1)",
+   "gres_used": "gpu:a10:8(IDX:0-7)",
+   "name": "node27",
+   "partitions": [
+    "a10x4",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED",
+    "PLANNED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a10=8",
+   "tres_used": "cpu=192,mem=1305G,gres/gpu=8,gres/gpu:a10=8"
+  },
+  {
+   "alloc_cpus": 96,
+   "alloc_memory": 890880,
+   "cpus": 224,
+   "effective_cpus": 208,
+   "gpu_spec": "0-47,56-103",
+   "gres": "gpu:a30:8(S:0-1)",
+   "gres_used": "gpu:a30:4(IDX:0-3)",
+   "name": "node28",
+   "partitions": [
+    "a30",
+    "maint"
+   ],
+   "real_memory": 2063360,
+   "reason": "",
+   "reason_changed_at": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "reason_set_by_user": "",
+   "res_cores_per_gpu": 12,
+   "specialized_memory": 131072,
+   "state": [
+    "MIXED"
+   ],
+   "threads": 2,
+   "tres": "cpu=208,mem=2015G,billing=208,gres/gpu=8,gres/gpu:a30=8",
+   "tres_used": "cpu=96,mem=870G,gres/gpu=4,gres/gpu:a30=4"
+  }
+ ]
+}

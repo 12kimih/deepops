@@ -1,0 +1,17 @@
+[package]
+name = "ct-slurm"
+description = "Slurm's JSON, host lists, jobs, GRES, TRES and its words"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-sys.workspace = true
+ct-text.workspace = true
+indexmap.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

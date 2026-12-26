@@ -1,0 +1,18 @@
+[package]
+name = "ct-prom"
+description = "Prometheus: its text format, its HTTP API and the live figures of GPUs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-sys.workspace = true
+ct-text.workspace = true
+ct-web.workspace = true
+indexmap.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

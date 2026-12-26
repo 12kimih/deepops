@@ -1,0 +1,21 @@
+[package]
+name = "cluster-tools"
+description = "Every program of the cluster's own, in one binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-cli.workspace = true
+ct-devices.workspace = true
+ct-hosts.workspace = true
+ct-notify.workspace = true
+ct-operations.workspace = true
+ct-queue.workspace = true
+ct-storage.workspace = true
+ct-sys.workspace = true
+
+[lints]
+workspace = true

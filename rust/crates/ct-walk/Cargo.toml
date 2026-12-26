@@ -1,0 +1,16 @@
+[package]
+name = "ct-walk"
+description = "Trees of files: walked once, sized by folder, judged by when they were used"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-prom.workspace = true
+ct-text.workspace = true
+nix.workspace = true
+
+[lints]
+workspace = true

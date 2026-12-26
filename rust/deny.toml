@@ -1,0 +1,30 @@
+# What a crate from outside must be to come in (cargo deny check). These programs run as root
+# on every host: the tree stays small enough to be read (cargo tree -e normal).
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+# An advisory ignored has its reason and the condition of its end here.
+ignore = []
+
+[licenses]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  { crate = "chrono", reason = "unmaintained (RUSTSEC-2026-0543): jiff" },
+  { crate = "openssl-sys", reason = "a host's OpenSSL differs by release: rustls" },
+  { crate = "tokio", reason = "no program here waits on more than a few things: threads" },
+  { crate = "rustls", wrappers = ["ct-web", "ureq"], reason = "HTTP and TLS are ct-web's alone" },
+  { crate = "ureq", wrappers = ["ct-web"], reason = "HTTP and TLS are ct-web's alone" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

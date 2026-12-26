@@ -1,0 +1,11 @@
+doc-valid-idents = ["..", "QoS", "MariaDB"]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "start programs with ct_sys::proc: bounded in time, in a session of their own, in one locale", allow-invalid = true },
+  { path = "std::fs::write", reason = "write with ct_sys::files::write_atomic: a reader sees the old file or the new one" },
+  { path = "std::env::set_var", reason = "give a child its environment with ct_sys::proc::Call::env" },
+]

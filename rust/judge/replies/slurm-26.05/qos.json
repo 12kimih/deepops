@@ -1,0 +1,1147 @@
+{
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ },
+ "qos": [
+  {
+   "description": "qos346",
+   "flags": [
+    "PARTITION_TIME_LIMIT",
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": []
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 10080,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "qos346",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [
+     "low"
+    ],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 30000,
+    "set": true
+   }
+  },
+  {
+   "description": "gpu",
+   "flags": [],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": [
+        {
+         "count": 1,
+         "id": 1006,
+         "name": "high",
+         "type": "license"
+        }
+       ]
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "gpu",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   }
+  },
+  {
+   "description": "high",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": []
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 1440,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "high",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [
+     "low"
+    ],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 20000,
+    "set": true
+   }
+  },
+  {
+   "description": "qos347",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": [
+        {
+         "count": 1024,
+         "id": 1,
+         "name": "",
+         "type": "cpu"
+        }
+       ]
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 43200,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "qos347",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 10000,
+    "set": true
+   }
+  },
+  {
+   "description": "low",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": []
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 1440,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "low",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 10000,
+    "set": true
+   }
+  },
+  {
+   "description": "medium",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": [
+        {
+         "count": 512,
+         "id": 1,
+         "name": "",
+         "type": "cpu"
+        }
+       ]
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 10080,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "medium",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [
+     "qos347"
+    ],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 20000,
+    "set": true
+   }
+  },
+  {
+   "description": "qos348",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 120,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": [
+        {
+         "count": 256,
+         "id": 1,
+         "name": "",
+         "type": "cpu"
+        }
+       ]
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 1440,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "qos348",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [
+     "qos347",
+     "medium"
+    ],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 30000,
+    "set": true
+   }
+  },
+  {
+   "description": "qos349",
+   "flags": [
+    "DENY_LIMIT"
+   ],
+   "limits": {
+    "factor": {
+     "infinite": true,
+     "number": 0.0,
+     "set": false
+    },
+    "grace_time": 0,
+    "max": {
+     "accruing": {
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "active_jobs": {
+      "accruing": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      }
+     },
+     "jobs": {
+      "active_jobs": {
+       "per": {
+        "account": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        },
+        "user": {
+         "infinite": true,
+         "number": 0,
+         "set": false
+        }
+       }
+      },
+      "count": {
+       "infinite": true,
+       "number": 0,
+       "set": false
+      },
+      "per": {
+       "account": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       },
+       "user": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     },
+     "tres": {
+      "minutes": {
+       "per": {
+        "account": [],
+        "job": [],
+        "qos": [],
+        "user": []
+       },
+       "total": []
+      },
+      "per": {
+       "account": [],
+       "job": [],
+       "node": [],
+       "user": []
+      },
+      "total": []
+     },
+     "wall_clock": {
+      "per": {
+       "job": {
+        "infinite": false,
+        "number": 1440,
+        "set": true
+       },
+       "qos": {
+        "infinite": true,
+        "number": 0,
+        "set": false
+       }
+      }
+     }
+    },
+    "min": {
+     "priority_threshold": {
+      "infinite": true,
+      "number": 0,
+      "set": false
+     },
+     "tres": {
+      "per": {
+       "job": []
+      }
+     }
+    }
+   },
+   "name": "qos349",
+   "preempt": {
+    "exempt_time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    },
+    "list": [
+     "qos346",
+     "gpu",
+     "high",
+     "qos347",
+     "low",
+     "medium",
+     "qos348"
+    ],
+    "mode": [
+     "DISABLED"
+    ]
+   },
+   "priority": {
+    "infinite": false,
+    "number": 40000,
+    "set": true
+   }
+  }
+ ]
+}

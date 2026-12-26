@@ -1,0 +1,154 @@
+{
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ },
+ "partitions": [
+  {
+   "flags": [
+    "DEFAULT"
+   ],
+   "groups": {
+    "allowed": ""
+   },
+   "maximums": {
+    "time": {
+     "infinite": false,
+     "number": 43200,
+     "set": true
+    }
+   },
+   "name": "cpu",
+   "nodes": {
+    "configured": "node[01-20]"
+   },
+   "partition": {
+    "state": [
+     "UP"
+    ]
+   },
+   "qos": {
+    "allowed": "qos348,medium,qos347,qos349",
+    "assigned": "",
+    "deny": ""
+   }
+  },
+  {
+   "flags": [],
+   "groups": {
+    "allowed": ""
+   },
+   "maximums": {
+    "time": {
+     "infinite": false,
+     "number": 1440,
+     "set": true
+    }
+   },
+   "name": "a10x8",
+   "nodes": {
+    "configured": "node[21-22]"
+   },
+   "partition": {
+    "state": [
+     "UP"
+    ]
+   },
+   "qos": {
+    "allowed": "high,low,qos349",
+    "assigned": "gpu",
+    "deny": ""
+   }
+  },
+  {
+   "flags": [],
+   "groups": {
+    "allowed": ""
+   },
+   "maximums": {
+    "time": {
+     "infinite": false,
+     "number": 1440,
+     "set": true
+    }
+   },
+   "name": "a10x4",
+   "nodes": {
+    "configured": "node[23-27]"
+   },
+   "partition": {
+    "state": [
+     "UP"
+    ]
+   },
+   "qos": {
+    "allowed": "high,low,qos349",
+    "assigned": "gpu",
+    "deny": ""
+   }
+  },
+  {
+   "flags": [],
+   "groups": {
+    "allowed": ""
+   },
+   "maximums": {
+    "time": {
+     "infinite": false,
+     "number": 1440,
+     "set": true
+    }
+   },
+   "name": "a30",
+   "nodes": {
+    "configured": "node28"
+   },
+   "partition": {
+    "state": [
+     "UP"
+    ]
+   },
+   "qos": {
+    "allowed": "qos346,high,low,qos349",
+    "assigned": "gpu",
+    "deny": ""
+   }
+  },
+  {
+   "flags": [
+    "HIDDEN"
+   ],
+   "groups": {
+    "allowed": "group1"
+   },
+   "maximums": {
+    "time": {
+     "infinite": false,
+     "number": 240,
+     "set": true
+    }
+   },
+   "name": "maint",
+   "nodes": {
+    "configured": "node[01-28]"
+   },
+   "partition": {
+    "state": [
+     "UP"
+    ]
+   },
+   "qos": {
+    "allowed": "",
+    "assigned": "",
+    "deny": ""
+   }
+  }
+ ]
+}

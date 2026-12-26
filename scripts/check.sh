@@ -133,6 +133,12 @@ mapfile -d '' py_files < <(tracked '*.py' '*.pyi')
 step "yamllint" yamllint --no-warnings "${yaml_files[@]}"
 step "ruff" ruff check --force-exclude "${py_files[@]}"
 step "ruff format (run: uv run ruff format)" ruff format --check --force-exclude "${py_files[@]}"
+# The Rust port (rust/PORTING.md): its map against the package's imports, and the tables both
+# languages go by. These read text alone; the workspace's own checks need a Rust toolchain
+# and say so where there is none.
+step "the Rust port's map is what the Python imports" "${python}" rust/tools/port_map.py check
+step "the Rust tables are what the Python says" "${python}" rust/tools/shared_tables.py check
+step "Rust: format, lints, unit tests, dependencies" rust/tools/check.sh lint
 config_step "no secrets or site data in tracked files" "${python}" scripts/deepops/sensitive_guard.py tree
 
 # Unit suites: the quick ones also run in --fast (the commit hook); a suite marks
@@ -210,6 +216,8 @@ if ! "${fast}" && ! "${config_only}"; then
         exit 2
     fi
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh
+    # The release binary beside the Python, over every recorded and made-up case.
+    step "Rust: the programs judged equal to the Python's" rust/tools/check.sh judge
     # Fake helm and kubectl; about eight minutes, so the full check only.
     step "runai role tests" bash tests/runai/run-tests.sh
     step "job_submit.lua tests (Lua 5.4, as slurmctld runs it)" \

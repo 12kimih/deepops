@@ -1,0 +1,17 @@
+[package]
+name = "ct-term"
+description = "Colours, widths, tables and the live view of a terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-sys.workspace = true
+ct-text.workspace = true
+nix.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true

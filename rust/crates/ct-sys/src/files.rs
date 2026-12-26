@@ -1,0 +1,241 @@
+//! Files a reader sees whole: the old one or the new one, never half of it.
+
+use std::fs::{self, File, Metadata, OpenOptions, Permissions, TryLockError};
+use std::io::{self, Read as _, Write as _};
+use std::os::fd::BorrowedFd;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::sys::stat::{Mode, fstatat};
+
+use crate::exits::Failure;
+use crate::{signals, time};
+
+/// Replaces a file with the text: a new file beside it, synced, renamed over it, then its
+/// directory synced, so the rename itself survives a power cut.
+pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), Failure> {
+    let failed = |error| Failure::file(path, error);
+    let whole = std::path::absolute(path).map_err(failed)?;
+    let directory = whole.parent().unwrap_or(Path::new("/"));
+    let (temporary, mut file) = create_beside(&whole, directory).map_err(failed)?;
+    // BUG(port): a failure to write names no file, one to put it in its place the temporary one.
+    let unnamed = |error| Failure::File { path: None, error };
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.set_permissions(Permissions::from_mode(mode)))
+        .and_then(|()| file.sync_all())
+        .map_err(unnamed)
+        .and_then(|()| {
+            fs::rename(&temporary, &whole).map_err(|error| Failure::file(&temporary, error))
+        });
+    if let Err(failure) = written {
+        // The write's own failure is what counts; a leftover is a dot file nothing reads.
+        drop(fs::remove_file(&temporary));
+        return Err(failure);
+    }
+    File::open(directory)
+        .and_then(|directory| directory.sync_all())
+        .map_err(failed)
+}
+
+/// A new file in the directory, made by this call and by no link planted there.
+fn create_beside(whole: &Path, directory: &Path) -> io::Result<(PathBuf, File)> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let name = whole.file_name().unwrap_or_default().to_string_lossy();
+    loop {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos();
+        let mark = format!(
+            "{:x}{:x}{nanos:x}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        );
+        let temporary = directory.join(format!(".{name}-{mark}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+        {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+            Ok(file) => return Ok((temporary, file)),
+        }
+    }
+}
+
+/// Writes a `node_exporter` textfile: `path`, in its directory in memory, and `kept`, the copy
+/// on disk that is put back at boot, so a reboot keeps a daily run's result.
+pub fn write_textfile(path: &Path, text: &str, kept: Option<&Path>) -> Result<(), Failure> {
+    for target in kept.into_iter().chain([path]) {
+        let whole = std::path::absolute(target).map_err(|error| Failure::file(target, error))?;
+        if let Some(directory) = whole.parent() {
+            fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
+        }
+        write_atomic(target, text, 0o644)?;
+    }
+    Ok(())
+}
+
+/// The metrics last written ([`write_textfile`]): the file, else its copy on disk (after a boot,
+/// before it is put back), else "".
+pub fn read_textfile(path: &Path, kept: Option<&Path>) -> Result<String, Failure> {
+    for source in [path].into_iter().chain(kept) {
+        match fs::read_to_string(source) {
+            Ok(text) => return Ok(text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(Failure::file(source, error)),
+        }
+    }
+    Ok(String::new())
+}
+
+/// An entry of any kind held open and never followed, so that its device and inode go on
+/// naming it: a filesystem gives a removed file's inode to the next one made.
+#[derive(Debug)]
+pub struct Entry {
+    file: File,
+}
+
+/// An entry by its name in a directory held open, or by a path from the working directory.
+#[derive(Debug, Clone, Copy)]
+pub struct At<'a> {
+    pub directory: BorrowedFd<'a>,
+    pub name: &'a Path,
+}
+
+impl<'a, P: AsRef<Path> + ?Sized> From<&'a P> for At<'a> {
+    fn from(path: &'a P) -> Self {
+        At {
+            directory: AT_FDCWD,
+            name: path.as_ref(),
+        }
+    }
+}
+
+/// What tells an entry from another: its device, its inode and its owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Identity {
+    pub device: u64,
+    pub inode: u64,
+    pub owner: u32,
+}
+
+impl From<&Metadata> for Identity {
+    fn from(entry: &Metadata) -> Self {
+        Identity {
+            device: entry.dev(),
+            inode: entry.ino(),
+            owner: entry.uid(),
+        }
+    }
+}
+
+impl Entry {
+    pub fn hold<'a>(entry: impl Into<At<'a>>) -> io::Result<Self> {
+        let At { directory, name } = entry.into();
+        let flags = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let file = File::from(openat(directory, name, flags, Mode::empty())?);
+        Ok(Entry { file })
+    }
+
+    pub fn metadata(&self) -> io::Result<Metadata> {
+        self.file.metadata()
+    }
+}
+
+/// Renames an entry and keeps the move only if what arrived is the entry held open since it was
+/// looked at; whether it moved.
+///
+/// Root that looks at an entry of a directory everyone writes in and then renames it by name
+/// moves whatever has the name by then. Nothing renames by descriptor, so what arrived is
+/// looked at after the rename, and one that is not the entry seen is renamed back at once.
+pub fn rename_seen<'a>(
+    from: impl Into<At<'a>>,
+    to: impl Into<At<'a>>,
+    seen: Identity,
+) -> io::Result<bool> {
+    let (from, to) = (from.into(), to.into());
+    renameat(from.directory, from.name, to.directory, to.name)?;
+    let arrived = fstatat(to.directory, to.name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+    if (arrived.st_dev, arrived.st_ino, arrived.st_uid) == (seen.device, seen.inode, seen.owner) {
+        return Ok(true);
+    }
+    renameat(to.directory, to.name, from.directory, from.name)?;
+    Ok(false)
+}
+
+/// A state file held by this process alone until this is dropped.
+#[derive(Debug)]
+pub struct Held {
+    /// Its lock goes with the file, however the process ends.
+    _lock: File,
+}
+
+/// What asking for a state file gives.
+#[derive(Debug)]
+pub enum Hold {
+    Ours(Held),
+    /// Another process has it: its own words on who it is.
+    Theirs(String),
+}
+
+/// Between two tries for a lock another process has.
+const LOCK_LOOK: Duration = Duration::from_millis(200);
+
+/// Holds a state file by a lock beside it (PATH.lock), waiting so long for another holder, or
+/// as long as it takes. The holder's words (who, its PID, since when) are written into the
+/// lock file. Every writer of a state file holds it around its load, act and save.
+pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Failure> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let lock_path = PathBuf::from(name);
+    let failed = |error| Failure::file(&lock_path, error);
+    // The directory by its whole name, the lock by the name given: a failure says which.
+    let whole = std::path::absolute(&lock_path).map_err(failed)?;
+    if let Some(directory) = whole.parent() {
+        fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
+    }
+    let options = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .to_owned();
+    let mut lock = options.open(&lock_path).map_err(failed)?;
+    let until = wait.map(|wait| Instant::now() + wait);
+    match until {
+        None => lock.lock().map_err(failed)?,
+        Some(until) => loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::Error(error)) => return Err(failed(error)),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => {
+                    let mut holder = String::new();
+                    lock.read_to_string(&mut holder).map_err(failed)?;
+                    let holder = ct_text::text::strip(&holder);
+                    return Ok(Hold::Theirs(
+                        if holder.is_empty() {
+                            "another process"
+                        } else {
+                            holder
+                        }
+                        .to_owned(),
+                    ));
+                }
+                Err(TryLockError::WouldBlock) => signals::sleep(LOCK_LOOK)?,
+            }
+        },
+    }
+    let since = time::minute(time::local(time::seconds_now()));
+    lock.set_len(0)
+        .and_then(|()| write!(lock, "`{who}`, PID {}, since {since}", std::process::id()))
+        .map_err(failed)?;
+    Ok(Hold::Ours(Held { _lock: lock }))
+}

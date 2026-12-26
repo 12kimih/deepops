@@ -1,6 +1,8 @@
 """Shared test setup for the cluster tools: import paths, fixtures and a fake Slurm."""
 
+import functools
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +46,13 @@ def running(job_id, qos, tres, user="user1", partition="a10-1", nodes="gpu1"):
     }
 
 
+@functools.lru_cache(maxsize=None)
+def ported(binary):
+    """The programs BINARY has (rust/crates/cluster-tools), by their module's name."""
+    listed = subprocess.run([binary, "--list"], capture_output=True, text=True, check=True).stdout
+    return frozenset(listed.split())
+
+
 def run_tool(module, *args, env=None, path=True, site=None):
     """Run a tool's main() in a fresh interpreter against the fake Slurm; path=False
     takes the fake away, as on a host without Slurm. Either way the host's own
@@ -52,7 +61,9 @@ def run_tool(module, *args, env=None, path=True, site=None):
     stood in for the one a test leaves out, and a test passed there that failed elsewhere.
     SITE is the site facts file a test gives instead. So does the host's shared Slurm read
     (cluster_tools.slurm.SHARE_ENV): where it runs, its answer stood in for the fake; and
-    its rules file, whose order of the site's QoS stood in every list."""
+    its rules file, whose order of the site's QoS stood in every list.
+    $CLUSTER_TOOLS_BINARY names the Rust programs' binary: the ones it has run in the
+    Python's place, so these tests judge them too (rust/tools/check.sh judge)."""
     e = {
         "PATH": FAKE_PATH if path else SYSTEM_PATH,
         "CLUSTER_TOOLS_SLURM_SHARE": "",
@@ -63,6 +74,10 @@ def run_tool(module, *args, env=None, path=True, site=None):
         "USER": "user1",
         **(env or {}),
     }
+    binary = os.environ.get("CLUSTER_TOOLS_BINARY")
+    if binary and module in ported(binary):
+        e["CLUSTER_TOOLS_SITE"] = str(site or NO_SITE)
+        return subprocess.run([binary, module, *args], env=e, capture_output=True, text=True)
     code = (
         f"import sys; sys.path.insert(0, {LIB!r}); from cluster_tools import site; site.PATH = {str(site or NO_SITE)!r}; "
         f"from cluster_tools import {module}; sys.exit({module}.main())"

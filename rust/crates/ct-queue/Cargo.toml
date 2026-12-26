@@ -1,0 +1,21 @@
+[package]
+name = "ct-queue"
+description = "sq: the Slurm queue, who holds what and what each pool has left"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-cli.workspace = true
+ct-prom.workspace = true
+ct-site.workspace = true
+ct-slurm.workspace = true
+ct-sys.workspace = true
+ct-term.workspace = true
+ct-text.workspace = true
+indexmap.workspace = true
+
+[lints]
+workspace = true
