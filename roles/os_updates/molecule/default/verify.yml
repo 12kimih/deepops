@@ -20,12 +20,21 @@
               - "'Unattended-Upgrade::Automatic-Reboot \"false\"' in apt_config.stdout"
               - "'Package-Blacklist:: \"^linux' in apt_config.stdout"
 
-        # Without its line for each package a pin names: thousands, and a run that kept them
-        # all never came back from the task (2026-12-26).
+        # Not --debug: with the packages held back that writes a line for every pin on every
+        # package, a million for a single one. And one package is enough: of all that wait in
+        # the image a dry run fetches a hundred, most of them twice, as the image's own hook
+        # (docker-clean) deletes them after each of its many transactions.
+        - name: Name one package for the dry run
+          ansible.builtin.copy:
+            dest: /root/one-package.conf
+            content: |
+              Unattended-Upgrade::Package-Whitelist { "^tzdata$"; };
+              Unattended-Upgrade::Package-Whitelist-Strict "true";
+            mode: "0644"
+
         - name: Dry-run an unattended upgrade
-          ansible.builtin.shell:
-            cmd: set -o pipefail; unattended-upgrade --dry-run --debug 2>&1 | grep -v 'Applying pinning'
-            executable: /bin/bash
+          ansible.builtin.command: unattended-upgrade --dry-run --verbose
+          environment: {APT_CONFIG: /root/one-package.conf}
           register: dry_run
           changed_when: false
 
