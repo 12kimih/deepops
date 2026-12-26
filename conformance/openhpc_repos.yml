@@ -26,7 +26,7 @@ upstreams:
         id: proxy
         text: '"If your environment requires an HTTPS caching proxy for external network access, configure it here before installing any packages" (section 2.2, Configure HTTPS Proxy).'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
-        code: ["roles/package_repos/tasks/release_package.yml#Fetch the release package", "roles/package_repos/tasks/release_package.yml#Trust the signing key"]
+        code: ["roles/package_repos/tasks/release_package_add.yml#Fetch the release package", "roles/package_repos/tasks/release_package_add.yml#Trust the signing key"]
         verdict: conforms
       - id: release-package
         text: '"OpenHPC provides an ohpc-release package that includes GPG keys for package signing and enabling the repository", installed from the build server: dnf -y install http://repos.openhpc.community/OpenHPC/3/EL_9/x86_64/ohpc-release-3-1.el9.x86_64.rpm (section 3.1, Enable OpenHPC Repository).'
@@ -41,7 +41,7 @@ upstreams:
       - id: signing-key
         text: 'Appendix F, Package Signatures: "All of the RPMs provided via the OpenHPC repository are signed"; "Fingerprint: 6E19 BE11 D9A0 82C0 0A7D B41A 7AC0 5F09 40A90CC8"; rpm --checksig -v shows "key ID 40a90cc8: OK" for ohpc-release-3-1.el9.'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
-        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package_add.yml#Check the package is signed by that key"]
         verdict: conforms
       - &rolling
         id: rolling-updates
@@ -104,7 +104,7 @@ upstreams:
       - id: signing-key
         text: 'Appendix F, Package Signatures: "Fingerprint: 5E33 3CA3 A1BD BBC9 DF14 9D74 09AD FAE4 D722A692"; rpm --checksig -v shows "key ID d722a692: OK" for ohpc-release-4-1.el10.'
         source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
-        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package_add.yml#Check the package is signed by that key"]
         verdict: conforms
       - <<: *rolling
         source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf

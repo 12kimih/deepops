@@ -69,14 +69,15 @@
     # upgrades an installed package: that is os_updates' business). Read from dpkg's or
     # rpm's database, whichever the platform has.
     - name: Read the installed packages
-      ansible.builtin.package_facts:
-        manager: auto
+      installed:
+        packages: "{{ dcgm_pkg_names + _dcgm_other_packages }}"
+      register: dcgm_installed
 
     - name: Note whether the DCGM packages change
       ansible.builtin.set_fact:
         dcgm_replacing: >-
-          {{ dcgm_pkg_names | reject('in', ansible_facts.packages) | list | length > 0
-             or ansible_facts.packages | packages_matching(_dcgm_other_packages) | length > 0 }}
+          {{ dcgm_pkg_names | reject('in', dcgm_installed.packages) | list | length > 0
+             or dcgm_installed.packages | packages_matching(_dcgm_other_packages) | length > 0 }}
 
     # "Update the package registry cache" before the packages change: dnf's own `clean
     # expire-cache`, which has dnf re-validate every repository's metadata on its next

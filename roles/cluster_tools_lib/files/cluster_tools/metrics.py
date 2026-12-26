@@ -140,8 +140,7 @@ def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
     }
     defaults = slurm.partition_defaults(partitions)
     for job in jobs_data["jobs"]:
-        old = (slurm.num(job.get("submit_time")) or 0) < since or slurm.num(job.get("restart_cnt"))
-        of = "earlier" if old else "current"
+        of = "earlier" if slurm.of_before(job, since) else "current"
         for what, share in slurm.off_default(job, defaults, nodes_data, config, **rules).items():
             lines.append(
                 series("slurm_job_off_default", {**job_labels(job), "what": what, "policy": of}, share)
@@ -157,10 +156,11 @@ def job_labels(job):
     }  # fmt: skip
 
 
-def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
+def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf="", partitions=()):
     """The metrics for a `scontrol -d --json show jobs` and a `show nodes` reply, read
     at NOW (default: the current time), stale once MAX_AGE seconds old; GRES_CONF is
-    gres.conf's text."""
+    gres.conf's text, PARTITIONS the records of a `show partitions` reply
+    (slurm.job_unrunnable)."""
     lines = [
         "# HELP slurm_metrics_updated_timestamp_seconds When this data was read from Slurm.",
         "# TYPE slurm_metrics_updated_timestamp_seconds gauge",
@@ -187,7 +187,7 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
         "# TYPE slurm_job_unrunnable gauge",
     ]
     for job in jobs_data["jobs"]:
-        if slurm.job_unrunnable(job):
+        if slurm.job_unrunnable(job, partitions):
             lines.append(
                 series("slurm_job_unrunnable", job_labels(job), int(slurm.num(job.get("submit_time")) or 0))
             )
@@ -244,7 +244,9 @@ USAGE = "usage: metrics [--max-age SECONDS] PATH  (a node_exporter textfile, e.g
 def measured(max_age):
     """The whole file, from what Slurm says now."""
     jobs, nodes = slurm.load("jobs_detail"), slurm.load("nodes")
-    text = textfile(jobs, nodes, max_age=max_age, gres_conf=read_gres_conf())
+    over = any(job.get("state_reason") in vocab.OVER_CPU_LIMIT for job in jobs["jobs"])
+    limits = slurm.load("partitions")["partitions"] if over else ()
+    text = textfile(jobs, nodes, max_age=max_age, gres_conf=read_gres_conf(), partitions=limits)
     policy = site.info().get("submit_policy") or {}
     if not (policy.get("gpu_jobs_use_defaults") or policy.get("cpu_jobs_use_default_memory")):
         return text  # people size their jobs themselves

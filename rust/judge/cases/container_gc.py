@@ -146,6 +146,11 @@ def cases():
     for mode in ("enforce", "report"):
         add(f"trash of a run cut short, {mode}", prepare=trash, cfg=config(mode=mode))
 
+    def shut(top):
+        (top / "raid/podman/2002/overlay").chmod(0)
+    for mode in ("enforce", "report"):
+        add(f"a store partly closed is in use, {mode}", prepare=shut, cfg=config(mode=mode, unused_days=1))
+
     def hard(top):
         store = top / "raid/podman/2002"
         (store / "a").write_bytes(b"x" * 200000)
@@ -164,6 +169,11 @@ def cases():
     add("another's directory put in a store's place", host=["at\tlist\t2001\t3\trun\t/usr/bin/rm -rf {dir}/raid/podman/2001; /usr/bin/mv {dir}/raid/podman/2002 {dir}/raid/podman/2001"], cfg=config(unused_days=0))
     add("another's directory put in the place of the store of one who left", host=["at\trename\tstore\t1\trun\t/usr/bin/rm -rf {dir}/raid/podman/2009; /usr/bin/mv {dir}/raid/podman/2001 {dir}/raid/podman/2009"], cfg=config(unused_days=0))
     add("a store that goes by itself", host=["at\tlist\t2001\t3\trun\t/usr/bin/rm -rf {dir}/raid/podman/2001"], cfg=config(unused_days=0))
+    # Somebody starts a container between the first look at the processes and the turn of their store.
+    comes = ["at\trename\tstorage.lock\t1\trun\t/usr/bin/cp -r {dir}/later {dir}/proc/20"]
+    later = {path.replace("proc/20", "later"): text for path, text in process(20, 2002, "conmon").items()}
+    for name, cfg in {"an unused store": config(unused_days=0), "a store on a full disk": config(unused_days=60, max_used_percent=50)}.items():
+        add(f"{name} whose owner comes meanwhile", host=comes, more=later, cfg=cfg)
     for seed in range(40):
         r = random.Random(seed)
         some = [(f"{tool}{uid}", uid if r.random() < 0.9 else 1, r.choice((0, 13, 15, 29, 45)), {f"f{n}": r.choice((0, 5000, 70000)) for n in range(r.randint(0, 3))})
@@ -176,11 +186,13 @@ def cases():
 
 BREAKS = [
     ("container_gc", "if seen.st_uid != uid or not rename_seen(path, os.path.join(trash, \"store\"), seen):", "if os.rename(path, os.path.join(trash, \"store\")):"),
+    ("container_gc", "return time.time()\n            else:", "continue\n            else:"),
     ("container_gc", "if uid < uid_min or not", "if not"),
     ("container_gc", "or st.st_uid != uid:", "or False:"),
     ("container_gc", "> unused:", ">= 0:"),
     ("container_gc", "elif known and now", "elif now"),
     ("container_gc", "if busy(uid, programs, procs_now) or (left and uid in procs_now):", "if busy(uid, programs, procs_now):"),
+    ("container_gc", "if busy(uid, programs, processes(proc_root)):", "if False:"),
     ("container_gc", "and said.get(\"State\", \"\").split()[:1] != [\"Z\"]", ""),
     ("container_gc", "names.add(os.path.basename(script))", "pass"),
     ("container_gc", "if used_ratio(parent, freed) <= limit:", "if used_ratio(parent, freed) < limit:"),

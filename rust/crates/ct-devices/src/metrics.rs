@@ -17,7 +17,7 @@ use ct_site::Site;
 use ct_slurm::jobs::{self, Cores, Defaults, Judged, Select};
 use ct_slurm::read::num;
 use ct_slurm::states::{JobState, NodeState, node_reason};
-use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf};
+use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf, placing};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output, time};
 use ct_text::Json;
@@ -92,9 +92,14 @@ fn usage() -> ExitCode {
 fn measured(max_age: i64) -> Result<String, Failure> {
     let slurm = Slurm::from_env();
     let (jobs, nodes) = (slurm.load(Kind::JobsDetail)?, slurm.load(Kind::Nodes)?);
+    let limits = if placing::needs_limits(&jobs) {
+        slurm.load(Kind::Partitions)?
+    } else {
+        Reply::default()
+    };
     let ordered = nvml_order(&read_gres_conf()?);
     let mut file = Textfile::default();
-    file.of_cluster(&jobs, &nodes, max_age, ordered);
+    file.of_cluster(&jobs, &nodes, &limits, max_age, ordered);
     let site = Site::load();
     let policy = site.get("submit_policy");
     let judged = Judged {
@@ -256,7 +261,15 @@ impl Textfile {
         }
     }
 
-    fn of_cluster(&mut self, jobs: &Reply, nodes: &Reply, max_age: i64, nvml_order: bool) {
+    /// `limits`: the partitions, where a job waits for the CPUs they leave it.
+    fn of_cluster(
+        &mut self,
+        jobs: &Reply,
+        nodes: &Reply,
+        limits: &Reply,
+        max_age: i64,
+        nvml_order: bool,
+    ) {
         self.single(
             "slurm_metrics_updated_timestamp_seconds",
             "When this data was read from Slurm.",
@@ -267,7 +280,7 @@ impl Textfile {
             "How old this data may grow before it is stale.",
             max_age,
         );
-        self.jobs(jobs);
+        self.jobs(jobs, limits);
         self.family(
             "slurm_gpu_configured",
             "GPUs configured on a node, by type.",
@@ -293,7 +306,7 @@ impl Textfile {
         self.states(nodes);
     }
 
-    fn jobs(&mut self, jobs: &Reply) {
+    fn jobs(&mut self, jobs: &Reply, limits: &Reply) {
         self.family("slurm_gpu_allocated", "1 for each GPU a job holds.");
         for job in jobs.records() {
             if !JobState::of(job.get("job_state")).holds() {
@@ -313,7 +326,8 @@ impl Textfile {
             "slurm_job_unrunnable",
             "Since when a job Slurm judged never to run waits (its submit time).",
         );
-        for job in jobs.records().iter().filter(|job| jobs::unrunnable(job)) {
+        let never = |job: &&Json| placing::unrunnable(job, limits.records());
+        for job in jobs.records().iter().filter(never) {
             let since = num(job.get("submit_time")).unwrap_or(0);
             self.series("slurm_job_unrunnable", &job_labels(job), &since.to_string());
         }
@@ -388,9 +402,7 @@ impl Textfile {
         );
         let since = policy_since();
         for job in jobs.records() {
-            let submitted = float(num(job.get("submit_time")).unwrap_or(0));
-            let requeued = num(job.get("restart_cnt")).is_some_and(|times| times != 0);
-            let policy = if submitted < since || requeued {
+            let policy = if placing::of_before(job, since) {
                 "earlier"
             } else {
                 "current"

@@ -16,7 +16,7 @@ use ct_prom::textfile::{Series, render};
 use ct_site::config::{Error, Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, OK};
 use ct_sys::proc::{Call, outcome};
-use ct_sys::{files, output, time};
+use ct_sys::{at_once, files, output, time};
 use ct_text::Json;
 use ct_text::text::{lines, strip};
 
@@ -98,8 +98,8 @@ fn places(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The place of a server; None without an answer.
-fn asked(config: &Config, server: Server<'_>) -> Option<BTreeSet<String>> {
+/// The place of a server, or why it gave no answer.
+fn asked(config: &Config, server: Server<'_>) -> Result<BTreeSet<String>, String> {
     let suffix = config.suffix.as_str();
     let mut argv: Vec<String> = [
         "ldapsearch",
@@ -133,19 +133,20 @@ fn asked(config: &Config, server: Server<'_>) -> Option<BTreeSet<String>> {
     argv.push("contextCSN".to_owned());
     let done = outcome(Call::new(argv, Duration::from_secs(TIMEOUT)));
     if done.status == 0 {
-        return Some(places(&done.stdout));
+        return Ok(places(&done.stdout));
     }
-    let who = match server {
-        Server::This => "this server",
-        Server::Peer(peer) => peer,
-    };
-    let why = if done.stderr.is_empty() {
+    Err(if done.stderr.is_empty() {
         done.status.to_string()
     } else {
         done.stderr
-    };
-    output::say(&format!("{NAME}: {who}: {why}"));
-    None
+    })
+}
+
+/// The answer of a server; what there is instead is said.
+fn heard(who: &str, answer: Result<BTreeSet<String>, String>) -> Option<BTreeSet<String>> {
+    answer
+        .inspect_err(|why| output::say(&format!("{NAME}: {who}: {why}")))
+        .ok()
 }
 
 #[expect(
@@ -164,7 +165,7 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
             return ExitCode::from(CANNOT_RUN);
         }
     };
-    let Some(mine) = asked(&config, Server::This) else {
+    let Some(mine) = heard("this server", asked(&config, Server::This)) else {
         // slapd's own unit says it is down; the stale time says the rest.
         return ExitCode::from(UNPLANNED);
     };
@@ -172,11 +173,15 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
     ExitCode::from(written.map_or_else(|failure| failure.status().0, |()| OK))
 }
 
-/// What each peer holds beside this server's place.
+/// What each peer holds beside this server's place. The peers are asked at once: in turn, each
+/// that is off held up the news of the others.
 fn compared(config: &Config, mine: &BTreeSet<String>) -> BTreeMap<Series, String> {
     let mut values = BTreeMap::new();
-    for peer in &config.peers {
-        let theirs = asked(config, Server::Peer(peer));
+    let answers = at_once(&config.peers, config.peers.len(), |peer| {
+        asked(config, Server::Peer(peer))
+    });
+    for (peer, answer) in config.peers.iter().zip(answers) {
+        let theirs = heard(peer, answer);
         let mut put = |name: &str, on: bool| {
             values.insert(
                 Series::new(name, &[("peer", peer)]),

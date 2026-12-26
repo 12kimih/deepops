@@ -177,7 +177,7 @@ BREAKS = [
     (L, "    if job_holds(state) or \"PENDING\" in state:\n", "    if \"PENDING\" in state:\n"),
     (L, "failures.append(refused or f\"scancel", "failures.append(f\"scancel"),
     (L, "    if \"CANCELLED\" in state:\n        return True\n", "    return True\n"),
-    ("slurm", "f\"--admin-comment={text}\", ", ""),
+    ("slurm", 'marked = [f"--admin-comment={comment}"] if comment else []', "marked = []"),
     ("slurm", "re.fullmatch(r\"[0-9,:-]+\", tasks)", "tasks"),
     ("slurm", "number = re.match(r\"\\d*\", str(job_id))[0] or str(job_id)", "number = str(job_id)"),
 ]  # fmt: skip

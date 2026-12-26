@@ -64,22 +64,22 @@ upstreams:
       - id: epel-crb-first
         text: '"First enable the distribution''s equivalent of the CRB repository, then install the epel-release package. $ dnf config-manager --set-enabled crb $ dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm" (Other RHEL 9 compatible distributions; CentOS Stream 10 the same with -10).'
         source: https://docs.fedoraproject.org/en-US/epel/getting-started/
-        code: ["roles/package_repos/tasks/epel.yml#Enable the CodeReady Builder repository EPEL depends on", "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package.yml#Install the verified release package"]
+        code: ["roles/package_repos/tasks/epel.yml#Enable the CodeReady Builder repository EPEL depends on", "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package_add.yml#Install the verified release package"]
         verdict: conforms
       - id: epel-permalink
         text: '"some distributions include copies of EPEL release packages in their default repositories ... The EPEL project recommends using the official permalinks on this page": the release package comes from the permalink on Rocky Linux too, not its extras copy.'
         source: https://docs.fedoraproject.org/en-US/epel/getting-started/
-        code: [roles/package_repos/defaults/main.yml#package_repos_epel_release, "roles/package_repos/tasks/release_package.yml#Fetch the release package"]
+        code: [roles/package_repos/defaults/main.yml#package_repos_epel_release, "roles/package_repos/tasks/release_package_add.yml#Fetch the release package"]
         verdict: conforms
       - id: epel-key
         text: '"All EPEL packages are signed with an official EPEL gpg-key. The public key IDs can be found at https://getfedora.org/security/": EPEL 9 FF8A D134 4597 106E CE81 3B91 8A38 72BF 3228 467C, EPEL 10 7D8D 15CB FC4E 6268 8591 FB26 33D9 8517 E37E D158; the key is imported only with that fingerprint.'
         source: https://fedoraproject.org/security/
-        code: [roles/package_repos/defaults/main.yml#package_repos_epel_key_fingerprints, "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package.yml#Trust the signing key"]
+        code: [roles/package_repos/defaults/main.yml#package_repos_epel_key_fingerprints, "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package_add.yml#Trust the signing key"]
         verdict: conforms
       - id: local-package-signature
         text: '"localpkg_gpgcheck: Whether to perform a GPG signature check on local packages (packages in a file, not in a repository). The default is False", so the downloaded release package is checked with rpmkeys --checksig ("checks all the digests and signatures contained in PACKAGE_FILE") before dnf installs it.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
-        code: ["roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        code: ["roles/package_repos/tasks/release_package_add.yml#Check the package is signed by that key"]
         verdict: conforms
       - id: key-erase
         text: '"public keys can be erased after importing just like packages", each the package gpg-pubkey-<key ID> (rpm -e gpg-pubkey-db42a60e), so a release package''s key is untrusted again once its package is gone.'
@@ -101,7 +101,7 @@ upstreams:
         kind: other
         text: 'rpm --checksig -v prints a line per signature naming the key that made it, "Header V3 RSA/SHA256 Signature, key ID <the fingerprint''s last 8 digits>: OK" (V4 for a newer key), and NOT OK or NOKEY where an imported key does not verify it, so the check holds the signers to the one key the request names.'
         source: "observed: rpm --checksig -v of epel-release-latest-9 and -10 and of ohpc-release-3-1.el9 and 4-1.el10 on Rocky Linux 9.9 (rpm 4.16.1.3) and 10.3 (rpm 4.19.1.1)"
-        code: ["roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        code: ["roles/package_repos/tasks/release_package_add.yml#Check the package is signed by that key"]
       - id: dnf-results
         kind: other
         text: 'ansible.builtin.dnf lists its resolved transaction in results as "Installed: NEVRA" (dnf''s install set) and "Removed: NEVRA" (its remove set, which holds the version an upgrade or downgrade replaces), in check mode as in a run; repo_package reads installs, refusals and held packages from it.'
@@ -109,9 +109,14 @@ upstreams:
         code: [plugins/module_utils/dnf_transaction.py, plugins/action/repo_package.py]
       - id: dnf-broken-download
         kind: other
-        text: 'dnf asks a repository of one address four times for a package whose transfer breaks or stalls ("Less than 1000 bytes/sec transferred the last 30 seconds": minrate and timeout, dnf.conf(5)), from its first byte each time, then ends the transaction with "Cannot download, all mirrors were already tried without success", nothing installed; ansible.builtin.dnf fails with "Failed to download packages: ...". The packages it did download "will still persist until next successful transaction" (keepcache), so repo_package''s next run fetches only what is missing.'
-        source: "observed: NVIDIA's CUDA repository of Rocky Linux 10 (dnf.librepo.log) and a repository on the host itself that broke each connection (Rocky Linux 9.9 and 10.3), 2026-12-26; librepo 1.18.0 downloader.c (can_retry_download, select_suitable_mirror); https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst"
-        code: ["plugins/action/repo_package.py#def not_downloaded", "plugins/action/repo_package.py#def _install"]
+        text: 'dnf asks a repository of one address four times for a package whose transfer breaks or stalls ("Less than 1000 bytes/sec transferred the last 30 seconds": minrate and timeout, dnf.conf(5)), from its first byte each time, then ends the transaction: "Error: Error downloading packages:", "Cannot download, all mirrors were already tried without success", nothing installed (its retries option counts delta packages alone). A transfer faster than minrate has no limit. The packages it did download "will still persist until next successful transaction" (keepcache).'
+        source: "observed: NVIDIA's CUDA repository of Rocky Linux 10 (dnf.librepo.log) and a repository on the host itself that broke each connection or sent 2 KB/s (Rocky Linux 9.9 and 10.3), 2026-12-26; dnf 4.20.0 base.py (_download_remote_payloads); librepo 1.18.0 downloader.c (can_retry_download); https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst"
+        code: ["plugins/packages/bounded.sh", "plugins/action/repo_package.py#def fetch_argv"]
+      - id: dnf-from-cache
+        kind: other
+        text: 'dnf --downloadonly resolves, downloads and checks the signatures of the same transaction the command makes without it (install of names, of NEVRAs and of a package file, upgrade, reinstall, distro-sync, builddep), and -C (the dnf module''s cacheonly) then installs it with the server gone. -C names a repository it passes over (skip_if_unavailable) on standard error and goes on.'
+        source: "observed: each command on Rocky Linux 9.9 and 10.3 against a repository on the host itself, 2026-12-26"
+        code: ["plugins/packages/bounded.sh", "plugins/action/repo_package.py#\"cacheonly\": True", "roles/maintenance/tasks/upgrade.yml#Upgrade every package (RHEL family)"]
   - name: apt sources, keys and pins (package_repos)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -155,3 +160,8 @@ upstreams:
         text: On Ubuntu 26.04 a third party's repository is added with its key, source and pin, resolves at the pin's priority, and leaves nothing once absent.
         source: "observed: the plays of roles/package_repos/molecule/default in the Ubuntu 26.04 image of roles/platforms (2026-12-26)"
         code: [roles/package_repos/molecule/default/verify.yml]
+      - id: apt-broken-download
+        kind: other
+        text: 'apt-get asks four times for a package whose transfer breaks (Acquire::Retries, 3 where unset), then ends with "E: Failed to fetch" and "E: Unable to fetch some archives" ("E: Some files failed to download" with --download-only), nothing installed; a transfer that goes on has no limit however slow. After --download-only the same command takes every package from its archive directory. --no-download refuses a package file given by path ("Pathname to install is not absolute").'
+        source: "observed: apt-get 2.8.4 (Ubuntu 24.04) and 3.2.1 (26.04) against a repository on the host itself that broke each connection or sent 2 KB/s, 2026-12-26"
+        code: ["plugins/packages/bounded.sh", "plugins/action/repo_package.py#def apt_specs"]

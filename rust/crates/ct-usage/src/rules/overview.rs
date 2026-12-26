@@ -1,5 +1,7 @@
 //! Every rule for one person, in the order of the table of them.
 
+use std::rc::Rc;
+
 use ct_site::rules::RULES;
 use ct_slurm::{Error, Kind, Reply};
 use ct_text::i18n::say;
@@ -19,7 +21,7 @@ pub enum Measured {
 }
 
 /// What Slurm said of the jobs, for the rules that read them.
-type Jobs = Result<Reply, Error>;
+type Jobs = Result<Rc<Reply>, Error>;
 
 /// One rule for the person, but for the login limits. A rule that reads the jobs is off where
 /// the cluster has none of it.
@@ -62,7 +64,7 @@ pub fn overview(asked: &Asked<'_>, measured: Measured) -> Vec<Row> {
     let jobs = if asked.part("gpu_idle").is_some() || has_caps(asked.rules) {
         asked.slurm.load(Kind::JobsDetail)
     } else {
-        Ok(Reply::default())
+        Ok(Rc::default())
     };
     let firing = Firing::default();
     let or_unknown = |rule: &'static str, found: Result<Row, Unread>| {

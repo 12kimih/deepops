@@ -68,7 +68,8 @@ sshd_settings: {}
 # authenticate: no password is asked, so a refusal is one log line, never a failed
 # password). Let in: root, as PermitRootLogin and sshd_match allow, the members of
 # deepops_admin_group (roles/cluster_sudoers puts the administrators there), the
-# last-resort accounts (sshd_door_users) and sshd_admins_only_logins (a vendor's or a
+# last-resort accounts (sshd_door_users), the cluster bot's own way in where there is one
+# (cluster_bot_access_logins) and sshd_admins_only_logins (a vendor's or a
 # service's account that logs in there). A deployer (people.yml role deployer), or the
 # login the run itself comes in as, that is none of these on the host stops the run: it
 # would lock out who runs the playbooks.

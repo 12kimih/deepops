@@ -29,7 +29,6 @@ so one host that stopped sending is said (LogClientSilent), which its own old li
 Python 3.9 or newer, standard library only.
 """
 
-import glob
 import math
 import os
 import re
@@ -39,7 +38,7 @@ import time
 from . import proc, tmpfiles_age
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_atomic
+from .files import matching, write_atomic
 from .prom import key, render
 
 TIMEOUT = 60
@@ -93,7 +92,7 @@ def last_lines(tree):
 def _names(directory):
     try:
         return os.listdir(directory)
-    except OSError:  # no log server's tree, or a file in it
+    except (FileNotFoundError, NotADirectoryError):  # no log server's tree, or a file in it
         return []
 
 
@@ -123,7 +122,7 @@ def main(argv=None):
         rc, out, err = proc.outcome(["journalctl", "--system", "--header", "--no-pager"], timeout=TIMEOUT)
         if rc != 0:
             raise OSError(f"journalctl --header: {err or rc}")
-        paths = glob.glob(argv[2]) if len(argv) == 3 else []
+        paths = matching(argv[2]) if len(argv) == 3 else []
         rules = render({**tmpfiles_age.values(paths), **clients(paths)})
         write_atomic(argv[0], textfile(oldest(out), days, time.time()) + rules)
 

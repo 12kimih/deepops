@@ -182,7 +182,7 @@ fn span_seconds(span: &str) -> Option<i64> {
     let number = parse_int(number).filter(|_| all_digits(number))?;
     match strip(unit) {
         "" | "s" | "sec" => Some(number),
-        "m" | "min" => Some(number * 60),
+        "m" | "min" => number.checked_mul(60),
         _ => None,
     }
 }
@@ -520,4 +520,15 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
 
 pub fn main(words: Vec<String>) -> ExitCode {
     run_main(NAME, || show(words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_past_every_count_is_none() {
+        assert_eq!(span_seconds(" 2min "), Some(120));
+        assert_eq!(span_seconds("9223372036854775807min"), None);
+    }
 }

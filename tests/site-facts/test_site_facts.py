@@ -782,6 +782,38 @@ class InteractiveTeamQos(unittest.TestCase):
         self.assertNotIn("^team_", json.dumps(sf.public(every)))
 
 
+class CpuJobsOnGpuNodes(unittest.TestCase):
+    """The number the submit policy refuses a larger CPU job with (roles/slurm), from the config."""
+
+    NODE = ("slurm_node_conf: {CPUs: 112, Boards: 1, SocketsPerBoard: 2, CoresPerSocket: 28, ThreadsPerCore: 2,"
+            " RealMemory: 500000, CoreSpecCount: 4, Gres: 'gpu:gtype:8'%s}\n")  # fmt: skip
+    CLUSTER = (
+        "slurm_partitions: [{PartitionName: shared, Nodes: 'n[1-2]', DefCpuPerGPU: '{{ cores }}'}]\ncores: 6\n"
+        "slurm_job_submit_policy: {cpu_partitions: shared, gpu_partitions: {gtype: [shared]},"
+        " gpu_jobs_use_defaults: true, gpu_nodes_shared: %s, gpu_nodes_gpu_only: %s}\n"
+    )
+
+    def number(self, node="", shared="true", gpu_only="false", conf=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = self.NODE % node if conf is None else conf
+            config = site(tmp, host_vars={"n1.yml": text, "n2.yml": text})
+            (config / "inventory").write_text(
+                "[slurm-master]\nn1\n[slurm-node]\nn1\nn2\n[slurm-cluster:children]\nslurm-master\nslurm-node\n"
+            )
+            (config / "group_vars" / "slurm-cluster.yml").write_text(self.CLUSTER % (shared, gpu_only))
+            return sf.cpu_jobs_on_gpu_nodes(config)
+
+    def test_it_is_what_the_gpus_leave(self):
+        self.assertEqual(self.number(), [(56 - 4 - 6 * 8) * 2], "the twin's MaxCPUsPerNode")
+        self.assertEqual(self.number(node=", RestrictedCoresPerGPU: 6"), [8], "the named cores leave as many")
+
+    def test_no_number_where_none_holds_or_none_is_known(self):
+        self.assertEqual(self.number(shared="false"), [])
+        self.assertEqual(self.number(gpu_only="true"), [])
+        self.assertEqual(sf.cpu_jobs_on_gpu_nodes(None), [])
+        self.assertIsNone(self.number(conf="slurm_gres: [{Name: gpu, Type: gtype, Count: 8}]\n"))
+
+
 class SubmitRules(unittest.TestCase):
     def test_the_job_rules_the_user_pages_state_from_the_submit_policy(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -204,6 +204,9 @@ def node_state(state):
 # (cluster_tools.cards.COLUMNS): sinfo and squeue show the same ones.
 # Slurm's reason for a job it judged no node can run (slurm.job_unrunnable).
 UNRUNNABLE = "BadConstraints"
+# Its reasons for one that asks for more CPUs a node than its partition lets it have
+# (MaxCPUsPerNode; 26.11's, 26.05's), which it leaves waiting for good (slurm.over_cpu_limit).
+OVER_CPU_LIMIT = frozenset({"PartitionCpuLimit", "PartitionConfig"})
 UNRUNNABLE_KO = "실행 불가"
 JOB_STATE_KO = {
     "COMPLETED": "완료",

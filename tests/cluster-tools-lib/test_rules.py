@@ -665,6 +665,39 @@ class Overview(unittest.TestCase):
         self.assertEqual(got[0].state, "off")
         self.assertTrue(rules.queued_on({}), "a file written before the part: on, as it was")
 
+    def test_two_rules_of_one_reply_read_slurm_once(self):
+        """The limits of running and of queued jobs are read from the same QoS and associations,
+        as `usage` and `usage submit` show them side by side: each reply is asked for once, and
+        a database that does not answer is waited for once."""
+        from cluster_tools import slurm, submit_usage
+
+        empty = {"jobs_detail": {"jobs": []}, "qos": {"qos": []}, "associations": {"associations": []},
+                 "partitions": {"partitions": []}}  # fmt: skip
+        cfg = {"prometheus_url": "", "queued": {"warn_percent": 80}}
+        for down in (None, "qos"):
+            asked = []
+
+            def load(kind, down=down, asked=asked):
+                asked.append(kind)
+                if kind == down:
+                    raise slurm.Error("no answer")
+                return empty[kind]
+
+            for name, read in (
+                (
+                    "usage",
+                    lambda load=load: rules.overview("kim", cfg, uid=1000, load=load, now=NOW, here=False),
+                ),
+                ("usage submit", lambda load=load: submit_usage.rows("kim", cfg, None, NOW, load=load)),
+            ):
+                asked.clear()
+                by = {r.rule: r.state for r in read()}
+                with self.subTest(command=name, down=down):
+                    self.assertEqual(sorted(asked), sorted(set(asked)), "asked twice")
+                    self.assertIn("qos", asked)
+                    states = {by["running-limits"], by["queued-jobs"]}
+                    self.assertEqual("?" in states, bool(down))
+
     def test_the_io_rules_figures_come_from_the_settings_and_the_code(self):
         """ "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
         5 %); the docs state them from the registry, not typed by hand."""

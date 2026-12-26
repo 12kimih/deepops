@@ -11,10 +11,11 @@ import socket
 import tarfile
 import zlib
 
-from judge import NOW, Case
+from judge import HOLDS, NOW, Case, held_by_another
 
 DAY = 86400
 MASKS = (
+    HOLDS,
     (r"(backup|restore)-[a-z0-9_]{8}\b", r"\1-XXXXXXXX", "the made-up part of a temporary directory's name"),
     (r"(last_size_bytes\{[^\n]*\}) \d+", r"\1 SIZE", "two libraries deflate to other sizes; one case adds the files up"),
     (r"timed out after \d[\d.]* seconds", "timed out after its seconds", "the Python says what was left when it began to wait"),
@@ -239,6 +240,16 @@ def cases():
             "slurmctld": lambda p: p.symlink_to("real"),
         },
     )
+    # slurmctld replaces a state file, or its account puts a link there, right before it is opened.
+    for name, act in {"a longer one": "mv {dir}/longer", "a shorter one": "mv {dir}/shorter", "a link": "mv {dir}/planted", "nothing": "rm"}.items():  # fmt: skip
+        add(f"a state file that becomes {name}", files={"longer": "x" * 5000, "shorter": "y", "planted": lambda p: p.symlink_to("longer")},
+            host=[f"at\topen\tjob_state\t1\trun\t{act} {{dir}}/slurmctld/job_state"])  # fmt: skip
+    # Seen, and then not opened for the walk: the C library's one or the other way to do so.
+    add("a directory of the state that cannot be listed", host=["?at\topen\thash.1\t2\terrno\t5", "?at\tlist\thash.1\t1\terrno\t5"])  # fmt: skip
+    left = {"work/backup-old/slurm_acct_db.sql.gz": "a dump", "work/restore-x1/deep/er/file": "x", "work/backup-file": "stays", "work/other/x": "stays",
+            "work/backup-link": lambda p: p.symlink_to("other")}  # fmt: skip
+    add("a backup after runs that were killed", files=left)
+    add("a restore test after runs that were killed", "restore-test", files={**left, **{f"primary/slurm/daily/2026-12-25/{n}": data for n, data in a_set(GOOD).items()}})  # fmt: skip
     add("no state directory", files={"slurmctld/job_state": None, "slurmctld/hash.1/job.7/script": None})
     add("a state file it may not read", files={"slurmctld/shut": lambda p: (p.write_text("x"), p.chmod(0))})
     add(
@@ -278,6 +289,7 @@ def cases():
         files={"replies/mariadb-dump": "[ -e released ] && echo after >turn || echo before >turn\n" + DUMP},
         through=("bash", "-c", turn, "x"),
     )
+    add("another run has the lock for good", **held_by_another("work/lock", 1000))
     late_for_ever = {
         "files": {"wsrep": late, "now": str(NOW)},
         "env": {"WSREP_ON": "wsrep_on\tON", "JUDGE_NOW": "{dir}/now"},
@@ -291,6 +303,11 @@ def cases():
     )
     for tool in ("mariadb.1", "mkdir.1", "mv.1", "rm.4"):
         add(f"Ctrl-C at {tool}", files={f"replies/{tool}": ctrl_c}, masks=cut, abrupt="Ctrl-C ends it")
+        add(
+            f"stopped at {tool}",
+            files={f"replies/{tool}": "kill -TERM $PPID; exec sleep 5\n"},
+            abrupt="SIGTERM ends it",
+        )
     set_there = {f"primary/slurm/daily/2026-12-25/{n}": data for n, data in a_set(GOOD).items()}
     for tool in ("ls.1", "mariadb.1", "mariadb.3", "mariadb.5", "mariadb.9"):
         add(
@@ -508,8 +525,16 @@ BREAKS = [
     ("slurm_backup", "dated[: max(len(dated) - keep, 0)]", "dated[: max(len(dated) - keep - 1, 0)]"),
     ("slurm_backup", " + sorted(n for n in names if PARTIAL.match(n))", ""),
     ("slurm_backup", "isinstance(n, bool) or n < 1", "n < 1"),
-    ("slurm_backup", "with contextlib.suppress(FileNotFoundError):\n                tar.add(path, arcname=str(root.name / path.relative_to(root)), recursive=False)", "with contextlib.suppress(FileNotFoundError):\n                tar.add(path, arcname=str(path.relative_to(root)), recursive=False)"),
-    ("slurm_backup", "os.walk(root, onerror=unread)", "os.walk(root)"),
+    ("slurm_backup", "str(root.name / path.relative_to(real))", "str(path.relative_to(real))"),
+    ("slurm_backup", "os.fwalk(real, onerror=unread)", "os.fwalk(real)"),
+    ("slurm_backup", "os.fwalk(real, onerror=unread)", "os.fwalk(root, onerror=unread)"),
+    ("slurm_backup", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_RDONLY | os.O_NONBLOCK"),
+    ("slurm_backup", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=there)", "os.O_PATH | os.O_NOFOLLOW, dir_fd=there)"),
+    ("slurm_backup", "if left.name.startswith(WORKSPACES) and", "if False and"),
+    ("slurm_backup", "left.is_dir() and not left.is_symlink()", "left.is_dir()"),
+    ("slurm_backup", 'WORKSPACES = ("backup-", "restore-")', 'WORKSPACES = ("backup-",)'),
+    ("slurm_backup", "    with proc.unwound():\n", "    if True:\n"),
+    ("slurm_backup", "    with contextlib.suppress(FileNotFoundError):\n        table = ", "    if True:\n        table = "),
     ("slurm_backup", "    EOFError,\n", ""),
     ("slurm_backup", "    zlib.error,\n", ""),
     ("slurm_backup", "        while f.read(1 << 20):\n            pass\n", "        pass\n"),
@@ -536,5 +561,6 @@ BREAKS = [
     ("slurm_backup", "elif n and not restored[table]:", "elif False:"),
     ("slurm_backup", "    finally:\n        mysql(", "    finally:\n        print("),
     ("slurm_backup", "if not stale(k, paths, prefix)", "if True"),
-    ("slurm_backup", "fcntl.flock(f, fcntl.LOCK_EX)", "pass"),
+    ("slurm_backup", 'with alone(lock, "backup", LOCK_WAIT, lock_path=lock):', "if True:"),
+    ("slurm_backup", "    except StillHeld as e:\n", "    except StillHeld as e:\n        raise\n"),
 ]  # fmt: skip

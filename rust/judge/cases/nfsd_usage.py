@@ -89,6 +89,8 @@ def cases():
             **kw,
         )
 
+    add("its output closed, and running on", [(30, rows())], end="exec >&-; pause 1500")
+    add("ended by a signal", [(30, rows())], end="kill -9 $$")
     for args in (
         (),
         ("config.json", "--once"),
@@ -102,7 +104,7 @@ def cases():
     ):
         plain(f"arguments {args}", args, config(**CONFIG))
     needed = {k: v for k, v in CONFIG.items() if k != "mountinfo"}
-    broken_configs(lambda name, args, files: plain(name, args, files, once=True, uncaught="nfsd-usage" if name == "config bpftrace 'x'" else ""), ("config.json", "--once", "0"), {k: v for k, v in needed.items() if k != "bpftrace"} | {"bpftrace": "bpftrace"}, {
+    broken_configs(lambda name, args, files: plain(name, args, files, once=True), ("config.json", "--once", "0"), {k: v for k, v in needed.items() if k != "bpftrace"} | {"bpftrace": "bpftrace"}, {
         "a mount that is no path": {"mounts": ["home"]}, "a mount of a number": {"mounts": [1]}, "a client of nobody": {"clients": {"192.0.2.1": ""}}, "a client of a number": {"clients": {"192.0.2.1": 5}}, "a stall of a fraction": {"stall_seconds": 1.5},
     }, written=("bpftrace",))  # fmt: skip
     add("two prints", [(30, rows()), (30, rows(2))])
@@ -162,7 +164,7 @@ def cases():
     )
     add("no clients", [(30, rows())], keys={"clients": {}})
     add("a name of quotes", [(30, rows())], keys={"clients": {"192.0.2.1": 'a"b\\c\nd'}})
-    add("no bpftrace", [(30, rows())], keys={"bpftrace": "/none/bpftrace"}, uncaught="nfsd-usage")
+    add("no bpftrace", [(30, rows())], keys={"bpftrace": "/none/bpftrace"})
     add("a clock past the time asked", [(5, rows()), (15, rows(2)), (30, rows(3))])
     plain(
         "a textfile that cannot be",
@@ -170,7 +172,6 @@ def cases():
         config(**{**CONFIG, "textfile": "/proc/x.prom"}),
         probe("nfsd-usage", [[(30, rows())]], "pause 1500"),
         once=True,
-        uncaught="nfsd-usage",
     )
     plain(
         "a person known later",

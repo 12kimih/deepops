@@ -5,9 +5,10 @@
 //! kept to the fraction Python's tarfile keeps, which wrote the archives before.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufWriter, Read as _, Write};
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::Path;
@@ -16,11 +17,19 @@ use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::number::float_repr;
 use flate2::{Compression, GzBuilder, write::GzEncoder};
-use nix::sys::stat::{major, minor};
+use nix::dir::Dir;
+use nix::errno::Errno;
+use nix::fcntl::{AT_FDCWD, OFlag, openat, readlinkat};
+use nix::sys::stat::{Mode, major, minor};
 use nix::unistd::{Gid, Group, Uid, User};
 
 use super::Error;
 
+/// How a directory below the root is opened: never through a link.
+const BELOW: OFlag = OFlag::O_RDONLY
+    .union(OFlag::O_DIRECTORY)
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
 const BLOCK: usize = 512;
 /// The archive's length is a multiple of this, as tar's own are.
 const RECORD: u64 = 10240;
@@ -102,53 +111,72 @@ impl Archive {
 
     /// Adds a directory with all below it, under its own name. slurmctld replaces its state
     /// files by rename, so a file listed a moment ago may be gone; it is skipped, as GNU tar
-    /// does, and its replacement is either archived or the next run's. A directory that cannot be
-    /// read fails the archive: a backup that lacks one and says it is whole is none.
+    /// does, and its replacement is either archived or the next run's. One replaced a moment later
+    /// is archived as it was opened. A directory that cannot be read fails the archive: a backup
+    /// that lacks one and says it is whole is none.
     pub(crate) fn add_tree(&mut self, root: &Path) -> Result<(), Error> {
+        let failed = |error| Error::file(root, error);
         let name = root.file_name().unwrap_or_default().as_bytes().to_vec();
-        self.add(root, &name)?;
-        self.add_below(root, &name)
+        self.add(AT_FDCWD, root.as_os_str(), &name)?;
+        // The root itself may be a link, the administrator's; none below it is followed.
+        let real = fs::canonicalize(root).map_err(failed)?;
+        let directory =
+            Dir::open(&real, BELOW, Mode::empty()).map_err(|code| failed(code.into()))?;
+        self.add_below(directory, &name)
     }
 
-    fn add_below(&mut self, directory: &Path, name: &[u8]) -> Result<(), Error> {
-        let listing = fs::read_dir(directory).and_then(Iterator::collect::<io::Result<Vec<_>>>);
-        let listing = match listing {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            listing => listing.map_err(|error| Error::file(directory, error))?,
-        };
-        let mut below: Vec<Vec<u8>> = listing
-            .iter()
-            .map(|entry| entry.file_name().into_vec())
-            .collect();
+    fn add_below(&mut self, mut directory: Dir, name: &[u8]) -> Result<(), Error> {
+        let listing = directory.iter().map(|entry| {
+            let entry = entry.map_err(|code| unnamed(code.into()))?;
+            Ok(entry.file_name().to_bytes().to_vec())
+        });
+        let mut listing = listing.collect::<Result<Vec<_>, Error>>()?;
+        listing.retain(|entry| entry != b"." && entry != b"..");
+        let mut below = listing.clone();
         below.sort_by_cached_key(|name| points(name));
         for entry in &below {
-            let path = directory.join(OsStr::from_bytes(entry));
-            match self.add(&path, &joined(name, entry)) {
-                Err(Error::File(Failure::File { error, .. }))
-                    if error.kind() == io::ErrorKind::NotFound => {}
-                added => added?,
-            }
+            unless_gone(self.add(
+                directory.as_fd(),
+                OsStr::from_bytes(entry),
+                &joined(name, entry),
+            ))?;
         }
         // Its directories in the order the file system lists them.
-        for entry in listing {
-            let path = entry.path();
-            let real = fs::symlink_metadata(&path).is_ok_and(|entry| entry.is_dir());
-            if real {
-                self.add_below(&path, &joined(name, entry.file_name().as_bytes()))?;
+        for entry in &listing {
+            let place = OsStr::from_bytes(entry);
+            match Dir::openat(directory.as_fd(), place, BELOW, Mode::empty()) {
+                Ok(inside) => self.add_below(inside, &joined(name, entry))?,
+                // No directory, or none any more.
+                Err(Errno::ENOTDIR | Errno::ELOOP | Errno::ENOENT) => {}
+                Err(code) => return Err(Error::file(Path::new(place), code.into())),
             }
         }
         Ok(())
     }
 
-    /// Adds one entry, never followed. An error leaves nothing of it in the archive, unless the
-    /// file was cut short while it was read.
-    fn add(&mut self, path: &Path, name: &[u8]) -> Result<(), Error> {
-        let failed = |error| Error::file(path, error);
-        // BUG(port): looked at by its path, then opened by it. slurmctld renames a new file over it
-        // between the two now and then: the header has the old one's size, so a shorter one fails
-        // the backup and a longer one is archived cut short, with nothing said.
-        let found = fs::symlink_metadata(path).map_err(failed)?;
-        let Some(mut entry) = self.entry(path, name, &found).map_err(failed)? else {
+    /// Adds one entry of an open directory: opened first, never through a link, and then
+    /// described and read from that one descriptor. Described by its path, a state file that
+    /// slurmctld replaced before it was opened was cut to the size of the one before. An error
+    /// leaves nothing of it in the archive, unless the file was cut short while it was read.
+    fn add(&mut self, directory: BorrowedFd<'_>, place: &OsStr, name: &[u8]) -> Result<(), Error> {
+        let failed = |error| Error::file(Path::new(place), error);
+        let opened = |how| {
+            openat(
+                directory,
+                place,
+                how | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+        };
+        let file = match opened(OFlag::O_RDONLY | OFlag::O_NONBLOCK) {
+            // A link, a socket: they hold no bytes.
+            Err(Errno::ELOOP | Errno::ENXIO) => opened(OFlag::O_PATH),
+            opened => opened,
+        };
+        let file = File::from(file.map_err(|code| failed(code.into()))?);
+        let found = file.metadata().map_err(failed)?;
+        let target = || readlinkat(directory, place).map_err(io::Error::from);
+        let Some(mut entry) = self.entry(target, name, &found).map_err(failed)? else {
             return Ok(());
         };
         if entry.kind != Kind::File {
@@ -157,7 +185,6 @@ impl Archive {
             }
             return self.write(&entry.headers());
         }
-        let file = File::open(path).map_err(failed)?;
         self.write(&entry.headers())?;
         // What the daemon appended since is not in the header's size, and stays out.
         let copied = io::copy(&mut file.take(entry.size), &mut self.out).map_err(unnamed)?;
@@ -169,7 +196,12 @@ impl Archive {
     }
 
     /// The header of an entry; None for a socket, which no archive holds.
-    fn entry(&mut self, path: &Path, name: &[u8], found: &Metadata) -> io::Result<Option<Entry>> {
+    fn entry(
+        &mut self,
+        link: impl Fn() -> io::Result<OsString>,
+        name: &[u8],
+        found: &Metadata,
+    ) -> io::Result<Option<Entry>> {
         let (kind, mut target) = (found.file_type(), Vec::new());
         let inode = (found.ino(), found.dev());
         let kind = if kind.is_file() {
@@ -188,7 +220,7 @@ impl Archive {
         } else if kind.is_fifo() {
             Kind::Fifo
         } else if kind.is_symlink() {
-            target = fs::read_link(path)?.into_os_string().into_vec();
+            target = link()?.into_vec();
             Kind::Symlink
         } else if kind.is_char_device() {
             Kind::Character
@@ -259,6 +291,18 @@ pub(crate) fn packed_into(file: File, name: Option<&[u8]>) -> GzEncoder<File> {
 
 /// [`BLOCK`] as a count of bytes written.
 const BLOCK_BYTES: u64 = 512;
+
+/// Whatever was not there any more is passed over.
+fn unless_gone(added: Result<(), Error>) -> Result<(), Error> {
+    match added {
+        Err(Error::File(Failure::File { error, .. }))
+            if error.kind() == io::ErrorKind::NotFound =>
+        {
+            Ok(())
+        }
+        added => added,
+    }
+}
 
 /// A failure to write, or to read on: the system names no file with it.
 fn unnamed(error: io::Error) -> Error {

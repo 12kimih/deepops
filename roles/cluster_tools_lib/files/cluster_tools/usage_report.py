@@ -93,6 +93,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from .i18n import tr
+from .metrics import policy_since
 from . import (
     actions,
     cards,
@@ -2393,7 +2394,8 @@ def cancel_item(item, cfg, state, now, failures, save, **judged):
     done = dict(item, labels=labels, limit=level)
     begun = state["begun"]
     begun[job] = {"t": int(now), "user": item["user"], "rule": rule, "label": job,
-                  "said": person_alerts.dm_text(done), "key": person_alerts.key(done)}  # fmt: skip
+                  "said": person_alerts.dm_text(done), "key": person_alerts.key(done),
+                  "told": person_alerts.told(done)}  # fmt: skip
     save()
     gone = ladder.cancel(job, rule, failures, run, user=item["user"], **judged)
     if gone:
@@ -2406,11 +2408,38 @@ def cancel_item(item, cfg, state, now, failures, save, **judged):
     return done if gone else None
 
 
-def judged_again(cfg, state, now, failures, save):
-    """What became of the jobs of STATE's "asked" ({job: {t, user, host}}) Slurm was to judge anew:
-    the items (person_alerts.collect) of those it found never to run again, cancelled now. One
-    it put back in its queue is told nobody and counted (REJUDGED): many at once mean a
-    slurm.conf that was wrong for a while."""
+def offered(job, a, record, failures):
+    """Whether JOB, the record RECORD, was offered to the next of the partitions left in A's TO,
+    which that is taken out of. A partition Slurm refuses it for is passed over."""
+    while a.get("to"):
+        to = a["to"].pop(0)
+        try:
+            slurm.offer(record, to, run)
+        except slurm.Error as e:
+            journal(f"job {job} of {a['user']} was refused in {to}: {e}")
+            continue
+        journal(f"offered job {job} of {a['user']} to {to}: a change of the cluster left it behind")
+        return True
+    return False
+
+
+def left_behind(record, partitions, now):
+    """{left, to} of RECORD, a job that can never run: whether it was submitted before
+    what places jobs last changed (or nobody knows when that was, where no slurm.conf is
+    read), and the PARTITIONS to offer it to (slurm.elsewhere)."""
+    if not slurm.of_before(record, policy_since() or now):
+        return {}
+    policy = site_info().get("submit_policy") or {}
+    return {"left": True, "to": slurm.elsewhere(record, partitions, policy)}
+
+
+def judged_again(cfg, state, partitions, now, failures, save):
+    """What became of the jobs of STATE's "asked" ({job: {t, user, host, left, to}}) Slurm was to
+    judge anew: the items (person_alerts.collect) of those it found never to run again,
+    cancelled now. One LEFT behind by a change of the cluster is first offered to each of the
+    partitions TO in turn (slurm.elsewhere), and judged there. One it put back in its queue
+    is told nobody and counted (REJUDGED): many at once mean a slurm.conf that was wrong for
+    a while."""
     out, back, asked = [], 0, state["asked"]
     for job, a in sorted(asked.items()):
         if now - a["t"] < ASKED_FOR:
@@ -2425,12 +2454,16 @@ def judged_again(cfg, state, now, failures, save):
         del asked[job]
         if record is None or now - a["t"] > ASKED_UNTIL:
             continue
-        if not slurm.job_unrunnable(record):
+        if not slurm.job_unrunnable(record, partitions):
             back += "CANCELLED" not in record["job_state"]
             continue
-        item = {"rule": "unrunnable-job", "user": a["user"], "host": a["host"], "labels": {"job_id": job}}
+        if offered(job, a, record, failures):
+            asked[job] = {**a, "t": int(now)}
+            continue
+        labels = {"job_id": job, **({person_alerts.LEFT: "yes"} if a.get("left") else {})}
+        item = {"rule": "unrunnable-job", "user": a["user"], "host": a["host"], "labels": labels}
         # Right before the scancel it is read again: Slurm's reason still the same.
-        judged = {"same": slurm.job_unrunnable, "waiting": True}
+        judged = {"same": functools.partial(slurm.job_unrunnable, partitions=partitions), "waiting": True}
         out += filter(None, [cancel_item(item, cfg, state, now, failures, save, **judged)])
     if cfg.get("rejudged_textfile") and (back or not os.path.exists(cfg["rejudged_textfile"])):
         try:
@@ -2469,7 +2502,13 @@ def cancel_jobs(items, cfg, state, now, failures, save=lambda: None):
     why = held_back(now) if asked or any(map(ours, items)) else ""
     if why:
         journal(f"no job is cancelled for an alert now: {why}")
-    out = [] if why else judged_again(cfg, state, now, failures, save)
+    partitions = ()
+    if not why and (asked or any(ours(i) and i["rule"] == "unrunnable-job" for i in items)):
+        try:
+            partitions = load("partitions")["partitions"]
+        except slurm.Error as e:
+            failures.append(f"reading the partitions: {e}")
+    out = [] if why else judged_again(cfg, state, partitions, now, failures, save)
     for item in items:
         job, rule = item["labels"].get("job_id"), item["rule"]
         if not ours(item):
@@ -2484,10 +2523,19 @@ def cancel_jobs(items, cfg, state, now, failures, save=lambda: None):
         elif rule == "unrunnable-job":
             try:
                 record = slurm.named(job, slurm.job_records(job, run))
-                if record and record.get("user_name") == item["user"] and slurm.job_unrunnable(record):
-                    slurm.judge_again(record, run)
-                    asked[job] = {"t": int(now), "user": item["user"], "host": item["host"]}
-                    journal(f"asked Slurm to judge job {job} of {item['user']} anew ({rule})")
+                if (
+                    record
+                    and record.get("user_name") == item["user"]
+                    and slurm.job_unrunnable(record, partitions)
+                ):
+                    a = {"t": int(now), "user": item["user"], "host": item["host"],
+                         **left_behind(record, partitions, now)}  # fmt: skip
+                    if slurm.job_unrunnable(record):  # Slurm's own judgement: it may take it back
+                        slurm.judge_again(record, run)
+                        journal(f"asked Slurm to judge job {job} of {item['user']} anew ({rule})")
+                    else:
+                        offered(job, a, record, failures)
+                    asked[job] = a
             except slurm.Error as e:
                 failures.append(f"asking Slurm to judge {job} anew: {e}")
                 out.append(item)
@@ -2556,7 +2604,8 @@ def alerts(cfg, args):
     new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i), i["labels"].get("job_id"))
            for i, k in zip(items, keys) if k in due]  # fmt: skip
     # Those of a run that was killed, as it would have told them.
-    new += [(r["rule"], r["user"], r["said"], r.get("key") or job, r["rule"] not in person_alerts.QUIET, job)
+    new += [(r["rule"], r["user"], r["said"], r.get("key") or job,
+             r.get("told", r["rule"] not in person_alerts.QUIET), job)
             for job, r in late.items()]  # fmt: skip
     if args.dry_run or not made(cfg) or not slack.token:
         new = []

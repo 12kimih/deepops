@@ -50,7 +50,7 @@ Match LocalPort {{ sshd_door_port | int }}
 {% endif %}
 {% if sshd_admins_only | bool %}
 # sshd_admins_only: every account but root, the members of {{ deepops_admin_group }}, the
-# last-resort accounts and sshd_admins_only_logins is told {{ sshd_admins_only_banner }}
+# last-resort accounts, the cluster bot and sshd_admins_only_logins is told {{ sshd_admins_only_banner }}
 # and refused, offered no way to authenticate (nothing to guess, one log line).
 Match Group *,!{{ deepops_admin_group }} User *,{{ _sshd_let_in | map('regex_replace', '^', '!') | join(',') }}
 	Banner {{ sshd_admins_only_banner }}

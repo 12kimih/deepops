@@ -89,8 +89,10 @@ def cases():
     add(
         "a CPU of a name that is no number",
         cpus={**topology(1, 4, 1), "cpu/cpu5x/y": ""},
-        uncaught="login-reserve",
     )
+    for args in (("4", "32G"), ("4", "32G", "--budget", "deepops.slice"), ("4", "32G", "--dry-run"), ("0", "32G"), ("4", "0"), ("4", "250G")):  # fmt: skip
+        add(f"CPUs nobody may list, {args}", args, prepare=lambda top: (top / "cpu").chmod(0))
+    add("a list of those online nobody may read", prepare=lambda top: (top / "cpu/online").chmod(0))
     for gib in (1, 32, 63, 64, 65):
         add(f"a host of {gib} GiB", memory=meminfo(gib))
         add(f"a host of {gib} GiB, dry", ("4", "32G", "--dry-run", "--no-swap"), memory=meminfo(gib))
@@ -146,6 +148,9 @@ BREAKS = [
     ("login_reserve", "path.unlink()", "pass"),
     ("login_reserve", 'set_slices("", "", "", no_swap, budget)', "pass"),
     ("login_reserve", "sorted(c, key=min)", "sorted(c, key=max, reverse=True)"),
+    ("login_reserve", "if not by_socket:", "if False:"),
+    ("login_reserve", "None if unread else cpu_list(left)", "cpu_list(left)"),
+    ("login_reserve", "budget_cpus = None if unread else cpu_list(kept)", "budget_cpus = cpu_list(kept)"),
     ("login_reserve", 'or (budget is not None and not budget.endswith(".slice"))', ""),
     ("login_reserve", 'f"MemoryMin={memory}"], timeout=TIMEOUT)\n    for', 'f"MemoryMin=0"], timeout=TIMEOUT)\n    for'),
 ]  # fmt: skip

@@ -26,13 +26,12 @@ atomically, so a crash mid-write leaves the previous one, never half of it.
 The bot's handlers run on threads (slack_bolt), and a second process may run beside it:
 two read-change-write cycles that interleave lose one (a request approved twice is
 applied twice). Every cycle goes through locked(): a lock per file within the process
-and an flock on <path>.lock between processes, the database's too (one host runs the
-program at a time, so the lock of that host holds; Galera has no lock across hosts).
+and files.alone between processes, the database's too (one host runs the program at a
+time, so the lock of that host holds; Galera has no lock across hosts).
 The database is reached with the mariadb client as the process's own account
 (unix_socket), each document as hex, so no text of it is ever SQL.
 """
 
-import fcntl
 import json
 import os
 import re
@@ -43,13 +42,15 @@ from contextlib import contextmanager
 from . import mariadb
 from .config import ConfigError
 from .exits import NoAnswer
-from .files import read_state, write_atomic
+from .files import StillHeld, alone, read_state, write_atomic
 
 _LOCKS = {}
 _GUARD = threading.Lock()
 _DB = {}
 _IN_DB = set()
 TABLE = "documents"
+# How long a cycle waits for another's: longer than a round that asks every host.
+WAIT = 600
 
 
 class StateError(NoAnswer):
@@ -141,20 +142,22 @@ def write(path, data, mode=0o600):
 
 
 @contextmanager
-def locked(path, default, mode=0o600, *, partial=False):
+def locked(path, default, mode=0o600, *, partial=False, who="cluster-bot"):
     """The document at PATH (DEFAULT, a dict, when absent), held under the file's lock
     while the caller changes it in place, then written atomically. When the caller
     raises, nothing is written, unless PARTIAL: then what it changed so far is written
     and its error raised after, for a caller whose every change records an action already
     taken (a ban passed to a host), which a failure later in the round must not undo, nor
-    a stop (any BaseException: cluster_bot.rounds Stopped, KeyboardInterrupt)."""
+    a stop (any BaseException: cluster_bot.rounds Stopped, KeyboardInterrupt).
+    files.StillHeld when another cycle has it for WAIT seconds; WHO is told to that one."""
     key = os.path.abspath(path)
     with _GUARD:
         lock = _LOCKS.setdefault(key, threading.RLock())
-    with lock:
+    if not lock.acquire(timeout=WAIT):
+        raise StillHeld(path, WAIT, "another thread of this program")
+    try:
         os.makedirs(os.path.dirname(key) or ".", mode=0o700, exist_ok=True)
-        with open(f"{key}.lock", "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        with alone(key, who, WAIT):
             doc = _current(path, default)
             try:
                 yield doc
@@ -163,6 +166,8 @@ def locked(path, default, mode=0o600, *, partial=False):
                     write(path, doc, mode)
                 raise
             write(path, doc, mode)
+    finally:
+        lock.release()
 
 
 def _current(path, default):

@@ -17,7 +17,9 @@ than one quietly changed here. Run at every boot (roles/cluster_tools,
 login-reserve.service): a host's CPUs and memory are known only on the host itself, and
 a login node's image is built elsewhere. With --budget SLICE deepops' own services (that
 slice, cluster_tools.service_budget) run on the CPUs kept and hold at most the memory
-kept: what the host keeps for its system is theirs to share, and no more.
+kept: what the host keeps for its system is theirs to share, and no more. Where the CPUs
+cannot be read the memory is kept all the same, whose CPUs are whose stays as it is, and
+the run fails with why.
 
     login-reserve CPUS MEMORY [--no-swap] [--budget SLICE]
                                            keep at least CPUS logical CPUs in whole
@@ -32,7 +34,9 @@ topology.fact): lscpu's labels change with its version; the memory from /proc/me
 https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
 """
 
+import errno
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -59,14 +63,17 @@ TIMEOUT = 60
 
 def cores(root=None):
     """{socket: [core, ...]}, each core the frozenset of its online CPUs, in order of
-    their numbers. A CPU without topology (offline, or gone) counts in none."""
+    their numbers. A CPU without topology (offline, or gone) counts in none; a host has one
+    that counts, so none at all, or a directory that cannot be read, is an OSError."""
     root = Path(root or os.environ.get("SYSFS_CPU", SYSFS))
     online = None
     if (root / "online").is_file():
         online = parse_list((root / "online").read_text())
     by_socket = {}
-    for cpu_dir in root.glob("cpu[0-9]*"):
-        cpu = int(cpu_dir.name[3:])
+    for name in os.listdir(root):  # Path.glob takes one that cannot be read for empty
+        if not re.fullmatch(r"cpu[0-9]+", name):
+            continue
+        cpu, cpu_dir = int(name[3:]), root / name
         if online is not None and cpu not in online:
             continue
         topology = cpu_dir / "topology"
@@ -81,6 +88,8 @@ def cores(root=None):
         if online is not None:
             core = frozenset(core & online)
         by_socket.setdefault(socket, set()).add(core)
+    if not by_socket:
+        raise OSError(errno.ENODATA, "no CPU's socket and core can be read", str(root))
     return {s: sorted(c, key=min) for s, c in sorted(by_socket.items())}
 
 
@@ -128,7 +137,12 @@ def main(argv=None):
         return CANNOT_RUN
 
     def body():
-        kept, left = plan(cores(), want_cpus) if want_cpus else (set(), set())
+        kept, left, unread = set(), set(), ""
+        if want_cpus:
+            try:
+                kept, left = plan(cores(), want_cpus)
+            except OSError as e:
+                unread = f"{e.filename}: {e.strerror}"
         total = mem_total()
         if SHARE * len(left) < len(kept) + len(left) or SHARE * (total - want_memory) < total:
             if not dry:
@@ -142,28 +156,33 @@ def main(argv=None):
         cpus = (
             f"kept for the system {cpu_list(kept)}; people's slices run on {cpu_list(left)}"
             if kept
+            else "the CPUs left as they are"
+            if unread
             else "no CPU kept"
         )
+        budget_cpus = None if unread else cpu_list(kept)
         people = total - memory
         print(
             f"login-reserve: {cpus}; memory kept for the system's services {memory} bytes"
             + (f", everyone's processes together at most {people} bytes" if memory else "")
             + (", which never swap" if no_swap else "")
             + (
-                f"; deepops' services ({budget}) " + " ".join(service_budget.settings(cpu_list(kept), memory))
+                f"; deepops' services ({budget}) " + " ".join(service_budget.settings(budget_cpus, memory))
                 if budget
                 else ""
             )
         )
         if not dry:
             set_slices(
-                cpu_list(left) if kept else "",
+                None if unread else cpu_list(left) if kept else "",
                 memory or "",
                 people if memory else "",
                 no_swap,
                 budget,
-                cpu_list(kept),
+                budget_cpus,
             )
+        if unread:
+            raise CannotRun(f"{unread}: no CPU could be kept for the system")
         return OK
 
     return run_main("login-reserve", body)
@@ -172,13 +191,13 @@ def main(argv=None):
 def set_slices(cpus, memory, people, no_swap, budget=None, kept=""):
     """People's CPUs, the system's memory, everyone's memory together and whether people
     swap, for this boot (--runtime: what this boot found, never a stale figure in /etc for
-    the next); empty is systemd's default (no limit). BUDGET, deepops' services' slice,
-    gets the CPUs KEPT and the system's memory as its bound."""
+    the next); empty is systemd's default (no limit), CPUs of None stay as they are. BUDGET,
+    deepops' services' slice, gets the CPUs KEPT and the system's memory as its bound."""
     if budget:
         service_budget.apply(budget, kept, memory)
         proc.run(["systemctl", "set-property", "--runtime", budget, f"MemoryMin={memory}"], timeout=TIMEOUT)
     for unit, setting in (
-        ("user.slice", f"AllowedCPUs={cpus}"),
+        *([] if cpus is None else [("user.slice", f"AllowedCPUs={cpus}")]),
         ("system.slice", f"MemoryMin={memory}"),
         ("user.slice", f"MemoryMax={people or 'infinity'}"),
         ("user.slice", f"MemorySwapMax={0 if no_swap else 'infinity'}"),

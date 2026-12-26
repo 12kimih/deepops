@@ -6,7 +6,7 @@ import gzip
 import json
 
 from cases.slurm_backup import BOTH, MASKS, a_set
-from judge import Case
+from judge import Case, held_by_another
 
 SUFFIX = "dc=example,dc=internal"
 CONFIG_DUMP, TREE_DUMP = "slapd-0.ldif.gz", "slapd-1.ldif.gz"
@@ -48,6 +48,7 @@ def cases():
         cfg=config(destinations=[{"path": "{dir}/primary", "owner": "backup"}, {"path": "{dir}/b"}]),
     )
     add("beside the controller's sets", files={"primary/slurm/daily/2026-12-26/x": "", "primary/daily/2026-12-20/" + CONFIG_DUMP: "", "primary/daily/2026-12-20/" + TREE_DUMP: "", "primary/daily/2026-12-19/slurm_acct_db.sql.gz": ""})  # fmt: skip
+    add("another run has the lock for good", "restore-test", **held_by_another("work/lock", 1000))
     add("a dump that fails", files={"replies/slapcat.2": "echo part; echo no >&2; exit 5\n"})
     add("a dump that hangs", cfg=config(step_timeout=1), files={"replies/slapcat.1": "exec sleep 9\n"})
     add("no programs at all", fakes="", abrupt="bash says which program is not there")

@@ -155,7 +155,7 @@ pub(crate) fn change<T>(
     say: impl FnOnce(&Document, &Disk) -> T,
 ) -> Result<T, Error> {
     let path = Path::new(&settings.state);
-    Store::in_files().change(path, 0o600, OnFailure::Forget, |map| {
+    Store::in_files().change(path, 0o600, "disk-quota", OnFailure::Forget, |map| {
         let kept = Json::Map(std::mem::take(map));
         let mut document = if kept.truthy() {
             Document::read(&kept)?

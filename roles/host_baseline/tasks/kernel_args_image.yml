@@ -1,0 +1,25 @@
+---
+# The kernel arguments of a node image, for its node set's profile (kernel_args.yml).
+- name: Create the directory of kernel argument records in the image
+  ansible.builtin.file:
+    path: "{{ deepops_kernel_args_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: host_baseline_kernel_args | length > 0
+
+- name: Record the arguments in the image
+  ansible.builtin.copy:
+    dest: "{{ _record }}"
+    content: "{{ host_baseline_kernel_args | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when: host_baseline_kernel_args | length > 0
+
+- name: Remove the record of arguments no longer wanted from the image
+  ansible.builtin.file:
+    path: "{{ _record }}"
+    state: absent
+  when: host_baseline_kernel_args | length == 0

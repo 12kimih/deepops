@@ -38,7 +38,7 @@ upstreams:
         finding: scheduler S13 unverified claim
         until: 2027-01-05
       - id: check-hw-ib
-        text: '"check_hw_ib rate [device]" determines "whether or not an active IB link is present with the specified data rate (in Gb/sec)" (README, Built-in Checks). 1.5.1 reads each port of /sys/class/infiniband as "<device>:<port>" with the first word of its rate file, requires state ACTIVE and phys_state LinkUp, and fails without /sys/class/infiniband_mad/abi_version (ib_umad, which rdma-core loads). deepops writes one line per port up when the facts were read, in that form.'
+        text: '"check_hw_ib rate [device]" determines "whether or not an active IB link is present with the specified data rate (in Gb/sec)" (README, Built-in Checks). 1.5.1 reads each port of /sys/class/infiniband as "<device>:<port>" with the first word of its rate file, requires state ACTIVE and phys_state LinkUp, and fails without /sys/class/infiniband_mad/abi_version (ib_umad, which rdma-core loads). deepops writes one line per port once found up, at the best rate it had, in that form.'
         source: https://raw.githubusercontent.com/mej/nhc/1.5.1/scripts/lbnl_hw.nhc
         code: [roles/nhc/templates/nhc.conf.j2, roles/facts/files/infiniband.fact]
         verdict: conforms
@@ -57,4 +57,4 @@ upstreams:
       nhc_run_test: Runs NHC's own make test during deepops' build; it changes nothing installed.
       nhc_force_reinstall: Rebuilds NHC even when deepops' build record matches; no NHC capability.
       nhc_gpu_check_remapped_rows: Turns on a GPU check deepops adds to NHC (roles/nhc/files/deepops.nhc), not one of NHC's own.
-      nhc_check_infiniband: Writes NHC's own check_hw_ib for each InfiniBand port up when the facts were read; which ports a node needs is deepops' choice, not NHC's.
+      nhc_check_infiniband: Writes NHC's own check_hw_ib for each InfiniBand port once found up; which ports a node needs is deepops' choice, not NHC's.

@@ -8,6 +8,9 @@ pending roles three times, module_utils registered twice).
   pending                        through scripts/deepops/platforms.py ported)
   a size's units                 plugins/module_utils/sizes.py (cluster_tools.sizes on a
                                  host, the size_bytes filter for the roles)
+  the files a pattern names      cluster_tools.files matching, listed: glob takes a
+                                 directory it cannot read for an empty one (enroot's own
+                                 reading of its configuration alone does too)
 """
 
 import re
@@ -31,6 +34,8 @@ RULES = (
      "the size_bytes filter (plugins/filter/byte_sizes.py)"),
     ("a platform's pending roles", re.compile(r"""\[["']pending["']\]|get\(["']pending["']\)"""),
      "scripts/deepops/*.py", set(), "scripts/deepops/platforms.py ported"),
+    ("the files a pattern names", re.compile(r"""glob\.glob\(|\.r?glob\(f?["']"""), "roles/cluster_tools_lib/files/**/*.py",
+     {"roles/cluster_tools_lib/files/cluster_tools/container_conf.py"}, "cluster_tools.files matching or listed"),
 )  # fmt: skip
 
 

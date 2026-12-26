@@ -5,7 +5,7 @@ of jobs is judged run by run: each case starts from the state so many runs left.
 
 import json
 
-from judge import NOW, Case, unreadable
+from judge import NOW, Case, held_by_another, unreadable
 from slack_stub import Fault, World, message
 from slurm_reply import record
 
@@ -52,7 +52,7 @@ class Cases:
     def __init__(self):
         self.found = []
 
-    def add(self, name, job=None, config=None, args=CALL, faults=(), files=None, env=None):
+    def add(self, name, job=None, config=None, args=CALL, faults=(), files=None, env=None, **more):
         slack = world(faults)
         given = {
             "c.json": json.dumps({**CONFIG, **(config or {})}),
@@ -62,7 +62,7 @@ class Cases:
         }
         variables = {k: v for k, v in {**JOB, **(job or {})}.items() if v is not None}
         self.found.append(Case(name=name, program="job_notice", args=args, server=slack, masks=MASKS, files={k: v for k, v in given.items() if v is not None},
-                               env={**variables, **slack.env, "JUDGE_NOW": "{dir}/now", **(env or {})}))  # fmt: skip
+                               env={**variables, **slack.env, "JUDGE_NOW": "{dir}/now", **(env or {})}, **more))  # fmt: skip
 
 
 def lines(add):
@@ -220,6 +220,9 @@ def failures(add):
         },
     )
     add("counted and refused", config=counted, faults=[Fault("chat.postMessage", 0, error="is_archived")])
+    add("counts another has for good", config=counted, **held_by_another("dm.prom.lock", 20))
+    add("another has the open messages for good", **held_by_another("state/jobs.json.lock", 1000))
+    add("counts whose lock anybody may open", config=counted, files={"dm.prom.lock": ""})
     add("counts that cannot be written", config={"dm_metrics": "{dir}/none/dm.prom"})
     for method in ("users.lookupByEmail", "conversations.open", "chat.postMessage"):
         for fault in ({"error": "invalid_auth"}, {"status": 500}, {"how": "gone"}):
@@ -276,6 +279,8 @@ def cases():
 
 
 BREAKS = [
+    ("files", "            raise StillHeld(path, COUNT_WAIT, holder)\n", "            pass\n"),
+    ("files", "COUNT_WAIT = 10", "COUNT_WAIT = 9"),
     ("job_notice", "SHOWN = 15", "SHOWN = 16"),
     ("job_notice", 'if code not in (None, "", "0"):', 'if code not in (None, "0"):'),
     ("job_notice", "* 86400 + sum(", "* 3600 + sum("),

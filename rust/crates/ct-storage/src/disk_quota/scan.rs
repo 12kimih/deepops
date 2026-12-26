@@ -9,14 +9,15 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
 
 use ct_prom::textfile::Series;
+use ct_sys::exits::Failure;
 use ct_sys::{output, signals};
-use ct_text::text::glob_matches;
-use ct_walk::{Clock, Folders, SIZED_TOP, candidate_values, last_use, project_values, walk};
+use ct_walk::{
+    Clock, Folders, SIZED_TOP, candidate_values, last_use, matching, project_values, walk,
+};
 
 use super::config::Config;
 use super::report::{Row, held, login};
 use super::{PROGRAM, Values};
-use crate::bot_serve::joined;
 use crate::fault::Error;
 use crate::names;
 
@@ -143,10 +144,10 @@ pub(super) fn scan(config: &Config, now: f64) -> Result<Values, Error> {
         let device = looked_at(filesystem)
             .map_err(|error| Error::at(filesystem, error))?
             .dev();
-        let bases: Vec<String> = patterns
-            .iter()
-            .flat_map(|pattern| directories(pattern))
-            .collect();
+        let mut bases = Vec::new();
+        for pattern in patterns {
+            bases.extend(directories(pattern)?);
+        }
         let mut folders = Folders::new(&bases);
         let limited = config.people(filesystem);
         let before = if limited.is_empty() {
@@ -226,74 +227,12 @@ pub(super) fn scan(config: &Config, now: f64) -> Result<Values, Error> {
 }
 
 /// The directories a pattern names, no links, in order.
-fn directories(pattern: &str) -> Vec<String> {
-    let mut found = expanded(pattern);
-    found.retain(|path| {
-        let path = names::path(path);
-        path.is_dir() && !path.is_symlink()
-    });
+fn directories(pattern: &str) -> Result<Vec<String>, Failure> {
+    let mut found = matching(pattern)?;
+    found.retain(|path| path.is_dir() && !path.is_symlink());
+    let mut found: Vec<String> = found.iter().map(|p| names::text(p.as_os_str())).collect();
     found.sort_unstable();
-    found
-}
-
-/// `glob.glob(pattern)`: `*`, `?` and `[...]` in any part of a path; a name that starts with a dot
-/// only where the pattern's part does.
-fn expanded(pattern: &str) -> Vec<String> {
-    let magic = |text: &str| text.contains(['*', '?', '[']);
-    let (directory, name) = split(pattern);
-    if !magic(pattern) {
-        let there = if name.is_empty() {
-            names::path(directory).is_dir()
-        } else {
-            looked_at(pattern).is_ok()
-        };
-        return if there {
-            vec![pattern.to_owned()]
-        } else {
-            Vec::new()
-        };
-    }
-    let parents = if directory != pattern && magic(directory) {
-        expanded(directory)
-    } else {
-        vec![directory.to_owned()]
-    };
-    let mut found = Vec::new();
-    for parent in parents {
-        if !magic(name) {
-            let path = joined(&parent, name);
-            let there = if name.is_empty() {
-                names::path(&parent).is_dir()
-            } else {
-                looked_at(&path).is_ok()
-            };
-            found.extend(there.then_some(path));
-            continue;
-        }
-        let shown = if parent.is_empty() { "." } else { &parent };
-        // A directory that cannot be read has no names, as for the shell.
-        let Ok(entries) = std::fs::read_dir(names::path(shown)) else {
-            continue;
-        };
-        for entry in entries.map_while(Result::ok) {
-            let own = names::text(&entry.file_name());
-            if (name.starts_with('.') || !own.starts_with('.')) && glob_matches(&own, name) {
-                found.push(joined(&parent, &own));
-            }
-        }
-    }
-    found
-}
-
-/// `os.path.split`: what is before the last slash, without the slashes at its end unless it is
-/// all slashes, and what is after it.
-fn split(path: &str) -> (&str, &str) {
-    let (head, name) = match path.rfind('/') {
-        Some(at) => path.split_at(at + 1),
-        None => ("", path),
-    };
-    let short = head.trim_end_matches('/');
-    (if short.is_empty() { head } else { short }, name)
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -305,21 +244,6 @@ mod tests {
         assert_eq!(
             [(5, 4, 6), (10, 4, 6), (1, 6, 4)].map(|(f, b, a)| drift(f, b, a)),
             [0, 4, -3]
-        );
-    }
-
-    #[test]
-    fn a_path_is_cut_at_its_last_slash() {
-        let cut = ["/a/b", "/a/b/", "a", "//x", "/a//b"].map(split);
-        assert_eq!(
-            cut,
-            [
-                ("/a", "b"),
-                ("/a/b", ""),
-                ("", "a"),
-                ("//", "x"),
-                ("/a", "b")
-            ]
         );
     }
 }

@@ -42,7 +42,6 @@ settings without it. Python 3.9 or newer, standard library only.
 """
 
 import errno
-import glob
 import os
 import re
 import sys
@@ -51,7 +50,8 @@ import time
 import shutil
 
 from . import config, proc
-from .files import write_textfile
+from .cli import run_main
+from .files import matching, write_textfile
 from .prom import series
 
 CONFIG_KEYS = {"sys_root": str, "textfile": str, "settings": list}
@@ -97,7 +97,7 @@ def run(cfg, fix, out=sys.stdout):
     rows = []
     for setting in cfg["settings"]:
         want, files, off, refused = setting["value"], 0, 0, 0
-        for path in sorted(glob.glob(os.path.join(cfg["sys_root"], setting["path"]))):
+        for path in matching(os.path.join(cfg["sys_root"], setting["path"])):
             files += 1
             try:
                 have = held(path)
@@ -204,7 +204,7 @@ def nvidia_gpus(sys_root):
     """How many NVIDIA GPUs the PCI buses hold, with or without a driver (class 0x03, a
     display controller, of vendor 0x10de; roles/facts' gpus.fact counts the same)."""
     found = 0
-    for device in glob.glob(os.path.join(sys_root, "bus/pci/devices/*")):
+    for device in matching(os.path.join(sys_root, "bus/pci/devices/*")):
         try:
             with open(os.path.join(device, "vendor")) as f, open(os.path.join(device, "class")) as g:
                 found += f.read().strip() == "0x10de" and g.read().startswith(("0x0300", "0x0302"))
@@ -289,9 +289,7 @@ def aspm_off(device):
     kernel where it controls ASPM (the link's knobs); where ACPI kept that control from it
     (FADT: it must not turn ASPM on, and has no knob to turn it off), in the register
     itself, as setpci does: the bits the firmware left on are cleared, the rest kept."""
-    knobs = sorted(
-        glob.glob(os.path.join(device, "link/*_aspm")) + glob.glob(os.path.join(device, "link/*_pcipm"))
-    )
+    knobs = sorted(p for kind in ("aspm", "pcipm") for p in matching(os.path.join(device, f"link/*_{kind}")))
     for knob in knobs:
         with open(knob, "w") as f:
             f.write("0")
@@ -309,7 +307,7 @@ def run_links(sys_root, fix, out=sys.stdout):
     """The PCIe row of a run: ("pcie/aspm", links, off, refused). The far end of a link is
     set before the port above it: L1 goes off downstream first (drivers/pci/pcie/aspm.c)."""
     links = off = refused = 0
-    devices = glob.glob(os.path.join(sys_root, "bus/pci/devices/*"))
+    devices = matching(os.path.join(sys_root, "bus/pci/devices/*"))
     for device in sorted(devices, key=lambda d: (-os.path.realpath(d).count("/"), d)):
         register = link_control(device)
         if register is None:
@@ -374,7 +372,7 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"power-policy: {e}", file=sys.stderr)
         return 2
-    return commands[argv[0]](cfg)
+    return run_main("power-policy", lambda: commands[argv[0]](cfg))
 
 
 if __name__ == "__main__":

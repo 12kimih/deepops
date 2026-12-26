@@ -32,7 +32,7 @@ from ansible_yaml import condition, render  # noqa: E402
 from repo_scan import ansible_files  # noqa: E402
 
 SCRIPT = ROOT / "roles" / "host_baseline" / "files" / "orphan-services"
-ABSENT = ROOT / "roles" / "host_baseline" / "tasks" / "absent.yml"
+ABSENT = ROOT / "roles" / "host_baseline" / "tasks" / "absent_remove.yml"
 PACKAGE_MODULES = {
     f"{prefix}{m}" for prefix in ("", "ansible.builtin.") for m in ("apt", "dnf", "yum", "package")
 }
@@ -242,8 +242,8 @@ class FilesKeptByRecord(unittest.TestCase):
         }
         self.assertEqual(_packages.record_kept_files(record), {"/etc/docker/daemon.json": ["docker"]})
         self.assertEqual(_packages.record_kept_files({}), {})
-        absent = (ROOT / "roles/host_baseline/tasks/absent.yml").read_text()
-        always = absent.split("          always:\n", 1)[1]
+        absent = (ROOT / "roles/host_baseline/tasks/absent_remove.yml").read_text()
+        always = absent.split("      always:\n", 1)[1]
         self.assertIn("loop: \"{{ host_baseline_rpm_kept }}\"", always.split("Refuse a removal that left")[0],
                       "put back also when a package's script failed the removal midway")  # fmt: skip
         self.assertIn("reject('in', host_baseline_rpm_kept)", absent, "a copy put back is never removed")
@@ -260,7 +260,7 @@ class KeptByPattern(unittest.TestCase):
         self.assertEqual(_packages.packages_kept_by_pattern(freed, []), [])
 
     def test_the_removal_marks_them_before_its_plan(self):
-        tasks = (ROOT / "roles/host_baseline/tasks/absent.yml").read_text()
+        tasks = (ROOT / "roles/host_baseline/tasks/absent_remove.yml").read_text()
         self.assertLess(
             tasks.index("packages_kept_by_pattern"),
             tasks.index("Work out what removing them would take with them (Debian)"),
@@ -814,13 +814,7 @@ class DnfAbsentPin(unittest.TestCase):
         ]
         self.assertIn("main", write["insertafter"])
         self.assertIn("_host_baseline_dnf_marker", write["marker"])
-        absent = yaml.safe_load(ABSENT.read_text())
-        [removal] = [
-            b
-            for t in absent
-            for b in t.get("block", [])
-            if b.get("name") == "Remove what of them is on the host"
-        ]
+        [removal] = [b for b in yaml.safe_load(ABSENT.read_text()) if b.get("name") == "Remove what is there"]
         self.assertEqual(removal["module_defaults"], {"ansible.builtin.dnf": {"disable_excludes": "main"}})
 
 

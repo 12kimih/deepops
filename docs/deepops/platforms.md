@@ -29,6 +29,9 @@ when both hold:
   which means its documents were read for it.
 - **Its scenarios pass there.** `scripts/deepops/molecule.py list` runs every scenario
   on every platform its role is not pending on, in that platform's image; CI runs each.
+  A container has its host's kernel, so what builds for or needs the platform's own (the
+  scenarios `molecule.py` excludes with that reason) is shown on a machine of the platform:
+  its playbook run twice there, the second run changing nothing.
 
 Only then does the role leave `pending`. `pending: all` means no role is ported yet.
 

@@ -161,6 +161,9 @@ Three parts of the judge are for what a run of one program with its files cannot
   time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
   that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
   then live ten times as fast, each limit still met before or after the same things.
+- **Several asked at once**: which call came first says nothing where a program asks several hosts at a
+  time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
+  answers by whom it is asked for, not by its turn.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
@@ -313,7 +316,6 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
-| fs_usage, nfsd_usage: bpftrace closes its output and does not end | waited for without a bound | killed after 5 s | a bound on every wait |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
 | disk_quota, scratch_space, shared_data: sizes whose sum is past 8 EiB (a person's sparse files) | counted on | the largest figure, 8 EiB less a byte | a figure has 64 bits, and none may end the run |
@@ -347,7 +349,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | slurm_backup, ldap_backup: "timed out after 0.99995 seconds" where nothing is captured | what was left when the wait began | "after 1 seconds" | - |
 | slurm_backup: the restore test of a bz2 or xz archive | opens it | "file could not be opened successfully" | the program writes gzip alone |
 | package_mirror: extended attributes of the metadata | copied | not copied | the hosts read the mirror by path and nothing sets any; labels and default ACLs are inherited from the directory. Not tried on a host with SELinux |
-| node_recovery: an address past ASCII | looked up in its IDNA form | the run ends with an error and cycles nothing | no node has one, and the error is the safe side |
+| node_recovery: an address past ASCII, or with a part that is empty or too long | looked up in its IDNA form, or refused in the codec's words | asked for as it is, in the C library's words | no node has one; either way it is left alone |
+| slurm_backup, ldap_backup: a dead run's directory that cannot be removed | a line for each entry that stays | one line, for the first | the run goes on either way |
 | maintenance_window: why a rehearsal cannot read the live config | the Python's words | other words | - |
 | rolling_updates: an answer of Prometheus' of success without a result | a traceback | the updates are unknown | as the first row |
 | status_mail: a mail server's refusal | with the name of Python's exception class (`SMTPDataError: (552, b'too big')`) | without it | as the first row |

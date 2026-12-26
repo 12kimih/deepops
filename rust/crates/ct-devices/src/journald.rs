@@ -16,9 +16,8 @@ use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::proc::{Call, outcome};
 use ct_sys::{files, output, time};
 use ct_text::number::{float, parse_float, truncate};
+use ct_walk::matching;
 
-use crate::glob::glob;
-use crate::said::died;
 use crate::values::Values;
 use crate::{log_server, tmpfiles_age};
 
@@ -60,8 +59,8 @@ fn run(textfile: &Path, days: f64, rules: Option<&str>) -> Result<u8, Failure> {
     }
     let mut measured = Values::default();
     if let Some(rules) = rules {
-        let paths = glob(rules);
-        tmpfiles_age::measure(paths.clone(), &mut measured).map_err(|why| died(NAME, &why))?;
+        let paths = matching(rules)?;
+        tmpfiles_age::measure(NAME, paths.clone(), &mut measured)?;
         log_server::measure(&paths, &mut measured)?;
     }
     let mut values = Values::default();

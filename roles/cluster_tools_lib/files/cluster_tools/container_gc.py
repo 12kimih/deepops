@@ -151,8 +151,10 @@ def last_used(path, clock=cleanup.ACCESS):
                 newest = max(newest, cleanup.dir_use(st, clock))
                 try:
                     nxt.extend(os.path.join(p, e) for e in cleanup.names(p))
-                except OSError:
+                except FileNotFoundError:  # gone meanwhile
                     continue
+                except OSError:  # not known, so in use: what it holds may be newer
+                    return time.time()
             else:
                 newest = max(newest, cleanup.last_use(st, clock))
         level = nxt

@@ -31,7 +31,7 @@
     - enroot_install_caps | bool
     - enroot_helpers_off | length > 0
     # There before this run: one installed just now had its script set them.
-    - _enroot_caps_pkg in ansible_facts.packages
+    - _enroot_caps_pkg in enroot_caps_before.packages
 
 # Without the +caps package nothing is to hold any: one a hand `setcap` or an
 # interrupted removal left is taken off, so the switch means what it says.

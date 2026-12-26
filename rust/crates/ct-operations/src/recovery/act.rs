@@ -5,7 +5,6 @@ use ct_slurm::Slurm;
 use ct_sys::exits::Failure;
 use ct_sys::signals;
 use ct_text::number;
-use indexmap::IndexMap;
 
 use super::config::Config;
 use super::look::{Found, Node};
@@ -22,7 +21,7 @@ pub(super) const CAPPED: &str = "node-recovery: left for a person: ";
 /// Cycles each due node (enforce), says what report would, and leaves each capped node DOWN with
 /// its reason; each record gets what was done.
 pub(super) fn act(
-    found: IndexMap<String, Found>,
+    found: Vec<(String, Found)>,
     nodes: &[Node],
     kept: &mut Kept,
     config: &Config,

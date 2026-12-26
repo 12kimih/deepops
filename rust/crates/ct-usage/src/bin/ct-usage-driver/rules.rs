@@ -3,6 +3,7 @@
 use ct_site::Site;
 use ct_site::rules::{load, path};
 use ct_slurm::Slurm;
+use ct_slurm::read::Once;
 use ct_text::Json;
 use ct_usage::rules::{Asked, Measured, Row, exit_status, overview};
 
@@ -20,7 +21,7 @@ fn every(call: &Call) -> Answer {
         site: &site,
         rules: &rules,
         prometheus: prometheus.as_ref(),
-        slurm: &slurm,
+        slurm: Once::of(&slurm),
         now: call.float(5),
     };
     let measured = if call.at(4).truthy() {

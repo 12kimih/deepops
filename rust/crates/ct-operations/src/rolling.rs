@@ -27,6 +27,7 @@ mod round;
 mod step;
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_slurm::Slurm;
@@ -42,6 +43,9 @@ use round::Round;
 use step::{Done, Step};
 
 const NAME: &str = "rolling-updates";
+/// How long a start or a step waits for the other: the start's unit gives it five minutes, and a
+/// step may be diagnosing a node for longer.
+const STATE_WAIT: Duration = Duration::from_secs(240);
 /// The status of a round that may not ask for a node.
 const REFUSED: u8 = 1;
 
@@ -91,7 +95,7 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
         // The timers of the start and of the steps both read, change and write the state: a step
         // that saved what it read before a start would lose the month's round, and a start what it
         // read before a step the node just asked for, so two would drain at once.
-        let _turn = files::hold(&config.state, word, None)?;
+        let _turn = files::alone(&config.state, word, STATE_WAIT)?;
         act(&config, command)
     })
 }

@@ -45,7 +45,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
     }
     run_main(NAME, || {
         let reserve = if release {
-            Reserve::default()
+            Reserve::none()
         } else if let Some(cgroup) = slurmd_cgroup()? {
             slurmd_reserve(&cgroup, flags.contains("--off-spec"))?
         } else {
@@ -69,32 +69,41 @@ fn usage() -> ExitCode {
 }
 
 /// What a host keeps for its system.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Reserve {
-    /// A kernel CPU list; "" is every CPU.
-    pub(crate) cpus: String,
+    /// A kernel CPU list; "" is every CPU, None leaves them as they are.
+    pub(crate) cpus: Option<String>,
     /// In bytes; 0 is no bound.
     pub(crate) memory: i64,
 }
 
 impl Reserve {
+    /// Nothing kept: a slice of it has no bound.
+    pub(crate) fn none() -> Self {
+        Reserve {
+            cpus: Some(String::new()),
+            memory: 0,
+        }
+    }
+
     /// The properties of the slice they are.
-    pub(crate) fn settings(&self) -> [String; 2] {
+    pub(crate) fn settings(&self) -> Vec<String> {
         let memory = match self.memory {
             0 => "infinity".to_owned(),
             bytes => bytes.to_string(),
         };
-        [
-            format!("AllowedCPUs={}", self.cpus),
-            format!("MemoryMax={memory}"),
-        ]
+        let cpus = self.cpus.as_ref().map(|cpus| format!("AllowedCPUs={cpus}"));
+        cpus.into_iter()
+            .chain([format!("MemoryMax={memory}")])
+            .collect()
     }
 }
 
 /// Bounds a slice to what the host keeps, for this boot.
 pub(crate) fn apply(name: &str, slice: &str, reserve: &Reserve) -> Result<(), Failure> {
-    let [cpus, memory] = reserve.settings();
-    systemctl::set(name, slice, &[&cpus, &memory])
+    let settings = reserve.settings();
+    let settings: Vec<&str> = settings.iter().map(String::as_str).collect();
+    systemctl::set(name, slice, &settings)
 }
 
 fn read(path: &Path) -> Result<String, Failure> {
@@ -127,7 +136,7 @@ fn slurmd_reserve(cgroup: &Path, off_spec: bool) -> Result<Reserve, Failure> {
         cpus = cpu_list::shortest(left);
     }
     Ok(Reserve {
-        cpus,
+        cpus: Some(cpus),
         // "max" where nothing bounds it.
         memory: parse_int(&memory)
             .filter(|_| all_digits(&memory))

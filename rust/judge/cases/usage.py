@@ -180,7 +180,7 @@ def of_the_node(add, prom):
         ):  # what the kernel never writes
             add(f"login-node, slice: {name}", "login-node", slices=slices)
     # The CPU between two looks: a second in which the slice used so much.
-    for used, quota in ((100, "800000"), (100, "20000000"), (7, "800000"), (750, "80000000")):
+    for used, quota in ((150, "800000"), (150, "20000000"), (7, "800000"), (750, "80000000")):
         later = {f"cgroup/later-{used}": f"usage_usec {5000000 + used * 1000000}\n"}
         for args in (("-a",), ("--json",)):
             add(f"slice: {used} CPUs of {quota} {args}", *args, prom=prom, slices={**SLICE, "cpu.max": f"{quota} 100000"}, files=later,
@@ -498,6 +498,8 @@ def cases():
 
 
 BREAKS = [
+    ("rules", "    load = slurm.once(load)\n", ""),
+    ("submit_usage", "        load = slurm.once(load)\n", ""),
     ("login_usage", 'f"Login node use of {user}"', 'f"Login use of {user}"'),
     ("usage", '("warn", "warn", "{n} near a limit")', '("warn", "crit", "{n} near a limit")'),
     ("usage", 'return counts or [("all ok", "ok")]', 'return counts or [("all ok", "text")]'),

@@ -12,9 +12,10 @@
 #    branch-pinned with nvidia-driver-pinning-{branch} (installed FIRST).
 #    https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html
 
-- name: Gather installed package facts (Ubuntu)
-  ansible.builtin.package_facts:
-    manager: apt
+- name: Read the installed kernels and drivers (Ubuntu)
+  installed:
+    packages: "{{ ['linux-image-*', 'nvidia-*', 'cuda-drivers*'] + [nvidia_driver_package] | select | list }}"
+  register: nvidia_driver_installed
 
 # Resolved up front so the purge can be skipped when the driver is already installed
 # (re-runs stay idempotent). The modules are built for the kernel flavour the host
@@ -29,7 +30,7 @@
   vars:
     _branch: "{{ nvidia_driver_ubuntu_branch }}"
     _flavoured: "{{ _branch ~ ('-open' if nvidia_driver_kernel_modules == 'open' else '') }}"
-    _kernel_flavour: "{{ ansible_facts.packages | kernel_flavour(deepops_kernel) }}"
+    _kernel_flavour: "{{ nvidia_driver_installed.packages | kernel_flavour(deepops_kernel) }}"
   when: nvidia_driver_install_method == 'ubuntu_repo'
 
 # The package whose presence (at the branch) means this driver is installed.
@@ -46,8 +47,8 @@
 - name: Decide whether the driver switches (Ubuntu, nvidia_repo)
   ansible.builtin.set_fact:
     nvidia_driver_switch: >-
-      {{ (nvidia_driver_target_package | trim) not in ansible_facts.packages
-         or ansible_facts.packages[nvidia_driver_target_package | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
+      {{ (nvidia_driver_target_package | trim) not in nvidia_driver_installed.packages
+         or nvidia_driver_installed.packages[nvidia_driver_target_package | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
   when:
     - nvidia_driver_purge_existing | bool
     - nvidia_driver_install_method == 'nvidia_repo' or nvidia_driver_package | length > 0

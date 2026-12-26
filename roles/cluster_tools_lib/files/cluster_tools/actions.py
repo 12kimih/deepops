@@ -67,10 +67,10 @@ class Ledger:
             self._save(self._load(), now)
 
     def _held(self):
-        """The ledger to this process alone (files.held), in a directory open to nobody else:
+        """The ledger to this process alone (files.alone), in a directory open to nobody else:
         made here, for the lock, the first file in it, makes one with the default mode."""
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), mode=0o700, exist_ok=True)
-        return files.held(self.path, "actions")
+        return files.alone(self.path, "actions", files.COUNT_WAIT)
 
     def _load(self):
         """{login: [action]}; none for a missing ledger, one that is damaged (set aside:

@@ -43,7 +43,7 @@ wave = 1
 crates = "ct-hosts"
 why = "every minute on every node over all of /proc: the most CPU the package takes from jobs"
 modules = [
-  "container_conf", "container_gc", "docker_containers", "egress_metrics", "forbidden", "host_audit", "host_drift",
+  "boots", "container_conf", "container_gc", "docker_containers", "egress_metrics", "forbidden", "host_audit", "host_drift",
   "host_evidence", "login_leftovers", "login_load", "login_procs", "neighbour_metrics", "package_copies",
   "package_files", "deepops_marks", "dpkg_status", "unit_guard", "units_kept", "unix_http",
 ]

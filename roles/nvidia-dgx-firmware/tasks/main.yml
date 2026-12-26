@@ -48,13 +48,15 @@
   # update did: they used to be stopped and disabled for good. docker.socket goes first,
   # or a client's call would start dockerd again in the middle of the flash.
   - name: Read which services run
-    ansible.builtin.service_facts:
+    installed:
+      services: "{{ nv_services | map('regex_replace', '$', '.service') | list }}"
+    register: nv_units
     when: update_firmware
 
   - name: Note the services to stop and start again
     ansible.builtin.set_fact:
       nv_services_stopped: >-
-        {{ nv_services | select('in', ansible_facts.services | dict2items
+        {{ nv_services | select('in', nv_units.services | dict2items
              | selectattr('value.state', 'eq', 'running') | map(attribute='key')
              | map('regex_replace', '[.]service$', '') | list) | list }}
     when: update_firmware

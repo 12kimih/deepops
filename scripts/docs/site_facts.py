@@ -143,6 +143,7 @@ import copy
 import functools
 import importlib
 import importlib.util
+import itertools
 import json
 import re
 import os
@@ -234,6 +235,7 @@ PUBLIC = {
         "gpu_type_defaulted",
         "interactive_jobs",
         "max_cpus_per_gpu",
+        "cpu_jobs_on_gpu_nodes",
         *SUBMIT_RULES,
     },
     "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs", "private_dirs_window", "tmp"},
@@ -482,6 +484,7 @@ _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, 
 _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool.py)
 # Ansible's own, for the mappings a site completes.
 _JINJA.filters["combine"] = ansible_combine
+_JINJA.filters["product"] = itertools.product
 # The system accounts with the site's numbers (roles/system_accounts), the plugin's.
 _JINJA.filters["with_site_numbers"] = _accounts.with_site_numbers
 # The web gateway's URL formula (roles/web_gateway_defaults web_gateway_url), the plugin's.
@@ -1459,6 +1462,56 @@ def submit_policy(p):
     }
 
 
+def cpu_jobs_on_gpu_nodes(config):
+    """The CPUs the jobs without GPUs may hold together on one GPU node, each number once,
+    from the least: what the submit policy refuses a larger request with (roles/slurm
+    _slurm_cpu_partitions, _slurm_partition_cores: a twin's MaxCPUsPerNode, or what
+    RestrictedCoresPerGPU leaves), of every Slurm cluster of the site. None where a node's
+    cores are measured on it and not in the config, so the deploy alone knows the number. []
+    where no such job may run there, nothing limits them, or a site's own slurm.conf
+    template says it."""
+    if not config or _slurm_conf_path(config) != ROLE_SLURM_CONF:
+        return []
+    nodes, out = set(_inventory(config).group_hosts.get("slurm-node", [])), set()
+    group, people = settings(config), set(_inventory(config).group_hosts.get("server-cluster", []))
+    for hosts in slurm_clusters(config):
+        here = {h: {**group, **host_settings(config, h)} for h in hosts if h in nodes}
+        if not here:
+            continue
+        s = next(iter(here.values()))
+        raw = site_vars(config, "group_vars", *GROUPS)
+        own = _resolve(raw.get("slurm_job_submit_policy") or {}, s)
+        parts = [_resolve(p, s) for p in raw.get("slurm_partitions") or []]
+        if own is None or None in parts:
+            raise SystemExit(f"slurm_job_submit_policy, slurm_partitions: a template stays ({hosts[0]})")
+        policy = {**s["slurm_job_submit_policy_defaults"], **own}
+        if policy["gpu_nodes_gpu_only"] or not policy["gpu_nodes_shared"]:
+            continue
+        reserve = _slurm_conf.slurm_node_reserve(
+            here, list(here), people, s.get("cluster_tools_system_reserve_defaults") or {}
+        )
+        records = _slurm_conf.slurm_node_records(here, list(here), complete=False, reserve=reserve)
+        layers = [partition_layer(s)]
+        twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, policy=policy)
+        threads = _slurm_conf.slurm_threads_per_core(here, list(here))
+        cores = _slurm_conf.slurm_partition_cores(
+            records, [*parts, *twins.values()], layers, core_cpus=threads
+        )
+        for name in {str(p["PartitionName"]) for p in parts} & _named(policy["gpu_partitions"]):
+            twin = twins.get(name)
+            found = cores.get(str(twin["PartitionName"]) if twin else name)
+            if found is None and policy["gpu_jobs_use_defaults"]:
+                return None
+            if found and (twin or found["restricted"]):
+                out.add(found["cpu_job_cpus"])
+    return sorted(out)
+
+
+def _named(gpu_partitions):
+    """The partitions of a submit policy's gpu_partitions, each GPU type's one or several."""
+    return {p for parts in gpu_partitions.values() for p in ([parts] if isinstance(parts, str) else parts)}
+
+
 def accounting_spec(config):
     """The site's accounting file (slurm_accounting_file, named under inventory_dir, the
     config itself), as roles/slurm reads it; None when it names none. One it names and this
@@ -1632,6 +1685,7 @@ def facts(config):
             "quota_increase": quota_increase(s),
             "ports_closed": "ingress_policy" in on,
             **submit_policy(s["slurm_submit_policy"]),
+            "cpu_jobs_on_gpu_nodes": cpu_jobs_on_gpu_nodes(config),
             "max_submit_jobs": max_submit_jobs(config),
             "running_limits": running_limits(config),
             "accounting_known": bool(accounting_spec(config)),

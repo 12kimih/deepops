@@ -86,6 +86,8 @@ def cases():
         "*b* _i_",
     ):
         alerts(f"a process called {name!r}", [alert(rule, process=name, host=r"h`1", job_id=name) for rule in RULES])  # fmt: skip
+    for left, outcome in itertools.product(("yes", "", None), OUTCOMES):
+        alerts(f"a change left behind {left!r}, {outcome}", [alert(rule, left_by_change=left, outcome=outcome) for rule in ("unrunnable-job", "gpu-per-node")])  # fmt: skip
     alerts("no process named", [alert(rule, process=None, device=None, job_id=None) for rule in RULES])
     alerts("a rule nobody knows", [alert("new-rule"), alert(""), alert(None), alert("tunnel")])
     alerts("nobody named", [alert("tunnel", None), alert("tunnel", "")])
@@ -124,6 +126,8 @@ def limits(add):
 
 BREAKS = [
     ("person_alerts", 'QUIET = {"unrunnable-job"}', "QUIET = set()"),
+    ("person_alerts", 'if item["rule"] in QUIET and not item["labels"].get(LEFT):', 'if item["rule"] in QUIET:'),
+    ("person_alerts", 'if m.get(LEFT) else ""', 'if m.get(LEFT) and not m.get(OUTCOME) else ""'),
     ("person_alerts", 'REFUSES = {"outbound-connections"}', "REFUSES = set()"),
     ("person_alerts", 'if forbids(item["rule"]) and not item["labels"].get(OUTCOME) else ""', 'if forbids(item["rule"]) else ""'),
     ("person_alerts", 'if m.get("alertstate", "firing") != "firing" or', "if"),

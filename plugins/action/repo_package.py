@@ -104,12 +104,15 @@ was given, it named a package no host has, and the installed one read as claimed
 name nothing, and neither does a delegated install (the fact is the play host's). A
 package file's own name is read from it (dpkg-deb -f, rpm -qp).
 
-An install dnf could not download every package for is run again, as roles/download fetches
-a file (its download_retries and download_delay). dnf asks a repository of one address
-four times for a package, from its first byte each time, and gives up the transaction
-when each broke or stalled: a slow stretch of NVIDIA's servers failed a play at a package
-of 400 MB (2026-12-26). What it did download stays in its cache for the next run
-(dnf.conf(5), keepcache). apt tries again by itself (Acquire::Retries).
+What an install brings is downloaded first, within deepops_package_download_limit
+(roles/deepops_paths) however slow or broken the way to the repository is, and installed
+from the package manager's cache: plugins/packages/bounded.sh, as every apt-get and dnf
+command line of the roles is run. The module has no such limit: apt and dnf both wait for
+ever for a server that sends a few bytes a second, and dnf gives up the whole transaction
+when one package's transfer broke four times (NVIDIA's, 2026-12-26). What is downloaded is
+the transaction the module's preview resolved, each package at its version (fetch_argv);
+a download that did not end in time fails with nothing installed, and any other trouble
+is left for the module to name.
 
 The module is `use` (apt or dnf; default: the host's package manager, as
 ansible.builtin.package finds it), which takes every other argument as given.
@@ -120,7 +123,6 @@ from __future__ import annotations
 import re
 import shlex
 import sys
-import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -138,16 +140,8 @@ from deepops_task_vars import task_var  # noqa: E402
 
 FACT = "deepops_packages_named"
 HELD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "os_updates" / "defaults" / "main.yml"
-DOWNLOAD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "download" / "defaults" / "main.yml"
+BOUNDED = (Path(__file__).resolve().parents[1] / "packages" / "bounded.sh").read_text()
 MODULES = {"apt": "ansible.legacy.apt", "dnf": "ansible.legacy.dnf", "dnf5": "ansible.legacy.dnf5"}
-
-
-def not_downloaded(result):
-    """Whether an install's RESULT is dnf's that could not download a package: the dnf
-    module's message, and nothing installed (the transaction runs once all are here)."""
-    return bool(result.get("failed")) and str(result.get("msg", "")).startswith(
-        "Failed to download packages:"
-    )
 
 
 def preview(result, pending, names):
@@ -334,6 +328,39 @@ def files_argv(files, mark, simulate=False, wait=600):
 def installs_of(simulation):
     """The packages apt's simulation would install or upgrade ("Inst NAME ...")."""
     return re.findall(r"(?m)^Inst (\S+)", simulation or "")
+
+
+# bounded.sh's exit status for a download that did not end in time (timeout(1)'s).
+TIMED_OUT = 124
+# The dnf module's arguments that say where packages come from, as dnf's options.
+DNF_SOURCES = {"enablerepo": "--enablerepo", "disablerepo": "--disablerepo",
+               "disable_excludes": "--disableexcludes", "conf_file": "--config"}  # fmt: skip
+
+
+def fetch_argv(use, args, previewed, wait):
+    """The command line that brings the install the module PREVIEWED with ARGS into the
+    package manager's cache under bounded.sh, or [] when it brings none a repository has:
+    each package at the version resolved, so nothing is resolved anew. dnf passes over
+    one no repository has (a package file on the host): strict=0."""
+    if use == "apt":
+        specs = apt_specs(previewed.get("stdout"))
+        options = ["-o", f"DPkg::Lock::Timeout={wait}", "--no-install-recommends", "--allow-downgrades"]
+        return ["apt-get", "-q", "-y", *options, "install", *specs] if specs else []
+    specs = dnf_transaction.install_set(previewed.get("results"))
+    if use != "dnf" or not specs:
+        return []
+    sources = [
+        f"{option}={','.join(names_of(args[name]))}" for name, option in DNF_SOURCES.items() if args.get(name)
+    ]
+    unchecked = ["--nogpgcheck"] if args.get("disable_gpg_check") else []
+    options = ["--setopt=strict=0", "--setopt=install_weak_deps=0", "--allowerasing"]
+    return ["dnf", "-q", "-y", *sources, *unchecked, *options, "install", *specs]
+
+
+def apt_specs(simulation):
+    """NAME=VERSION of each package apt's simulation would install or upgrade: "Inst NAME
+    [OLD] (NEW ORIGIN [ARCH])", the name with its architecture where that is a foreign one."""
+    return [f"{n}={v}" for n, v in re.findall(r"(?m)^Inst (\S+) (?:\[\S+\] )?\((\S+) ", simulation or "")]
 
 
 def installs_in(use, result):
@@ -525,7 +552,8 @@ class ActionModule(ActionBase):
                 return result
         held = self._held(task_vars) if installs else []
         owned = self._owned(args, task_vars) if held else set()
-        if (refuse or held) and not self._task.check_mode:
+        previewed = {}
+        if installs and not self._task.check_mode:
             # Before anything is installed: the module's own answer to what the install brings,
             # from the package lists the install would read (refreshed first, if asked).
             if args.get("update_cache"):
@@ -548,7 +576,7 @@ class ActionModule(ActionBase):
             if stop:
                 result.update(stop)
                 return result
-        done = self._install(use, args, task_vars)
+        done = self._install(use, args, previewed, task_vars)
         if self._task.check_mode and done.get("failed") and pending:
             done = preview(done, pending, args.get("name", []))
         elif self._task.check_mode and done.get("failed") and removals and use == "apt":
@@ -571,17 +599,21 @@ class ActionModule(ActionBase):
                 self._own(result, args, use, task_vars)
         return result
 
-    def _install(self, use, args, task_vars, sleep=time.sleep):
-        """The module's install, run again while a package was not downloaded."""
-        limits = yaml.safe_load(DOWNLOAD_DEFAULTS.read_text())
-        left = limits["download_retries"]
-        while True:
-            done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
-            if not left or not not_downloaded(done):
-                return done
-            self._display.display(f"repo_package: {done['msg']}: run again ({left} times left)")
-            left -= 1
-            sleep(limits["download_delay"])
+    def _install(self, use, args, previewed, task_vars):
+        """The module's install of what it PREVIEWED, downloaded before and in time."""
+        argv = fetch_argv(use, args, previewed, self._lock_wait(task_vars))
+        if argv:
+            limit = int(task_var(self._templar, task_vars, "deepops_package_download_limit", 3600))
+            fetched = self._execute_module(
+                module_name="ansible.legacy.command",
+                module_args={"argv": ["sh", "-c", BOUNDED, "bounded", str(limit), "--fetch", *argv]},
+                task_vars=task_vars,
+            )
+            if fetched.get("rc") == TIMED_OUT:
+                return {"failed": True, "changed": False, "msg": str(fetched.get("stderr", "")).strip()}
+            if use == "dnf" and fetched.get("rc") == 0:
+                args = {**args, "cacheonly": True}
+        return self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
 
     def _own(self, result, args, use, task_vars):
         """Each named package installed as a dependency, marked installed by the user."""
@@ -699,7 +731,7 @@ class ActionModule(ActionBase):
         if self._task.check_mode:
             result.update(previewed, repo_package_installs=installs_in(use, previewed))
         else:
-            result.update(self._install(use, args, task_vars))
+            result.update(self._install(use, args, previewed, task_vars))
         if not result.get("failed") and not self._task.delegate_to:
             self._note(result, {"name": names}, use, task_vars)
         return result

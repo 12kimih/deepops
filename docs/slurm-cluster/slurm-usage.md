@@ -61,6 +61,42 @@ $ srun --nodes=2 --ntasks-per-node=1 --label hostname
 Inside a batch script it uses the job's allocation; on a login node it makes one of its
 own and waits for it.
 
+## One job, parts of different kinds
+
+`sbatch` takes the parts of a heterogeneous job with a `:` between them, and
+`srun --het-group=<n>` runs a command in one of them. Name the tasks and their CPUs (`-n`,
+`-c`) in each such `srun`: without them a step takes the CPUs a task from the batch script's
+environment, which are the first part's, and may start many more ranks than its own part has
+tasks (measured: 24 for one).
+
+```bash
+#!/bin/bash
+#SBATCH --gres=gpu:4
+#SBATCH hetjob
+#SBATCH --gres=gpu:4 --ntasks=2
+
+srun --het-group=0 -n1 -c$SLURM_JOB_CPUS_PER_NODE_HET_GROUP_0 python serve.py &
+srun --het-group=1 -n2 -c$((SLURM_JOB_CPUS_PER_NODE_HET_GROUP_1 / 2)) python train.py
+wait
+```
+
+The variable holds the part's CPUs on its node; of a part on two nodes it reads `96(x2)`,
+which `${SLURM_JOB_CPUS_PER_NODE_HET_GROUP_1%%[!0-9]*}` cuts to the number.
+
+## "Requested node configuration is not available"
+
+Where `sinfo --version` says 26.05, on a node whose GPUs all hang on one CPU socket (`nvidia-smi topo -m`,
+"NUMA Affinity"), a job of most of its GPUs is refused so when it asks for them by the task
+(`--gpus-per-task=1 -n 8`, `--ntasks-per-gpu=1`) or in all (`--gpus=8 -n 8`): Slurm looks for
+all their CPUs on that socket. Ask for them by the node; the tasks may then still take one
+each:
+
+```bash
+#SBATCH --gres=gpu:8 --ntasks=8
+
+srun --gpus-per-task=1 python train.py
+```
+
 ## Interactive jobs
 
 Where the site allows them:

@@ -2,6 +2,8 @@
 from a stand-in bpftrace that prints what the role's program prints (its maps in text,
 then the end marker)."""
 
+import contextlib
+import io
 import json
 import os
 import struct
@@ -129,6 +131,14 @@ class Run(unittest.TestCase):
             self.assertIn("nfsd_usage_unknown_clients 1", seen[-1])
             self.assertIn("nfsd_usage_up 1", seen[-1])
             self.assertFalse(Path(h.cfg()["textfile"]).exists(), "no frozen counts once it stopped")
+
+    def test_a_bpftrace_that_does_not_start_is_said_in_a_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "config.json")
+            path.write_text(json.dumps(Host(d).cfg(bpftrace="/none/bpftrace")))
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(nfsd_usage.main([str(path)]), 3)
+            self.assertEqual(err.getvalue(), "nfsd-usage: /none/bpftrace: No such file or directory\n")
 
     def test_a_program_that_stops_printing_is_stopped(self):
         with tempfile.TemporaryDirectory() as d:

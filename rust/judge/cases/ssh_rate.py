@@ -4,7 +4,7 @@ records leave in the metrics. A fault of it must let the login in, and never loc
 import json
 import random
 
-from judge import NOW, Case
+from judge import NOW, Case, held_by_another
 
 CONFIG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.6, "refuse_sessions": 5, "block_minutes": 10,
           "block_max_minutes": 1440, "block_factor": 2, "repeat_hours": 24, "exempt_users": ["boss"],
@@ -154,6 +154,17 @@ def cases():
             run(f"{act}: nobody reads what it says", act, many, unread=True),
             run(f"{act}: near midnight", act, blocked(60, 540), at=NOW, env={"TZ": "Etc/GMT-3"}),
         ]  # fmt: skip
+    for act in ("account", "session", "metrics", "lift"):  # a login goes on after so long: the gate's word
+        args = {"args": ("{dir}/config.json", "lift", "kim")} if act == "lift" else {}
+        found.append(
+            run(
+                f"{act}: another run has the record for good",
+                act,
+                many,
+                **args,
+                **held_by_another("state/kim", 10),
+            )
+        )
     # What is said of a refusal.
     for name, config in (
         ("no page", {"docs_url": ""}), ("no growth", {"block_factor": 1}), ("no memory", {"repeat_hours": 0}), ("neither", {"block_factor": None, "repeat_hours": None}),
@@ -232,6 +243,8 @@ def unlisted(at):
 
 
 BREAKS = [
+    ("ssh_rate", "if not taken(self.fd, WAIT):", "if False:"),
+    ("ssh_rate", "WAIT = 5\n", "WAIT = 4\n"),
     ("ssh_rate", 'if "/" in login or login.startswith("."):\n        return 0\n    return account', "return account"),
     ("ssh_rate", 'or not os.environ.get("PAM_USER"):', 'or os.environ.get("PAM_USER") is None:'),
     ("ssh_rate", "if now - t < window]", "if now - t <= window]"),

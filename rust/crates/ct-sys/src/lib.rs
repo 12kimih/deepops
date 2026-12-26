@@ -1,6 +1,7 @@
 //! The host a program runs on: exit statuses, processes, limits, files, accounts, time and output.
 
 pub mod accounts;
+mod at_once;
 pub mod blockdev;
 pub mod digest;
 pub mod exits;
@@ -16,3 +17,5 @@ pub mod signals;
 #[rustfmt::skip]
 mod tables;
 pub mod time;
+
+pub use at_once::at_once;

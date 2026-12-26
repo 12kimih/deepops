@@ -1,6 +1,7 @@
 //! That a destination's file system is there before anything is written.
 
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -37,7 +38,11 @@ fn mount_point(path: &str, fstab: &str) -> Option<String> {
 /// server that was off cancelled the run whole, the other destination's copy with it. The mount
 /// table is read and nothing on it touched: a hung NFS mount would hold the program itself.
 pub(super) fn mounted(path: &str, time: Duration) -> Result<(), Error> {
-    let fstab = fs::read(FSTAB).map_err(|error| Error::file(Path::new(FSTAB), error))?;
+    // A host without one (a container) has no mount to wait for.
+    let fstab = match fs::read(FSTAB) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        fstab => fstab.map_err(|error| Error::file(Path::new(FSTAB), error))?,
+    };
     let fstab = of_file(fstab).map_err(|error| Error::Said(error.to_string()))?;
     let Some(point) = mount_point(path, &fstab) else {
         return Ok(());

@@ -40,10 +40,10 @@
 {% endfor %}
 
 {% endif %}
-{% set ib_ports = (host.local.infiniband | default({})).ports | default([]) | selectattr('state', 'equalto', 'ACTIVE')
-   | selectattr('phys_state', 'equalto', 'LinkUp') | selectattr('link_layer', 'equalto', 'InfiniBand') | list %}
+{% set ib_ports = _nhc_infiniband[host.name].ports %}
 {% if nhc_check_infiniband | bool and ib_ports | length > 0 %}
-# The InfiniBand ports up when the deploy read the node, at their rate in Gb/s (nhc_check_infiniband)
+# The InfiniBand ports once seen up, at the best rate in Gb/s each had. The next deploy
+# reads them here, so a port that is down then is not forgotten (nhc_infiniband_unused).
 {% for port in ib_ports %}
  {{ host.name }} || check_hw_ib {{ port.rate }} {{ port.port }}
 {% endfor %}
@@ -55,8 +55,13 @@
 
 {% endif %}
 {% if nhc_unclean_boots.boots | int > 0 %}
+{% if deepops_image_build | bool %}
+# Whether it keeps crashing is not checked here: its journal is in memory and forgets each
+# boot. The alert HostRebootsOften counts them (roles/prometheus).
+{% else %}
 # A node that keeps crashing takes no more jobs (nhc_unclean_boots)
- {{ host.name }} || check_unclean_boots {{ nhc_unclean_boots.boots }} {{ nhc_unclean_boots.hours }}
+ {{ host.name }} || check_unclean_boots {{ boots_program }} {{ nhc_unclean_boots.boots }} {{ nhc_unclean_boots.hours }}
+{% endif %}
 
 {% endif %}
 # Check that the expected services are up. systemd is asked rather than ps: a

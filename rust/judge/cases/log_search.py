@@ -51,6 +51,7 @@ BREAKS = [
     ("log_search", '".[0-9]*"', '".*"'),
     ("log_search", "glob.escape(queue)", "queue"),
     ("log_search", "except FileNotFoundError:", "except OSError:"),
+    ("files", "        except (FileNotFoundError, NotADirectoryError):\n            continue", "        except OSError:\n            continue"),
     ("log_search", "or int(argv[2]) == 0", ""),
     ("log_search", "argv[2].isdecimal()", "argv[2].isdigit()"),
     ("log_search", "total += os.stat(path).st_size", "total += os.lstat(path).st_size"),

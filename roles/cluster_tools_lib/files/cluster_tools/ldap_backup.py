@@ -34,11 +34,11 @@ import datetime as dt
 import gzip
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 from . import config, proc
 from . import slurm_backup as sets
+from .files import StillHeld
 
 DUMPS = ("slapd-0.ldif.gz", "slapd-1.ldif.gz")
 DIRSRV_DUMPS = ("dirsrv-config.ldif.gz", "dirsrv-data.ldif.gz")
@@ -132,8 +132,7 @@ def backup(cfg):
     timeout = cfg["step_timeout"]
     values = {series("last_run_timestamp_seconds"): stamp}
     failed = False
-    with sets.locked(cfg) as work, tempfile.TemporaryDirectory(prefix="backup-", dir=work) as tmp:
-        staging = Path(tmp)
+    with sets.workspace(cfg, "backup") as staging:
         try:
             files = build(staging, timeout, cfg)
         except sets.FAILURES as exc:
@@ -212,8 +211,8 @@ def restore_test(cfg):
     """Fetch the first destination's newest set, verify it, restore it, count it."""
     timeout = cfg["step_timeout"]
     newest, problems = cfg["destinations"][0]["path"], []
-    with sets.locked(cfg) as work, tempfile.TemporaryDirectory(prefix="restore-", dir=work) as tmp:
-        fetched, scratch = Path(tmp) / "set", Path(tmp) / "server"
+    with sets.workspace(cfg, "restore") as files:
+        fetched, scratch = files / "set", files / "server"
         fetched.mkdir()
         scratch.mkdir()
         try:
@@ -253,7 +252,12 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"ldap-backup: {e}", file=sys.stderr)
         return 2
-    return commands[argv[0]](cfg)
+    try:
+        with proc.unwound():
+            return commands[argv[0]](cfg)
+    except StillHeld as e:
+        print(f"ldap-backup: {e}", file=sys.stderr)
+        return e.status
 
 
 if __name__ == "__main__":

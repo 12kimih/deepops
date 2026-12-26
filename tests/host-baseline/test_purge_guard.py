@@ -723,7 +723,7 @@ class EveryRemovalIsHeld(unittest.TestCase):
                 ):
                     callers.append(path.relative_to(ROOT).as_posix())
                     self.assertTrue(any(includes(t, "purge_plan") for t in flat[:i]), path)
-        self.assertEqual(sorted(callers), ["roles/host_baseline/tasks/absent.yml",
+        self.assertEqual(sorted(callers), ["roles/host_baseline/tasks/absent_remove.yml",
                                            "roles/host_baseline/tasks/purge_removed.yml"])  # fmt: skip
 
     def test_only_the_two_task_files_use_the_module(self):
@@ -754,7 +754,7 @@ class EveryRemovalIsHeld(unittest.TestCase):
         self.assertGreaterEqual(seen, 1)
 
     def test_the_walker_sees_what_the_repository_walks(self):
-        self.assertTrue(any(True for _ in tasks(ROOT / "roles/host_baseline/tasks/absent.yml")))
+        self.assertTrue(any(True for _ in tasks(ROOT / "roles/host_baseline/tasks/absent_remove.yml")))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ use ct_site::facts::{Place, place};
 use ct_site::people::{People, Services};
 use ct_site::{Site, enforcement};
 use ct_slurm::jobs::{Cores, Defaults, Judged, Select, job_ends, off_default, partition_defaults};
+use ct_slurm::placing;
 use ct_slurm::read::{own_partition, parse};
 use ct_slurm::{Kind, Reply};
 use ct_sys::exits::reason;
@@ -163,6 +164,12 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             )
         }
         "own_partition" => own_partition(call.text(0)).into(),
+        "job_unrunnable" => placing::unrunnable(call.at(0), call.at(1).items()).into(),
+        "of_before" => placing::of_before(call.at(0), call.at(1).as_float().unwrap_or(0.0)).into(),
+        "elsewhere" => {
+            let to = placing::elsewhere(call.at(0), call.at(1).items(), call.at(2));
+            Json::List(to.into_iter().map(Json::from).collect())
+        }
         "one_pool" => {
             let kinds = [Kind::Partitions, Kind::Nodes, Kind::Jobs, Kind::Accounting];
             let kind = kinds.into_iter().find(|kind| kind.name() == call.text(0));

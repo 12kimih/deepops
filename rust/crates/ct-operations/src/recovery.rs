@@ -4,17 +4,21 @@
 //! first:
 //!
 //! 1. Slurm has had it `NOT_RESPONDING` for `after_seconds`, counted from the first run that saw
-//!    it so (the state file), never from a guess of Slurm's;
+//!    it so (the state file), never from a guess of Slurm's, and anew from its slurmd's last
+//!    registration;
 //! 2. it is not one a plan or a person holds: no maintenance reservation, no reboot Slurm issued
 //!    or was asked for, no power saving state, and no reason but Slurm's own or this tool's: a
 //!    person or a health check that drained or downed a node may be at its console;
 //! 3. its last cycle, and the last time its BMC did not say the power was on, are
 //!    `cooldown_seconds` ago or more: a node booting is left to boot, and after a power cut that
 //!    boot first checks its file systems;
-//! 4. its operating system answers neither a ping nor a TCP connection to its SSH port: a node
-//!    that answers either is never cycled;
+//! 4. it is silent on every way it is asked: a ping, and a TCP connection to its SSH port, its
+//!    slurmd's and its `node_exporter`'s. Whatever comes back from the node itself is a sign of
+//!    life, a refusal and its firewall's no among them; one that could not be asked on some way
+//!    is not silent either;
 //! 5. its BMC says the chassis power is on: one powered off was switched off on purpose, or has
-//!    lost its power;
+//!    lost its power. That the power is on says nothing of the operating system, so every run for
+//!    five minutes must have found the node silent and its power on;
 //! 6. it was cycled fewer than `max_cycles` times within `window_seconds`: one cycled that often
 //!    is left DOWN for a person, until that person resumes it or sets another reason;
 //! 7. no more than `max_nodes` nodes are due at once: more is a network, a switch, a power feed
@@ -35,9 +39,9 @@ mod state;
 
 use std::collections::HashSet;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::run_main;
-use ct_site::Site;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::{self, write_atomic};
@@ -49,6 +53,9 @@ use config::Config;
 use look::Node;
 
 const NAME: &str = "node-recovery";
+/// How long a run waits for another, a person's beside the timer's, and still ends within what
+/// its unit has.
+const STATE_WAIT: Duration = Duration::from_secs(200);
 const DRY_RUN: &str = "--dry-run";
 
 /// What the first word asks for.
@@ -112,7 +119,7 @@ fn publish(config: &Config, _: Run) -> Result<(), Failure> {
 /// and both cycle it.
 fn run(config: &Config, mode: Run) -> Result<(), Failure> {
     let _turn = match mode {
-        Run::Real => Some(files::hold(&config.state_file, NAME, None)?),
+        Run::Real => Some(files::alone(&config.state_file, NAME, STATE_WAIT)?),
         Run::Dry => None,
     };
     let now = time::now();
@@ -125,8 +132,7 @@ fn run(config: &Config, mode: Run) -> Result<(), Failure> {
     // A node gone from Slurm (renamed, removed) or from the targets is forgotten.
     let there: HashSet<&str> = nodes.iter().map(|node| node.name.as_str()).collect();
     kept.retain(|name, _| config.targets.contains_key(name) && there.contains(name.as_str()));
-    let site = Site::load();
-    let found = look::look(&nodes, &mut kept, config, now, &site)?;
+    let found = look::look(&nodes, &mut kept, config, now)?;
     act::act(found, &nodes, &mut kept, config, now, mode)?;
     if mode == Run::Real {
         state::keep(&mut kept, config, now)?;

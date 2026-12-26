@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use crate::gres::node_gpus;
 use crate::hosts::{expand_ranges, hostnames};
 use crate::read::{Kind, Reply, num};
-use crate::states::{JobState, UNRUNNABLE};
+use crate::states::JobState;
 use crate::tables::QUERIES;
 use crate::tres::Tres;
 
@@ -122,14 +122,6 @@ pub fn waiting(job: &Json) -> Option<(i64, i64)> {
         tasks,
         tasks * Tres::parse(job.get("tres_req_str").text()).count("gres/gpu"),
     ))
-}
-
-/// Whether Slurm judged a job never to run as asked: it waits with reason `BadConstraints` and
-/// priority 0. The same reason at another priority is one partition's passing try.
-pub fn unrunnable(job: &Json) -> bool {
-    JobState::of(job.get("job_state")).has("PENDING")
-        && job.get("state_reason").text() == UNRUNNABLE
-        && num(job.get("priority")) == Some(0)
 }
 
 /// How jobs take a node's CPUs, from slurm.conf's `SelectTypeParameters`. A CPU to Slurm is a
@@ -356,6 +348,14 @@ pub struct Off {
     pub memory: Option<f64>,
 }
 
+impl Off {
+    /// How far from the default it is altogether.
+    fn distance(self) -> f64 {
+        let each = [self.cpu, self.memory].into_iter().flatten();
+        each.map(|share| (1.0 - share).abs()).sum()
+    }
+}
+
 /// Which jobs [`off_default`] judges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Judged {
@@ -393,11 +393,13 @@ impl Cores {
 /// What of a job is not its partition's default. Read from Slurm alone, never from what the
 /// submit policy was told: only a judge apart from both sees them differ.
 ///
-/// A GPU job's CPUs and memory follow from its GPUs by the partition it runs in, that one alone;
-/// one that waits has none yet. A CPU job's memory follows from its CPUs from its submission on,
-/// so a waiting one is judged by any partition it is offered to. A job of two GPU types is root's
-/// alone, a diagnosis of a node of two models, which takes the node whole and is sized by no
-/// default. `defaults` are each partition's over the cluster's ([`Defaults::over`]).
+/// A GPU job's CPUs and memory follow from its GPUs by the partition it runs in. One that waits is
+/// judged where the submit policy sizes it at submission, on nodes whose tasks take whole cores of
+/// several CPUs, by any partition it is offered to; elsewhere Slurm sizes it when it starts. A CPU
+/// job's memory follows from its CPUs from its submission on, so a waiting one is judged by any it
+/// is offered to. A job of two GPU types is root's alone, a diagnosis of a node of two models, which
+/// takes the node whole and is sized by no default. `defaults` are each partition's over the
+/// cluster's ([`Defaults::over`]).
 pub fn off_default(
     job: &Json,
     defaults: &IndexMap<String, Defaults>,
@@ -442,34 +444,61 @@ pub fn off_default(
             },
         };
     }
-    let runs_in = match named.as_slice() {
-        [part] if holds => Some(*part),
-        _ => None,
-    };
-    let default = runs_in.and_then(|part| {
-        let default = defaults.get(part)?;
-        let each = default
-            .cpu_per_gpu
-            .filter(|&each| judged.gpu_jobs && each != 0)?;
-        Some((part, default, each))
-    });
-    let Some((part, default, cpu_per_gpu)) = default else {
+    if !judged.gpu_jobs || (holds && named.len() > 1) {
         return Off::default();
+    }
+    let asks = Asks {
+        cpus,
+        memory,
+        gpus,
+        tasks: num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1),
     };
-    let core = cores.on(part);
-    let want = cpu_per_gpu * core * gpus;
-    // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
-    // rest, in whole cores each.
-    let tasks = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1);
-    let spare = if core > 1 { tasks * core } else { 1 };
-    let of_cpus = || cpu_per_gpu * core * default.mem_per_cpu.unwrap_or(0);
-    let per_gpu = default.mem_per_gpu.filter(|&each| each != 0);
-    let per_gpu = per_gpu.unwrap_or_else(of_cpus);
-    let right = want - spare < cpus && cpus <= want;
-    let memory_wants = (per_gpu != 0).then_some(per_gpu * gpus);
-    Off {
-        cpu: if right { None } else { share(cpus, &[want]) },
-        memory: share(memory, memory_wants.as_slice()),
+    let mut nearest: Option<Off> = None;
+    for part in named {
+        let core = cores.on(part);
+        let default = defaults.get(part).filter(|_| holds || core > 1);
+        let off = default.and_then(|default| asks.off(default, core));
+        // Right in one of them, or not to be told in one, is no fault.
+        let Some(off) = off.filter(|off| *off != Off::default()) else {
+            return Off::default();
+        };
+        if nearest.is_none_or(|before| off.distance() < before.distance()) {
+            nearest = Some(off);
+        }
+    }
+    nearest.unwrap_or_default()
+}
+
+/// What a GPU job holds or asks for.
+struct Asks {
+    cpus: i64,
+    memory: i64,
+    gpus: i64,
+    tasks: i64,
+}
+
+impl Asks {
+    /// What of it is not a partition's default, whose tasks take cores of so many CPUs; None where
+    /// the partition has no default for a GPU's CPUs.
+    fn off(&self, default: &Defaults, core: i64) -> Option<Off> {
+        let cpu_per_gpu = default.cpu_per_gpu.filter(|&each| each != 0)?;
+        let want = cpu_per_gpu * core * self.gpus;
+        // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
+        // rest, in whole cores each.
+        let spare = if core > 1 { self.tasks * core } else { 1 };
+        let right = want - spare < self.cpus && self.cpus <= want;
+        let of_cpus = || cpu_per_gpu * core * default.mem_per_cpu.unwrap_or(0);
+        let per_gpu = default.mem_per_gpu.filter(|&each| each != 0);
+        let per_gpu = per_gpu.unwrap_or_else(of_cpus);
+        let memory_wants = (per_gpu != 0).then_some(per_gpu * self.gpus);
+        Some(Off {
+            cpu: if right {
+                None
+            } else {
+                share(self.cpus, &[want])
+            },
+            memory: share(self.memory, memory_wants.as_slice()),
+        })
     }
 }
 

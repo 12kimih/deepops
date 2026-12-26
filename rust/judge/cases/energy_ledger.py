@@ -348,6 +348,12 @@ def cases():
     for name, files in {"publish": month, "publish with nothing": {}, "publish a broken day": {**month, "ledger/days/2026-12-25.json": "{"}, "publish an old day": {"ledger/days/2025-01-01.json": day_file("2025-01-01"), "ledger/days/2025-01-01.json.bak": ""}}.items():  # fmt: skip
         add(name, ("publish", "{dir}/c.json"), {**files, "ledger/days/readme": "x"})
     add(
+        "publish days nobody may list",
+        ("publish", "{dir}/c.json"),
+        month,
+        prepare=lambda top: (top / "ledger/days").chmod(0),
+    )
+    add(
         "publish on the 1st",
         ("publish", "{dir}/c.json"),
         month,
@@ -389,7 +395,7 @@ BREAKS = [
     (F, "return 1 if failed else 0", "return 0"),
     (F, "        key=_of_host,\n", ""),
     (F, "sorted(measured, key=_of_host)", "sorted(measured)"),
-    (F, "key=lambda r: natural(r[0])", "key=lambda r: r[0]"),
+    (F, "if by_node else natural(r[0])", "if by_node else r[0]"),
     (F, "key=lambda r: host_key(r[0])", "key=lambda r: r[0]"),
     (F, "failed += [first] if _began(cfg) <= first else []", "pass"),
     (F, "failed += [first] if _began(cfg) <= first else []", "failed += [first]"),

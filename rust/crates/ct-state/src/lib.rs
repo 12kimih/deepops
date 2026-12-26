@@ -5,19 +5,23 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 use ct_sys::exits::Failure;
 use ct_sys::kept::{self, Reader};
 use ct_sys::proc::{Call, How};
-use ct_sys::{files, output};
+use ct_sys::{files, output, signals, time};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
 use ct_text::text::{hex, lines, repr, strip};
 
 /// How long the database may take over a statement.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a change waits for another's: longer than a round that asks every host.
+pub const WAIT: Duration = Duration::from_secs(600);
+/// Between two looks whether another thread is done.
+const LOOK: Duration = Duration::from_millis(5);
 /// Who says that a file is damaged, and what then.
 const BOT: &str = "cluster-bot";
 const AFRESH: &str = "starting afresh";
@@ -253,11 +257,13 @@ impl Store {
     }
 
     /// Changes a document in place under one lock for the whole read, change and write, and
-    /// gives what the change gives. Two such rounds that interleaved would lose one.
+    /// gives what the change gives. Two such rounds that interleaved would lose one. No answer
+    /// where another has it for [`WAIT`]; `who` is told to that one.
     pub fn change<T, E: From<Error>>(
         &self,
         path: &Path,
         mode: u32,
+        who: &str,
         on_failure: OnFailure,
         change: impl FnOnce(&mut Map) -> Result<T, E>,
     ) -> Result<T, E> {
@@ -266,9 +272,9 @@ impl Store {
         let mut each = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         let own = Arc::clone(each.entry(whole).or_default());
         drop(each);
-        let _here = own.lock().unwrap_or_else(PoisonError::into_inner);
+        let _here = turn(&own, path)?;
         private_parent(path)?;
-        let _elsewhere = files::lock_beside(path).map_err(Error::File)?;
+        let _elsewhere = files::alone(path, who, WAIT).map_err(Error::File)?;
         let mut document = self.current(path)?;
         let done = change(&mut document);
         if done.is_ok() || on_failure == OnFailure::Keep {
@@ -290,6 +296,23 @@ impl Store {
             };
         }
         Ok(kept::read(path, BOT, AFRESH, Reader::Holding)?.unwrap_or_default())
+    }
+}
+
+/// The turn of this thread among those of the program that change a document.
+fn turn<'l>(own: &'l Mutex<()>, path: &Path) -> Result<MutexGuard<'l, ()>, Error> {
+    let until = time::deadline(WAIT);
+    loop {
+        match own.try_lock() {
+            Ok(turn) => return Ok(turn),
+            // A thread that panicked in a change ended the process; there is no half-changed state.
+            Err(TryLockError::Poisoned(turn)) => return Ok(turn.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= until => {
+                let holder = "another thread of this program";
+                return Err(Error::File(files::still_held(path, WAIT, holder)));
+            }
+            Err(TryLockError::WouldBlock) => signals::sleep(LOOK).map_err(Error::File)?,
+        }
     }
 }
 

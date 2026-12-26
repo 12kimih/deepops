@@ -206,6 +206,7 @@ impl Run<'_> {
     /// what not said. A hold passes up: the caller keeps the cluster closed.
     fn finish(&mut self) -> Result<(), Stop> {
         self.save()?;
+        self.take_back()?;
         let barred = self.logins_barred()?;
         if !barred.is_empty() {
             return Err(Stop::Hold(barred.join("; ")));
@@ -243,6 +244,12 @@ impl Run<'_> {
             Phase::Skipped
         };
         Ok(self.enter(phase, &reasons)?)
+    }
+
+    /// Takes back what a run that was cut off left half done.
+    pub(super) fn take_back(&mut self) -> Result<(), Failure> {
+        let config = self.config;
+        config.works.iter().try_for_each(|work| work.finish(self))
     }
 
     /// Whether `works` would carry nothing: the works began before, so what is left is the proof of
@@ -303,10 +310,11 @@ impl Run<'_> {
     }
 
     /// Closed until an administrator: the window's end far out, the administrators called. One that
-    /// may take nothing more (past its end) is not closed for longer.
+    /// may take nothing more (past its end), or has no reservation of its own (a rehearsal), is not
+    /// closed for longer.
     fn hold(&mut self, why: &str) -> Result<(), Failure> {
         self.log(&format!("held: {why}"))?;
-        let ends = self.may_not_take(None);
+        let ends = self.may_not_take(Some("scontrol"));
         if ends.is_none() && self.keep_closed()? {
             self.say(&text::held(&self.config.title))?;
         }
@@ -322,8 +330,6 @@ impl Run<'_> {
 
     /// The end moved a hold's length from now; whether it moved.
     fn keep_closed(&mut self) -> Result<bool, Failure> {
-        // BUG(port): a rehearsal may not extend, which is refused here, so one that is held ends on
-        // that refusal, its phase still running and why it was held in the journal alone.
         let until = Moment::now().plus(self.config.hold);
         self.extend(until).map_err(Stop::failure)
     }

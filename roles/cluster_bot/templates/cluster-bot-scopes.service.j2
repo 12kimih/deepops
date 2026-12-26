@@ -19,6 +19,8 @@ TimeoutStartSec=2min
 # A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
 Restart=on-failure
 RestartSec={{ deepops_calendar_retry.delay }}
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _cluster_bot_python }} -m cluster_bot.scopes {{ _cluster_bot_config }} {{ node_exporter_prom_dir }} {{ _cluster_bot_scopes_state }}

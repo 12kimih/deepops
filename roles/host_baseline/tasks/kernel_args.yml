@@ -35,33 +35,10 @@
   when: deepops_image_build | bool
 
 - name: Record the kernel arguments the image's nodes boot with
+  ansible.builtin.include_tasks: kernel_args_image.yml
   when: deepops_image_build | bool
   vars:
     _record: "{{ deepops_kernel_args_dir }}/{{ host_baseline_kernel_args_owner }}"
-  block:
-    - name: Create the directory of kernel argument records in the image
-      ansible.builtin.file:
-        path: "{{ deepops_kernel_args_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      when: host_baseline_kernel_args | length > 0
-
-    - name: Record the arguments in the image
-      ansible.builtin.copy:
-        dest: "{{ _record }}"
-        content: "{{ host_baseline_kernel_args | join('\n') }}\n"
-        owner: root
-        group: root
-        mode: "0644"
-      when: host_baseline_kernel_args | length > 0
-
-    - name: Remove the record of arguments no longer wanted from the image
-      ansible.builtin.file:
-        path: "{{ _record }}"
-        state: absent
-      when: host_baseline_kernel_args | length == 0
 
 # Resolved here: inside roles/maintenance the parent role is this one.
 - name: Note the role asking
@@ -75,72 +52,16 @@
   when: _host_baseline_boot_loader | bool
 
 - name: Set the boot loader settings (Debian family)
+  ansible.builtin.include_tasks: kernel_args_debian.yml
   when: ansible_facts.os_family == 'Debian' and _host_baseline_boot_loader | bool
   vars:
     _file: /etc/default/grub.d/deepops-{{ host_baseline_kernel_args_owner }}.cfg
     _wanted: "{{ host_baseline_kernel_args | length > 0 or host_baseline_kernel_args_grub | length > 0 }}"
-  block:
-    - name: Create the grub defaults directory
-      ansible.builtin.file:
-        path: /etc/default/grub.d
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      when: _wanted
-
-    - name: Write the boot loader settings
-      ansible.builtin.copy:
-        dest: "{{ _file }}"
-        content: |
-          # deepops: roles/{{ host_baseline_kernel_args_requester }} ({{ host_baseline_kernel_args_owner }})
-          {% if host_baseline_kernel_args | length > 0 %}
-          GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} {{ host_baseline_kernel_args | join(' ') }}"
-          {% endif %}
-          {% for name, value in host_baseline_kernel_args_grub.items() %}
-          {{ name }}="{{ value }}"
-          {% endfor %}
-        owner: root
-        group: root
-        mode: "0644"
-      when: _wanted
-
-    - name: Remove the boot loader settings no longer wanted
-      ansible.builtin.file:
-        path: "{{ _file }}"
-        state: absent
-      when: not _wanted
-
-    # A source newer than grub.cfg: the defaults, the drop-in directory (a removed
-    # drop-in changes it) or a drop-in in it.
-    - name: Compare the boot configuration with its sources
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          cfg=/boot/grub/grub.cfg
-          [ -e "$cfg" ] || { echo none; exit 0; }
-          for src in /etc/default/grub /etc/default/grub.d /etc/default/grub.d/*.cfg; do
-            [ -e "$src" ] && [ "$src" -nt "$cfg" ] && { echo stale; exit 0; }
-          done
-          echo current
-        executable: /bin/bash
-      register: host_baseline_grub_state
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    # grub-mkconfig (GRUB 2.12) writes grub.cfg.new and checks it with grub-script-check,
-    # then copies it over grub.cfg (`cat grub.cfg.new > grub.cfg`), not a rename, so the
-    # replacement is not atomic: a crash or power loss during that copy can leave a
-    # partly written grub.cfg, newer than its sources, which the check above reads as
-    # current.
-    - name: Rebuild the boot configuration
-      change_command:
-        cmd: update-grub
-      when: host_baseline_grub_state.stdout == 'stale'
 
 # grubby edits every installed kernel's entry; what this role added is recorded, so an
 # argument it no longer wants is taken out again (the Debian drop-in is its own record).
 - name: Set the kernel arguments (RHEL family)
+  ansible.builtin.include_tasks: kernel_args_redhat.yml
   when: ansible_facts.os_family == 'RedHat' and _host_baseline_boot_loader | bool
   vars:
     _record: "{{ deepops_kernel_args_dir }}/{{ host_baseline_kernel_args_owner }}"
@@ -149,83 +70,6 @@
       {{ host_baseline_grubby.stdout_lines | select('match', '^args=')
          | map('regex_replace', '^args="?(.*?)"?$', '\1') | map('split') | list }}
     _unwanted: "{{ _recorded | difference(host_baseline_kernel_args) }}"
-  block:
-    - name: Read what this role added before
-      ansible.builtin.slurp:
-        src: "{{ _record }}"
-      register: host_baseline_kernel_args_record
-      failed_when: false
-
-    - name: Read the installed kernels' arguments
-      ansible.builtin.command:
-        argv: [grubby, --info=ALL]
-      register: host_baseline_grubby
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    - name: Add the kernel arguments to every installed kernel
-      change_command:
-        argv: [grubby, --update-kernel=ALL, "--args={{ host_baseline_kernel_args | join(' ') }}"]
-      when: >-
-        host_baseline_kernel_args | length > 0
-        and (_kernels | map('intersect', host_baseline_kernel_args) | map('length') | min) < host_baseline_kernel_args | length
-
-    - name: Take out the kernel arguments no longer wanted
-      change_command:
-        argv: [grubby, --update-kernel=ALL, "--remove-args={{ _unwanted | join(' ') }}"]
-      when: _unwanted | length > 0 and (_kernels | map('intersect', _unwanted) | map('length') | max) > 0
-
-    - name: Create the directory of kernel argument records
-      ansible.builtin.file:
-        path: "{{ _record | dirname }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      when: host_baseline_kernel_args | length > 0
-
-    - name: Record the kernel arguments this role added
-      ansible.builtin.copy:
-        dest: "{{ _record }}"
-        content: "{{ host_baseline_kernel_args | join('\n') }}\n"
-        owner: root
-        group: root
-        mode: "0644"
-      when: host_baseline_kernel_args | length > 0
-
-    - name: Remove the record of kernel arguments no longer wanted
-      ansible.builtin.file:
-        path: "{{ _record }}"
-        state: absent
-      when: host_baseline_kernel_args | length == 0
-
-    # RHEL reads no grub.d: the other settings go in a block of their own in the defaults.
-    - name: Set the other boot loader settings
-      ansible.builtin.blockinfile:
-        path: /etc/default/grub
-        marker: "# {mark} deepops {{ host_baseline_kernel_args_owner }}"
-        block: |
-          {% for name, value in host_baseline_kernel_args_grub.items() %}
-          {{ name }}="{{ value }}"
-          {% endfor %}
-        state: "{{ 'present' if host_baseline_kernel_args_grub | length > 0 else 'absent' }}"
-
-    - name: Compare the boot configuration with its defaults
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          cfg=/boot/grub2/grub.cfg
-          [ -e "$cfg" ] || { echo none; exit 0; }
-          [ /etc/default/grub -nt "$cfg" ] && echo stale || echo current
-        executable: /bin/bash
-      register: host_baseline_grub2_state
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    - name: Rebuild the boot configuration
-      change_command:
-        cmd: grub2-mkconfig -o /boot/grub2/grub.cfg
-      when: host_baseline_grub2_state.stdout == 'stale'
 
 - name: Ask for a reboot for the kernel arguments
   ansible.builtin.include_role:

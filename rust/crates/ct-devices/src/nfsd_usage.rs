@@ -28,7 +28,6 @@ use indexmap::{IndexMap, IndexSet};
 
 use crate::accounts::Logins;
 use crate::probe::{Asked, Probe, Silence, device, map_row};
-use crate::said::unforeseen;
 
 const NAME: &str = "nfsd-usage";
 const USAGE: &str = "    nfsd-usage CONFIG.json            run the probe, write the textfile every print, until stopped
@@ -107,7 +106,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
         match done {
             // The service manager's stop is an end like any other.
             Err(Failure::Stopped { signal: 15 }) => Ok(OK),
-            done => done.map_err(|failure| unforeseen(NAME, failure)),
+            done => done,
         }
     })
 }

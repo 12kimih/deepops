@@ -10,12 +10,12 @@ use ct_slurm::{Kind, acting};
 use ct_sys::exits::Failure;
 use ct_sys::proc::Done;
 use ct_sys::signals;
-use ct_text::text::{lines, strip, words};
+use ct_text::text::{lines, words};
 
 use super::host;
 use super::jobs::{Job, Need, by_owner, covered, in_order};
 use super::moment::Moment;
-use super::run::{Leave, Run};
+use super::run::Run;
 use super::state::Key;
 use super::stop::Stop;
 
@@ -81,25 +81,18 @@ impl Run<'_> {
             let note = format!("on {mode}: {what} would be cancelled ({ids}); none was");
             return Ok(self.note(&note)?);
         }
-        let leave = self.take(&format!("cancel {what}"), Some("scontrol"))?;
-        self.step(&format!("cancel {what}"))?;
-        // Each marked first, as every cancel of the cluster's: the person's message after is the
-        // one notice of it. A mark that fails is said; the cancel goes on.
-        for job in &targets {
-            if let Err(why) = mark(job, &leave) {
-                let id = &job.id;
-                self.note(&format!("marking job {id} before its cancel failed: {why}"))?;
-            }
-            signals::check()?;
-        }
-        // The marks may have taken a while.
         let leave = self.take(&format!("cancel {what}"), Some("scancel"))?;
+        self.step(&format!("cancel {what}"))?;
+        // Marked by the same request, as every cancel of the cluster's: the person's message after
+        // is the one notice of it. A request for each mark took minutes for thousands of jobs,
+        // which ran on meanwhile.
+        let mark = format!("--admin-comment={}", rule_cancel_comment(RULE));
         let addresses = targets
             .iter()
             .map(|job| acting::address(&job.record, On::Running));
         let addresses: Result<Vec<String>, _> = addresses.collect();
         let addresses = addresses.map_err(Failure::from)?;
-        let mut argv = vec!["scancel"];
+        let mut argv = vec!["scancel", &mark];
         argv.extend(addresses.iter().map(String::as_str));
         let done = host::taking(&leave, &argv);
         signals::check()?;
@@ -241,20 +234,5 @@ impl Run<'_> {
                 "the reservation {name} could not be removed: {why}"
             ))),
         }
-    }
-}
-
-/// Writes into a job that a rule of the cluster's cancelled it.
-fn mark(job: &Job, leave: &Leave) -> Result<(), String> {
-    let address = acting::address(&job.record, On::Running).map_err(|error| error.to_string())?;
-    let (id, comment) = (
-        format!("JobId={address}"),
-        format!("AdminComment={}", rule_cancel_comment(RULE)),
-    );
-    let done = host::taking(leave, &["scontrol", "update", &id, &comment]);
-    if done.status == 0 {
-        Ok(())
-    } else {
-        Err(strip(&why(&done)).to_owned())
     }
 }

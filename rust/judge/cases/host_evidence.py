@@ -232,6 +232,7 @@ def gpus(out):
     h.program("nvidia-smi", SMI)
     out.add("nvidia-smi without a card", config(h))
     h.put("proc/driver/nvidia/gpus/x", "")  # the directory, with something in it
+    out.add("nvidia-smi and what is no card", config(h))
     for name, smi in {"fails": "echo 'no devices' >&2; exit 9", "says nothing": "", "says odd bytes": "printf 'GPU-aaa, 900, 1\\377\\n\\r\\nGPU\\r, 1'",
                       "is killed": "kill -9 $$"}.items():  # fmt: skip
         h = Host()
@@ -808,6 +809,7 @@ def tables(out):
     }.items():
         out.add(f"tables: {name} held", host(f"printf '{held}'\n", both))
     out.add("tables: nft fails", host("exit 1\n", both))
+    out.add("tables: notes nobody may list", host("echo asked\n", both), host=["at\tlist\trun\t1\terrno\t13"])
     out.add("tables: nothing loaded", host("echo asked\n", {"other": "yes"}))
 
 
@@ -1327,6 +1329,11 @@ def loads(out):
     )
     host("no shared storage", du, mounts="")
     host(
+        "a du on a disk of the host's own",
+        du,
+        mounts="/dev/sda / ext4 rw 0 0\n/dev/sdb /run/data xfs rw 0 0\nfs /data gpfs rw 0 0\n",
+    )
+    host(
         "a du on a filesystem that does not answer",
         lambda h: (h.dead("/run/dead"), du(h, where="/run/dead/x")),
         mounts="srv:/x /run/dead nfs4 rw 0 0\n",
@@ -1552,6 +1559,7 @@ BREAKS = [
     ("login_leftovers", "        and parent.comm != \"systemd\"\n", ""),
     ("login_leftovers", "for p in reversed(f.procs)]", "for p in f.procs]"),
     ("login_leftovers", "return day if day and day <= today else None", "return day if day and day < today else None"),
+    ("login_load", "fields[2] in filesystems", "fields[2]"),
     ("login_load", "unescape_mount(fields[1])", "fields[1].replace(\"\\\\040\", \" \")"),
     ("host_evidence", " + count.get(\"hugetlb\", 0)", ""),
     ("login_load", "if said and said[0] & os.O_DIRECTORY:", "if said:"),

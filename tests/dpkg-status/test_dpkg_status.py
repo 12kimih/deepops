@@ -141,7 +141,8 @@ class Readers(unittest.TestCase):
         })  # fmt: skip
         self.assertEqual(got, ["ufw", "acpid"])
         unmarked = task(
-            "roles/host_baseline/tasks/absent.yml", "Note the needed packages still marked automatic (Debian)"
+            "roles/host_baseline/tasks/absent_remove.yml",
+            "Note the needed packages still marked automatic (Debian)",
         )
         got = render(unmarked["set_fact"]["host_baseline_unmarked"], {
             "host_baseline_needed": self.lines(CAPTURED_ARCH + "rc  old 1\n"),

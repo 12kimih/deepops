@@ -1,6 +1,7 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
 reading the state a program keeps so one that cannot be read is never taken for none and
-written over (read_state, take_state); moving an entry out of a directory others write in
+written over (read_state, take_state); listing a directory so one that cannot be read is
+never taken for an empty one (listed, matching); moving an entry out of a directory others write in
 only if it is the one looked at (rename_seen), never over one somebody made meanwhile
 (rename_new); and making a directory or a link for a person where they write, given to
 them only as the one made (made_directory, made_link). Python 3.9 or newer, standard
@@ -10,6 +11,8 @@ library only.
 import ctypes
 import errno
 import fcntl
+import fnmatch
+import glob
 import json
 import os
 import stat
@@ -19,6 +22,7 @@ import time
 from contextlib import contextmanager
 
 from . import dates, prom
+from .exits import NoAnswer
 
 
 def write_atomic(path, text, mode=0o644):
@@ -149,6 +153,27 @@ def listed(directory, suffix):
     return [os.path.join(directory, name) for name in sorted(names) if name.endswith(suffix)]
 
 
+def matching(pattern):
+    """The paths PATTERN (glob's) matches, sorted, none where there is no directory to look
+    in. A directory it has to list and that cannot be read raises its OSError: glob.glob
+    takes it for an empty one, and what is judged by its files is then found well."""
+    if not glob.has_magic(pattern):
+        return [pattern] if os.path.lexists(pattern) else []
+    head, name = os.path.split(pattern)
+    out = []
+    for here in matching(head) if glob.has_magic(head) else [head]:
+        if not glob.has_magic(name):
+            out += [p for p in [os.path.join(here, name)] if os.path.lexists(p)]
+            continue
+        try:
+            names = os.listdir(here or os.curdir)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        shown = names if name.startswith(".") else [n for n in names if not n.startswith(".")]
+        out += [os.path.join(here, n) for n in fnmatch.filter(shown, name)]
+    return sorted(out)
+
+
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):
     """Rename SRC to DST (each relative to its directory descriptor, when given), which must
     not be there: FileExistsError when it is. A plain rename replaces what somebody makes at
@@ -268,9 +293,12 @@ def count_in_textfile(path, add=None, put=None, first=None, drop=()):
     (returned: those that were there), the rest kept: read back with prom.parse, written with
     write_atomic, under a lock beside it (PATH.lock), so the runs of one producer never
     lose each other's counts. Counters start again from 0 after the file is gone (a
-    reboot of a tmpfs, a component removed), which Prometheus' rate and increase allow."""
-    with open(path + ".lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    reboot of a tmpfs, a component removed), which Prometheus' rate and increase allow.
+    StillHeld when another run has it for COUNT_WAIT seconds: a count is written in no time,
+    and what it counts is not to wait for it."""
+    with _locked(path + ".lock", path, "count", COUNT_WAIT) as holder:
+        if holder:
+            raise StillHeld(path, COUNT_WAIT, holder)
         values = prom.parse(read_textfile(path))
         for k, n in (add or {}).items():
             values[k] = _number(values.get(k, 0)) + n
@@ -281,15 +309,47 @@ def count_in_textfile(path, add=None, put=None, first=None, drop=()):
         return dropped
 
 
-def _lock_file(path):
-    """The lock file PATH open, made where missing: its directory's owner's, mode 0600. Whoever
-    can open a file can hold its lock, reading being enough, so one that others may read is
-    closed to them; and one root made is the account's whose state it guards, or that
-    account's own runs could not open it."""
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+# How long a count waits for another run's.
+COUNT_WAIT = 10
+
+
+class StillHeld(NoAnswer, OSError):
+    """Another process had the lock of PATH for all of WAIT seconds; HOLDER is what it says of
+    itself. An OSError too: whoever goes on without a file it cannot write goes on here."""
+
+    def __init__(self, path, wait, holder):
+        super().__init__(f"{path} is still held after {wait} s by {holder}")
+
+    __str__ = Exception.__str__
+
+
+def taken(lock, wait):
+    """Whether the lock of the open file LOCK is this process' alone now, asked for WAIT
+    seconds at most."""
+    until, pause = time.monotonic() + wait, 0.001  # most are held for no longer
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                return False
+        time.sleep(pause)
+        pause = min(2 * pause, 0.2)
+
+
+def _lock_file(lock_path, path):
+    """The lock file LOCK_PATH of PATH open, made where missing, mode 0600. Whoever can open a
+    file can hold its lock, reading being enough, so one that others may read is closed to
+    them; and one root made is given to the account whose PATH is, or that account's own
+    runs could not open it: the directory's owner, and where several accounts write in it
+    (the textfiles of the producers that are not root) the owner of PATH itself."""
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         st, me = os.fstat(fd), os.geteuid()
         owner = os.stat(os.path.dirname(os.path.abspath(path)))
+        if owner.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            owner = os.stat(path) if os.path.exists(path) else st
         if me == 0 and st.st_uid != owner.st_uid:
             os.fchown(fd, owner.st_uid, owner.st_gid)
         if me in (0, st.st_uid) and stat.S_IMODE(st.st_mode) != 0o600:
@@ -301,35 +361,42 @@ def _lock_file(path):
 
 
 @contextmanager
-def held(path, who, wait=None):
-    """PATH (a state file) held by this process alone while the block runs: an exclusive
-    flock on PATH.lock, made beside it (_lock_file, with its directory). Yields "" once
-    held, or the holder's own words when another process still has it after WAIT
-    seconds (None: as long as it takes). The holder's words (WHO, the PID, since when) are
-    written into the lock file. The lock goes with the process, however it ends. A
-    state read, changed and written back under it never loses another process's
-    change: every writer of a state file takes it around its load, act and save."""
-    lock_path = path + ".lock"
-    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
-    with open(_lock_file(lock_path), "r+") as lock:
-        if wait is None:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        else:
-            deadline = time.monotonic() + wait
-            while True:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        yield lock.read().strip() or "another process"
-                        return
-                    time.sleep(0.2)
+def _locked(lock_path, path, who, wait):
+    """held() with the lock file LOCK_PATH, in a directory that is there."""
+    with open(_lock_file(lock_path, path), "r+") as lock:
+        if not taken(lock, wait):
+            yield lock.read().strip() or "another process"
+            return
         lock.truncate(0)
         since = dates.minute(time.time())
         lock.write(f"`{who}`, PID {os.getpid()}, since {since}")
         lock.flush()
         yield ""
+
+
+@contextmanager
+def held(path, who, wait):
+    """PATH (a state file) held by this process alone while the block runs: an exclusive
+    flock on PATH.lock, made beside it (_lock_file, with its directory). Yields "" once
+    held, or the holder's own words when another process still has it after WAIT
+    seconds: nobody waits without an end. The holder's words (WHO, the PID, since when) are
+    written into the lock file. The lock goes with the process, however it ends. A
+    state read, changed and written back under it never loses another process's
+    change: every writer of a state file takes it around its load, act and save."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with _locked(path + ".lock", path, who, wait) as holder:
+        yield holder
+
+
+@contextmanager
+def alone(path, who, wait, lock_path=None):
+    """held(), for whoever can do nothing without it: StillHeld where another process has PATH
+    for WAIT seconds. LOCK_PATH: the lock file, where it is not PATH.lock."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with _locked(lock_path or path + ".lock", path, who, wait) as holder:
+        if holder:
+            raise StillHeld(path, wait, holder)
+        yield
 
 
 def _number(value):

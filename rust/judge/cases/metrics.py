@@ -19,12 +19,13 @@ from cases.sq import (
     scene,
     value,
 )
+from cluster_tools import slurm
 
 # The queue's stand-in serves no partitions in text.
 SCONTROL = """[ -z "$FAKE_FAIL" ] || { echo "$FAKE_FAIL" >&2; exit 1; }
 [ -z "$FAKE_SLURM_SLEEP" ] || sleep "$FAKE_SLURM_SLEEP"
 case "$*" in *nodes*) exec cat "$FIXTURES/nodes.json";; *jobs*) exec cat "$FIXTURES/jobs.json";; *config*) exec cat "$FIXTURES/config.json";;
-*"show partition -o"*) exec cat "$FIXTURES/partitions.txt";; esac
+*"show partition -o"*) exec cat "$FIXTURES/partitions.txt";; *partitions*) exec cat "$FIXTURES/partitions.json";; esac
 echo "unsupported call: $*" >&2; exit 1
 """
 PARTITIONS = """PartitionName=big Nodes=n1 TotalNodes=1 JobDefaults=DefCpuPerGPU=12 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED
@@ -144,6 +145,7 @@ def cases():
     failures(add, busy)
     node_cases(add)
     job_cases(add)
+    over_the_cpus(add)
     off_default(add)
     # One that is no UTF-8 is a traceback, on what no site writes.
     for name, conf in {"NVML": "AutoDetect=nvml\nNodeName=gpu[1-4] Name=gpu File=/dev/nvidia[0-7]\n", "in other letters": "autodetect = NVML  # found\n", "files alone": "Name=gpu File=/dev/nvidia0\n", "nothing": "", "off": "AutoDetect=off\n", "a comment": "#AutoDetect=nvml\n", "off after": "AutoDetect=nvml\nAutoDetect=off\n",
@@ -299,6 +301,37 @@ def job_cases(add):
     add("jobs that wait", cluster(waiting))
 
 
+def over_the_cpus(add):
+    """Jobs without GPUs that wait for more CPUs than their partitions leave them on a node."""
+
+    def partition(name, most=None, total=2, **more):
+        blank = dict.fromkeys(slurm.FIELDS["partitions"], "")
+        return {**blank, "name": name, "nodes": {"total": total}, "maximums": {} if most is None else {"cpus_per_node": value(most)}, **more}  # fmt: skip
+
+    parts = [partition("small"), partition("small.cpu", 8), partition("big"), partition("big.cpu", 28), partition("free"), partition("alone.cpu", 1)]  # fmt: skip
+    asks = [("small", "cpu=12", 1, 12), ("small", "cpu=8", 1, 8), ("small,big", "cpu=12", 1, 12), ("small,big", "cpu=29", 1, 29), ("small,free", "cpu=12", 1, 12), ("small", "cpu=16", 16, 1), ("small", "cpu=17", 17, 1), ("small", "cpu=18", 2, 9),
+            ("small", "cpu=12,gres/gpu=1", 1, 12), ("gone", "cpu=12", 1, 12), ("small.cpu", "cpu=12", 1, 12), ("", "cpu=12", 1, 12), ("alone.cpu", "cpu=12", 1, 12), ("small", "cpu=12", 1, 1)]  # fmt: skip
+    for reason in ("PartitionCpuLimit", "PartitionConfig", "Resources"):
+        waiting = [
+            job(
+                n,
+                "PENDING",
+                part,
+                f"{tres},mem=1G",
+                state_reason=reason,
+                tasks=value(tasks),
+                cpus_per_task=value(each),
+            )
+            for n, (part, tres, tasks, each) in enumerate(asks, 1)
+        ]
+        running = job(99, partition="small", tres="cpu=99,mem=1G", state_reason=reason)
+        files = cluster([*waiting, running])
+        files["slurm/partitions.json"] = json.dumps({"meta": {}, "errors": [], "partitions": parts})
+        add(f"jobs over the CPUs of their partition, {reason}", files)
+    lone = cluster([job(1, "PENDING", "small", "cpu=12,mem=1G", state_reason="PartitionConfig")])
+    add("the partitions do not answer", lone, abrupt="a reply that is not there")
+
+
 def off_default(add):
     """Each job against its partition's defaults."""
     halved = "cpu=96,mem=435G,node=1,gres/gpu=4,gres/gpu:{}=4"
@@ -308,6 +341,20 @@ def off_default(add):
             job(19, partition="", tres="cpu=4,mem=1G,gres/gpu=1"), job(20, "PENDING", "cpu", "cpu=3,mem=1.5G", array_job_id=value(20), array_task_string="1-3"), job(21, tres="cpu=95,mem=861.3G,gres/gpu=4,gres/gpu:x=4"), job(22, tres="cpu=97,mem=879G,gres/gpu=4,gres/gpu:x=4")]  # fmt: skip
     site = {"submit_policy": POLICY}
     of_the_cluster(add, site)
+    # Two threads a core: the policy sizes a job at its submission, for any partition it is offered to.
+    offers = ("big", "small", "whole", "big,small", "small,big", "big,cpu", "big,none", "big,small,whole", "")
+    asked = ("cpu=192,mem=1740G", "cpu=128,mem=1160G", "cpu=120,mem=1160G", "cpu=192,mem=870G", "cpu=160,mem=1450G", "cpu=1,mem=9280M", "cpu=64,mem=512000M")  # fmt: skip
+    offered = [
+        job(100 * i + j, "PENDING", parts, f"{tres},gres/gpu=8", tasks=value(1 + j % 3))
+        for i, parts in enumerate(offers)
+        for j, tres in enumerate(asked)
+    ]
+    for name, select in {"whole cores": ("CR_ONE_TASK_PER_CORE",), "one thread": ("CR_CORE",)}.items():
+        add(f"GPU jobs that wait, {name}", cluster(offered, select=select), site=site)
+    one_right = job(1, "PENDING", "big,small", "cpu=128,mem=1160G,gres/gpu=8", tasks=value(1))
+    add("a GPU job that waits, right in one of two", cluster([one_right]), site=site)
+    for name, on in {"for GPU jobs": {"gpu_jobs_use_defaults": True}, "for CPU jobs": {"cpu_jobs_use_default_memory": True}}.items():  # fmt: skip
+        add(f"GPU jobs that wait, a policy {name}", cluster(offered), site={"submit_policy": on})
     # A waiting job's memory halfway between two partitions' (4320 and 9280 MiB a CPU): the smaller.
     for offered in ("cpu,small", "small,cpu"):
         halfway = job(1, "PENDING", offered, "cpu=2,mem=13600M")
@@ -385,7 +432,20 @@ PartitionName=nothing Nodes=n1 JobDefaults=DefCpuPerGPU=0 DefMemPerCPU=0 MaxMemP
 
 
 BREAKS = [
-    ("metrics", ' or slurm.num(job.get("restart_cnt"))', ""),
+    ("slurm", ' or bool(num(job.get("restart_cnt")))', ""),
+    ("slurm", "or not (holds or core > 1):", "or not holds:"),
+    ("slurm", "or not (holds or core > 1):", "or False:"),
+    ("slurm", "(holds and len(named) > 1)", "len(named) > 1"),
+    ("slurm", "return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()))", "return found[0]"),
+    ("slurm", "sum(abs(1 - share) for share in off.values())", "sum(off.values())"),
+    ("slurm", "        if not off:\n            return {}\n", "        if not off:\n            continue\n"),
+    ("slurm", 'return judged or over_cpu_limit(job, partitions)', "return judged"),
+    ("slurm", "all(p and cpus_over(job, p) for p in named)", "any(p and cpus_over(job, p) for p in named)"),
+    ("slurm", "return on_one > limit or cpus > limit *", "return on_one > limit or False and cpus > limit *"),
+    ("slurm", 'on_one = cpus if (num(job.get("tasks")) or 1) <= 1 else', "on_one = 0 if False else"),
+    ("vocab", '{"PartitionCpuLimit", "PartitionConfig"}', '{"PartitionCpuLimit"}'),
+    ("metrics", "if slurm.job_unrunnable(job, partitions):", "if slurm.job_unrunnable(job):"),
+    ("metrics", 'slurm.load("partitions")["partitions"] if over else ()', 'slurm.load("partitions")["partitions"]'),
     ("slurm", 'or sum(k.startswith("gres/gpu:") for k in tres) > 1:', "or False:"),
     ("slurm", 'out["DefMemPerCPU"] = num(conf.get("DefMemPerCPU"))', "pass"),
     ("slurm", 'for item in conf.get("JobDefaults") or []:', "for item in []:"),
@@ -403,7 +463,7 @@ BREAKS = [
     ("metrics", 'found = kind[1].lower() == "nvml"', "found = True"),
     ("metrics", 'if kind and re.search(r"(?i)\\bNodeName\\s*=", line):', "if False:"),
     ("metrics", 'for name in ("slurm.conf", "job_submit.lua"):', 'for name in ("slurm.conf",):'),
-    ("metrics", '(slurm.num(job.get("submit_time")) or 0) < since', '(slurm.num(job.get("submit_time")) or 0) <= since + 1'),
+    ("slurm", '(num(job.get("submit_time")) or 0) < since', '(num(job.get("submit_time")) or 0) <= since + 1'),
     ("metrics", 'sorted(slurm.node_gpus(node.get("gres")).items())', 'slurm.node_gpus(node.get("gres")).items()'),
     ("metrics", "sum(w[1] for w in waiting)", "sum(w[1] for w in waiting[:1])"),
     ("metrics", '"cpu_jobs": bool(policy.get("cpu_jobs_use_default_memory"))', '"cpu_jobs": True'),

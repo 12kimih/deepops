@@ -19,6 +19,8 @@ esac
 """
 LARGE = "printf 'x%.0s' {1..400000};"
 QUICK = ("--max-age", "0.7", "--idle", "1.6")
+# For the cases that are about no time: a busy host may hold a client up for a second or two.
+CALM = ("--max-age", "5", "--idle", "4")
 
 
 def cases():
@@ -69,6 +71,7 @@ def cases():
     add(
         "a client that never says a word", [{"at": 0, "hold": 9}, *at(0.3)], ("--max-age", "1", "--idle", "1")
     )
+    add("a client that trickles", [{"at": 0, "trickle": 9}, *at(0.3)], ("--max-age", "1", "--idle", "1"))
     add(
         "a client that never reads its answer",
         [{"at": 0, "say": "nodes\n", "deaf": 9}, *at(0.6)],
@@ -78,7 +81,7 @@ def cases():
     add("a client that leaves", at(0, leave=True) + at(0.8), read="sleep 0.4")
 
     for private in ("jobs", "nodes", "partitions", "jobs,usage", " Usage , NODES", "usage,accounts", "users", "NONE", "", "cloud,events", "job s"):  # fmt: skip
-        add(f"PrivateData {private!r}", at(0) + at(0.2, say="jobs\n"), private=private)
+        add(f"PrivateData {private!r}", at(0) + at(0.2, say="jobs\n"), CALM, private=private)
     add("no PrivateData", at(0), config="ClusterName = c\n")
     add("another's PrivateData", at(0), config="XPrivateData = jobs\n PrivateData = jobs\n")
     add("PrivateData without a value at the end", at(0), config="PrivateData =")
@@ -123,7 +126,8 @@ BREAKS = [
     ("slurm_share", "self.last[kind] = (self.clock(), holds, value)", "self.last[kind] = (self.clock(), 0, value)"),
     ("slurm_share", 'return f"error {e}\\n".encode(), self.max_age\n\n    def answer', 'return f"error {e}\\n".encode(), 0\n\n    def answer'),
     ("slurm_share", "if isinstance(flags, bytes):\n            return flags", "if isinstance(flags, bytes):\n            flags = set()"),
-    ("slurm_share", "readline(64)", "readline()"),
+    ("slurm_share", '[0][:64]', "[0]"),
+    ("slurm_share", "            left = until - time.monotonic()\n", "            left = self.timeout\n"),
     ("slurm_share", '.decode("ascii", "replace").strip()', '.decode("ascii", "replace")'),
     ("slurm_share", "while not server.timed_out:", "if True:"),
     ("slurm_share", "    server.server_close()", "    os._exit(0)"),

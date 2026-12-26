@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use ct_prom::api::{At, Prometheus, value};
 use ct_prom::textfile::{Series, render};
+use ct_sys::at_once;
 use ct_sys::exits::Failure;
 use ct_sys::files::{write_atomic, write_textfile};
 use ct_text::Json;
@@ -18,9 +19,11 @@ use ct_walk::{Clock, clock_known, last_use, table, walk};
 
 use super::config::{Config, Watch};
 use super::ledger::{Ledger, is, time_of, whole};
-use crate::at_once::at_once;
 use crate::names;
 
+/// How many entries are looked at together: enough that a slow disk answers many of them at once,
+/// and few enough that people's own work on it goes on.
+const WORKERS: usize = 8;
 /// The files looked at per entry when reading its last use: an entry is a download kept as
 /// published, so a few files; the bound keeps an odd one cheap.
 const WALK_BUDGET: u64 = 100_000;
@@ -59,7 +62,7 @@ pub(super) fn sizes(config: &Config) -> Sizes {
         }
         (kind.clone(), found)
     };
-    at_once(&config.kinds, measured)
+    at_once(&config.kinds, WORKERS, measured)
 }
 
 pub(super) fn by_kind(sizes: &Sizes) -> Vec<(String, i64)> {
@@ -257,7 +260,7 @@ pub(super) fn listing(config: &Config, now: f64) -> Result<Json, Failure> {
     let mut used = Map::new();
     let names: Vec<String> = ledger.0.keys().map(str::to_owned).collect();
     // Each is a walk of its files, and whoever asked waits for all of them.
-    let lasts = at_once(&names, |name| {
+    let lasts = at_once(&names, WORKERS, |name| {
         let entry = ledger.0.get(name).filter(|entry| is(entry, "done"))?;
         let opened = clock.opens.get(name).copied().unwrap_or(0);
         Some(last_used(config, entry).map(|last| last.max(opened)))

@@ -31,7 +31,6 @@ may lie above it), and exempt_users (the last-resort accounts) are never counted
 Python 3.9 or newer, standard library only.
 """
 
-import fcntl
 import json
 import math
 import os
@@ -43,7 +42,7 @@ from .accounts import is_service
 from . import dates
 from .config import ConfigError, require
 from .exits import CANNOT_RUN, UNKNOWN
-from .files import write_textfile
+from .files import StillHeld, taken, write_textfile
 from .prom import key, render
 from .render import span
 
@@ -150,6 +149,10 @@ def _record(raw):
     }
 
 
+# How long a login waits for another's count, written in no time: the gate lets it in then.
+WAIT = 5
+
+
 class State:
     """A person's file, locked from open to close (with State(...) as s)."""
 
@@ -161,7 +164,9 @@ class State:
     def __enter__(self):
         while True:
             self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            fcntl.flock(self.fd, fcntl.LOCK_EX)
+            if not taken(self.fd, WAIT):
+                os.close(self.fd)
+                raise StillHeld(self.path, WAIT, "another login or the metrics run")
             # The metrics run removes an empty file under this lock: one opened before
             # that and locked after is no longer the file at the path, and what was
             # written to it would be lost. Open the one there now.

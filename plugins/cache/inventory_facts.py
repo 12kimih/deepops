@@ -14,6 +14,13 @@ record of its last deploy (KEEP_LOCAL). Nothing else: no time, no MAC, no compon
 record, no account. What must be true of another host now is read from it,
 by a delegated task.
 
+In memory two things nobody reads there are left out (slim), as Ansible copies every fact
+of a host again for each of its tasks. The component record, 60 KB of the local facts, is its
+packages and their owners alone, which every install asks (plugins/action/repo_package.py,
+the packages held back): whoever needs more reads the file, which the run has changed since
+(roles/component_record tasks_from read). And a network card has no list of its offload
+features, 2 KB each.
+
 Only for the inventory Ansible is configured with (ansible.cfg, ANSIBLE_INVENTORY): a
 run given another one with -i (a test's, a scratch play's) neither reads nor writes the
 files, where test hosts once sat beside the site's.
@@ -89,6 +96,7 @@ KEEP_LOCAL = (
     "deepops_deploy",
 )
 KEEP_INTERFACE = ("device", "ipv4", "ipv4_secondaries", "ipv6")
+RECORD = "deepops_components"
 
 
 def kept(facts):
@@ -105,6 +113,19 @@ def kept(facts):
     if isinstance(local, dict) and any(name in local for name in KEEP_LOCAL):
         out["ansible_local"] = {name: local[name] for name in KEEP_LOCAL if name in local}
     return out
+
+
+def slim(facts):
+    """One host's FACTS without what no task reads of them; as they are where there is none."""
+    out = {}
+    for name, value in facts.items():
+        if name == "ansible_local" and isinstance(value, dict) and isinstance(value.get(RECORD), dict):
+            if isinstance(items := value[RECORD].get("items"), dict):
+                packages = {item: owners for item, owners in items.items() if item.startswith("package:")}
+                out[name] = {**value, RECORD: {"items": packages}}
+        elif name.startswith("ansible_") and isinstance(value, dict) and "features" in value:
+            out[name] = {k: v for k, v in value.items() if k != "features"}
+    return {**facts, **out} if out else facts
 
 
 def configured_inventory():
@@ -144,7 +165,8 @@ class CacheModule(BaseFileCacheModule):
             self._cache.pop(key, None)
 
     def set(self, key, value):
-        """In memory, whole; on disk what is kept of it, when that changed in this run."""
+        """In memory, slim; on disk what is kept of it, when that changed in this run."""
+        value = slim(value)
         self._cache[key] = value
         if not self._on_disk:
             return

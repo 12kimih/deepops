@@ -16,15 +16,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ct_prom::textfile::Series;
 use ct_site::enforcement::Mode;
-use ct_sys::accounts;
 use ct_sys::exits::numbered;
+use ct_sys::{accounts, at_once};
 use ct_text::number;
 use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
@@ -234,13 +233,13 @@ pub(crate) fn act<T: Sync>(
             news.join(", ")
         ));
     }
-    let mut results = at_once(&found, |item| end_one(&item.thing));
+    let results = at_once(&found, WORKERS, |item| end_one(&item.thing));
     let (mut ended, mut left) = (Vec::new(), spared);
-    for (place, item) in found.into_iter().enumerate() {
-        let (done, said) = match results.remove(&place) {
-            Some(Ok(true)) => (true, "ended".to_owned()),
-            Some(Err(why)) => (false, format!("not ended: {why}")),
-            Some(Ok(false)) | None => (false, "still there after SIGKILL".to_owned()),
+    for (item, result) in found.into_iter().zip(results) {
+        let (done, said) = match result {
+            Ok(true) => (true, "ended".to_owned()),
+            Err(why) => (false, format!("not ended: {why}")),
+            Ok(false) => (false, "still there after SIGKILL".to_owned()),
         };
         log(&format!("{rule}: {} of {}: {said}", item.what, item.user));
         if done { &mut ended } else { &mut left }.push(item);
@@ -261,28 +260,6 @@ fn note_spared<T>(rule: &str, spared: &[Item<T>]) -> Vec<String> {
     let news = users.difference(known).cloned().collect();
     known.extend(users);
     news
-}
-
-/// What `work` gives for each of the items, by its place, some at a time.
-fn at_once<I: Sync, R: Send>(items: &[I], work: impl Fn(&I) -> R + Sync) -> BTreeMap<usize, R> {
-    let next = AtomicUsize::new(0);
-    let worker = || {
-        let mut done = Vec::new();
-        loop {
-            let place = next.fetch_add(1, Ordering::Relaxed);
-            match items.get(place) {
-                Some(item) => done.push((place, work(item))),
-                None => return done,
-            }
-        }
-    };
-    thread::scope(|scope| {
-        let count = WORKERS.min(items.len());
-        let workers: Vec<_> = (0..count).map(|_| scope.spawn(worker)).collect();
-        // A worker that panicked ended the program: there is nothing else to join.
-        let done = workers.into_iter().filter_map(|worker| worker.join().ok());
-        done.flatten().collect()
-    })
 }
 
 /// The labels of an end, its rule left out.

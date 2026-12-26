@@ -214,6 +214,10 @@ class Error(CannotRun):
     """A config or a host the tool refuses, said plainly."""
 
 
+class Unreadable(CannotRun):
+    """The window's state cannot be read, or is damaged: what stands in it is not known."""
+
+
 class Refused(Error):
     """The window may not take what it was about to (Run.may_take)."""
 
@@ -869,10 +873,26 @@ class PrivateDirs:
             raise Skip(str(e)) from None
         finally:
             if activated and not through:
-                private_dirs.deactivate(self.work["conf_file"])
+                self.take_back(run)
+
+    def take_back(self, run):
+        """The settings gone, said when they could not be: never in place of what cut the work
+        short, which is what the administrators need first."""
+        try:
+            private_dirs.deactivate(self.work["conf_file"])
+        except OSError as e:
+            run.note(
+                f"{self.label}: {self.work['conf_file']} could not be removed ({e.strerror}): each login "
+                "opens on its own directories, whose entries did not all move; remove it by hand"
+            )
 
     def finish(self, run):
-        pass
+        """A run that was killed, or cut off by a reboot, took nothing back itself: with its mark
+        still there and the settings on, every login opened on an instance its entries had
+        not reached."""
+        if self.label in run.state["work"] and private_dirs.active(self.work["conf_file"]):
+            run.note(f"{self.label}: cut short before every entry had moved: the settings taken back")
+            self.take_back(run)
 
     def after(self, run):
         pass
@@ -943,8 +963,17 @@ class Run:
         # takes calls require() itself.
         self.mode = cfg.get("mode", enforcement.ENFORCE)
         self.acts = enforcement.acts(self.mode)
-        self.state = self.load()
         self._slack = slack
+        try:
+            self.state = self.load()
+        except Unreadable as e:
+            # The run ends here, at every look, and a window under way stands still with it.
+            self.call(
+                f"Maintenance window {cfg['start'] or '(none set)'}: {e}. Until then nothing is stopped, "
+                "carried or opened: a window under way stays closed until its reservation ends, and one "
+                "to come does not start."
+            )
+            raise
 
     # what the works need stopped
 
@@ -972,8 +1001,8 @@ class Run:
     # state
 
     def load(self):
-        """The window's state, a new one where there is none. One that is damaged ends the run,
-        as one that cannot be read does: whether the logins are closed, what a work has begun
+        """The window's state, a new one where there is none. One that is damaged or cannot be
+        read ends the run (Unreadable): whether the logins are closed, what a work has begun
         and whether the administrators gave their go-ahead stand in it alone."""
         path = self.cfg["state_file"]
         try:
@@ -982,10 +1011,12 @@ class Run:
             state = {}
         except ValueError as e:
             state, why = None, f"not JSON ({e})"
+        except OSError as e:
+            state, why = None, f"not read ({e.strerror})"
         else:
             why = "not a JSON object"
         if not isinstance(state, dict):
-            raise CannotRun(
+            raise Unreadable(
                 f"{path}: {why}: nothing done; put it right, or move it away to begin the window anew"
             )
         if state.get("window") != self.cfg["start"]:
@@ -1129,7 +1160,8 @@ class Run:
             if self.cfg.get("token_file") and not self.rehearsal:
                 try:
                     token = self.host.read(self.cfg["token_file"]).strip()
-                except OSError:
+                except OSError as e:
+                    self.host.log(f"slack: {self.cfg['token_file']}: {e.strerror}: nobody is told anything")
                     token = ""
             places = {self.cfg.get("channel", ""): "status", self.cfg.get("admin_channel", ""): "admin"}
             log = self.cfg.get("dm_log_channel", "")
@@ -1211,24 +1243,14 @@ class Run:
                 f"on {self.mode}: {len(ids)} jobs{where} would be cancelled ({', '.join(ids)}); none was"
             )
             return
-        self.take(f"cancel {len(ids)} jobs{where}", by="scontrol")
+        self.take(f"cancel {len(ids)} jobs{where}", by="scancel")
         self.step(f"cancel {len(ids)} jobs{where}")
         targets = [j for j in jobs if str(j["job_id"]) in ids]
-        # Each marked first, as every cancel of the cluster's (cluster_tools.ladder): the
-        # person's DM after is the one notice of it. A mark that fails is said; the cancel
-        # goes on.
-        for job in targets:
-            try:
-                rc, _, err = slurm.comment(job, rule_cancel_comment(CANCEL_RULE), self.host.slurm)
-            except slurm.Error as e:
-                rc, err = 1, str(e)
-            if rc != 0:
-                self.note(
-                    f"marking job {job['job_id']} before its cancel failed: {err.strip() or f'exit {rc}'}"
-                )
-        self.take(f"cancel {len(ids)} jobs{where}", by="scancel")  # the marks may have taken a while
+        # Marked by the same request, as every cancel of the cluster's (cluster_tools.ladder):
+        # the person's DM after is the one notice of it. A request for each mark took minutes
+        # for thousands of jobs, which ran on meanwhile.
         # A component 0 of a heterogeneous job takes the whole job: it cannot go alone.
-        rc, _, err = slurm.cancel(targets, self.host.slurm)
+        rc, _, err = slurm.cancel(targets, self.host.slurm, rule_cancel_comment(CANCEL_RULE))
         if rc != 0:
             self.note(
                 f"scancel failed ({(err.strip().splitlines() or [f'exit {rc}'])[-1]}): the jobs still running are waited for"
@@ -1591,9 +1613,10 @@ class Run:
 
     def hold(self, why):
         """Closed until an administrator: the window's end far out, the administrators
-        called. One that may take nothing more (past its end) is not closed for longer."""
+        called. One that may take nothing more (past its end), or has no reservation of its own
+        (a rehearsal), is not closed for longer."""
         self.host.log(f"held: {why}")
-        ends = self.may_take()
+        ends = self.may_take(by="scontrol")
         if not ends and self.extend(self.host.now() + self.cfg["hold_hours"] * 3600):
             self.say(line_held(self.cfg["title"]))
         self.call(
@@ -1683,6 +1706,11 @@ class Run:
             self.open()
         except Hold as e:
             raise Error(str(e)) from None
+        for work in self.works:  # what a run that was cut off left on
+            try:
+                work.finish(self)
+            except Hold as e:
+                self.note(f"{work.label}: {e}")
         begun = self.under_way()
         self.say(
             line_end(self.cfg["title"], self.host.now()) if begun else line_called_off(self.cfg["title"])
@@ -1690,6 +1718,7 @@ class Run:
         self.step(f"called off by {who}")
         self.call(
             f"Maintenance window {self.cfg['start']} was called off by {who}: the cluster is open. {self.stands()}"
+            + (f" Notes: {'; '.join(self.state['notes'])}." if self.state["notes"] else "")
         )
         self.phase("skipped" if begun else "unconfirmed", f"called off by {who}")
 
@@ -2015,7 +2044,8 @@ def main(argv=None):
             run.metrics()
             return status
 
-    return run_main("maintenance-window", go)
+    with proc.unwound():  # a work takes back what it had begun, at a stop and at the unit's time too
+        return run_main("maintenance-window", go)
 
 
 if __name__ == "__main__":

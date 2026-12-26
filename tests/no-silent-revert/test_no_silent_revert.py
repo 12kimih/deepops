@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -215,6 +216,42 @@ class NoSilentRevertTests(unittest.TestCase):
         d = r.commit("d: off", {"switch": "false\n"})
         r.commit(f"e: on again, undoing {d[:8]}", {"switch": "true\n"})
         self.assertEqual(r.guard("range", "HEAD~1..HEAD").returncode, 0)
+
+    def test_a_commit_that_changes_nothing_or_makes_a_file_a_link_is_no_trouble(self):
+        """What many commits did comes from one git: a commit with no files hid the next one."""
+        r = self.repo
+        text = "one\ntwo\nthree\nfour\n"
+        r.commit("a", {"f": "head\n" + text, "l": "a file\n"})
+        b = r.commit("b: drop the lines", {"f": "head\n"})
+        r.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        (r.path / "l").unlink()
+        (r.path / "l").symlink_to("f")
+        r.git("add", "l")
+        r.git("commit", "-q", "-m", "a link")
+        r.commit("c: an old copy with an edit", {"f": "head, edited\n\n" + text})
+        out = r.guard("range", "HEAD~4..HEAD")
+        self.assertEqual((out.returncode, out.stderr), (0, ""), out.stdout)
+        out = r.guard("range", "HEAD")
+        self.assertEqual((out.returncode, out.stderr), (0, ""), out.stdout)
+        self.assertNotIn(b[:12] + ":", out.stdout)
+
+    def test_a_long_push_with_many_side_branches_starts_few_gits(self):
+        """One git for each question took six minutes for 135 commits (2026-12-26)."""
+        r = self.repo
+        r.commit("base", {f"f{n}": f"{n}\n" for n in range(8)})
+        base = r.git("rev-parse", "HEAD")
+        for n in range(8):
+            r.git("checkout", "-q", "-b", f"side{n}", "main")
+            r.commit(f"side {n}", {f"f{n}": f"{n}\nmore\nlines\n", "all": f"{n}\n" * (n + 1)})
+            r.git("checkout", "-q", "main")
+            r.commit(f"main {n}", {"other": f"{n}\n"})
+            r.git("merge", "-q", "--no-edit", f"side{n}")
+        trace = Path(self.tmp.name) / "trace"
+        with unittest.mock.patch.dict(ENV, {"GIT_TRACE": str(trace)}):
+            out = r.guard("range", "HEAD", f"^{base}")
+        self.assertEqual((out.returncode, out.stderr), (0, ""), out.stdout)
+        started = [line for line in trace.read_text().splitlines() if "trace: built-in: git" in line]
+        self.assertLess(len(started), 24 + 8, "24 commits, 9 lines of history")
 
 
 if __name__ == "__main__":

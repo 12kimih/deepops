@@ -76,7 +76,7 @@ import time
 from . import config, host_audit, package_files, prom, proc
 from .cli import run_main
 from .exits import CannotRun
-from .files import read_state, write_atomic
+from .files import matching, read_state, write_atomic
 
 PATH = "/etc/cluster-tools/host-drift.json"
 CONFIG_KEYS = {
@@ -184,7 +184,7 @@ def collect(cfg, now, before):
         "orphan_modules": host_audit.orphan_modules(owned),
     }
     since = time.strftime("%Y-%m-%d", time.localtime(now - cfg["history_days"] * 86400))
-    history = sorted(glob.glob(os.path.join(cfg["apt_history"], "history.log*")))
+    history = matching(os.path.join(glob.escape(cfg["apt_history"]), "history.log*"))
     found["hand_apt"] = host_audit.hand_apt(history, since, cfg["apt_tools"])
     found["hand_dnf"] = host_audit.hand_dnf(
         cfg.get("dnf_history", host_audit.DNF_HISTORY),

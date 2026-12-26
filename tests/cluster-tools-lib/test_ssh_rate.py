@@ -210,15 +210,15 @@ class Pam(unittest.TestCase):
         file, and the count was lost. It opens the file at the path again."""
         self.login("kim", NOW)
         path = os.path.join(self.cfg["state_dir"], "kim")
-        real, calls = ssh_rate.fcntl.flock, []
+        real, calls = ssh_rate.taken, []
 
-        def flock(fd, op):
+        def taken(fd, wait):
             calls.append(fd)
             if len(calls) == 1:  # the metrics run, holding the lock first, removes the file
                 os.unlink(path)
-            return real(fd, op)
+            return real(fd, wait)
 
-        with mock.patch.object(ssh_rate.fcntl, "flock", flock):
+        with mock.patch.object(ssh_rate, "taken", taken):
             ssh_rate.session(self.cfg, "kim", NOW + 1)
         self.assertTrue(os.path.exists(path), "the session's count is in the file at the path")
         self.assertEqual(json.loads(Path(path).read_text())["sessions"], [NOW + 1])

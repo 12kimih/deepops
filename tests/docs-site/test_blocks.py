@@ -868,6 +868,32 @@ class FromTheData(unittest.TestCase):
             with self.assertRaises(ValueError):
                 blocks.body(self.data(gpus_per_node=bad), "policy:gpus_per_node")
 
+    def test_how_many_cpus_the_cpu_jobs_get_on_a_gpu_node(self):
+        def said(each):
+            return blocks.body(self.data(cpu_jobs_on_gpu_nodes=each), "policy:cpu_jobs_on_gpu_nodes")
+
+        self.assertIn("GPU 노드 한 대에서 CPU를 최대 **16개**까지 쓸 수 있습니다", said([16]))
+        self.assertIn("노드에 따라 최대 **12~28개**까지", said([12, 28]))
+        # Measured on the servers, not in the config: no number is made up.
+        self.assertNotRegex(said(None), "[0-9]")
+        self.assertIn("`sq`", said(None))
+        with self.assertRaisesRegex(ValueError, "no limit"):
+            said([])
+
+    def test_what_becomes_of_a_job_a_change_left_behind(self):
+        rule = {"id": "unrunnable-job", "active": True, "after_seconds": 3600,
+                "values": {"cluster_cancel_unrunnable_jobs": "enforce"}}  # fmt: skip
+        for medium, end in (("slack", "취소한 뒤 DM으로 알려 드립니다."), ("none", "취소합니다.")):
+            for each, limit in (([16], True), (None, True), ([], False)):
+                data = self.data(cpu_jobs_on_gpu_nodes=each)
+                data.update(services=dict(data["services"], notify=medium), rules=[rule])
+                with self.subTest(medium=medium, each=each):
+                    text = blocks.unrunnable_rule(data)
+                    self.assertIn(
+                        "먼저 실행할 수 있는 다른 파티션으로 옮기고, 그런 파티션이 없으면 " + end, text
+                    )
+                    self.assertEqual("적어졌을 때도 같습니다." in text, limit)
+
     def test_the_partitions_with_gpu_counts_of_their_own(self):
         got = blocks.body(
             self.data(gpus_by_partition={"half": [4], "whole": [8]}), "policy:gpus_by_partition"

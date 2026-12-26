@@ -234,7 +234,7 @@ pub(super) fn elsewhere(asked: &Asked<'_>, place: &str) -> Row {
     Row::new(asked.language, RULE, "", limits, State::Elsewhere).detail("where", place)
 }
 
-/// The limits of a [Slice] a person is told, as systemd reads them.
+/// The limits of a `[Slice]` section a person is told, as systemd reads them.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct SliceLimits {
     memory: Option<i64>,

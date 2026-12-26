@@ -1,5 +1,6 @@
 //! Slurm's words: host lists, sizes, states, jobs, GRES.
 
+use ct_slurm::accounting::id_lists;
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
     Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
@@ -39,6 +40,7 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         },
         "hostnames" => hostnames(call.text(0)).into(),
         "hostlist" => hostlist(&call.texts(0), natural).into(),
+        "id_lists" => id_lists(call.texts(0).iter().map(String::as_str)).into(),
         "size_parse" => match sizes::form(call.text(1)).map(|form| form.parse(call.text(0))) {
             Some(read) => return Some(read.map(Json::from).map_err(|error| error.to_string())),
             None => return Some(Err("no form".to_owned())),

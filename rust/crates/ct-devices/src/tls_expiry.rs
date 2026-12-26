@@ -17,11 +17,11 @@ use ct_sys::exits::{CANNOT_RUN, Failure};
 use ct_sys::{files, output};
 use ct_text::number::float;
 use ct_text::text::repr;
+use ct_walk::{has_magic, matching};
 
 use der::Validity;
 
 use crate::declared::{declarations, is_metric_name, written};
-use crate::glob::{glob, has_magic};
 use crate::said::{of_file, unforeseen};
 use crate::values::Values;
 
@@ -105,7 +105,14 @@ fn current(certificate: &str) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(written(certificate)));
     }
     let mut newest: Option<(f64, String)> = None;
-    for path in glob(certificate) {
+    let unread = |failure| match failure {
+        Failure::File {
+            path: Some(path),
+            error,
+        } => of_file(&path, &error),
+        other => other.to_string(),
+    };
+    for path in matching(certificate).map_err(unread)? {
         let path = written(&path.to_string_lossy());
         let entry = fs::metadata(&path).map_err(|error| of_file(Path::new(&path), &error))?;
         // In the same fraction of a second the later name is the newest.

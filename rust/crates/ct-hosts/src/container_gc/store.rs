@@ -17,6 +17,7 @@ use ct_site::enforcement::Mode;
 use ct_sys::exits::{Failure, numbered};
 use ct_sys::files::{Entry, Identity, rename_seen};
 use ct_sys::proc::{Call, Failed, How};
+use ct_sys::time;
 use ct_text::number::float;
 use ct_text::text::repr;
 use ct_walk::{Clock, directory_use, last_use, names, open_directory, walk};
@@ -252,8 +253,11 @@ pub(super) fn last_used(path: &Path, clock: Clock) -> f64 {
                 continue;
             }
             newest = newest.max(directory_use(&own));
-            if let Ok(directory) = open_directory(path) {
-                next.extend(names(directory).map(|name| path.join(name)));
+            match open_directory(path) {
+                Ok(directory) => next.extend(names(directory).map(|name| path.join(name))),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {} // gone meanwhile
+                // Not known, so in use: what it holds may be newer.
+                Err(_) => return time::now(),
             }
         }
         level = next;

@@ -16,7 +16,7 @@ import socket
 import threading
 
 import world
-from judge import Case, unreadable
+from judge import HOLDS, Case, unreadable
 from slack_stub import Fault, World
 
 HOUR, DAY = 3600, 86400
@@ -26,7 +26,7 @@ LONG = 8 * HOUR  # from the start to the end
 BEFORE = AT - 4400
 GROUP = "/sys/fs/cgroup/user.slice"
 PORTS = {}
-MASKS = ((r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),
+MASKS = (HOLDS,
          (r"(line 1:) +\d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
          (r"(whether it is another window's is not known: ).*", r"\1WHY", "each library's words for a file it cannot read"))  # fmt: skip
 SIM = r"""
@@ -48,7 +48,7 @@ words = " ".join(x for x in a if not x.startswith("--"))
 def took(what):
     open("taken", "a").write(f"{now} {what}\n")
     if w["forbidden"]: open(os.environ["JUDGE_BROKEN"], "a").write(f"a window without its go-ahead took something: {what}\n")
-KINDS = {"jobs": "show jobs", "resv": "show reservation", "mark": "update JobId", "end": "update ReservationName", "delete": "scontrol delete", "scancel": "scancel ", "users": "list-users", "terminate": "terminate-user", "sshd": "sshd -T",
+KINDS = {"jobs": "show jobs", "resv": "show reservation", "end": "update ReservationName", "delete": "scontrol delete", "scancel": "scancel ", "users": "list-users", "terminate": "terminate-user", "sshd": "sshd -T",
          "failed": "is-failed", "runuser": "runuser", "reset": "reset-failed"}
 word = next((k for k, v in KINDS.items() if v in words + " "), a[0])
 left = w["opts"].get(word) or []
@@ -66,7 +66,6 @@ elif word == "resv":
     name = a[a.index("reservation") + 1]
     if not w["resv"]: print(f"Reservation {name} not found"); sys.exit(1)
     print(f"ReservationName={name} StartTime={text(w['resv'][0])} EndTime={text(w['resv'][1])} Duration=08:00:00 Nodes=n[1-4] Users=root State=ACTIVE")
-elif word == "mark": took(words)
 elif word == "end":
     took(words); w["resv"][1] = when(next(x for x in a if x.startswith("EndTime=")).split("=")[1])
 elif word == "delete": open("opened", "a").write(f"{now} {words}\n"); w["resv"] = None
@@ -271,7 +270,7 @@ def hindered(c):
     steps = [GO, (-HOUR, None), (0, None), (60, None), (120, None), (180, None, "works"), (240, None), (LONG, None), (LONG + 60, None), (LONG + 120, None)]  # fmt: skip
     for name, own in works.items():
         jobs = (job(1, cwd="{dir}/data/set"), job(2, "user2", out="{dir}/data/notes"))
-        for word, calls in {"jobs": 4, "resv": 6, "mark": 2, "scancel": 1, "delete": 1, "sshd": 1, "runuser": 1}.items():  # fmt: skip
+        for word, calls in {"jobs": 4, "resv": 6, "scancel": 1, "delete": 1, "sshd": 1, "runuser": 1}.items():  # fmt: skip
             for nth in range(1, calls + 1):
                 for fate in ("refused", "silent", "taken in silence", "killed before", "killed after"):
                     c.rounds(f"{name}: {word}, call {nth}: {fate}", steps, config(*own), live=c.world(*jobs, opts={word: [""] * (nth - 1) + [fate]}))  # fmt: skip
@@ -305,7 +304,7 @@ def hindered(c):
 def slow(c):
     """A call so slow that the window is over once it answers: each step asks again."""
     for name, own in {"a move": [move()], "by hand": [HAND], "two moves": [move(), move(source="{dir}/other")]}.items():  # fmt: skip
-        for word, calls in {"resv": 5, "jobs": 4, "mark": 2, "scancel": 1}.items():
+        for word, calls in {"resv": 5, "jobs": 4, "scancel": 1}.items():
             for nth in range(1, calls + 1):
                 late = {word: [""] * (nth - 1) + [f"takes {LONG}"]}
                 c.rounds(f"{name}: {word}, call {nth}, takes the whole window", [GO, (0, {"opts": late}), (LONG + 60, None), (LONG + 120, None)], config(*own), live=c.world(job(1, cwd="{dir}/data/set"), job(2, "user2", cwd="{dir}/data")), files={"other/b": "b"})  # fmt: skip
@@ -427,6 +426,10 @@ def words(c):
             made["live.json"] = other if isinstance(other, str) else json.dumps(other)
         for command in ("works", "check", "tick", "extend 5"):
             c.add(f"a rehearsal, {name}: {command}", ("config.json", *command.split()), config(**{"works": good, **inside, **over}), files=made, live=c.world(job(1), forbidden=True), hosts=paths)  # fmt: skip
+    for name, over in {"held": {"unreadable": ["alice"]}, "held, and then not": {"opts": {"runuser": ["refused"]}}}.items():  # fmt: skip
+        steps = [(60, None, "works"), (120, None, "works"), (LONG + 60, None, "works")]
+        made = {**files, "tree/link": lambda path: path.symlink_to("../data"), "live.json": json.dumps(live)}
+        c.rounds(f"a rehearsal that is {name}", steps, config(**{"works": good, **inside}), files=made, live=c.world(job(1), forbidden=True, **over), hosts=paths)  # fmt: skip
     c.add("the live window as a rehearsal: works", ("config.json", "works"), config(move(), **{**own, "name": "maintenance"}), files={"live.json": json.dumps({**live, "works": [move()]})}, live=c.world(job(1), forbidden=True), hosts=paths)  # fmt: skip
 
 
@@ -440,7 +443,7 @@ def switched(c):
     passwd = "root:x:0:0:root:/root:/bin/bash\nnobody:x:65534:65534::/:/usr/sbin/nologin\nadmin1:x:1900:1900::/home/admin1:/bin/bash\nalice:x:1001:1001::/home/alice:/bin/bash\nbob:x:1002:1002::/home/bob:/bin/bash\nsvc:x:1500:1500::/:/bin/bash\n"  # fmt: skip
     su = 'path=${!#}; path=${path#stat -c %i }; if [ -e /etc/security/namespace.d/own.conf ] && [ ! -e /broken ]; then mkdir -p "$path-inst/$3"; path=$path-inst/$3; fi; stat -c %i "$path"'  # fmt: skip
     ends = """case "$1" in list-users) cat /users; exit "$(cat /list-status 2>/dev/null || echo 0)" ;; esac
-uid=${!#}; [ ! -e "/refuse-$uid" ] || { echo no >&2; exit 1; }
+uid=${!#}; [ ! -e "/stop-$uid" ] || { kill "-$(cat "/stop-$uid")" $PPID; exec sleep 5; }; [ ! -e "/refuse-$uid" ] || { echo no >&2; exit 1; }
 sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.slice/user-$uid.slice/*/; do echo "populated 0" >"$g/cgroup.events"; done"""
     programs = {"su": su, "loginctl": ends, "scontrol": 'case "$*" in *"show res"*) echo "Reservation maintenance not found"; exit 1 ;; *) echo \'{"jobs": [], "errors": [], "meta": {}}\' ;; esac', "scancel": "exit 0", "systemctl": '[ "$1" != is-failed ] || { cat /failed 2>/dev/null || echo active; }', "sshd": "exit 0"}  # fmt: skip
 
@@ -459,19 +462,35 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         "one the directory does not name": ([["/users", "file", {"text": "1001 alice\n1002 1002\n1900 admin1\n"}]], {}, {}),
         "nested": ([["/tmp/enroot", "dir", {}], ["/tmp/enroot/user-1001", "dir", {"uid": 1001}]], {}, {"works": [private(nested=["/tmp/enroot"])]}), "a move before it that fails": ([], {}, {"works": [move(source="/etc/passwd", home_root="/home"), private()]}),
         "no site facts": ([], {}, {}), "broken site facts": ([], {}, {}),
+        "stopped at the second session": ([["/stop-1002", "file", {"text": "TERM"}]], {}, {}), "interrupted at the second session": ([["/stop-1002", "file", {"text": "INT"}]], {}, {}), "killed at the second session": ([["/stop-1002", "file", {"text": "KILL"}]], {}, {}),
     }  # fmt: skip
-    for name, (more, spec, over) in beside.items():
+    settings = ["/etc/security/namespace.d/own.conf", "file", {"text": private()["conf_text"]}]
+    cut = {"phase": "running", "prepared": True, "carried": True, "work": {"private_dirs": AT + 5}}
+    # What a run that was killed left: its mark and the settings; and settings nobody can remove.
+    left = {
+        "cut off before, the settings on": ([settings], cut, ()), "cut off before, the settings off": ([], cut, ()), "carried before, the settings on": ([settings], {**cut, "work": {}}, ()),
+        "cut off before, waiting": ([settings], {**cut, "phase": "waiting"}, ()), "settings that stay, cut off before": ([settings], cut, ("at\tunlink\town.conf\t1\terrno\t30",)),
+        "settings that stay, loginctl silent": ([["/list-status", "file", {"text": "1"}]], {}, ("at\tunlink\town.conf\t1\terrno\t30",)),
+    }  # fmt: skip
+    looks = (("tick", 0), ("tick", LONG - 100), ("check", 0), ("works", 60))
+    after = (("tick", 60), ("tick", LONG + 60), ("works", 60), ("call-off", 60))
+    every = [(name, *made, {}, (), looks) for name, made in beside.items()]
+    every += [
+        (name, more, {}, {}, before, hosts, after if before else looks[:1])
+        for name, (more, before, hosts) in left.items()
+    ]
+    for name, more, spec, over, before, hosts, commands in every:
         gone = {path for path, *_ in more}
         whole = [entry for entry in tree if entry[0] not in gone] + [
             entry for entry in more if entry[1] != "gone"
         ]
         cfg = config(**{"works": [private()], "sshd_ports": [], "login_users": ["alice", "admin1"], "state_file": "/var/state/state.json", "textfile": "/var/prom/x.prom", "token_file": None, **over})  # fmt: skip
-        state = {"window": START, "phase": "idle", "confirmed": given(cfg)}
+        state = {"window": START, "phase": "idle", "confirmed": given(cfg), **before}
         processes = [{"uid": uid, "term": term} for uid, term in ((1001, "ignore" if "late" in name else "die"), (1002, "die"), (1002, "ignore"), (1900, "die"), (1002, "die"))]  # fmt: skip
         spec = {"ids": "range", "root": True, "etc": {"passwd": passwd}, "programs": programs, "processes": processes, "tree": [*whole, ["/var/prom", "dir", {}], ["/var/state/state.json", "file", {"text": json.dumps(state)}]], **spec}  # fmt: skip
-        for command, at in (("tick", 0), ("tick", LONG - 100), ("check", 0), ("works", 60)):
+        for command, at in commands:
             files = world.files(spec, **{"c.json": json.dumps(cfg), "now": str(AT + at), "site.json": "{" if name == "broken site facts" else '{"service_uids": [1500]}'})  # fmt: skip
-            c.out.append(Case(f"private dirs, {name}, {at} s: {command}", "maintenance_window", ("{dir}/c.json", command), files=files, fakes="", through=world.THROUGH, masks=MASKS, host=["?chown\treal"],
+            c.out.append(Case(f"private dirs, {name}, {at} s: {command}", "maintenance_window", ("{dir}/c.json", command), files=files, fakes="", through=world.THROUGH, masks=MASKS, host=["?chown\treal", *hosts], abrupt="a signal ends it" if " at the second session" in name else "",
                               env={"CLUSTER_TOOLS_SITE": "{dir}/none.json" if name == "no site facts" else "{dir}/site.json", "JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "PATH": "/usr/sbin:/usr/bin"}))  # fmt: skip
 
 
@@ -481,7 +500,7 @@ def made_up(c):
         r = random.Random(seed)
         works = r.choice(([move()], [HAND], [move(), HAND], [move(), move(source="{dir}/other")]))
         fates = [""] * 12 + ["refused", "silent", "taken in silence", "killed before", "killed after"]
-        words_ = ("jobs", "resv", "mark", "end", "scancel", "delete", "sshd", "runuser")
+        words_ = ("jobs", "resv", "end", "scancel", "delete", "sshd", "runuser")
         opts = {w: [r.choice(fates) for _ in range(14)] for w in words_ if r.random() < 0.4}
         events = [None] * 9 + [{"resv": None}, {"resv": [AT, AT + r.randint(1, 30) * HOUR]}, {"unreadable": ["alice"]}, {"unreadable": []}, {"job": job(60 + seed, "user3", AT + DAY, cwd="{dir}/data")}, config(*works, end="2026-12-30T18:00"), config(HAND, move()), config(*works)]  # fmt: skip
         at, steps = -r.choice((3 * DAY, HOUR, 600)), []
@@ -569,6 +588,16 @@ BREAKS = [
     ("maintenance_window", "            and uid not in services\n", ""),
     ("maintenance_window", "                        self.host.end_group(group, inode, force=True)\n", "                        pass\n"),
     ("maintenance_window", "        cleared = [login for login in logins if self.host.manager_failed(uids[login])]", "        cleared = []"),
+    ("maintenance_window", '        if self.label in run.state["work"] and private_dirs.active', "        if False and private_dirs.active"),
+    ("maintenance_window", '        if self.label in run.state["work"] and private_dirs.active', "        if private_dirs.active"),
+    ("maintenance_window", "            try:\n                work.finish(self)\n", "            try:\n                pass\n"),
+    ("maintenance_window", "    with proc.unwound():  # a work", "    if True:  # a work"),
+    ("maintenance_window", "        except OSError as e:\n            run.note(", "        except ZeroDivisionError as e:\n            run.note("),
+    # What the administrators hear, and Slurm of the cancel.
+    ("maintenance_window", "        except Unreadable as e:\n", "        except ZeroDivisionError as e:\n"),
+    ("maintenance_window", 'self.may_take(by="scontrol")', "self.may_take()"),
+    ("maintenance_window", ", rule_cancel_comment(CANCEL_RULE))", ")"),
+    ("maintenance_window", "                except OSError as e:\n                    self.host.log(", "                except OSError as e:\n                    str("),
     # A rehearsal, and the proof of logins.
     ("maintenance_window", "        check_rehearsal(cfg, path)\n", "        pass\n"),
     ("maintenance_window", "        if not under(place, [tree]):", "        if False:"),

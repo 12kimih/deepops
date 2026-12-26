@@ -4,10 +4,11 @@ use ct_queue::quota::ANY;
 use ct_site::Site;
 use ct_site::rules::Order;
 use ct_slurm::order::GpuOrder;
+use ct_slurm::read::Once;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::JobState;
 use ct_slurm::tres::Tres as Held;
-use ct_slurm::{Error, Kind, Reply, Slurm};
+use ct_slurm::{Error, Kind, Reply};
 use ct_text::Json;
 use ct_text::json::Map;
 use indexmap::IndexMap;
@@ -104,7 +105,7 @@ impl Found {
 pub fn person_limits(
     who: &str,
     jobs: &Reply,
-    slurm: &Slurm,
+    slurm: &Once<'_>,
     rules: &Map,
     site: &Site,
 ) -> Result<Vec<Limit>, Error> {
