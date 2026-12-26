@@ -131,6 +131,8 @@ def build(out_dir):
         }
         for name in said["programs"]
     }
+    # What each was judged as: the days of its shadows count from the last time that moved.
+    said["marks"] = {name: now[name]["mark"] for name in said["programs"]}
     Path(f"{path}.json").write_text(json.dumps(said, sort_keys=True) + "\n")
     return said
 

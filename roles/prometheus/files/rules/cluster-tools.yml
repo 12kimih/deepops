@@ -146,7 +146,7 @@ groups:
             so nothing was started; its next turn runs the Python and says whose fault it was.
             `journalctl -u {{ $labels.name }}` has both runs. Take the program off
             cluster_tools_lib_rust_programs or mend the Rust, then
-            `cluster-tools-side again {{ $labels.program }}` on the host.
+            `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}` on the host.
           # evidence: rows('Verdict', 'cluster_tools_rust_failed{host=%q, program=%q}', '{verdict}', by=('host', 'program'));
           #   rows('Also failed', 'cluster_tools_rust_failed{program=%q}', '{host} {verdict}', by='program')
           evidence: "Verdict: {{ with printf `cluster_tools_rust_failed{host=%q, program=%q}` $labels.host $labels.program | query }}{{ range $i, $s := sortByLabel \"verdict\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}. Also failed: {{ with printf `cluster_tools_rust_failed{program=%q}` $labels.program | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"verdict\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}."
@@ -173,8 +173,8 @@ groups:
         annotations:
           summary: "{{ $labels.program }} is held back on the Python on {{ $labels.host }}"
           description: >-
-            `cluster-tools-side status` on {{ $labels.host }} says who held it and why. It stays so over
-            deploys and reboots: `cluster-tools-side again {{ $labels.program }}` ends a person's hold,
+            `/usr/local/sbin/cluster-tools-side status` on {{ $labels.host }} says who held it and why. It stays so over
+            deploys and reboots: `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}` ends a person's hold,
             the config's ends with its entry in cluster_tools_lib_rust_held.
           # evidence: rows('Held back on', 'cluster_tools_rust_held{program=%q}', '{host} by {by}', by='program')
           evidence: "Held back on: {{ with printf `cluster_tools_rust_held{program=%q}` $labels.program | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"by\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} by {{ $s.Labels.by }}{{ end }}{{ else }}no data{{ end }}."
@@ -190,7 +190,7 @@ groups:
             The node has its files from an image, and the hold was made on the node alone. Name the
             program with the reason in cluster_tools_lib_rust_held, deploy
             playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with
-            `cluster-tools-side again {{ $labels.program }}`.
+            `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}`.
           # evidence: rows('Held back on', 'cluster_tools_rust_held{program=%q}', '{host} by {by}, kept {kept}', by='program'); booted()
           evidence: "Held back on: {{ with printf `cluster_tools_rust_held{program=%q}` $labels.program | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"by\" (sortByLabel \"kept\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} by {{ $s.Labels.by }}, kept {{ $s.Labels.kept }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: ClusterToolsRustNotJudged
@@ -224,3 +224,35 @@ groups:
             {{ $labels.program }}`, rust/SHADOW.md) before blaming the Rust.
           # evidence: rows('Last run', 'cluster_tools_run_seconds{host=%q, name=%q}', '{side} {value:duration}', by=('host', 'name'))
           evidence: "Last run: {{ with printf `cluster_tools_run_seconds{host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"side\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.side }} {{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # The shadows a host runs by itself (roles/cluster_tools_lib tasks/shadow.yml, rust/SHADOW.md):
+      # the Rust and the Python of a program on one moment of this host, neither of which can act.
+      - alert: ClusterToolsShadowDiffers
+        # It stands until the program moves or somebody has looked, whatever later turns say.
+        expr: cluster_tools_shadow_differed > 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The Rust of {{ $labels.program }} said otherwise than its Python in a shadow on {{ $labels.host }}"
+          description: >-
+            Nothing was changed by it. `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` on
+            {{ $labels.host }}, as root, has the lines, with a sign for each name. A difference of the
+            port is mended in the Rust, and the alert ends when the mended one is live there. One of the
+            host's own is ended by `/usr/local/sbin/cluster-tools-shadow settled {{ $labels.program }} WHY`, as root: the
+            program's days begin again. Until then keep the program off cluster_tools_lib_rust_programs.
+          # evidence: rows('Differed on', 'cluster_tools_shadow_differed{program=%q} > 0', '{host} {value:count} times', by='program');
+          #   rows('Same on', 'count(cluster_tools_shadow_same_days{program=%q} > 0)', '{value:count} hosts', by='program')
+          evidence: "Differed on: {{ with printf `cluster_tools_shadow_differed{program=%q} > 0` $labels.program | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }} times{{ end }}{{ else }}no data{{ end }}. Same on: {{ with printf `count(cluster_tools_shadow_same_days{program=%q} > 0)` $labels.program | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} hosts{{ end }}{{ else }}no data{{ end }}."
+      - alert: ClusterToolsShadowBlind
+        # The tool's own fault, not the port's: it says nothing of the program until it is mended.
+        expr: cluster_tools_shadow_verdict{verdict=~"write refused|not run"} == 1
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: info, class: backlog}
+        annotations:
+          summary: "The shadow of {{ $labels.program }} on {{ $labels.host }} compares nothing: {{ $labels.verdict }}"
+          description: >-
+            `journalctl -u cluster-tools-shadow` and `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` on
+            the host say why. `write refused`: the program writes a file that rust/tools/shadow.py does
+            not know (WRITTEN). `not run`: there was no box, or its Python here is not the judged one.
+          # evidence: rows('So on', 'cluster_tools_shadow_verdict{program=%q, verdict=~"write refused|not run"}', '{host} {verdict}', by='program')
+          evidence: "So on: {{ with printf `cluster_tools_shadow_verdict{program=%q, verdict=~\"write refused|not run\"}` $labels.program | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"verdict\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}."

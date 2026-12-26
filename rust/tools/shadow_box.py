@@ -36,7 +36,7 @@ libc = ctypes.CDLL(None, use_errno=True)
 NEWNS, NEWIPC, NEWPID = 0x20000, 0x8000000, 0x20000000
 BIND, REC, PRIVATE = 0x1000, 0x4000, 0x40000
 MS_NOSUID, MS_NODEV = 2, 4
-RDONLY, NOSUID, NODEV = 1, 2, 4  # mount_setattr(2)
+RDONLY, NOSUID, NODEV, NOEXEC = 1, 2, 4, 8  # mount_setattr(2)
 HERE, RECURSIVE = -100, 0x8000
 MOUNT_SETATTR, LANDLOCK_CREATE, LANDLOCK_ADD, LANDLOCK_RESTRICT = 442, 444, 445, 446
 PR_SET_PDEATHSIG, PR_CAPBSET_DROP, PR_SET_NO_NEW_PRIVS, PR_CAP_AMBIENT, PR_SET_SECCOMP = 1, 24, 38, 47, 22
@@ -101,7 +101,8 @@ def files(spec):
         attributes(path, NODEV | NOSUID, RDONLY)
     for path, instead in spec["instead"].items():
         mount(instead, path, BIND)
-        attributes(path, RDONLY | NODEV | NOSUID)
+        # Ubuntu mounts /run without exec, where the stand-ins lie.
+        attributes(path, RDONLY | NODEV | NOSUID, NOEXEC)
 
 
 def landlock(writable):

@@ -1,0 +1,6 @@
+---
+# A host's own shadows with a real systemd and a real box (tasks/shadow.yml, rust/tools/shadow_watch.py):
+# none beside a deploy, one that agrees, one that differs, and an administrator's word on it. The
+# binary is a stand-in that runs the Python, with a line of its own once a file says so.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

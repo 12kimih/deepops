@@ -1,0 +1,94 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    shadow: /usr/local/sbin/cluster-tools-shadow
+  tasks:
+    - name: Check the timer is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, cluster-tools-shadow.timer]
+      changed_when: false
+
+    # This very step is a deploy's, for as long as it waits for the unit.
+    - name: Start a turn from a deploy
+      ansible.builtin.command:
+        argv: [systemctl, start, cluster-tools-shadow.service]
+      changed_when: false
+
+    - name: Read the shadows so far
+      ansible.builtin.command:
+        argv: ["{{ shadow }}", status]
+      register: beside
+      changed_when: false
+
+    - name: Check there was no turn beside the deploy
+      ansible.builtin.assert:
+        that: "'no turn yet' in beside.stdout"
+        fail_msg: "{{ beside.stdout }}"
+
+    - name: Run a turn that agrees
+      ansible.builtin.include_tasks: turn.yml
+
+    - name: Check the two agreed, and what is shown
+      ansible.builtin.assert:
+        that:
+          - >-
+            'cluster_tools_shadow_verdict{mark="0123456789ab",program="journald",verdict="same"} 1' in shown.stdout
+          - >-
+            'cluster_tools_shadow_same_days{mark="0123456789ab",program="journald"} 1' in shown.stdout
+          - >-
+            'cluster_tools_shadow_differed{mark="0123456789ab",program="journald"} 0' in shown.stdout
+        fail_msg: "{{ shown.stdout }} / {{ said.stdout }}"
+
+    - name: Read what a turn left
+      ansible.builtin.command:
+        argv: [sh, -c, "ls -A /var/lib/journal-test; ls -d /run/cluster-tools-shadow /run/shadow-* 2>/dev/null; pgrep -u 64998; true"]
+      register: left
+      changed_when: false
+
+    - name: Check it wrote nothing for the program and left nothing
+      ansible.builtin.assert:
+        that: left.stdout == ''
+        fail_msg: "{{ left.stdout }}"
+
+    - name: Let the Rust say something else
+      ansible.builtin.file:
+        path: /etc/cluster-tools/other
+        state: touch
+        mode: "0644"
+
+    - name: Run a turn that differs
+      ansible.builtin.include_tasks: turn.yml
+
+    - name: Read the lines of the difference
+      ansible.builtin.command:
+        argv: ["{{ shadow }}", show, journald]
+      register: lines
+      changed_when: false
+
+    - name: Check the difference is shown and its lines are kept
+      ansible.builtin.assert:
+        that:
+          - >-
+            'cluster_tools_shadow_differed{mark="0123456789ab",program="journald"} 1' in shown.stdout
+          - "'journald_other' not in shown.stdout"
+          - (lines.stdout | from_json)[0].verdict == 'differs'
+        fail_msg: "{{ shown.stdout }} / {{ lines.stdout }}"
+
+    - name: Settle it
+      ansible.builtin.command:
+        argv: ["{{ shadow }}", settled, journald, the scenario made it]
+      changed_when: false
+
+    - name: Read what is shown after that
+      ansible.builtin.command:
+        argv: [sh, -c, 'cat "$(sed -n "s/.*\"textfile\": \"\(.*\)\".*/\1/p" /etc/cluster-tools/shadow.json)"']
+      register: after
+      changed_when: false
+
+    - name: Check it stands no more
+      ansible.builtin.assert:
+        that: "'journald' not in after.stdout"
+        fail_msg: "{{ after.stdout }}"

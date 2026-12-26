@@ -1,0 +1,24 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Compare one program's Rust with its Python in a box, where neither can act
+
+[Service]
+# On a host with a reserve for its system: its CPUs and its memory (docs/deepops/service-budget.md).
+Slice={{ deepops_services_slice }}
+Type=oneshot
+# The longest: a program of 32 s a round, twelve rounds, and all of it again.
+TimeoutStartSec=20min
+# Behind every other service of the slice, whose normal work this never is.
+CPUWeight=idle
+# A cap of its own: what it copies and compares is in memory, and its neighbours in the slice go
+# before it. What passes it ends this turn alone.
+MemoryMax=2G
+OOMScoreAdjust=900
+# The copies and outputs of a turn, with every name in them: gone with the unit, however it ends.
+RuntimeDirectory=cluster-tools-shadow
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _cluster_tools_lib_shadow_command }} turn
+# Every ten minutes: systemd's start and finish lines stay out of the journal.
+SyslogLevel=notice
+LogLevelMax=notice

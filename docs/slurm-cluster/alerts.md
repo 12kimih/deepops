@@ -174,7 +174,7 @@ Why: A job Slurm judged never to run is judged anew before its rule cancels it (
 
 {name} failed in Rust on {host}, and {program} went back to the Python there (severity `warning`)
 
-Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `cluster-tools-side again {program}` on the host.
+Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `/usr/local/sbin/cluster-tools-side again {program}` on the host.
 
 Evidence: Verdict, Also failed.
 
@@ -192,7 +192,7 @@ Evidence: Unit, Fails so on, Host up for.
 
 {program} is held back on the Python on {host} (severity `info`, after `1d`)
 
-`cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
+`/usr/local/sbin/cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `/usr/local/sbin/cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
 
 Evidence: Held back on.
 
@@ -200,7 +200,7 @@ Evidence: Held back on.
 
 {host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `5m`)
 
-The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again {program}`.
+The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `/usr/local/sbin/cluster-tools-side again {program}`.
 
 Evidence: Held back on, Host up for.
 
@@ -219,6 +219,24 @@ Evidence: Runs in Python on.
 Its work may have grown since: run both beside each other (`rust/tools/shadow.py run {program}`, rust/SHADOW.md) before blaming the Rust.
 
 Evidence: Last run.
+
+### ClusterToolsShadowDiffers
+
+The Rust of {program} said otherwise than its Python in a shadow on {host} (severity `warning`)
+
+Nothing was changed by it. `/usr/local/sbin/cluster-tools-shadow show {program}` on {host}, as root, has the lines, with a sign for each name. A difference of the port is mended in the Rust, and the alert ends when the mended one is live there. One of the host's own is ended by `/usr/local/sbin/cluster-tools-shadow settled {program} WHY`, as root: the program's days begin again. Until then keep the program off cluster_tools_lib_rust_programs.
+
+Evidence: Differed on, Same on.
+
+Why: The shadows a host runs by itself (roles/cluster_tools_lib tasks/shadow.yml, rust/SHADOW.md): the Rust and the Python of a program on one moment of this host, neither of which can act.
+
+### ClusterToolsShadowBlind
+
+The shadow of {program} on {host} compares nothing: {verdict} (severity `info`, class `backlog`, after `1d`)
+
+`journalctl -u cluster-tools-shadow` and `/usr/local/sbin/cluster-tools-shadow show {program}` on the host say why. `write refused`: the program writes a file that rust/tools/shadow.py does not know (WRITTEN). `not run`: there was no box, or its Python here is not the judged one.
+
+Evidence: So on.
 
 ## container-storage.yml
 
