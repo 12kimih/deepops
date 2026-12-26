@@ -44,7 +44,7 @@ upstreams:
       - id: grub-d-drop-in
         text: Settings in /etc/default/grub.d/*.cfg, which grub-mkconfig sources after /etc/default/grub on Ubuntu, then update-grub.
         source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
         verdict: conforms
       - id: old-block-removed
         text: The block earlier versions appended to /etc/default/grub is removed.
@@ -54,7 +54,7 @@ upstreams:
       - id: mkconfig-new
         text: '"grub-mkconfig builds grub.cfg.new and checks it before moving it into place": not checked in grub-mkconfig''s source.'
         source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
         verdict: open
         finding: os-base serial console unverified claim (grub.cfg.new)
         until: 2027-01-05
@@ -63,7 +63,7 @@ upstreams:
         kind: config-path
         text: Ubuntu 26.04's GRUB (2.14) reads /etc/default/grub and then /etc/default/grub.d/*.cfg, and its update-grub is grub-mkconfig -o /boot/grub/grub.cfg, written to grub.cfg.new, checked with grub-script-check and copied over grub.cfg, as 2.12's.
         source: "observed: /usr/sbin/grub-mkconfig and /usr/sbin/update-grub of grub2-common 2.14-2ubuntu2.1; the plays of roles/serial_console/molecule/default in the Ubuntu 26.04 image of roles/platforms (2026-12-26)"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
     own_settings:
       serial_console_enabled: deepops' own switch, off by default because which port SOL is wired to is a BIOS setting the site confirms; no GRUB capability.
   - name: GRUB serial terminal and kernel console (Rocky Linux)
@@ -87,17 +87,17 @@ upstreams:
       - id: el-all-entries
         text: '"grubby --update-kernel=ALL --args=..." adds a parameter "to each /boot/loader/entries/<entry>.conf file", and --remove-args takes one out of each; "There is no need to update boot menu for the systems the use the GRUB boot loader" (RHEL 10; RHEL 9 4.5).'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Add the kernel arguments to every installed kernel", "roles/host_baseline/tasks/kernel_args.yml#Take out the kernel arguments no longer wanted", roles/serial_console/vars/main.yml#serial_console_kernel_args]
+        code: ["roles/host_baseline/tasks/kernel_args_redhat.yml#Add the kernel arguments to every installed kernel", "roles/host_baseline/tasks/kernel_args_redhat.yml#Take out the kernel arguments no longer wanted", roles/serial_console/vars/main.yml#serial_console_kernel_args]
         verdict: conforms
       - id: el-later-kernels
         text: '"When installing a newer version of the kernel in Red Hat Enterprise Linux 10 systems, the grubby tool passes the kernel command-line arguments from the previous kernel version"; grubby --update-kernel=ALL also writes them to /etc/kernel/cmdline and GRUB_CMDLINE_LINUX in /etc/default/grub, which later kernels take theirs from.'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Add the kernel arguments to every installed kernel", roles/serial_console/molecule/default/verify.yml]
+        code: ["roles/host_baseline/tasks/kernel_args_redhat.yml#Add the kernel arguments to every installed kernel", roles/serial_console/molecule/default/verify.yml]
         verdict: conforms
       - id: el-grub-serial
         text: 'Add GRUB_TERMINAL and GRUB_SERIAL_COMMAND ("serial --speed=... --unit=0 --word=8 --parity=no --stop=1") to /etc/default/grub, then "grub2-mkconfig -o /boot/grub2/grub.cfg", which "applies to both, BIOS and UEFI based machines" (RHEL 10; RHEL 9 4.6).'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_grub_2_settings_to_enable_serial_console_connection"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Set the other boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration", roles/serial_console/vars/main.yml#serial_console_grub_settings]
+        code: ["roles/host_baseline/tasks/kernel_args_redhat.yml#Set the other boot loader settings", "roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration", roles/serial_console/vars/main.yml#serial_console_grub_settings]
         verdict: conforms
       - id: el-grub-terminal-both
         text: Red Hat's example sets GRUB_TERMINAL="serial", which "configures GRUB to use the serial command line instead of the graphical interface"; the role sets "console serial", a list GRUB_TERMINAL takes (GNU GRUB manual).
@@ -108,7 +108,7 @@ upstreams:
       - id: el-bls-kept
         text: 'grub2-mkconfig rewrites the BLS entries'' arguments from GRUB_CMDLINE_LINUX only when given --update-bls-cmdline (RHEL 9 4.7); the role''s rebuild passes no such option, so the entries keep what grubby gave them.'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/managing_monitoring_and_updating_the_kernel/Red_Hat_Enterprise_Linux-9-Managing_monitoring_and_updating_the_kernel-en-US.pdf"
-        code: ["roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
         verdict: conforms
       - id: el-kernel-console
         text: 'console=ttyS<n>,<baud><parity><bits> (kernel-parameters.txt); "the last device will be used when you open /dev/console" when each device type is named once (serial-console.rst, v6.12), so console=tty0 console=ttyS1,115200n8 makes the serial line /dev/console.'

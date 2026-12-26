@@ -294,7 +294,7 @@ CHECK_GUARDS = {
 TEMPLATES = {"template"}
 # Fetched without a fixed checksum because the file changes in place upstream, and
 # checked against its publisher's signing key right after instead.
-SIGNATURE_CHECKED = {"roles/package_repos/tasks/release_package.yml"}
+SIGNATURE_CHECKED = {"roles/package_repos/tasks/release_package_add.yml"}
 URL = re.compile(r"^\s*(https?|ftp)://|^\s*git\+|^\s*\{\{[^}]*(url|_src)\b")
 CONNECTION_VARS = {"ansible_connection", "ansible_host", "ansible_user", "ansible_port"}
 REBOOT_STEP = "roles/maintenance/tasks/reboot.yml"

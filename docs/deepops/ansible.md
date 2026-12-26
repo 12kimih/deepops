@@ -325,6 +325,9 @@ it dear, and each has a guard:
   (`# deepops_paths, through prometheus_paths: deepops_state_dir`), and one that many tasks
   include (`component_record`) as few as it can. A default read of a role that is reached by
   no dependency any more is refused (`scripts/validation/tests/test_shared_role_defaults.py`).
+- **A block's tasks are skipped one by one**, each on every host, at the price of a light
+  task. A guard over many tasks is therefore an `include_tasks` under the same `when`,
+  which is one skip; `tests/skipped-blocks` refuses a large guarded block.
 
 What every play pays is kept as cheap: a host's platform is judged once in a run
 ([Platforms](platforms.md#what-a-deploy-does-on-a-platform)), and how the roles depend on

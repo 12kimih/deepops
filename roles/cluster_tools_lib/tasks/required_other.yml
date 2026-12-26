@@ -1,0 +1,20 @@
+---
+# The live package holds other code than this checkout for a module this play's programs
+# use (required.yml, cluster_tools_lib_compared.other).
+- name: Refuse another package than this play's programs were written with
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} runs another cluster_tools package than this checkout's:
+      {{ cluster_tools_lib_compared.other | join(', ') }} differ, which this playbook's programs use.
+      Deploy with `uv run scripts/deepops/deploy.py` (--only NAME for one playbook), which
+      brings the package first; for a person's account, `people.py apply LOGIN` does.
+  when: not ansible_check_mode
+
+- name: Say what the deploy itself would refuse
+  ansible.builtin.debug:
+    msg: >-
+      A preview: {{ inventory_hostname }} runs another cluster_tools package than this
+      checkout's ({{ cluster_tools_lib_compared.other | join(', ') }}). The deploy itself needs
+      playbooks/slurm-cluster/cluster-tools.yml there first (scripts/deepops/deploy.py runs
+      it first).
+  when: ansible_check_mode

@@ -43,7 +43,7 @@ upstreams:
       - id: removal-stops-service
         text: Removing a service package stops that service (its prerm); the unit guard snapshots the active units, starts a stopped one again and fails the run (detection and repair, not prevention).
         source: "observed: the maintainer scripts in /var/lib/dpkg/info, Ubuntu 24.04 (apt 2.8.4ubuntu0.1)"
-        code: [plugins/module_utils/unit_guard.py, "roles/host_baseline/tasks/absent.yml#Refuse a removal that left a unit of the host down"]
+        code: [plugins/module_utils/unit_guard.py, "roles/host_baseline/tasks/absent_remove.yml#Refuse a removal that left a unit of the host down"]
         verdict: conforms
       - id: rc-purge-unguarded
         text: The absent removal purges packages in dpkg state rc too, without the purge plan and without the policy-rc.d hold; Ubuntu's mysql-server-8.0.postrm on purge runs invoke-rc.d mysql stop (an alias of a MariaDB server's unit) and may remove /var/lib/mysql, and Debian's slurmctld.postrm runs pkill -9 -u slurm slurmctld.
@@ -69,7 +69,7 @@ upstreams:
       - id: ufw-prerm
         text: '"ufw''s removal stops it first when it is enabled (its prerm runs ufw-init stop), which resets the iptables filter policies to ACCEPT"; ufw''s prerm was not read.'
         source: "observed: ufw is not installed on the audited Ubuntu 24.04 host; its prerm was not read"
-        code: ["roles/host_baseline/tasks/absent.yml#Read whether ufw is enabled before removing it"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Read whether ufw is enabled before removing it"]
         verdict: open
         finding: os-base HB unverified claim (ufw prerm)
         until: 2027-01-05
@@ -100,12 +100,12 @@ upstreams:
         kind: other
         text: apt removes reverse dependencies and freed dependencies with a package; the documents read do not speak to which packages must never go with a removal, so the protected list is deepops' own refusal list.
         source: "observed: apt 2.8.4ubuntu0.1, Ubuntu 24.04 (no document read names such a list)"
-        code: [roles/host_baseline/defaults/main.yml#host_baseline_protected_packages, "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_protected_packages, "roles/host_baseline/tasks/absent_remove.yml#Refuse a removal that takes a protected package with it"]
       - id: server-sets
         kind: other
         text: '"cups-browsed binds to INADDR_ANY:631, causing it to trust any packet from any source"; combined with CVE-2024-47076, -47175 and -47177 "an attacker can execute arbitrary commands remotely on the target machine without authentication when a malicious printer is printed to" (fixed in noble 2.0.0-0ubuntu10.2). Printing is one of the sets of what no server uses that go from every Debian-family host; the documents read do not speak to the others, which are deepops own choice. GNOME needs upower, udisks2 and BlueZ (observed: apt 2.8.3 on Ubuntu 24.04 takes gnome-shell, gdm3 and nautilus with them, 2026-12-13), so they are the desktop set, and a kept set is protected from being taken along.'
         source: https://ubuntu.com/security/CVE-2024-47176
-        code: [roles/host_baseline/defaults/main.yml#host_baseline_server_sets, roles/host_baseline/defaults/main.yml#host_baseline_server_sets_kept, roles/host_baseline/defaults/main.yml#host_baseline_server_units, roles/host_baseline/vars/main.yml#_host_baseline_server_sets_kept, roles/host_baseline/defaults/main.yml#host_baseline_server_kept_packages, roles/host_baseline/defaults/main.yml#host_baseline_site_absent_packages, "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_server_sets, roles/host_baseline/defaults/main.yml#host_baseline_server_sets_kept, roles/host_baseline/defaults/main.yml#host_baseline_server_units, roles/host_baseline/vars/main.yml#_host_baseline_server_sets_kept, roles/host_baseline/defaults/main.yml#host_baseline_server_kept_packages, roles/host_baseline/defaults/main.yml#host_baseline_site_absent_packages, "roles/host_baseline/tasks/absent_remove.yml#Refuse a removal that takes a protected package with it"]
       - id: kernel-packages
         kind: other
         text: Packages built per kernel (tools, headers) are named for the running kernel and its flavour; the documents read do not speak to them.
@@ -120,7 +120,7 @@ upstreams:
         kind: other
         text: 'apt-get 3.2 -s prints a planned removal as "Remv NAME [VERSION]" and an install as "Inst NAME ...", as 2.8 does, apt-mark, dpkg-query and dpkg --verify print what they did, and the removal''s and purge''s plans read them so; rust-coreutils'' cut, sort, md5sum, mktemp and install, Ubuntu 26.04''s default, do what the scripts ask.'
         source: "observed: tests/host-baseline, tests/kernel-packages and tests/dpkg-status in ubuntu:26.04; the plays of roles/host_baseline/molecule/default and sysctl_distribution in the image of roles/platforms (apt 3.2.1ubuntu0.1, dpkg 1.23.7ubuntu1, 2026-12-26)"
-        code: ["roles/host_baseline/tasks/absent.yml#Work out what removing them would take with them (Debian)", roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Work out what removing them would take with them (Debian)", roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed]
     own_settings:
       host_baseline_manual_packages_remove: deepops' own switch between reporting and removing what it marked automatic; no apt capability.
       host_baseline_purge_removed: deepops' own cleanup switch for packages left in dpkg state rc; the purge itself is judged in purge-postrm.
@@ -153,17 +153,17 @@ upstreams:
       - id: remove-with-dependents
         text: '"dnf remove: Removes the specified packages from the system along with any packages depending on the packages being removed ... If clean_requirements_on_remove is enabled (the default), also removes any dependencies that are no longer needed": the plan is that transaction, its every removal checked against the protected list before anything goes.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
-        code: ["roles/host_baseline/tasks/absent.yml#Work out what removing them would take with them (RHEL family)", "roles/host_baseline/tasks/absent.yml#Note what the removal takes", "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Work out what removing them would take with them (RHEL family)", "roles/host_baseline/tasks/absent_remove.yml#Note what the removal takes", "roles/host_baseline/tasks/absent_remove.yml#Refuse a removal that takes a protected package with it"]
         verdict: conforms
       - id: unneeded-already
         text: '"dnf autoremove: Removes all packages from the system that were originally installed as dependencies of user-installed packages, but which are no longer required by any such package": the module''s autoremove also takes those, which no removal frees; they are read first and left.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
-        code: ["roles/host_baseline/tasks/absent.yml#Note what was already unneeded (RHEL family)"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Note what was already unneeded (RHEL family)"]
         verdict: conforms
       - id: mark-needed
         text: '"dnf mark install: Marks the specified packages as installed by user. This can be useful if any package was installed as a dependency and is desired to stay on the system when autoremove or remove along with clean_requirements_on_remove is executed"; "repoquery --userinstalled: Limit the resulting set to packages installed by the user ... if --disableexcludes is used, it ensures that all installed packages will be listed".'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
-        code: ["roles/host_baseline/tasks/absent.yml#Read which packages were installed by request (RHEL family)", "roles/host_baseline/tasks/absent.yml#Mark them installed by request (RHEL family)"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Read which packages were installed by request (RHEL family)", "roles/host_baseline/tasks/absent_remove.yml#Mark them installed by request (RHEL family)"]
         verdict: conforms
       - id: installed-names
         text: 'rpm -qa ("-a, --all: Query all installed packages") with --queryformat %{NAME} lists every installed package by name; the absent list''s shell patterns are matched against it.'
@@ -173,12 +173,12 @@ upstreams:
       - id: protected-by-dnf
         text: '"protected_packages: List of packages that DNF should never completely remove. They are protected via Obsoletes as well as user/plugin removals" (dnf, setup and yum on Rocky Linux, /etc/dnf/protected.d) and "protect_running_kernel: Controls whether the package corresponding to the running version of kernel is protected from removal. Default is True"; dnf refuses the plan of a removal that takes one, before anything goes; deepops adds its own list.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
-        code: ["roles/host_baseline/tasks/absent.yml#Work out what removing them would take with them (RHEL family)"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Work out what removing them would take with them (RHEL family)"]
         verdict: conforms
       - id: no-purge
         text: 'rpm --erase removes the package''s files (rpm(8) ERASE OPTIONS); rpm keeps no removed package''s state, so there is no purge to judge. Its %preun and %postun scriptlets run as it goes (--noscripts "turns off the execution of the corresponding %preun, and %postun"); they are not read before a removal, as dpkg''s are: the unit guard is all that holds them.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8
-        code: ["roles/host_baseline/tasks/absent.yml#Remove them, holding the host's units"]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Remove them, holding the host's units"]
         verdict: open
         finding: rpm scriptlets are not judged before a removal (EL port, 2026-12-10)
         until: 2027-01-10
@@ -212,7 +212,7 @@ upstreams:
         kind: other
         text: ansible.builtin.dnf sets clean_requirements_on_remove to its own autoremove option (default false) and, with autoremove, also runs dnf's autoremove over the whole host; its results list the transaction in check mode as in a run.
         source: "observed: ansible-core 2.22.0 lib/ansible/module_utils/_embed/dnf.py (_configure_base, _ensure_impl)"
-        code: ["roles/host_baseline/tasks/absent.yml#Note what was already unneeded (RHEL family)", plugins/module_utils/dnf_transaction.py]
+        code: ["roles/host_baseline/tasks/absent_remove.yml#Note what was already unneeded (RHEL family)", plugins/module_utils/dnf_transaction.py]
       - id: removal-tested
         kind: other
         text: The removal frees what the package alone pulled in, keeps a needed package named whole, refuses a protected pattern's package and leaves a leaf unneeded already.
