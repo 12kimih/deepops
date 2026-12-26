@@ -15,11 +15,11 @@
         src: /var/lib/deepops/masked-units/test
       register: masked_first
 
-    - name: Check the unit is masked and only it is recorded (nosuch.service is not installed)
+    - name: Check the units are masked and only they are recorded (nosuch.service is not installed)
       ansible.builtin.assert:
         that:
           - masked_state.stdout_lines == ['masked']
-          - masked_first.content | b64decode == masked_test.unit ~ '\n'
+          - masked_first.content | b64decode == masked_test.unit ~ '\ndeepops-gone.service\n'
         fail_msg: "{{ masked_state.stdout_lines }}"
 
     # apt: Pin-Priority -1 leaves the package no candidate; dnf: excludepkgs filters out
@@ -40,6 +40,11 @@
           - (absent_install.stdout ~ absent_install.stderr)
             is search('has no installation candidate' if ansible_facts.os_family == 'Debian' else 'filtered out by exclude filtering')
         fail_msg: "rc={{ absent_install.rc }} {{ absent_install.stdout }} {{ absent_install.stderr }}"
+
+    - name: Take one unit's file away, as its package's removal does
+      ansible.builtin.file:
+        path: /usr/lib/systemd/system/deepops-gone.service
+        state: absent
 
     - name: Drop them from the test owner's list
       ansible.builtin.include_role:

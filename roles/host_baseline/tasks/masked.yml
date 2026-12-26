@@ -48,10 +48,13 @@
     masked: false
   loop: "{{ _host_baseline_unmask }}"
 
-# Back to what the distribution enables by default (systemctl preset), not left disabled.
+# Back to what the distribution enables by default (systemctl preset), not left disabled. A
+# unit whose package went while it was masked has none: preset refuses a unit without a
+# file, which stopped every later run on that host before the record forgot it.
 - name: Give the unmasked units their preset
   change_command:
     argv: [systemctl, preset, "{{ item }}"]
+    unless: [sh, -c, '! systemctl list-unit-files --no-legend --plain "$1" | grep -q .', sh, "{{ item }}"]
   loop: "{{ _host_baseline_unmask }}"
 
 - name: Create the masked units' record directory

@@ -9,7 +9,7 @@
         tasks_from: masked
       vars:
         host_baseline_masked_owner: test
-        host_baseline_masked_units: ["{{ masked_test.unit }}", nosuch.service]
+        host_baseline_masked_units: ["{{ masked_test.unit }}", deepops-gone.service, nosuch.service]
 
     - name: Run the role, a package declared absent
       ansible.builtin.include_role:

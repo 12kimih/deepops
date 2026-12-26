@@ -9,6 +9,14 @@
         state: present
         update_cache: true
 
+    - name: Install a unit whose package goes while it is masked
+      ansible.builtin.copy:
+        dest: /usr/lib/systemd/system/deepops-gone.service
+        content: "[Service]\nExecStart=/bin/true\n"
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: Mask a unit by hand, which no owner listed
       ansible.builtin.command:
         argv: [systemctl, mask, "{{ masked_test.hand }}"]
