@@ -126,7 +126,8 @@ class Moves(unittest.TestCase):
     def across(self, work):
         """WORK() where every rename crosses filesystems, as from a /tmp in memory."""
         apart = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
-        with mock.patch.object(os, "rename", side_effect=apart):
+        with mock.patch.object(os, "rename", side_effect=apart), \
+                mock.patch.object(files, "rename_new", side_effect=apart):  # fmt: skip
             return work()
 
     def tree(self, top):

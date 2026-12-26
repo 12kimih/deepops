@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
-from cluster_tools import enforcement, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
+from cluster_tools import enforcement, files, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM, refuse_foreign_words  # noqa: E402
 from slurm_reply import value  # noqa: E402
 
@@ -1232,14 +1232,14 @@ class Works(Base):
         rename ended the move. The rest stayed behind and the window said done."""
         for name in ("a.sock", "dead", "held", "z.txt"):
             (self.w.dir / "tmp" / name).write_text("x")
-        rename, look = os.rename, private_dirs.held_open
+        rename, look = files.rename_new, private_dirs.held_open
 
-        def renames(src, dst, **kw):
+        def renames(src, dst, *fds):
             if str(src).endswith("a.sock"):
-                os.unlink(src, dir_fd=kw["src_dir_fd"])
+                os.unlink(src, dir_fd=fds[0])
             if str(src).endswith("held"):
                 raise OSError(errno.EBUSY, "Device or resource busy")
-            return rename(src, dst, **kw)
+            return rename(src, dst, *fds)
 
         def looks(path, **kw):
             if str(path).endswith("tmp/dead"):
@@ -1248,7 +1248,7 @@ class Works(Base):
 
         run, chat = self.started([self.private()])
         with (
-            mock.patch.object(private_dirs.os, "rename", renames),
+            mock.patch.object(files, "rename_new", renames),
             mock.patch.object(private_dirs, "held_open", looks),
         ):
             run.tick_now()

@@ -1,8 +1,11 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
 and moving an entry out of a directory others write in only if it is the one looked at
-(rename_seen). Python 3.9 or newer, standard library only.
+(rename_seen), never over one somebody made meanwhile (rename_new). Python 3.9 or newer,
+standard library only.
 """
 
+import ctypes
+import errno
 import fcntl
 import os
 import tempfile
@@ -14,11 +17,12 @@ from . import dates, prom
 
 def write_atomic(path, text, mode=0o644):
     """Replace PATH with TEXT: a temporary file in the same directory, fsync, rename,
-    then fsync the directory, so the rename itself survives a power cut."""
+    then fsync the directory, so the rename itself survives a power cut. An OSError names
+    PATH, never the temporary file."""
     directory = os.path.dirname(os.path.abspath(path))
     try:
         fd, tmp = tempfile.mkstemp(prefix=f".{os.path.basename(path)}-", dir=directory)
-    except OSError as e:  # name the file asked for, not the temporary one
+    except OSError as e:
         raise OSError(e.errno, e.strerror, path) from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:  # whatever the locale
@@ -27,8 +31,10 @@ def write_atomic(path, text, mode=0o644):
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
         os.replace(tmp, path)
-    except BaseException:
+    except BaseException as e:
         os.unlink(tmp)
+        if isinstance(e, OSError):
+            raise OSError(e.errno, e.strerror, path) from None
         raise
     dfd = os.open(directory, os.O_RDONLY)
     try:
@@ -49,22 +55,51 @@ def held_open(path, dir_fd=None):
         os.close(fd)
 
 
+# renameat2(2): the directory of a path given alone, and its flag that replaces nothing.
+_AT_FDCWD, _RENAME_NOREPLACE = -100, 1
+_libc = ctypes.CDLL(None, use_errno=True)
+
+
+def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):
+    """Rename SRC to DST (each relative to its directory descriptor, when given), which must
+    not be there: FileExistsError when it is. A plain rename replaces what somebody makes at
+    DST between a look that finds nothing and the rename, and root's does so in a sticky
+    directory too. Where the kernel, its C library or the filesystem has no such rename this
+    is an OSError that says so: never a plain rename in its place."""
+    here = [_AT_FDCWD if fd is None else fd for fd in (src_dir_fd, dst_dir_fd)]
+    call = getattr(_libc, "renameat2", None)
+    code = errno.ENOSYS
+    if call is not None:
+        if call(here[0], os.fsencode(src), here[1], os.fsencode(dst), _RENAME_NOREPLACE) == 0:
+            return
+        code = ctypes.get_errno()
+    why = os.strerror(code)
+    if code in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP):
+        why = f"no rename here that replaces nothing ({why})"
+    raise OSError(code, why, src, None, dst)
+
+
 def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
     """Rename SRC to DST (each relative to its directory descriptor, when given) and keep
     the move only if what arrived is the entry SEEN, the stat of one held open since it was
-    looked at (held_open): the same device, inode and owner. Whether it moved.
+    looked at (held_open): the same device, inode and owner. Whether it moved. DST must not
+    be there (rename_new).
 
     Root that looks at an entry of a directory everyone writes in (sticky /tmp) and then
     renames it by name moves whatever has the name by then: its owner can remove it and
     another person's program make a new one of that name in between. Nothing renames by
     descriptor, so what arrived is looked at after the rename, and one that is not SEEN
-    is renamed back at once (the way back is a rename by name too: only an entry made at
-    SRC in that instant would be replaced by it)."""
-    os.rename(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+    is renamed back at once. Where SRC is taken again by then it stays at DST, and the
+    OSError says so: neither of the two entries is lost."""
+    rename_new(src, dst, src_dir_fd, dst_dir_fd)
     st = os.stat(dst, dir_fd=dst_dir_fd, follow_symlinks=False)
     if (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid):
         return True
-    os.rename(dst, src, src_dir_fd=dst_dir_fd, dst_dir_fd=src_dir_fd)
+    try:
+        rename_new(dst, src, dst_dir_fd, src_dir_fd)
+    except FileExistsError:
+        why = "it changed hands while it was moved and stays where it went: its name is taken again"
+        raise OSError(errno.EEXIST, why, src, None, dst) from None
     return False
 
 
