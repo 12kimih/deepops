@@ -1,0 +1,34 @@
+---
+# Included once the files this run may change are read (slurm_conf_before,
+# slurm_dbd_conf_before). A run that stopped after it began to write them left the new ones
+# on the disk and slurmctld, the nodes or slurmdbd on the old (conf-keep.yml). What those ran
+# on is what this run compares with, holds the restart to and goes back to: with the files on
+# the disk nothing would differ, nothing would restart, and a restart for another reason
+# would be refused as unexplained.
+- name: Look for a configuration an earlier run did not finish applying
+  no_log: true  # it holds the database password
+  ansible.builtin.slurp:
+    src: "{{ _slurm_conf_journal }}"
+  register: slurm_conf_journal
+  failed_when: false  # none, as a rule
+
+- name: Settle what slurmctld, the nodes and slurmdbd run on
+  no_log: true
+  ansible.builtin.set_fact:
+    slurm_conf_left: "{{ slurm_conf_journal.content is defined }}"
+    slurm_dbd_conf_before: "{{ {'content': _kept.dbd} if _kept.dbd | length > 0 else slurm_dbd_conf_before | default({}) }}"
+    slurm_conf_before:
+      results: >-
+        {%- set out = [] -%}
+        {%- for now in slurm_conf_before.results -%}
+        {%- set _ = out.append(_kept.files | selectattr('item', 'eq', now.item) | first | default(now)) -%}
+        {%- endfor -%}
+        {{ out }}
+  vars:
+    _kept: "{{ (slurm_conf_journal.content | b64decode | from_json) if slurm_conf_journal.content is defined else {'files': [], 'dbd': ''} }}"
+
+- name: Finish applying the configuration an earlier run wrote
+  ansible.builtin.set_fact:
+    slurm_ctld_restart_pending: true
+    slurm_reconfigure_pending: true
+  when: slurm_conf_left | bool

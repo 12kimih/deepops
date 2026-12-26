@@ -342,6 +342,14 @@
   tags:
     - config
 
+- name: Keep what slurmctld runs on until it runs on what this run writes
+  ansible.builtin.include_tasks:
+    file: conf-keep.yml
+    apply:
+      tags: [config]
+  tags:
+    - config
+
 # Slurm reads an included name beside $SLURM_CONF (read_config.c get_extra_conf_path):
 # the check links each included file beside the copy it parses, in Ansible's own
 # temporary directory, which goes with it.

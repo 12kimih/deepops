@@ -53,6 +53,9 @@
   no_log: true  # it holds the database password
   when: is_dbd_host
 
+- name: Take up what an earlier run did not finish applying
+  ansible.builtin.include_tasks: conf-left.yml
+
 - name: Work out the settings in the files that run
   ansible.builtin.set_fact:
     slurm_held:
@@ -141,6 +144,9 @@
     label: "{{ item.item }}"
   when: slurm_held[item.item] != (item.content | b64decode)
 
+- name: Keep what slurmctld runs on until it runs on what this run writes
+  ansible.builtin.include_tasks: conf-keep.yml
+
 - name: Put the settings into slurm.conf
   ansible.builtin.copy:
     content: "{{ slurm_held['slurm.conf'] }}"
@@ -165,7 +171,13 @@
 
 - name: Run slurmctld on its configuration
   ansible.builtin.include_tasks: controller_restart.yml
-  when: slurm_held_conf_written is changed or slurm_held_cgroup_written is changed
+  when: slurm_held_conf_written is changed or slurm_held_cgroup_written is changed or slurm_conf_left | default(false) | bool
+
+- name: Note that slurmctld runs on its files
+  ansible.builtin.file:
+    path: "{{ _slurm_conf_journal }}"
+    state: absent
+  changed_when: false  # this run's own note
 
 - name: Put the settings into slurmdbd.conf
   ansible.builtin.copy:

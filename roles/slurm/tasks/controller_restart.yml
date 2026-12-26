@@ -12,6 +12,22 @@
 # run fails with what was found and slurmctld's journal.
 - name: Run slurmctld on its configuration
   block:
+    # A package that replaced it and restarted nothing, or a run that stopped after its own did.
+    - name: Ask whether slurmctld runs the program its package holds
+      systemd_unit:
+        name: slurmctld
+        state: current
+        start: false
+        own_files: false  # its drop-in is systemd's alone (service-files.yml)
+      check_mode: true  # it only asks
+      register: slurm_ctld_current
+      changed_when: false
+
+    - name: Note that slurmctld restarts for its new program
+      ansible.builtin.set_fact:
+        slurm_ctld_restart_pending: true
+      when: slurm_ctld_current.restarted_for is defined
+
     - name: Start slurmctld, or restart it for a changed configuration or package
       systemd_unit:
         name: slurmctld
@@ -63,6 +79,12 @@
       when:
         - slurm_nodes_told is changed
         - not ansible_check_mode
+
+    - name: Note that this run's files are applied
+      ansible.builtin.file:
+        path: "{{ _slurm_conf_journal }}"
+        state: absent
+      changed_when: false  # this run's own note
   rescue:
     - name: Read why slurmctld did not come up
       ansible.builtin.command:
@@ -120,6 +142,12 @@
         - slurm_conf_restored is changed or slurm_conf_unadded is changed
         - slurm_ctld_verified.pending | default([]) | length > 0
         - not ansible_check_mode
+
+    - name: Note that the previous files are in place again
+      ansible.builtin.file:
+        path: "{{ _slurm_conf_journal }}"
+        state: absent
+      changed_when: false  # this run's own note
 
     # The step that failed and what it said: a failed scontrol reconfigure leaves unknown
     # whether the nodes fetched this run's files.

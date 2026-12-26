@@ -14,6 +14,7 @@ slurm.conf before it replaces the old; and what slurmctld holds after the restar
 differ from before only where the files do, else the previous files come back.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -509,6 +510,30 @@ TWICE = """
 """
 
 
+def task_of(path, name):
+    """The task NAME of the role's file PATH, as the role has it, without its tags."""
+    found = next(t for t in load(f"roles/slurm/tasks/{path}") if t.get("name") == name)
+    return {k: v for k, v in found.items() if k != "tags"}
+
+
+def one_run(applies):
+    """A run of the role as TWICE's, with the role's own tasks that remember what it began to
+    apply; it stops before anything is restarted unless it APPLIES."""
+    own = task_of("controller.yml", "Read the controller configuration this run may change")
+    keep = load("roles/slurm/tasks/conf-keep.yml")[0]
+    for args in (v for v in keep.values() if isinstance(v, dict)):  # root's, which the test is not
+        args.pop("owner", None), args.pop("group", None)
+    said = ("SAW {{ slurm_conf_declared | length }} {{ slurm_ctld_restart_pending | bool }} {{ slurm_reconfigure_pending | bool }}"
+            " {{ (slurm_conf_before.results | first).content | b64decode | trim | hash('sha256') }} END")  # fmt: skip
+    end = next(t for t in load("roles/slurm/tasks/controller_restart.yml")[0]["block"] if t["name"] == "Note that this run's files are applied")  # fmt: skip
+    role = {"name": "slurm", "tasks_from": "run-notes", "handlers_from": "main", "public": True}
+    return [{"hosts": "localhost", "connection": "local", "gather_facts": False, "tasks": [
+        {"include_role": role}, own, {"include_role": {"name": "slurm", "tasks_from": "conf-change"}},
+        keep,
+        {"copy": {"src": "{{ slurm_conf_template }}", "dest": "{{ slurm_config_dir }}/slurm.conf"}},
+        {"debug": {"msg": said}}, *([end] if applies else [{"fail": {"msg": "cut"}}])]}]  # fmt: skip
+
+
 class Guard(unittest.TestCase):
     """slurm_conf_guard against a scontrol, sacctmgr and sacct that answer from files."""
 
@@ -664,6 +689,41 @@ esac
                          ["2 True True False", "0 False False False"],
                          "slurm.conf's change and the first mpi.conf, which had no file before")  # fmt: skip
 
+    def test_a_run_that_stopped_is_finished_by_the_next(self):
+        """The files were right for the next run, which restarted nothing: slurmctld went on
+        with the old configuration, and a restart for any other reason was refused, since the
+        files it was held to had not changed."""
+        etc, old = self.root / "etc", "ClusterName=c\nMinJobAge=120"
+        (self.root / "usr").mkdir()
+        (self.root / "usr/bin").symlink_to(self.bin)
+        etc.mkdir()
+        (etc / "slurm.conf").write_text(old + "\n")
+        (self.root / "new.conf").write_text("ClusterName=c\nMinJobAge=300\n")
+        journal = self.root / "under-way.json"
+        settings = {"slurm_config_dir": str(etc), "slurm_install_prefix": str(self.root / "usr"), "is_controller": True,
+                    "is_compute": False, "facts_ready": True, "slurm_conf_template": str(self.root / "new.conf"),
+                    "cluster_tools_lib_published": True, "_slurm_conf_journal": str(journal),
+                    "slurm_mpi_conf_template": str(ROOT / "roles/slurm/templates/etc/slurm/mpi.conf")}  # fmt: skip
+        was = hashlib.sha256(old.encode()).hexdigest()
+        for applies, saw in (
+            (False, "2 False False"),
+            (False, "2 True True"),
+            (True, "2 True True"),
+            (True, "1 False False"),
+        ):
+            play = self.root / "play.yml"
+            play.write_text(yaml.safe_dump(one_run(applies)))
+            done = subprocess.run(
+                [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(play), "-e", json.dumps(settings)],
+                cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+            said = re.findall(r"SAW (.*?) (\w+) END", " ".join(done.stdout.split()))
+            self.assertEqual([words for words, _ in said], [saw], done.stdout[-3000:])
+            self.assertEqual(said[0][1] == was, saw[0] == "2", "what slurmctld ran on, not what lies there")
+            self.assertEqual(journal.exists(), not applies)
+            if journal.exists():
+                self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+
 
 class Role(unittest.TestCase):
     def restart(self):
@@ -715,7 +775,9 @@ class Role(unittest.TestCase):
         )
         held = next(t for t in block["block"] if "slurm_conf_guard" in t)
         self.assertEqual(held["slurm_conf_guard"]["state"], "accounting")
-        self.assertIn("slurm_dbd_conf_written is changed", held["when"])
+        self.assertIn(
+            "slurm_dbd_conf_written is changed or slurm_conf_left | default(false) | bool", held["when"]
+        )
         run = names.index("Run slurmdbd on its configuration")
         for add in ("Create cluster", "Create account", "Create users", "Converge Slurm accounting"):
             self.assertLess(run, names.index(add), add)

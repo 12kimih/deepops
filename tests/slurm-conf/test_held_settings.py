@@ -109,7 +109,15 @@ class Tasks(unittest.TestCase):
         files = [t["include_tasks"] for t in self.TASKS if "include_tasks" in t]
         included = {f["file"] if isinstance(f, dict) else f for f in files}
         self.assertEqual(
-            included, {"setup-role.yml", "accounting.yml", "controller_restart.yml", "dbd_run.yml"}
+            included,
+            {
+                "setup-role.yml",
+                "accounting.yml",
+                "conf-left.yml",
+                "conf-keep.yml",
+                "controller_restart.yml",
+                "dbd_run.yml",
+            },
         )
         self.assertFalse([t["name"] for t in self.TASKS if "template" in t or "repo_package" in t])
 

@@ -11,7 +11,9 @@
     - name: Start slurmdbd
       systemd_unit:
         name: slurmdbd
-        state: started
+        state: current
+        reads: "{{ slurm_config_dir }}/slurmdbd.conf"
+        own_files: false  # its drop-ins are systemd's alone (service-files.yml)
         enabled: "{{ not slurm_dbd_on_lease | bool }}"
         daemon_reload: due
 
@@ -30,7 +32,7 @@
         settle: "{{ slurm_conf_settle }}"
         bin: "{{ slurm_install_prefix }}/bin"
       when:
-        - slurm_dbd_conf_written is changed
+        - slurm_dbd_conf_written is changed or slurm_conf_left | default(false) | bool
         - not ansible_check_mode
   rescue:
     - name: Put the previous slurmdbd.conf back
@@ -43,7 +45,7 @@
       no_log: true  # it holds the database password
       register: slurm_dbd_conf_restored
       when:
-        - slurm_dbd_conf_written is changed
+        - slurm_dbd_conf_written is changed or slurm_conf_left | default(false) | bool
         - slurm_dbd_conf_before.content is defined
 
     - name: Restart slurmdbd on the previous configuration

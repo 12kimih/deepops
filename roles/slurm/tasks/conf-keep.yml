@@ -1,0 +1,21 @@
+---
+# Before the first of Slurm's files is written (controller.yml, settings.yml): from then on
+# the files on the disk are ahead of what slurmctld, the nodes and slurmdbd run on. A run
+# that ends in between leaves this note behind, and the next one applies the files, held to
+# the whole difference and with what to go back to (conf-left.yml). It goes once they are
+# applied or put back (controller_restart.yml).
+- name: Keep what slurmctld runs on until it runs on what this run writes
+  no_log: true  # it holds the database password
+  diff: false
+  ansible.builtin.copy:
+    dest: "{{ _slurm_conf_journal }}"
+    content: "{{ {'files': _files, 'dbd': (slurm_dbd_conf_before | default({})).content | default('')} | to_json }}"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    _files: >-
+      {{ slurm_conf_before.results | map('dict2items') | map('selectattr', 'key', 'in', ['item', 'content'])
+         | map('items2dict') | list }}
+  changed_when: false  # this run's own note, gone at its end
+  when: slurm_conf_before.results[0].content is defined

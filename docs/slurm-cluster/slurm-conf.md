@@ -372,6 +372,11 @@ controller is therefore held to what the change says, in this order:
    it comes up on with other associations than before (another or an emptied
    database): those are compared as soon as slurmdbd answers, before the run adds any
    account or user, so the role's own additions never count against the change.
+6. **A run that is cut short is finished by the next.** Before it writes the first file a run
+   keeps what slurmctld ran on (`slurm-conf-under-way.json` in deepops' state directory,
+   root's alone), and removes it once the files are applied or put back. A later run that
+   finds it compares with that, not with the files on the disk, so it restarts slurmctld,
+   holds the restart to the whole difference, and has what to go back to.
 
 A setting that follows another in a way the role does not know (the run names it as
 unexplained) is let through with `slurm_conf_accepted_effects: [ListedKey]`.
