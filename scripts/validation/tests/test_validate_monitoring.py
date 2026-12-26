@@ -129,6 +129,12 @@ class Checks(unittest.TestCase):
             ("node_interrupts_total", "off by choice"),
             ("slurm_backup_restore_test_status", "after the first run"),
             ("maintenance_window_phase", "only while there is one"),
+            # A lone Alertmanager, a cluster whose GPUs are Slurm's and one with no job Slurm
+            # refuses for good are as they should be: the verdict was "failed" on each.
+            ("alertmanager_cluster_members", "off by choice"),
+            ("host_evidence_gpu_outside_jobs_allowed", "off by choice"),
+            ("slurm_job_unrunnable", "only while there is one"),
+            ("slurm_job_off_default", "only while there is one"),
         ):
             self.assertNotIn(metric, detail["missing"])
             self.assertIn(metric, detail["absent_ok"][why])
@@ -180,6 +186,11 @@ class Checks(unittest.TestCase):
         self.assertIn("SlurmGpuMetricsStale", alerts)
         self.assertIn("ContainerStorageCleanupNeverReported", alerts)
         self.assertIn("SlurmBackupStale", alerts)
+        # Named otherwise, and as much a writer that stopped.
+        self.assertLessEqual(
+            {"SlackAppsUnchecked", "SharedDataWatchSilent", "JournalRetentionUnmeasured"}, set(alerts)
+        )
+        self.assertNotIn("NodePowerCycled", alerts, "a time that is no program's last run")
         expr = f'ALERTS{{alertstate="firing", alertname=~"{"|".join(alerts)}"}}'
         firing = [{"metric": {"alertname": "OsUpdatesMetricsStale", "host": "n1"}}]
         result = vm.check(FakePrometheus({"up"}, {WATCHDOG: [{}], expr: firing}))
