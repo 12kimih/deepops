@@ -10,6 +10,7 @@ pub mod ladder;
 pub mod record_archive;
 pub mod site_usage;
 pub mod status_mail;
+mod strict;
 pub mod usage_bill;
 pub mod words;
 pub mod xlsx;

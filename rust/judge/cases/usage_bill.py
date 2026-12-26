@@ -167,6 +167,23 @@ def power(seed, split="users"):
     }
 
 
+REFUSED = (
+    r"(?<=usage_bill: ).*",
+    "refused",
+    "the Rust names the file, the row and the key; the Python its own error",
+)
+
+
+def damaged(text, path, kind):
+    """A day's file with the value at PATH another."""
+    day = json.loads(text)
+    of = day
+    for key in path[:-1]:
+        of = of[key]
+    of[path[-1]] = kind
+    return json.dumps(day)
+
+
 def cases():
     out = []
 
@@ -264,6 +281,34 @@ def cases():
     }
     add("sent already", {**slurm(*EDGES), **sent})
     add("sent already, again", {**slurm(*EDGES), **sent}, None, False, True)
+    # A day or a job that is not what it should be: no bill, no letter, no record that one was sent.
+    # The Python ends with a traceback; what the Rust says is in its own tests (energy_ledger).
+    refused = {"uncaught": "usage_bill", "masks": (REFUSED,)}
+    for day in ("2026-12-20", "2026-11-20"):
+        for path, kind in (
+            (("jobs", 0, "allocated_kwh"), "5"), (("jobs", 0, "allocated_kwh"), None), (("jobs", 5, "rated_kwh"), {}),
+            (("jobs", 1, "measured_kwh"), []), (("nodes", "g1", "idle_allocated_kwh"), "1"), (("nodes", "g1", "wall_kwh"), None),
+            (("shared", "login", "wall_kwh"), "x"), (("jobs",), None), (("nodes",), []), (("groups",), "x"), (("incomplete",), None),
+        ):  # fmt: skip
+            files = ledger("2026-11-10")
+            name = f"ledger/days/{day}.json"
+            files[name] = damaged(files[name], path, kind)
+            add(
+                f"a damaged ledger, {day} {path} {kind!r}",
+                {**slurm(*EDGES), **files, **energy()},
+                by_energy,
+                **refused,
+            )
+    for key, wrong in {
+        "elapsed": {
+            "time": {"start": at("2026-12-21 00:00"), "end": at("2026-12-22 00:00"), "elapsed": "60"}
+        },
+        "count": {"tres": {"allocated": [{"type": "cpu", "name": "", "count": "four"}]}},
+        "tres": {"tres": 5},
+    }.items():
+        # What int() refuses the Python says itself.
+        how = {**refused, "uncaught": "" if key == "count" else "usage_bill"}
+        add(f"a damaged job, {key}", slurm(*EDGES, odd(40, "alice", **wrong)), **how)
     add("sent already, a look", {**slurm(*EDGES), **sent}, None, True)
     for text in ("", "{", "[]", "{}", '{"sent": []}', '{"sent": {}}', '{"sent": {}, "more": 1}'):
         add(f"a record that says {text!r}", {**slurm(*EDGES), "bills/state.json": text})

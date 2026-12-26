@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use ct_notify::mail::Smtp;
 use ct_sys::exits::Failure;
 use ct_text::Json;
-use ct_text::json::Map;
 use indexmap::IndexMap;
+
+use crate::strict::Entry;
 
 /// What one hour of each weighs, or costs.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -67,7 +68,9 @@ fn rates(given: &Json) -> Option<Rates> {
     let rate = |key: &str| {
         let value = given.get(key);
         let counts = matches!(value, Json::Int(_) | Json::Float(_));
-        value.as_float().filter(|value| counts && *value >= 0.0)
+        value
+            .as_float()
+            .filter(|value| counts && *value >= 0.0 && value.is_finite())
     };
     if given.as_map().is_none_or(|given| given.len() != 2) {
         return None;
@@ -76,10 +79,6 @@ fn rates(given: &Json) -> Option<Rates> {
         cpu: rate("cpu")?,
         gpu: rate("gpu")?,
     })
-}
-
-fn texts(list: &Json) -> impl Iterator<Item = String> + '_ {
-    list.items().iter().map(|item| item.text().to_owned())
 }
 
 impl Bill {
@@ -128,18 +127,18 @@ impl Bill {
                 "bill.sender, or bill.smtp.user, says whom the bill is from",
             ));
         }
-        let groups = given.get("groups").as_map().into_iter().flat_map(Map::iter);
+        let row = Entry::new(given, format!("{place}: bill"))?;
+        let texts = |key: &str| row.texts(key);
+        let groups = row.row("groups").and_then(|groups| groups.each_text());
         Ok(Some(Bill {
-            recipients: texts(given.get("recipients")).collect(),
+            recipients: texts("recipients")?,
             start_day,
             rates,
             currency: text("currency"),
-            groups: groups
-                .map(|(login, group)| (login.to_string(), group.text().to_owned()))
-                .collect(),
+            groups: groups?.into_iter().collect(),
             group_title: text("group_title"),
-            exclude: texts(given.get("exclude")).collect(),
-            admin_groups: texts(given.get("admin_groups")).collect(),
+            exclude: texts("exclude")?.into_iter().collect(),
+            admin_groups: texts("admin_groups")?.into_iter().collect(),
             smtp,
             sender,
             directory: text("dir").into(),

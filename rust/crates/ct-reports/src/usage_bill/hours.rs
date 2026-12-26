@@ -13,7 +13,8 @@ use super::config::Bill;
 use super::period::Period;
 use crate::accounting::Maintenance;
 use crate::days;
-use crate::energy_ledger::read::{allocated, times};
+use crate::energy_ledger::read::{Record, unreadable};
+use crate::strict::Wrong;
 
 /// The group of who has none.
 pub(super) const UNASSIGNED: &str = "(미지정)";
@@ -72,7 +73,7 @@ pub(super) struct Run {
 }
 
 /// A run is one by its cluster, its job and its start: each day it touched holds it again.
-type Runs = IndexMap<(String, Option<i64>, i64), Run>;
+type Runs = IndexMap<(String, i64, i64), Run>;
 /// The hours of each person under each account.
 pub type Used = IndexMap<(String, String), Figures>;
 
@@ -90,6 +91,28 @@ fn read(slurm: &Slurm, options: &[String; 2]) -> Result<Vec<Json>, Failure> {
     }
 }
 
+/// A record as it is billed, with its start; None for one that never started.
+fn billed(
+    record: &Record<'_>,
+    now: f64,
+    maintenance: &Maintenance,
+) -> Result<Option<(i64, Run)>, Wrong> {
+    let Some((start, end)) = record.times()? else {
+        return Ok(None);
+    };
+    let run = Run {
+        user: record.text("user")?,
+        account: record.text("account")?,
+        cpus: record.allocated("cpu", "")?,
+        gpus: record.allocated("gres", "gpu")?,
+        start: float(start),
+        end: end.map(float).filter(|end| *end <= now).unwrap_or(now),
+        elapsed: record.elapsed()?,
+        maintenance: maintenance.has(&record.reservation()?, &record.text("partition")?),
+    };
+    Ok(Some((start, run)))
+}
+
 /// Every run within a period, read a day at a time; one still going ends now.
 pub(super) fn runs(
     slurm: &Slurm,
@@ -104,28 +127,12 @@ pub(super) fn runs(
             format!("--endtime={}T00:00:00", days::after(day)),
         ];
         for record in read(slurm, &options)? {
-            let Some((start, end)) = times(&record) else {
+            let record = Record::new(&record).map_err(unreadable)?;
+            let Some((start, run)) = billed(&record, now, maintenance).map_err(unreadable)? else {
                 continue;
             };
-            let text = |key: &str| record.get(key).text().to_owned();
-            let run = Run {
-                user: text("user"),
-                account: text("account"),
-                cpus: allocated(&record, "cpu", ""),
-                gpus: allocated(&record, "gres", "gpu"),
-                start: float(start),
-                end: end.map(float).filter(|end| *end <= now).unwrap_or(now),
-                elapsed: record
-                    .dig(&["time", "elapsed"])
-                    .as_int()
-                    .unwrap_or(0)
-                    .max(0),
-                maintenance: maintenance.has(
-                    record.dig(&["reservation", "name"]).text(),
-                    record.get("partition").text(),
-                ),
-            };
-            let key = (text("cluster"), record.get("job_id").as_int(), start);
+            let cluster = record.text("cluster").map_err(unreadable)?;
+            let key = (cluster, record.number().map_err(unreadable)?, start);
             found.insert(key, run);
         }
     }

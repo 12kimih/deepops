@@ -31,6 +31,7 @@ use indexmap::IndexMap;
 use jiff::civil::Date;
 
 use crate::accounting::Maintenance;
+use crate::strict::Wrong;
 use crate::{days, words};
 use config::Config;
 use kept::Day;
@@ -83,7 +84,7 @@ fn unknown_runs(
 ) -> Json {
     let lost = |run: &&Run| {
         run.open
-            && run.number.is_none_or(|number| !known.contains(&number))
+            && !known.contains(&run.number)
             && run.nodes.iter().any(|node| compute.contains(node))
     };
     let row = |run: &Run| {
@@ -101,12 +102,12 @@ fn unknown_runs(
 
 /// The minutes of wall power a day lacks on the nodes of an earlier computation of it, more than
 /// that did: Prometheus has let go of them since.
-fn lost_minutes(before: &Json, now: &Map) -> i64 {
-    let lacks = |row: &Json| row.get("wall_missing_minutes").as_int().unwrap_or(0);
+fn lost_minutes(before: &Day, now: &Map) -> i64 {
     let now = now.get("nodes").unwrap_or(&Json::Null);
-    let nodes = before.get("nodes").as_map().into_iter().flat_map(Map::iter);
+    let lacks = |node: &str| now.find(node)?.get("wall_missing_minutes").as_int();
+    let nodes = before.nodes.iter();
     nodes
-        .map(|(node, then)| lacks(now.find(node).unwrap_or(then)) - lacks(then))
+        .map(|(name, then)| lacks(name).unwrap_or(then.missing) - then.missing)
         .sum()
 }
 
@@ -123,8 +124,11 @@ impl Ledger {
             .join(format!("{day}.json"))
     }
 
-    fn read(&self, day: Date) -> Option<Json> {
-        kept::read(&self.path(day))
+    /// A day as it is kept, None where there is none.
+    fn read(&self, day: Date) -> Result<Option<Day>, Failure> {
+        let path = self.path(day);
+        let kept = kept::read(&path).map(|kept| Day::of(&kept, &path));
+        Ok(kept.transpose()?)
     }
 
     /// The labs with an active member on a day; a member's end is their last.
@@ -145,6 +149,14 @@ impl Ledger {
         if span.end > now {
             return Err(Failure::CannotRun(format!("{day} has not ended")));
         }
+        let path = self.path(day);
+        let before = match kept::read(&path).filter(Json::truthy) {
+            // Computing over it would lose the labs it kept: they are not known again.
+            Some(kept) => Some(Day::of(&kept, &path).map_err(|why| {
+                Failure::CannotRun(format!("{why}; move it away to compute the day anew"))
+            })?),
+            None => None,
+        };
         let config = &self.config;
         let runs = read::runs(&self.slurm, span)?;
         // After accounting: a run that ended in between is still in the controller's list.
@@ -161,7 +173,6 @@ impl Ledger {
         let labels = partition_labels(partitions.records(), &maintenance.partitions);
         let theirs = |run: &Run| maintenance.has(&run.reservation, &run.partition);
         let mut ledger = day::compute(span, &runs, &power, config, &labels, &theirs);
-        let before = self.read(day).filter(Json::truthy);
         if let Some(before) = &before {
             let lost = lost_minutes(before, &ledger);
             if lost > 0 {
@@ -172,21 +183,17 @@ impl Ledger {
             }
         }
         let before = before.unwrap_or_default();
-        let active = match before.get("labs_active") {
-            kept if kept.truthy() => kept.clone(),
-            _ => Json::List(self.labs_active(day).into_iter().map(Json::from).collect()),
+        let active = if before.labs_active.is_empty() {
+            Json::List(self.labs_active(day).into_iter().map(Json::from).collect())
+        } else {
+            before.labs_active.into()
         };
         let members = config.members.iter();
         let mut groups: Map = members
             .map(|(login, member)| (login.as_str(), member.group.as_str().into()))
             .collect();
-        for (login, lab) in before
-            .get("groups")
-            .as_map()
-            .into_iter()
-            .flat_map(Map::iter)
-        {
-            groups.insert(login.to_string(), lab.clone());
+        for (login, lab) in before.groups {
+            groups.insert(login, lab.into());
         }
         ledger.insert("day", day.to_string().into());
         ledger.insert("labs_active", active);
@@ -196,7 +203,6 @@ impl Ledger {
             unknown_runs(&runs, &known, span, &config.compute_nodes),
         );
         ledger.insert("computed", now.into());
-        let path = self.path(day);
         if let Some(directory) = path.parent() {
             fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
         }
@@ -237,7 +243,7 @@ impl Ledger {
     }
 
     /// The report of a period; the days the ledger lacks where it lacks some.
-    fn report(&self, first: Date, last: Date) -> Result<Report, Incomplete> {
+    fn report(&self, first: Date, last: Date) -> Result<Report, Unusable> {
         period(&self.config, first, last).map(|days| self.report_of(&days))
     }
 
@@ -253,10 +259,10 @@ impl Ledger {
         let mut set = |name: &str, labels: &[(&str, &str)], value: String| {
             values.insert(Series::new(name, labels), value);
         };
-        let newest = self
-            .newest()
-            .and_then(|day| self.read(day))
-            .map(|kept| Day::of(&kept));
+        let newest = match self.newest() {
+            Some(day) => self.read(day)?,
+            None => None,
+        };
         if let Some(day) = newest {
             if day.computed != 0.0 {
                 let computed = truncate(day.computed).to_string();
@@ -274,8 +280,12 @@ impl Ledger {
             }
         }
         let month = days::span(today.first_of_month(), days::before(today));
-        let kept = month.filter_map(|day| Some((day, Day::of(&self.read(day)?))));
-        let kept: BTreeMap<Date, Day> = kept.collect();
+        let mut kept = BTreeMap::new();
+        for date in month {
+            if let Some(day) = self.read(date)? {
+                kept.insert(date, day);
+            }
+        }
         if !kept.is_empty() {
             let report = self.report_of(&kept);
             let incomplete = report.incomplete_days().to_string();
@@ -329,10 +339,16 @@ impl Ledger {
     }
 }
 
-/// A period's report lacks days the ledger does not have.
+/// Why there is no report of a period.
 #[derive(Debug, Clone, thiserror::Error)]
-#[error("the ledger has no {}: run energy-ledger day --date for each", listed(.0))]
-pub struct Incomplete(Vec<Date>);
+pub enum Unusable {
+    /// The ledger does not have these days.
+    #[error("the ledger has no {}: run energy-ledger day --date for each", listed(.0))]
+    Missing(Vec<Date>),
+    /// What it has of one is no day's ledger.
+    #[error("{0}")]
+    Damaged(#[from] Wrong),
+}
 
 fn listed(days: &[Date]) -> String {
     days.iter()
@@ -342,19 +358,19 @@ fn listed(days: &[Date]) -> String {
 }
 
 /// The kept days of a period, all of them.
-pub fn period(config: &Config, first: Date, last: Date) -> Result<BTreeMap<Date, Day>, Incomplete> {
+pub fn period(config: &Config, first: Date, last: Date) -> Result<BTreeMap<Date, Day>, Unusable> {
     let (mut found, mut missing) = (BTreeMap::new(), Vec::new());
     for day in days::span(first, last) {
         let path = config.directory.join("days").join(format!("{day}.json"));
         match kept::read(&path) {
-            Some(kept) => drop(found.insert(day, Day::of(&kept))),
+            Some(kept) => drop(found.insert(day, Day::of(&kept, &path)?)),
             None => missing.push(day),
         }
     }
     if missing.is_empty() {
         Ok(found)
     } else {
-        Err(Incomplete(missing))
+        Err(Unusable::Missing(missing))
     }
 }
 
@@ -425,7 +441,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
         let back = jiff::Span::new().try_days(ledger.config.catch_up_days);
         let first = back.ok().and_then(|back| yesterday.checked_sub(back).ok());
         days::span(first.unwrap_or(yesterday), yesterday)
-            .filter(|day| *day == yesterday || ledger.read(*day).is_none())
+            .filter(|day| *day == yesterday || kept::read(&ledger.path(*day)).is_none())
             .collect()
     };
     let all = ledger.make_days(&todo)?;
@@ -434,7 +450,8 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
         let first = yesterday.first_of_month();
         match ledger.report(first, yesterday) {
             Ok(report) => ledger.keep(&report)?,
-            Err(why) => {
+            Err(Unusable::Damaged(why)) => return Err(why.into()),
+            Err(why @ Unusable::Missing(_)) => {
                 let month = first.strftime("%Y-%m");
                 output::say(&format!("{PROGRAM}: no report of {month}: {why}"));
             }
@@ -457,7 +474,8 @@ fn report_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8,
     }
     let report = match ledger.report(first, last) {
         Ok(report) => report,
-        Err(why) => {
+        Err(Unusable::Damaged(why)) => return Err(why.into()),
+        Err(why @ Unusable::Missing(_)) => {
             output::say(&format!("{PROGRAM}: {why}"));
             return Ok(FAILED);
         }
@@ -488,4 +506,50 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
             _ => ledger.publish(days::today()).map(|()| OK),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn ledger(directory: &Path) -> Ledger {
+        fs::create_dir_all(directory.join("days")).unwrap();
+        let place = directory.display();
+        let config = format!(
+            r#"{{"prometheus": "http://127.0.0.1:9", "dir": "{place}", "compute_nodes": [], "ratings": {{}},
+                "members": {{}}, "pool_split": "users", "bill_figure": "allocated", "max_gap_minutes": 5,
+                "catch_up_days": 0, "maintenance": {{"admin_groups": [], "reservations": []}},
+                "textfile_dir": "{place}", "textfile": "m.prom", "metrics_file": "{place}/kept.prom"}}"#
+        );
+        let path = directory.join("config.json");
+        write_atomic(&path, &config, 0o644).unwrap();
+        Ledger {
+            config: Config::load(&path.to_string_lossy()).unwrap(),
+            slurm: Slurm::from_env(),
+        }
+    }
+
+    #[test]
+    fn a_damaged_day_is_neither_reported_nor_computed_over() {
+        let directory = std::env::temp_dir().join(format!("ct-reports-{}", std::process::id()));
+        let ledger = ledger(&directory);
+        let day = days::before(days::today());
+        let damaged =
+            kept::tests::WHOLE.replace(r#""allocated_kwh": 5.5"#, r#""allocated_kwh": "5.5""#);
+        write_atomic(&ledger.path(day), &damaged, 0o644).unwrap();
+        let place = ledger.path(day).display().to_string();
+        let why =
+            format!("{place}: jobs[0] (run 7_1): allocated_kwh is a text, not a number 0 or more");
+        let report = ledger.report(day, day).map(drop).unwrap_err();
+        assert!(matches!(report, Unusable::Damaged(_)));
+        assert_eq!(report.to_string(), why);
+        let anew = format!("{why}; move it away to compute the day anew");
+        assert_eq!(ledger.make_day(day).unwrap_err().to_string(), anew);
+        assert_eq!(fs::read_to_string(ledger.path(day)).unwrap(), damaged);
+        let published = ledger.publish(days::after(day)).unwrap_err();
+        assert_eq!((published.to_string(), published.status().0), (why, 2));
+        assert!(!directory.join("m.prom").exists());
+        fs::remove_dir_all(&directory).unwrap();
+    }
 }
