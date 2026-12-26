@@ -482,6 +482,53 @@ class Steps(unittest.TestCase):
             ),
         )
 
+    def test_every_kind_of_input_runs_it_again_and_back_as_it_was_it_is_taken(self):
+        """The rule the cache stands on, a kind at a time: changed, the step is not skipped;
+        as it was, its pass is good again; and the reason said is that input."""
+        host = self.tmp / "etc"
+        tool, link = host / "bin" / "tool", host / "current"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("#!/bin/sh\necho 1.0\n")
+        tool.chmod(0o755)
+        (host / "conf").write_text("a\n")
+        link.symlink_to("conf")
+        command = f"cat a.txt {link}; {tool}; ls d {host}; [ -e {host}/absent ]; [ -e d/none ]; git ls-files d; true"
+        self.assertKept(command)
+
+        def rewritten(path, text):
+            before = path.read_text()
+            return lambda: path.write_text(text), lambda: path.write_text(before)
+
+        def there(path):
+            return lambda: path.write_text("x"), path.unlink
+
+        def relinked():
+            link.unlink()
+            link.symlink_to("bin/tool")
+
+        def linked_back():
+            link.unlink()
+            link.symlink_to("conf")
+
+        for what, (change, back), says in (
+            ("a file of the tree", rewritten(self.tree / "a.txt", "b\n"), "a.txt"),
+            ("its mode", (lambda: (self.tree / "a.txt").chmod(0o755), lambda: (self.tree / "a.txt").chmod(0o644)), "a.txt"),
+            ("a name in a directory of the tree", there(self.tree / "d" / "new"), "d"),
+            ("a file of the tree that was not there", there(self.tree / "d" / "none"), "d"),
+            ("a file of the host", rewritten(host / "conf", "b\n"), "etc/"),
+            ("its owner's right to it", (lambda: (host / "conf").chmod(0o600), lambda: (host / "conf").chmod(0o644)), "etc/"),
+            ("where a link leads", (relinked, linked_back), "etc/current"),
+            ("a tool of another version", rewritten(tool, "#!/bin/sh\necho 1.1\n"), "bin/tool"),
+            ("a name in a directory of the host", there(host / "new"), "etc"),
+            ("a file of the host that was not there", there(host / "absent"), "etc"),
+        ):  # fmt: skip
+            with self.subTest(what=what):
+                change()
+                self.assertEqual(self.plan(command)[0], "trace")
+                self.assertIn(says, self.why(command)[0])
+                back()
+                self.assertEqual(self.plan(command)[0], "cached", "as it was")
+
     def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
         """A test that gathers facts read this host's name, and ran again on every other."""
         name, other = self.tmp / "hostname", self.tmp / "other"
