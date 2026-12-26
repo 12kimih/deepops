@@ -87,16 +87,19 @@ def _digest(stream):
 
 
 def _keep(target, mtime, write, matches):
-    """TARGET made by WRITE (a path), kept once MATCHES (a path) says it reads back whole."""
+    """TARGET made by WRITE (a path), kept once MATCHES (a path) says it reads back whole. Its
+    owner's alone from the first byte: what a record holds is not everybody's while it is
+    being written either."""
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     beside = target.with_name(target.name + PARTIAL)
     try:
+        beside.unlink(missing_ok=True)  # a run that was killed left it, with whatever mode
+        os.close(os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         write(beside)
         if not matches(beside):
             raise OSError(f"{target}: does not read back as written")
         with open(beside, "rb") as done:
             os.fsync(done.fileno())
-        os.chmod(beside, 0o600)
         os.utime(beside, (mtime, mtime))
         os.replace(beside, target)
     finally:

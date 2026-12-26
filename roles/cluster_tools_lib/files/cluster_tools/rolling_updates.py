@@ -84,7 +84,7 @@ from . import config, gpu_diag_idle, slurm, vocab
 from .cli import run_main
 from .disk_report import host_of
 from .exits import CANNOT_RUN
-from .files import held, set_aside, write_atomic, write_textfile
+from .files import held, read_state, write_atomic, write_textfile
 from .prom import series
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
@@ -260,18 +260,7 @@ def load(path, holding=False):
     """The state at PATH, {} for none. A damaged one is no round (the next start begins one):
     which node was in progress is not known, so none is asked for beside it. HOLDING its
     lock, about to write it anew, it is set aside first."""
-    try:
-        state = json.loads(Path(path).read_text())
-        why = "" if isinstance(state, dict) else "not a JSON object"
-    except FileNotFoundError:
-        return {}
-    except ValueError as e:
-        why = f"not JSON ({e})"
-    if not why:
-        return state
-    aside = f"; set aside as {set_aside(path)}" if holding else ""
-    print(f"rolling-updates: {path}: {why}{aside}, no round is under way", file=sys.stderr)
-    return {}
+    return read_state(path, "rolling-updates", "no round is under way", holding) or {}
 
 
 def save(path, state):

@@ -23,7 +23,7 @@ CHECK = """
 . scripts/deepops/scratch.sh
 echo "${DEEPOPS_CHECK_WHOLE:+whole }$*" >>"$CHECKS"
 [ ! -e fail ] || { echo "FAILED 1s a step"; exit 1; }
-printf '3\\t2\\t40\\t0\\t2 a slow step\\n' >>"$DEEPOPS_CHECK_SUMMARY"
+printf '3\\t2\\t40\\t0\\t2 a slow step\\tNot taken: 2 a.txt\\n' >>"$DEEPOPS_CHECK_SUMMARY"
 key="$(check_pass_key . none "${DEEPOPS_CHECK_TREE:-}")"
 mkdir -p "$(dirname "$(check_pass_file "$key")")"; date >"$(check_pass_file "$key")"
 """
@@ -85,7 +85,8 @@ class Land(test_push.Base):
         self.assertEqual(self.ran(), ["whole --fast"])
         self.assertIn("a", self.origin_files())
         self.assertRegex(
-            said, r"commit ok in \d+ s: 2 steps ran, 40 from the cache; longest 2 s, a slow step"
+            said,
+            r"commit ok in \d+ s: 2 steps ran, 40 from the cache; longest 2 s, a slow step\n +Not taken: 2 a.txt",
         )
         self.assertRegex(said, r"check ok in \d+ s: nothing to run")
         self.assertRegex(said, r"fix: a is on main, \d+ s in all")
@@ -164,6 +165,25 @@ class Land(test_push.Base):
         said = self.land("-m", "fix: b", "scripts", status=1)
         self.assertIn("ended without a result", said)
         self.assertIn("no room", said)
+
+    def test_a_landing_that_is_stopped_takes_its_job_with_it(self):
+        (self.bin / "sbatch").write_text("#!/bin/sh\necho 42\nexec sleep 60\n")
+        (self.bin / "scancel").write_text('#!/bin/sh\necho "cancelled $1" >>"$JOBS"\n')
+        for name in ("sbatch", "scancel"):
+            (self.bin / name).chmod(0o755)
+        shared = self.wt / "scripts/deepops/land.py"
+        shared.write_text(
+            shared.read_text().replace("os.stat(ROOT).st_dev in check_cache.digests().shared", "True")
+        )
+        landing = self.spawn(
+            [sys.executable, "scripts/deepops/land.py", "-m", "fix: b", "scripts"], cwd=self.wt, env=self.env,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+        )  # fmt: skip
+        self.addCleanup(landing.stdout.close)
+        self.assertIn("batch job 42", landing.stdout.readline())
+        landing.terminate()
+        self.assertEqual(landing.wait(timeout=bounds.CHILD), 130)
+        self.assertEqual(self.jobs.read_text(), "cancelled 42\n")
 
     def test_main_that_moves_under_the_push_is_checked_again_and_lands(self):
         (self.wt / "a").write_text("a")

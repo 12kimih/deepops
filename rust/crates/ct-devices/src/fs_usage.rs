@@ -22,11 +22,11 @@ use std::process::ExitCode;
 use ct_cli::run_main;
 use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
+use ct_sys::kept::{self, Reader};
 use ct_sys::{files, output, signals, time};
 use ct_text::Json;
-use ct_text::json::{self, Style, dumps};
+use ct_text::json::{Style, dumps};
 use ct_text::number::float;
-use ct_text::text::of_file;
 use indexmap::IndexMap;
 
 use crate::io_usage::make_parent;
@@ -208,7 +208,9 @@ fn stoppable() -> Result<(), Failure> {
 /// Writes the counts at every print until the program ends or this is stopped; what was counted
 /// is kept either way.
 fn watch(config: &Config) -> Result<u8, Failure> {
-    let mut tally = Tally::of(&load(Path::new(&config.state_file)));
+    let path = Path::new(&config.state_file);
+    let state = kept::read(path, NAME, "every count begins at 0", Reader::Holding)?;
+    let mut tally = Tally::of(&Json::Map(state.unwrap_or_default()));
     let done = write_each(config, &mut tally);
     tally.end_run();
     // BUG(port): where the state cannot be saved (a full disk) the textfile stays, frozen.
@@ -232,13 +234,6 @@ fn magics(filesystems: &[String]) -> Vec<String> {
         }
     }
     found
-}
-
-/// The state an earlier run left; nothing where it is not there or is damaged.
-fn load(path: &Path) -> Json {
-    let text = fs::read(path).ok().and_then(|bytes| of_file(bytes).ok());
-    text.and_then(|text| json::parse(&text).ok())
-        .unwrap_or_default()
 }
 
 /// Never ends but by a failure.

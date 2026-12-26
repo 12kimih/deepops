@@ -26,10 +26,13 @@
       key_url: "{{ _docker_rpm_repo.gpgkey }}"
       key_checksum: "{{ docker_rh_key_checksum }}"
       key_fingerprint: "{{ docker_rh_key_fingerprint }}"
+      # The Engine stays at docker_engine_version through every upgrade (the maintenance's
+      # and a rolling update's `dnf upgrade` leave out nothing), as Ubuntu's pin has it.
+      includepkgs: "{{ _docker_rpm_packages }}"
       legacy_files: [/etc/yum.repos.d/docker-ce.repo]  # this role wrote it before
 
 - name: Install Docker Engine + plugins
   repo_package:
     use: dnf
-    name: "{{ docker_packages | map('regex_replace', _docker_engine_pattern, '\\1-' ~ docker_engine_version) | list }}"
+    name: "{{ _docker_rpm_packages }}"
     state: present

@@ -1,7 +1,8 @@
 """A package repository is added or removed one way: roles/package_repos, tasks_from: repo
 (or its epel and cuda entries). A role writing its own source or key the way it likes
 let the ways drift apart: keys trusted for every repository through apt-key, checks
-without a fingerprint, .list files left behind, a deprecated module that goes away.
+without a fingerprint, .list files left behind, a deprecated module that goes away, dnf
+config-manager on a host without its package.
 Roles not moved yet are listed with who moves them; the list only shrinks."""
 
 import re
@@ -12,7 +13,15 @@ ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import Scan, ansible_files, module, tasks  # noqa: E402
 
-REPO_MODULES = {"apt_repository", "deb822_repository", "yum_repository", "rpm_key", "apt_key"}
+REPO_MODULES = {
+    "apt_repository",
+    "deb822_repository",
+    "yum_repository",
+    "rpm_key",
+    "apt_key",
+    "dnf_config_manager",
+}
+COMMANDS = {"command", "shell", "change_command", "change_shell"}
 WRITERS = {"copy", "template", "file", "lineinfile", "blockinfile", "get_url"}
 REPO_DIRS = (
     "/etc/apt/sources.list.d/",
@@ -35,6 +44,8 @@ def offences(path):
         name, args = module(task)
         if name in REPO_MODULES:
             yield f"{task.get('name', '?')} ({name})"
+        elif name in COMMANDS and "config-manager" in str(args):
+            yield f"{task.get('name', '?')} (dnf config-manager)"
         elif name in WRITERS:
             dest = str(args.get("dest") or args.get("path") or "")
             if dest.startswith(REPO_DIRS) or "sources.list.d" in dest or REPO_NAMES.search(dest):
@@ -67,9 +78,13 @@ class OneWayTests(unittest.TestCase):
                 "- name: d\n  copy: {dest: /etc/motd, content: hi}\n"
                 "- name: e\n  copy: {dest: '{{ docker_apt_sources }}', content: 'Types: deb'}\n"
                 "- name: f\n  template: {src: d.yml, dest: '{{ c }}/provisioning/datasources/d.yml'}\n"
+                "- name: g\n  ansible.builtin.command: dnf config-manager --set-enabled crb\n"
+                "- name: h\n  command: {argv: [dnf, config-manager, --set-enabled, crb]}\n"
             )
             self.assertEqual(
-                [o.split(" (")[0] for o in offences(sample)], ["a", "b", "c", "e"], "every form, nothing else"
+                [o.split(" (")[0] for o in offences(sample)],
+                ["a", "b", "c", "e", "g", "h"],
+                "every form, nothing else",
             )
 
 

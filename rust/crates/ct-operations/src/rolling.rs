@@ -32,12 +32,13 @@ use ct_cli::run_main;
 use ct_slurm::Slurm;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::{self, write_textfile};
+use ct_sys::kept::Reader;
 use ct_sys::{output, time};
 
 use crate::diagnosis::update::Diagnoses;
 use cluster::unarmed;
 use config::Config;
-use round::{Reader, Round};
+use round::Round;
 use step::{Done, Step};
 
 const NAME: &str = "rolling-updates";

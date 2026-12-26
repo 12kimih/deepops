@@ -252,6 +252,14 @@
     daemon_reload: true
   when: nvidia_driver_persistenced | bool
 
+- name: Look for a unit written since the persistence daemon started
+  ansible.builtin.command:
+    argv: "{{ deepops_unit_unread + ['nvidia-persistenced.service', '/etc/systemd/system/nvidia-persistenced.service'] }}"
+  register: nvidia_driver_persistenced_unread
+  changed_when: false
+  check_mode: false  # read-only
+  when: nvidia_driver_persistenced | bool
+
 # Restarted here, not by a handler, when its unit changed: the persistence mode is read
 # right below and must come from the new unit.
 - name: Start the NVIDIA persistence daemon
@@ -259,7 +267,7 @@
     name: nvidia-persistenced
     state: >-
       {{ 'restarted' if nvidia_driver_persistenced_unit is changed or nvidia_driver_old_dropin_removed is changed
-         else 'started' }}
+         or nvidia_driver_persistenced_unread.stdout | length > 0 else 'started' }}
   when:
     - nvidia_driver_persistenced | bool
     - nvidia_driver_module_loaded | bool

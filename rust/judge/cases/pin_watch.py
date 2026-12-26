@@ -208,6 +208,7 @@ def cases():
         {"ok": good},
         {"declared/dir.json/x": "", "declared/other.txt": "{"},
     )
+    add("a directory of declarations that is none", files={"declared": "x"}, uncaught="pin-watch")
     add("no declaration", files={"declared/x.txt": ""})
     for args in (("declared", "/proc/pins.prom"), ("declared", "pins.prom", "/proc/kept.prom")):
         add(f"an unwritable textfile {args}", {"ok": good}, args=args, uncaught="pin-watch")

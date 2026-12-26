@@ -57,6 +57,9 @@ ones that were not there), executed or listed. What it read is kept by what it i
   the kernel            its release, for every step (host_key); the host's name and its
                         addresses for one that starts a program to say them (TELLS); that
                         it has an address in a family, for one that looks a name up
+  which host it is      its name, addresses, board and the like (IDENTITY) by content, until
+                        the step has passed on two hosts: then a pass of any host is good
+                        where they alone differ
 
 and the step itself by its command and its environment (both with the run's own paths
 taken out, so a hook's throwaway tree and a push's are the same tree), the check's own
@@ -94,8 +97,9 @@ bytecode, Go's build cache, ruff's and the tools' own caches are left out as inp
 CACHE_DIRS, CACHE_NAMES);
 a file read through io_uring (no tool the check runs uses it), and the clock.
 
-CHECK_CACHE_WHY=1 has plan say, for each step with a pass that is not cached, where its
-inputs changed.
+plan says in one line why the steps that run have no pass to take, by how many: another day,
+another check.sh, a variable that differs, an input by its name. CHECK_CACHE_WHY=1 has it say
+that of each step (Why).
 
 The passes are kept beside the clone's git objects (store_dir), so for every checkout of it
 on every host that sees them, and a step proved in one batch job is proved in the next,
@@ -106,6 +110,7 @@ what a step read have a pass each. The digests of a host's own files stay on the
 Python 3.9 or newer, standard library only.
 """
 
+import collections
 import concurrent.futures
 import datetime
 import hashlib
@@ -129,10 +134,12 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
-FORMAT = 5
-# A pack says its format in its name: another version's was read whole, a hundred megabytes,
-# to be told so.
-SUFFIX = f".v{FORMAT}.pack"
+FORMAT = 6
+# Each format's packs are in a directory of their own: another version of this file, in some
+# other worktree, neither reads them whole to be told that it cannot, nor, as those before
+# did, removes them with its own once there are many (2026-12-26: a check of the same commit
+# ten minutes later found no pass of the first).
+VERSION = f"v{FORMAT}"
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -180,10 +187,14 @@ HOST_CACHES = re.compile(
 # pack holds some UNPACKED times what it takes.
 MAX_BYTES = 256 << 20
 UNPACKED = 8
+# Another version's packs stay this long after they were written.
+OLD_DAYS = 2
 # Packs, one a run, that a run may find before it makes one of them all.
 MAX_PACKS = 16
 # Runners (runner_key) whose passes stay: a branch's that changes check.sh, main's, another's.
 RUNNERS = 6
+# In the clone's git directory, what a digest names.
+KEPT_THERE = ("deepops-check-cache", "deepops-images", "deepops-pre-commit")
 # A pass found good is said to be in use once it was last so this long ago.
 USED_SECONDS = 6 * 3600
 # What a step read stays known this long after it last ran, for reach.
@@ -549,7 +560,7 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
             t.look(paths[0], ok or errno not in ("ENOENT", "ENOTDIR"), read=True)
             if ok and ret_path and "O_PATH" in args:
                 t.handles[pid, ret] = clean(ret_path)
-            if ok and ret_path and ret_path != paths[0]:
+            if ok and ret_path and ret_path != paths[0] and ret_path.startswith("/"):  # not pipe:[7]
                 t.look(clean(ret_path), True, read=True)  # where the links led
             return
         if (
@@ -856,7 +867,8 @@ class Places:
             if _under(path, top):
                 rest = path[len(top) + 1 :]
                 parts = rest.split("/")
-                if "objects" in parts or parts[-1] in ("gitdir", "commondir"):
+                # What the checks keep there goes by its digest too: this store, the images.
+                if "objects" in parts or parts[-1] in ("gitdir", "commondir") or parts[0] in KEPT_THERE:
                     return None
                 if parts[0] == "modules" and self.gitlinks == set(self.commits):
                     return None  # the submodules', judged by their commits
@@ -886,8 +898,10 @@ class Places:
         # tools' caches (scratch.sh local_caches). A step's own scratch is the run's.
         if self.scratch and _under(path, self.scratch):
             return None
-        if any(_under(path, top) for top in self.numbered):
-            return None
+        if any(_under(path, top) for top in self.numbered) or CONTAINER_MOUNTS.match(
+            os.fsencode(path) + b"/"
+        ):
+            return None  # what a step meets as it looks at each mount
         # A directory above the tree, the scratch or a config: there by construction.
         for top in [self.tree, self.logs, *self.configs.values()]:
             if _under(top, path):
@@ -1067,9 +1081,13 @@ def _content(path, kind):
 # Mounts that come and go with containers and login sessions: not the host's mount table
 # as a step sees it (every program linked with libselinux reads the table at its start,
 # looking for selinuxfs, and a container starting beside the check changed it).
+CONTAINER_MOUNTS = re.compile(
+    rb"^(/var/lib/docker/|/var/lib/containers/|/run/docker/|/run/containerd/|(/var)?/run/netns/|(/var)?/run/docker/netns/"
+    rb"|/run/credentials/|/var/lib/kubelet/)"
+)
 VOLATILE_MOUNTS = re.compile(
-    rb"^(/var/lib/docker/|/var/lib/containers/|/run/docker/|/run/containerd/|/run/netns/|/run/credentials/|/var/lib/kubelet/"
-    rb"|(/[^/]+)+/\d+/)"  # named by a number: a person's (/run/user), a batch job's own (slurmd's private /tmp)
+    CONTAINER_MOUNTS.pattern
+    + rb"|^(/[^/]+)+/\d+/"  # named by a number: a person's (/run/user), a batch job's own (slurmd's private /tmp)
 )
 
 
@@ -1099,7 +1117,7 @@ PROC_LIVE = re.compile(
 )
 # Of a file that tells both, the lines that tell the host and not the moment.
 PROC_STEADY = {
-    "/proc/meminfo": re.compile(rb"^(MemTotal|SwapTotal|Hugepagesize):"),
+    "/proc/meminfo": re.compile(rb"^(MemTotal|SwapTotal|Hugepagesize):"),  # to the GiB (_read)
     "/proc/cpuinfo": re.compile(rb"^(?!cpu MHz|bogomips)"),
 }
 # The control group this run is in (cgroups(7), version 2): a login session's is named by the
@@ -1159,9 +1177,11 @@ def _read(path):
                     for f in (fields[2] if fields[2][:2] != b"0:" else b"0:", *fields[3:])
                 ]
             kept.append(COUNTED.sub(b"", b" ".join(fields)))
-        data = b"\n".join(kept)
+        data = b"\n".join(sorted(kept))  # shared disks mount in any order
     elif path in PROC_STEADY:
         data = b"\n".join(line for line in data.split(b"\n") if PROC_STEADY[path].match(line))
+        # Hosts of one make have a few kilobytes more or less, as the kernel took its own.
+        data = re.sub(rb"(\d{6,}) kB", lambda m: b"%d GiB" % round(int(m[1]) / (1 << 20)), data)
     elif path == "/proc/self/cgroup":
         data = data.replace(OWN_CGROUP.removeprefix("/sys/fs/cgroup").encode(), b"<this run's>")
     return "c:" + _sha(data)
@@ -1273,8 +1293,9 @@ def _meta_of(path, st):
     if stat.S_ISREG(st.st_mode):
         if st.st_dev in digests().shared:
             return f"f:{own}:{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
-        # One this account cannot read tells a step no more than that.
-        return f"h:{own}:{digests().of(path, st) or st.st_size}"
+        # One this account cannot read tells a step no more than that it is there (a list of
+        # who may log in, which every job on the host rewrites).
+        return f"h:{own}:{digests().of(path, st) or ('unread' if st.st_size else 'empty')}"
     return f"t:{stat.S_IFMT(st.st_mode):o}:{own}"
 
 
@@ -1357,6 +1378,8 @@ def service_questions(argv, places, own=lambda path: False):
         return None
     questions = [("S", json.dumps(["docker", argv[0]]), "s")]
     if words[0] in OWN_CONTAINERS:
+        return questions
+    if words[0] in ("load", "tag", "save"):  # tests/lib/containers.py, by the digest
         return questions
     if (words[0] == "pull" or words[:2] == ["image", "inspect"]) and PINNED.search(argv[-1]):
         return questions  # the same image wherever it is
@@ -1575,12 +1598,20 @@ REV_PARSE_PLACES = {"--show-toplevel", "--git-dir", "--absolute-git-dir", "--git
                     "--is-inside-work-tree", "--path-format=absolute"}  # fmt: skip
 
 
+# What names one commit, or a file of one, whatever is checked out.
+FIXED = re.compile(r"^[0-9a-f]{7,40}([\^~]\d*)*(:.*)?$")
+
+
 def _finds_repository(argv):
     """Whether ARGV is a git command that reads HEAD only to see that a repository is there:
-    ls-files of names, or rev-parse of the repository's own paths."""
+    ls-files of names, rev-parse of the repository's own paths, or what a commit named by
+    its digest holds."""
     if _names_only(argv):
         return True
     rest = _subcommand(argv)
+    if rest[:1] in (["archive"], ["ls-tree"], ["show"]) and argv[-1] != "...":
+        asked = [a for a in rest[1 : rest.index("--") if "--" in rest else None] if not a.startswith("-")]
+        return bool(asked) and all(map(FIXED.match, asked if rest[0] == "show" else asked[:1]))
     return rest[:1] == ["rev-parse"] and len(rest) > 1 and set(rest[1:]) <= REV_PARSE_PLACES
 
 
@@ -1668,23 +1699,26 @@ class Store:
     a reader that finds a pack gone reads the directory again. A pack's name holds the
     digest of what it holds: one cut short, or damaged, is no pack.
 
-    A pack: chunks {name: its paths, as JSON}, states {chunk digest: the states of a
-    chunk of the tree's own paths}, pairs [[chunk, digest]], entries {id: entry}, used
-    {id: when last found good}. An entry: key, name, runner (the check's own, runner_key),
+    A pack: chunks {name: its paths, as JSON}, states {chunk digest: the states of
+    its paths, but for the environment's}, pairs [[chunk, digest]], entries {id: entry}, used
+    {id: when last found good}, hosts {step's name: the hosts it passed on, two at most, by
+    their names' digests}. An entry: key, name, asked (what the key is made of, for Why), runner (the check's own, runner_key),
     days, chunks (which of the pairs: three hundred a step, most of them every step's),
     notes, names (the tree's tracked names, as the state "n"), made, kept (false: what a
     step read that may not be cached)."""
 
     def __init__(self, root):
-        self.root = Path(root)
-        self.packs, self.bytes = [], 0
+        self.top = Path(root)
+        self.root = self.top / VERSION
+        self.packs, self.bytes = [], 0  # those read
         self.chunks, self.states, self.entries, self.used = {}, {}, {}, {}
-        self.by_key, self.by_name = {}, {}
+        self.by_key, self.by_name, self.hosts = {}, {}, {}
+        self.damaged = []
 
     def load(self):
         for _ in range(5):
-            seen = sorted(self.root.glob(f"*{SUFFIX}")) if self.root.is_dir() else []
-            if all([self._read(p) for p in seen if p not in self.packs]):
+            seen = sorted(self.root.glob("*.pack")) if self.root.is_dir() else []
+            if all([self._read(p) for p in seen if p not in self.packs and p not in self.damaged]):
                 break  # none went meanwhile
         for ident, entry in self.entries.items():
             self.by_key.setdefault(entry["key"], []).append(ident)
@@ -1698,7 +1732,6 @@ class Store:
             data = path.read_bytes()
         except OSError:
             return False
-        self.packs.append(path)
         try:
             if _sha(data) != path.name.split(".")[0].rpartition("-")[2]:
                 raise ValueError
@@ -1706,14 +1739,26 @@ class Store:
             for entry in pack["entries"].values():
                 entry["pairs"] = pack["pairs"]  # not looked up before it is asked for (named)
         except (ValueError, KeyError, zlib.error):
-            return True  # another version's, or damaged: its passes are unknown
+            self.damaged.append(path)  # its passes are unknown
+            return True
+        self.packs.append(path)
         self.bytes += len(data)
         self.chunks.update(pack["chunks"])
         self.states.update(pack["states"])
         self.entries.update(pack["entries"])
+        for name, hosts in pack["hosts"].items():
+            self.passed_on(name, hosts)
         for ident, when in pack["used"].items():
             self.used[ident] = max(when, self.used.get(ident, 0))
         return True
+
+    def passed_on(self, name, hosts):
+        known = self.hosts.setdefault(name, [])
+        known += [h for h in hosts if h not in known][: 2 - len(known)]
+
+    def anywhere(self, name):
+        """Whether the step NAME has passed on two hosts, so does not hang on which it is."""
+        return len(self.hosts.get(name, [])) > 1
 
     @staticmethod
     def named(entry):
@@ -1730,10 +1775,11 @@ class Store:
         found = [i for i in self.by_key.get(key, []) if self.entries[i]["kept"]]
         return sorted(found, key=self.last, reverse=True)
 
-    def write(self, entries, chunks, states, used):
+    def write(self, entries, chunks, states, used, hosts):
         """One pack of these, when there is anything in them."""
-        if not entries and not used:
+        if not (entries or used or hosts):
             return
+        _private(self.top)
         _private(self.root)
         at = {}  # each pair of a chunk and its digest -> its place among them
         packed_entries = {}
@@ -1742,20 +1788,21 @@ class Store:
             packed_entries[ident] = {k: v for k, v in entry.items() if k != "pairs"} | {"chunks": places}
         named, digests_named = {name for name, _ in at}, {digest for _, digest in at}
         pack = {
-            "entries": packed_entries, "used": used, "pairs": list(at),
+            "entries": packed_entries, "used": used, "hosts": hosts, "pairs": list(at),
             "chunks": {k: v for k, v in chunks.items() if k in named},
             "states": {k: v for k, v in states.items() if k in digests_named},
         }  # fmt: skip
         data = zlib.compress(_dump(pack), 3)
-        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}{SUFFIX}", data)
+        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}.pack", data)
 
-    def add(self, entries, chunks, states, used):
+    def add(self, entries, chunks, states, used, hosts):
         """What a run proved, as a pack of its own; what another pack holds is not said again."""
         self.write(
             entries,
             {k: v for k, v in chunks.items() if k not in self.chunks},
             {k: v for k, v in states.items() if k not in self.states},
             used,
+            {n: h for n, h in hosts.items() if not self.anywhere(n)},
         )
 
     def tidy(self, today, limit=MAX_BYTES, now=None):
@@ -1788,12 +1835,15 @@ class Store:
                 break
             kept[ident] = entry
         used = {i: w for i, w in self.used.items() if i in kept}
-        self.write(kept, self.chunks, self.states, used)
+        self.write(kept, self.chunks, self.states, used, self.hosts)
         for path in self.packs:
             path.unlink(missing_ok=True)
-        for path in self.root.glob("*.pack"):  # another version's of this file, no longer added to
+        # What nobody has added to for days: the damaged, another version's, those of before
+        # each had its directory.
+        for path in [*self.damaged, *self.top.glob("*.pack"), *self.top.glob("v*/*.pack")]:
             try:
-                if not path.name.endswith(SUFFIX) and now - path.stat().st_mtime > 2 * 86400:
+                own = path.parent == self.root and path not in self.damaged
+                if not own and now - path.stat().st_mtime > OLD_DAYS * 86400:
                     path.unlink(missing_ok=True)
             except OSError:
                 continue
@@ -1878,9 +1928,23 @@ def step_key(command, env, runner):
     return _sha(blob.encode())
 
 
+# What each host has a value of its own for, which no step can name: its name and addresses,
+# its board's, what it was started with. Of these alone a pass made on another host may
+# differ, once the step has passed on two (Store.anywhere): it has shown that it does not
+# hang on them. Every test that gathers Ansible's facts reads them, a hundred and thirty.
+IDENTITY = re.compile(
+    r"^(/etc/(hostname|machine-id|issue|\.updated)$|/proc/cmdline$|/proc/sys/kernel/hostname$"
+    r"|/proc/net/(fib_trie|if_inet6)$|/sys/(class|devices)/.*/(address|bridge_id)$"
+    r"|/sys/(class|devices/virtual)/dmi/id/)"
+)
+WHICH_HOST = "which host"
+
+
 def group(label, rest):
     """The chunk an input goes in: inputs that steps share go together, so each chunk is
     kept once and judged once a run (the interpreter's modules, a package's, a role's)."""
+    if label in ("O", "P") and IDENTITY.match(rest):
+        return WHICH_HOST
     parts = rest.split("/")
     if label in ("O", "V"):
         for marker in ("site-packages", "dist-packages"):
@@ -1939,6 +2003,81 @@ class Chunks:
         return self.groups.get(name, "a chunk no longer kept")
 
 
+def asked(command, env):
+    """What a key is made of besides the runner, in digests, to tell one from another: a
+    value may be a secret."""
+    return {
+        "command": _sha(command.encode())[:8],
+        "kernel": _sha(json.dumps(host_key()).encode())[:8],
+        "env": {name: _sha(value.encode("utf-8", "surrogateescape"))[:8] for name, value in env.items()},
+    }
+
+
+class Why:
+    """Why a step has no pass to take, in a few words: what its last pass had otherwise."""
+
+    WHERE = {"T": "", "E": "config/", "K": "config/", "V": ".venv/", "GT": "git's ", "GTC": "git's ", "GE": "the config's git ",
+             "GEC": "the config's git ", "N": "port ", "S": "the answer to "}  # fmt: skip
+
+    def __init__(self, store, judged):
+        self.store, self.judged = store, judged
+        self.last = {}  # step -> its last pass
+        for ident, entry in store.entries.items():
+            known = self.last.get(entry["name"])
+            if entry["kept"] and (known is None or known["made"] < entry["made"]):
+                self.last[entry["name"]] = entry
+
+    def of(self, name, now, runner, today):
+        entry = self.last.get(name)
+        if entry is None:
+            ident = self.store.by_name.get(name)
+            return f"not kept: {self.store.entries[ident]['why']}" if ident else "no pass of it yet"
+        if entry["runner"] != runner:
+            return "another check.sh, host_guard or check_cache.py"
+        then = entry["asked"]
+        if then["command"] != now["command"]:
+            return "another command"
+        if then["kernel"] != now["kernel"]:
+            return "another kernel"
+        other = sorted(n for n in {*then["env"], *now["env"]} if then["env"].get(n) != now["env"].get(n))
+        if other:
+            return f"another {', '.join(other)}"
+        if entry["days"] != good_for(name, today):
+            return "its pass is of another day"
+        return self.input(name, entry)
+
+    def input(self, name, entry):
+        """The inputs that hold something else now, by name: the first, and how many more."""
+        found = []
+        for chunk, digest in self.store.named(entry).items():
+            if self.judged.digest(chunk) == digest:
+                continue
+            if self.judged.group(chunk) == WHICH_HOST and self.store.anywhere(name):
+                continue
+            paths = [tuple(p) for p in json.loads(self.store.chunks.get(chunk, "[]"))]
+            states = json.loads(self.store.states.get(digest, "null")) or [None] * len(paths)
+            differ = [p for p, was in zip(paths, states) if was and self.judged.places.state(*p) != was]
+            if self.judged.group(chunk) == WHICH_HOST:
+                found.append((1, WHICH_HOST))
+            elif differ:
+                found += [(0, self.WHERE.get(label, "") + (rest or "itself")) for label, rest, _ in differ]
+            else:
+                found.append((2, f"something in {self.judged.group(chunk)}"))
+        found = [said for _, said in sorted(set(found))]
+        return (
+            found[0] + (f" and {len(found) - 1} more" if len(found) > 1 else "") if found else "nothing now"
+        )
+
+
+def in_a_line(reasons):
+    """REASONS (of each step that runs) counted, the commonest first."""
+    counted = collections.Counter(re.sub(r" and \d+ more$", "", reason) for reason in reasons)
+    first = counted.most_common(8)
+    rest = sum(counted.values()) - sum(n for _, n in first)
+    said = "; ".join(f"{n} {reason}" for reason, n in first) + (f"; {rest} for other reasons" if rest else "")
+    return f"Not taken from the store ({len(reasons)} steps), and what is not as it was: {said}"
+
+
 def host_key():
     """The kernel as any program may ask it (uname(2)); not the host's name, which only a
     step that starts a program to say it is judged by (TELLS), nor the CPUs and memory."""
@@ -1947,8 +2086,8 @@ def host_key():
 
 def plan(state_dir, pairs, tree=".", now=None, why=None):
     """One word for each (name, command) of PAIRS: cached, trace or plain (above). TREE
-    is the checked tree; STATE_DIR's parent is the run's scratch. WHY, a file, is told
-    where the inputs of each step with a pass changed."""
+    is the checked tree; STATE_DIR's parent is the run's scratch. WHY, a file, is told why
+    each step that runs has no pass to take; <STATE_DIR>/why says it in one line for all."""
     state_dir = Path(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     logs = os.path.dirname(os.path.realpath(state_dir))
@@ -1962,12 +2101,14 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
     today = days(now)
     store = Store(store_dir(tree)).load()
     judged = Chunks(store, places)
-    words, keys, used = [], [], []
+    words, keys, used, made_of = [], [], [], []
     notes_dir = state_dir / "notes"
     notes_dir.mkdir(exist_ok=True)
     for i, (name, command) in enumerate(pairs):
-        key = step_key(without_git(normalize(command, places)), env, runner)
+        command = without_git(normalize(command, places))
+        key = step_key(command, env, runner)
         keys.append(key)
+        made_of.append(asked(command, env))
         if any(re.search(pattern, name) for pattern in UNCACHED):
             words.append("plain")
             continue
@@ -1977,20 +2118,24 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
             if entry["days"] != good_for(name, today):
                 continue
             changed = [c for c, d in store.named(entry).items() if judged.digest(c) != d]
+            if store.anywhere(name):
+                changed = [c for c in changed if judged.group(c) != WHICH_HOST]
             if changed:
-                if why:
-                    groups = sorted({judged.group(c) for c in changed})
-                    print(
-                        f"{name}: inputs changed in {', '.join(groups[:5])}"
-                        + (" ..." if len(groups) > 5 else ""),
-                        file=why,
-                    )
                 continue
             words[-1] = "cached"
             if time.time() - store.last(ident) > USED_SECONDS:
                 used.append(ident)
             (notes_dir / str(i)).write_text("".join(line + "\n" for line in entry["notes"]))
             break
+    asker, reasons = Why(store, judged), {}
+    here = _sha(json.dumps(runner).encode())
+    for (name, _), word, now_asked in zip(pairs, words, made_of):
+        if word == "trace":
+            reasons[name] = asker.of(name, now_asked, here, today)
+    if reasons:
+        (state_dir / "why").write_text(in_a_line(list(reasons.values())) + "\n")
+    if why:
+        print("".join(f"{name}: {reason}\n" for name, reason in reasons.items()), end="", file=why)
     # What /etc and /var hold now, also where no pass of this runner names it: on a host whose
     # /etc is written to all the time a step listing it is kept by its names being the same.
     for text in store.chunks.values():
@@ -2002,20 +2147,20 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
     digests().save()
     (state_dir / "state.json").write_bytes(
         _dump({"places": places.to_json(), "keys": keys, "days": today, "names": [n for n, _ in pairs],
-               "used": used})
+               "used": used, "asked": made_of})
     )  # fmt: skip
     return words
 
 
 def packed(items):
-    """ITEMS (inputs) as a pass holds them: {chunk: digest}, {chunk: its text}, and of the
-    chunks of the tree, which reach compares path by path, {digest: the states, as text}."""
+    """ITEMS (inputs) as a pass holds them: {chunk: digest}, {chunk: its text}, and {digest:
+    the states, as text}, which reach compares path by path and Why names one by."""
     now = {(label, rest, kind): state for label, rest, kind, state in items}
     found, texts, states = {}, {}, {}
     for name, (text, paths) in chunks(items).items():
         held = [now[p] for p in paths]
         found[name], texts[name] = _chunk_digest(paths, held), text
-        if paths[0][0][0] in "TG":
+        if paths[0][0] != "V":  # the environment's thousands of files, which change together
             states[found[name]] = json.dumps(held, ensure_ascii=False, separators=(",", ":"))
     return found, texts, states
 
@@ -2047,7 +2192,7 @@ def record(state_dir, index, trace_path, started, log_path=None):
     digests().save()
     name = state["names"][index]
     entry = {
-        "key": state["keys"][index], "name": name, "runner": _sha(json.dumps(runner_key(places)).encode()), "days": good_for(name, state["days"]), "chunks": found,
+        "key": state["keys"][index], "asked": state["asked"][index], "why": (problems or [""])[0], "name": name, "runner": _sha(json.dumps(runner_key(places)).encode()), "days": good_for(name, state["days"]), "chunks": found,
         "notes": notes, "names": places.state("GT", "index", "n"), "made": time.time(), "kept": not problems,
     }  # fmt: skip
     _write(state_dir / "entries" / str(index), _dump(entry))
@@ -2071,7 +2216,9 @@ def publish(state_dir):
         for what in ("chunks", "states")
     }  # fmt: skip
     store = Store(store_dir(state["places"]["tree"])).load()
-    store.add(entries, held["chunks"], held["states"], dict.fromkeys(state["used"], time.time()))
+    here = [_sha(platform.node().encode())]
+    hosts = {entry["name"]: here for entry in entries.values() if entry["kept"]}
+    store.add(entries, held["chunks"], held["states"], dict.fromkeys(state["used"], time.time()), hosts)
     Store(store.root).load().tidy(state["days"])
     shutil.rmtree(state_dir / "entries", ignore_errors=True)
 
@@ -2092,7 +2239,7 @@ def _reads(store, name):
         return None
     entry, reads = store.entries[ident], []
     for chunk, digest in store.named(entry).items():
-        if digest not in store.states:
+        if digest not in store.states or not store.chunks[chunk].startswith(('[["T"', '[["G')):
             continue
         for (label, rest, kind), state in zip(
             json.loads(store.chunks[chunk]), json.loads(store.states[digest])
@@ -2222,6 +2369,8 @@ def main(argv):
         pairs = [(os.fsdecode(data[i]), os.fsdecode(data[i + 1])) for i in range(0, len(data) - 1, 2)]
         try:
             words = plan(args.args[0], pairs, why=sys.stderr if os.environ.get("CHECK_CACHE_WHY") else None)
+            said = Path(args.args[0]) / "why"
+            print(said.read_text() if said.exists() else "", end="", file=sys.stderr)
         except (OSError, subprocess.CalledProcessError, ValueError) as e:
             # No cache, never a failed check: every step runs, none is kept.
             print(f"check_cache.py: no step cache this run: {e}", file=sys.stderr)

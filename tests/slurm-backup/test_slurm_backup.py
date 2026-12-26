@@ -142,12 +142,14 @@ class Mounts(unittest.TestCase):
     FSTAB = "# srv:/old /old nfs\nUUID=1 / ext4\nUUID=2 /home ext4\nsrv:/s /scratch nfs rw 0 0\nUUID=3 none swap\n"
     TABLE = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:2 / /home rw - ext4 /dev/sda2 rw\n"
 
-    def ask(self, path, table=TABLE):
-        # What mounted() ran for PATH, the mount TABLE the same before and after.
+    def ask(self, path, table=TABLE, text=FSTAB):
+        # What mounted() ran for PATH, the mount TABLE the same before and after, the
+        # host's fstab holding TEXT (None: it has no fstab).
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sb.proc, "run") as run:
             run.return_value.stdout = "scratch.mount\n"
             fstab = Path(tmp) / "fstab"
-            fstab.write_text(self.FSTAB)
+            if text is not None:
+                fstab.write_text(text)
             try:
                 sb.mounted(path, 5, str(fstab), table)
             finally:
@@ -161,6 +163,9 @@ class Mounts(unittest.TestCase):
 
     def test_a_mounted_destination_and_one_of_the_root_disk_start_nothing(self):
         self.assertEqual(self.ask("/home/.b") + self.ask("/srv/b"), [])
+
+    def test_a_host_without_an_fstab_has_no_mount_to_wait_for(self):
+        self.assertEqual(self.ask("/scratch/.b", text=None), [])
 
     def test_one_not_mounted_is_mounted_or_refused(self):
         with self.assertRaisesRegex(RuntimeError, "/scratch is not mounted"):

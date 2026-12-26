@@ -9,17 +9,16 @@ mod checks;
 mod drives;
 pub(crate) mod rows;
 
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
+use ct_sys::kept::{self, Reader};
 use ct_sys::{files, output, time};
-use ct_text::json::{self, Map, Style};
-use ct_text::{Json, number, text};
+use ct_text::json::{self, Style};
+use ct_text::{Json, number};
 
 use crate::io_usage::make_parent;
 use crate::said::field;
@@ -100,9 +99,12 @@ fn run(path: &str) -> Result<u8, Failure> {
     let mut last_runs = config
         .state
         .as_deref()
-        .map(|state| load_state(Path::new(state)))
+        .map(|state| {
+            let then = "every check counts from now";
+            kept::read(Path::new(state), NAME, then, Reader::Holding)
+        })
         .transpose()?
-        .map(LastRuns);
+        .map(|seen| LastRuns(seen.unwrap_or_default()));
     let values = collect(&config, last_runs.as_mut())?;
     if let (Some(state), Some(LastRuns(seen))) = (&config.state, last_runs) {
         let state = Path::new(state);
@@ -116,22 +118,6 @@ fn run(path: &str) -> Result<u8, Failure> {
     }
     files::write_atomic(Path::new(&config.textfile), &values.text(), 0o644)?;
     Ok(OK)
-}
-
-/// The completions an earlier run saw; none where the file is not there or is damaged.
-fn load_state(path: &Path) -> Result<Map, Failure> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Map::new()),
-        Err(error) => return Err(Failure::file(path, error)),
-    };
-    let found = text::of_file(bytes)
-        .ok()
-        .and_then(|text| json::parse(&text).ok());
-    Ok(match found {
-        Some(Json::Map(map)) => map,
-        _ => Map::new(),
-    })
 }
 
 /// The series of every controller storcli answers for.

@@ -56,7 +56,7 @@ class Base(unittest.TestCase):
         git(self.tmp, "clone", "-q", str(self.origin), str(self.clone))
         (self.clone / "scripts" / "deepops").mkdir(parents=True)
         shutil.copy(PUSH, self.clone / "scripts" / "push.sh")
-        for name in ("scratch.sh", "export-tree.sh"):
+        for name in ("scratch.sh", "export-tree.sh", "config-tree.sh"):
             shutil.copy(ROOT / "scripts" / "deepops" / name, self.clone / "scripts" / "deepops" / name)
         self.check(self.clone, "true")
         self.guards(self.clone, "cat >/dev/null")
@@ -724,13 +724,52 @@ class SitePages(Base):
         self.assertNotIn("site config's pages", out.stdout + out.stderr)
         self.assertEqual(git(self.config_origin, "rev-parse", "main"), before)
 
-    def test_unpushed_config_commits_behind_origin_are_refused(self):
+    def peers_commit(self):
+        """Another's commit on the config's origin, which this checkout has not."""
         peer = self.tmp / "config-peer"
         git(self.tmp, "clone", "-q", str(self.config_origin), str(peer))
         (peer / "other").write_text("theirs\n")
         git(peer, "add", "other")
         git(peer, "commit", "-q", "-m", "peer")
         git(peer, "push", "-q", "origin", "HEAD:main")
+
+    def test_a_config_checkout_only_behind_its_origin_stops_no_push(self):
+        self.peers_commit()
+        (self.wt / "facts").write_text("new\n")
+        git(self.wt, "commit", "-q", "-am", "facts change")
+        out = self.push(self.wt, env=self.env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(
+            (self.config_page(), git(self.config_origin, "show", "main:other")), ("new", "theirs")
+        )
+
+    def test_a_commits_whole_check_is_of_the_config_its_push_will_leave(self):
+        """Judged by the checkout's own config, a commit was refused for pages another's push
+        had already made anew. The pass is the push's by the config's tree."""
+        self.peers_commit()
+        (self.wt / "facts").write_text("new\n")
+        (self.config / ".git/hooks/pre-commit").write_text("#!/bin/sh\nexit 1\n")
+        (self.config / ".git/hooks/pre-commit").chmod(0o755)
+        script = (
+            "set -euo pipefail; . scripts/deepops/scratch.sh; remote=origin branch=main said_by=commit pages=judged; "
+            f"config={self.config}; . scripts/deepops/config-tree.sh; make_config_tree; "
+            'echo "$(cat "$config_tree_dir/page" "$config_tree_dir/other" | paste -sd,)'
+            '|$(git -C "$config_tree_dir" status --porcelain)|$(git -C "$config_tree_dir" rev-parse "HEAD^{tree}")"; '
+            'drop_config_tree; echo "$(git -C "$config" worktree list | wc -l)"'
+        )
+        out = subprocess.run(["bash", "-c", script], cwd=self.wt, env=self.env, capture_output=True, text=True,
+                             timeout=bounds.CHILD)  # fmt: skip
+        self.assertEqual(out.returncode, 0, out.stderr)
+        judged, left = out.stdout.split()
+        page, changed, tree = judged.split("|")
+        self.assertEqual((page, changed, left), ("new,theirs", "", "1"))
+        (self.config / ".git/hooks/pre-commit").unlink()
+        git(self.wt, "commit", "-q", "-am", "facts change")
+        self.assertEqual(self.push(self.wt, env=self.env).returncode, 0)
+        self.assertEqual(git(self.config_origin, "rev-parse", "main^{tree}"), tree)
+
+    def test_unpushed_config_commits_behind_origin_are_refused(self):
+        self.peers_commit()
         (self.config / "mine").write_text("mine\n")
         git(self.config, "add", "mine")
         git(self.config, "commit", "-q", "-m", "mine")

@@ -54,6 +54,8 @@
 
 # The Rust of the programs, beside the package it was judged against (rust/SWITCH.md): the switch
 # below moves both. A release without one runs the Python, whatever the host's list says.
+# It comes with an empty list too and lies ready there: nothing runs it but the programs the list
+# names and a person who asks for it (CLUSTER_TOOLS_SIDE).
 - name: Read the binary judged against this release on the controller
   ansible.builtin.stat:
     path: "{{ _cluster_tools_lib_rust_build }}/cluster-tools"
@@ -61,10 +63,10 @@
   delegate_to: localhost
   become: false
   register: cluster_tools_lib_rust_binary
-  when: cluster_tools_lib_rust_programs | length > 0 and _cluster_tools_lib_rust_judged | length > 0
+  when: _cluster_tools_lib_rust_judged | length > 0
 
 - name: Bring the release its Rust
-  when: cluster_tools_lib_rust_programs | length > 0 and _cluster_tools_lib_rust_judged | length > 0
+  when: _cluster_tools_lib_rust_judged | length > 0
   block:
     - name: Require the binary that was judged
       ansible.builtin.assert:

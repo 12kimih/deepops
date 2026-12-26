@@ -19,20 +19,25 @@
         executable: python3
       changed_when: false
 
-    - name: Read the hooks' place in bash.bashrc (Debian)
-      ansible.builtin.command:
-        argv: [grep, -n, -e, "DeepOps: the cluster environment", -e, "DeepOps: Lmod", -e, 'PS1" ] && return', /etc/bash.bashrc]
+    # The file returns early for a shell that is not interactive, and each release spells
+    # that return its own way (PS1 on 24.04, PS1- on 26.04): the hook is before it by being
+    # first. That a command over ssh finds `module` there, the check above proves.
+    - name: Read bash.bashrc (Debian)
+      ansible.builtin.slurp:
+        src: /etc/bash.bashrc
       register: lmod_bashrc
-      changed_when: false
       when: debian | bool
 
-    - name: Check the bash hook comes before the early return, once (Debian)
+    - name: Check the bash hook is the file's first line, once, and no hook of this role's own is left (Debian)
+      vars:
+        lines: "{{ (lmod_bashrc.content | b64decode).splitlines() }}"
+        hook: "# BEGIN DeepOps: the cluster environment without a login (roles/login_shells)"
       ansible.builtin.assert:
         that:
-          - lmod_bashrc.stdout_lines | length == 3
-          - "'BEGIN DeepOps: the cluster environment without a login' in lmod_bashrc.stdout_lines[0]"
-          - "'return' in lmod_bashrc.stdout_lines[2]"
-        fail_msg: "{{ lmod_bashrc.stdout }}"
+          - lines[0] == hook
+          - lines | select('eq', hook) | length == 1
+          - "lines | select('search', 'DeepOps: Lmod') | length == 0"
+        fail_msg: "{{ lines | select('search', 'DeepOps') | list }}, first line {{ lines[0] }}"
       when: debian | bool
 
     - name: Read the initial module path

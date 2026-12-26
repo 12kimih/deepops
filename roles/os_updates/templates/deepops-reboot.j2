@@ -1,5 +1,12 @@
 #!/bin/sh
 # {{ ansible_managed }}
+{% if deepops_warewulf_booted | bool %}
+# Slurm's RebootProgram (slurm_reboot_program) on a node Warewulf boots: it takes its image
+# at the reboot, the packages with it. An upgrade before it would be written into the
+# node's memory and be gone a minute later, and one that failed would keep the node from
+# its reboot.
+exec /bin/systemctl reboot
+{% else %}
 # Slurm's RebootProgram (slurm_reboot_program) on a node os_updates manages. A reboot
 # Slurm was asked for by the rolling update (roles/rolling_updates: scontrol reboot ASAP
 # with the reason "{{ os_updates_rolling_reason }} <round>") first upgrades every package,
@@ -60,3 +67,4 @@ if printf '%s\n' "$record" | grep -q "Reason={{ os_updates_rolling_reason }} "; 
     fi
 fi
 exec /bin/systemctl reboot
+{% endif %}

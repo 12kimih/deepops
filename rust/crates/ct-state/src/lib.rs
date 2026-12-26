@@ -9,14 +9,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
+use ct_sys::kept::{self, Reader};
 use ct_sys::proc::{Call, How};
 use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
-use ct_text::text::{hex, lines, of_file, repr, strip};
+use ct_text::text::{hex, lines, repr, strip};
 
 /// How long the database may take over a statement.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Who says that a file is damaged, and what then.
+const BOT: &str = "cluster-bot";
+const AFRESH: &str = "starting afresh";
 const TABLE: &str = "documents";
 
 /// The state could not be read or written.
@@ -225,15 +229,14 @@ impl Store {
         .map(|_| ())
     }
 
-    /// The document of a path; None for none, or a file that cannot be read. A database that
-    /// does not answer is an error: read as empty, what was posted would be posted again.
+    /// The document of a path; None for none, or a damaged file. A file that cannot be read and a
+    /// database that does not answer are errors: read as empty, what was posted would be posted
+    /// again.
     pub fn read(&self, path: &Path) -> Result<Option<Json>, Error> {
         if self.in_db(path) {
             return Ok(self.stored(&name_of(path))?.unwrap_or_default());
         }
-        Ok(fs::read_to_string(path)
-            .ok()
-            .and_then(|text| json::parse(&text).ok()))
+        Ok(kept::read(path, BOT, AFRESH, Reader::Passing)?.map(Json::Map))
     }
 
     /// Replaces the document of a path; its directory is made, private, when missing.
@@ -286,25 +289,7 @@ impl Store {
                 Some(_) => Err(damaged("not a JSON object".to_owned())),
             };
         }
-        let failed = |error| Error::File(Failure::file(path, error));
-        let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-            Err(error) => return Err(failed(error)),
-        };
-        let why = match of_file(bytes).map(|text| json::parse(&text)) {
-            Ok(Ok(Json::Map(map))) => return Ok(map),
-            Ok(Ok(_)) => "not a JSON object".to_owned(),
-            Ok(Err(error)) => format!("not JSON ({error})"),
-            Err(error) => format!("not JSON ({error})"),
-        };
-        let aside = files::set_aside(path)?;
-        output::say(&format!(
-            "cluster-bot: {}: {why}; set aside as {}, starting afresh",
-            path.display(),
-            aside.display()
-        ));
-        Ok(Map::new())
+        Ok(kept::read(path, BOT, AFRESH, Reader::Holding)?.unwrap_or_default())
     }
 }
 

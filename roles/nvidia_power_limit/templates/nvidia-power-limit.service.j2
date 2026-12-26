@@ -28,6 +28,8 @@ RemainAfterExit=yes
 # A oneshot has no start timeout by default; a hung nvidia-smi would hold up boot.
 TimeoutStartSec=5min
 EnvironmentFile={{ nvidia_power_limit_conf_file }}
+# Only where there is a GPU: a node image holds the unit on its CPU nodes too.
+ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
 ExecStart=/usr/bin/nvidia-smi -pl ${NVIDIA_POWER_LIMIT_WATTS}
 
 [Install]

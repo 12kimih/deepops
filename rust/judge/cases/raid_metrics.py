@@ -6,7 +6,7 @@ import random
 
 from devices import ENV, answers, broken_configs, by_arguments, config, failing_writes
 from fake_storcli import ANSWERS, failed, ok
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 CONFIG = {"storcli": "storcli", "textfile": "raid.prom"}
 PATROL = {"PR Mode": "Auto", "PR Execution Delay": "168 hours", "PR iterations completed": "86",
@@ -254,6 +254,7 @@ def cases():
         "without a count": {"0/patrol_read": {"at": 1700000000}}, "a count of null": {"0/patrol_read": {"at": 1700000000, "count": None}},
         "a list": [1], "damaged": "{", "empty": "", "a float count": {"0/patrol_read": {"at": 7, "count": 86.0}},
     }  # fmt: skip
+    add("a state that cannot be read", keys={"state": "state/s.json"}, files={"state/s.json": unreadable})
     for name, state in states.items():
         files = (
             {} if state is None else {"state/s.json": state if isinstance(state, str) else json.dumps(state)}

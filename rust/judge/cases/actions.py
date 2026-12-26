@@ -3,7 +3,7 @@
 import json
 
 from cases.rich import lines
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 LEDGER = ["state/ledger.json", "actions.prom", 7]
 DAY = 86400
@@ -17,6 +17,11 @@ def entry(rule="gpu-idle", key="7", first=NOW - 100, last=NOW - 100, **more):
 
 def held(people, **more):
     return json.dumps({"schema": 1, "people": people, **more})
+
+
+def shut(path):
+    path.write_text(held({"kim": [entry()]}))
+    path.chmod(0)
 
 
 def cases():
@@ -102,6 +107,16 @@ def cases():
         '{"people": {"kim": []}, "schema": 9, "x": 1}',
     ):
         add(f"a ledger of {text[:50]!r}", [["ledger_publish", NOW], one], text)
+    add(
+        "a ledger that cannot be read",
+        [["ledger_publish", NOW], one],
+        files={"state/ledger.json": unreadable},
+    )
+    add(
+        "a ledger of no permission, which a rename would replace",
+        [["ledger_publish", NOW], one],
+        files={"state/ledger.json": shut},
+    )
     for days in (0, 1, 365):
         add(f"{days} days", [one, ["ledger_publish", NOW + 1]], ledger=[*LEDGER[:2], days])
     add("no directory for the ledger", [one], ledger=["file/x.json", *LEDGER[1:]], files={"file": ""})
@@ -138,4 +153,6 @@ BREAKS = [
     ("actions", "int(days) * 86400", "int(days) * 86401"),
     ("actions", 'cfg.get("actions_days", 7)', 'cfg.get("actions_days", 8)'),
     ("actions", 'return f"{WINDOW} {window}\\n" + prom', "return prom"),
+    ("actions", 'files.damaged(self.path, "actions", "people is not an object", "starting afresh", True)', "pass"),
+    ("files", "    except FileNotFoundError:\n        return None\n", "    except OSError:\n        return None\n"),
 ]  # fmt: skip

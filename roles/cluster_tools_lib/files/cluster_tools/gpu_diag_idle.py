@@ -64,7 +64,7 @@ import time
 from . import config, dates, slurm, vocab
 from .cli import run_main
 from .exits import CannotRun
-from .files import held, set_aside, write_atomic
+from .files import damaged, held, write_atomic
 from .prom import series
 
 CONFIG_KEYS = {
@@ -558,8 +558,7 @@ def read_state(cfg, holding=False):
         if lost := sorted(set(found) - set(kept[part])):
             wrong = f"{part}: damaged for {', '.join(lost)}"
     if wrong:
-        aside = f"; set aside as {set_aside(path)}" if holding else ""
-        print(f"gpu-diag-idle: {path}: {wrong}{aside}, going on with what is whole in it", file=sys.stderr)
+        damaged(path, "gpu-diag-idle", wrong, "going on with what is whole in it", holding)
     return kept
 
 

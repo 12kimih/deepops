@@ -32,9 +32,13 @@
           ansible.builtin.set_fact:
             mariadb_step: >-
               {{ (mariadb_long_term | select('version', _least, '>') | select('version', mariadb_branch, '<=') | list + [''])
-                 | first if mariadb_from_vendor | bool else '' }}
+                 | first if mariadb_from_vendor | bool and _least else '' }}
           vars:
-            _least: "{{ mariadb_long_term | select('in', slurm_db_hosts | map('extract', hostvars, 'mariadb_installed_branch') | list) | first }}"
+            # The oldest series a server has, one of MariaDB's long-term ones or not (Rocky
+            # Linux 9's own is 10.5); nothing where no host has a server.
+            _least: >-
+              {{ slurm_db_hosts | map('extract', hostvars, 'mariadb_installed_branch') | select
+                 | map('split', '.') | map('map', 'int') | map('list') | sort | first | default([]) | join('.') }}
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

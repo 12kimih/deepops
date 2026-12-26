@@ -1,7 +1,8 @@
 //! What a host says of itself, in the words every program here uses.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use ct_sys::procfs;
 use ct_text::text::{lines, strip};
@@ -29,18 +30,43 @@ pub(crate) fn of(proc_root: &Path, pid: u32, file: &str) -> Option<String> {
     procfs::read(&proc_root.join(pid.to_string()).join(file))
 }
 
+/// What a rule asks of an account.
+#[derive(Debug, Clone)]
+struct Account {
+    name: String,
+    home: String,
+}
+
+/// The account of a number, None where the name service has none now. One that is found is asked
+/// for once: these programs run for seconds, and a host's processes are thousands of a few
+/// people's. One that is not is asked for again, as a rule looks once more before it ends
+/// anything: the directory may have been silent for a moment.
+fn account(uid: i64) -> Option<Account> {
+    static KNOWN: LazyLock<Mutex<HashMap<u32, Account>>> = LazyLock::new(Mutex::default);
+    let uid = u32::try_from(uid).ok()?;
+    // Taken from a lock whose holder panicked too: an entry is whole or not there. It is not
+    // held while the name service is asked, which may be long: two may then ask for one.
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(own) = known().get(&uid) {
+        return Some(own.clone());
+    }
+    let user = ct_sys::accounts::by_uid(uid)?;
+    let own = Account {
+        home: user.dir.to_string_lossy().into_owned(),
+        name: user.name,
+    };
+    known().insert(uid, own.clone());
+    Some(own)
+}
+
 /// The name of an account, its number where there is none.
 pub(crate) fn name_of(uid: i64) -> String {
-    u32::try_from(uid)
-        .ok()
-        .and_then(ct_sys::accounts::by_uid)
-        .map_or_else(|| uid.to_string(), |user| user.name)
+    account(uid).map_or_else(|| uid.to_string(), |own| own.name)
 }
 
 /// The home directory of an account, None where it is not known or has none.
 pub(crate) fn home_of(uid: i64) -> Option<String> {
-    let user = u32::try_from(uid).ok().and_then(ct_sys::accounts::by_uid)?;
-    let home = user.dir.to_string_lossy().into_owned();
+    let home = account(uid)?.home;
     (!home.is_empty()).then_some(home)
 }
 

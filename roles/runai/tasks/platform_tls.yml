@@ -13,11 +13,14 @@
     cmd: |
       set -euo pipefail
       cd {{ runai_work_dir | quote }}
-      if [ ! -s ca.pem ]; then
+      # Made again a month before the end, or for another domain.
+      in_a_month=$(($(date +%s) + 30 * 86400))
+      if ! openssl verify -attime "$in_a_month" -CAfile ca.pem ca.pem >/dev/null 2>&1; then
         openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=DeepOps Run:ai local CA" \
           -keyout ca.key -out ca.pem
       fi
-      if [ ! -s tls.crt ]; then
+      if ! openssl verify -attime "$in_a_month" -verify_hostname {{ runai_platform_domain | quote }} \
+          -CAfile ca.pem tls.crt >/dev/null 2>&1; then
         openssl req -newkey rsa:3072 -nodes -subj "/CN={{ runai_platform_domain }}" -keyout tls.key -out tls.csr
         printf 'subjectAltName=DNS:{{ runai_platform_domain }},DNS:*.{{ runai_platform_domain }}\n' > san.ext
         openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 825 \

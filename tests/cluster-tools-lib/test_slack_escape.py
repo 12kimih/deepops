@@ -155,6 +155,18 @@ class Pages(unittest.TestCase):
                 self.assertEqual([p.get("cursor") for _, p in client.calls], [None, "n1", "n2"])
                 self.assertTrue(all(p["limit"] == slack.PAGE < 1000 for _, p in client.calls))
 
+    def test_a_next_page_read_before_ends_the_list_as_failed(self):
+        """Slack naming the same next page again was asked for it without end."""
+
+        def page(cursor):
+            return {"channels": [{"name": "a", "id": "C1"}], "response_metadata": {"next_cursor": cursor}}
+
+        for cursors in (["n1", "n1"], ["n1", "n2", "n1"]):
+            client = self.Paged([*map(page, cursors), page("")])
+            with self.subTest(cursors), self.assertRaisesRegex(slack.Error, "one read before"):
+                list(slack.channels(client))
+            self.assertEqual(len(client.calls), len(cursors))
+
     def test_a_page_that_fails_is_never_taken_for_the_end(self):
         client = self.Paged([
             {"channels": [{"name": "a", "id": "C1"}], "response_metadata": {"next_cursor": "n1"}},

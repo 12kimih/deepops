@@ -1,17 +1,15 @@
 //! The round as it is kept between two steps: which nodes are done, which wait, and the one in
 //! progress.
 
-use std::fs;
-use std::io;
 use std::path::Path;
 
 use ct_prom::textfile::line;
 use ct_sys::exits::Failure;
-use ct_sys::files::{set_aside, write_atomic};
-use ct_sys::{output, time};
+use ct_sys::files::write_atomic;
+use ct_sys::kept::{self, Reader};
+use ct_sys::time;
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
-use ct_text::text::of_file;
+use ct_text::json::{Map, Style, dumps, object};
 
 use super::NAME;
 use crate::folders;
@@ -46,15 +44,6 @@ impl Taken {
     }
 }
 
-/// Who asks for the state on file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reader {
-    /// One that only reads: a damaged file is said and left as it is.
-    Passing,
-    /// One that holds the file's lock, about to write it anew: a damaged one is set aside first.
-    Holding,
-}
-
 /// The state. It is written back with whatever another version of this program put in it.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Round(Map);
@@ -63,26 +52,8 @@ impl Round {
     /// The state on file, an empty one without a file. A damaged one is no round (the next start
     /// begins one): which node was in progress is not known, so none is asked for beside it.
     pub(super) fn load(path: &Path, reader: Reader) -> Result<Self, Failure> {
-        let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Round::default()),
-            Err(error) => return Err(Failure::file(path, error)),
-        };
-        let text = of_file(bytes).map_err(|error| error.to_string());
-        let why = match text.and_then(|text| json::parse(&text).map_err(|why| why.to_string())) {
-            Ok(Json::Map(state)) => return Ok(Round(state)),
-            Ok(_) => "not a JSON object".to_owned(),
-            Err(why) => format!("not JSON ({why})"),
-        };
-        let aside = match reader {
-            Reader::Passing => String::new(),
-            Reader::Holding => format!("; set aside as {}", set_aside(path)?.display()),
-        };
-        output::say(&format!(
-            "{NAME}: {}: {why}{aside}, no round is under way",
-            path.display()
-        ));
-        Ok(Round::default())
+        let state = kept::read(path, NAME, "no round is under way", reader)?;
+        Ok(state.map(Round).unwrap_or_default())
     }
 
     pub(super) fn save(&self, path: &Path) -> Result<(), Failure> {

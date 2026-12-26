@@ -227,7 +227,7 @@ def cases():
         "the sender refused": {"mail": [b"550 5.7.1 'not' yours"]}, "the sender refused, closing": {"mail": [b"421 later"]}, "one recipient refused": {"rcpt": [b"250 ok", b"550 no such user", b"251 forwarded"]},
         "two refused, one unreadable": {"rcpt": [b"550 z \xff\xc3", b"250 ok", b"551-moved\r\n551 away"]}, "all refused": {"rcpt": [b"550 no \"such' user \xc3\xa9"]},
         "a recipient refused, closing": {"rcpt": [b"250 ok", b"421 busy"]}, "data refused": {"data": [b"451 later"]}, "the mail refused": {".": [b"552-too\r\n552 big"]}, "the mail refused, closing": {".": [b"421 bye"]}, "gone at the mail": {".": [None]}, "gone at a recipient": {"rcpt": [None]},
-        "an end refused": {"quit": [b"500 what"]}, "no end": {"quit": [None]}, "an answer of a long line": {"mail": [b"250 " + b"x" * 9000]},
+        "an end refused": {"quit": [b"500 what"]}, "no end": {"quit": [None]}, "an answer of a long line": {"mail": [b"250 " + b"x" * 9000]}, "an answer within the bound": {"ehlo": [b"250-more\r\n" * 6550 + b"250 end"]}, "an answer without an end": {"ehlo": [b"250-more\r\n" * 7000 + b"250 end"]}, "a refusal without an end": {"mail": [b"550-no\r\n" * 9000 + b"550 no"]},
     }  # fmt: skip
     for name, says in refusals.items():
         send(name, MailServer("none", says=says))
@@ -275,4 +275,6 @@ BREAKS = [
     ("mail", 'if smtp.get("user") and smtp["security"] == "none":', "if False:"),
     ("mail", 'not isinstance(smtp.get("port"), int)', 'not smtp.get("port")'),
     ("mail", "context = ssl.create_default_context()", "context = ssl._create_unverified_context()"),
+    ("mail", "self.left < 0", "False"),
+    ("mail", "ANSWER = 65536", "ANSWER = 65000"),
 ]  # fmt: skip

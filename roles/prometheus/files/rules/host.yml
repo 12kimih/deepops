@@ -116,10 +116,13 @@ groups:
       # empty, so nothing said it, and a node in memory loses what it logged since at its next
       # boot. Every host logs within a day (its timers). Of a host that answers now: one that is
       # down is HostDown's, and one gone from the inventory leaves its lines until their age.
+      # Never the log server, which keeps its own: one that was a client before has old
+      # lines there, and read as silent.
       - alert: LogClientSilent
         expr: |
           time() - max by (instance, host, client) (rsyslog_server_client_last_line_timestamp_seconds) > 86400
           and on (client) label_replace(max by (host) (up) == 1, "client", "$1", "host", "([0-9.]+|[^.]+)([.].*)?")
+          unless on (client) label_replace(max by (host) (rsyslog_server_client_last_line_timestamp_seconds), "client", "$1", "host", "([0-9.]+|[^.]+)([.].*)?")
         for: 2h
         keep_firing_for: 15m
         labels: {severity: warning}

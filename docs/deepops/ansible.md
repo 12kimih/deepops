@@ -152,7 +152,9 @@ unknown; the install then shows as the change it will be ("would install X from 
 instead of failing the preview. Where it matters what the run would remove (the database
 server's upgrade), the preview resolves against a throwaway copy of the host's repositories
 with that one in it (`roles/package_repos`, `tasks_from: preview`) and lists the whole
-transaction. And every install names its packages for the host's
+transaction. An install dnf could not download every package for (a connection that breaks
+or stalls) runs again as often as `roles/download` fetches a file (`download_retries`).
+And every install names its packages for the host's
 record, so no role lists them a second time
 ([component state](component-state.md#the-packages-a-role-installs)). Removing a
 package, refreshing the index and upgrading what is installed stay the modules'.

@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ct_sys::exits::Failure;
-use ct_sys::{files, output, procfs};
+use ct_sys::files;
+use ct_sys::kept::{self, Leave};
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 use ct_text::number;
 
 use super::RULE;
@@ -108,35 +109,27 @@ fn written(moments: &Moments) -> Json {
 }
 
 impl State {
-    /// What the last run remembered; empty where there is none or it does not read, which is
-    /// said: every span then starts again.
-    pub(super) fn load(path: &str) -> Self {
-        let text = procfs::read(Path::new(path)).unwrap_or_default();
-        let state = if text.is_empty() {
-            Ok(Json::Null)
-        } else {
-            json::parse(&text)
-        };
-        let state = state.unwrap_or_else(|_| {
-            output::say(&format!(
-                "host-evidence: {RULE}: {path} does not read; every span starts again"
-            ));
-            Json::Null
-        });
+    /// What the last run remembered, and whether this one may write it; empty where there is none
+    /// or it does not read, which is said: every span then starts again.
+    pub(super) fn load(path: &str) -> Result<(Self, Leave), Failure> {
+        let who = format!("host-evidence: {RULE}");
+        let (state, leave) = kept::take(Path::new(path), &who, "every span starts again")?;
+        let state = Json::Map(state);
         let looks = state
             .get("procs")
             .as_map()
             .map(Map::iter)
             .into_iter()
             .flatten();
-        State {
+        let state = State {
             seen: moments(state.get("seen")),
             clients: moments(state.get("clients")),
             processes: looks
                 .map(|(key, look)| (key.to_owned(), Look::read(look)))
                 .collect(),
             told: moments(state.get("told")),
-        }
+        };
+        Ok((state, leave))
     }
 
     pub(super) fn save(&self, path: &str) -> Result<(), Failure> {

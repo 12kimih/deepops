@@ -39,7 +39,8 @@ NOT_SHOWN = {
     ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "key"): "a bill's file names and state key",
     ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "read_day"): "sacct's --starttime and --endtime",
     ("cluster_tools_lib/files/cluster_tools/slurm.py", "sacct_time"): "a time as sacct and sacctmgr take it",
-    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "run"): "when a bill was sent, in its state file",
+    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "_run"): "sacctmgr's period of the reservations",
+    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "_moment"): "when a bill was sent, in its state file",
     ("cluster_tools_lib/files/cluster_tools/energy_ledger.py", "<any>"):
         "sacct's time window, the ledger's day keys and file names, and a report for administrators",
     ("cluster_tools_lib/files/cluster_tools/status_mail.py", "run"): "when the mail was made, in a mail for administrators",

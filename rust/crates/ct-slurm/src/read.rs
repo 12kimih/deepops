@@ -18,10 +18,11 @@ use ct_sys::{output, signals};
 use ct_text::json::{self, Records};
 use ct_text::text::{lines, repr, strip};
 use ct_text::{Json, number};
+use indexmap::IndexSet;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
 
 pub use crate::tables::ASK_SECONDS;
-use crate::tables::{QUERIES, SHARE_ENV, SHARE_SOCKET, TIMEOUT};
+use crate::tables::{QUERIES, SHARE_ENV, SHARE_SOCKET, TIMEOUT, TWIN};
 
 /// A read of Slurm: its command, the key of its list and the fields the tools rely on.
 #[derive(Debug, Clone, Copy)]
@@ -137,6 +138,7 @@ const JOB_EXTRAS: &[&str] = &[
     "command",
     "current_working_directory",
     "gres_detail",
+    "restart_cnt",
     "standard_error",
     "standard_output",
 ];
@@ -353,8 +355,91 @@ fn timeout_setting() -> u64 {
     *SETTING
 }
 
-/// Slurm's text, parsed, made printable and checked; of one cluster's records where the read
-/// means one: `cluster`, or the one the reply comes from.
+/// The partition people know of a partition or of its twin; of several, each once.
+///
+/// A GPU partition CPU-only jobs may use too has a twin over the same nodes for those jobs alone,
+/// whose `MaxCPUsPerNode` is what the GPUs' jobs leave. Slurm needs the two; people know one.
+pub fn own_partition(names: &str) -> String {
+    let own = names.split(',').map(own_name);
+    own.collect::<IndexSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn own_name(name: &str) -> &str {
+    name.strip_suffix(TWIN).unwrap_or(name)
+}
+
+/// Puts each twin's records under its partition's name: a job's partitions and a node's. Of the
+/// partitions the twin itself is left out, its limit kept in its partition's maximums as
+/// `cpu_jobs_per_node`.
+fn one_pool(kind: Kind, records: &mut Vec<Json>) {
+    match kind {
+        Kind::Partitions => {
+            let named = |name: &str| {
+                let mut places = records.iter();
+                places.rposition(|partition| partition.get("name").text() == name)
+            };
+            let twins: Vec<(usize, usize)> = records
+                .iter()
+                .enumerate()
+                .filter_map(|(place, twin)| {
+                    let own = twin.get("name").text().strip_suffix(TWIN)?;
+                    Some((place, named(own)?))
+                })
+                .collect();
+            for &(place, own) in &twins {
+                let limit = records
+                    .get(place)
+                    .map(|twin| num(twin.dig(&["maximums", "cpus_per_node"])));
+                let maximums = records.get_mut(own).and_then(|own| match own {
+                    Json::Map(own) => own.get_mut("maximums"),
+                    _ => None,
+                });
+                if let (Some(limit), Some(maximums)) = (limit, maximums) {
+                    if !matches!(maximums, Json::Map(_)) {
+                        *maximums = json::object([]);
+                    }
+                    if let Json::Map(maximums) = maximums {
+                        maximums.insert("cpu_jobs_per_node", limit.into());
+                    }
+                }
+            }
+            let mut place = 0..;
+            records.retain(|_| {
+                let place = place.next();
+                !twins.iter().any(|&(twin, _)| Some(twin) == place)
+            });
+        }
+        Kind::Nodes => {
+            for node in records {
+                let partitions = node.get("partitions").items().iter();
+                let own: IndexSet<String> = partitions
+                    .map(|partition| own_partition(partition.text()))
+                    .collect();
+                let own = own.into_iter().map(Json::from).collect();
+                put(node, "partitions", Json::List(own));
+            }
+        }
+        Kind::Jobs | Kind::JobsDetail | Kind::Accounting | Kind::Usage => {
+            for job in records {
+                let own = own_partition(job.get("partition").text());
+                put(job, "partition", own.into());
+            }
+        }
+        Kind::Reservations | Kind::Qos | Kind::Config | Kind::Associations | Kind::Clusters => {}
+    }
+}
+
+fn put(record: &mut Json, key: &str, value: Json) {
+    if let Json::Map(record) = record {
+        record.insert(key, value);
+    }
+}
+
+/// Slurm's text, parsed, made printable and checked, each partition's twin under its name; of one
+/// cluster's records where the read means one: `cluster`, or the one the reply comes from.
 pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
     let query = kind.query();
     let schema = |what: String| Error::Schema(format!("{}: {what}", kind.program()));
@@ -397,6 +482,11 @@ pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
         {
             records.retain(|record| record.get("cluster").text() == here);
         }
+    }
+    if let Json::Map(map) = &mut reply.data
+        && let Some(Json::List(records)) = map.get_mut(query.list)
+    {
+        one_pool(kind, records);
     }
     Ok(reply)
 }
@@ -484,6 +574,12 @@ mod tests {
     use nix::sys::socket::{Backlog, bind, listen};
 
     use super::*;
+
+    #[test]
+    fn a_twin_stands_under_its_partitions_name() {
+        assert_eq!(own_partition("a,a.cpu,b.cpu,a.cpux"), "a,b,a.cpux");
+        assert_eq!(own_partition(""), "");
+    }
 
     #[test]
     fn a_share_whose_queue_is_full_is_passed_over() {

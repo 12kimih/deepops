@@ -175,7 +175,9 @@ other processes, which no two runs see alike, not at all), the scratch root's ot
 directory by its names; a file on shared storage, one file on every host, by size,
 modification time and inode. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
-a family for one that looks a name up. The command and its environment are part of the key, with
+a family for one that looks a name up. What only names a host (its name, addresses, board)
+counts until the step has passed on two hosts; from then on a pass of any host is good where
+nothing else differs. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others. For that each has the
 same links (`.venv`, `config/`, the collections), judged by where they lead, the
@@ -196,11 +198,10 @@ midnight in the host's zone or in the zone the unit tests run in: a check that
 reads the date (a conformance requirement past its date) passes today and may fail
 tomorrow, and the trace does not show the clock. The linters (`TIMELESS`) read no date:
 their passes stay until their inputs change. A step's result line says why its pass
-was not kept (`not kept: ...`); with `CHECK_CACHE_WHY=1` the run also says, for each
-step with a pass it does not take, where the step's inputs changed. Today two kinds of
-step are never kept: the alert rule tests where no `promtool` of the pinned version is
-on the host (they run it in a container, through the Docker socket), and the validation
-tests that look a name up through the host's resolver.
+was not kept (`not kept: ...`); a run says in one line why its
+steps have no pass to take, by how many: another day, another `check.sh`, a variable that
+differs, an input by its name. `CHECK_CACHE_WHY=1` has it say that of each step. What asks
+this host's session list or its resolver is never kept.
 
 `CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
 ([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):

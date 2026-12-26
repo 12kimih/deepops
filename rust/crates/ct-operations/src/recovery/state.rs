@@ -1,16 +1,16 @@
 //! What is remembered of a node between two runs.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use ct_sys::exits::Failure;
 use ct_sys::files::write_atomic;
+use ct_sys::kept::{self, Reader};
 use ct_text::Json;
-use ct_text::json::{self, Style, dumps, object};
+use ct_text::json::{Style, dumps, object};
 
 use super::config::Config;
-use super::{metrics, stop};
+use super::{NAME, metrics, stop};
 use crate::folders;
 use crate::stamp::Stamp;
 
@@ -159,12 +159,11 @@ impl Record {
 pub(super) type Kept = BTreeMap<String, Record>;
 
 /// The state of every node. A missing or damaged file is a fresh start: since counts again from
-/// this run, which only delays.
-pub(super) fn read(path: &Path) -> Result<Kept, Failure> {
-    let state = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| json::parse(&text).ok())
-        .unwrap_or_default();
+/// this run, which only delays. One that cannot be read is a failure: no node is cycled past a
+/// limit nobody can count.
+pub(super) fn read(path: &Path, reader: Reader) -> Result<Kept, Failure> {
+    let state = kept::read(path, NAME, "every node is counted afresh", reader)?;
+    let state = Json::Map(state.unwrap_or_default());
     let nodes = match state.get("nodes") {
         Json::Map(nodes) => nodes,
         nodes if nodes.truthy() => {

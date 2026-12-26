@@ -71,7 +71,7 @@ from pathlib import Path
 from . import slurm
 from .cli import run_main
 from .config import ConfigError, require
-from .files import write_atomic, write_textfile
+from .files import read_state, write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
 from .site import host_key, natural
@@ -666,10 +666,18 @@ def day_path(cfg, day):
 
 
 def read_day(cfg, day):
+    """DAY's ledger, or None where it has none. One that is there and cannot be read or is
+    damaged raises (files.read_state): computed over, it would lose whose labs were charged."""
+    return read_state(str(day_path(cfg, day)), "energy-ledger", refuse=True)
+
+
+def lacks(cfg, day):
+    """Whether DAY is still to compute: it has no ledger, or one that cannot be read, which
+    make_day says and leaves as it is."""
     try:
-        return json.loads(day_path(cfg, day).read_text())
-    except (OSError, ValueError):
-        return None
+        return read_day(cfg, day) is None
+    except OSError:
+        return True
 
 
 def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
@@ -681,6 +689,7 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     now = int(now or time.time())
     if end > now:
         raise ValueError(f"{day} has not ended")
+    before = read_day(cfg, day)
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
     # After accounting: a run that ended in between is still in the controller's list.
@@ -696,7 +705,6 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     )
     led = compute_day(start, end, runs, wall, gpu, held, cfg, partitions,
                       lambda r: accounting.is_maintenance(r["job"], found))  # fmt: skip
-    before = read_day(cfg, day)
     if before and _lost(before, led) > 0:
         raise RuntimeError(
             f"Prometheus holds {_lost(before, led)} minutes of wall power less than when it was computed; "
@@ -834,7 +842,7 @@ def _main(ap, args):
             todo = [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
-            todo = [d for d in todo if d == today - datetime.timedelta(days=1) or read_day(cfg, d) is None]
+            todo = [d for d in todo if d == today - datetime.timedelta(days=1) or lacks(cfg, d)]
         failed = make_days(cfg, todo)
         publish(cfg, today)
         if today.day == 1 and not (args.date or args.first):

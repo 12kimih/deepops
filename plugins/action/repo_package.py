@@ -97,10 +97,19 @@ cache would hand the last run's to the next) and under the roles that asked: the
 role and every role that included it or depends on it, of which the ones the play
 applies itself and the outermost count (a helper such as python_venv installs for its
 caller); a play's own task counts under its file. The play's end writes them to the
-record. Under --check the names are noted and nothing is written. A task that removes
+record. Under --check the names are noted and nothing is written. A version dnf takes in
+the name itself (docker-ce-29.10.2) rpm reads back off the installed package: noted as it
+was given, it named a package no host has, and the installed one read as claimed by nobody. A task that removes
 (state absent), and names apt and dnf read as more than one package (a glob, a group),
 name nothing, and neither does a delegated install (the fact is the play host's). A
 package file's own name is read from it (dpkg-deb -f, rpm -qp).
+
+An install dnf could not download every package for is run again, as roles/download fetches
+a file (its download_retries and download_delay). dnf asks a repository of one address
+four times for a package, from its first byte each time, and gives up the transaction
+when each broke or stalled: a slow stretch of NVIDIA's servers failed a play at a package
+of 400 MB (2026-12-26). What it did download stays in its cache for the next run
+(dnf.conf(5), keepcache). apt tries again by itself (Acquire::Retries).
 
 The module is `use` (apt or dnf; default: the host's package manager, as
 ansible.builtin.package finds it), which takes every other argument as given.
@@ -111,6 +120,7 @@ from __future__ import annotations
 import re
 import shlex
 import sys
+import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -128,7 +138,16 @@ from deepops_task_vars import task_var  # noqa: E402
 
 FACT = "deepops_packages_named"
 HELD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "os_updates" / "defaults" / "main.yml"
+DOWNLOAD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "download" / "defaults" / "main.yml"
 MODULES = {"apt": "ansible.legacy.apt", "dnf": "ansible.legacy.dnf", "dnf5": "ansible.legacy.dnf5"}
+
+
+def not_downloaded(result):
+    """Whether an install's RESULT is dnf's that could not download a package: the dnf
+    module's message, and nothing installed (the transaction runs once all are here)."""
+    return bool(result.get("failed")) and str(result.get("msg", "")).startswith(
+        "Failed to download packages:"
+    )
 
 
 def preview(result, pending, names):
@@ -212,6 +231,17 @@ def all_present(use, names, out):
 
 
 _REPOQUERY = ("-q", "repoquery", "--installed", "--qf", "%{name} %{reason}\n")
+
+
+# A dnf spec that may hold a version (NAME-VERSION[-RELEASE[.ARCH]], NAME-EPOCH:VERSION).
+VERSIONED = re.compile(r"-\d")
+
+
+def rpm_names_command(specs):
+    """A shell command printing one line for each of SPECS: the name of the installed package
+    it means, or, where none is (a preview installs nothing), the spec itself."""
+    script = 'for s; do n=$(rpm -q --qf "%{NAME}\\n" -- "$s") && echo "$n" | head -n 1 || echo "$s"; done'
+    return shlex.join(["sh", "-c", script, "sh", *specs])
 
 
 # The reasons dnf removes a package for when nothing needs it any more.
@@ -518,7 +548,7 @@ class ActionModule(ActionBase):
             if stop:
                 result.update(stop)
                 return result
-        done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+        done = self._install(use, args, task_vars)
         if self._task.check_mode and done.get("failed") and pending:
             done = preview(done, pending, args.get("name", []))
         elif self._task.check_mode and done.get("failed") and removals and use == "apt":
@@ -540,6 +570,18 @@ class ActionModule(ActionBase):
             if use != "apt":
                 self._own(result, args, use, task_vars)
         return result
+
+    def _install(self, use, args, task_vars, sleep=time.sleep):
+        """The module's install, run again while a package was not downloaded."""
+        limits = yaml.safe_load(DOWNLOAD_DEFAULTS.read_text())
+        left = limits["download_retries"]
+        while True:
+            done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+            if not left or not not_downloaded(done):
+                return done
+            self._display.display(f"repo_package: {done['msg']}: run again ({left} times left)")
+            left -= 1
+            sleep(limits["download_delay"])
 
     def _own(self, result, args, use, task_vars):
         """Each named package installed as a dependency, marked installed by the user."""
@@ -657,9 +699,7 @@ class ActionModule(ActionBase):
         if self._task.check_mode:
             result.update(previewed, repo_package_installs=installs_in(use, previewed))
         else:
-            result.update(
-                self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
-            )
+            result.update(self._install(use, args, task_vars))
         if not result.get("failed") and not self._task.delegate_to:
             self._note(result, {"name": names}, use, task_vars)
         return result
@@ -691,9 +731,22 @@ class ActionModule(ActionBase):
                 names += named(read.get("stdout", "").strip())
         return names
 
+    def _without_versions(self, names):
+        """NAMES of a dnf install, each that may hold a version as the installed package's
+        own name (rpm_names_command)."""
+        asked = [name for name in names if VERSIONED.search(name)]
+        if not asked:
+            return names
+        read = self._low_level_execute_command(rpm_names_command(asked), sudoable=True)
+        found = str(read.get("stdout") or "").split()
+        own = dict(zip(asked, found)) if read.get("rc") == 0 and len(found) == len(asked) else {}
+        return list(dict.fromkeys(own.get(name, name) for name in names))
+
     def _note(self, result, args, use, task_vars):
         """The packages this install named, into the host's note of this run."""
         names = named(args.get("name") or args.get("pkg"))
+        if use != "apt":
+            names = self._without_versions(names)
         if use == "apt" and args.get("deb") and "://" not in str(args["deb"]) and not self._task.check_mode:
             names += self._file_names(use, [str(args["deb"])])
         if use != "apt" and not self._task.check_mode:

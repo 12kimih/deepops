@@ -135,6 +135,12 @@ class Fetch(unittest.TestCase):
     IMAGE = "registry.example/x:1@sha256:" + "a" * 64
 
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.archive = Path(tmp.name) / "images" / ("a" * 64 + ".tar")
+        patch = mock.patch.object(containers, "kept", lambda image: self.archive)
+        patch.start()
+        self.addCleanup(patch.stop)
         containers.fetch.cache_clear()
         self.addCleanup(containers.fetch.cache_clear)
         self.called, self.answers = [], {}
@@ -142,6 +148,8 @@ class Fetch(unittest.TestCase):
     def call(self, *args, run=None, stderr=None, **kw):
         self.called.append(args[0])
         answer = self.answers.get(args[0], 0)
+        if args[0] == "save":
+            Path(args[2]).write_text("the image")
         if run is None:
             return subprocess.CompletedProcess(args, answer, "", "")
         # The pull: ANSWER a shell's words.
@@ -159,7 +167,33 @@ class Fetch(unittest.TestCase):
         self.answers = {"image": 1, "pull": "exit 0"}
         self.run_it()
         self.run_it()
-        self.assertEqual(self.called, ["image", "pull", "run", "run"])
+        self.assertEqual(self.called, ["image", "pull", "save", "run", "run"])
+
+    def test_what_one_host_pulled_another_loads(self):
+        old = self.archive.with_name("b" * 64 + ".tar")
+        self.answers = {"image": 1, "pull": "exit 0"}
+        old.parent.mkdir()
+        old.write_text("nobody's")
+        os.utime(old, (1000, 1000))
+        self.run_it()
+        self.assertEqual(sorted(self.archive.parent.iterdir()), [self.archive], "an old one goes")
+        # On the next host the image is there once it was loaded and named.
+        containers.fetch.cache_clear()
+        self.called, asked = [], []
+        with mock.patch.object(self, "call", self.call) as call:
+            inner = call
+
+            def call_there(*args, **kw):
+                asked.append(args)
+                done = inner(*args, **kw)
+                if args[0] == "image" and len(asked) > 1:
+                    done.returncode = 0
+                return done
+
+            self.call = call_there
+            self.run_it()
+        self.assertEqual(self.called, ["image", "load", "tag", "image", "run"])
+        self.assertIn(("tag", "sha256:" + "a" * 64, "registry.example/x:1"), asked)
 
     def test_a_step_waiting_for_one_is_not_past_its_time(self):
         """check.sh ends a step that stands still past its limit, by its .pid file's time."""

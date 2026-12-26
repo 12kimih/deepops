@@ -7,8 +7,8 @@ watches the first days, and which program goes when.
 What is here: the launcher (`roles/cluster_tools_lib/templates/command.j2`), the command
 `cluster-tools-side` (`files/side.py`), `release.py rust`, the tasks of a deploy
 (`tasks/release.yml`, `tasks/side.yml`), the units, the alerts, and the job that builds and judges
-(`rust/tools/release_build.py`). With an empty list, which is the default, none of it is on a host
-but the launcher, and that does what it did before.
+(`rust/tools/release_build.py`). With an empty list, which is the default, a host has the launcher, which
+does what it did before, and the binary beside the package, which nothing runs.
 
 **The first condition.** No program goes over on any host before the molecule scenario
 `cluster_tools_lib/side` has passed with a real systemd: it is what shows that a failing unit takes its
@@ -113,7 +113,7 @@ playbook of one role does not run step 4: a command it brings to a host for the 
 on the Python and goes over with the next run of `playbooks/slurm-cluster/cluster-tools.yml`.
 
 The first step on a cluster is a whole deploy with an empty list: it brings the new launcher to
-every command, and nothing else changes.
+every command and the binary beside the package, where it lies ready. The Python does all the work.
 
 ## A hold stays
 

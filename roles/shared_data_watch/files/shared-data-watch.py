@@ -331,13 +331,19 @@ def write(path, text, sync=False):
 
 
 def read_state(path):
+    """The saved state, or None: none yet, or a damaged one, set aside. One that cannot be read
+    ends the program, which systemd starts again: saved over, each entry's last open was gone."""
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as e:
-        print(f"{path}: unreadable ({e}); every entry counts as opened now", file=sys.stderr)
+    except ValueError as e:
+        aside = f"{path}.bad.{int(time.time())}"
+        os.replace(path, aside)
+        print(
+            f"{path}: not JSON ({e}); set aside as {aside}, every entry counts as opened now", file=sys.stderr
+        )
         return None
 
 

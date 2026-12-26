@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from cluster_tools import cards, disk_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, stopped_at  # noqa: E402
 
 NOW = 1_800_000_000
 G = 2**30
@@ -837,6 +837,22 @@ class RunTests(unittest.TestCase):
             # The next day, the same date: told already.
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
             self.assertFalse([p for p in posted if "삭제 예정" in p[1] and p[0] == "UALICE"])
+
+    def test_a_run_that_is_stopped_tells_of_the_cleanup_nobody_again_and_the_rest_next(self):
+        """Who was told was written once all were: a Ctrl-C in between had them told again."""
+        prom, users = site(), ("alice", "carol", "dave")
+        due = {"files": 3, "bytes": G}
+        prom.now.update({f"scratch_space_purge_due_{k}": [row(n, host="gpu8", user=u) for u in users]
+                         for k, n in due.items()})  # fmt: skip
+        prom.now["scratch_space_purge_next_timestamp_seconds"] = [
+            row(NOW + 14 * disk_report.DAY, host="gpu8", user=u) for u in users
+        ]
+        people = {**self.CFG["user_map"], "carol": "UCAROL", "dave": "UDAVE"}
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.CFG, {"user_map": people}):
+            with stopped_at("carol"):
+                self.run_disk(prom, state=d)
+            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 300)
+            self.assertEqual([p[0] for p in posted if "삭제 예정" in p[1]], ["UCAROL", "UDAVE"])
 
     def test_the_cleanup_reads_who_was_told_and_a_list_that_grew_is_told_again(self):
         """The cleanup removes a file only once a notice reached its owner while it was

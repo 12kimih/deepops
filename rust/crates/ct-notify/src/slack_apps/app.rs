@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ct_site::config::Error as ConfigError;
 use ct_sys::exits::Failure;
+use ct_sys::kept;
 use ct_text::text::repr;
 use ct_text::{Json, json};
 
@@ -88,22 +89,10 @@ pub(super) fn apps(
     directory: &Path,
     pending: Option<&Pending<'_>>,
 ) -> Result<BTreeMap<String, App>, Failure> {
-    let mut files: Vec<PathBuf> = Vec::new();
-    // A directory that is not there has no apps.
-    for entry in fs::read_dir(directory).into_iter().flatten() {
-        let path = entry
-            .map_err(|error| Failure::file(directory, error))?
-            .path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "json")
-        {
-            files.push(path);
-        }
-    }
-    files.sort();
     let mut found = BTreeMap::new();
-    for path in files {
+    // A directory that is not there has no apps; one that cannot be read may have some.
+    for name in kept::listed(directory, ".json")? {
+        let path = directory.join(name);
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         if pending.is_some_and(|pending| pending.name == name) {
             continue;

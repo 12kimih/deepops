@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from hosts import Host
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 NAME = "host_drift"
 CONFIG = "/etc/cluster-tools/host-drift.json"
@@ -320,6 +320,15 @@ def families(out):
     h = rhel(wal=False)
     h.spec["locked"] = ["var/lib/dnf/history.sqlite"]
     out.add("a history another program holds", h)
+
+
+def damaged(out):
+    """A state that is there and does not read, for a run and for who asks."""
+    for args in ((), ("show",)):
+        for text in ("{", "[]", "", unreadable):
+            h = debian()
+            h.put(STATE, text)
+            out.add(f"a state of {text if isinstance(text, str) else 'nobody'!r}: {args}", h, args)
 
 
 def shows(out):

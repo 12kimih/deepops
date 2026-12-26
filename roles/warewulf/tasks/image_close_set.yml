@@ -176,6 +176,11 @@
     _image_users: "{{ warewulf_image_accounts_moved.results[0].content | b64decode }}"
     _image_groups: "{{ warewulf_image_accounts_moved.results[1].content | b64decode }}"
 
+- name: Give the packages' programs the setuid and setgid bits a new owner took
+  change_command:
+    argv: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", /bin/sh, -c, "{{ _warewulf_package_modes }}", sh, set]
+    unless: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", /bin/sh, -c, "{{ _warewulf_package_modes }}", sh, check]
+
 # A role writes a file in an image as on any host; one that holds a secret
 # (_warewulf_image_secret_files) must not stay there: warewulfd serves an image to
 # whoever asks on the provisioning network, and the runtime overlay only to a node's root

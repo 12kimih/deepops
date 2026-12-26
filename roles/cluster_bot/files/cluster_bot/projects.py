@@ -155,7 +155,7 @@ def notify_deployed(projects, seen_path, root, slack_of, dms, notice, log=None):
     from cluster_tools import state
 
     log = log or (lambda line: print(f"cluster-bot: project notices: {line}", file=sys.stderr))
-    seen = state.read(seen_path, None)
+    seen = state.read(seen_path, None, holding=True)
     told = copy.deepcopy(projects)
     if seen is not None:
         for login, name, old, new in changes(seen, projects):

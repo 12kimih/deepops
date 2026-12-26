@@ -16,6 +16,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import settings as S  # noqa: E402
+import yaml_load  # noqa: E402
+from repo_files import tracked  # noqa: E402
 
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
@@ -454,6 +456,20 @@ class DuplicateKeys(unittest.TestCase):
         self.assertEqual(S.duplicate_keys("$ANSIBLE_VAULT;1.1;AES256\n6162\n"), [])
         self.assertEqual(S.duplicate_keys("a: [\n"), [])
         self.assertEqual(S.duplicate_keys("s: !vault |\n  x\ns: 2\n"), [(3, "s")])
+
+
+class SettingsAVarHides(unittest.TestCase):
+    def test_no_roles_vars_hold_a_setting(self):
+        """A role's vars win over the inventory, so a default of the same name is a setting
+        the site gives and nothing reads (warewulf_ssh_key_types, 2026-12-26)."""
+        names = {"defaults": {}, "vars": {}}
+        for kind, found in names.items():
+            for path in tracked(f"roles/*/{kind}/*.yml"):
+                for name in yaml_load.load(path.read_text(encoding="utf-8")) or {}:
+                    found.setdefault(name, []).append(str(path.relative_to(ROOT)))
+        self.assertGreater(len(names["vars"]), 500, "the vars were read")
+        both = {n: names["defaults"][n] + names["vars"][n] for n in names["defaults"].keys() & names["vars"]}
+        self.assertEqual(both, {})
 
 
 if __name__ == "__main__":

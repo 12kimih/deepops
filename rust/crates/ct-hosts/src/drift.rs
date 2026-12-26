@@ -373,7 +373,7 @@ fn metrics(
 
 fn run(config: &Config) -> Result<(), Failure> {
     let now = time::now();
-    let before = State::load(&config.state);
+    let before = State::load(&config.state)?;
     let collected = collect(config, now, &before)?;
     let sifted = sift(&collected.found, &config.allowed, &day(now));
     let first = first_seen(&collected.found, &before, truncate(now));

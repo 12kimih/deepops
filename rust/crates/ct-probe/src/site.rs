@@ -10,6 +10,7 @@ use ct_site::facts::{Place, place};
 use ct_site::people::People;
 use ct_site::{Site, enforcement};
 use ct_slurm::jobs::{Cores, Defaults, Judged, Select, job_ends, off_default, partition_defaults};
+use ct_slurm::read::{own_partition, parse};
 use ct_slurm::{Kind, Reply};
 use ct_sys::exits::reason;
 use ct_sys::{blockdev, files};
@@ -122,12 +123,12 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     ("DefCpuPerGPU", of.cpu_per_gpu),
                     ("DefMemPerCPU", of.mem_per_cpu),
                     ("DefMemPerGPU", of.mem_per_gpu),
+                    ("DefMemPerNode", of.mem_per_node),
                 ];
-                let said = said.into_iter().filter(|&(_, n)| n != 0);
-                (
-                    name,
-                    Json::Map(said.map(|(key, n)| (key, n.into())).collect()),
-                )
+                let said = said
+                    .into_iter()
+                    .filter_map(|(key, n)| Some((key, n?.into())));
+                (name, Json::Map(said.collect()))
             };
             Json::Map(
                 partition_defaults(call.text(0))
@@ -142,7 +143,10 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             config.data = call.at(3).clone();
             let off = off_default(
                 call.at(0),
-                &partition_defaults(call.text(1)),
+                &partition_defaults(call.text(1))
+                    .into_iter()
+                    .map(|(name, own)| (name, own.over(Defaults::of_cluster(Some(&config)))))
+                    .collect(),
                 &Cores::of(&nodes, Select::of(Some(&config))),
                 Judged {
                     gpu_jobs: call.on(4),
@@ -155,6 +159,15 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     .filter_map(|(what, share)| Some((what, share?.into())))
                     .collect(),
             )
+        }
+        "own_partition" => own_partition(call.text(0)).into(),
+        "one_pool" => {
+            let kinds = [Kind::Partitions, Kind::Nodes, Kind::Jobs, Kind::Accounting];
+            let kind = kinds.into_iter().find(|kind| kind.name() == call.text(0));
+            match parse(kind.unwrap_or(Kind::Jobs), call.text(1), "") {
+                Ok(reply) => Json::List(reply.records().to_vec()),
+                Err(error) => return Some(Err(error.to_string())),
+            }
         }
         "job_ends" => {
             let ends = job_ends(call.at(0).items()).into_iter();

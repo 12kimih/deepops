@@ -4,5 +4,7 @@
 
 export NVARCH="$(uname -s)_$(uname -m)"
 export NVCOMPILERS="{{ hpcsdk_install_dir }}"
-export MANPATH="${MANPATH:+$MANPATH:}${NVCOMPILERS}/${NVARCH}/{{ hpcsdk_version_dir }}/compilers/man"
+# With nothing before it the colon stays: a MANPATH that starts with one means the system's
+# pages too (manpath(1)), and one without hides them all.
+export MANPATH="${MANPATH-}:${NVCOMPILERS}/${NVARCH}/{{ hpcsdk_version_dir }}/compilers/man"
 export PATH="${NVCOMPILERS}/${NVARCH}/{{ hpcsdk_version_dir }}/compilers/bin:${PATH}"

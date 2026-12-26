@@ -178,6 +178,18 @@ class Hourly(unittest.TestCase):
             self.assertIn("cancelled 7 of alice (gpu-idle): 1 of its 1 GPUs (gpu1 GPU 0) idle 2시간", journal)
             self.assertNotIn("told", json.loads(Path(f"{d}/state.json").read_text()), "nobody told")
 
+    def test_a_state_that_is_damaged_is_refused_and_another_runs_holds_no_cancel_back(self):
+        """Its own was a fresh start: everybody told again. Another run's is only read here."""
+        job = [test_report.idle_job("7", "alice")]
+        for name, cancelled in (("state.json", []), ("io.json", ["7"]), ("alerts.json", ["7"])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                path = Path(d, name)
+                path.write_text('{"told": {"ki')
+                code, gone, journal, _ = self.run_hourly(d, job, idle_cancel="enforce")
+                self.assertEqual((code, gone), (1, cancelled), journal)
+                self.assertIn(f"mv {path} {path}.bad", journal)
+                self.assertEqual(path.read_text(), '{"told": {"ki')
+
     def test_before_its_time_nothing_happens(self):
         with tempfile.TemporaryDirectory() as d:
             code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], idle_cancel="enforce",
