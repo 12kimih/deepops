@@ -609,6 +609,59 @@ class ImageClose(unittest.TestCase):
         self.assertEqual(sorted(n for n in elsewhere if re.search(rf"\b{re.escape(n)}\b", read)), [])
 
 
+class Renumbered(unittest.TestCase):
+    """What a renumbered account changes beside its files' owners (2026-12-26)."""
+
+    def modes(self, action, rows):
+        """The package modes script's status, its rpm answering ROWS ({path: mode})."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rpm = Path(tmp, "rpm")
+            rpm.write_text("#!/bin/sh\ncat <<'E'\n" + "".join(f"{m} {p}\n" for p, m in rows.items()) + "E\n")
+            rpm.chmod(0o755)
+            script = role_variables("warewulf")["_warewulf_package_modes"]
+            return subprocess.run(["sh", "-c", script, "sh", action], timeout=bounds.CHILD,
+                                  env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}).returncode  # fmt: skip
+
+    def test_a_program_gets_back_the_setuid_bit_its_new_owner_took(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {n: Path(tmp, n) for n in ("krb5 child", "screen", "site's", "plain", "link")}
+            for name, mode in (("krb5 child", 0o750), ("screen", 0o755), ("site's", 0o700), ("plain", 0o644)):
+                paths[name].touch()
+                paths[name].chmod(mode)
+            paths["link"].symlink_to("gone")
+            rows = {paths["krb5 child"]: "104750", paths["screen"]: "102755", paths["site's"]: "104755",
+                    paths["plain"]: "100644", paths["link"]: "104755", Path(tmp): "040755"}  # fmt: skip
+            self.assertEqual(self.modes("check", rows), 1)
+            self.assertEqual(paths["screen"].stat().st_mode & 0o7777, 0o755, "a check changes nothing")
+            self.assertEqual(self.modes("set", rows), 0)
+            have = {n: p.stat().st_mode & 0o7777 for n, p in paths.items() if n != "link"}
+            self.assertEqual(have, {"krb5 child": 0o4750, "screen": 0o2755, "site's": 0o700, "plain": 0o644})
+            self.assertEqual(self.modes("check", rows), 0)
+
+    def test_the_bits_come_back_after_the_last_new_owner(self):
+        close = yaml.safe_load((ROOT / "roles/warewulf/tasks/image_close_set.yml").read_text())
+        at = [i for i, t in enumerate(close) if "_warewulf_package_modes" in str(t)]
+        owners = [
+            i for i, t in enumerate(close) if re.search("chgrp|chown|syncuser", str(t.get("change_command")))
+        ]
+        self.assertEqual((len(at), len(owners)), (1, 3))
+        self.assertGreater(at[0], max(owners))
+
+    def test_an_images_own_new_account_builds_the_overlays_again(self):
+        # The overlays hold the names only the image has: built before the image gained one,
+        # they gave its nodes a passwd without it.
+        values = {**role_variables("warewulf"), "groups": {"warewulf-node": ["n1", "l1"]},
+                  "hostvars": NodeSets.HV, "warewulf_image_name": "img"}  # fmt: skip
+        tasks = yaml.safe_load((ROOT / "roles/warewulf/tasks/services.yml").read_text())
+        (task,) = [t for t in tasks if t["name"] == "Read the settings"]
+        self.assertEqual(
+            render(task["loop"], values),
+            ["/etc/warewulf/warewulf.conf", "/etc/warewulf/nodes.conf", "/etc/hosts"]
+            + [f"/var/lib/warewulf/chroots/{image}/rootfs/etc/{name}"
+               for image in ("img", "img-logins") for name in ("passwd", "group", "shadow", "gshadow")],
+        )  # fmt: skip
+
+
 class PackageDocs(unittest.TestCase):
     """The image's packages get the documentation the project's image leaves out: those that
     lack a documentation file of no language, at the version installed, where it is still
