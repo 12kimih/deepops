@@ -86,8 +86,9 @@ fn numbered(name: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// Names as one short host list, the inverse of [`hostnames`]: gpu[1-3,5],master. Names that
-/// differ only in their last number share a bracket, zero padding kept; sorted by a key, a
-/// bracket by its first host, each name once.
+/// differ only in their last number share a bracket, zero padding kept, one for each width of it:
+/// n01 beside n002 is another host than n1. Sorted by a key, a bracket by its first host, each
+/// name once.
 pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
     let mut out: Vec<(K, String)> = Vec::new();
     let mut families: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
@@ -100,21 +101,13 @@ pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
         }
     }
     for ((prefix, suffix), digits) in families {
-        // The padded width, if any is padded; the numbers that fit it go in its bracket.
-        let padded = digits
-            .iter()
-            .filter(|d| d.starts_with('0') && d.len() > 1)
-            .map(|d| d.len())
-            .max()
-            .unwrap_or(0);
+        // Each padded width, and the numbers that fill it, in a bracket of its own.
+        let is_padded = |digits: &&&str| digits.starts_with('0') && digits.len() > 1;
+        let widths: BTreeSet<usize> = digits.iter().filter(is_padded).map(|d| d.len()).collect();
         let mut brackets: BTreeMap<usize, BTreeSet<i64>> = BTreeMap::new();
         for d in digits {
-            let digits = if padded > 0 && d.len() == padded {
-                padded
-            } else {
-                0
-            };
-            brackets.entry(digits).or_default().extend(parse_int(d));
+            let width = widths.get(&d.len()).copied().unwrap_or(0);
+            brackets.entry(width).or_default().extend(parse_int(d));
         }
         for (digits, numbers) in brackets {
             let mut ranges: Vec<(i64, i64)> = Vec::new();

@@ -24,6 +24,7 @@ from cluster_tools import (  # noqa: E402
     cli,
     dates,
     earlier_titles,
+    editors,
     emoji,
     enforcement,
     exits,
@@ -257,6 +258,14 @@ def ct_sys():
     return out + const("PARALLEL_FSTYPES", "&[&str]", texts(fstypes.PARALLEL_FSTYPES), many)
 
 
+def ct_hosts():
+    return HEAD.format("editors") + pairs(
+        "SERVERS",
+        editors.SERVERS.items(),
+        "The folder below a home an editor installs its server in, and the path of the server's program there, a pattern.",
+    )
+
+
 def ct_cli():
     out = HEAD.format("cli")
     out += pairs(
@@ -324,7 +333,7 @@ def ct_notify_earlier_titles():
     )
 
 
-CRATES = (ct_cli, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text)
+CRATES = (ct_cli, ct_hosts, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text)
 
 
 FILES = {

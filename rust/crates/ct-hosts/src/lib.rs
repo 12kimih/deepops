@@ -7,6 +7,7 @@ mod container_conf;
 mod container_gc;
 mod docker;
 mod drift;
+mod editors;
 mod egress;
 mod evidence;
 mod forbidden;
@@ -18,6 +19,9 @@ mod neighbours;
 mod networks;
 mod package_copies;
 mod settings;
+#[allow(clippy::unreadable_literal, clippy::doc_markdown, unreachable_pub, reason = "written by a tool, from the Python")]
+#[rustfmt::skip]
+mod tables;
 mod unit_guard;
 mod units_kept;
 mod unix_http;

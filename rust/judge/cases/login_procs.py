@@ -51,6 +51,16 @@ def cases():
     h = Host()
     pids = crowd(h)
     out.ask("each process", h, *(["describe", pid] for pid in pids))
+    # Each editor's server, and what is installed beside it or only looks so.
+    paths = [".vscode-server/bin/a/node", ".vscode-server-insiders/node", ".vscodium-server/bin/a/node", ".vscodium-server-insiders/bin/a/node", ".cursor-server/bin/a/node", ".windsurf-server/bin/a/node", ".devin-server/bin/a/node",
+             ".cache/JetBrains/RemoteDev/dist/a_b/bin/idea", ".cache/JetBrains/RemoteDev/dist/a_b/jbr/bin/java", ".cache/JetBrains/RemoteDev/dist/a_b/plugins/x/bin/y", ".cache/JetBrains/RemoteDev/dist/a_b/jbr/bin/javac", ".zed_server/zed-remote-server-stable-1.0", ".zed_server/x/zed-remote-server-y", ".zed_server/y",
+             ".cursor-server/bin/a/node_modules/rg", ".cursor-server/bin/a/xnode", ".cursor-server/bin/a/node2", ".cursor-servers/node", "x/.cursor-server/node"]
+    more = Host()
+    for n, path in enumerate(paths):
+        more.process(200 + n, comm="x", io=1, exe=f"/home/user1/{path}")
+        more.process(300 + n, comm="x", io=1, exe=f"/home/user2/{path} (deleted)")
+        more.process(400 + n, comm="x", io=1, uid=5000, cgroup=login(5000), exe=f"/home/any/{path}")
+    out.ask("each editor's server", more, *(["describe", n + pid] for n in (200, 300, 400) for pid in range(len(paths))))
     out.ask("each person's", h, *(["sample", uid, None] for uid in (2001, 2002, 2003, 0, 5000, 4242)))
     h = Host()
     h.put("run/disk/file", "")
@@ -133,14 +143,16 @@ def ends(out):
 
 
 BREAKS = [
-    ("login_procs", "home is None or accounts", "home is not None and accounts"),
+    ("login_procs", "editors.is_server(exe, None) and editors.is_server(exe, home_of(uid))", "editors.is_server(exe, None)"),
     ("login_procs", "if kind != \"none\" or not owner:", "if not owner:"),
     ("login_procs", "(session == str(pid) and terminal != \"0\")", "(session == str(pid))"),
     ("login_procs", "row[\"uid\"] == uid == row[\"slice_uid\"]", "row[\"slice_uid\"] == uid"),
     ("login_procs", "and not row[\"ended\"]", ""),
     ("login_procs", ".removesuffix(\" (deleted)\")  # replaced", "  # replaced"),
-    ("accounts", "f\"/{name}/{directory}/\" in path", "f\"/{directory}/\" in path"),
-    ("accounts", "f\"/{name}/{directory}/\" in path", "f\"/{name}/{directory}\" in path"),
+    ("editors", 'f"/{name}/{folder}/" if name else', 'f"/{folder}/" if name else'),
+    ("editors", 'f"/{name}/{folder}/" if name', 'f"/{name}/{folder}" if name'),
+    ("editors", "re.fullmatch(SERVERS[folder], below)", "re.match(SERVERS[folder], below)"),
+    ("editors", '_NODE = r"(.*/)?node"', '_NODE = r".*node"'),
     ("procfs", "len(point) >= len(best[1])", "len(point) > len(best[1])"),
     ("procfs", "path.startswith(point.rstrip(\"/\") + \"/\")", "path.startswith(point)"),
     ("login_procs", "        if moved <= 0:", "        if moved <= 100:"),
