@@ -161,7 +161,7 @@ groups:
       - alert: ClusterToolsHoldForgotten
         # A node booted from an image has its files from there: the hold is gone at its next boot.
         expr: cluster_tools_rust_held{by="person", kept="no"} == 1
-        for: 1h
+        for: 5m  # a reboot is just what follows trouble
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:

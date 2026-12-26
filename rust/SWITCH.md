@@ -10,6 +10,10 @@ What is here: the launcher (`roles/cluster_tools_lib/templates/command.j2`), the
 (`rust/tools/release_build.py`). With an empty list, which is the default, none of it is on a host
 but the launcher, and that does what it did before.
 
+**The first condition.** No program goes over on any host before the molecule scenario
+`cluster_tools_lib/side` has passed with a real systemd: it is what shows that a failing unit takes its
+program back. It has not passed yet; this line goes with the commit that says it has.
+
 ## One host, one program
 
 Two files say which side runs, in `/etc/cluster-tools/rust`:
@@ -112,10 +116,16 @@ every command, and nothing else changes.
 | the config, `cluster_tools_lib_rust_held` | stays while it is there | stays | stays, once the image is built |
 | its own failure | stays until `again` | as a person's | as a person's |
 
-A hold a person made on a node that boots from an image would be gone at its next boot. `back` says
-so, and after an hour `ClusterToolsHoldForgotten` does, until the config has the hold too: that is
-the one place both the nodes and the image read. An image is built by the same roles in a chroot,
-and `apply` needs no running systemd there. `ClusterToolsHeldBack` reminds of every other hold.
+A hold a person made on a node that boots from an image is gone at its next boot, and a reboot is
+just what follows trouble. `back` says so at once and `ClusterToolsHoldForgotten` after some minutes,
+until the config has the hold too: that is the one place both the nodes and the image read. An image is
+built by the same roles in a chroot, and `apply` needs no running systemd there.
+`ClusterToolsHeldBack` reminds of every other hold.
+
+The node cannot remember it by itself. `roles/textfile_keep` puts files back at boot from
+`/var/lib/deepops`, which on such a node is in memory as the rest of its root is. A disk of its own,
+where it has one, serves one use (docs/deepops/local-disks.md): job directories, which are cleared, or
+people's temporary files; and a node without one would forget all the same. So the way is the config.
 
 ## Component records
 
@@ -259,6 +269,10 @@ program:
 Findings are fixed in the Rust alone from that commit on. Until then a fix goes into both: the
 Python first, as the judge takes it for the truth.
 
+**Open, and not needed before that day**: `judge.py record`, and the binary that finds its program by
+the name it was called by. The first program can come to this 30 days after its last cluster at the
+earliest.
+
 ## Commands of a login, last
 
 What runs at each login (`ssh_rate`, `usage actions --brief`) is in no group above: it goes last. The
@@ -290,8 +304,8 @@ proposal:
 `tests/cluster-tools-lib/test_side.py` and `test_release_build.py`: the launcher, the command and
 the release tool themselves, with stand-ins for the binary, the judge and systemctl. The molecule
 scenario `cluster_tools_lib/side` is for the same with systemd: a unit whose Rust fails, its next
-turn on the Python, the verdict, and a deploy over a person's hold. It has not run yet. Its plays
-have, with a stand-in for systemctl, in a mount namespace with every directory they write in memory:
+turn on the Python, the verdict, and a deploy over a person's hold. It has not run yet (the first
+condition, above). Its plays have, with a stand-in for systemctl, in a mount namespace with every directory they write in memory:
 the program went over, an empty list took everything away again, and a second run of that changed
 nothing.
 

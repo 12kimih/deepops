@@ -188,7 +188,7 @@ Evidence: Held back on.
 
 ### ClusterToolsHoldForgotten
 
-{host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `1h`)
+{host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `5m`)
 
 The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again {program}`.
 

@@ -2968,7 +2968,7 @@ tests:
         alertname: ClusterToolsRustFailed
         exp_alerts: []
 
-  - name: "a hold is reminded of after a day, and within the hour where the node forgets it"
+  - name: "a hold is reminded of after a day, and within minutes where the node forgets it"
     interval: 1m
     input_series:
       - series: 'cluster_tools_rust_held{program="p1", by="config", kept="yes", host="n1", instance="n1:9100"}'
@@ -2980,10 +2980,10 @@ tests:
       - series: 'cluster_tools_rust{program="p2", host="n1", instance="n1:9100"}'
         values: '0x1500'
     alert_rule_test:
-      - eval_time: 30m
+      - eval_time: 4m
         alertname: ClusterToolsHoldForgotten
         exp_alerts: []
-      - eval_time: 65m
+      - eval_time: 7m
         alertname: ClusterToolsHoldForgotten
         exp_alerts:
           - exp_labels: {severity: warning, program: p2, by: person, kept: "no", host: n1, instance: "n1:9100"}
