@@ -597,17 +597,28 @@ class Steps(unittest.TestCase):
         code = "import sys; sys.path.insert(0, 'tools'); import one"
         given = f'PYTHONPATH=scripts/deepops/by_name PYTHONDONTWRITEBYTECODE=1 {sys.executable} -c "{code}"'
         lists = f"{given[:-1]}; import os; os.listdir('tools')\""
-        for command in (given, lists):
+        # As Ansible does at its start: each directory of the path is looked through for it.
+        version = "import importlib.metadata as m; list(m.entry_points()); m.version('PyYAML')"
+        finds = given.replace(code, f"import sys; sys.path.insert(0, 'tools'); {version}; import one")
+        for command in (given, lists, finds):
             self.assertKept(command)
         (tools / "three.py").write_text("")
         (tools / "tool.sh").write_text("")
         self.assertEqual(self.plan(given)[0], "cached", "nobody asked for it")
+        self.assertEqual(self.plan(finds)[0], "cached", "nor for a package of its name")
         self.assertEqual(self.plan(lists)[0], "trace", "it listed the directory for itself")
         for name in ("two.py", "json.py"):
             (tools / name).write_text("")
             self.assertEqual(self.plan(given)[0], "trace", f"{name}: a name it asked for")
+            self.assertEqual(self.plan(finds)[0], "trace", f"{name}: and here")
             (tools / name).unlink()
             self.assertEqual(self.plan(given)[0], "cached")
+        (tools / "x.dist-info").mkdir()
+        (tools / "x.dist-info" / "METADATA").write_text("Name: x\n")
+        self.assertEqual(
+            [self.plan(c)[0] for c in (given, finds)], ["cached", "trace"], "a package's metadata"
+        )
+        shutil.rmtree(tools / "x.dist-info")
         (tools / "two").mkdir()
         (tools / "two" / "__init__.py").write_text("")
         self.assertEqual(self.plan(given)[0], "trace", "a package of that name")
@@ -654,6 +665,21 @@ class Steps(unittest.TestCase):
             self.assertEqual(cc._leads(str(link)), "EACCES")
             self.assertIn("EACCES", cc._meta(str(link)))
         self.assertKept(f"[ -e /proc/1/root ]; [ -L {link} ]; true")
+
+    def test_a_question_asked_through_a_link_is_the_other_clones(self):
+        """roles/galaxy leads into the main clone, whose git config every new branch rewrites."""
+        other = self.tmp / "other"
+        (other / "shared").mkdir(parents=True)
+        (other / "shared/f").write_text("")
+        git(other, "init", "-q")
+        (self.tree / "shared").symlink_to(other / "shared")
+        command = "cd shared && git status --porcelain -- ."
+        self.assertKept(command)
+        git(other, "config", "branch.b.remote", "origin")
+        self.assertEqual(self.plan(command)[0], "cached")
+        (other / "shared/new").write_text("")
+        git(other, "add", "shared/f")
+        self.assertEqual(self.plan(command)[0], "trace", "its answer is another one")
 
     def test_what_reads_git_itself_counts_what_it_read(self):
         git(self.tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")

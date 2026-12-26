@@ -8,7 +8,8 @@ hundred steps that import anything from there again (2026-12-26). What a step ha
 the name it asked for. So the finder of a directory of the checkout, which finds what
 Python's own does, says each name to the kernel, in the one way the step cache's tracer
 sees (a look at DIRECTORY/import:NAME, which is never there), and lists the directory as
-DIRECTORY/. , which it knows for this. A listing of any other kind counts as before, and so
+DIRECTORY/. , which it knows for this. So does importlib.metadata's search of the same path for
+an installed package (DIRECTORY/import:.dist-info), which Ansible starts with. A listing of any other kind counts as before, and so
 does that of a Python that reads no PYTHONPATH (-I, -E).
 
 For every Python a test may start, the hosts' 3.9 too; standard library only.
@@ -33,12 +34,45 @@ class Finder(machinery.FileFinder):
         return super().find_spec(fullname, target)
 
 
-def hook(path):
+def of_checkout(path):
     full = os.path.realpath(path or os.getcwd())
-    if not (full + os.sep).startswith(ROOT + os.sep) or not os.path.isdir(full):
+    return (full + os.sep).startswith(ROOT + os.sep) and os.path.isdir(full)
+
+
+def hook(path):
+    if not of_checkout(path):
         raise ImportError("not a directory of the checkout", path=path)
     return Finder(path or os.getcwd(), *machinery._get_supported_file_loaders())
 
 
 sys.path_hooks.insert(0, hook)
 sys.path_importer_cache.clear()
+
+
+class Metadata:
+    """Has importlib.metadata, once a program imports it, ask as the finder does."""
+
+    def find_spec(self, name, path=None, target=None):
+        if name != "importlib.metadata":
+            return None
+        sys.meta_path.remove(self)
+        spec = machinery.PathFinder.find_spec(name, path)
+        run = spec.loader.exec_module
+
+        def exec_module(module):
+            run(module)
+            children = module.FastPath.children
+
+            def asked(self):
+                if not of_checkout(self.root):
+                    return children(self)
+                os.path.lexists(os.path.join(self.root, "import:.dist-info"))
+                return os.listdir(os.path.join(self.root or ".", "."))
+
+            module.FastPath.children = asked
+
+        spec.loader.exec_module = exec_module
+        return spec
+
+
+sys.meta_path.insert(0, Metadata())

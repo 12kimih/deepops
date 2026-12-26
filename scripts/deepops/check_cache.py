@@ -970,15 +970,18 @@ class Places:
         return _meta(rest)
 
     def _answer(self, where, words):
-        """What git says now to WORDS, asked in the directory WHERE of the tree."""
+        """What git says now to WORDS, asked in the directory WHERE: of the tree, or a whole path."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
-        if self.index_copy:
+        if self.index_copy and not os.path.isabs(where):
             env["GIT_INDEX_FILE"] = self.index_copy
         words = [w.replace(TREE, self.tree) for w in words]
-        done = subprocess.run(
-            ["git", "--no-optional-locks", *words], cwd=os.path.join(self.tree, where), env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, check=False,
-        )  # fmt: skip
+        try:
+            done = subprocess.run(
+                ["git", "--no-optional-locks", *words], cwd=os.path.join(self.tree, where), env=env,
+                stdin=subprocess.DEVNULL, capture_output=True, check=False,
+            )  # fmt: skip
+        except OSError:  # the directory is gone
+            return "a:-"
         said = done.stdout.replace(os.fsencode(self.tree), TREE.encode())
         return f"a:{done.returncode}:{_sha(said)}"
 
@@ -1006,7 +1009,10 @@ class Places:
         return f"e:{st.st_mode:o}:{st.st_uid}:{st.st_gid}:{'some' if st.st_size else 'empty'}"
 
     def modules(self, where, name):
-        """What of the tree's directory WHERE Python could import as NAME."""
+        """What of the tree's directory WHERE Python could import as NAME, or (.dist-info) would
+        take for an installed package's metadata."""
+        if name == ".dist-info":
+            return sorted(n for n in self.children.get(where, ()) if n.lower().endswith(PACKAGES))
         return sorted(
             n
             for n in self.children.get(where, ())
@@ -1560,7 +1566,7 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             # else only looked up, then written: its output, no input
             continue
         kinds = ["s"]
-        if label in ("GT", "GTC") and path in answered:
+        if path in answered:
             continue  # by the answers of git (git_questions)
         if rest.rpartition("/")[2].startswith(IMPORT) and label == "T":
             kinds = ["m"]
@@ -1650,7 +1656,7 @@ def git_questions(trace, places):
     paths, questions = set(), set()
     for path, askers in trace.readers.items():
         place = places.place(path)
-        if place is None or place[0] not in ("GT", "GTC") or path in trace.written:
+        if place is None or place[0] not in ("GT", "GTC", "O") or path in trace.written:
             continue
         for asker in askers - asked.keys():
             asked[asker] = _questions(*asker, places)
@@ -1664,23 +1670,30 @@ def _questions(argv, cwd, places):
     """What ARGV, started in CWD, asked git of the tree, as inputs: a listing of names by its
     pathspecs (_listing), nothing where it only found the repository, and else its answer;
     None where it is no such command."""
-    if _names_only(argv):
-        return {("GT", "index", _listing(argv, cwd, places) or "n")}
-    if _finds_repository(argv):
-        return set()
     rest = _subcommand(argv)
-    if not rest or rest[0] not in ANSWERS or argv[-1] == "..." or cwd is None:
-        return None
-    if "--batch" in rest or "--stdin" in rest:
+    if not rest or argv[-1] == "..." or cwd is None:
         return None
     where, words = os.path.realpath(cwd), [a.replace(places.tree, TREE) for a in argv[1:]]
-    if not _under(where, places.tree):
-        if words[:1] != ["-C"] or not words[1].startswith(TREE):
-            return None
-        where = places.tree
-    if any(a.startswith("/") for a in words):
+    if words[:1] == ["-C"] and words[1].startswith(TREE):
+        where = places.tree + words[1][len(TREE) :]
+        words = words[2:]
+    if _under(where, places.tree):
+        if _names_only(argv):
+            return {("GT", "index", _listing(argv, cwd, places) or "n")}
+        if _finds_repository(argv):
+            return set()
+    if rest[0] not in ANSWERS or "--batch" in rest or "--stdin" in rest:
+        return None
+    if any(a.startswith("/") for a in words) or words[:1] == ["-C"]:
         return None  # another place's
-    return {("GT", json.dumps([where[len(places.tree) + 1 :], words]), "a")}
+    if _under(where, places.tree):
+        where = where[len(places.tree) + 1 :]
+        if any(_under(where, link) for link in places.gitlinks):
+            return None  # a submodule's own
+    elif any(_under(where, top) for top in places.configs.values()):
+        return None  # a run's own copy of the config, and another run's elsewhere
+    # else a directory the tree has a link to (roles/galaxy), in the clone it lies in
+    return {("GT", json.dumps([where, words]), "a")}
 
 
 # In a question to git, where the tree is.
@@ -1694,6 +1707,8 @@ TREE = "<TREE>"
 KEPT_BY_TIME = (".py", ".pyi", ".pyc", ".so", ".go", ".mod", ".sum", ".rs", ".toml", ".lock", ".c", ".h")
 # How the name of a module's file ends, which Python looks for.
 MODULES = (".py", ".pyc", ".so")
+# How the names end that importlib.metadata looks for.
+PACKAGES = (".dist-info", ".egg-info", ".egg", "egg-info")
 # Before a module's name, in the look by_name's finder makes for it.
 IMPORT = "import:"
 
