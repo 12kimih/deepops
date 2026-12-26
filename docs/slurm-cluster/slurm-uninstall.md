@@ -263,6 +263,7 @@ only when also listed in `deepops_component_removals`.
 | Rootless Podman | `slurm_install_podman` | the users' stores under `podman_storage_root`, `/etc/subuid`, `/etc/subgid` |
 | Container storage cleanup | `slurm_enable_container_storage_gc` | the users' stores |
 | Monitoring | `slurm_enable_monitoring` | the metrics and dashboards' data volumes |
+| Log search | `slurm_enable_log_search` | the index (`log_search_data_dir`), Grafana's organisation `Logs` |
 | Centralized syslog | `slurm_enable_rsyslog_client`, `slurm_enable_rsyslog_server` | the collected logs |
 | NFS | `slurm_enable_nfs_server`, `slurm_enable_nfs_client_nodes` (+ `deepops_component_removals`) | the exported data; a live mount until the next boot ([Slurm and NFS](./slurm-nfs.md)) |
 

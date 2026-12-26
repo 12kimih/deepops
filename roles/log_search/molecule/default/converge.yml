@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  roles:
+    - role: rsyslog_server
+  tasks:
+    # Its own check searches for a line this host logs.
+    - name: Include log_search's feed
+      ansible.builtin.include_role:
+        name: log_search
+        tasks_from: feed
+        public: true

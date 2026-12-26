@@ -1,0 +1,53 @@
+---
+# rsyslogd running says nothing of the feed: a refused port or password queues every line
+# here, silently. A line this host logs must be found by a search.
+- name: Read the log server's listener
+  ansible.builtin.command:
+    argv: [grep, -rqF, 'include(file="{{ rsyslog_server_calls_dir }}/', /etc/rsyslog.d]
+  register: _log_search_listener
+  changed_when: false
+  check_mode: false  # read-only
+  failed_when: false
+
+- name: Stop if the other hosts' lines would stay out
+  ansible.builtin.assert:
+    that: _log_search_listener.rc == 0
+    fail_msg: >-
+      The log server's listener does not hand the other hosts' lines over
+      ({{ rsyslog_server_calls_dir }}): run playbooks/generic/rsyslog-server.yml first.
+    quiet: true
+
+- name: Make this run's line
+  ansible.builtin.set_fact:
+    _log_search_probe: "deepops-log-search-check {{ inventory_hostname }} {{ now(utc=true, fmt='%Y%m%dT%H%M%S.%f') }}"
+
+- name: Log the line
+  ansible.builtin.command:
+    argv: [logger, --tag, deepops-log-search-check, --, "{{ _log_search_probe }}"]
+  changed_when: false
+
+- name: Search for the line
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ log_search_port }}/select/logsql/query"
+    method: POST
+    body_format: form-urlencoded
+    body: {query: "_time:1h {{ _log_search_probe | to_json }} | limit 1"}
+    user: "{{ log_search_user }}"
+    password: "{{ log_search_password }}"
+    force_basic_auth: true
+    return_content: true
+  register: _log_search_found
+  until: _log_search_probe in _log_search_found.content | default('')
+  retries: 12
+  delay: 5
+  failed_when: false
+  no_log: true
+
+- name: Stop if the search does not find it
+  ansible.builtin.assert:
+    that: _log_search_probe in _log_search_found.content | default('')
+    fail_msg: >-
+      A line {{ inventory_hostname }} logged is not found within a minute (VictoriaLogs
+      answered {{ _log_search_found.status | default('nothing') }}): the lines wait in
+      rsyslog's queue. `journalctl -u rsyslog -u {{ log_search_svc_name }}` says why.
+    quiet: true

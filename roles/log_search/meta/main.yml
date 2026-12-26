@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: log_search
+  author: DeepOps
+  description: VictoriaLogs beside the log server, every host's lines searched by administrators (a component)
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+dependencies:
+  - role: platforms
+    vars: {platforms_role: log_search}
+  - role: deploy_defaults
+  - role: rsyslog_defaults  # rsyslog_validate, rsyslog_server_calls_dir, rsyslog_log_retention_days
+  - role: cluster_tools_lib  # cluster_tools.log_search
+  - role: prometheus_paths  # log_search_port, log_search_password, node_exporter_prom_dir
+  - role: slurm_paths  # slurm_log_files, the files it searches by default
+  - role: system_accounts
+  - role: deepops_paths  # deepops_services_slice, deepops_selinux

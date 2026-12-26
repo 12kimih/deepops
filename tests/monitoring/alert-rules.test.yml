@@ -1507,6 +1507,108 @@ tests:
               summary: "3 Prometheus servers missing from the Grafana on b"
               description: "The Thanos Query on b reaches fewer of the cluster's sidecars than it reads, so its dashboards leave those hosts out. Check each missing host's sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host reaches its gRPC port: the Query's log names the endpoint and the error (`journalctl -u docker.thanos-query.service`)."
 
+  - name: a log search that takes in nothing or whose disk is full warns, one that works or is down does not
+    interval: 1m
+    input_series:
+      # works takes lines in; still answers and takes in none; full has no room; the one
+      # that is down has no series (ExporterDown's).
+      - series: 'vl_rows_ingested_total{host="works", instance="localhost:9428", module="victoria-logs", type="elasticsearch_bulk"}'
+        values: '0+100x40'
+      - series: 'vl_storage_is_read_only{host="works", instance="localhost:9428", module="victoria-logs", path="/d"}'
+        values: '0x40'
+      - series: 'vl_rows_ingested_total{host="still", instance="localhost:9428", module="victoria-logs", type="elasticsearch_bulk"}'
+        values: '0+100x10 1000x30'
+      - series: 'log_search_queue_bytes{host="still", instance="still:9100", module="node-exporter"}'
+        values: '1048576x40'
+      - series: 'vl_rows_ingested_total{host="full", instance="localhost:9428", module="victoria-logs", type="elasticsearch_bulk"}'
+        values: '0+100x40'
+      - series: 'vl_storage_is_read_only{host="full", instance="localhost:9428", module="victoria-logs", path="/d"}'
+        values: '0x20 1x20'
+      - series: 'vl_free_disk_space_bytes{host="full", instance="localhost:9428", module="victoria-logs", path="/d"}'
+        values: '1073741824x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LogSearchNotIngesting
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LogSearchNotIngesting
+        exp_alerts:
+          - exp_labels: {severity: warning, host: still}
+            exp_annotations:
+              evidence: "Disk full: no data. Free on its disk: no data. Waiting: 1MiB. Units: no data."
+              summary: "The log search on still takes in no line"
+              description: "New lines are in the files (/var/log/deepops-hosts) and wait for the search in rsyslog's queue, up to log_search_queue_max_disk; those VictoriaLogs refuses, for a full disk or a wrong password, stay out of it for good. `journalctl -u rsyslog -u docker.victoria-logs.service` says why: a refused password (run playbooks/slurm-cluster/log-search.yml), or less than log_search_min_free_disk left on the index's disk (free some, or lower log_search_max_disk)."
+          - exp_labels: {severity: warning, host: full}
+            exp_annotations:
+              evidence: "Disk full: 1. Free on its disk: 1GiB. Waiting: no data. Units: no data."
+              summary: "The log search on full takes in no line"
+              description: "New lines are in the files (/var/log/deepops-hosts) and wait for the search in rsyslog's queue, up to log_search_queue_max_disk; those VictoriaLogs refuses, for a full disk or a wrong password, stay out of it for good. `journalctl -u rsyslog -u docker.victoria-logs.service` says why: a refused password (run playbooks/slurm-cluster/log-search.yml), or less than log_search_min_free_disk left on the index's disk (free some, or lower log_search_max_disk)."
+
+  - name: lines the log search dropped, batches it refused and a queue near its bound warn
+    interval: 1m
+    input_series:
+      - series: 'vl_rows_dropped_total{host="clock", instance="localhost:9428", module="victoria-logs", reason="too_small_timestamp"}'
+        values: '0x10 3x30'
+      # refused: 10 a minute asked, none taken; busy: all taken, one in flight at a scrape
+      - series: 'vl_http_requests_total{host="refused", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '0+10x40'
+      - series: 'vl_http_request_duration_seconds_count{host="refused", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '0x40'
+      - series: 'vl_http_requests_total{host="busy", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '1+10x40'
+      - series: 'vl_http_request_duration_seconds_count{host="busy", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '0+10x40'
+      - series: 'log_search_queue_bytes{host="away", instance="away:9100", module="node-exporter"}'
+        values: '95x40'
+      - series: 'log_search_queue_max_bytes{host="away", instance="away:9100", module="node-exporter"}'
+        values: '100x40'
+      - series: 'log_search_queue_bytes{host="busy", instance="busy:9100", module="node-exporter"}'
+        values: '20x40'
+      - series: 'log_search_queue_max_bytes{host="busy", instance="busy:9100", module="node-exporter"}'
+        values: '100x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LogSearchLinesDropped
+        exp_alerts:
+          - exp_labels: {severity: warning, host: clock}
+            exp_annotations:
+              evidence: "Dropped in 15m: too_small_timestamp 3. Batches refused in 15m: none. Queue: no data."
+              summary: "Lines stay out of the log search on clock"
+              description: "They are in the files (/var/log/deepops-hosts), where a grep still finds them. A queue near its limit is LogSearchNotIngesting's to mend; for lines dropped or refused, `journalctl -u docker.victoria-logs.service` shows some of them with the reason: a time too old or in the future is the sending host's clock (`chronyc tracking` there)."
+          - exp_labels: {severity: warning, host: refused}
+            exp_annotations:
+              evidence: "Dropped in 15m: none. Batches refused in 15m: 150. Queue: no data."
+              summary: "Lines stay out of the log search on refused"
+              description: "They are in the files (/var/log/deepops-hosts), where a grep still finds them. A queue near its limit is LogSearchNotIngesting's to mend; for lines dropped or refused, `journalctl -u docker.victoria-logs.service` shows some of them with the reason: a time too old or in the future is the sending host's clock (`chronyc tracking` there)."
+          - exp_labels: {severity: warning, host: away}
+            exp_annotations:
+              evidence: "Dropped in 15m: none. Batches refused in 15m: none. Queue: 95%."
+              summary: "Lines stay out of the log search on away"
+              description: "They are in the files (/var/log/deepops-hosts), where a grep still finds them. A queue near its limit is LogSearchNotIngesting's to mend; for lines dropped or refused, `journalctl -u docker.victoria-logs.service` shows some of them with the reason: a time too old or in the future is the sending host's clock (`chronyc tracking` there)."
+
+  - name: a log search near its disk bound warns
+    interval: 5m
+    input_series:
+      - series: 'vl_data_size_bytes{host="m", instance="localhost:9428", module="victoria-logs", type="storage"}'
+        values: '94x20'
+      - series: 'vl_data_size_bytes{host="m", instance="localhost:9428", module="victoria-logs", type="indexdb"}'
+        values: '1x20'
+      - series: 'vl_max_disk_space_usage_bytes{host="m", instance="localhost:9428", module="victoria-logs", path="/d"}'
+        values: '100x20'
+      - series: 'vl_data_size_bytes{host="n", instance="localhost:9428", module="victoria-logs", type="storage"}'
+        values: '50x20'
+      - series: 'vl_max_disk_space_usage_bytes{host="n", instance="localhost:9428", module="victoria-logs", path="/d"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: LogSearchDiskNearLimit
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m}
+            exp_annotations:
+              evidence: "Used: 95B. Limit: 100B. Free on its disk: no data."
+              summary: "The log search on m uses 95% of its disk space"
+              description: "At its limit it drops its oldest day, before log_search_retention_days: raise log_search_max_disk (playbooks/slurm-cluster/log-search.yml) if the disk has room, or find what logs so much (the Log search dashboard, Programs)."
+
   - name: AlertmanagerNotificationsFailing fires
     interval: 1m
     input_series:

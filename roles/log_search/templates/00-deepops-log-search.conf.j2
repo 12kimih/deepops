@@ -1,0 +1,71 @@
+{{ ansible_managed | comment }}
+# Every line this host logs, and through {{ rsyslog_server_calls_dir }} every line the
+# others send, also goes to VictoriaLogs (roles/log_search), through a queue of this
+# action's own: while VictoriaLogs is away, stopped or hung, the action retries for ever
+# and what waits spills to disk, bounded, and is kept over a restart; past the bound a
+# new line stays out of the search at once (queue.timeoutEnqueue 0). The files wait for
+# none of it.
+#
+# Over VictoriaLogs' Elasticsearch bulk API: it answers once it has a batch, so a batch
+# cut off by a stop is sent again (a line may then be found twice, never lost), and it
+# asks for the password. Syslog over TCP has neither.
+#
+# rsyslog stopping while VictoriaLogs is away gives up the batch in hand (it counts a line
+# as sent once the action has it, action.c processBatchMain), whatever the queue's type and
+# timeouts, so a batch is small (queue.dequeueBatchSize): 17 lines stay out of the search at
+# such a stop, 1025 at the usual 1024, and it still takes in 60,000 lines a second.
+module(load="omelasticsearch")
+
+# host and app_name name the stream, so both keep to characters that need no quoting: a
+# tag is what its sender wrote. host is the file tree's: the peer a line came from,
+# never the name the line claims. What either leaves out is kept beside it (claimed_host,
+# tag), so no word of a line is missing here; an empty field is no field to VictoriaLogs.
+template(name="deepops_log_search" type="list" option.jsonf="on") {
+    property(outname="_time" name="timereported" dateFormat="rfc3339" format="jsonf")
+    property(outname="_stream" name="$.log_search_stream" format="jsonf")
+    property(outname="host" name="$.log_search_host" format="jsonf")
+    property(outname="app_name" name="$.log_search_app" format="jsonf")
+    property(outname="claimed_host" name="$.log_search_claimed" format="jsonf")
+    property(outname="tag" name="$.log_search_tag" format="jsonf")
+    property(outname="proc_id" name="procid" format="jsonf")
+    property(outname="level" name="syslogseverity-text" format="jsonf")
+    property(outname="facility" name="syslogfacility-text" format="jsonf")
+    property(outname="_msg" name="$.log_search_msg" format="jsonf")
+}
+
+ruleset(name="{{ _log_search_ruleset }}") {
+    set $.log_search_host = re_extract($fromhost, "^([0-9.]+\$|[A-Za-z0-9_:-]+)", 0, 1, "unknown");
+    set $.log_search_app = re_extract($programname, "^([A-Za-z0-9_.@-]+)", 0, 1, "unknown");
+    set $.log_search_stream = '{host="' & $.log_search_host & '",app_name="' & $.log_search_app & '"}';
+    set $.log_search_msg = ltrim($msg);
+    set $.log_search_claimed = "";
+    if $hostname != $.log_search_host then set $.log_search_claimed = $hostname;
+    set $.log_search_tag = "";
+    if $programname != $.log_search_app then set $.log_search_tag = $syslogtag;
+    action(type="omelasticsearch" name="{{ _log_search_queue }}"
+           server="http://127.0.0.1:{{ log_search_port }}/insert/elasticsearch"
+           uid="{{ log_search_user }}" pwd="{{ log_search_password }}"
+           searchIndex="" searchType="" bulkmode="on" template="deepops_log_search"
+           action.resumeRetryCount="-1" action.resumeInterval="5" action.resumeIntervalMax="10"
+           indexTimeout="15000"
+           queue.type="LinkedList" queue.filename="{{ _log_search_queue }}" queue.size="{{ log_search_queue_size | int }}"
+           queue.highWatermark="{{ log_search_queue_size | int // 10 }}" queue.lowWatermark="{{ log_search_queue_size | int // 50 }}"
+           queue.dequeueBatchSize="16" queue.maxDiskSpace="{{ log_search_queue_max_disk }}"
+           queue.saveOnShutdown="on" queue.timeoutEnqueue="0")
+}
+
+# What this host logs itself.
+call {{ _log_search_ruleset }}
+{% if log_search_forward_files %}
+
+# Its log files, read only for the search: their own ruleset keeps them out of the local
+# syslog. From their end the first time: lines read later carry the time they are read.
+module(load="imfile")
+ruleset(name="{{ _log_search_ruleset }}_files") {
+    call {{ _log_search_ruleset }}
+    stop
+}
+{% for tag, file in log_search_forward_files.items() %}
+input(type="imfile" File="{{ file }}" Tag="{{ tag }}" Ruleset="{{ _log_search_ruleset }}_files" freshStartTail="on")
+{% endfor %}
+{% endif %}

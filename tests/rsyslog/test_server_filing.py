@@ -43,6 +43,7 @@ class Filing(unittest.TestCase):
             "rsyslog_allowed_senders": [],
             "rsyslog_server_tcp_port": self.port,
             "rsyslog_log_file_path": str(self.tmp / "hosts"),
+            "rsyslog_server_calls_dir": str(self.tmp / "calls"),
             **overrides,
         }
         listen = render((ROOT / "roles/rsyslog_server/templates/01-deepops-listen.conf").read_text(), values)

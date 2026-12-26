@@ -1,0 +1,71 @@
+---
+# rsyslog's side: its Elasticsearch output, the action with its queue, and the lines the
+# other hosts send. Apart, so roles/log_search/molecule runs it without a Docker host.
+
+# The output is a package of its own on every platform, built from rsyslog's source with
+# it, so both move together.
+- name: Install rsyslog's output to VictoriaLogs
+  repo_package:
+    name: "{{ ['rsyslog', 'rsyslog-elasticsearch'] + deepops_selinux_packages }}"
+    state: present
+  register: log_search_install
+
+# Under SELinux rsyslogd (syslogd_t) connects only to the ports the policy gives it
+# (roles/rsyslog_client). A preview whose install has yet to bring the tools cannot ask.
+- name: Let rsyslogd reach VictoriaLogs under SELinux
+  community.general.seport:
+    ports: "{{ log_search_port | string }}"
+    proto: tcp
+    setype: syslogd_port_t
+    state: present
+    ignore_selinux_state: true  # deepops_selinux decides: permissive too
+  when:
+    - deepops_selinux | bool
+    - not (ansible_check_mode and log_search_install is changed)
+
+# Holds the password: root's alone, which rsyslogd reads it as before it drops its
+# privileges.
+- name: Send this host's lines to VictoriaLogs
+  diff: false  # the file holds a secret; --diff would print it
+  ansible.builtin.template:
+    src: 00-deepops-log-search.conf.j2
+    dest: "{{ _log_search_feed_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "{{ rsyslog_validate }} {{ _log_search_feed_file }}"
+  notify: Restart rsyslog
+
+- name: Create the directory of what the log server does with each line
+  ansible.builtin.file:
+    path: "{{ rsyslog_server_calls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Send the other hosts' lines too
+  ansible.builtin.copy:
+    dest: "{{ _log_search_call_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/log_search: read inside the log server's ruleset for the lines the
+      # other hosts send (roles/rsyslog_server).
+      call {{ _log_search_ruleset }}
+  notify: Restart rsyslog
+
+- name: Apply a changed configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: Check rsyslog runs
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: unit_healthy
+  vars:
+    maintenance_healthy_units: [rsyslog.service]
+
+- name: Check a line is found
+  ansible.builtin.include_tasks: feed_check.yml
+  when: not ansible_check_mode

@@ -148,6 +148,9 @@ finishes with `grafana_reconcile.py`, which converges those, deletes
 it would do.
 The Prometheus datasource has the fixed uid `prometheus`.
 
+The search over every host's log lines is apart from all this, in an organisation only the
+administrators are in: [Log search](log-search.md).
+
 ### Who signs in, and where
 
 Grafana signs people in itself, each as a Viewer of every dashboard:

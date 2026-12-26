@@ -55,6 +55,22 @@ grafana_slack_client_id: ""
 grafana_slack_app_id: ""
 grafana_slack_client_secret: ""
 
+# The search over every host's log lines (roles/log_search), where that component runs
+# here: an organisation of its own whose members are the administrators alone. In
+# open-source Grafana a Viewer "can issue any possible query to a data source, not just
+# queries that exist on dashboards to which they have access"
+# (https://grafana.com/docs/grafana/latest/administration/data-source-management/): in the
+# organisation everyone is in, Explore and the API would answer anybody. Its name has no
+# space, comma or colon (grafana.ini's org_mapping is a list of words).
+grafana_logs_org: Logs
+grafana_logs_admins: "{{ people_admins }}"
+# VictoriaLogs' data source plugin, unpacked beside Grafana and mounted read-only (one
+# Grafana fetched itself would be whatever its catalogue has that day).
+# upstream: git https://github.com/VictoriaMetrics/victorialogs-datasource v(\d+)\.(\d+)\.(\d+)
+grafana_logs_plugin_version: "0.36.1"
+grafana_logs_plugin_checksums:
+  "0.36.1": sha256:df4348621321aa69f146c7d9583b740338eaef24a55f4fac9f9d1de03ee81cc8
+
 grafana_cfg_user: admin
 # Enforced on every run, also on an existing database. Vault a real one per site.
 grafana_cfg_pass: deepops

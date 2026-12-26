@@ -1138,6 +1138,38 @@ Whether the directory on {host} follows the others is not checked (severity `war
 
 Evidence: Checked, Units, Host up for.
 
+## log-search.yml
+
+### LogSearchNotIngesting
+
+The log search on {host} takes in no line (severity `warning`, after `5m`)
+
+New lines are in the files (/var/log/deepops-hosts) and wait for the search in rsyslog's queue, up to log_search_queue_max_disk; those VictoriaLogs refuses, for a full disk or a wrong password, stay out of it for good. `journalctl -u rsyslog -u docker.victoria-logs.service` says why: a refused password (run playbooks/slurm-cluster/log-search.yml), or less than log_search_min_free_disk left on the index's disk (free some, or lower log_search_max_disk).
+
+Evidence: Disk full, Free on its disk, Waiting, Units.
+
+Why: A log server logs lines of its own every minute (its timers), so none taken in is the feed's fault. VictoriaLogs down is ExporterDown's. A full disk stops the intake too (vl_storage_is_read_only).
+
+### LogSearchLinesDropped
+
+Lines stay out of the log search on {host} (severity `warning`)
+
+They are in the files (/var/log/deepops-hosts), where a grep still finds them. A queue near its limit is LogSearchNotIngesting's to mend; for lines dropped or refused, `journalctl -u docker.victoria-logs.service` shows some of them with the reason: a time too old or in the future is the sending host's clock (`chronyc tracking` there).
+
+Evidence: Dropped in 15m, Batches refused in 15m, Queue.
+
+Why: Lines that are in the files and will not be found: VictoriaLogs dropped them (a time outside its retention: a host whose clock is wrong), refused batches (it counts each request and, apart, each it took; the few in flight at a scrape are in one alone), or rsyslog's queue is full, past which it drops each new line and says so nowhere.
+
+### LogSearchDiskNearLimit
+
+The log search on {host} uses {value} of its disk space (severity `warning`, after `1h`)
+
+At its limit it drops its oldest day, before log_search_retention_days: raise log_search_max_disk (playbooks/slurm-cluster/log-search.yml) if the disk has room, or find what logs so much (the Log search dashboard, Programs).
+
+Evidence: Used, Limit, Free on its disk.
+
+Why: At its limit VictoriaLogs drops its oldest day, so a search reaches back less far than log_search_retention_days says; nothing is wrong with the files.
+
 ## maintenance-window.yml
 
 ### MaintenanceWindowUnreserved

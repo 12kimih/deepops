@@ -349,6 +349,9 @@ slurm_enable_rsyslog_client: false
 
 For more information about our syslog forwarding functionality, please see the [centralized syslog guide](../misc/syslog.md).
 
+Administrators can search every host's lines in Grafana: [Log search](log-search.md)
+(`slurm_enable_log_search`, off by default).
+
 ## Configuring shared filesystems
 
 For information about configuring a shared NFS filesystem on your Slurm cluster, see the documentation on [Slurm and NFS](./slurm-nfs.md). Sharing the NFS server's disks by cgroup weight with a measured model is [I/O sharing on the NFS server](./io-fairness.md), off by default.

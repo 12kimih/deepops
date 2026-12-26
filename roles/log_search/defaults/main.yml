@@ -1,0 +1,44 @@
+---
+# log_search -- every host's log lines, searched in one place: VictoriaLogs beside the log
+# server (roles/rsyslog_server), fed by its rsyslog, read in Grafana by the
+# administrators alone (docs/slurm-cluster/log-search.md). The per-host files stay the
+# record: this is an index of them that may be thrown away and starts again empty.
+#
+# What the lines say (who logged in, what ran as whom) is for administrators only. So
+# VictoriaLogs listens on loopback, asks for a password there too (any account of the
+# host reaches loopback), its files are its own account's, and Grafana shows it in an
+# organisation of its own (roles/grafana, grafana_logs_org).
+# present, absent, or kept (do nothing) (docs/deepops/component-state.md); a deploy
+# sets it from deepops_components.
+log_search_state: present
+log_search_container: "victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a"
+log_search_svc_name: docker.victoria-logs.service
+log_search_config_dir: /etc/victoria-logs
+# The index: data, kept when the component goes. A local disk (never NFS), as upstream
+# recommends; a mount of its own if the site has one.
+log_search_data_dir: /var/lib/victoria-logs
+# How far back a search reaches: as far as the files it indexes, by default.
+log_search_retention_days: "{{ rsyslog_log_retention_days }}"
+# What the index may take: past it VictoriaLogs drops its oldest day, whatever
+# log_search_retention_days says, and always keeps the last two days. A line takes about
+# 23 bytes there (docs/slurm-cluster/log-search.md, Sizing).
+log_search_max_disk: 96GiB
+# What stays free on the index's filesystem, which it may share with the controller's
+# state: below it VictoriaLogs takes no line until there is room (LogSearchNotIngesting;
+# that time's lines are in the files alone).
+log_search_min_free_disk: 16GiB
+# Memory for VictoriaLogs' caches; a search may use half of it (past that it fails,
+# never the host). VictoriaLogs' own default is 60% of the host's memory.
+log_search_memory: 4GiB
+# rsyslog's queue to VictoriaLogs (its queue parameters): lines held in memory, past a
+# tenth of which they spill to files in rsyslog's work directory, up to queue_max_disk in
+# all: a rsyslogd killed in an outage loses that tenth, and the rest takes a burst faster
+# than the disk (10000 in all lost some of a million lines sent in 3 seconds). It fills
+# only while VictoriaLogs is away; past the bound a new line stays out of the search and
+# is in the files all the same (LogSearchLinesDropped).
+# rsyslog's sizes: lower case k, m, g are powers of 1024.
+log_search_queue_size: 100000
+log_search_queue_max_disk: 4g
+# Log files of this host searched with the syslog lines, tag -> path: Slurm's, which
+# every other host forwards itself (rsyslog_client_forward_files).
+log_search_forward_files: "{{ slurm_log_files }}"

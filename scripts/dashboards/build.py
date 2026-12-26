@@ -10,6 +10,7 @@ from pathlib import Path
 
 import cluster_overview
 import gpu_nodes
+import log_search
 import shared_filesystems
 import slurm_gpu_allocation
 import slurm_scheduler
@@ -29,6 +30,7 @@ DASHBOARDS = [
     storage_io,
     storage_person,
     shared_filesystems,
+    log_search,
 ]
 
 

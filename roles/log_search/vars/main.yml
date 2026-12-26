@@ -1,0 +1,38 @@
+---
+# The feed, named once: the ruleset, action and queue in rsyslog, and the statement
+# through which roles/rsyslog_server hands over each line the other hosts send.
+_log_search_feed_file: /etc/rsyslog.d/00-deepops-log-search.conf
+_log_search_call_file: "{{ rsyslog_server_calls_dir }}/log-search.conf"
+_log_search_ruleset: deepops_log_search
+_log_search_queue: deepops_log_search
+# rsyslog's work directory, where the queue spills (the packages' rsyslog.conf).
+_log_search_spool_dir: "{{ {'Debian': '/var/spool/rsyslog', 'RedHat': '/var/lib/rsyslog'}[ansible_facts.os_family] }}"
+# The password, a file VictoriaLogs reads (never an argument, which every account of the
+# host can read in the process list).
+_log_search_password_file: "{{ log_search_config_dir }}/password"
+_log_search_account: victoria-logs
+_log_search_args:
+  - "-storageDataPath={{ log_search_data_dir }}"
+  - "-httpListenAddr=127.0.0.1:{{ log_search_port }}"
+  - "-httpAuth.username={{ log_search_user }}"
+  - "-httpAuth.password=file://{{ _log_search_password_file }}"
+  - "-metricsAuthKey={{ log_search_metrics_key }}"
+  - "-retentionPeriod={{ log_search_retention_days | int }}d"
+  - "-retention.maxDiskSpaceUsageBytes={{ log_search_max_disk }}"
+  - "-storage.minFreeDiskSpaceBytes={{ log_search_min_free_disk }}"
+  - "-memory.allowedBytes={{ log_search_memory }}"
+# What waits in the queue, for LogSearchLinesDropped.
+_log_search_queue_command: /usr/local/libexec/log-search-queue
+_log_search_queue_textfile: "{{ node_exporter_prom_dir }}/log-search-queue.prom"
+_log_search_queue_units: [log-search-queue.service, log-search-queue.timer]
+# What this component installs, for its record (roles/component_record). The index
+# (log_search_data_dir) is data and stays, and rsyslog itself ships with the OS.
+log_search_items: >-
+  {{ ['package:rsyslog-elasticsearch',
+      'unit:' ~ log_search_svc_name, 'container:' ~ log_search_svc_name,
+      'file:/etc/systemd/system/' ~ log_search_svc_name,
+      'unit:log-search-queue.timer', 'unit:log-search-queue.service']
+     + _log_search_queue_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _log_search_queue_command, 'file:' ~ _log_search_queue_textfile,
+        'file:' ~ _log_search_password_file, 'dir:' ~ log_search_config_dir,
+        'file:' ~ _log_search_feed_file, 'file:' ~ _log_search_call_file, 'dir:' ~ rsyslog_server_calls_dir] }}

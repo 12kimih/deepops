@@ -21,6 +21,20 @@ rsyslog_validate: >-
 # which a client reads too, to see its own line arrive (roles/rsyslog_client).
 rsyslog_log_file_path: "/var/log/deepops-hosts"
 
+# Client logs last written more than this ago are removed (roles/rsyslog_server, through
+# systemd-tmpfiles), so they cannot fill the filesystem slurmctld keeps its state on, and
+# a search of them (roles/log_search) reaches back as far. The rule ages by modification
+# time only (age-by mM, tmpfiles.d(5)): its default, abcmABM, also counts access, which
+# any reader (a grep, a du) renews, and no day folder went in 90 days (2026-12). The
+# oldest one left is measured and alerted on (RetentionRuleBehind, roles/journald).
+rsyslog_log_retention_days: 90
+
+# What else the log server (roles/rsyslog_server) does with each line the other hosts send:
+# every *.conf in this directory is read inside its ruleset (roles/log_search). Under
+# /etc/rsyslog.d, which Ubuntu's AppArmor profile lets rsyslogd read; its own name keeps
+# it out of rsyslog.conf's *.conf.
+rsyslog_server_calls_dir: /etc/rsyslog.d/deepops-remote.d
+
 # The TCP listener the clients forward to (roles/rsyslog_client); 0 turns it off. No UDP
 # listener: no client sends UDP, and rsyslog cannot tell a spoofed UDP sender
 # ($AllowedSender: "by UDP design, rsyslogd can not identify a spoofed sender address").

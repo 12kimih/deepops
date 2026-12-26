@@ -23,7 +23,8 @@ grafana_items: >-
      + grafana_dashboard_folders | map('regex_replace', '^', 'dir:' ~ grafana_dashboards_dir ~ '/') | list
      + ['dir:' ~ grafana_dashboards_dir]
      + _grafana_provisioning_kinds | map('regex_replace', '^', 'dir:' ~ grafana_config_dir ~ '/provisioning/') | list
-     + ['dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}
+     + ['dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir]
+     + (['tree:' ~ _grafana_logs_plugin_unpacked] if _grafana_logs_enabled | bool else []) }}
 # The kinds of provisioning Grafana reads at start, each from its own directory (Grafana's
 # Provision Grafana: data sources, dashboards, plugins, alerting); a missing one is an
 # error in its log at every start.
@@ -71,3 +72,31 @@ _grafana_slack_members: >-
 # empty for a member the roster does not name.
 _grafana_slack_login: >-
   (`{{ _grafana_slack_members | items2dict(key_name='value', value_name='key') | dict2items(key_name='id', value_name='login') | to_json }}`[?id == $."https://slack.com/user_id"].login | [0])
+
+# The logs' organisation (grafana_logs_org), where the search runs on this host.
+_grafana_logs_enabled: "{{ deepops_components.log_search | default('absent') == 'present' }}"
+# Explore is an Editor's (a Viewer opens dashboards only).
+_grafana_logs_role: Editor
+# Its number in Grafana's database (tasks/logs_org_id.yml), 0 while there is none.
+_grafana_logs_org_id: "{{ grafana_logs_org_found.org_id | default(0) if _grafana_logs_enabled | bool else 0 }}"
+_grafana_logs_slack_admins: >-
+  {{ _grafana_slack_members | selectattr('key', 'in', grafana_logs_admins) | map(attribute='value') | list }}
+_grafana_logs_plugin: victoriametrics-logs-datasource
+_grafana_logs_plugin_archive: "{{ _grafana_logs_plugin }}-v{{ grafana_logs_plugin_version }}.tar.gz"
+_grafana_logs_plugin_unpacked: "/usr/local/lib/grafana-plugins/{{ _grafana_logs_plugin }}-{{ grafana_logs_plugin_version }}"
+_grafana_logs_datasource:
+  name: VictoriaLogs
+  uid: victorialogs
+  type: "{{ _grafana_logs_plugin }}"
+  access: proxy
+  url: "http://127.0.0.1:{{ log_search_port }}"
+  basicAuth: true
+  basicAuthUser: "{{ log_search_user }}"
+  isDefault: true
+  jsonData: {maxLines: 1000}
+_grafana_logs_dashboard: "{{ lookup('ansible.builtin.file', role_path ~ '/../../src/dashboards/log-search.json') | from_json }}"
+_grafana_mounts: >-
+  {{ [{'src': grafana_config_dir, 'dst': '/etc/grafana', 'readonly': true},
+      {'src': grafana_data_dir, 'dst': '/var/lib/grafana'}]
+     + ([{'src': _grafana_logs_plugin_unpacked, 'dst': '/var/lib/grafana/plugins/' ~ _grafana_logs_plugin, 'readonly': true}]
+        if _grafana_logs_enabled | bool else []) }}

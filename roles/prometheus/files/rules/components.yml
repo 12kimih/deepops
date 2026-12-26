@@ -189,6 +189,9 @@ groups:
         labels: {component: locale, playbook: playbooks/generic/locale.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: log_search, playbook: playbooks/slurm-cluster/log-search.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: login_private_dirs, playbook: playbooks/generic/login-private-dirs.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

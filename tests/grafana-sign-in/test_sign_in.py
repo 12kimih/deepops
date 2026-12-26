@@ -117,7 +117,14 @@ class Slack(BaseHTTPRequestHandler):
 
 @unittest.skipUnless(containers.available(), "docker not available")
 @unittest.skipIf(throwaway_slapd.missing(), throwaway_slapd.missing())
-class SignIn(unittest.TestCase):
+class Served(unittest.TestCase):
+    """The pinned Grafana on the role's files, its directory and its Slack; no test of its
+    own (test_logs.py stands on it too)."""
+
+    # Role variables besides those here, and mounts besides the configuration's.
+    more: dict = {}
+    mounts: list = []
+
     @classmethod
     def setUpClass(cls):
         from cryptography.hazmat.primitives.asymmetric import rsa
@@ -143,15 +150,31 @@ class SignIn(unittest.TestCase):
              "people": PEOPLE,
              "slack_members": {"alice": "U0ALICE", "bob": "U0BOB", "carol": "carol@example.com", "dave": "U0DAVE"},
              "_grafana_slack_authorize_url": f"{me}/authorize", "_grafana_slack_token_url": f"{me}/token",
-             "_grafana_slack_userinfo_url": f"{me}/userinfo", "_grafana_slack_keys_url": f"{me}/keys"}  # fmt: skip
-        (config / "grafana.ini").write_text(render((TEMPLATES / "grafana.ini.j2").read_text(), v))
-        (config / "ldap.toml").write_text(render((TEMPLATES / "ldap.toml.j2").read_text(), v))
+             "_grafana_slack_userinfo_url": f"{me}/userinfo", "_grafana_slack_keys_url": f"{me}/keys",
+             **cls.more}  # fmt: skip
+        cls.config, cls.variables = config, v
         (config / "ldap-ca.crt").write_text(cls.slapd.ca.read_text())
+        cls.configure()
+        # Its data outlives the container, for a test that starts it again.
+        cls.data = local_scratch.directory("grafana-sign-in-data", docker=True)
+        cls.addClassCleanup(local_scratch.remove, cls.data)
+        cls.start()
+
+    @classmethod
+    def configure(cls, **changed):
+        """The role's files, with variables CHANGED."""
+        v = {**cls.variables, **changed}
+        for name in ("grafana.ini", "ldap.toml"):
+            (cls.config / name).write_text(render((TEMPLATES / f"{name}.j2").read_text(), v))
+
+    @classmethod
+    def start(cls):
         image = yaml.safe_load((ROOT / "roles/grafana/defaults/main.yml").read_text())["grafana_container"]
+        mounts = [f"type=bind,src={cls.config},dst=/etc/grafana,readonly",
+                  f"type=bind,src={cls.data},dst=/var/lib/grafana", *cls.mounts]  # fmt: skip
         cls.id = cls.docker("run", "--rm", "-d", "--network", "host", "-u", f"{os.getuid()}:{os.getgid()}",
-                            "--tmpfs", f"/var/lib/grafana:uid={os.getuid()}", "--mount",
-                            f"type=bind,src={config},dst=/etc/grafana,readonly", image).strip()  # fmt: skip
-        cls.addClassCleanup(cls.docker, "stop", "-t", "5", cls.id)
+                            *(word for mount in mounts for word in ("--mount", mount)), image).strip()  # fmt: skip
+        cls.addClassCleanup(cls.stop, cls.id)
         end = time.monotonic() + bounds.CHILD
         while True:
             try:
@@ -164,6 +187,10 @@ class SignIn(unittest.TestCase):
             if time.monotonic() > end:
                 raise AssertionError(cls.logs())
             time.sleep(0.5)
+
+    @classmethod
+    def stop(cls, container):
+        containers.docker("stop", "-t", "5", container, capture_output=True, timeout=300)
 
     @classmethod
     def docker(cls, *args):
@@ -193,8 +220,8 @@ class SignIn(unittest.TestCase):
         self.jar = http.cookiejar.CookieJar()
         self.browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
-    def call(self, path, body=None, basic=None):
-        request = urllib.request.Request(self.url + path)
+    def call(self, path, body=None, basic=None, headers=None):
+        request = urllib.request.Request(self.url + path, headers=headers or {})
         if body is not None:
             request.data = json.dumps(body).encode()
             request.add_header("Content-Type", "application/json")
@@ -219,6 +246,8 @@ class SignIn(unittest.TestCase):
     def password(self, login, password):
         return self.call("/login", {"user": login, "password": password})[0]
 
+
+class SignIn(Served):
     def test_the_clusters_password_signs_in_as_a_viewer(self):
         self.assertEqual(self.password("alice", PASSWORDS["alice"]), 200, self.logs())
         self.assertEqual(self.me()[:2], ("alice", "Viewer"))

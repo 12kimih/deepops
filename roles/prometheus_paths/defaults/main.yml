@@ -76,10 +76,24 @@ prometheus_reader_token_file: >-
 prometheus_reader_token: >-
   {{ query('ansible.builtin.file', prometheus_reader_token_file, errors='ignore') | first | default('')
      if prometheus_reader_token_file else '' }}
+# The search over the log server's lines (roles/log_search): VictoriaLogs on the log
+# server's loopback, for that host's Grafana, its rsyslog and its Prometheus. Its password
+# lets rsyslog add lines and Grafana search them, a site secret made when missing while
+# slurm_enable_log_search is on. Its /metrics, counts only and never a line, asks for
+# log_search_metrics_key instead, no secret, so Prometheus never holds the password.
+log_search_port: 9428
+log_search_user: deepops
+log_search_metrics_key: metrics
+log_search_password_file: >-
+  {{ (inventory_dir ~ '/files/monitoring/log-search-password')
+     if inventory_dir | default('') and slurm_enable_log_search | bool else '' }}
+log_search_password: >-
+  {{ query('ansible.builtin.file', log_search_password_file, errors='ignore') | first | default('')
+     if log_search_password_file else '' }}
 # The secret files roles/site_secrets makes for these (32 printable characters: bcrypt
 # reads at most 72 bytes; the URL-safe alphabet, which a header and nginx take as written).
 monitoring_site_secrets: >-
-  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file, prometheus_reader_token_file] | select
+  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file, prometheus_reader_token_file, log_search_password_file] | select
      | map('community.general.dict_kv', 'path') | map('combine', {'kind': 'password', 'chars': 32}) | list }}
 # The exporters' ports (host network), which they listen on and Prometheus scrapes.
 node_exporter_port: 9100

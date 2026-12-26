@@ -1,0 +1,39 @@
+---
+# The index (log_search_data_dir) is data and stays. The feed goes with the container:
+# rsyslog restarts without it, and drops the lines its queue still held for the search
+# (they are in the files).
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: log_search
+    component_record_action: absent
+    component_record_items: "{{ log_search_items }}"
+
+- name: Look for rsyslog
+  systemd_unit:
+    name: rsyslog
+  register: log_search_rsyslog
+  check_mode: true  # read-only; a unit not installed is LoadState not-found, no failure
+
+- name: Restart rsyslog without the feed
+  systemd_unit:
+    name: rsyslog
+    state: restarted
+  when:
+    - _log_search_feed_file in component_record_removed.file or _log_search_call_file in component_record_removed.file
+    - log_search_rsyslog.status.LoadState | default('not-found') == 'loaded'
+
+- name: Find what the queue left on disk
+  find_present:
+    paths: ["{{ _log_search_spool_dir }}"]
+    patterns: ["{{ _log_search_queue }}.*"]
+  register: log_search_queue_left
+
+- name: Remove what the queue left on disk
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ log_search_queue_left.files }}"
+  loop_control:
+    label: "{{ item.path }}"

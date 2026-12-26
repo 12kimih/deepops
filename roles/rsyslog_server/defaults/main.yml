@@ -29,9 +29,3 @@ rsyslog_log_file_path_pattern: "{{ rsyslog_log_file_path }}/%FROMHOST:R,ERE,1,DF
 # next day's. A flood from one sender then takes at most this a day. "" for no limit.
 # Lower case m is MiB to rsyslog; upper case M would be 10^6 bytes.
 rsyslog_server_file_max_size: 512m
-# Client logs last written more than this ago are removed (systemd-tmpfiles), so they
-# cannot fill the filesystem slurmctld keeps its state on. The rule ages by modification
-# time only (age-by mM, tmpfiles.d(5)): its default, abcmABM, also counts access, which
-# any reader (a grep, a du) renews, and no day folder went in 90 days (2026-12). The
-# oldest one left is measured and alerted on (RetentionRuleBehind, roles/journald).
-rsyslog_log_retention_days: 90

@@ -21,6 +21,7 @@ NOT_SIZES = {
     "deepops_root_in_memory": "whether / is in memory",
     "nvidia_network_operator_ipam_per_node_block_size": "a count of addresses",
     "rsyslog_client_queue_size": "a count of log lines",
+    "log_search_queue_size": "a count of log lines",
     "slurm_fix_shm": "a switch",
     "slurm_job_submit_policy.cpu_jobs_use_default_memory": "a switch",
     "container_service_keys.memory": "the key list of a container service (container_service.*.memory is the size)",

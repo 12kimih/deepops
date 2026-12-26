@@ -30,6 +30,9 @@ from validate_monitoring import metric_names  # noqa: E402
 PATHS = yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())
 SETS, FOLDERS = PATHS["grafana_dashboard_sets"], PATHS["grafana_dashboard_folders"]
 LISTED = [name for by_folder in SETS.values() for names in by_folder.values() for name in names]
+# In no set: roles/grafana puts it in the logs' organisation (library/grafana_logs_org.py),
+# which the folders everyone opens are not in (tests/log-search holds it to that).
+BY_API = ["log-search.json"]
 GRAFANA = in_tree.load("plugins/filter/grafana.py")
 
 
@@ -82,7 +85,7 @@ class DashboardConventionTests(unittest.TestCase):
     def test_every_dashboard_file_is_provisioned_and_no_set_shares_one(self):
         self.assertEqual(len(LISTED), len(set(LISTED)))
         self.assertEqual(
-            sorted(LISTED + list(forms(False).values())),
+            sorted(LISTED + list(forms(False).values()) + BY_API),
             sorted(p.name for p in tracked("src/dashboards/*.json")),
         )
         stray = [

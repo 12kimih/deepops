@@ -184,6 +184,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── local_tmp
 │   ├── local_tmp_defaults
 │   ├── locale
+│   ├── log_search
 │   ├── login_private_dirs
 │   ├── login_shells
 │   ├── maas-controller

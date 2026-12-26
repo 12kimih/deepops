@@ -30,7 +30,7 @@ upstreams:
       - id: retention
         text: '"If not specified, the age-by field defaults to abcmABM", so access time counts for files and directories, and a directory someone reads would stay (relatime renews atime once a day): the rule on the client logs ages by modification alone (mM:90d). A day folder last written in 2020 and read the same day went with systemd-tmpfiles --clean (systemd 259, Ubuntu 26.04, 2026-12-26).'
         source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
-        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_log_retention_days, roles/rsyslog_server/tasks/present.yml#Expire old client logs]
+        code: [roles/rsyslog_defaults/defaults/main.yml#rsyslog_log_retention_days, roles/rsyslog_server/tasks/present.yml#Expire old client logs]
         verdict: conforms
       - id: size-units
         text: 'A size parameter (omfile rotation.sizeLimit) takes lower case k, m, g, t as powers of 1024 and upper case K, M, G, T as powers of 1000: 512m is 512 MiB, 512M would be 512 * 10^6 bytes.'

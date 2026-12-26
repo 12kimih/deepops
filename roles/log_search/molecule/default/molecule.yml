@@ -1,0 +1,11 @@
+---
+# The feed alone: VictoriaLogs is a container, and Docker inside this one needs a
+# privilege it never gets (docs/deepops/testing.md). A stand-in answers in its place.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        slurm_enable_log_search: true
+        log_search_password: molecule-only
+        rsyslog_allowed_senders: [127.0.0.1]
+        deepops_components: {rsyslog_server: present, log_search: present, grafana: present}

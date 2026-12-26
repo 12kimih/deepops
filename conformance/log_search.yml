@@ -1,0 +1,139 @@
+---
+# The search over the log server's lines (roles/log_search): VictoriaLogs, run as a
+# container by roles/container_service, and the distribution's rsyslog that feeds it
+# (rsyslog-elasticsearch). Read on 2026-12-26 in the v1.57.0 tree and in rsyslog's
+# sources of the versions the platforms package; what is measured is from
+# rsyslog 8.2312 (Ubuntu 24.04), 8.2512 (Ubuntu 26.04) and 8.2604 (Rocky Linux 9 and 10)
+# feeding VictoriaLogs v1.57.0 in rootless Podman.
+upstreams:
+  - name: VictoriaLogs
+    pin: roles/log_search/defaults/main.yml#log_search_container
+    scheme: semver
+    version: "v1.57.0"
+    roles: [log_search]
+    release_notes: https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/docs/victorialogs/CHANGELOG.md
+    documents:
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md", title: "VictoriaLogs (tuning, monitoring, upgrading, retention, storage, capacity planning; v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/README.md", title: "Data ingestion (Elasticsearch bulk API, HTTP parameters, troubleshooting; v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/syslog.md", title: "Syslog setup (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/vlagent.md", title: "vlagent (collect logs from files; v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/security-and-lb.md", title: "Security and load balancing (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/victoria_logs_common_flags.md", title: "Command-line flags (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/metrics.md", title: "Metrics (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/deployment/docker/rules/alerts-vlogs.yml", title: "Upstream's alerts (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/app/vlinsert/elasticsearch/elasticsearch.go", title: "The bulk API's handler (v1.57.0)", read: 2026-12-26}
+    requirements:
+      - id: latest-release
+        text: '"non-enterprise users are advised to regularly upgrade VictoriaLogs components to the latest available releases"; the LTS lines are for the enterprise version. An upgrade or downgrade is a graceful stop and a start of the other version, on the same data, "unless release notes say otherwise".'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md
+        code: [roles/log_search/defaults/main.yml#log_search_container]
+        verdict: conforms
+      - id: password
+        text: '"All the VictoriaLogs components must run inside a protected trusted network"; the flags give basic authentication, -httpAuth.username and -httpAuth.password, the latter read from a file as file:///abs/path. It listens on loopback and asks for the password there, which any account of the host reaches.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/victoria_logs_common_flags.md
+        code: [roles/log_search/vars/main.yml#_log_search_args, roles/log_search/tasks/present.yml#Install the password, tests/grafana-sign-in/test_logs.py]
+        verdict: conforms
+      - id: metrics-key
+        text: '-metricsAuthKey "overrides -httpAuth.*" for /metrics, so Prometheus reads the counts and never holds the password.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/victoria_logs_common_flags.md
+        code: [roles/log_search/vars/main.yml#_log_search_args, roles/prometheus/templates/prometheus.yml.j2#log-search]
+        verdict: conforms
+      - id: retention
+        text: '-retentionPeriod (7 days by default) and -retention.maxDiskSpaceUsageBytes each drop whole days, the oldest first, the second whatever the first says; "VictoriaLogs keeps at least two last days of data".'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md
+        code: [roles/log_search/defaults/main.yml#log_search_retention_days, roles/log_search/defaults/main.yml#log_search_max_disk]
+        verdict: conforms
+      - id: free-disk
+        text: '"At least 20% of free storage space" is recommended for merges, and "it is important to reserve enough free disk space to prevent VictoriaLogs from entering read-only mode", which -storage.minFreeDiskSpaceBytes sets (10 MB by default). The role keeps log_search_min_free_disk free instead of a share: the filesystem may be the controller''s own, whose size says nothing of the index''s, and the index is bounded apart.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md
+        code: [roles/log_search/defaults/main.yml#log_search_min_free_disk]
+        verdict: conforms
+      - id: alerts
+        text: '"We recommend setting up alerts-vlogs.yml and alerts-health.yml", and an alert on rate(vl_rows_dropped_total[5m]) > 0. The role''s alerts hold the disk one (against the index''s own bound), the dropped rows, the refused batches and an intake that stopped; upstream''s alerts on query load are left out, as only a few administrators query.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/deployment/docker/rules/alerts-vlogs.yml
+        code: [roles/prometheus/files/rules/log-search.yml]
+        verdict: conforms
+      - id: stream-fields
+        text: 'Stream fields identify a log stream and make its filter the quickest; without _stream_fields "the stream fields are extracted from the _stream field", and "the input log entry must contain these fields with the same values. Otherwise the input log entry is skipped". The feed writes _stream from host and app_name, both cut to characters that need no quoting, so no sender''s tag can break it.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/README.md
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#log_search_stream", tests/log-search/test_feed.py]
+        verdict: conforms
+      - id: rsyslog-setup
+        text: 'The syslog page''s rsyslog setup is a forward over plain TCP (*.* @@victoria-logs-server:29514;RSYSLOG_SyslogProtocol23Format) to -syslog.listenAddr.tcp. That listener confirms nothing, so what is in the sockets when VictoriaLogs stops is lost, and it takes no password (client certificates are the enterprise version''s): any account of the host could write lines there. The feed uses the documented Elasticsearch bulk API, answered per batch and behind the password.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/syslog.md
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#omelasticsearch"]
+        verdict: deviates
+        reason: "The syslog listener has neither an answer per batch nor a password; the bulk API is documented for ingestion and has both."
+    assumptions:
+      - id: no-vlagent
+        kind: other
+        text: 'vlagent can read the per-host files itself (-fileCollector.glob), which would leave rsyslog alone, but a plain text line gets "the time the log line was read from disk" and no fields: after an outage every line would carry the wrong time, and none its severity. "Send logs directly to VictoriaLogs when you have a single instance and a stable network connection."'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/vlagent.md
+        code: [roles/log_search/tasks/feed.yml]
+      - id: bulk-refusals
+        kind: other
+        text: 'The bulk handler stops at the first line it cannot decode and refuses the request, so one malformed line would keep a whole batch out; with less than the free disk it answers 503.'
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/app/vlinsert/elasticsearch/elasticsearch.go
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#option.jsonf"]
+      - id: image-user
+        kind: other
+        text: The image names no user (root); the role runs it as an account of its own, whose data directory (0700) nothing else reads.
+        source: "observed: podman image inspect, v1.57.0, 2026-12-26"
+        code: [roles/log_search/tasks/present.yml#Run VictoriaLogs, roles/system_accounts/defaults/main.yml#system_accounts_declared]
+      - id: size-units
+        kind: other
+        text: "A size flag takes KiB, MiB, GiB and TiB (base 1024) and KB, MB, GB and TB (base 1000)."
+        source: https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/victoria_logs_common_flags.md
+        code: [plugins/module_utils/sizes.py#victorialogs]
+    commands:
+      - {command: "DEEPOPS_CONTAINER_TESTS=1 python3 tests/grafana-sign-in/test_logs.py (Docker and slapd)", needs: [password, stream-fields]}
+
+  - name: rsyslog (the feed to VictoriaLogs)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, rocky-9, rocky-10]
+    roles: [log_search]
+    packages: {ubuntu-24.04: rsyslog-elasticsearch, rocky-9: rsyslog-elasticsearch, rocky-10: rsyslog-elasticsearch}
+    upstream: 'git https://github.com/rsyslog/rsyslog v(\d+)\.(\d+)\.(\d+)'
+    release_notes: https://github.com/rsyslog/rsyslog/releases
+    documents:
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2604.0/doc/source/configuration/modules/omelasticsearch.rst", title: "omelasticsearch (8.2604)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/configuration/modules/omelasticsearch.rst", title: "omelasticsearch (8.2612.1, the newest)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/concepts/queues.rst", title: "Queues (8.2612.1)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/rainerscript/queue_parameters.rst", title: "Queue parameters (8.2612.1)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/rainerscript/include.rst", title: "include() (8.2612.1)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2312.0/plugins/omelasticsearch/omelasticsearch.c", title: "omelasticsearch.c (8.2312.0)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2604.0/plugins/omelasticsearch/omelasticsearch.c", title: "omelasticsearch.c (8.2604.0)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2312.0/action.c", title: "action.c (8.2312.0)", read: 2026-12-26}
+    requirements:
+      - id: queue-of-its-own
+        text: 'An action queue "decouples" the action from the rest; disk-assisted (a memory type with queue.filename) it spills past the high watermark, queue.maxDiskSpace bounds it, queue.saveOnShutdown persists it over an orderly stop, and queue.timeoutEnqueue 0 drops at once what does not fit. Measured on all four packaged versions: with VictoriaLogs stopped, hung (SIGSTOP), refusing (401, 503) or the queue full, every line was in its file within seconds; stopped, hung and restarted under 10,000 lines a second, every line was found afterwards too.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/concepts/queues.rst
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#queue.timeoutEnqueue", roles/log_search/defaults/main.yml#log_search_queue_max_disk]
+        verdict: conforms
+      - id: include-in-ruleset
+        text: 'include() may stand inside a ruleset, and mode="optional" takes an empty or missing directory: the listener''s ruleset reads what else each line goes to from rsyslog_server_calls_dir.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/rainerscript/include.rst
+        code: [roles/rsyslog_server/templates/01-deepops-listen.conf#include, roles/rsyslog_defaults/defaults/main.yml#rsyslog_server_calls_dir]
+        verdict: conforms
+    assumptions:
+      - id: no-omhttp
+        kind: other
+        text: "rsyslog's general HTTP output, omhttp, is in no package of Ubuntu 24.04, Ubuntu 26.04, Rocky Linux 9 or 10; omelasticsearch is in rsyslog-elasticsearch on all four (Ubuntu's universe, built from main's rsyslog source; Rocky's AppStream)."
+        source: "observed: the packages of noble, resolute and Rocky Linux 9.9 and 10.3, 2026-12-26"
+        code: [roles/log_search/tasks/feed.yml#Install rsyslog's output to VictoriaLogs]
+      - id: batch-in-hand
+        kind: other
+        text: 'processBatchMain marks a line committed once the action has it, before the batch is sent, so rsyslogd stopping while the action retries gives that batch up, with a LinkedList or a Disk queue and whatever queue.timeoutActionCompletion: measured, one batch and a line at each stop in an outage (1025 lines at queue.dequeueBatchSize 1024, 65 at 64, 17 at 16).'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/action.c
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#queue.dequeueBatchSize"]
+      - id: refusals-lose-lines
+        kind: other
+        text: 'A connection refused, cut or timed out suspends the action, which keeps the batch and tries again every 5 to 10 seconds. An HTTP refusal does not: tryResume takes any answer for a server that is back, so the action tries again at once and gives lines up after some tries. Measured on all four versions: while VictoriaLogs answered 401 or 503 for 20 to 60 seconds, a part to all of the lines of that time stayed out of the search (each was in its file), at one to two CPUs of rsyslogd. So the role writes the password on both sides together, and LogSearchNotIngesting warns of a full disk.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2604.0/plugins/omelasticsearch/omelasticsearch.c
+        code: ["roles/log_search/templates/00-deepops-log-search.conf.j2#action.resumeRetryCount", roles/log_search/tasks/present.yml#Install the password, roles/prometheus/files/rules/log-search.yml]
+      - id: queue-files
+        kind: path
+        text: 'A disk-assisted queue''s files are NAME.00000001 and on, with NAME.qi its state, in the work directory. From 8.2608 a new one uses segmented files instead (queue.diskQueueType auto), which cluster_tools.log_search does not count: read again when a platform packages it.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2612.1/doc/source/concepts/queues.rst
+        code: [roles/cluster_tools_lib/files/cluster_tools/log_search.py, roles/log_search/vars/main.yml#_log_search_spool_dir]

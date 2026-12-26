@@ -1366,6 +1366,8 @@ SIZE_SETTINGS = {
     "galera_gcache_size": "galera",
     "rsyslog_client_queue_max_disk": "rsyslog",
     "rsyslog_server_file_max_size": "rsyslog",
+    "log_search_queue_max_disk": "rsyslog",
+    **{f"log_search_{name}": "victorialogs" for name in ("max_disk", "min_free_disk", "memory")},
     "shared_space_data_budget": "human_to_bytes",
     "job_scratch_size": "human_to_bytes%",
     "job_scratch_reserve": "human_to_bytes%",

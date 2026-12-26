@@ -118,6 +118,15 @@ FORMS = {
         1,
         fractions=False,
     ),
+    # VictoriaLogs' size flags (lib/flagutil/bytes.go): KiB, MiB, GiB, TiB are base 1024,
+    # KB, MB, GB, TB base 1000, a number alone bytes.
+    "victorialogs": Form(
+        "VictoriaLogs (KiB, MiB, GiB, TiB base 1024; KB, MB, GB, TB base 1000)",
+        {"": 1, **_spelled("KMGT", "IB")},
+        {f"{u}B": DECIMAL[u] for u in "KMGT"},
+        1,
+        fold=True,
+    ),
     # The kernel's memparse (tmpfs size=): k, m, g, t, p, e in either case, base 1024;
     # tmpfs also takes a percentage of the memory.
     "kernel": Form(

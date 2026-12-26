@@ -1086,3 +1086,6 @@ hpcsdk_install_in_path: false
 # The server is slurm-master[0]; the clients are every other host of [slurm-cluster].
 # A log server of the site's own:
 #rsyslog_client_tcp_host: logs.example.org  # example
+# Every host's lines searched in Grafana, by administrators alone (VictoriaLogs on the log
+# server, which must be in [slurm-metric] too). docs/slurm-cluster/log-search.md
+#slurm_enable_log_search: false
