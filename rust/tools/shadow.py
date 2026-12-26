@@ -54,8 +54,12 @@ COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
 
-NAME = r"[\w@:.\\-]+"
-UNITS = rf"(-- )?{NAME}( {NAME})*"
+# A free word never begins with "-", where the command would read an option in it (systemctl's -H
+# goes to another host): only after "--" may a name (the unit `-.mount`).
+ANY_NAME = r"[\w@:.\\-]+"
+NAME = rf"(?!-){ANY_NAME}"
+UNITS = rf"(-- {ANY_NAME}( {ANY_NAME})*|{NAME}( {NAME})*)"
+FORMAT = r"(?!-)[^\x1f]+"
 PATHS = r"(-- )?/\S+( /\S+)*"
 # The commands that read, by program: each whole command line, its name without a directory.
 SYSTEMCTL = (r"systemctl list-units --state=failed --all --plain --no-legend", r"systemctl list-dependencies --plain --all --no-pager default\.target",
@@ -66,9 +70,9 @@ READS = {
                       r"nvidia-smi --query-(compute-apps|gpu)=[\w.,]+ --format=[\w,]+", r"ipmitool sel elist last \d+", r"nft list tables"),
     "egress_metrics": (rf"nft -j list table inet {NAME}", r"ip -j addr"),
     "neighbour_metrics": (r"ip -j -s neigh show", r"ip -j addr( show)?"),
-    "host_drift": (r"rpm -qal", r"rpm -Va --configfiles", rf"rpm -Vf {PATHS}", r"rpm -qa --queryformat [^\x1f]+", r"dpkg-query -W -f [^\x1f]+", r"dpkg --verify",
+    "host_drift": (r"rpm -qal", r"rpm -Va --configfiles", rf"rpm -Vf {PATHS}", rf"rpm -qa --queryformat {FORMAT}", rf"dpkg-query -W -f {FORMAT}", r"dpkg --verify",
                    r"debconf-show libpam-runtime", r"authselect check", r"apt-config shell( \w+ [\w:/]+)+"),
-    "package_copies": (r"rpm -qal", r"rpm -qa --queryformat [^\x1f]+", r"dpkg-query -W -f [^\x1f]+"),
+    "package_copies": (r"rpm -qal", rf"rpm -qa --queryformat {FORMAT}", rf"dpkg-query -W -f {FORMAT}"),
     "units_kept": SYSTEMCTL,
     "metrics": (r"scontrol --all -d --json show jobs", r"scontrol --all --json show nodes", r"scontrol --all show partition -o", r"scontrol --json show config"),
     "io_usage": (r"scontrol listpids",),
@@ -76,7 +80,7 @@ READS = {
     "raid_metrics": (r"storcli(64)? /c(all|\d+)(/(vall|eall/sall|sall|cv|bbu))? show( \w+)? J",),
     "raid_policy": (r"storcli(64)? /c(all|\d+)(/vall)? show( \w+)? J",),
     "power_policy": (r"nvidia-smi --query-gpu=[\w.,]+ --format=[\w,]+",),
-    "disk_quota": (r"quotaon -p[uP] /\S+", r"lsattr -pd /\S+", r"repquota (-u -v|-P -v|-v -u|-v -P) -n -O csv /\S+", r"tune2fs -l /dev/\S+", r"mmrepquota -u -n -Y \w+", r"mmlsfs \w+ [-\w ]+"),
+    "disk_quota": (r"quotaon -p[uP] /\S+", r"lsattr -pd /\S+", r"repquota (-u -v|-P -v|-v -u|-v -P) -n -O csv /\S+", r"tune2fs -l /dev/\S+", r"mmrepquota -u -n -Y \w+", r"mmlsfs \w+ -Q --perfileset-quota -B -T -Y"),
 }  # fmt: skip
 
 
@@ -669,18 +673,57 @@ def compared(shadow, private, most):
         finally:
             commands.stop()
         refused += commands.refused
-        if any("shadow-box: no box here" in one["stderr"] for one in seen):
-            refuse(seen[0]["stderr"].strip() or "the box did not hold")
+        none = [one["stderr"].strip() for one in seen if "shadow-box: no box here" in one["stderr"]]
+        if none:
+            refuse(none[0])
         rounds.append(differences(*seen))
         if not rounds[-1]:
             break
     return report(shadow, rounds, took, refused, seen, Shown(shadow.library))
 
 
+def somebody(number):
+    """Whether an account has NUMBER: asked for by it too, as a directory lists none of its own."""
+    try:
+        pwd.getpwuid(number)
+    except KeyError:
+        return any(one.pw_uid == number for one in pwd.getpwall())
+    return True
+
+
+def versions(binary, library):
+    """What the two sides are: the live package's release (its directory's name, the content's),
+    the binary's commit, and the release that was judged against."""
+    live = Path(os.path.realpath(Path(library, "cluster_tools"))).parent
+    done = subprocess.run(
+        [str(binary), "--version"], capture_output=True, text=True, errors="replace", timeout=COMMAND_LIMIT
+    )
+    said = (
+        dict(line.split(" ", 1) for line in done.stdout.splitlines() if " " in line)
+        if done.returncode == 0
+        else {}
+    )
+    return {
+        "python": live.name if live.parent.name == "releases" else "unknown",
+        "rust": said.get("commit", "unknown"),
+        "judged against": said.get("python", "unknown"),
+    }
+
+
+def comparable(sides):
+    """Why the two SIDES (versions()) are no comparison, or "": a difference between two versions
+    of the Python would be read as one of the port."""
+    if "unknown" in sides.values():
+        return "a side does not say what it is"
+    if sides["python"] != sides["judged against"]:
+        return "the binary was judged against another Python than the live one"
+    return ""
+
+
 def run(args):
     if os.getuid() != 0:
         refuse("run by root: it reads what only root may, and gives that up before a program starts")
-    if any(one.pw_uid == ACCOUNT for one in pwd.getpwall()):
+    if somebody(ACCOUNT):
         refuse(f"the account number {ACCOUNT} is somebody's here")
     binary = Path(args.binary).resolve()
     has, units = programs_of(binary), live_units()
@@ -688,8 +731,8 @@ def run(args):
     private = Path(tempfile.mkdtemp(prefix="shadow-", dir=PLACE))
     worst = 0
 
-    def tell(module, why):
-        print(json.dumps({"program": module, "verdict": "not run", "why": why}), flush=True)
+    def tell(module, why, **more):
+        print(json.dumps({"program": module, "verdict": "not run", "why": why, **more}), flush=True)
 
     try:
         (private / "passwd").write_text(accounts_seen(), errors="surrogateescape")
@@ -704,7 +747,12 @@ def run(args):
                 except LookupError as e:
                     tell(module, Shown(launched(command)[2])(str(e)))
                     continue
-                said = compared(shadow, private, args.rounds)
+                sides = versions(binary, shadow.library)
+                if comparable(sides):
+                    tell(module, comparable(sides), versions=sides)
+                    worst = 1
+                    continue
+                said = {**compared(shadow, private, args.rounds), "versions": sides}
                 worst = max(worst, said["verdict"] in ("differs", "nothing compared"))
                 print(json.dumps(said, ensure_ascii=False), flush=True)
     finally:
@@ -733,6 +781,11 @@ def programs_of(binary):
 def plan(args):
     has = programs_of(args.binary)
     units = live_units()
+    libraries = {launched(command)[2] for found in units.values() for _, command, _ in found}
+    for library in sorted(libraries):
+        sides = versions(args.binary, library)
+        print(", ".join(f"{side}: {name}" for side, name in sides.items()), end=".")
+        print(f" No comparison: {comparable(sides)}." if comparable(sides) else "")
     for module in has:
         if module in INSTEAD:
             print(f"{module}: not run. {INSTEAD[module]}")

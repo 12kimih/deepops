@@ -9,6 +9,7 @@ these are. Skipped where a host gives no such namespace; run in a job, not on a 
 import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -170,6 +171,9 @@ import subprocess, sys
 if sys.argv[1] == "--list":
     print("neighbour_metrics")
     sys.exit(0)
+if sys.argv[1] == "--version":
+    print("commit c0\\npython {judged}")
+    sys.exit(0)
 done = subprocess.run([{python!r}, "-I", "-B", {launcher!r}, *sys.argv[2:]]).returncode
 with open(sys.argv[3]) as f:
     text = f.read()
@@ -178,6 +182,7 @@ if {broken}:
         f.write("\\n".join(line for line in text.split("\\n") if "10.9.7.8" not in line))
 sys.exit(done)
 """
+RELEASE = "5e1ea5e"  # the made host's release of the Python
 NEIGHBOURS = [{"dst": f"10.9.7.{n}", "dev": "pub0", "lladdr": "aa:bb:cc:00:00:99", "state": ["REACHABLE"]} for n in (7, 8)]  # fmt: skip
 
 
@@ -194,9 +199,12 @@ def whole(top):
     config = {"networks": ["10.9.0.0/16"], "hosts": {}, "recent_seconds": 900}
     (top / "config.json").write_text(json.dumps(config))
     library = top / "library"  # a copy: the box's account may not come by where the sources are
+    release = library / "releases" / RELEASE
+    release.mkdir(parents=True)
+    library.joinpath("cluster_tools").symlink_to(release / "cluster_tools")
     for path in (HERE.parents[1] / "roles/cluster_tools_lib/files/cluster_tools").glob("*.py"):
-        (library / "cluster_tools").mkdir(parents=True, exist_ok=True)
-        (library / "cluster_tools" / path.name).write_text(path.read_text())
+        (release / "cluster_tools").mkdir(exist_ok=True)
+        (release / "cluster_tools" / path.name).write_text(path.read_text())
     launcher = top / "neighbour-metrics"
     launcher.write_text(LAUNCHER.format(python=sys.executable, library=library))
     launcher.chmod(0o755)
@@ -208,16 +216,32 @@ def whole(top):
         return 0, shadow.base64.b64encode(said).decode(), ""
 
     given = os.environ.get("CLUSTER_TOOLS_BINARY")
-    for name in ("same", "broken", *(["given"] if given else [])):
-        binary = Path(given) if name == "given" else top / name
-        if name != "given":
-            text = BINARY.format(python=sys.executable, launcher=str(launcher), broken=name == "broken")
+    judged = {"same": RELEASE, "broken": RELEASE, "older": "01de5", "untold": "unknown"}
+    for name in (*judged, *(["given"] if given else [])):
+        binary = top / name
+        if name == "given":  # a copy, as the library is
+            shutil.copy(given, binary)
+        else:
+            broken = name == "broken"
+            text = BINARY.format(
+                python=sys.executable, launcher=str(launcher), broken=broken, judged=judged[name]
+            )
             binary.write_text(text)
             binary.chmod(0o755)
-        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+        # A build of the judge's does not say what it is; what it does is compared all the same.
+        sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
+        said = {"versions": lambda *_: sides} if name == "given" else {}
+        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, **said), \
                 mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
             print(name, end=" ", flush=True)
             shadow.main(["run", "neighbour_metrics", "--binary", str(binary)])
+    (top / "same").chmod(0o700)  # root runs it and the box's account may not
+    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+            mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
+        try:
+            shadow.main(["run", "neighbour_metrics", "--binary", str(top / "same")])
+        except SystemExit as e:
+            print("unreadable", json.dumps(str(e)))
     left = sorted(path.name for path in place.iterdir())
     print("live", json.dumps([(prom / "neighbours.prom").read_text(), left]))
 
@@ -241,8 +265,14 @@ class Whole(unittest.TestCase):
         said = dict(line.split(" ", 1) for line in done.stdout.splitlines() if " " in line)
         said = {name: json.loads(text) for name, text in said.items()}
         self.assertEqual(said.get("same", {}).get("verdict"), "same", done.stderr + done.stdout)
+        self.assertIn("Permission denied", said["unreadable"], "why there is no box, and not nothing")
         broken = said["broken"]
         self.assertEqual(said["same"]["compared"]["calls"], 2)
+        sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
+        self.assertEqual((said["same"]["versions"], said["broken"]["versions"]), (sides, sides))
+        for name, why in (("older", "another Python"), ("untold", "does not say")):
+            self.assertEqual(said[name]["verdict"], "not run")
+            self.assertIn(why, said[name]["why"])
         shape = (broken["verdict"], broken["rounds"], len(broken["differences"]))
         self.assertEqual(shape, ("differs", 3, 1), broken)
         line = broken["differences"][0]
@@ -313,6 +343,16 @@ class Layers(unittest.TestCase):
         self.assertEqual((said["victim"], said["live"]["open"]), (None, "kept"))
 
 
+class Refused(unittest.TestCase):
+    def test_an_account_the_directory_alone_knows_is_somebodys(self):
+        """getpwall() lists none of a directory's accounts (SSSD), getpwuid() finds each."""
+        with mock.patch.object(shadow.pwd, "getpwall", return_value=[]):
+            with mock.patch.object(shadow.pwd, "getpwuid", return_value=object()):
+                self.assertTrue(shadow.somebody(shadow.ACCOUNT))
+            with mock.patch.object(shadow.pwd, "getpwuid", side_effect=KeyError):
+                self.assertFalse(shadow.somebody(shadow.ACCOUNT))
+
+
 class Commands(unittest.TestCase):
     def test_only_a_listed_command_line_runs_and_once(self):
         with tempfile.TemporaryDirectory() as asks:
@@ -332,7 +372,8 @@ class Commands(unittest.TestCase):
     def test_no_list_lets_an_act_by(self):
         acts = ("scontrol update nodename=n1 state=drain", "scancel 5", "systemctl set-property --runtime user.slice MemoryMax=1", "systemctl daemon-reload", "rm -rf --one-file-system -- /x", "storcli /c0/v0 set wrcache=WB J",
                 "nvidia-smi -i 0 -pl 300", "setquota -u user1 1 1 1 1 /home", "quotaoff -u /home", "mmsetquota fs1 --user user1 --block 1:1", "ip link set dev eth0 down", "nft delete table inet egress", "dcgmi diag -r 3 -i 0", "loginctl kill-session 3",
-                "journalctl --vacuum-size=1", "ipmitool sel clear", "rpm -e bash", "dpkg --purge bash", "scontrol --json reconfigure", "squeue; scancel 5", "tune2fs -c 0 /dev/sda1", "docker stop x")  # fmt: skip
+                "journalctl --vacuum-size=1", "ipmitool sel clear", "rpm -e bash", "dpkg --purge bash", "scontrol --json reconfigure", "squeue; scancel 5", "tune2fs -c 0 /dev/sda1", "docker stop x",
+                "systemctl show --property=Id -H host1", "systemctl show --property=Id a.service -M box1", "systemctl show --property=Id --host=host1 a.service")  # fmt: skip
         for module, reads in shadow.READS.items():
             with tempfile.TemporaryDirectory() as asks, self.subTest(module=module):
                 commands = shadow.Commands(asks, asks, reads)
@@ -341,6 +382,61 @@ class Commands(unittest.TestCase):
                     commands.answer(line.split(" "))
                 commands.stop()
                 self.assertEqual(len(commands.refused), len(acts))
+
+    # A line each program asks, by its free words: {} is one.
+    FREE = (
+        "systemctl show --property=Id {}", "systemctl show --property=Id a.service {}", "systemctl --no-pager show --property=Id {}",
+        "systemctl show --property={} a.service", "systemctl show --property=MainPID --value {}", "systemctl --no-pager list-units --all --plain --no-legend --state=active --type={}",
+        "loginctl show-session --no-pager -p {} 3", "loginctl show-session --no-pager -p Name {}", "loginctl show-session --no-pager -p Name 3 {}",
+        "nvidia-smi --query-gpu={} --format=csv", "nvidia-smi --query-gpu=index --format={}", "ipmitool sel elist last {}", "nft -j list table inet {}",
+        "rpm -Vf {}", "rpm -Vf /etc/x {}", "rpm -qa --queryformat {}", "dpkg-query -W -f {}", "apt-config shell {} A::B", "apt-config shell V0 {}", "storcli /c0 show {} J",
+        "quotaon -pu {}", "lsattr -pd {}", "repquota -u -v -n -O csv {}", "tune2fs -l {}", "mmrepquota -u -n -Y {}", "mmlsfs {} -Q --perfileset-quota -B -T -Y", "mmlsfs fs1 {}",
+    )  # fmt: skip
+
+    def test_no_free_word_is_an_option(self):
+        """An option in a free place took root elsewhere: systemctl's -H opens an SSH session."""
+        options = (
+            "-H",
+            "-M",
+            "-p",
+            "--host",
+            "--host=host1",
+            "--root",
+            "--root=/x",
+            "--image",
+            "--image=/x",
+            "--machine=box1",
+            "-",
+            "--eval",
+        )
+        used = set()
+        for module, reads in shadow.READS.items():
+            with tempfile.TemporaryDirectory() as asks, self.subTest(module=module):
+                commands = shadow.Commands(asks, asks, reads)
+                ran = []
+                commands.read = lambda argv, ran=ran: ran.append(argv) or (0, "", "")
+                for line in self.FREE:
+                    for option in options:
+                        for words in (option, f"{option} x", f"x {option}", f"/x {option}"):
+                            commands.answer(line.format(words).split(" "))
+                self.assertEqual(ran, [])
+                for line in self.FREE:
+                    for word in ("x", "/dev/x", "5", "-Q --perfileset-quota -B -T -Y"):
+                        commands.answer(line.format(word).split(" "))
+                        used |= {line} if ran else set()
+                        ran.clear()
+                commands.stop()
+        self.assertEqual(set(self.FREE) - used, set(), "no program's line: it would prove nothing")
+
+    def test_a_name_after_the_end_of_the_options_may_begin_with_a_dash(self):
+        with tempfile.TemporaryDirectory() as asks:
+            commands = shadow.Commands(asks, asks, shadow.READS["host_evidence"])
+            self.addCleanup(commands.stop)
+            ran = []
+            commands.read = lambda argv: ran.append(argv) or (0, "", "")
+            commands.answer("systemctl show --property=Id -- -.mount a.service".split(" "))
+            commands.answer("systemctl show --property=Id -.mount".split(" "))
+            self.assertEqual((len(ran), len(commands.refused)), (1, 1))
 
     def test_a_free_word_is_one_word(self):
         """The format of a query is anything; what follows it is not, or root ran a macro."""

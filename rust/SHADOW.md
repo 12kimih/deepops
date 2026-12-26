@@ -22,7 +22,7 @@ does not hold ends it.
 | It cannot | Because | If that layer failed |
 |---|---|---|
 | end a process | it has a PID namespace of its own: the numbers it reads in the host's `/proc` name nothing it can signal, and a descriptor cannot be opened by them | it is an account without CAP_KILL, which may signal no other's process |
-| write a live file | every mount is read-only, and the directories it writes are copies mounted over them | Landlock refuses a write by the file, whatever path leads to it (`/proc/1/root` too); and the account owns no file |
+| write a live file | every mount is read-only, and the directories it writes are copies mounted over them | Landlock refuses a write by the file, whatever path leads to it (`/proc/1/root` too). A mode, an owner or a time is not Landlock's to refuse: there the second layer is that the account owns no file and has no capability to change another's |
 | touch a job | Slurm's commands are stand-ins, and no socket reaches a daemon of Slurm's | it is an account without a job and without a right in Slurm |
 | message anybody | no socket can be made, of any family; `mail`, `curl` and `ssh` are stand-ins | - |
 | set the kernel, a disk or a card | seccomp refuses mounts, namespaces, modules, quotas, clocks, tracing and the rings that pass a filter by; no device but `null`, `zero`, `full` and `random` opens | it has two capabilities, both to read: CAP_DAC_READ_SEARCH and CAP_SYS_PTRACE |
@@ -34,11 +34,14 @@ The box looks that it does not, each time.
 **Commands.** A stand-in runs nothing. It asks the tool, outside the box, which has a list of
 whole command lines that read, for each program (`READS`). One on the list is run once, by root,
 and all three runs get that one answer: this is also what makes the moment the same for them. A
-line is matched word by word, so a free word (a query's format) cannot carry an option. Any other
-command is refused and written down, and the report has it. The questions reach root as data, and
-its answers go where the program cannot write. This list is the one place where root acts for a
-program, so it is where a mistake would count: a line there has to be one that changes nothing.
-The test holds a row of commands that act against every list.
+line is matched word by word, and a free word (a unit's name, a query's format) never begins with
+`-` unless a `--` stands before it, so it cannot be an option. Any other command is refused with
+status 1 and "shadow: this command is not run here", and the report has it. The questions reach
+root as data, and its answers go where the program cannot write. This list is the one place where
+root acts for a program, so it is where a mistake would count: a line there has to be one that
+changes nothing. The test holds a row of commands that act, and an option in every free place,
+against every list. One line does more than read: `rpm -Va` and `rpm -Vf` run the verify scripts of
+the packages, as root, which `host_drift` does in each live run too.
 
 **Modes.** The config is the live one with each mode that ends or removes set to `report`, in a
 copy. This is not what makes it safe; it makes the two say what they would do, where on
@@ -59,6 +62,12 @@ between theirs. It must come in every one of three rounds; else the program is t
 Runs that are alike and show nothing are no agreement: a program that did not start, or that
 said, asked and wrote nothing, is told as `nothing compared`, and the exit status is 1 as for a
 difference.
+
+Every report has the version of both sides: the release of the live Python, which is the name of its
+directory and made from its content, and the commit of the binary with the release that was judged
+against (`cluster-tools --version`; `rust/tools/release_build.py` builds a binary that says so). Where
+the two releases differ, or a side cannot say, nothing is run: a difference between two versions of
+the Python would be read as one of the port.
 
 ## What leaves the host
 
@@ -101,7 +110,9 @@ processes and files are real in a namespace, and on the first live host.
 
 ## Before the first run
 
-1. Read `READS`: each line is run by root on the host.
+1. Build the binary with `rust/tools/release_build.py` from the commit that was judged against the live
+   Python, and put it on a disk of the host, not a home, where any account may run it. Read `READS`:
+   each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.
