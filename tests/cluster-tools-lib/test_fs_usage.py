@@ -154,6 +154,9 @@ class Parse(unittest.TestCase):
                 path.write_text(json.dumps(cfg))
                 with self.assertRaises(fs_usage.config.ConfigError, msg=bad):
                     fs_usage.load_config(str(path))
+            path.write_text(json.dumps({**host.cfg(), "stall_seconds": 0}))
+            with self.assertRaisesRegex(fs_usage.config.ConfigError, "stall_seconds"):
+                fs_usage.load_config(str(path))
             path.write_text(json.dumps({**host.cfg(), "filesystems": ["gpfs", "lustre", "nfs", "nfs4"]}))
             self.assertEqual(
                 fs_usage.magics(fs_usage.load_config(str(path))["filesystems"]),

@@ -104,6 +104,8 @@ def load_config(path):
         )
     if len(magics(cfg["filesystems"])) > MAGIC_SLOTS:
         raise config.ConfigError(f"{path}: the program watches at most {MAGIC_SLOTS} kinds of filesystem")
+    if cfg.get("stall_seconds", STALL) < 1:
+        raise config.ConfigError(f"{path}: stall_seconds must be 1 or more")
     return cfg
 
 

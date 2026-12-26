@@ -160,6 +160,9 @@ class Run(unittest.TestCase):
             path.write_text(json.dumps(Host(d).cfg(mounts=["home"])))
             with self.assertRaises(nfsd_usage.config.ConfigError):
                 nfsd_usage.load_config(str(path))
+            path.write_text(json.dumps(Host(d).cfg(stall_seconds=0)))
+            with self.assertRaisesRegex(nfsd_usage.config.ConfigError, "stall_seconds"):
+                nfsd_usage.load_config(str(path))
 
 
 if __name__ == "__main__":

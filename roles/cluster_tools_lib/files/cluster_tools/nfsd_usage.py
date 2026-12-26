@@ -71,6 +71,8 @@ def load_config(path):
         raise config.ConfigError(f"{path}: mounts are the measured mounts' paths")
     if not all(isinstance(h, str) and h for h in cfg["clients"].values()):
         raise config.ConfigError(f"{path}: clients maps each address to a host name")
+    if cfg.get("stall_seconds", STALL) < 1:
+        raise config.ConfigError(f"{path}: stall_seconds must be 1 or more")
     return cfg
 
 
