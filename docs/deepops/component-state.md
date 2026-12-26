@@ -156,7 +156,8 @@ or a run from another operator's machine.
   closure and has its own digest (`record_source`). So is a shared role's whole run (kind
   `shared`, next section, the cluster_tools package): a fix to the package is one
   playbook for the package, not one for every tool that pulls it in, while the parts a
-  tool includes with `tasks_from` (its config, its command) stay that tool's. `ComponentNotDeployed` names each
+  tool includes with `tasks_from` (its config, its command) and the settings it reads that
+  come with the shared role stay that tool's. `ComponentNotDeployed` names each
   playbook, after a day, that has hosts whose recorded digest is not what the
   checkouts give now, with those hosts in its command and the components beside it (one
   alert a playbook: a change across the roles is a line a playbook, not one a host and

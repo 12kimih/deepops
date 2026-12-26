@@ -106,8 +106,6 @@ CHECKS = (
     "scripts/deepops/vault_set.py",
 )
 COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
-# An expression that reads other hosts' settings: the names in it count for every host.
-FLEET = re.compile(r"\{\{(?:(?!\}\}).)*\bhostvars\b(?:(?!\}\}).)*\}\}", re.S)
 # A read of the inventory's groups in an expression: groups (one by a literal name, or
 # all), the host's own (group_names, or whether it is in a group by name), or the play's
 # hosts (all groups, as with any).
@@ -463,6 +461,16 @@ class Closure:
         self.reached(role)
         return self._pulls[role]
 
+    def givers(self, role):
+        """The roles whose defaults and vars ROLE's run sees: those it reaches, and what a
+        shared role it pulls in is and brings, whose run alone is another digest's. Of
+        cluster_tools_lib's paths a tool read, none counted for the tool (2026-12-26)."""
+        found, todo = set(), {*self.reached(role), *self.pulls(role)}
+        while todo:
+            found |= todo
+            todo = {d for r in todo for d in self.meta_deps(r)} - found - set(SELF)
+        return found
+
     def _applied(self):
         """{playbook: the role names its plays apply}, outside the two deploys."""
         if self._playbook_roles is None:
@@ -506,7 +514,9 @@ class Closure:
 
     def playbooks(self, roles):
         """The playbooks (outside the two deploys) that apply one of ROLES, and what they
-        import."""
+        import: a whole deploy one imports (a node image's build) counts for nobody, each
+        playbook in it being its own component's. Through it a line of any playbook moved
+        `facts` on every host, whose playbook is another component's (2026-12-26)."""
         found = {rel for rel, names in self._applied().items() if names & roles}
         todo = sorted(found)
         while todo:
@@ -517,7 +527,7 @@ class Closure:
                     target = play.get(key) if isinstance(play, dict) else None
                     if _static(target):
                         path = os.path.normpath((PurePosixPath(rel).parent / target).as_posix())
-                        if path in self.blobs and path not in found:
+                        if path in self.blobs and path not in found and path not in repo_files.DEPLOYS:
                             found.add(path)
                             todo.append(path)
         return found
@@ -695,11 +705,11 @@ class Closure:
         names = set(words)
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
         quoted = set(re.findall(r"['\"](\w+)['\"]", COMMENT.sub("", code))) | {component}
-        # The defaults it reads, of every role it pulls in: an inert one too, as its
+        # The defaults it reads, of every role that gives it some: an inert one too, as its
         # entries are what reaches the code (2026-12-16: every login leftover kind went
         # to enforce in deploy_defaults, inert, and no server's host_evidence moved).
         entries = {}
-        for r in sorted(set(reached) - {role}):
+        for r in sorted(self.givers(role) - {role}):
             for name, item in self.entries(r).items():
                 entries.setdefault(name, item)
         taken, todo = {}, sorted(names & set(entries))
@@ -874,7 +884,10 @@ class Sources:
                 if n in live and n not in owned and not r & (roles | set(SELF))
             } | (live & self._site_only)  # fmt: skip
             # and of those, the ones it reads of every host (hostvars): each host's value
-            fleet = {n for expr in FLEET.findall("\n".join(texts)) for n in IDENTIFIER.findall(expr)}
+            fleet = {
+                n for text in texts for expr in settings.JINJA.findall(text)
+                if expr.startswith("{{") and re.search(r"\bhostvars\b", expr) for n in IDENTIFIER.findall(expr)
+            }  # fmt: skip
             self._code[component] = (
                 lines,
                 owned | outside,

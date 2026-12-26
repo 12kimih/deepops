@@ -7,13 +7,15 @@ import subprocess
 import sys
 import unittest
 import unittest.mock
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import component_source  # noqa: E402
+import config_lint  # noqa: E402
 import local_scratch  # noqa: E402
+import repo_files  # noqa: E402
 import settings  # noqa: E402
 
 FILES = {
@@ -105,6 +107,21 @@ def git(cwd, *args):
 
 
 class Reads(unittest.TestCase):
+    def test_an_expression_ends_where_its_braces_close(self):
+        """Read to the first }}, podman's ID ranges ended inside a mapping: the two settings
+        after it were nobody's, and a change of either put no host behind (2026-12-26)."""
+        for text, found in (
+            (
+                "{{ a | combine({'k': {'u': b}}) | f(c) }} x {{ d }}",
+                {"a", "b", "c", "d", "combine", "f", "k", "u"},
+            ),
+            ("{{ '}}' ~ e }}", {"e"}),
+            ("{% if g %}it's{% endif %} {{ h }}'s", {"if", "g", "endif", "h"}),
+            ("{{ unclosed's }} {{ i }}", {"unclosed", "s", "i"}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(settings.evaluated_words(text), found)
+
     def test_a_comment_or_a_path_names_no_setting(self):
         words = settings.evaluated_words
         self.assertEqual(words("{{ 'playbooks/generic/people.yml' if kind == 'none' else other }}"),
@@ -136,6 +153,132 @@ class Reads(unittest.TestCase):
         self.assertEqual(reads(["{{ people_admins | length }}"]), set())
         self.assertIsNone(reads(["{{ people | people_with_role('admin') }}", "{{ people | list }}"]))
         self.assertIsNone(reads(["{{ people | people_with_role(role) }}"]), "a role no one can tell here")
+
+
+class SharedDefaults(unittest.TestCase):
+    """The roles many components read settings of (deploy_defaults, platforms,
+    people_defaults, the paths roles) hold hundreds of them, changed many times a day. Each
+    is changed here, in this repository, and what moves is held to what the roles read,
+    found another way: every name a role's files evaluate, and every name those settings'
+    values read, to any depth. Who reads a setting moves with it; who does not stays."""
+
+    # Taken entry by entry, or not at all (Closure.code), each below or in Digest.
+    BY_ENTRY = {
+        component_source.REGISTRY,
+        component_source.PLATFORMS,
+        component_source.RETIRED,
+        component_source.PEOPLE,
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tree = settings.Tree(ROOT)
+        cls.closure = component_source.Closure(cls.tree)
+        cls.shared = sorted(
+            r for r in {PurePosixPath(p).parts[1] for p in cls.closure.files if p.startswith("roles/")}
+            if r in ("deploy_defaults", "platforms", "people_defaults") or r.endswith("_paths")
+        )  # fmt: skip
+        cls.components = component_source.recorded(cls.tree)
+
+    def lines(self, closure):
+        """{component: {what is hashed: its hash}}."""
+        return {
+            c: dict(line.rsplit(" ", 1) for line in closure.code(c, role)[1])
+            for c, role in self.components.items()
+        }
+
+    def test_a_changed_setting_moves_who_reads_it_and_nobody_else(self):
+        changed, entries = component_source.Closure(self.tree), {}
+        for role in self.shared:
+            entries.update(self.closure.entries(role))
+
+        def every_setting_changed(role, own=changed.entries):
+            # Each value still reads what it read, and is another one.
+            return {
+                n: (rel, value if role not in self.shared or n in self.BY_ENTRY else [value, f"changed {n}"])
+                for n, (rel, value) in own(role).items()
+            }
+
+        changed.entries = every_setting_changed
+        was, now = self.lines(self.closure), self.lines(changed)
+        self.assertGreater(len(entries), 400)
+        words, defaults, metas = config_lint.role_words(), {}, config_lint.role_closures()
+
+        def brought(role):
+            """Every role that comes with ROLE: what its tasks run, and their dependencies."""
+            return {d for r in {role, *self.closure.reached(role)} for d in metas.get(r, {r})}
+
+        for role in {r for role in self.components.values() for r in brought(role)}:
+            for name, (_, value) in self.closure.entries(role).items():
+                defaults.setdefault(name, set()).update(settings.names_read(value))
+
+        registry = self.closure.entries("deploy_defaults")[component_source.REGISTRY][1]
+
+        def reads(roles, component, more=()):
+            """The names ROLES' files evaluate and MORE, and what the settings of those read:
+            of the component map, what the entry of COMPONENT does."""
+            found, todo = set(), set(more).union(*(words.get(r, set()) for r in roles))
+            while todo:
+                name = todo.pop()
+                found.add(name)
+                if name == component_source.REGISTRY:
+                    todo |= settings.names_read(registry.get(component)) - found
+                elif name not in self.BY_ENTRY:
+                    todo |= defaults.get(name, set()) - found
+            return found
+
+        missed, moved_for_nothing = [], []
+        for component, role in self.components.items():
+            self.assertEqual(was[component].keys(), now[component].keys(), component)
+            moved = {k.rsplit(":", 1)[1] for k, v in now[component].items() if was[component][k] != v}
+            reached = self.closure.reached(role)
+            ours = {
+                n for r in brought(role) & set(self.shared) - {role} for n in self.closure.entries(r)
+            } - self.BY_ENTRY
+            # The least it must take: what its own role's tasks, templates and handlers name.
+            # Of a shared role what its whole run does: its other parts are who includes them's.
+            if role in self.closure.shared:
+                run = self.closure.whole_run(role)
+                least = reads((), component, {w for p in run for w in self.closure.words(p)})
+            else:
+                least = reads({role}, component)
+            missed += [f"{component}: {n}" for n in sorted(least & ours - moved)]
+            # The most it may: also what the roles behind it name, and the playbooks.
+            files = {p for r in reached for p in self.closure.role_files(r)} | self.closure.playbooks({role})
+            files |= self.closure.named(files)
+            most = reads(brought(role), component, {w for p in files for w in self.closure.words(p)})
+            moved_for_nothing += [f"{component}: {n}" for n in sorted(moved - most)]
+        self.assertEqual(missed, [], "a change of these reaches the component and does not move it")
+        self.assertEqual(moved_for_nothing, [])
+
+    def test_a_components_entry_of_the_map_moves_it_and_a_new_one_nobody(self):
+        self.assertIn("deploy_defaults", self.shared)
+        for entry, value in (("fail2ban", {"rules": []}), ("no_component_names_this", {"rules": []})):
+            changed = component_source.Closure(self.tree)
+
+            def with_entry(role, own=changed.entries, entry=entry, value=value):
+                out = own(role)
+                if component_source.REGISTRY in out:
+                    rel, registry = out[component_source.REGISTRY]
+                    out[component_source.REGISTRY] = (rel, {**registry, entry: value})
+                return out
+
+            changed.entries = with_entry
+            was, now = self.lines(self.closure), self.lines(changed)
+            moved = {c for c in now if was[c] != now[c]}
+            with self.subTest(entry=entry):
+                self.assertEqual(entry in moved, entry in self.components)
+                if entry not in self.components:
+                    self.assertEqual(moved, set())
+
+    def test_a_whole_deploy_a_playbook_imports_counts_for_nobody(self):
+        """2026-12-26: warewulf-image.yml imports slurm-cluster.yml and applies facts: each
+        line of a playbook put facts behind on every host."""
+        self.assertIn("playbooks/provisioning/warewulf-image.yml", self.closure.playbooks({"warewulf"}))
+        for role in ("facts", "warewulf", "component_record"):
+            with self.subTest(role=role):
+                self.assertEqual(self.closure.playbooks({role}) & set(repo_files.DEPLOYS), set())
+        self.assertNotIn("playbooks/generic/journald.yml", self.closure.playbooks({"facts"}))
 
 
 class Digest(unittest.TestCase):
