@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ct_cli::run_main;
@@ -36,7 +37,7 @@ struct Session {
     site: Site,
     order: Order,
     /// Replies a watch reads again only once they are old, by their kind and cluster.
-    kept: BTreeMap<(&'static str, String), (Instant, Reply)>,
+    kept: BTreeMap<(&'static str, String), (Instant, Rc<Reply>)>,
     clusters: Option<(Instant, Vec<String>)>,
 }
 
@@ -46,34 +47,32 @@ type Cluster = (String, Result<Model, Error>);
 impl Session {
     /// A read the view goes without where it does not answer: no sacctmgr here, or a database
     /// that is away.
-    fn extra(&mut self, kind: Kind, cluster: &str, age: Duration) -> Option<Reply> {
+    fn extra(&mut self, kind: Kind, cluster: &str, age: Duration) -> Option<Rc<Reply>> {
         let key = (kind.name(), cluster.to_owned());
-        if let Some((read, reply)) = self
-            .kept
-            .get(&key)
-            .filter(|(read, _)| self.request.interval.is_some() && read.elapsed() < age)
-        {
-            _ = read;
-            return Some(reply.clone());
+        let young = |(read, _): &&(Instant, Rc<Reply>)| read.elapsed() < age;
+        if let Some((_, reply)) = self.kept.get(&key).filter(young) {
+            return Some(Rc::clone(reply));
         }
-        let reply = self.slurm.load_of(kind, cluster).ok()?;
-        self.kept.insert(key, (Instant::now(), reply.clone()));
+        let reply = Rc::new(self.slurm.load_of(kind, cluster).ok()?);
+        if self.request.interval.is_some() {
+            self.kept.insert(key, (Instant::now(), Rc::clone(&reply)));
+        }
         Some(reply)
     }
 
     /// The clusters a controller serves now; none where the database does not say.
     fn served(&mut self) -> Vec<String> {
-        if let Some((_, names)) = self
-            .clusters
-            .as_ref()
-            .filter(|(read, _)| self.request.interval.is_some() && read.elapsed() < CONFIG_AGE)
+        if let Some((read, names)) = &self.clusters
+            && read.elapsed() < CONFIG_AGE
         {
             return names.clone();
         }
         let Ok(names) = self.slurm.served() else {
             return Vec::new();
         };
-        self.clusters = Some((Instant::now(), names.clone()));
+        if self.request.interval.is_some() {
+            self.clusters = Some((Instant::now(), names.clone()));
+        }
         names
     }
 

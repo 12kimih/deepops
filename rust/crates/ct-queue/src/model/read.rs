@@ -394,7 +394,7 @@ impl Model {
                 *most = (*most).max(node.threads);
             }
         }
-        let select = Select::of(snapshot.config.as_ref());
+        let select = Select::of(snapshot.config.as_deref());
         let read = |record: &Json| read_job(record, &gres, view.now, &threads, select);
         let gpus_used = quota::gpu_used(&snapshot.jobs);
         // The largest reply by far: each record goes as soon as it is read.
@@ -436,7 +436,7 @@ impl Model {
         let mut chosen = jobs;
         chosen.retain(|job| view.filters.takes_job(job));
         let mut users = read_users(&chosen);
-        let classes = quota::classes(snapshot.qos.as_ref());
+        let classes = quota::classes(snapshot.qos.as_deref());
         let mut teams = Vec::new();
         if let Some(associations) = &snapshot.associations {
             let accounts = quota::teams_of_people(associations, &classes, &view.order.accounts);
