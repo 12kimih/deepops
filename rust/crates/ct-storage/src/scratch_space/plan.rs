@@ -1,6 +1,7 @@
 //! The plan: every unit with its removal date, kept from run to run in the state file.
 
 use ct_site::enforcement::Mode;
+use ct_sys::files::Identity;
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
 use ct_text::number::{float, general};
@@ -9,7 +10,6 @@ use indexmap::IndexMap;
 use nix::sys::statvfs::statvfs;
 
 use super::config::Config;
-use super::tree::Identity;
 use super::walk::{Found, parent_of};
 use super::{DAY, say};
 use crate::fault::Error;

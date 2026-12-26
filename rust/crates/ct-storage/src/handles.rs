@@ -357,11 +357,18 @@ impl Lent {
     }
 }
 
-/// Sixteen digits nobody can tell before: part of a name that cannot be taken already.
-pub(crate) fn unforeseen() -> io::Result<String> {
-    let mut bytes = [0; 8];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(format!("{:016x}", u64::from_ne_bytes(bytes)))
+/// Where digits nobody can tell before come from.
+pub(crate) const RANDOM: &str = "/dev/urandom";
+
+/// Digits nobody can tell before, two for each of so many bytes: part of a name that cannot be
+/// taken already.
+pub(crate) fn unforeseen<const BYTES: usize>() -> io::Result<String> {
+    let mut bytes = [0; BYTES];
+    File::open(RANDOM)?.read_exact(&mut bytes)?;
+    let halves = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
+    Ok(halves
+        .filter_map(|half| char::from_digit(half.into(), 16))
+        .collect())
 }
 
 /// Makes a directory with this mode as the umask leaves it.

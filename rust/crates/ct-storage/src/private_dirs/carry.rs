@@ -135,7 +135,7 @@ fn carry_file(
     to: &OsStr,
     seen: &Look,
 ) -> io::Result<bool> {
-    let aside = format!(".{}.moving", unforeseen()?);
+    let aside = format!(".{}.moving", unforeseen::<8>()?);
     let aside = OsStr::new(&aside);
     let new = own_directory(target, aside, seen)?;
     let carried = (|| {

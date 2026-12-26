@@ -6,6 +6,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use ct_site::enforcement::Mode;
+use ct_sys::files::Identity;
 use ct_walk::Clock;
 use nix::dir::Dir;
 use nix::errno::Errno;
@@ -35,14 +36,6 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Entry {
     stat: FileStat,
-}
-
-/// What tells an entry from another: its device, its inode and its owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Identity {
-    pub(super) device: u64,
-    pub(super) inode: u64,
-    pub(super) owner: u32,
 }
 
 impl Entry {

@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 use std::os::fd::{AsFd as _, OwnedFd};
 
+use ct_sys::files::Identity;
 use ct_sys::signals;
 use ct_walk::Folders;
 use indexmap::IndexMap;
 
 use super::DAY;
 use super::config::{Config, Mixed};
-use super::tree::{Entry, Identity, Kind, listed, open_directory};
+use super::tree::{Entry, Kind, listed, open_directory};
 use crate::bot_serve::joined;
 use crate::fault::Error;
 use crate::names;
