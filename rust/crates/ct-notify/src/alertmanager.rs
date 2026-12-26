@@ -196,7 +196,7 @@ pub(crate) fn rfc3339(at: i64) -> String {
 
 /// The Unix time of one as Alertmanager writes it (with Z or an offset, maybe fractions), its
 /// fraction left out; None for what is none.
-pub(crate) fn unix(text: &str) -> Option<i64> {
+pub fn unix(text: &str) -> Option<i64> {
     let text = text.replace('Z', "+00:00");
     let (date, clock) = text.split_at_checked(10)?;
     let clock = clock.get(clock.chars().next()?.len_utf8()..)?;

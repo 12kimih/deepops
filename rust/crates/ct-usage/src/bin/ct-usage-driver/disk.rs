@@ -140,8 +140,7 @@ fn report(call: &Call<'_>) -> Answer {
     let user = call.text(3);
     let owned_by = projects_owned(&report, Some(user));
     let announced = report.announced(&site).into_iter();
-    let announced =
-        announced.map(|(from, places)| format!("Limits start {from} ({})", places.join(", ")));
+    let announced = announced.map(|(from, places)| format!("- {} from {from}", places.join(", ")));
     let users_on = report.disks.keys().map(|at| {
         let users = report.users_on(at).into_iter();
         Json::List(users.map(|(user, _)| user.into()).collect())
