@@ -189,15 +189,15 @@ def processes(proc_root):
     return out
 
 
-def listpids(scontrol):
+def listpids(scontrol, tool="io-usage"):
     """{pid: job id} of every process Slurm tracks on this node (scontrol listpids, its
-    PID and JOBID columns), or None when scontrol fails: said on stderr."""
+    PID and JOBID columns), or None when scontrol fails: said on stderr by TOOL."""
     rc, out, err = proc.outcome([scontrol, "listpids"], timeout=LISTPIDS_TIMEOUT)
     lines = out.splitlines()
     header = lines[0].split() if lines else []
     if rc != 0 or "PID" not in header or "JOBID" not in header:
         why = (err.splitlines() or [f"exit {rc}, no PID JOBID header"])[-1]
-        print(f"io-usage: {scontrol} listpids: {why}; job ids unknown", file=sys.stderr)
+        print(f"{tool}: {scontrol} listpids: {why}; job ids unknown", file=sys.stderr)
         return None
     pid_at, job_at = header.index("PID"), header.index("JOBID")
     out = {}

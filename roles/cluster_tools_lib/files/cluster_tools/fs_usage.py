@@ -432,6 +432,10 @@ def run(cfg, once=None):
     params = [str(level(root))] + [str(m) for m in magics(cfg["filesystems"])]
     argv = [cfg["bpftrace"], "-q", "-B", "line", cfg["program"], *params]
     started = time.time()
+
+    def ask_pids():
+        return listpids(cfg.get("scontrol", "scontrol"), "fs-usage")
+
     try:
         while True:
             full = False
@@ -440,9 +444,7 @@ def run(cfg, once=None):
                     for block in prints(lines):
                         maps, now, paths = parse(block), time.time(), cgroups(root)
                         devs = mounts(cfg.get("mountinfo", "/proc/self/mountinfo"), cfg["filesystems"])
-                        tally.update(
-                            maps, paths, devs, cfg, lambda: listpids(cfg.get("scontrol", "scontrol")), now
-                        )
+                        tally.update(maps, paths, devs, cfg, ask_pids, now)
                         if once is None:
                             write_textfile(cfg["textfile"], textfile(tally, now))
                             save(cfg, tally)

@@ -3,6 +3,8 @@ filesystems, from a stand-in bpftrace that prints what the role's program prints
 maps in text, then the end marker), over a cgroup tree of real directories (their inode
 numbers are the cgroup ids the program keys by)."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -199,6 +201,13 @@ class Run(unittest.TestCase):
         )
         self.assertIn("fs_usage_up 1", last)
         self.assertFalse(Path(h.cfg()["textfile"]).exists(), "no frozen counts once it stopped")
+
+    def test_slurm_that_does_not_answer_is_told_by_this_program(self):
+        self.h.program([[lines(self.h.ids())]])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            run(self.h, scontrol="/nonexistent/scontrol")
+        self.assertIn("fs-usage: /nonexistent/scontrol listpids:", err.getvalue())
+        self.assertNotIn("io-usage", err.getvalue())
 
     def test_the_totals_go_on_across_the_programs_restarts(self):
         h = self.h
