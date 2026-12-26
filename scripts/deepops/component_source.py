@@ -253,7 +253,8 @@ class Closure:
     def __init__(self, tree):
         self.tree = tree
         self.files = [p for p in tree.files() if p.split("/")[0] not in UNREAD]
-        self.blobs = tree.blob_ids()
+        self.blobs = {p for p in tree.blobs() if p.split("/")[0] not in UNREAD}
+        self._ids = {}
         self._texts, self._parsed, self._refs, self._direct_refs = {}, {}, {}, {}
         self._playbook_roles, self._people_tagged = None, {}
         self._inert, self._expressions, self._words = {}, {}, {}
@@ -278,6 +279,12 @@ class Closure:
         if rel not in self._texts:
             self._texts[rel] = self.tree.text(rel) or ""
         return self._texts[rel]
+
+    def blob_id(self, rel):
+        """REL's blob id, worked out for a file some digest holds (the tree's are 4,000)."""
+        if rel not in self._ids:
+            self._ids[rel] = self.tree.blob_id(rel)
+        return self._ids[rel]
 
     def parsed(self, rel):
         if rel not in self._parsed:
@@ -763,7 +770,7 @@ class Closure:
                 names.add(more)
                 if more in entries:
                     todo.append(more)
-        lines = [f"{p} {self.blobs[p]}" for p in sorted(files)]
+        lines = [f"{p} {self.blob_id(p)}" for p in sorted(files)]
         # What the code names of a collection, a module's or a filter's full name
         # (ansible.posix.mount), brings its version: a bump put nothing behind (2026-12-26).
         said = COMMENT.sub("", code)
