@@ -300,3 +300,14 @@ impl std::fmt::Debug for Slack {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_never_shown() {
+        let slack = Slack::new("xoxb-hidden", Setup::default());
+        assert!(!format!("{slack:?}").contains("hidden"));
+    }
+}
