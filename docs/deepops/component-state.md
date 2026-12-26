@@ -310,7 +310,9 @@ the playbooks' own gates do: people is applied by `people.yml` without a directo
 `authentication.yml` with one (`people.yml` refuses there), so sync.py and the expected
 state name, for each host, the playbook that runs on it. A site holds a component or a
 role back from a deploy with `deepops_deploy_holds` ({name: reason}): sync.py names it
-apart, with the reason, and never among the playbooks to run.
+apart, with the reason, and never among the playbooks to run. The whole deploy
+(`playbooks/slurm-cluster.yml`) leaves a held `slurm` alone too, so a node image built
+meanwhile keeps the Slurm its cluster runs.
 
 A role's coverage starts with its first whole run: until then it has no digest and
 ComponentNotDeployed does not compare it; a component (not the other kinds) wanted

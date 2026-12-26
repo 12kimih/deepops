@@ -1,13 +1,17 @@
 # Managed by roles/gpu_diag_idle.
 [Unit]
-Description=DCGM diagnostics on the idle GPU nodes
+Description=DCGM diagnostics on the GPU nodes between their jobs
 After=slurmctld.service
 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
 ExecStart={{ gpu_diag_idle_command }} run {{ gpu_diag_idle_config }}
-# The program stops starting nodes within its budget; this bounds a hang it cannot see.
-TimeoutStartSec={{ gpu_diag_idle_budget_seconds | int + 3600 }}
+# A look diagnoses one node, twice at most, each run ended at its level's limit: that and
+# ten minutes for the rest bound a hang neither sees. A node it held is found by the next.
+TimeoutStartSec={{ 2 * (dcgm_diag_timeout[gpu_diag_idle_level | int] | int) + 600 }}
 # `systemctl stop` is a clean end; a run past the time limit still fails.
 SuccessExitStatus=SIGTERM
+# Every few minutes: systemd's own start and finish lines are left out of the journal.
+SyslogLevel=notice
+LogLevelMax=notice

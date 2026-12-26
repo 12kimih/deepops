@@ -1,0 +1,118 @@
+---
+# What a preview (--check) resolves an install against when tasks/repo.yml adds a
+# repository that it then does not write: the host's own repository settings with that one
+# (package_repos_repo) among them, in a throwaway directory, so the preview names what the
+# run would install and remove. Nothing of the host's settings changes. Sets
+# package_repos_preview, {} where the host has the repository already:
+#   dnf_conf     the dnf module's conf_file: dnf.conf with its reposdir there (dnf.conf(5))
+#   apt_config   APT_CONFIG in a command's environment: the sources and the package lists
+#                there (apt.conf(5)); `apt-get update` with it fills the lists
+# tasks_from: preview_end removes the directory: in the caller's always.
+- name: Resolve against the host's own repositories
+  ansible.builtin.set_fact:
+    package_repos_preview: {}
+
+- name: Set the repository up for the preview alone
+  when: ansible_check_mode and package_repos_repo.name in package_repos_unrefreshed | default([])
+  block:
+    - name: Resolve the repository's files
+      ansible.builtin.include_tasks: claim.yml
+
+    - name: Make a throwaway directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .deepops-preview
+      register: package_repos_preview_dir
+      changed_when: false
+      check_mode: false  # the preview's own, removed by preview_end.yml
+
+    - name: Note what the preview resolves with
+      ansible.builtin.set_fact:
+        package_repos_preview: >-
+          {{ {'dir': package_repos_preview_dir.path}
+             | combine({'apt_config': package_repos_preview_dir.path ~ '/apt.conf'} if ansible_facts.os_family == 'Debian'
+                       else {'dnf_conf': package_repos_preview_dir.path ~ '/dnf.conf'}) }}
+
+    # The repository's file as the host has it now is left out: the new one takes its place.
+    - name: Take the host's repositories into it (RHEL family)
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          mkdir repos
+          for f in /etc/yum.repos.d/*.repo; do
+            [ "${f##*/}" = {{ (package_repos_r.name ~ '.repo') | quote }} ] || ln -s "$f" repos/
+          done
+          sed -e '/^reposdir *=/d' -e "/^\[main\]/a reposdir=$PWD/repos" /etc/dnf/dnf.conf > dnf.conf
+          grep -q '^reposdir=' dnf.conf
+        chdir: "{{ package_repos_preview.dir }}"
+      changed_when: true
+      check_mode: false  # writes in the throwaway directory alone
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Add the repository to it (RHEL family)
+      ansible.builtin.include_tasks:
+        file: rpm_source.yml
+        apply:
+          check_mode: false  # writes in the throwaway directory alone
+      vars:
+        package_repos_dir: "{{ package_repos_preview.dir }}/repos"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Take the host's repositories into it (Debian)
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        # apt reads the key as its own account (_apt), so the directory is open to read.
+        - name: Fetch the signing key into it
+          ansible.builtin.get_url:
+            url: "{{ package_repos_r.key_url }}"
+            dest: "{{ package_repos_preview.dir }}/key"
+            checksum: "{{ package_repos_r.key_checksum }}"
+            mode: "0644"
+          environment: "{{ proxy_env }}"
+          changed_when: false
+          check_mode: false  # writes in the throwaway directory alone
+          when: package_repos_r.key_url | default('') | length > 0
+
+        - name: Take the signing key from the inventory into it
+          ansible.builtin.copy:
+            src: "{{ package_repos_r.key_src }}"
+            dest: "{{ package_repos_preview.dir }}/key"
+            decrypt: true
+            mode: "0644"
+          changed_when: false
+          check_mode: false  # writes in the throwaway directory alone
+          when: package_repos_r.key_src | default('') | length > 0
+
+        # The lists apt has now are linked, so its update there fetches the new source's
+        # and what is newer: apt puts a new list in a link's place, never through it.
+        - name: Add the repository to it (Debian)
+          ansible.builtin.shell:
+            cmd: |
+              set -eu
+              chmod 0755 .
+              key=key.gpg; ! grep -q -e '-----BEGIN PGP PUBLIC KEY BLOCK-----' key || key=key.asc
+              mv key "$key"
+              mkdir parts
+              for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+                case " $LEFT_OUT " in *" $f "*) continue ;; esac
+                [ ! -e "$f" ] || ln -s "$f" parts/
+              done
+              { cat; echo "Signed-By: $PWD/$key"; } > "parts/$NAME.sources"
+              cp -rs /var/lib/apt/lists lists
+              rm -rf lists/partial lists/lock
+              printf '%s "%s";\n' Dir::Etc::SourceParts "$PWD/parts" Dir::State::Lists "$PWD/lists" \
+                Dir::Cache::pkgcache "" Dir::Cache::srcpkgcache "" > apt.conf
+            chdir: "{{ package_repos_preview.dir }}"
+            stdin_add_newline: false  # an empty line would end the stanza before Signed-By
+            stdin: |
+              Types: deb
+              URIs: {{ [package_repos_r.uris] | flatten | join(' ') }}
+              Suites: {{ package_repos_r.suites | default([ansible_facts.distribution_release]) | join(' ') }}
+              {% if package_repos_r.components is defined %}
+              Components: {{ package_repos_r.components | join(' ') }}
+              {% endif %}
+          environment:
+            NAME: "{{ package_repos_r.name }}"
+            LEFT_OUT: "{{ (['/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources'] + package_repos_r.legacy_files | default([])) | join(' ') }}"
+          changed_when: true
+          check_mode: false  # writes in the throwaway directory alone

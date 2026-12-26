@@ -115,6 +115,14 @@ class Distro(unittest.TestCase):
         self.assertEqual(rows["unbound (rocky-9)"]["status"], "distro")
         self.assertEqual(rows["unbound (ubuntu-24.04)"]["latest"], "1.20.0")
 
+    def test_every_platform_has_its_archives(self):
+        # A record may name any platform of the table, a role still pending on it or not.
+        self.assertEqual(set(upstream.ARCHIVES), set(upstream.platforms.table()))
+        self.assertIn(
+            "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/binary-amd64/Packages.gz",
+            upstream.ARCHIVES["ubuntu-26.04"],
+        )
+
     def test_the_records_name_platforms_the_archives_know(self):
         for _name, where, packages, kind, _args in upstream.distro_records():
             self.assertLessEqual(set(packages), set(upstream.ARCHIVES), where)

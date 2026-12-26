@@ -1,7 +1,8 @@
 ---
 # The installed server to the newest release of mariadb_branch, the way a maintenance
-# upgrade moves a stateful database (roles/maintenance): its backup taken now, its users
-# and then the server stopped, the packages changed while nothing may start it, the server
+# upgrade moves a stateful database (roles/maintenance): its packages downloaded and its
+# backup taken while it serves, its users and then the server stopped, the packages changed
+# from the package manager's cache while nothing may start it, the server
 # started on the new version (its unit upgrades the system tables at the start:
 # /etc/mysql/debian-start, tables.yml on the RHEL family) and its users after it.
 - name: Set the repository and read the installed server
@@ -16,8 +17,27 @@
       operating system (playbooks/utilities/apt-upgrade.yml).
     quiet: true
 
+# Empty where the server does not run: then nothing is compared below.
+- name: Read which databases the server holds
+  ansible.builtin.command:
+    argv: [mariadb, -N, -B, -e, SHOW DATABASES]
+  register: mariadb_databases_before
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+
 - name: Upgrade the server
+  # A preview on a host without the repository resolves against a copy of the host's with
+  # it (roles/package_repos preview.yml): apt reads it from here, dnf from conf_file.
+  environment: "{{ {'APT_CONFIG': package_repos_preview.apt_config} if package_repos_preview.apt_config is defined else {} }}"
   block:
+    - name: Resolve a preview against the repository the run would add
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: preview
+      vars:
+        package_repos_repo: "{{ mariadb_repo }}"
+
     - name: Hold every service where it is for the upgrade
       ansible.builtin.include_role:
         name: quiet_install
@@ -36,14 +56,19 @@
 
     # MariaDB's rpm package refuses to take the place of its own of another major version
     # ("A manual upgrade is required ... Remove the existing MariaDB or MySQL packages"). A
-    # run stopped between the two finds no server and installs one: the data stays.
+    # run stopped between the two finds no server and installs one: the data stays. A server
+    # of the series already is upgraded in place: removed as well, a second run took down a
+    # current server that nothing had backed up or stopped (measured, 2026-12-26).
     - name: Remove MariaDB's own older server package (RHEL family)
       ansible.builtin.include_role:
         name: host_baseline
         tasks_from: absent
       vars:
         host_baseline_absent_packages: [MariaDB-server]
-      when: ansible_facts.os_family == 'RedHat' and 'MariaDB-server' in mariadb_version.stdout
+      when:
+        - ansible_facts.os_family == 'RedHat'
+        - "'MariaDB-server' in mariadb_version.stdout"
+        - mariadb_installed_branch is version(mariadb_branch, '<')
 
     # In the distribution's place on the RHEL family, whose packages theirs replace
     # (allowerasing: a plugin of the distribution's server goes with it).
@@ -54,6 +79,7 @@
         replaces: "{{ maintenance_stateful_changed | map(attribute='packages') | flatten }}"
         allowerasing: "{{ true if ansible_facts.os_family == 'RedHat' else omit }}"
         disable_excludes: "{{ 'all' if ansible_facts.os_family == 'RedHat' else omit }}"
+        conf_file: "{{ package_repos_preview.dnf_conf | default(omit) }}"
 
     - name: Upgrade the system tables at the server's start (RHEL family)
       ansible.builtin.include_tasks: tables.yml
@@ -67,6 +93,11 @@
         enabled: true
       when: ansible_facts.os_family == 'RedHat'
   always:
+    - name: Forget the preview's repository
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: preview_end
+
     - name: Let services start again
       ansible.builtin.include_role:
         name: quiet_install
@@ -94,4 +125,23 @@
   register: mariadb_running
   changed_when: false
   failed_when: not mariadb_running.stdout.startswith(mariadb_branch ~ '.')
+  when: not ansible_check_mode
+
+- name: Read which databases it holds after the upgrade
+  ansible.builtin.command:
+    argv: [mariadb, -N, -B, -e, SHOW DATABASES]
+  register: mariadb_databases_after
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require every database there still
+  ansible.builtin.assert:
+    that: _gone | length == 0
+    fail_msg: >-
+      MariaDB on {{ inventory_hostname }} no longer has {{ _gone | join(', ') }}: look for the data
+      its package left or moved aside (/var/lib/mysql-*, /var/lib/mariadb), else restore the
+      backup taken before the upgrade.
+    quiet: true
+  vars:
+    _gone: "{{ mariadb_databases_before.stdout_lines | default([]) | difference(mariadb_databases_after.stdout_lines) }}"
   when: not ansible_check_mode

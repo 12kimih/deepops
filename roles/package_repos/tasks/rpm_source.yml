@@ -1,0 +1,22 @@
+---
+# The .repo file of package_repos_r (claim.yml) in package_repos_dir: the host's own
+# directory (repo.yml), or the throwaway one a preview resolves against (preview.yml).
+- name: Write the repository file (dnf)
+  ansible.builtin.yum_repository:
+    name: "{{ package_repos_r.name }}"
+    reposdir: "{{ package_repos_dir }}"
+    description: "{{ package_repos_r.name }}"
+    baseurl: "{{ [package_mirror_read[package_repos_r.name]] if package_repos_r.name in package_mirror_read else package_repos_r.uris }}"
+    gpgcheck: "{{ 'packages' in _signed }}"
+    repo_gpgcheck: "{{ 'metadata' in _signed }}"
+    gpgkey: "file://{{ package_repos_rpm_key }}"
+    module_hotfixes: "{{ package_repos_r.module_hotfixes | default(omit) }}"
+    priority: "{{ package_repos_r.priority | default(omit) }}"
+    includepkgs: "{{ package_repos_r.includepkgs | default(omit) }}"
+    # Read from the site's mirror, a host whose mount of it is down still installs
+    # from its other repositories (dnf.conf(5) skip_if_unavailable).
+    skip_if_unavailable: "{{ true if package_repos_r.name in package_mirror_read else omit }}"
+    state: present
+  vars:
+    _signed: "{{ [package_repos_r.signed | default('packages')] | flatten }}"
+  register: package_repos_source

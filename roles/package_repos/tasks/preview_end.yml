@@ -1,0 +1,13 @@
+---
+# The throwaway directory of preview.yml goes.
+- name: Remove the preview's repositories
+  ansible.builtin.file:
+    path: "{{ package_repos_preview.dir }}"
+    state: absent
+  changed_when: false
+  check_mode: false  # the preview's own directory
+  when: package_repos_preview is defined and package_repos_preview.dir is defined
+
+- name: Resolve against the host's own repositories again
+  ansible.builtin.set_fact:
+    package_repos_preview: {}

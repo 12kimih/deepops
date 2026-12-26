@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 import random
 import subprocess
@@ -262,6 +263,7 @@ FUNCTIONS = {
     "device_name": blockdev.device_name,
     "partition_defaults": _defaults,
     "off_default": _off_default,
+    "job_ends": lambda jobs: {k: None if v == math.inf else v for k, v in slurm.job_ends(jobs).items()},
     "hold": _hold,
     "state": _state,
     "rename_seen": _rename,
@@ -677,6 +679,15 @@ class MadeUp:
             "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8")),
         }
 
+    def ending(self):
+        r = self.r
+        number = {"set": r.random() < 0.8, "infinite": r.random() < 0.2, "number": r.choice((0, 1798250000))}
+        return {
+            "job_state": self.sized()["job_state"],
+            "nodes": r.choice(("gpu[1-3]", "gpu2", "", "cpu1,gpu[3-4]")),
+            "end_time": r.choice((None, 0, 1798240000, r.randint(1, 2 * 10**9), number, number)),
+        }
+
     def counting(self):
         """A textfile of counters and what changes in it: series that are there and new ones."""
         r = self.r
@@ -935,6 +946,7 @@ class MadeUp:
             "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
             "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
             "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET"))}}, r.random() < 0.9, r.random() < 0.9],
+            "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
             "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
             "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],
             "prom_parse": lambda: [self.metrics()], "count_series": self.counting,

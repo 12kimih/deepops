@@ -21,8 +21,8 @@ use ct_site::people::People;
 use ct_site::{Site, enforcement};
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
-    Defaults, Judged, Select, array_has, array_task_ids, array_tasks, expected_cpus, label,
-    node_cpus, off_default, partition_defaults,
+    Defaults, Judged, Select, array_has, array_task_ids, array_tasks, expected_cpus, job_ends,
+    label, node_cpus, off_default, partition_defaults,
 };
 use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
@@ -556,6 +556,10 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     .filter_map(|(what, share)| Some((what, share?.into())))
                     .collect(),
             )
+        }
+        "job_ends" => {
+            let ends = job_ends(call.at(0).items()).into_iter();
+            Json::Map(ends.map(|(node, end)| (node, end.into())).collect())
         }
         "hold" => return Some(hold(call).map_err(|error| error.to_string())),
         "state" => return Some(state(call).map_err(|error| error.to_string())),

@@ -101,26 +101,48 @@ scratch_dir() {
     printf -v "${_variable}" '%s' "${_dir}"
 }
 
-# A run's worktree is locked with this host's name (scratch_worktree_reason), so that
-# `git worktree prune` keeps it: prune drops the entry of every worktree whose directory
-# it cannot see, and a clone on shared storage holds runs of several hosts, each under its
-# own host's /tmp (2026-12-21: a prune on one host dropped a worktree in another host's
-# /tmp, and git failed in it). git-worktree(1) has lock for one "stored on a portable
-# device or network share which is not always mounted". So these scripts never prune:
-# scratch_prune_worktrees removes this host's entries of runs that are gone, and nothing
-# of another host's or a person's own.
+# A run's worktree is locked with this host's name and the run's process
+# (scratch_worktree_reason), so that `git worktree prune` keeps it: prune drops the entry of
+# every worktree whose directory it cannot see, and a clone on shared storage holds runs of
+# several hosts, each under its own host's /tmp (2026-12-21: a prune on one host dropped a
+# worktree in another host's /tmp, and git failed in it). git-worktree(1) has lock for one
+# "stored on a portable device or network share which is not always mounted". So these
+# scripts never prune: scratch_prune_worktrees removes the entries of runs that are gone,
+# and nothing of a person's own. A directory not to be seen does not say its run is gone:
+# each Slurm job on a host may have a /tmp of its own, and one job's check took the tree
+# from under another's (2026-12-26). Gone is a run of this host whose process is, killed
+# with its job or not, and one of any host after SCRATCH_RUN_DAYS: a compute node may not
+# see another check for months.
+SCRATCH_RUN_DAYS=2
 scratch_worktree_reason() {
-    printf 'scratch run on %s\n' "$(uname -n)"
+    printf 'scratch run on %s by %s\n' "$(uname -n)" "$(_scratch_process "$$")"
+}
+
+# PID and when it started (/proc/PID/stat, field 22), which no later process shares.
+_scratch_process() {
+    local stat
+    stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 0
+    stat="${stat##*) }"  # past the command name, which may hold spaces
+    # shellcheck disable=SC2086 # split into its fields
+    set -- "$1" ${stat}
+    printf '%s-%s\n' "$1" "${21}"
 }
 
 scratch_prune_worktrees() {
-    local repo="$1" reason line path=""
-    reason="$(scratch_worktree_reason)"
+    local repo="$1" line path="" admin run
     while IFS= read -r line; do
         case "${line}" in
             "worktree "*) path="${line#worktree }" ;;
-            "locked ${reason}")
-                [ -e "${path}" ] || git -C "${repo}" worktree remove --force --force "${path}" >/dev/null 2>&1 || true
+            "locked scratch run on "*)
+                [ ! -e "${path}" ] || continue
+                run="${line##* by }"
+                if [ "${line}" = "locked scratch run on $(uname -n) by ${run}" ]; then
+                    [ "$(_scratch_process "${run%-*}")" != "${run}" ] || continue
+                else
+                    admin="$(grep -lxF -- "${path}/.git" "$(git -C "${repo}" rev-parse --path-format=absolute --git-common-dir)"/worktrees/*/gitdir 2>/dev/null | head -1)"
+                    [ -n "${admin}" ] && [ -n "$(find "${admin%/gitdir}/locked" -mtime "+${SCRATCH_RUN_DAYS}" 2>/dev/null)" ] || continue
+                fi
+                git -C "${repo}" worktree remove --force --force "${path}" >/dev/null 2>&1 || true
                 ;;
         esac
     done < <(git -C "${repo}" worktree list --porcelain 2>/dev/null)

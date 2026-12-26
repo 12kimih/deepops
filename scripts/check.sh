@@ -68,6 +68,14 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
 fi
 python=python3
 
+# The site config the checks read is named the same way however this was started: a commit
+# hook's tree has it as config/, scripts/push.sh names one, and a step's command and
+# environment are what its kept pass is found by (scripts/deepops/check_cache.py).
+if [ -z "${DEEPOPS_CONFIG_DIR:-}" ] && [ -d config ]; then
+    DEEPOPS_CONFIG_DIR="$(readlink -f config)"
+    export DEEPOPS_CONFIG_DIR
+fi
+
 names=()
 commands=()
 # step NAME COMMAND...: one check; it runs later, with the others.

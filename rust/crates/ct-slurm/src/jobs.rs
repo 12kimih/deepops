@@ -8,7 +8,7 @@ use ct_text::{Json, number};
 use indexmap::IndexMap;
 
 use crate::gres::node_gpus;
-use crate::hosts::expand_ranges;
+use crate::hosts::{expand_ranges, hostnames};
 use crate::read::{Reply, num};
 use crate::states::{JobState, UNRUNNABLE};
 use crate::tables::QUERIES;
@@ -243,6 +243,21 @@ pub fn expected_cpus(job: &Json, threads: i64, select: Select) -> i64 {
     let gpus = Tres::parse(job.get("tres_req_str").text()).count("gres/gpu");
     let each = cpus_per_gpu(job) * if select.task_per_core { threads } else { 1 };
     cpus.max(gpus * each)
+}
+
+/// When the last of the jobs that hold each node ends, by their time limits; None for a job with
+/// no end. A node without a job is not in it.
+pub fn job_ends(jobs: &[Json]) -> IndexMap<String, Option<i64>> {
+    let mut out: IndexMap<String, Option<i64>> = IndexMap::new();
+    let holding = |job: &&Json| JobState::of(job.get("job_state")).holds();
+    for job in jobs.iter().filter(holding) {
+        let end = num(job.get("end_time")).filter(|&end| end != 0);
+        for node in hostnames(job.get("nodes").text()) {
+            let last = out.entry(node).or_insert(Some(0));
+            *last = last.zip(end).map(|(last, end)| last.max(end));
+        }
+    }
+    out
 }
 
 /// A partition's defaults for what a job does not ask, 0 for one it has not.

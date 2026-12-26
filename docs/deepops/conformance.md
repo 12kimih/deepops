@@ -101,7 +101,9 @@ upstreams:
   platforms the record was written for, `unaudited` the others, with
   `unaudited_reason`). A package taken from the distribution without a version pin is
   each platform's own package: its record uses `distro`, and a role ported to a new
-  platform needs the record read again for it, from that distribution's documents.
+  platform needs the record read again for it, from that distribution's documents. A
+  platform the role is still pending on may be named already: the documents are read
+  first, and the scenarios pass after.
   `packages` (a package name per platform of the record) with `upstream` (where its
   project's releases are published, as a pin's upstream line: `git` or `pypi`) lets
   `scripts/deepops/upstream.py --distro` show how far the distribution's version is
@@ -235,7 +237,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |
-| dcgm | DCGM (major in the package name) | `4` | 15 requirements |  |
+| dcgm | DCGM (major in the package name) | `4` | 16 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
@@ -284,7 +286,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
-| mariadb | MariaDB Server | `12.3` | 6 requirements |  |
+| mariadb | MariaDB Server | `12.3` | 7 requirements |  |
 | miniforge | Miniforge | `26.11.0-0` | 4 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |

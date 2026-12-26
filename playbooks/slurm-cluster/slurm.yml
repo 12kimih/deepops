@@ -11,6 +11,7 @@
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   roles:
+    - role: deploy_defaults  # deepops_deploy_holds, for the whole deploy (slurm-cluster.yml)
     - role: facts
   post_tasks:
     - name: Record what this play deployed
@@ -26,6 +27,8 @@
   become: true
   any_errors_fatal: true
   tags: [always]
+  roles:
+    - role: deploy_defaults  # deepops_deploy_holds
   tasks:
     - name: Check the installed Slurm version
       ansible.builtin.include_role:

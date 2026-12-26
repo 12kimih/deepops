@@ -1350,32 +1350,40 @@ tests:
               dashboard: "d/storage-person?"
               summary: "shared-data on nfs is past its warn level"
               description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) see it on the daily disk card and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
-  - name: a GPU node not diagnosed for four weeks of running diagnostics is overdue
+  - name: a GPU node not diagnosed for longer than its cluster's setting is overdue
     interval: 1d
     input_series:
-      - series: 'slurm_gpu_configured{host="m1",instance="m1:9100",node="g1",gpu_type="a10"}'
-        values: '8x40'
-      - series: 'slurm_gpu_configured{host="m1",instance="m1:9100",node="g2",gpu_type="a10"}'
-        values: '8x40'
+      - series: 'gpu_diag_idle_node_waiting_since_seconds{host="m1",instance="m1:9100",node="g1"}'
+        values: '0x40'
+      - series: 'gpu_diag_idle_node_waiting_since_seconds{host="m1",instance="m1:9100",node="g2"}'
+        values: '3369600x40'
       - series: 'gpu_diag_idle_node_last_success_timestamp_seconds{host="m1",instance="m1:9100",node="g2"}'
         values: '3369600x40'
-      - series: 'gpu_diag_idle_since_seconds{host="m1",instance="m1:9100"}'
-        values: '1x40'
+      - series: 'gpu_diag_idle_node_waiting_since_seconds{host="m2",instance="m2:9100",node="h1"}'
+        values: '0x40'
+      - series: 'gpu_diag_idle_node_reserved_from_seconds{host="m1",instance="m1:9100",node="g1"}'
+        values: '3542400x40'
+      - series: 'gpu_diag_idle_overdue_after_seconds{host="m1",instance="m1:9100"}'
+        values: '2419200x40'
+      - series: 'gpu_diag_idle_overdue_after_seconds{host="m2",instance="m2:9100"}'
+        values: '5184000x40'
     alert_rule_test:
-      - eval_time: 20d
+      - eval_time: 28d
         alertname: GpuDiagOverdue
       - eval_time: 40d
         alertname: GpuDiagOverdue
         exp_alerts:
-          - exp_labels: {node: g1, severity: warning}
+          - exp_labels: {host: m1, instance: "m1:9100", node: g1, severity: warning}
             exp_annotations:
-              evidence: "Last pass: never. Nodes the last pass found idle and due: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              evidence: "Last pass: never. Reserved from: 1970-02-11 00:00:00 +0000 UTC. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=g1&"
-              summary: "g1's GPUs have not been diagnosed for four weeks"
+              summary: "g1's GPUs have not been diagnosed for 40d 0h 0m 0s"
               description: >-
-                No weekly pass found it idle. Run the diagnostics in a quiet hour
-                (playbooks/utilities/gpu-diag.yml -e hostlist=g1 drains it first).
-  - name: the weekly pass stopping is reported; before the first pass nothing is
+                Neither idle nor reserved in all that time: out of service, busy with jobs that have no
+                time limit, its diagnosis failing to run, gpu_diag_idle_reserved_nodes 0, or too
+                many nodes waiting their turn for it. `sudo gpu-diag-idle run
+                /etc/gpu-diag-idle.json --node g1` on m1 says what keeps it, and puts it first.
+  - name: GPU diagnostics that stopped looking are reported; before the first look nothing is
     interval: 1d
     input_series:
       - series: 'gpu_diag_idle_last_success_timestamp_seconds{host="m1",instance="m1:9100"}'
@@ -1383,7 +1391,7 @@ tests:
       - series: 'gpu_diag_idle_last_success_timestamp_seconds{host="m2",instance="m2:9100"}'
         values: '0x12'
     alert_rule_test:
-      - eval_time: 5d
+      - eval_time: 1d
         alertname: GpuDiagNotRunning
       - eval_time: 10d
         alertname: GpuDiagNotRunning
@@ -1391,7 +1399,7 @@ tests:
           - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
             exp_annotations:
               evidence: "Last success: 9d 23h 59m 59s ago. Units: no data. Host up for: no data."
-              summary: "The weekly DCGM diagnostics have not run for 8 days on m1"
+              summary: "The DCGM diagnostics have looked at no GPU node for a day on m1"
               description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on m1."
 
   - name: an energy ledger that computed no day for two days warns; before its first day nothing does

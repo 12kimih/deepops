@@ -212,7 +212,7 @@ SOURCES = {
     "tmpfiles_age": r"tmpfiles_entries_since_seconds|deepops_tmpfiles_age_seconds",
     "shared_data": r"shared_data_\w+",  # the shared data's export, the bot's rounds (roles/shared_space)
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
-    "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)
+    "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the GPU diagnostics between jobs (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
     # What a rule ended on its own, each by the check that found it (cluster_tools.forbidden:
     # host_evidence, egress_metrics).

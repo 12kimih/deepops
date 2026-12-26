@@ -7,6 +7,7 @@ Capture on a Slurm client (read-only):
     sacctmgr --json show assoc > assoc.json;  scontrol --json show config > config.json
     sacct --json --clusters=all -a -S now-3days -E now > accounting.json
     sacctmgr --json show clusters > clusters.json
+    scontrol --all --json show reservations > reservations.json
 then run:  make_fixtures.py CAPTURE_DIR fixtures/slurm-<release>
 Only the files the capture holds are written, so a part can be refreshed alone.
 
@@ -90,11 +91,12 @@ ASSOC_FIELDS = ("cluster", "account", "parent_account", "user", "qos", "default"
 # queries are checked against this one capture (test_slurm FIXTURE_FILE).
 ACCOUNTING_FIELDS = tuple(dict.fromkeys(FIELDS["accounting"] + FIELDS["usage"]))
 STEP_FIELDS = ("step", "state")
+RESERVATION_FIELDS = ("name", "node_list", "start_time", "end_time", "flags")
 ACCOUNTING_KEPT = 12  # each record carries its steps' TRES lists
 STEPS_KEPT = 4  # the first of a job's steps: a job of many srun steps would swell the file
 STEP_NAMES = {"batch", "extern", "interactive"}  # Slurm's own; others are commands
 JOBS_KEPT = 40
-FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting", "config", "clusters")
+FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting", "config", "clusters", "reservations")
 
 
 def _whole(name):
@@ -253,6 +255,13 @@ def main(src, dst):
             ]
         },
         "accounting": lambda d: {"jobs": accounting_jobs(accounting)},
+        # Each reservation's times; its own name and nodes would be the site's.
+        "reservations": lambda d: {
+            "reservations": [
+                dict(pick(r, RESERVATION_FIELDS), name=f"resv{i + 1}", node_list=f"gpu{i + 1}")
+                for i, r in enumerate(d["reservations"])
+            ]
+        },
         # Each cluster's name, and whether a controller serves it: its address goes.
         "clusters": lambda d: {
             "clusters": [

@@ -63,6 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import cuda_releases  # noqa: E402
 import image_pins  # noqa: E402
+import platforms  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -331,8 +332,9 @@ _UBUNTU = "http://archive.ubuntu.com/ubuntu/dists/{suite}/{component}/binary-amd
 _ROCKY = "https://dl.rockylinux.org/pub/rocky/{release}/{repo}/x86_64/os/"
 _EPEL = "https://dl.fedoraproject.org/pub/epel/{release}/Everything/x86_64/"
 ARCHIVES = {
-    "ubuntu-24.04": [_UBUNTU.format(suite=s, component=c)
-                     for s in ("noble", "noble-updates", "noble-security") for c in ("main", "universe")],
+    **{key: [_UBUNTU.format(suite=entry["release"] + pocket, component=c)
+             for pocket in ("", "-updates", "-security") for c in ("main", "universe")]
+       for key, entry in platforms.table().items() if key.startswith("ubuntu-")},
     **{f"rocky-{r}": [_ROCKY.format(release=r, repo=repo) for repo in ("BaseOS", "AppStream", "CRB")]
        + [_EPEL.format(release=r)] for r in ("9", "10")},
 }  # fmt: skip

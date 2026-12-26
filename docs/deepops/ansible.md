@@ -149,7 +149,10 @@ dnf with their own arguments (`use: apt` or `use: dnf`; without it the host's pa
 manager, as `ansible.builtin.package` picks it). Under `--check` a repository the same run
 adds (`roles/package_repos`) is neither written nor indexed, so its packages are still
 unknown; the install then shows as the change it will be ("would install X from Y")
-instead of failing the preview. And every install names its packages for the host's
+instead of failing the preview. Where it matters what the run would remove (the database
+server's upgrade), the preview resolves against a throwaway copy of the host's repositories
+with that one in it (`roles/package_repos`, `tasks_from: preview`) and lists the whole
+transaction. And every install names its packages for the host's
 record, so no role lists them a second time
 ([component state](component-state.md#the-packages-a-role-installs)). Removing a
 package, refreshing the index and upgrading what is installed stay the modules'.

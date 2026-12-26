@@ -43,7 +43,10 @@ ones that were not there), executed or listed. What it read is kept by what it i
                         under one name, whichever login session it is
   the scratch root      nothing: other runs' throwaway directories, the check slots,
                         this cache (a step's own scratch is the run's, left out too)
-  everything else       .venv, collections, the interpreters, /etc, the home directory:
+  the environment       .venv, wherever the run has it (a worktree's link, or the
+                        repository's for a commit hook's tree, UV_PROJECT_ENVIRONMENT):
+                        one place, each file by size, modification time and inode
+  everything else       collections, the interpreters, /etc, the home directory:
                         by type, size, modification time and inode; a listed directory by
                         its names
 
@@ -108,7 +111,7 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
-FORMAT = 2
+FORMAT = 3
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -596,6 +599,11 @@ class Places:
         self.commits = commits or {}  # submodule -> the commit its checkout holds, unchanged
         self.untracked = set(untracked)
         self.scratch = os.path.realpath(cache_dir().parent)
+        # The Python environment under each name a step meets it by: the tree's .venv and
+        # the one uv was told to use.
+        named = os.environ.get("UV_PROJECT_ENVIRONMENT")
+        self.venvs = [p for p in (os.path.join(tree, ".venv"), named and os.path.abspath(named)) if p]
+        self.venv = next((os.path.realpath(p) for p in self.venvs if os.path.isdir(p)), None)
         self.dirs = set()
         for rel in self.index:
             parts = rel.split("/")
@@ -750,6 +758,17 @@ class Places:
         for label, top in self.configs.items():
             if _under(path, top):
                 return (label, path[len(top) + 1 :])
+        # The tree's config/, a link to one of them, by the same names as that one.
+        link = os.path.join(self.tree, "config")
+        if path != link and _under(path, link):
+            for label, top in self.configs.items():
+                if os.path.realpath(link) == top:
+                    return (label, path[len(link) + 1 :])
+        # In it, one place by any name; whether the tree itself has a .venv is the tree's.
+        if self.venv and path != os.path.join(self.tree, ".venv"):
+            for top in (*self.venvs, self.venv):
+                if _under(path, top):
+                    return ("V", path[len(top) + 1 :])
         if _under(path, self.tree):
             rest = path[len(self.tree) + 1 :]
             if rest == ".git" or rest.startswith(".git/"):
@@ -788,6 +807,11 @@ class Places:
             if kind == "v":
                 return _head(os.path.join(top, rest))
             return _content(os.path.join(top, rest), kind)
+        if label == "V":
+            if not rest and kind == "s":
+                return "d"  # the environment itself: what is read in it counts
+            full = os.path.join(self.venv, rest) if self.venv else rest
+            return _content(full, kind) if kind == "l" else _meta(full, kind)
         if label == "P":
             if rest == "/proc" and kind == "l":
                 return "n:"  # the processes of the moment
@@ -817,6 +841,10 @@ class Places:
                     for label, top in self.configs.items():
                         if to == top:
                             return f"L:<{label}>"
+                    # Where it leads, not its text: a hook's tree links to the
+                    # checkout's own link to the clone's collections.
+                    if os.path.exists(full):
+                        return f"L:{to}|" + _meta(to, kind)
                 return _meta(full, kind)
             return "-"
         if rel in self.index:
@@ -1082,8 +1110,9 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
         found[(label, rest, "l")] = places.state(label, rest, "l")
     floor = started_ns - 2_000_000_000
     for (label, rest, kind), state in found.items():
-        if label == "O":
-            m = _mtime(state if kind != "l" else _meta(rest, "l"))
+        if label in ("O", "V"):
+            full = rest if label == "O" else os.path.join(places.venv, rest)
+            m = _mtime(state if kind != "l" else _meta(full, "l"))
             if m is not None and m >= floor:
                 problems.append(f"{rest} changed while it ran")
         elif label == "T" and planned_ns and kind == "s" and state not in ("-", "d"):
@@ -1267,6 +1296,15 @@ def normalize(text, places):
     return text
 
 
+# check.sh's unit steps drop each GIT_* variable the run has: none of them reaches the
+# step, and which there were (a commit hook's, an agent's GIT_EDITOR) is not the step's.
+DROPS_GIT = re.compile(r"^env((?: -u GIT_\w+)+)(?= )")
+
+
+def without_git(command):
+    return DROPS_GIT.sub("env", command)
+
+
 def environment_key(places):
     env = {k: normalize(v, places) for k, v in os.environ.items() if not VOLATILE_ENV.match(k)}
     if "DEEPOPS_CONFIG_DIR" in os.environ and os.environ["DEEPOPS_CONFIG_DIR"] != "none":
@@ -1294,15 +1332,15 @@ def group(label, rest):
     """The chunk an input goes in: inputs that steps share go together, so each chunk is
     kept once and judged once a run (the interpreter's modules, a package's, a role's)."""
     parts = rest.split("/")
-    if label == "O":
+    if label in ("O", "V"):
         for marker in ("site-packages", "dist-packages"):
             if marker in parts:
                 i = parts.index(marker)
-                return "O" + "/".join(parts[: i + 2])
+                return label + "/".join(parts[: i + 2])
         for i in range(1, len(parts) - 1):
             if parts[i - 1] == "lib" and parts[i].startswith("python"):
-                return "O" + "/".join(parts[: i + 2])
-        return "O" + "/".join(parts[:4])
+                return label + "/".join(parts[: i + 2])
+        return label + "/".join(parts[:4])
     return label + ":" + "/".join(parts[:2])
 
 
@@ -1376,7 +1414,7 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
     notes_dir = state_dir / "notes"
     notes_dir.mkdir(exist_ok=True)
     for i, (name, command) in enumerate(pairs):
-        key = step_key(normalize(command, places), env, runner)
+        key = step_key(without_git(normalize(command, places)), env, runner)
         keys.append(key)
         if any(re.search(pattern, name) for pattern in UNCACHED):
             words.append("plain")

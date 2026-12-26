@@ -270,7 +270,7 @@ groups:
         expr: |
           max by (host, gpu) (ALERTS{gpu_fault="yes", alertstate="firing"})
           or 0 * max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)
-      # The weekly DCGM diagnostics on idle GPU nodes (roles/gpu_diag_idle). A failure is
+      # The DCGM diagnostics of each GPU node between its jobs (roles/gpu_diag_idle). A failure is
       # confirmed by a rerun before it counts; with gpu_diag_idle_drain_on_failure the node
       # is drained with the reason "gpu-diag: <tests>", which only an administrator lifts.
       - alert: GpuDiagFailed
@@ -297,7 +297,7 @@ groups:
         annotations:
           summary: "DCGM diagnostics on {{ $labels.node }} failed ({{ $labels.tests }}), then passed on the rerun"
           description: >-
-            The node stays in service. A repeat next week points at the hardware: the raw
+            The node stays in service. A repeat at its next diagnosis points at the hardware: the raw
             result is /var/lib/gpu-diag-idle/raw/{{ $labels.node }}.json on {{ $labels.host }}.
           # dashboard: gpus('node')
           # evidence: fact('Failed tests: {tests}');
@@ -310,47 +310,46 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The weekly DCGM diagnostics could not run on {{ $labels.node }}"
+          summary: "The DCGM diagnostics could not run on {{ $labels.node }}"
           description: >-
             A problem of the tool (the host engine, a timeout, output it cannot read), not a
-            GPU verdict, so the node was not drained: `journalctl -u gpu-diag-idle` on
-            {{ $labels.host }}.
+            GPU verdict, so the node was not drained; it is tried again after a day:
+            `journalctl -u gpu-diag-idle` on {{ $labels.host }}.
           # dashboard: gpus('node')
           # evidence: rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
           #   slurm_node('node');
           #   units('gpu-diag-idle|nvidia-dcgm|dcgm')
           evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.node }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # A GPU node no pass found idle for four weeks, counted once the diagnostics have run
-      # that long: from the first pass, not from the deploy.
+      # A GPU node past gpu_diag_idle_overdue_days (roles/gpu_diag_idle, published beside it)
+      # since its last diagnosis, or since the diagnostics first saw it.
       - alert: GpuDiagOverdue
         expr: |
-          (
-            max by (node) (slurm_gpu_configured)
-            unless on (node) (time() - gpu_diag_idle_node_last_success_timestamp_seconds < 28 * 86400)
-          )
-          and on () (gpu_diag_idle_since_seconds > 0
-                     and time() - gpu_diag_idle_since_seconds > 28 * 86400)
+          time() - gpu_diag_idle_node_waiting_since_seconds
+            > on (host) group_left () gpu_diag_idle_overdue_after_seconds
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.node }}'s GPUs have not been diagnosed for four weeks"
+          summary: "{{ $labels.node }}'s GPUs have not been diagnosed for {{ $value | humanizeDuration }}"
           description: >-
-            No weekly pass found it idle. Run the diagnostics in a quiet hour
-            (playbooks/utilities/gpu-diag.yml -e hostlist={{ $labels.node }} drains it first).
+            Neither idle nor reserved in all that time: out of service, busy with jobs that have no
+            time limit, its diagnosis failing to run, gpu_diag_idle_reserved_nodes 0, or too
+            many nodes waiting their turn for it. `sudo gpu-diag-idle run
+            /etc/gpu-diag-idle.json --node {{ $labels.node }}` on {{ $labels.host }} says what
+            keeps it, and puts it first.
           # dashboard: gpus('node')
           # evidence: rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
-          #   rows('Nodes the last pass found idle and due', 'gpu_diag_idle_found_nodes', '{value}');
+          #   rows('Reserved from', 'gpu_diag_idle_node_reserved_from_seconds{node=%q}', '{value:time}', by='node', none='not reserved');
           #   slurm_node('node');
           #   node_jobs('node')
-          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Nodes the last pass found idle and due: {{ with query `gpu_diag_idle_found_nodes` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Reserved from: {{ with printf `gpu_diag_idle_node_reserved_from_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}not reserved{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.node }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuDiagNotRunning
-        expr: gpu_diag_idle_last_success_timestamp_seconds > 0 and time() - gpu_diag_idle_last_success_timestamp_seconds > 8 * 86400
+        expr: gpu_diag_idle_last_success_timestamp_seconds > 0 and time() - gpu_diag_idle_last_success_timestamp_seconds > 86400
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The weekly DCGM diagnostics have not run for 8 days on {{ $labels.host }}"
+          summary: "The DCGM diagnostics have looked at no GPU node for a day on {{ $labels.host }}"
           description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on {{ $labels.host }}."
           # dashboard: none()
           # evidence: stale('gpu-diag-idle', 'gpu_diag_idle_last_success_timestamp_seconds')

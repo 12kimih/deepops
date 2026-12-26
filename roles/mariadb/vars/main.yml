@@ -1,11 +1,16 @@
 ---
-# MariaDB's repository as its documentation sets it up (roles/package_repos tasks_from:
-# repo): its signing key, whose fingerprint its page on the keys lists, checked by checksum.
+# MariaDB's repository as its own setup script writes it (mariadb_repo_setup; roles/
+# package_repos tasks_from: repo): MariaDB's download server, the major release by number
+# (never $releasever, which the script dropped as ambiguous). The addresses its repository
+# configuration tool gives (deb.mariadb.org, rpm.mariadb.org) send each request on to some
+# mirror, one of which took 25 s and more to answer nothing (2026-12-26). Its signing key,
+# whose fingerprint its page on the keys lists, is checked by checksum.
 mariadb_repo:
   name: mariadb
   uris: >-
-    {{ 'https://deb.mariadb.org/' ~ mariadb_branch ~ '/ubuntu' if ansible_facts.os_family == 'Debian'
-       else 'https://rpm.mariadb.org/' ~ mariadb_branch ~ '/rhel/$releasever/$basearch' }}
+    {{ 'https://dlm.mariadb.com/repo/mariadb-server/' ~ mariadb_branch
+       ~ ('/repo/ubuntu' if ansible_facts.os_family == 'Debian'
+          else '/yum/rhel/' ~ ansible_facts.distribution_major_version ~ '/$basearch') }}
   components: [main]
   key_url: https://supplychain.mariadb.com/MariaDB-Server-GPG-KEY
   key_checksum: "sha256:00adb387f4c12e8982cfc28165d225695621494354cd58108c6845063bfb74b5"

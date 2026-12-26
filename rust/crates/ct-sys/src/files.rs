@@ -187,13 +187,13 @@ const LOCK_LOOK: Duration = Duration::from_millis(200);
 /// as long as it takes. The holder's words (who, its PID, since when) are written into the
 /// lock file. Every writer of a state file holds it around its load, act and save.
 pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Failure> {
-    let mut name = std::path::absolute(path)
-        .map_err(|error| Failure::file(path, error))?
-        .into_os_string();
+    let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let lock_path = PathBuf::from(name);
     let failed = |error| Failure::file(&lock_path, error);
-    if let Some(directory) = lock_path.parent() {
+    // The directory by its whole name, the lock by the name given: a failure says which.
+    let whole = std::path::absolute(&lock_path).map_err(failed)?;
+    if let Some(directory) = whole.parent() {
         fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
     }
     let options = OpenOptions::new()

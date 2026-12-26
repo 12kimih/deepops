@@ -9,7 +9,9 @@
 # The worktree's index holds <tree-ish> (HEAD stays the repository's), so `git diff
 # --cached` there is what is being committed. What the checks read but no commit holds
 # is linked from <repository>: the Kubespray checkout and the Galaxy content, which
-# only their installers change. The site config, when it is a checkout of its own, is
+# only their installers change, and the Python environment, as a worktree has it
+# (scripts/deepops/worktree.py): a step that finds .venv there finds it here, and its pass
+# there is one here (scripts/deepops/check_cache.py). The site config, when it is a checkout of its own, is
 # its committed HEAD in a throwaway worktree of its own beside the tree: linked, the
 # checks read its working files, which a peer edits in a shared clone, so one commit's
 # check judged pages and settings no commit held, and passed once the peer was done.
@@ -24,7 +26,7 @@ export_tree() {
     git -C "${repo}" worktree add --quiet --lock --reason "$(scratch_worktree_reason)" --detach --no-checkout "${dir}" HEAD
     git -C "${dir}" read-tree "${tree}"
     git -C "${dir}" checkout-index --all --force
-    for path in submodules/kubespray roles/galaxy collections config; do
+    for path in submodules/kubespray roles/galaxy collections .venv config; do
         if [ -e "${repo}/${path}" ]; then
             rmdir "${dir}/${path}" 2>/dev/null || true  # an empty submodule directory
             if [ -e "${dir}/${path}" ]; then

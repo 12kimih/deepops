@@ -40,6 +40,8 @@ pub enum Kind {
     Partitions,
     Jobs,
     JobsDetail,
+    /// Those of every partition and person, begun or to begin.
+    Reservations,
     Qos,
     Config,
     Associations,
@@ -55,6 +57,7 @@ impl Kind {
             Kind::Partitions => "partitions",
             Kind::Jobs => "jobs",
             Kind::JobsDetail => "jobs_detail",
+            Kind::Reservations => "reservations",
             Kind::Qos => "qos",
             Kind::Config => "config",
             Kind::Associations => "associations",

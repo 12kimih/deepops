@@ -82,6 +82,10 @@
     state: absent
   when: miniforge_condarc | length == 0
 
+- name: Save what mamba gives a shell
+  ansible.builtin.include_tasks: mamba_hook.yml
+  when: not ansible_check_mode or miniforge_done.stat.exists
+
 - name: Write the module
   ansible.builtin.template:
     src: miniforge.lua.j2
@@ -108,7 +112,7 @@
       - -l
       - -c
       - >-
-        module load miniforge/{{ miniforge_version }} && conda activate base
+        module load miniforge/{{ miniforge_version }} && conda activate base && mamba --version
         && test "$CONDA_PREFIX" = {{ miniforge_prefix | quote }} && conda deactivate
         && bash -c 'module load miniforge/{{ miniforge_version }} && conda activate base && conda --version'
   register: miniforge_check
