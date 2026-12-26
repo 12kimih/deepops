@@ -5,6 +5,8 @@ rule cluster_tools.host_evidence judges; the rule's text is evaluated by Ansible
 here and read back by the collector, and the role's own check passes and refuses."""
 
 import json
+import os
+import pwd
 import subprocess
 import sys
 import tempfile
@@ -81,6 +83,26 @@ class Rule(unittest.TestCase):
             rc, text = play(check, bad)
             self.assertNotEqual(rc, 0, bad)
             self.assertIn("node_user_policy_jobs_only_users is a list", text)
+
+
+class Connects(unittest.TestCase):
+    def test_a_deploy_whose_own_account_the_rule_would_end_is_refused(self):
+        """sshd's process of the account Ansible connected as was ended as one outside every job:
+        both nodes were unreachable in the middle of a first deploy."""
+        check = [task("Keep the deploy's own connection on a jobs-only host")]
+        me = pwd.getpwuid(os.getuid())
+        base = {"node_user_policy_jobs_only": True, "deepops_image_build": False, "ansible_user": me.pw_name,
+                "people_uid_min": me.pw_uid, "people_uid_max": me.pw_uid, "ansible_become": False}  # fmt: skip
+        rc, text = play(check, {**base, "node_user_policy_jobs_only_users": ["alice"]})
+        self.assertNotEqual(rc, 0, text)
+        self.assertIn(f"Ansible connects as {me.pw_name}", " ".join(text.split()))
+        self.assertEqual(play(check, {**base, "node_user_policy_jobs_only_users": [me.pw_name]})[0], 0)
+        system = {**base, "people_uid_min": me.pw_uid + 1, "people_uid_max": me.pw_uid + 2}
+        self.assertEqual(
+            play(check, {**system, "node_user_policy_jobs_only_users": ["alice"]})[0], 0, "no person's"
+        )
+        elsewhere = {**base, "node_user_policy_jobs_only": False, "node_user_policy_jobs_only_users": []}
+        self.assertEqual(play(check, elsewhere)[0], 0)
 
 
 class Doors(unittest.TestCase):
