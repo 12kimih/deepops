@@ -92,6 +92,19 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.kinds(found), [("idle", "bash", 2)])
         self.assertIn("no login of its owner for 1d 1h", found[0].reason)
 
+    def test_time_nobody_watched_counts_for_no_span(self):
+        # The rule did not run for 25 h: its owner was logged in until a minute ago, for
+        # all it knows, and their waiting program was ended as one left a day ago.
+        keys = [self.h.process(10, 1, "bash")]
+        state = state_of(26 * HOUR, 26 * HOUR, keys, since_ago=26 * HOUR)
+        state["procs"][keys[0]]["at"] = NOW - 25 * HOUR
+        self.assertEqual(self.judge(state), [])
+        self.assertEqual(state["seen"][str(UID)], NOW - HOUR, "what was seen before the gap counts")
+        # The span goes on from there: 23 h later it is a day.
+        state["procs"][keys[0]]["at"] = NOW - 60
+        state["seen"][str(UID)] = state["procs"][keys[0]]["busy"] = NOW - 24 * HOUR
+        self.assertEqual(self.kinds(self.judge(state)), [("idle", "bash", 1)])
+
     def test_idle_waits_for_its_span(self):
         keys = [self.h.process(10, 1, "bash")]
         self.assertEqual(self.judge(state_of(23 * HOUR, 25 * HOUR, keys)), [])  # back 23h ago

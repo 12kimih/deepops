@@ -55,7 +55,9 @@ of an sshd session. Used no CPU: its tree (the process and every descendant, wit
 CPU of the children each reaped) used less than CPU_PERCENT of one CPU in every run's
 interval since then (STATE remembers the tree's CPU time and when it last ran above it).
 A person's presence and a multiplexer's clients are remembered in STATE too: on the first
-run a host knows nothing, so every span starts then, never earlier.
+run a host knows nothing, so every span starts then, never earlier. Time the rule did not
+run (GAP: the watch stopped, its host suspended) counts for no span either: a login of
+those hours was seen by nobody.
 
 Mode report: everything is found, published and written to the record (a line in this
 unit's journal, the rule, the kind and the reason, once when a process first crosses
@@ -119,6 +121,8 @@ USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
 MANAGER = re.compile(r"/user\.slice/user-\d+\.slice/user@\d+\.service(?:/|$)")
 TIMEOUT = 15
 HOUR = 3600.0
+# Seconds without a run after which the time between is not counted (a run is each minute).
+GAP = 600
 
 
 @dataclass
@@ -289,6 +293,21 @@ def load_state(path):
     }
 
 
+def leave_out(state, now):
+    """STATE with the time since the last run left out of every span, where that was more
+    than GAP ago: who logged in meanwhile, and what worked, nobody saw."""
+    gap = now - max((p.get("at", now) for p in state["procs"].values()), default=now)
+    if gap <= GAP:
+        return
+    for times in (state["seen"], state["clients"]):
+        for name in times:
+            times[name] = min(now, float(times[name]) + gap)
+    for p in state["procs"].values():
+        for name in ("busy", "since"):
+            if name in p:
+                p[name] = min(now, p[name] + gap)
+
+
 def ended_login(uid, ended_logins, today):
     """The day UID's login ended ("YYYY-MM-DD", ENDED_LOGINS, the roster's), or None."""
     day = ended_logins.get(str(uid))
@@ -302,6 +321,7 @@ def judge(cfg, procs, present, state, now, ended_logins=None, today=None, homes=
     low, high = map(int, cfg["people_uids"])
     today = today or dates.day(now)
     ended_logins = ended_logins or {}
+    leave_out(state, now)
     fraction = cfg["cpu_percent"] / 100.0
     people = {p.pid: p for p in procs.values() if low <= p.uid <= high and USER_SLICE.search(p.cgroup)
               and job_cgroup.classify(p.cgroup)[0] == "none"}  # fmt: skip
