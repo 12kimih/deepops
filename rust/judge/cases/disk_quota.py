@@ -404,7 +404,7 @@ def limits():
     reports = {
         "nothing": "", "a head alone": HEAD, "blank lines": "\n" + USED, "a blank line within": USED.replace("#5002", "\n#5002"),
         "a column less": USED.replace("BlockHardLimit,", "", 1), "two columns less": USED.replace("BlockHardLimit,", "", 1).replace("FileUsed", "Files"),
-        "quoted fields": USED.replace("ok,ok,", '"o""k, x",ok,'), "a row cut short": USED + "#5003,ok,ok,5\n", "a row too long": USED.replace("2,\n", "2,,x,y\n"),
+        "quoted fields": USED.replace("ok,ok,", '"o""k, x",ok,'), "a row cut short": USED + "#5003,ok,ok,5\n", "a row cut at its end": USED + "#5003,ok,ok,5,0,0,,1,0,7", "a row too long": USED.replace("2,\n", "2,,x,y\n"),
         "no figure": USED.replace(",8,0,9,", ",,,,"), "a word for a figure": USED.replace(",8,0,9,", ",8,x,9,"), "a name twice": USED + "#5001,ok,ok,1,0,2,,3,0,4,\nalice,ok,ok,2,0,3,,4,0,5,\n",
         "no name": USED + ",ok,ok,1,0,2,,3,0,4,\n#,ok,ok,1,0,2,,3,0,4,\n", "names": USED.replace("#5001", "alice").replace("#4242", "##svc2"), "carriage returns": USED.replace("\n", "\r\n"),
         "projects": USED.replace("User", "Project", 1), "a head of another name": USED.replace("User", "Login", 1), "an uid past any": USED + "#4294967295,ok,ok,1,0,2,,3,0,4,\n",
@@ -570,6 +570,24 @@ def failures():
                         run(f"{command} {way}: {action}", action, both, says=answers(more={command: text}))
                     )
     once = 'case "$3" in\nalice) exit 1;;\nesac\n'
+    # What later steps stand on, and a turning on that fails where the question before it is answered.
+    asks = 'case "$1" in -p*) echo "is ANSWER"; exit 1;; *) exit 5;; esac\n'
+    for command, answer in (("quotacheck", "off"), ("quotaon", "off"), ("quotaoff", "on")):
+        text = asks.replace("ANSWER", answer) if command == "quotaon" else "exit 5\n"
+        for action in ACTIONS:
+            found.append(
+                run(
+                    f"{command} fails, the quotas {answer}: {action}",
+                    action,
+                    both,
+                    says=answers(on=answer, more={command: text}),
+                    files={"home/aquota.user": "x"},
+                )
+            )
+    text = 'case "$1" in -pu) echo "is on";; -p*) echo "is off";; *) exit 5;; esac\n'
+    found.append(
+        run("quotas of projects cannot be turned on", "apply", both, says=answers(more={"quotaon": text}))
+    )
     for action in ACTIONS:
         found.append(
             run(f"setquota fails for one: {action}", action, both, says=answers(more={"setquota": once}))
@@ -631,7 +649,7 @@ def failures():
     found.append(run("no directory for the metrics", "metrics", {**both, "textfile": "{dir}/gone/x.prom"}))
     found.append(run("a directory for the metrics' file", "metrics", {**both, "textfile": "{dir}/out"}))
     found.append(run("the quota file goes first", "remove", config(filesystems={HOME: LIMITS}), files={"home/aquota.user": "x"},
-                     host=lambda directory: ["at\tunlink\taquota.user\t1\trun\trm home/aquota.user", *host(directory)]))  # fmt: skip
+                     host=lambda directory: ["at\tunlink\taquota.user\t1\trun\t/usr/bin/rm home/aquota.user", *host(directory)]))  # fmt: skip
     found.append(run("the quota file cannot be removed", "remove", config(filesystems={HOME: LIMITS}), files={"home/aquota.user": "x"},
                      host=lambda directory: ["at\tunlink\taquota.user\t1\terrno\t1", *host(directory)]))  # fmt: skip
     for action in (*ACTIONS, "scan"):
@@ -908,7 +926,7 @@ def scans():
             "scan",
             walk,
             prepare=tree,
-            host=lambda directory: ["at\tlist\told\t1\trun\trm -r home/alice/old", *host(directory)],
+            host=lambda directory: ["at\tlist\told\t1\trun\t/usr/bin/rm -r home/alice/old", *host(directory)],
         )
     )
     found.append(
@@ -1014,6 +1032,12 @@ def made_up():
 
 
 BREAKS = [
+    ("disk_quota", "if text.startswith(NEEDED):", "if False:"),
+    ("disk_quota", "return OK if whole else 1", "return OK"),
+    ("disk_quota", "            whole = False\n    return whole", "            return False\n    return whole"),
+    ("disk_quota", "        if check:\n            continue\n", ""),
+    ("disk_quota", "if None in row.values() or not all(row[col] for col in REPORT_COLUMNS):", "if None in row.values():"),
+    ("disk_quota", "if None in row.values() or not all(row[col] for col in REPORT_COLUMNS):", "if not all(row[col] for col in REPORT_COLUMNS):"),
     ("disk_quota", "return round(n, digits - len(str(n))) if n else 0", "return round(n, digits - len(str(n)) + 1) if n else 0"),
     ("disk_quota", '<= now < int(exc["until"])', '<= now <= int(exc["until"])'),
     ("disk_quota", "block = -(-block // block_kib) * block_kib", "block = block // block_kib * block_kib"),
@@ -1038,7 +1062,6 @@ BREAKS = [
     ("disk_quota", 'if attrs.get("perfilesetQuotas", "no") != "no":', "if False:"),
     ("disk_quota", "if own and own != mount:", "if False:"),
     ("disk_quota", 'if "user" not in enforced.split(";"):', 'if "user" not in enforced and enforced != "none":'),
-    ("disk_quota", "            if not check:\n                action()", "            action()"),
     ("disk_quota", "(st.f_blocks - st.f_bfree)", "(st.f_blocks - st.f_bavail)"),
     ("disk_increase", "if len(now_running) < rule[\"places\"] and", "if"),
     ("disk_increase", "now - r[\"started\"] >= rule[\"guaranteed_days\"] * DAY", "now - r[\"started\"] > rule[\"guaranteed_days\"] * DAY"),

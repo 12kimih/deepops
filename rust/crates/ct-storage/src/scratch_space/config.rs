@@ -144,9 +144,11 @@ impl Config {
         if stale_days < 1 || grace_days < 1 {
             return Err(wrong("stale_days and grace_days are 1 or more"));
         }
-        let (root, projects) = (text("root"), text("projects"));
+        // A slash at the end is no part of the name: nothing would count as below the root.
+        let directory = |key: &str| text(key).trim_end_matches('/').to_owned();
+        let (root, projects) = (directory("root"), directory("projects"));
         if !(root.starts_with('/') && projects.starts_with('/')) {
-            return Err(wrong("root and projects are absolute paths"));
+            return Err(wrong("root and projects are absolute paths below /"));
         }
         let removed = text("removed");
         if !removed.is_empty() && !removed.starts_with('/') {

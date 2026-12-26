@@ -42,8 +42,10 @@ fn shown(original: Option<&str>) -> String {
     original.map_or_else(|| "None".to_owned(), names::repr)
 }
 
+/// The words of a request as a shell would split them.
 fn words(original: Option<&str>) -> Result<Vec<String>, Error> {
-    shell_words(original.unwrap_or_default()).map_err(|error| Error::Broken(error.to_string()))
+    shell_words(original.unwrap_or_default())
+        .map_err(|error| Error::Refused(format!("not a request: {}: {error}", shown(original))))
 }
 
 /// A service's request as words. `arity` has each operation the bot may ask for, with how many
@@ -138,8 +140,6 @@ fn argv(path: &str, mut file: File) -> Result<Vec<String>, Error> {
             .iter()
             .map(|word| word.as_str().map(str::to_owned))
             .collect(),
-        // BUG(port): a text for the list of words is taken as a list of its letters.
-        Json::Str(text) => Some(text.chars().map(String::from).collect()),
         _ => None,
     };
     argv.filter(|argv| argv.first().is_some_and(|program| program.starts_with('/')))
@@ -276,12 +276,8 @@ fn serve(directory: &str, only: &[String]) -> Result<u8, Error> {
         output::write(&(dumps(&answer, Style::default()) + "\n")).map_err(Error::Other)?;
         return Ok(OK);
     }
-    let refused = |error| match error {
-        Error::Broken(why) => Error::Refused(why),
-        other => other,
-    };
     if !only.is_empty() {
-        let words = words(Some(&original)).map_err(refused)?;
+        let words = words(Some(&original))?;
         if !allowed(words.first().map_or("", String::as_str)) {
             return Err(Error::Refused(format!(
                 "not a request this key may make: {}",
@@ -289,7 +285,6 @@ fn serve(directory: &str, only: &[String]) -> Result<u8, Error> {
             )));
         }
     }
-    words(Some(&original)).map_err(refused)?;
     let service = resolve(directory, &original, ROOT)?;
     let request = names::os(&service.request);
     let environment = [

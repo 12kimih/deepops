@@ -272,7 +272,6 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
-| bot_serve: a service file that is JSON but no object | a traceback, also for `offers` of the others | that service is refused | as the first row |
 | the User-Agent of a request | `Python-urllib/3.x` | `deepops` | - |
 
 Not judged: a live Slurm of thousands of jobs, a shared read's socket that answers, HTTPS and proxies,
@@ -317,10 +316,10 @@ and finds a directory's account through NSS on each. A build for musl does not f
 <!-- port_map.py: begin -->
 | Wave | Package | Lines | Crates | Stands on | Why Rust helps |
 |---|---|---|---|---|---|
-| 0 | base | 5,455 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
+| 0 | base | 5,459 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
 | 1 | queue | 1,629 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
 | 1 | notify | 4,062 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
-| 1 | storage | 6,041 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
+| 1 | storage | 6,091 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 5,924 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,747 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,493 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
@@ -339,11 +338,11 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | bans | 139 | operations | bot_serve, cli, exits, proc | `tool_modules.py` | Python |
 | blockdev | 70 | base | - | - | ported |
 | bmc_reachability | 161 | devices | cli, config, exits, files, prom | `validate_monitoring.py` | Python |
-| bot_serve | 136 | storage | exits, proc | - | ported |
+| bot_serve | 151 | storage | exits, proc | - | ported |
 | cards | 356 | notify | earlier_titles, emoji, i18n, rich, rules, site, slack | `terms.py`, `site_facts.py` | Python |
 | cleanup | 361 | base | fstypes, prom | `storage_person.py`, `validate_monitoring.py` | ported |
 | cli | 586 | base | exits, i18n, render, site | `site_facts.py` | ported |
-| config | 158 | base | exits | `enforcement.py` | ported |
+| config | 162 | base | exits | `enforcement.py` | ported |
 | container_conf | 71 | hosts | - | - | Python |
 | container_gc | 430 | hosts | cleanup, cli, config, container_conf, enforcement, exits, files, proc, procfs, prom | `blocks.py` | Python |
 | cpus | 127 | devices | - | `user_environment.py`, `molecule.py`, `test_user_paths.py`, `validate_user_paths.py` | Python |
@@ -351,7 +350,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | dcgm_diag | 137 | devices | cli, exits, proc | - | Python |
 | deepops_marks | 49 | hosts | - | `host_audit.py`, `component_record.py`, `marked_file.py` | Python |
 | disk_increase | 261 | storage | bot_serve, config, exits, state | - | ported |
-| disk_quota | 1,195 | storage | cleanup, cli, config, disk_increase, exits, files, proc, prom, sizes, state, storage_scale | `mounts.py`, `sizes.py`, `site_facts.py` | ported |
+| disk_quota | 1,217 | storage | cleanup, cli, config, disk_increase, exits, files, proc, prom, sizes, state, storage_scale | `mounts.py`, `sizes.py`, `site_facts.py` | ported |
 | disk_report | 745 | usage | cards, dates, i18n, prom, render, rules, site, slack | - | Python |
 | disk_usage | 415 | usage | cli, disk_report, exits, io_report, render, rules, scratch_space, usage | `storage_person.py` | Python |
 | docker_containers | 155 | hosts | accounts, forbidden, unix_http | - | Python |
@@ -423,7 +422,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | rich | 618 | notify | - | `notices.py` | Python |
 | rolling_updates | 526 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | Python |
 | rules | 1,206 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | Python |
-| scratch_space | 1,341 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | ported |
+| scratch_space | 1,354 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | ported |
 | service_budget | 135 | devices | cli, exits, proc | - | Python |
 | shadow_mirror | 123 | operations | config, proc | `directory.py` | Python |
 | shared_data | 836 | storage | bot_serve, cleanup, cli, config, enforcement, exits, files, logins, proc, prom, prometheus, shared_data_adopt | `shared-data-watch.py` | Python |
