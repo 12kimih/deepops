@@ -88,11 +88,16 @@ epilog_cgroup_classify() {
         IFS=/ read -r -a parts <<<"${path#/}"
         key=""
         rest=slurm_none
+        # Slurm's scope sits in slices alone, never below user.slice or inside another
+        # unit, where a person or a container names directories as it likes.
         for i in "${!parts[@]}"; do
             part="${parts[i]}"
             if [[ "$part" =~ ^(.+_)?slurmstepd(_.+)?\.scope$ ]]; then
                 below="${parts[i + 1]:-system}"
                 if [ "$below" = system ]; then rest=slurm; else key="$below"; fi
+                break
+            fi
+            if [[ "$part" != *.slice ]] || [ "${parts[0]}" = user.slice ]; then
                 break
             fi
         done

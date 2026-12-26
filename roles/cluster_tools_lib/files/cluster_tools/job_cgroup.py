@@ -12,7 +12,14 @@ slurmstepd.scope (or <node>_slurmstepd.scope) other than "system", slurmstepd's 
 area; on cgroup v1 a child of /slurm/uid_<uid> (or /slurm_<node>/...). That directory's
 name is the job's cgroup KEY, opaque here: job_<id> up to Slurm 25.11 (and with
 CgroupJobIdPaths=yes), the job's SLUID from 26.05 on. Which job id a key is comes from
-Slurm (scontrol listpids), never from the name. KIND is job (KEYS: the job directories,
+Slurm (scontrol listpids), never from the name.
+
+Slurm's scope sits in slices alone (system.slice, or those of cgroup.conf's CgroupSlice),
+never below user.slice or inside another unit: those parts of the tree are delegated, and
+a person or a container names directories there as it likes (`systemd-run --user --scope
+--unit=slurmstepd`).
+
+KIND is job (KEYS: the job directories,
 one in practice), slurm (in Slurm's hierarchy, in no job), none (outside it) or bad
 (not a cgroup file: fail closed). The one other reader is the epilog's bash
 (roles/slurm shared/lib/epilog-job-scope.sh); tests/lib/slurm_cgroups.json is the spec
@@ -21,6 +28,8 @@ both are tested on. Python 3.9 or newer, standard library only.
 
 import os
 import re
+
+from . import procfs
 
 LINE = re.compile(r"^[0-9]+:[^:]*:(/.*)$")
 SCOPE = re.compile(r"^(?:.+_)?slurmstepd(?:_.+)?\.scope$")
@@ -31,13 +40,22 @@ V1_USER = re.compile(r"^uid_[0-9]+$")
 SLICE_DEPTH = 4
 
 
+def _scope(parts):
+    """Where Slurm's scope is among PARTS, a cgroup's path, or None: a directory of its
+    name counts only where root alone makes directories."""
+    at = next((i for i, part in enumerate(parts) if SCOPE.match(part)), None)
+    if at is None or parts[0] == "user.slice" or not all(p.endswith(".slice") for p in parts[:at]):
+        return None
+    return at
+
+
 def _path(path):
     """(kind, key) of one hierarchy's PATH."""
     parts = [p for p in path.split("/") if p]
-    for i, part in enumerate(parts):
-        if SCOPE.match(part):
-            below = parts[i + 1] if i + 1 < len(parts) else "system"
-            return ("slurm", "") if below == "system" else ("job", below)
+    at = _scope(parts)
+    if at is not None:
+        below = parts[at + 1] if at + 1 < len(parts) else "system"
+        return ("slurm", "") if below == "system" else ("job", below)
     if parts and V1_ROOT.match(parts[0]):
         if len(parts) > 2 and V1_USER.match(parts[1]):
             return "job", parts[2]
@@ -47,7 +65,7 @@ def _path(path):
 
 def classify(text):
     """(kind, [key]) of the contents of /proc/<pid>/cgroup."""
-    lines = [line for line in (text or "").splitlines() if line]
+    lines = procfs.lines(text)
     if not lines:
         return "bad", []
     kinds, keys = set(), []
@@ -68,16 +86,15 @@ def job_path(text):
     """The job directory of the contents of /proc/<pid>/cgroup, as a path under the
     cgroup v2 root ("/system.slice/slurmstepd.scope/job_7"), or None for a process in no
     job, on cgroup v1 (its controllers each have a tree) or with an unreadable file."""
-    lines = [line for line in (text or "").splitlines() if line]
+    lines = procfs.lines(text)
     if len(lines) != 1:
         return None
     match = LINE.match(lines[0])
     parts = [p for p in match[1].split("/") if p] if match else []
-    for i, part in enumerate(parts):
-        if SCOPE.match(part):
-            below = parts[i + 1] if i + 1 < len(parts) else "system"
-            return None if below == "system" else "/" + "/".join(parts[: i + 2])
-    return None
+    at = _scope(parts)
+    if at is None or parts[at + 1 : at + 2] in ([], ["system"]):
+        return None
+    return "/" + "/".join(parts[: at + 2])
 
 
 def owner(counts):
@@ -105,7 +122,7 @@ def scopes(root):
         for name in names:
             if SCOPE.match(name):
                 found.append(f"{path}/{name}")
-            elif name.endswith(".slice") and depth < SLICE_DEPTH:
+            elif name.endswith(".slice") and depth < SLICE_DEPTH and (depth or name != "user.slice"):
                 todo.append((f"{path}/{name}", depth + 1))
     return sorted(found)
 
