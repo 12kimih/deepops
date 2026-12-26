@@ -42,6 +42,9 @@ _nvidia_container_toolkit_repo:
     name: nvidia-container-toolkit
     uris: "{{ nvidia_container_toolkit_repo_base_url }}/stable/rpm/$basearch"
     signed: metadata
+    # The same hold: dnf sees the set there at that version alone, and none of it in the
+    # CUDA repository (roles/package_repos tasks/cuda.yml).
+    includepkgs: "{{ _nvidia_container_toolkit_versioned if nvidia_container_toolkit_version | length > 0 else [] }}"
 # The repository as roles/package_repos takes it (tasks_from: repo), this family's.
 nvidia_container_toolkit_package_repo: >-
   {{ {'key_url': nvidia_container_toolkit_repo_gpg_url, 'key_checksum': nvidia_container_toolkit_repo_gpg_checksum}
@@ -51,6 +54,11 @@ nvidia_container_toolkit_package_repo: >-
 _nvidia_container_toolkit_version_separator:
   Debian: "="
   RedHat: "-"
+# The set as the package manager takes it; an empty version is the latest.
+_nvidia_container_toolkit_versioned: >-
+  {{ nvidia_container_toolkit_packages
+     | map('regex_replace', '$', (_nvidia_container_toolkit_version_separator[ansible_facts.os_family] ~ nvidia_container_toolkit_version)
+                                 if nvidia_container_toolkit_version | length > 0 else '') | list }}
 
 # The environment file the refresh service reads (EnvironmentFile= of the package's
 # nvidia-cdi-refresh.service), a configuration file of nvidia-container-toolkit-base,

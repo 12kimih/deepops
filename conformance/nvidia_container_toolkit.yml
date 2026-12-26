@@ -137,7 +137,7 @@ upstreams:
         source: "observed: dpkg-deb --control conffiles and rpm -qp --configfiles of nvidia-container-toolkit-base 1.20.2-1"
         code: [roles/nvidia_container_toolkit/tasks/cdi.yml#Give the specification's generation its feature flags]
       - id: rpm-exact-versions
-        text: The RPMs require each other at the exact version (nvidia-container-toolkit requires nvidia-container-toolkit-base = and libnvidia-container-tools = 1.20.2-1, which requires libnvidia-container1 = 1.20.2-1), so dnf moves the set together; nothing on the RHEL family holds it at the pin through a later dnf upgrade (Ubuntu's apt pin does).
+        text: The RPMs require each other at the exact version (nvidia-container-toolkit requires nvidia-container-toolkit-base = and libnvidia-container-tools = 1.20.2-1, which requires libnvidia-container1 = 1.20.2-1), so dnf moves the set together. A later dnf upgrade would move it past the pin (Ubuntu's apt pin holds it), so dnf sees the set at that version alone in its repository (includepkgs) and none of it in the CUDA repository, which publishes every version too (observed, repoquery of rhel9/x86_64).
         source: "observed: rpm -qpR of the 1.20.2-1 x86_64 packages"
         code: [roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo]
       - id: rocky-platforms

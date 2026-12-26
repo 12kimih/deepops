@@ -28,7 +28,8 @@
 #                                       # are not filtered by a module stream
 #         priority: 99                  # RHEL family, optional (lower wins, dnf.conf(5))
 #         includepkgs: [name-1.0-1.el9] # RHEL family, optional: the only packages dnf
-#                                       # sees there, names or globs (dnf.conf(5))
+#                                       # sees there, names or globs (dnf.conf(5));
+#                                       # [] is all of them
 #         signed: packages              # RHEL family: what the key signs, packages (the
 #                                       # default: gpgcheck) or metadata (repo_gpgcheck,
 #                                       # NVIDIA's container toolkit), or [packages,

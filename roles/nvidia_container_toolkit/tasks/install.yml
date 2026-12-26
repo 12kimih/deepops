@@ -20,12 +20,7 @@
 
 - name: Install the NVIDIA Container Toolkit
   repo_package:
-    # An empty version installs the latest.
-    name: "{{ nvidia_container_toolkit_packages | map('regex_replace', '$', _version_suffix) | list }}"
+    name: "{{ _nvidia_container_toolkit_versioned }}"
     state: present
     update_cache: "{{ package_repos_changed }}"
-  vars:
-    _version_suffix: >-
-      {{ (_nvidia_container_toolkit_version_separator[ansible_facts.os_family] ~ nvidia_container_toolkit_version)
-         if nvidia_container_toolkit_version | length > 0 else '' }}
   environment: "{{ proxy_env }}"

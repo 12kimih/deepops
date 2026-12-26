@@ -17,6 +17,9 @@ _docker_conflicting_packages: >-
 # install and the apt pin: each published at every engine version.
 _docker_engine_packages: [docker-ce, docker-ce-cli, docker-ce-rootless-extras]
 _docker_engine_pattern: "^({{ _docker_engine_packages | map('regex_escape') | join('|') }})$"
+# The packages as dnf takes them (NAME-VERSION): what the RHEL family installs, and all it
+# sees of Docker's repository.
+_docker_rpm_packages: "{{ docker_packages | map('regex_replace', _docker_engine_pattern, '\\1-' ~ docker_engine_version) | list }}"
 # The dnf repository of the host's distribution: Rocky Linux's own tree, RHEL's for RHEL
 # (defaults/main.yml).
 _docker_rpm_repos:
