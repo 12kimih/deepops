@@ -143,8 +143,8 @@ class Rule(unittest.TestCase):
         read = [load.reads_shared(pid, [str(shared)], self.h.proc) for pid in (40, 41, 42, 99)]
         self.assertEqual(read, [True, False, False, False], "a file of it open is no walk")
         mounts = self.h.d / "mounts"
-        mounts.write_text("a /data gpfs rw 0 0\nb / xfs rw 0 0\nc /my\\040home nfs4 rw 0 0\n")
-        self.assertEqual(load.shared_mounts(["gpfs", "nfs4"], mounts), ["/data", "/my home"])
+        mounts.write_text("a /data gpfs rw 0 0\nb / xfs rw 0 0\nc /my\\040home\\134x nfs4 rw 0 0\n")
+        self.assertEqual(load.shared_mounts(["gpfs", "nfs4"], mounts), ["/data", "/my home\\x"])
 
     def run_rule(self, c, seen):
         ends = []

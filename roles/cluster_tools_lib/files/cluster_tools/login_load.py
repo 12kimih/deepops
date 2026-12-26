@@ -52,6 +52,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import enforcement, files, forbidden, job_cgroup, procfs, prom, slurm
+from .cleanup import unescape_mount
 from .config import ConfigError, without
 from .login_leftovers import USER_SLICE, Found, end_login, name_of, program, read, tree
 
@@ -157,7 +158,7 @@ def shared_mounts(filesystems, mounts="/proc/self/mounts"):
         for line in f:
             fields = line.split()
             if len(fields) > 2 and fields[2] in filesystems:
-                out.append(fields[1].replace("\\040", " "))
+                out.append(unescape_mount(fields[1]))
     return out
 
 

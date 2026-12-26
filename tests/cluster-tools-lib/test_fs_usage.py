@@ -135,6 +135,12 @@ class Parse(unittest.TestCase):
                 fs_usage.mounts(h.cfg()["mountinfo"], ["gpfs"]), {"0:52": ("/gpfs/home", "gpfs")}
             )
 
+    def test_a_mount_whose_path_the_kernel_escapes(self):
+        with tempfile.TemporaryDirectory() as d:
+            table = Path(d, "mountinfo")
+            table.write_text("40 29 0:52 / /a\\040b\\011c\\134d rw - gpfs data rw\n")
+            self.assertEqual(fs_usage.mounts(str(table), ["gpfs"]), {"0:52": ("/a b\tc\\d", "gpfs")})
+
     def test_level_is_the_job_directory_under_slurms_scope(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(fs_usage.level(Host(d).cg), 3)

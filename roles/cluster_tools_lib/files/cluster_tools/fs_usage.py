@@ -50,6 +50,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import config, job_cgroup, proc, procfs
+from .cleanup import unescape_mount
 from .files import write_atomic, write_textfile
 from .io_usage import listpids
 from .nfsd_usage import kernel_device
@@ -150,7 +151,7 @@ def mounts(mountinfo, filesystems):
         fields, rest = head.split(), tail.split()
         if len(fields) < 5 or not rest or rest[0] not in filesystems:
             continue
-        dev, root, point = fields[2], fields[3], fields[4].replace("\\040", " ")
+        dev, root, point = fields[2], fields[3], unescape_mount(fields[4])
         if dev not in out or (root == "/" and out[dev][2] != "/"):
             out[dev] = (point, rest[0], root)
     return {dev: (point, fstype) for dev, (point, fstype, _) in out.items()}
