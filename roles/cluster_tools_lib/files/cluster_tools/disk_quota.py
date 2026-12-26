@@ -325,7 +325,9 @@ def report(text):
         name = (row.get("User") or row.get("Project") or row.get("Name") or "").lstrip("#")
         if not name:
             continue
-        out[name] = tuple(int(row[col] or 0) for col in REPORT_COLUMNS)
+        if None in row.values() or not all(row[col] for col in REPORT_COLUMNS):
+            raise Error(f"repquota -O csv printed a row cut short: {name}")  # no 0 either
+        out[name] = tuple(int(row[col]) for col in REPORT_COLUMNS)
     return out
 
 
