@@ -58,8 +58,9 @@ import time
 import zlib
 from pathlib import Path
 
-from . import config, proc
+from . import config, proc, shares
 from .cleanup import mount_of, unescape_mount
+from .exits import NoAnswer
 from .files import StillHeld, alone, write_textfile
 from .prom import key, parse, render
 
@@ -91,6 +92,7 @@ KEEP = {"daily": 14, "weekly": 8}
 # fails the step and is recorded, never a traceback that skips the metrics.
 # EOFError, zlib.error: a compressed file cut short, or damaged inside.
 FAILURES = (
+    NoAnswer,
     proc.CalledProcessError,
     proc.TimeoutExpired,
     OSError,
@@ -260,7 +262,8 @@ def add_tree(tar, root):
 
     tar.add(root, arcname=root.name, recursive=False)
     # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree.
-    real = os.path.realpath(root)
+    shares.require(root)  # several controllers keep their state on a share
+    real = shares.lands(root)
     for dirpath, dirnames, filenames, there in os.fwalk(real, onerror=unread):
         for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
@@ -388,20 +391,24 @@ def mounted(path, timeout, fstab=FSTAB, mountinfo=None):
     """Have what PATH is kept on mounted, or raise: on the bare mount point the set would land
     on the local disk and count as a backup. Asked for each destination, never in the
     unit (RequiresMountsFor=): one file server that was off cancelled the run whole, the
-    other destination's copy with it. The mount table is read, no stat: a hung NFS mount
-    would hold the program itself. A host without an fstab (a container; systemd takes a
-    missing one as empty too) has no mount to wait for: every backup there failed."""
+    other destination's copy with it. The mount table is read, no stat, and a mounted one is
+    asked for its answer (shares.require): each step after this has step_timeout, an hour of
+    waiting for a file server that is gone, and the later destinations' with it. A host
+    without an fstab (a container; systemd takes a missing one as empty too) has no mount to
+    wait for: every backup there failed."""
     table = ""
     with contextlib.suppress(FileNotFoundError):
         table = Path(fstab).read_text()
     point = mount_point(path, table)
     if point is None or (mount_of(point, mountinfo) or [None])[0] == point:
+        shares.require(path)
         return
     unit = proc.run(["systemd-escape", "--path", "--suffix=mount", point], timeout=timeout,
                     capture_output=True, text=True).stdout.strip()  # fmt: skip
     proc.run(["systemctl", "start", unit], timeout=timeout)
     if (mount_of(point, mountinfo) or [None])[0] != point:
         raise RuntimeError(f"{point} is not mounted")
+    shares.require(path)
 
 
 def adopt_earlier(dest, producer, allowed, timeout):

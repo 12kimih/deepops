@@ -142,7 +142,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, disk_increase, proc, sizes, state, storage_scale
+from . import cleanup, config, disk_increase, proc, shares, sizes, state, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import matching, write_atomic, write_textfile
@@ -1178,6 +1178,8 @@ def main(argv=None):
 
     def body():
         cfg = load_config(args[0])
+        others = [p["filesystem"] for p in (cfg.get("projects") or {}).values()]
+        shares.require(*(cfg.get("filesystems") or {}), *others, *(cfg.get("scan") or {}))
         host = Host()
         if args[1] == "serve":
             print(json.dumps(serve(host, cfg, os.environ.get("SSH_ORIGINAL_COMMAND"), time.time())))

@@ -26,7 +26,7 @@ import os
 import sys
 import time
 
-from . import rules
+from . import rules, shares
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
@@ -374,6 +374,8 @@ def scratch(user, cfg, top, now):
     from . import scratch_space
 
     part = cfg.get("scratch")
+    if part and not shares.answers(part["root"], seconds=5):
+        return f"\n{part['root']} does not answer now, so its cleanup's list is left out.\n"
     if not part or not os.path.isdir(part["root"]):
         return ""
     try:

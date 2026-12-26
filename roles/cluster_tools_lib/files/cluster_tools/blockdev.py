@@ -9,13 +9,19 @@ Python 3.9 or newer, standard library only.
 
 import os
 
+from . import procfs, shares
+
 
 class Unusable(RuntimeError):
     """A mount iocost cannot be set for; str() says why."""
 
 
 def device_number(path):
-    return os.stat(path).st_dev
+    """The st_dev of what is at PATH; a share's by the mount table, as a stat even of its
+    mount point may wait for its file server."""
+    if shares.own(path):
+        return os.stat(path).st_dev
+    return procfs.mount_above(procfs.mounts("/proc", "self"), shares.lands(path))
 
 
 def _whole(mount, sys_root):

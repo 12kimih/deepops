@@ -198,11 +198,15 @@ def unescape_mount(field):
 def mount_of(path, text=None):
     """(mount point, filesystem type, per-mount options, superblock options) of the mount
     PATH is on, from /proc/self/mountinfo (TEXT, a test's): the longest mount point above
-    PATH, the last mounted where several share one. None when nothing matches."""
+    PATH, the last mounted where several share one. None when nothing matches. PATH's links
+    are followed without asking a share anything (shares.lands): os.path.realpath waited for
+    a file server that was gone, and a backup's other destinations with it."""
+    from . import shares  # it reads the types below
+
     if text is None:
         with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
             text = f.read()
-    path = os.path.realpath(path)
+    path = shares.lands(path, text)
     best = None
     for line in text.splitlines():
         head, sep, tail = line.partition(" - ")
