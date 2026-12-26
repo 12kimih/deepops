@@ -18,6 +18,7 @@ use nix::fcntl::{PosixFadviseAdvice, posix_fadvise};
 
 use super::manifest::{Manifest, Proof, Published};
 use super::zip;
+use crate::amount::Amount;
 use crate::names;
 
 const CHUNK: usize = 4 << 20;
@@ -31,6 +32,13 @@ const LARGEST_PART: i64 = 5 << 10;
 /// An `ETag` names its parts' count, not their size: the sizes tried are those of whole
 /// mebibytes that give that count, as many at most.
 const SIZES_TRIED: usize = 64;
+/// How many files and bytes are read between two saves of what was found: some seconds' worth,
+/// all that a check cut short reads again. The record names every file, so one save a file
+/// would write it whole as often as there are files.
+const SAVED_EVERY: Amount = Amount {
+    files: 1000,
+    bytes: 1 << 30,
+};
 
 /// Holds reads to a rate: each waits until its bytes would have come at it.
 pub(crate) struct Pace {
@@ -38,6 +46,8 @@ pub(crate) struct Pace {
     began: Instant,
     /// When what was read so far is due, in seconds since the beginning.
     due: f64,
+    /// The bytes read so far.
+    taken: i64,
 }
 
 impl Pace {
@@ -46,14 +56,16 @@ impl Pace {
             rate,
             began: Instant::now(),
             due: 0.0,
+            taken: 0,
         }
     }
 
     /// Waits after so many bytes; a second of quiet at most is made up for.
     pub(super) fn read(&mut self, bytes: usize) -> io::Result<()> {
         let now = self.began.elapsed().as_secs_f64();
-        let bytes = float(i64::try_from(bytes).unwrap_or(i64::MAX));
-        self.due = self.due.max(now - 1.0) + bytes / self.rate;
+        let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
+        self.taken = self.taken.saturating_add(bytes);
+        self.due = self.due.max(now - 1.0) + float(bytes) / self.rate;
         let ahead = self.due - now;
         if ahead > 0.0 {
             signals::sleep(Duration::from_secs_f64(ahead))
@@ -272,16 +284,34 @@ pub(crate) fn verify(
         Ok(Json::Map(found)) => found,
         _ => Map::new(),
     };
+    let save = |found: &Map| {
+        let text = dumps(&Json::Map(found.clone()), Style::default());
+        write_atomic(progress, &(names::to_json(&text) + "\n"), 0o644)
+    };
+    let mut unsaved = Amount::default();
     for (path, published) in &manifest.files {
         if is_good(found.get(path).and_then(Json::as_str), published) {
             continue;
         }
+        let before = pace.taken;
         let said = check(&place.join(names::path(path)), published, pace);
-        signals::check()?;
+        if let Err(stopped) = signals::check() {
+            // The file at hand was not read to its end.
+            if unsaved.files > 0 {
+                save(&found)?;
+            }
+            return Err(stopped);
+        }
         let said = said.unwrap_or_else(|error| reason(&error));
         found.insert(path.as_str(), said.into());
-        let text = dumps(&Json::Map(found.clone()), Style::default());
-        write_atomic(progress, &(names::to_json(&text) + "\n"), 0o644)?;
+        unsaved.add(1, pace.taken.saturating_sub(before));
+        if unsaved.files >= SAVED_EVERY.files || unsaved.bytes >= SAVED_EVERY.bytes {
+            save(&found)?;
+            unsaved = Amount::default();
+        }
+    }
+    if unsaved.files > 0 {
+        save(&found)?;
     }
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
     let bad = manifest.files.iter().filter_map(|(path, published)| {

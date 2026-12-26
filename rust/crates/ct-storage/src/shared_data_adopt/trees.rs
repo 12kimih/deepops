@@ -334,13 +334,11 @@ pub(crate) fn adopt(request: &Request<'_>, manifest: &Manifest) -> Result<Adopte
     let mut source = Tree::new(open_steps(request.source)?, None);
     let tree = Tree::new(above, Some(request.writer));
     let mut staged = Staged::new(tree, request.partial);
-    let mut left = Vec::new();
+    let (mut left, mut brought) = (Vec::new(), Vec::new());
     for (path, want) in &manifest.files {
-        if staged
-            .brought(path, want, [request.writer.uid, uid])
-            .is_none()
-        {
-            left.push((path, want));
+        match staged.brought(path, want, [request.writer.uid, uid]) {
+            Some(_) => brought.push(path),
+            None => left.push((path, want)),
         }
     }
     let mut refused = Vec::new();
@@ -354,10 +352,8 @@ pub(crate) fn adopt(request: &Request<'_>, manifest: &Manifest) -> Result<Adopte
     if !refused.is_empty() {
         return Err(not_as_published(&refused, manifest.files.len()));
     }
-    for path in manifest.files.keys() {
-        if !left.iter().any(|(own, _)| *own == path) {
-            finish(&mut source, &mut staged, path, &owner, request)?;
-        }
+    for path in brought {
+        finish(&mut source, &mut staged, path, &owner, request)?;
     }
     for (path, want) in left {
         take(&mut source, &mut staged, path, want, (uid, device), request)?;

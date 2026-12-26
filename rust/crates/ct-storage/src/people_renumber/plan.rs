@@ -185,7 +185,11 @@ impl Moves {
 
     /// The new numbers of an entry, None for each that stays.
     pub(super) fn renumbered(&self, database: Database, entry: &Entry) -> [Option<u32>; 2] {
-        let of = |moves: &[Named], number: u32| by_old(moves).get(&number).copied();
+        // Of two that share an old number the last, as in the map the walk goes by.
+        let of = |moves: &[Named], number: u32| {
+            let own = moves.iter().rfind(|each| each.old == number);
+            own.map(|each| each.new)
+        };
         // Its owner's line by the name, not by where it starts: two may start at one number.
         let range = || {
             let own = found(&self.ranges, entry.name());
