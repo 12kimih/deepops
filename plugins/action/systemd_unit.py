@@ -14,6 +14,10 @@ made: ansible's systemd_service skips an enabled unit, so a container unit that 
 WantedBy=docker.service stayed down after Docker restarted (2026-11-22). systemctl
 enable creates only the links that are missing and says so ("Created symlink"), which is
 what reports the change; a name it refuses (an alias) is left as systemd_service set it.
+systemctl enable reloads systemd each time, a link made or not, so it is told not to
+(--no-reload) and systemd is reloaded for a new link alone: with the file server of a
+mounted share gone a reload takes 90 s, its generators' time limit, in which PID 1 answers
+nobody and a login waits (measured on systemd 255, 2026-12-26).
 
 A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
@@ -314,11 +318,12 @@ class ActionModule(ActionBase):
         ):
             linked = self._execute_module(
                 module_name="ansible.legacy.command",
-                module_args={"argv": ["systemctl", "enable", args["name"]]},
+                module_args={"argv": ["systemctl", "enable", "--no-reload", args["name"]]},
                 task_vars=task_vars,
             )
             created = [line for line in link_changes(linked) if line.startswith("Created symlink")]
             if created:
+                self.command(["systemctl", "daemon-reload"], task_vars)
                 result["changed"] = True
                 result["links"] = created
         if (args.get("enabled") is True or args.get("daemon_reload")) and not self._task.check_mode:
