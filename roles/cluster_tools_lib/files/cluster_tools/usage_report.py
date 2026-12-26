@@ -212,13 +212,16 @@ def parse_jobs(data, now):
     """Jobs holding an allocation, with the GPUs each holds, and pending jobs per user,
     from `scontrol -d --json show job`. Holding is vocab.job_holds, as sq and the metrics
     count it; only a running job can be idle (a suspended one is not computing by
-    design)."""
+    design), judged by the time since it started or was last resumed (awake)."""
     running = []
     pending = defaultdict(lambda: {"jobs": 0, "gpus": 0, "reasons": Counter(), "wait": 0})
     for job in data["jobs"]:
         state = job.get("job_state") or []
         if job_holds(state):
             gpus, types = job_gpus(job)
+            start = num(job.get("start_time")) or now
+            # slurm.h, job_info: "time job last suspended or resumed", 0 for neither.
+            resumed = num(job.get("suspend_time")) or 0
             running.append(
                 {
                     "id": str(job["job_id"]),
@@ -227,7 +230,8 @@ def parse_jobs(data, now):
                     "running": "RUNNING" in state,
                     "partition": job.get("partition", ""),
                     "qos": job.get("qos", ""),
-                    "runtime": max(0, now - (num(job.get("start_time")) or now)),
+                    "runtime": max(0, now - start),
+                    "awake": max(0, now - max(start, resumed)),
                     "gpus": gpus,
                     "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
                 }
@@ -322,11 +326,19 @@ def collect_gpus(prom, window):
     }
 
 
+def awake(j):
+    """For how many seconds J has been able to compute without a break: since its start, or
+    since it was last resumed. Its GPUs do nothing while it is suspended, which its owner
+    did not choose: judged by its runtime, one suspended for a window would be cancelled in
+    the first run after it went on."""
+    return j.get("awake", j["runtime"])
+
+
 def idle_for(jobs, prom, window, threshold, reach):
     """{job id: seconds its longest idle GPU has been idle} of JOBS, each judged idle over
-    WINDOW (analyze): since that GPU's last minute over THRESHOLD, or since the job's start.
-    The window alone started the clock up to a run late, so a cancel after 6 hours came
-    after 6 to 7 (2026-12-13). Looks back REACH seconds at most, and no further than the
+    WINDOW (analyze): since that GPU's last minute over THRESHOLD, or since the job's start
+    or its last resume (awake). The window alone started the clock up to a run late, so a
+    cancel after 6 hours came after 6 to 7 (2026-12-13). Looks back REACH seconds at most, and no further than the
     window where a GPU's data before it is missing: nobody knows what it did then."""
     if not jobs or reach <= window:
         return {j["id"]: window for j in jobs}
@@ -336,7 +348,7 @@ def idle_for(jobs, prom, window, threshold, reach):
     known = {g for g, n in minutes.items() if n >= SEEN * (reach // 60)}
     return {
         j["id"]: max(
-            int(max(window, min(busy.get(g, reach), j["runtime"]))) if g in known else window
+            int(max(window, min(busy.get(g, reach), awake(j)))) if g in known else window
             for g in j["idle_on"]
         )
         for j in jobs
@@ -715,10 +727,10 @@ def render_period(report, rows, threshold, period, top=None):
 def analyze(jobs, gpu, window, threshold):
     """Annotate jobs with utilisation and idleness; return the idle ones.
 
-    A job is idle when it has run for the whole window and any GPU it holds stayed at or
-    under the threshold throughout (idle_on, the ones that did): a GPU nobody uses is kept
-    from everyone else, whatever the job's others do. GPUs the rule may not judge
-    (collect_gpus: without data, or faulty) never count as idle.
+    A job is idle when it has run for the whole window without a break (awake) and any GPU it
+    holds stayed at or under the threshold throughout (idle_on, the ones that did): a GPU
+    nobody uses is kept from everyone else, whatever the job's others do. GPUs the rule may
+    not judge (collect_gpus: without data, or faulty) never count as idle.
     """
     idle = []
     for j in jobs:
@@ -734,7 +746,7 @@ def analyze(jobs, gpu, window, threshold):
         )
         # The highest any of those reached in the window: what the rule judged the job by.
         j["util_peak"] = max((peaks[g] for g in j["idle_on"]), default=None)
-        j["idle"] = j["running"] and j["runtime"] >= window and bool(j["idle_on"])
+        j["idle"] = j["running"] and awake(j) >= window and bool(j["idle_on"])
         if j["idle"]:
             idle.append(j)
     return idle
