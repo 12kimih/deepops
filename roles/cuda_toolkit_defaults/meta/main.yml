@@ -1,7 +1,7 @@
 ---
 dependencies:
   - role: nvidia_versions  # nvidia_driver_cuda_release
-  - role: deepops_paths  # deepops_package_lock_timeout
+  # deepops_paths, through slurm_paths: deepops_package_lock_timeout
   - role: slurm_paths  # slurm_cluster_hosts
 
 galaxy_info:

@@ -354,6 +354,8 @@ BREAKS = [
     ("metrics", "sum(w[1] for w in waiting)", "sum(w[1] for w in waiting[:1])"),
     ("metrics", '"cpu_jobs": bool(policy.get("cpu_jobs_use_default_memory"))', '"cpu_jobs": True'),
     ("metrics", 'if not vocab.job_holds(job["job_state"]):', 'if "RUNNING" not in job["job_state"]:'),
+    ("metrics", '"earlier" if', '"current" if'),
+    ("metrics", '"policy": of', '"policy": what'),
     ("slurm", "abs(got - near) <= near * 0.01", "abs(got - near) <= near * 0.02"),
     ("slurm", "want - spare < cpus <= want", "cpus == want"),
 ]  # fmt: skip

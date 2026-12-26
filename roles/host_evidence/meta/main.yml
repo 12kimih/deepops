@@ -3,13 +3,12 @@ dependencies:
   - role: platforms
     vars: {platforms_role: host_evidence}
   - role: cluster_tools_lib  # cluster_tools.host_evidence
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: slurm_paths  # slurm_config_dir
-  - role: deepops_paths  # deepops_jobs_only_file, deepops_container_label
+  # slurm_paths, through cluster_tools_lib: slurm_config_dir
+  # deepops_paths, through cluster_tools_lib: deepops_jobs_only_file, deepops_container_label, node_exporter_prom_dir
   - role: docker_restart  # docker_api_socket
   - role: people_defaults  # people, people_uid_min, people_uid_max
   - role: fs_usage_defaults  # fs_usage_filesystems
-  - role: deploy_defaults  # cluster_end_gpu_processes, cluster_end_processes_outside_jobs, cluster_remove_containers
+  # deploy_defaults, through cluster_tools_lib: cluster_end_gpu_processes, cluster_end_processes_outside_jobs, cluster_remove_containers
 
 galaxy_info:
   namespace: deepops

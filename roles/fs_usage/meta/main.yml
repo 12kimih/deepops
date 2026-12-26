@@ -12,5 +12,6 @@ dependencies:
     vars: {platforms_role: fs_usage}
   - role: fs_usage_defaults  # fs_usage_filesystems
   - role: cluster_tools_lib  # cluster_tools.fs_usage
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: slurm_paths  # slurm_install_prefix (scontrol, squeue)
+  # prometheus_paths, through cluster_tools_lib: grafana_dashboard_folders, grafana_dashboard_forms, grafana_dashboard_sets
+  # slurm_paths, through cluster_tools_lib: slurm_install_prefix (scontrol, squeue)
+  # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir

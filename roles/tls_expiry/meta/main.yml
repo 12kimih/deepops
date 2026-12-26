@@ -1,7 +1,7 @@
 ---
 dependencies:
   - role: cluster_tools_lib  # cluster_tools.tls_expiry
-  - role: prometheus_paths  # tls_expiry_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
+  # deepops_paths, through cluster_tools_lib: tls_expiry_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
 
 galaxy_info:
   namespace: deepops

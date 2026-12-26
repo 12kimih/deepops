@@ -426,7 +426,8 @@ def deployed(tree, config, owner_map, playbooks, registry):
 class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
     playbook of each component on each host (an expression resolved there), the
-    components the site holds back (deepops_deploy_holds, {name: reason}), the state
+    components the site holds back (deepops_deploy_holds, {name: reason}; a part of one
+    that is not held is no hold: component_playbooks.parts()), the state
     the deploy gives each component on each host (desired()), what the config promises
     (promised()), the playbooks to run before the others (component_playbooks.movers) and
     those no inventory host is in (idle())."""
@@ -719,6 +720,8 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
     host's own playbook of a component ({host: {component: playbook}}); HOLDS: the
     components the site holds back ({name: reason}), named apart and never to run; FIRST:
     the playbooks others need run before them, in order; NOWHERE: those with no host here."""
+    import component_playbooks
+
     lines, needed, wanted = [], set(), set()
     per_host, holds = per_host or {}, holds or {}
     if found:
@@ -757,7 +760,7 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
     held = sorted(c for c in needed if c in holds)
     if held:
         lines.append("  held back by the site (deepops_deploy_holds), not to run now:")
-        lines += [f"    {c}: {holds[c]}" for c in held]
+        lines += [f"    {component_playbooks.held(c, holds[c], holds)}" for c in held]
     rest = sorted(
         c for c in needed if c not in holds and not any(playbook(h, x) for h, x in wanted if x == c)
     )

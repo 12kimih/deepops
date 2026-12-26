@@ -765,6 +765,50 @@ class PoolTests(unittest.TestCase):
             "cpu,rush-cpu": ["cpu-day", "cpu-week", "rush-cpu"],
             "gpu-big": ["gpu-big", "gpu-big-bf"], "a10": ["a10-1", "a10-2"], "solo": ["solo"]})  # fmt: skip
 
+    def test_pools_by_their_gpus_or_by_their_nodes(self):
+        gres = {"n1": [], "n2": [], "n21": ["h100"], "n23": ["h100"], "n28": ["h200"]}
+        by_name = {n: {"gres_types": types} for n, types in gres.items()}
+        members = {"cpu": ["n2", "n1"], "fast": ["n21"], "half": ["n23"], "new": ["n28"]}
+        pools = {p: [p] for p in ("new", "half", "fast", "cpu")}
+        self.assertEqual(
+            list(sq_tool._ordered(pools, members, by_name, "gpus")), ["new", "half", "fast", "cpu"]
+        )
+        self.assertEqual(
+            list(sq_tool._ordered(pools, members, by_name, "nodes")), ["cpu", "fast", "half", "new"]
+        )
+
+    def test_jobs_go_by_pool_node_and_gpu(self):
+        """2026-12-26: the list went by priority, so the jobs of one node stood far apart."""
+
+        def job(id, partition, hosts=(), gpus=(), priority=0):
+            return {"id": id, "partitions": partition.split(","), "hosts": list(hosts), "priority": priority,
+                    "gpu_slots": [(hosts[0], g) for g in gpus]}  # fmt: skip
+
+        families = {"cpu": ["cpu"], "fast": ["fast-1", "fast-2"], "new": ["new"]}
+        jobs = [
+            job(1, "new", ["n28"], [4]), job(2, "new", ["n28"], [0]), job(3, "fast-2", ["n10"], [0]),
+            job(4, "fast-1", ["n9"], [2]), job(5, "cpu", ["n2"]), job(6, "cpu", ["n1"]), job(7, "gone", ["n1"]),
+            job(8, "cpu", priority=5), job(9, "new,fast-1", priority=1), job(10, "fast-1", priority=9),
+            job(11, "fast-1", priority=9),
+        ]  # fmt: skip
+        placed = [j["id"] for j in sq_tool._placed(jobs, families)]
+        self.assertEqual([i for i in placed if i < 8], [6, 5, 4, 3, 2, 1, 7], "n9 before n10, GPU 0 before 4")
+        self.assertEqual(
+            [i for i in placed if i > 7], [8, 10, 11, 9], "by priority in the first pool of each"
+        )
+
+    def test_the_table_follows_the_order_asked_for(self):
+        def nodes(*options):
+            rows = json.loads(sq("--json", *options, site=None).stdout)["resources"]
+            return [r["name"] for r in rows if r["kind"] == "node"]
+
+        by_number = nodes("--pool-order", "nodes")
+        first = list(dict.fromkeys(by_number))
+        self.assertEqual(sorted(first), sorted(set(nodes())))
+        self.assertNotEqual(
+            first, list(dict.fromkeys(nodes())), "the fixture has pools the two orders differ on"
+        )
+
     def test_a_pool_without_gpus_lists_its_nodes_only_when_asked(self):
         def pool(name, gres):
             node = {"kind": "node", "name": name + "-n", "partitions": [name]}

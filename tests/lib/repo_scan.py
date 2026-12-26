@@ -29,6 +29,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import settings  # noqa: E402
 import yaml_load  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
@@ -191,7 +192,6 @@ def text_of(task):
 
 
 CONDITIONS = {"when", "that", "failed_when", "changed_when", "until"}
-_JINJA = re.compile(r"\{\{(.*?)\}\}|\{%(.*?)%\}", re.S)
 _STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
 _IDENT = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
 
@@ -214,9 +214,9 @@ def references(node, key=None):
             found |= references(item, key)
     elif isinstance(node, str):
         if key in CONDITIONS:
-            found |= _names(_JINJA.sub(lambda m: m.group(1) or m.group(2) or "", node))
-        for m in _JINJA.finditer(node):
-            found |= _names(m.group(1) or m.group(2) or "")
+            found |= _names(settings.JINJA.sub(lambda m: m[0][2:-2], node))
+        for expression in settings.JINJA.findall(node):
+            found |= _names(expression[2:-2])
     return found
 
 

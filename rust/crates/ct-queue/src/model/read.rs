@@ -1,9 +1,11 @@
 //! The model of a snapshot, read from Slurm's records.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_prom::live::Gpus;
 use ct_site::Site;
+use ct_site::facts::Place;
 use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks};
@@ -348,6 +350,36 @@ fn read_gpus(nodes: &[Node], jobs: &[Job], me: &str, live: Option<&Gpus>) -> Vec
     gpus
 }
 
+/// Where a job stands in its pool: those that hold nodes before those that wait.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    /// By the first of its nodes, then by the first of its GPUs there; without one last.
+    Holds { node: Place, gpu: i64 },
+    /// The highest priority first.
+    Waits(Reverse<i64>),
+}
+
+fn standing(job: &Job, site: &Site) -> Standing {
+    let nodes = job.hosts.iter().map(|host| (site.host_key(host), host));
+    let Some((node, first)) = nodes.min_by(|(one, _), (other, _)| one.cmp(other)) else {
+        return Standing::Waits(Reverse(job.priority));
+    };
+    let gpus = job.held_gpus.iter().filter(|gpu| gpu.host == *first);
+    Standing::Holds {
+        node,
+        gpu: gpus.map(|gpu| gpu.index).min().unwrap_or(i64::MAX),
+    }
+}
+
+/// Puts the jobs as the resource table under their list goes: by pool in the table's order, then
+/// by where each stands there, those alike by their ids.
+fn place(jobs: &mut [Job], pools: &Pools, site: &Site) {
+    jobs.sort_by_cached_key(|job| {
+        let pool = pools.place(&job.partitions);
+        (pool, standing(job, site), job.id)
+    });
+}
+
 impl Model {
     pub(crate) fn build(snapshot: Snapshot, view: View<'_>) -> Self {
         let cluster = Some(snapshot.nodes.cluster())
@@ -386,6 +418,8 @@ impl Model {
             view.title
         };
         let shown = pools::Shown {
+            order: view.pool_order,
+            site: view.site,
             filters: &view.filters,
             groups: view.groups.as_ref(),
             title,
@@ -418,6 +452,7 @@ impl Model {
         let mut gpu_types: Vec<String> = types.into_iter().cloned().collect();
         gpu_types.sort_by_cached_key(|kind| order::gpu_place(kind));
         let (waiting, reason_details) = read_waiting(&chosen);
+        place(&mut chosen, &pools, view.site);
         Model {
             cluster,
             gres_pinned: view.gres.is_some_and(|gres| !gres.is_empty()),

@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from ansible_yaml import load  # noqa: E402
+from ansible_yaml import brought, load  # noqa: E402
 from cluster_tools import site  # noqa: E402
 
 
@@ -107,8 +107,7 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(published["partition_access"], ["own"])
         self.assertEqual(published["gpus_per_node_by_partition"], {"x4": [4]})
         self.assertNotIn("someone", str(published))
-        meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
-        self.assertIn("slurm_paths", [d["role"] for d in meta["dependencies"]])
+        self.assertIn("slurm_paths", brought("cluster_tools_lib"))
 
     def test_the_clusters_are_published_in_failover_order_with_their_monitoring(self):
         """sq -a lists every Slurm cluster in the failover order of their primaries, each

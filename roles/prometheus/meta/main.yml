@@ -5,7 +5,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: prometheus}
   - role: prometheus_paths
-  - role: slurm_paths  # slurm_slurmctld_port
+  # slurm_paths, through deploy_defaults: slurm_slurmctld_port
   - role: deploy_defaults
   - role: cluster_info_defaults  # cluster_info.name: the alerts' cluster label
   - role: io_defaults  # io_fairness_models, io_sequential_bytes: the disks' cost model

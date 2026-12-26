@@ -99,8 +99,12 @@ class Sources(unittest.TestCase):
                     for playbook in component_playbooks.candidates(entry.get("playbook") or ""):
                         if name == cs.ROSTER:  # the playbook imports the readers' plays, then its own
                             playbook = repo_files.imports(self.tree.text, playbook)[-1]
+                        # A part of a role goes with the whole too (part_of).
+                        whole_too = applied.get(entry.get("part_of"), set())
                         self.assertIn(
-                            playbook, applied.get(name, ()), "every playbook it names applies it whole"
+                            playbook,
+                            applied.get(name, set()) | whole_too,
+                            "every playbook it names applies it whole",
                         )
 
     def test_a_play_records_the_shared_roles_its_roles_pull_in(self):
@@ -114,6 +118,30 @@ class Sources(unittest.TestCase):
         self.assertIn("cluster_tools_lib", got["managed"])
         self.assertNotIn("cluster_tools_lib", cs.applied(digests, {"lmod"})["hosts"]["h"])
 
+    def test_a_part_of_a_role_is_recorded_with_it_and_alone(self):
+        """slurm.yml runs the job scripts within roles/slurm; where Slurm is held back
+        slurm-jobs.yml runs them alone, and Slurm's own record must stay behind."""
+        records = cs.role_records(self.tree)
+        for part, of in cs.parts(self.tree).items():
+            with self.subTest(part=part):
+                self.assertIn(of, self.managed)
+                self.assertLessEqual({part, of}, cs.applied_names({of}, records))
+                self.assertNotIn(of, cs.applied_names({part}, records))
+                mine, whole_role = self.closure.reached(part)[of], self.closure.reached(of)[of]
+                self.assertLessEqual(mine, whole_role, "the whole's own tasks files")
+        self.assertEqual(cs.parts(self.tree), {"slurm_jobs": "slurm"})
+
+    def test_a_template_a_default_names_counts(self):
+        """The submit policy is named by slurm_job_submit_template alone: a fix of it would
+        have put slurm_jobs behind nowhere."""
+        files = {line.split()[0] for line in self.closure.code("slurm_jobs", "slurm_jobs")[1]}
+        slurm = "roles/slurm/templates/etc/slurm"
+        for name in ("job_submit.lua.j2", "shared/lib/epilog-job-scope.sh", "epilog.d/42-lastuserjob-cleanup",
+                     "prolog.sh", "task-prolog.d/40-rank-cpus"):  # fmt: skip
+            self.assertIn(f"{slurm}/{name}", files)
+        for name in ("tasks/packages.yml", "tasks/controller.yml", "templates/etc/slurm/slurmdbd.conf"):
+            self.assertNotIn(f"roles/slurm/{name}", files)
+
     def test_a_node_image_records_what_its_nodes_would(self):
         """The image is no host of the inventory: it recorded no digest at all, and a node
         that rebooted said it was never deployed (2026-12-23)."""
@@ -126,7 +154,12 @@ class Sources(unittest.TestCase):
             cs.image_digests(data, ["n1", "n2"]),
             {"slurm": "a", "bmc": {"n1": "1", "n2": "2"}, "gpu": "g"},
         )
-        records = {"recorded": {n: n for n in ("slurm", "bmc", "gpu")}, "managed": [], "pulls": {}}
+        records = {
+            "recorded": {n: n for n in ("slurm", "bmc", "gpu")},
+            "managed": [],
+            "pulls": {},
+            "parts": {},
+        }
         with mock.patch.object(cs, "cached", lambda config, names: (data, records)):
             got = cs.of_play("c", ["image", "n3", "unknown"], {"image": ["n1", "n2"]}, ["slurm", "bmc"])
         same = {k: v for k, v in cs.image_digests(data, ["n1", "n2"]).items() if k != "gpu"}
@@ -274,7 +307,7 @@ class Cache(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(cs, "CACHE", Path(d)), \
                 mock.patch.object(cs, "_state_key", return_value="k"), \
                 mock.patch.object(cs, "sources", return_value={"node": {"a": "1"}}) as work:  # fmt: skip
-            roles = {"recorded": {"a": "a"}, "managed": [], "pulls": {}}
+            roles = {"recorded": {"a": "a"}, "managed": [], "pulls": {}, "parts": {}}
             with mock.patch.object(cs, "role_records", return_value=roles) as read:
                 self.assertEqual(cs.cached("config"), ({"node": {"a": "1"}}, roles))
                 got = cs.of_play("config", ["node", "image"], {}, ["a"])

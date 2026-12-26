@@ -290,8 +290,15 @@ OVERRIDDEN = type("Overridden", (), {"__repr__": lambda self: "<overridden>"})()
 
 # What a template evaluates: its {{ }} and {% %}, and whole the values of the keys
 # Ansible reads as bare expressions; never the prose of a task's name or a message, nor
-# a plain string (a list of role names reads no setting).
-JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+# a plain string (a list of role names reads no setting). An expression ends at the }} that
+# closes it, not at one of a mapping in it or in a string: read to the first, whatever
+# followed {'a': {'b': c}} was read by nobody, and a change of it put no component behind
+# (podman's ID ranges, 2026-12-26).
+_STRING = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
+_BRACES = rf"\{{(?:[^{{}}'\"]|{_STRING})*+\}}"
+for _ in range(4):  # a mapping in a mapping, to a depth no expression here has
+    _BRACES = rf"\{{(?:[^{{}}'\"]|{_STRING}|{_BRACES})*+\}}"
+JINJA = re.compile(rf"\{{\{{(?:[^{{}}'\"]|{_STRING}|{_BRACES})*+\}}\}}|\{{\{{.*?\}}\}}|\{{%.*?%\}}", re.S)
 BARE = ("when", "that", "failed_when", "changed_when", "until")
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 

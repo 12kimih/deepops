@@ -18,6 +18,10 @@ _user_path_check_files:
   - roles/nvidia_versions/defaults/main.yml
   - roles/user_environment_defaults/defaults/main.yml
   - roles/user_environment_defaults/vars/main.yml
+# What the suite imports beside Python's own modules, {module: {os family: package}}: a
+# minimal Rocky has no PyYAML, which every Ubuntu server brings.
+_user_path_check_modules:
+  yaml: {Debian: python3-yaml, RedHat: python3-pyyaml}
 _user_path_check_uid: "{{ system_accounts[_user_path_check_user].uid }}"
 # A person's container directories (roles/enroot makes one for each person of the
 # roster), the account's own while it runs.

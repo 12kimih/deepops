@@ -1,9 +1,8 @@
 ---
 dependencies:
-  - role: deploy_defaults  # failover_target
-  - role: deepops_paths  # deepops_services_slice
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: slurm_paths  # slurm_db_socket: the server the hosts keep the database in
+  # deploy_defaults, through cluster_tools_lib: failover_target
+  # deepops_paths, through cluster_tools_lib: deepops_services_slice, node_exporter_prom_dir
+  # slurm_paths, through cluster_tools_lib: slurm_db_socket: the server the hosts keep the database in
   - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it
 
 galaxy_info:

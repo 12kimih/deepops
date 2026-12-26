@@ -1,5 +1,6 @@
 """cluster_tools.user_path_check: when the suite runs by itself, and what it reports."""
 
+import ast
 import re
 import sys
 import tempfile
@@ -106,6 +107,21 @@ class Role(unittest.TestCase):
         self.assertIn(("enroot", "vars"), calls)
         read = {f"roles/{role}/{part or 'defaults'}/main.yml" for role, part in calls}
         self.assertEqual(read - files, set())
+
+    def test_every_module_the_suite_imports_is_pythons_or_installed_with_it(self):
+        # 2026-12-26: the first run on Rocky ended with "No module named 'yaml'".
+        variables = role_vars("user_path_check")
+        suite = [ROOT / name for name in variables["_user_path_check_files"] if name.endswith(".py")]
+        own = {path.stem for path in suite} | {"cluster_tools"}
+        needed = set()
+        for node in (n for path in suite for n in ast.walk(ast.parse(path.read_text()))):
+            if isinstance(node, ast.Import):
+                needed |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                needed.add(node.module.split(".")[0])
+        self.assertEqual(needed - own - sys.stdlib_module_names, set(variables["_user_path_check_modules"]))
+        for packages in variables["_user_path_check_modules"].values():
+            self.assertEqual(set(packages), {"Debian", "RedHat"})
 
     def test_the_account_has_the_id_range_a_person_has(self):
         """Without one its rootless podman could unpack no image, on every host with podman."""

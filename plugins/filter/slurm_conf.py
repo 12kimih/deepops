@@ -1142,6 +1142,87 @@ def slurm_conf_cluster(conf):
     return {"nodes": nodes, "partitions": partitions}
 
 
+def slurm_conf_policy(conf):
+    """What slurm.conf text CONF, the one slurmctld runs on, gives the submit policy
+    (roles/slurm job_submit.lua): {partitions: their names, licenses: the names it
+    declares, core_cpus, gpu_defaults, partition_cores}, the last three as the role works
+    them out of its settings for the slurm.conf it writes (_slurm_core_cpus,
+    slurm_partition_gpu_defaults, slurm_partition_cores). For a policy put in place alone
+    (roles/slurm/tasks/jobs.yml): slurmctld goes on with the slurm.conf it has, which may
+    be older than the settings. Only the keys these read are taken, so one a later Slurm
+    dropped refuses nothing."""
+    parsed = slurm_conf_parse(conf, "slurm.conf")
+    cluster = {k: v[-1] for k, v in parsed["global"].items()}
+    shared, nodes, partitions = {"node": {}, "partition": {}}, {}, []
+    for (part, name), fields in parsed["records"].items():
+        if name.upper() == "DEFAULT":
+            shared[part].update({k: v for k, v in fields.items() if k != f"{part}name"})
+        elif part == "node":
+            for host in hostnames(name):
+                nodes[host] = {**shared[part], **fields, "NodeName": host}
+        else:
+            partitions.append({**shared[part], **fields})
+    records = list(nodes.values())
+    whole = "cr_one_task_per_core" in cluster.get("selecttypeparameters", "").lower()
+    core_cpus = max([int(r.get("threadspercore") or 1) for r in records] or [1]) if whole else 1
+    defaults = ("DefCPUPerGPU", *DEFAULT_MEMORY)
+
+    def numbers(record):
+        return {k: record[k.lower()] for k in defaults if str(record.get(k.lower(), "")).isdigit()}
+
+    shapes = [{"PartitionName": p["partitionname"], "Nodes": p.get("nodes", "")} for p in partitions]
+    return {
+        "partitions": [p["PartitionName"] for p in shapes],
+        "licenses": [
+            re.split("[:=]", one.strip())[0] for one in cluster.get("licenses", "").split(",") if one.strip()
+        ],
+        "core_cpus": core_cpus,
+        "gpu_defaults": slurm_partition_gpu_defaults(
+            records,
+            [{**shape, **numbers(p)} for shape, p in zip(shapes, partitions)],
+            [{}],  # no shared layer: a partition's line is its own
+            cluster=numbers(cluster),
+            core_cpus=core_cpus,
+        ),
+        "partition_cores": slurm_partition_cores(records, shapes),
+    }
+
+
+# namespace.yaml(5): the directories of a file that names none.
+NAMESPACE_DIRS = "/tmp,/dev/shm"
+
+
+def slurm_jobs_unmet(conf, namespace, wanted, private_dirs):
+    """What the role's job scripts count on that slurm.conf text CONF, the one slurmctld
+    runs on, does not have, as sentences: WANTED {Prolog, Epilog, TaskProlog, PrologFlags}
+    as the role would write them (an empty one asks for nothing), and PRIVATE_DIRS, the
+    directories each job has of its own (NamespaceType, and NAMESPACE, what the
+    namespace.yaml beside it holds): the epilog leaves those to Slurm, and the task prolog
+    points a job's caches at them."""
+    values = slurm_conf_values(conf)
+    out = []
+    for key in ("Prolog", "Epilog", "TaskProlog"):
+        want, has = wanted.get(key) or "", values.get(key.lower(), "")
+        if want and has != want:
+            out.append(f"{key} is {has or 'not set'}, not {want}")
+    flags = wanted.get("PrologFlags") or []
+    flags = flags.split(",") if isinstance(flags, str) else flags
+    has = {f.strip().lower() for f in values.get("prologflags", "").split(",")}
+    if missing := [f for f in flags if f.lower() not in has]:
+        out.append(f"PrologFlags has no {', '.join(missing)}")
+    private = set()
+    if values.get("namespacetype", "").lower() == "namespace/linux":
+        said = (namespace or {}).get("defaults") or {}
+        private = {d["path"] for d in said.get("dir_confs") or []}
+        private = private or {d.strip() for d in str(said.get("dirs") or NAMESPACE_DIRS).split(",")}
+    if private != set(private_dirs or []):
+        out.append(
+            f"each job's own directories are {', '.join(sorted(private)) or 'none'} (NamespaceType,"
+            f" namespace.yaml), not {', '.join(sorted(private_dirs or [])) or 'none'} (slurm_job_private_dirs)"
+        )
+    return out
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -1172,4 +1253,6 @@ class FilterModule:
             "slurm_backfill_parameters": slurm_backfill_parameters,
             "slurm_partition_values": slurm_partition_values,
             "slurm_conf_predates": slurm_conf_predates,
+            "slurm_conf_policy": slurm_conf_policy,
+            "slurm_jobs_unmet": slurm_jobs_unmet,
         }

@@ -199,12 +199,19 @@
 
 # Not where the site holds Slurm back (deepops_deploy_holds), as deploy.py leaves it: this
 # deploy also runs in each node image, which then keeps the Slurm its cluster runs. A node
-# booted with a newer slurmd than its slurmctld joins no cluster.
+# booted with a newer slurmd than its slurmctld joins no cluster. What needs neither a new
+# version nor a new slurm.conf comes all the same, by the next import.
 - name: Install Slurm
   import_playbook: slurm-cluster/slurm.yml
   vars:
     deepops_phase: install
   when: "'slurm' not in deepops_deploy_holds"
+
+- name: Bring a held Slurm its job scripts and submit policy
+  import_playbook: slurm-cluster/slurm-jobs.yml
+  vars:
+    deepops_phase: install
+  when: "'slurm' in deepops_deploy_holds and 'slurm_jobs' not in deepops_deploy_holds"
 
 - name: Back up the Slurm controller daily, with a monthly restore test
   import_playbook: slurm-cluster/slurm-backup.yml

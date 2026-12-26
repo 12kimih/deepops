@@ -5,7 +5,7 @@ dependencies:
     vars: {platforms_role: nvidia-dcgm-exporter}
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
-  - role: deepops_paths  # deepops_nvidia_gpu_condition
+  # deepops_paths, through prometheus_paths: deepops_nvidia_gpu_condition
 
 galaxy_info:
   namespace: deepops

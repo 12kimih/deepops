@@ -1,8 +1,8 @@
 ---
 dependencies:
-  - role: deploy_defaults  # failover_target
+  # deploy_defaults, through cluster_tools_lib: failover_target
   - role: cluster_tools_lib  # cluster_tools.pin_watch
-  - role: prometheus_paths  # pin_watch_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
+  # deepops_paths, through cluster_tools_lib: pin_watch_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
 
 galaxy_info:
   namespace: deepops

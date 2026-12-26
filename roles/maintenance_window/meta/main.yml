@@ -2,14 +2,13 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: maintenance_window}
-  - role: slurm_paths  # slurm_install_prefix
+  # slurm_paths, through cluster_tools_lib: slurm_install_prefix
   - role: cluster_tools_lib  # cluster_tools.maintenance_window
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deepops_paths  # deepops_state_dir
+  # deepops_paths, through cluster_tools_lib: deepops_state_dir, node_exporter_prom_dir
   - role: slack_defaults  # slack_channels, slack_bot_token, slack_members, slack_admin_group_id
   - role: deploy_defaults  # cluster_person_notices (none: no DM to a job's owner)
-  - role: network_defaults  # sshd_ports
-  - role: people_defaults  # people, people_home_root, people_home_mode
+  # network_defaults, through cluster_tools_lib: sshd_ports
+  # people_defaults, through slack_defaults: people, people_home_root, people_home_mode
 
 galaxy_info:
   namespace: deepops

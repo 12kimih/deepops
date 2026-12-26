@@ -4,9 +4,10 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
   slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
   slurm_job_unrunnable{user,account,partition,qos,job_id}   since when (its submit time) a
                                        job Slurm judged never to run waits (slurm.job_unrunnable)
-  slurm_job_off_default{user,account,partition,qos,job_id,what}   the share of its default
-                                       CPUs or memory (what) a job has whose GPUs or CPUs
-                                       should bring exactly that (slurm.off_default)
+  slurm_job_off_default{user,account,partition,qos,job_id,what,policy}   the share of its
+                                       default CPUs or memory (what) a job has whose GPUs or
+                                       CPUs should bring exactly that (slurm.off_default);
+                                       policy: submitted under the current one or an earlier
   slurm_waiting_jobs, slurm_waiting_gpus   the jobs waiting (each task of an array) and the
                                        GPUs they ask for (slurm.job_waiting)
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
@@ -110,7 +111,8 @@ def read_gres_conf():
 
 def policy_since(folder=None):
     """When the sizes jobs get last changed: the later of slurm.conf's and the submit
-    policy's writing, 0 without either. A job from before has what held then."""
+    policy's writing, 0 without either. A job from before has what held then, right or
+    wrong, until it ends."""
     folder = folder or gres_topology.SLURM_DIR
     times = [0]
     for name in ("slurm.conf", "job_submit.lua"):
@@ -120,9 +122,10 @@ def policy_since(folder=None):
 
 
 def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
-    """The slurm_job_off_default series of the jobs submitted from SINCE on, where the
-    submit POLICY (site.info's submit_policy) sizes them by the partitions' defaults;
-    PARTITIONS: `scontrol show partition -o`."""
+    """The slurm_job_off_default series of the jobs, where the submit POLICY (site.info's
+    submit_policy) sizes them by the partitions' defaults; PARTITIONS: `scontrol show
+    partition -o`. One submitted before SINCE is of an earlier policy, and is told so: left
+    out, a job a faulty policy sized was seen no more once the fault was mended."""
     lines = [
         "# HELP slurm_job_off_default The share of its default CPUs or memory a job has, where not all of it.",
         "# TYPE slurm_job_off_default gauge",
@@ -133,10 +136,11 @@ def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
     }
     defaults = slurm.partition_defaults(partitions)
     for job in jobs_data["jobs"]:
-        if (slurm.num(job.get("submit_time")) or 0) < since:
-            continue
+        of = "earlier" if (slurm.num(job.get("submit_time")) or 0) < since else "current"
         for what, share in slurm.off_default(job, defaults, nodes_data, config, **rules).items():
-            lines.append(series("slurm_job_off_default", {**job_labels(job), "what": what}, share))
+            lines.append(
+                series("slurm_job_off_default", {**job_labels(job), "what": what, "policy": of}, share)
+            )
     return "\n".join(lines) + "\n"
 
 
