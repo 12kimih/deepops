@@ -10,10 +10,13 @@ For each roster person with an account here: their UID, the GID of their own gro
 group of their login's name) and their subordinate ID ranges (/etc/subuid, /etc/subgid,
 lines they have already) become the roster's. apply, in this order:
 
-  1. refuses when a number wanted is held by an account, group or range that is not moved
-     (a service's, a person not in the roster's), or when an earlier apply stopped while it
-     walked the files (its record says walking: the files are then partly moved and a
-     second walk would move some twice; see the record)
+  1. takes lckpwdf(3), held until the end, so that nothing changes an account meanwhile and
+     the files of step 6 can be written; refuses when a number wanted is held by an account,
+     group or range that is not moved (a service's, a person not in the roster's), when an
+     entry has no numbers to read, when a directory step 5 would set aside has its place
+     taken, or when an earlier apply stopped while it walked the files (its record says
+     walking: the files are then partly moved and a second walk would move some twice; see
+     the record)
   2. /run/nologin: nobody but root logs in until the end (pam_nologin(8))
   3. ends every process of an old UID or subordinate ID (TERM, then KILL), but those of
      PID --spare and its ancestors (the session that runs apply) and its own
@@ -27,8 +30,8 @@ lines they have already) become the roster's. apply, in this order:
      per-person ones) to the new UID's name; every old one is set aside first, so names
      that swap move once, and one already at a new name (made ahead for the roster's
      UID) is kept beside it, .before-renumber added
-  6. writes /etc/passwd, /etc/group, /etc/subuid, /etc/subgid (each file replaced whole,
-     under lckpwdf(3), the copies before it kept in the record)
+  6. writes /etc/passwd, /etc/group, /etc/subuid, /etc/subgid (each file replaced whole, the
+     copies before it kept in the record)
   7. removes /run/nologin (also when a step failed: nobody, administrators included, could
      log in otherwise)
 
@@ -57,6 +60,7 @@ import struct
 import sys
 import threading
 import time
+from contextlib import contextmanager
 
 from . import cleanup, config, procfs
 from .cli import run_main
@@ -68,6 +72,7 @@ CONFIG_KEYS = {"people": dict, "subids": dict, "record": str}
 CONFIG_OPTIONAL = {"workers": int, "uid_dirs": list, "groups": dict}
 WORKERS = 16
 NOLOGIN = "/run/nologin"
+CLOSED = "Accounts are being renumbered; logins are back in a few minutes.\n"
 ETC = "/etc"
 DATABASES = ("passwd", "group", "subuid", "subgid")
 # Filesystems that keep owners on disk; the others (tmpfs, proc, a network one) are not
@@ -76,6 +81,10 @@ LOCAL_FSTYPES = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs"
 ACL_ACCESS, ACL_DEFAULT = "system.posix_acl_access", "system.posix_acl_default"
 CAPABILITY = "security.capability"
 ACL_USER, ACL_GROUP = 0x02, 0x08
+# The fields of an entry that are numbers.
+NUMBERS = {"passwd": (2, 3), "group": (2,), "subuid": (1, 2), "subgid": (1, 2)}
+# What move_uid_dirs adds to a name while it moves, and for good to one made ahead.
+ASIDE, KEPT = ".renumbering", ".before-renumber"
 
 
 def load_config(path):
@@ -104,19 +113,37 @@ def load_config(path):
 
 
 def read_lines(etc=ETC):
-    """{database: [line, ...]} of the four files (a missing subuid or subgid: none)."""
+    """{database: [line, ...]} of the four files (a missing subuid or subgid: none). A line
+    ends at a newline alone: splitlines() ends one at a form feed too, which a name may
+    have."""
     out = {}
     for name in DATABASES:
+        path = os.path.join(etc, name)
         try:
-            with open(os.path.join(etc, name), encoding="utf-8") as f:
-                out[name] = f.read().splitlines()
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
         except FileNotFoundError:
-            out[name] = []
+            text = ""
+        except UnicodeDecodeError as e:
+            raise CannotRun(f"{path}: not UTF-8: {e}") from None
+        out[name] = text.removesuffix("\n").split("\n") if text else []
     return out
 
 
-def _fields(lines):
-    return [line.split(":") for line in lines if line and not line.startswith("#")]
+def _fields(name, lines):
+    """The fields of each entry of the database NAME, or CannotRun naming one without its
+    numbers."""
+    out = []
+    for line in lines[name]:
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split(":")
+        try:
+            [int(fields[at]) for at in NUMBERS[name]]
+        except (IndexError, ValueError):
+            raise CannotRun(f"/etc/{name}: an entry without its numbers: {line!r}") from None
+        out.append(fields)
+    return out
 
 
 def plan(cfg, lines):
@@ -125,7 +152,7 @@ def plan(cfg, lines):
     [why]} from CFG and LINES (read_lines). Numbers as the roster wants them; nothing that
     already matches."""
     people = cfg["people"]
-    passwd, group = _fields(lines["passwd"]), _fields(lines["group"])
+    passwd, group = _fields("passwd", lines), _fields("group", lines)
     uids, gids, accounts, groups, refused = {}, {}, [], [], []
     for f in passwd:
         want = people.get(f[0])
@@ -156,7 +183,7 @@ def plan(cfg, lines):
             )
     out = {"uids": uids, "gids": gids, "accounts": accounts, "groups": groups, "refused": refused}
     for name, key in (("subuid", "subuids"), ("subgid", "subgids")):
-        out[key] = _ranges(name, _fields(lines[name]), cfg["subids"], refused)
+        out[key] = _ranges(name, _fields(name, lines), cfg["subids"], refused)
     return out
 
 
@@ -165,7 +192,7 @@ def _who(moves, number):
 
 
 def _ranges(name, fields, subids, refused):
-    moves, kept = [], []
+    moves, kept, wanted = [], [], []
     for f in fields:
         want = subids.get(f[0])
         start, count = int(f[1]), int(f[2])
@@ -175,8 +202,9 @@ def _ranges(name, fields, subids, refused):
             if count > int(want["count"]):
                 refused.append(f"/etc/{name}: {f[0]} has {count} IDs, more than the {want['count']} wanted")
             moves.append([start, count, int(want["start"])])
+            wanted.append((int(want["start"]), int(want["count"])))
     for owner, start, count in kept:
-        for old, n, new in moves:
+        for new, n in wanted:
             if new < start + count and start < new + n:
                 refused.append(
                     f"/etc/{name}: the range wanted from {new} overlaps {owner}'s, which is not moved"
@@ -185,8 +213,9 @@ def _ranges(name, fields, subids, refused):
 
 
 def mapper(ids, ranges):
-    """A function ID -> its new number, or None when it does not move."""
-    ranges = sorted(ranges)
+    """A function ID -> its new number, or None when it does not move (a range that only
+    grows moves none)."""
+    ranges = sorted(r for r in ranges if r[0] != r[2])
 
     def new(number):
         if number in ids:
@@ -199,8 +228,10 @@ def mapper(ids, ranges):
     return new
 
 
-def rewritten(lines, moves):
-    """LINES (read_lines) with MOVES (plan) applied: the four files as they will be."""
+def rewritten(lines, moves, subids):
+    """LINES (read_lines) with MOVES (plan) applied: the four files as they will be. A range is
+    its owner's line by the name (SUBIDS, the config's), never by where it starts: two lines
+    may start at one number."""
     uid, gid = mapper(moves["uids"], []), mapper(moves["gids"], [])
     out = {}
     for name in DATABASES:
@@ -213,9 +244,8 @@ def rewritten(lines, moves):
                     f[3] = str(_or(gid(int(f[3])), f[3]))
                 elif name == "group":
                     f[2] = str(_or(gid(int(f[2])), f[2]))
-                else:
-                    to = [m[2] for m in moves[name + "s"] if m[0] == int(f[1])]
-                    f[1] = str(to[0]) if to else f[1]
+                elif f[0] in subids:
+                    f[1], f[2] = str(subids[f[0]]["start"]), str(subids[f[0]]["count"])
             out[name].append(":".join(f))
     return out
 
@@ -385,7 +415,8 @@ class Walk:
         with self.lock:
             self.counts["errors"] += 1
             if len(self.counts["first_errors"]) < 20:
-                self.counts["first_errors"].append(f"{path}: {getattr(e, 'strerror', None) or e!r}")
+                why = getattr(e, "strerror", None) or repr(e)
+                self.counts["first_errors"].append(f"{path}: {why}")
 
 
 def ancestors(pid, proc_root="/proc"):
@@ -431,21 +462,27 @@ def _libc():
     return ctypes.CDLL(None, use_errno=True)
 
 
-def write_databases(new, etc=ETC, lock=True):
-    """The four files as NEW says, each replaced whole (its mode kept), under lckpwdf."""
-    libc = _libc() if lock else None
-    if libc and libc.lckpwdf() != 0:
+@contextmanager
+def databases_locked():
+    """The account files kept from every other tool that changes them (lckpwdf(3)). Taken
+    before anything changes: one that cannot be had refuses the whole, never half of it."""
+    libc = _libc()
+    if libc.lckpwdf() != 0:
         raise CannotRun(f"lckpwdf: {os.strerror(ctypes.get_errno())}")
     try:
-        for name in DATABASES:
-            path = os.path.join(etc, name)
-            if not os.path.exists(path):
-                continue
-            mode = stat.S_IMODE(os.stat(path).st_mode)
-            write_atomic(path, "\n".join(new[name]) + "\n", mode)
+        yield
     finally:
-        if libc:
-            libc.ulckpwdf()
+        libc.ulckpwdf()
+
+
+def write_databases(new, etc=ETC):
+    """The four files as NEW says, each replaced whole (its mode kept)."""
+    for name in DATABASES:
+        path = os.path.join(etc, name)
+        if not os.path.exists(path):
+            continue
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        write_atomic(path, "".join(f"{line}\n" for line in new[name]), mode)
 
 
 def _state(record):
@@ -472,7 +509,34 @@ def show(moves, out):
     )
 
 
+def _nologin():
+    """What NOLOGIN says, None when there is none."""
+    try:
+        with open(NOLOGIN, errors="replace") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def logins_closed():
+    """Nobody but root logs in meanwhile (pam_nologin(8)). A file somebody else closed them
+    with stays as it is, afterwards too: theirs says why, and when they open again."""
+    try:
+        if _nologin() is None:
+            write_atomic(NOLOGIN, CLOSED)
+        yield
+    finally:
+        if _nologin() == CLOSED:
+            os.unlink(NOLOGIN)
+
+
 def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
+    with databases_locked():
+        return _apply(cfg, spare, out, etc, walk)
+
+
+def _apply(cfg, spare, out, etc, walk):
     record = cfg["record"]
     os.makedirs(record, mode=0o700, exist_ok=True)
     earlier = _state(record)
@@ -483,6 +547,7 @@ def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
         )
     lines = read_lines(etc)
     moves = plan(cfg, lines)
+    moves["refused"] += places_taken(cfg.get("uid_dirs", []), moves["uids"])
     show(moves, out)
     if moves["refused"]:
         raise CannotRun("; ".join(moves["refused"]))
@@ -491,9 +556,7 @@ def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
     uid = mapper(moves["uids"], moves["subuids"])
     gid = mapper(moves["gids"], moves["subgids"])
     state = {"state": "walking", "started": _now(), "plan": _json_plan(moves)}
-    with open(NOLOGIN, "w") as f:
-        f.write("Accounts are being renumbered; logins are back in a few minutes.\n")
-    try:
+    with logins_closed():
         end_processes(uid, ancestors(spare or os.getpid()) | ancestors(os.getpid()))
         for name in DATABASES:
             src = os.path.join(etc, name)
@@ -502,16 +565,27 @@ def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
         _save(record, state)
         counts = (walk or walk_all)(uid, gid, cfg.get("workers", WORKERS), out)
         state["uid_dirs"] = move_uid_dirs(cfg.get("uid_dirs", []), moves["uids"])
-        write_databases(rewritten(lines, moves), etc)
+        write_databases(rewritten(lines, moves, cfg["subids"]), etc)
         state.update(state="done", ended=_now(), counts=counts)
         _save(record, state)
-    finally:
-        try:
-            os.unlink(NOLOGIN)
-        except FileNotFoundError:
-            pass
     print(json.dumps({"changed": True, "counts": counts}, sort_keys=True), file=out)
     return {"changed": True, "counts": counts}
+
+
+def places_taken(templates, uids):
+    """Why move_uid_dirs could not rename: [each name it would give away that is there]. Asked
+    before anything changes, since it renames when the files are renumbered already."""
+    refused = []
+    for template in templates:
+        for old, new in sorted(uids.items()):
+            path, target = template.format(uid=old), template.format(uid=new)
+            if not os.path.lexists(path):
+                continue
+            wanted = [path + ASIDE]
+            if new not in uids and os.path.lexists(target):
+                wanted.append(target + KEPT)
+            refused += [f"{p} is there, from an earlier time" for p in wanted if os.path.lexists(p)]
+    return refused
 
 
 def move_uid_dirs(templates, uids, out=None):
@@ -525,13 +599,13 @@ def move_uid_dirs(templates, uids, out=None):
         for old, new in sorted(uids.items()):
             path = template.format(uid=old)
             if os.path.lexists(path):
-                os.rename(path, f"{path}.renumbering")
+                os.rename(path, path + ASIDE)
                 aside.append((path, template.format(uid=new)))
     for path, target in aside:
         if os.path.lexists(target):
-            os.rename(target, f"{target}.before-renumber")
-            done.append([target, f"{target}.before-renumber"])
-        os.rename(f"{path}.renumbering", target)
+            os.rename(target, target + KEPT)
+            done.append([target, target + KEPT])
+        os.rename(path + ASIDE, target)
         done.append([path, target])
     return done
 
@@ -575,7 +649,9 @@ def main(argv=None):
     def body():
         cfg = load_config(args.config)
         if args.action == "plan":
-            show(plan(cfg, read_lines()), sys.stdout)
+            moves = plan(cfg, read_lines())
+            moves["refused"] += places_taken(cfg.get("uid_dirs", []), moves["uids"])
+            show(moves, sys.stdout)
         else:
             apply(cfg, args.spare)
 
