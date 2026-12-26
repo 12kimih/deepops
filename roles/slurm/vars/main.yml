@@ -405,6 +405,8 @@ _slurm_conf_licenses: >-
      | map('regex_replace', '[:=].*$', '') | list }}
 # The oldest Slurm the job scripts and the submit policy are written and tested for: the
 # names of a job's cgroup (epilog-job-scope.sh), what a submission holds (job_submit.lua).
+# What only this release needs (task-prolog.d/40-batch-step-id) goes when this moves, never
+# with the pin: a site that holds Slurm back runs the older one with these scripts.
 # tasks/jobs.yml, which no version check comes before, refuses an older one.
 _slurm_jobs_oldest: "26.05"
 # How it reads the slurm.conf slurmctld runs on: with the files it includes, then, after
