@@ -130,6 +130,9 @@
         group: root
         mode: "0755"
 
+    # A node image has no host keys for sshd to read its settings with and no mounts or
+    # filter of its own (the chroot shows the build server's): each node is proven at its
+    # own deploy.
     - name: Check each last-resort login needs no network filesystem and no directory server
       ansible.builtin.command:
         argv: >-
@@ -140,7 +143,7 @@
       register: break_glass_offline
       changed_when: false
       failed_when: break_glass_offline.rc not in [0, 1]
-      when: not ansible_check_mode
+      when: not ansible_check_mode and not deepops_image_build | bool
 
     - name: Refuse a host where the last-resort login needs the head node
       vars:
@@ -153,7 +156,7 @@
              '. Set break_glass_password, or as root on ' ~ inventory_hostname ~ ' run passwd '
              ~ _no_password | join('; passwd ') ~ ', then run this playbook again'
              if _no_password | length > 0 else '' }}
-      when: not ansible_check_mode and break_glass_offline.rc == 1
+      when: not ansible_check_mode and break_glass_offline.rc | default(0) == 1
       block:
         - name: Say what the last-resort login needs
           warn:
