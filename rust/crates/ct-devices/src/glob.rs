@@ -11,19 +11,6 @@ pub(crate) fn has_magic(path: &str) -> bool {
     path.contains(['*', '?', '['])
 }
 
-/// A path as a pattern that matches it alone, as `glob.escape` writes it.
-pub(crate) fn escaped(path: &str) -> String {
-    let mut out = String::new();
-    for c in path.chars() {
-        if matches!(c, '*' | '?' | '[') {
-            out.extend(['[', c, ']']);
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 /// What a pattern matches, in no order; a directory that cannot be read has nothing.
 pub(crate) fn glob(pattern: &str) -> Vec<PathBuf> {
     if !has_magic(pattern) {

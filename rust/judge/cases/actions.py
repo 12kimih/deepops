@@ -132,6 +132,7 @@ BREAKS = [
     ("actions", 'if (kept := [a for a in got if a["t"] >= since])', 'if (kept := [a for a in got if a["t"] > since])'),
     ("actions", "sorted(people.items())", "people.items()"),
     ("actions", "keys <= set(a)", "True"),
+    ("actions", "mode=0o700, exist_ok=True)", "exist_ok=True)"),
     ("actions", "mode=0o600)", "mode=0o644)"),
     ("actions", "values[last] = max(values.get(last, 0), a[\"t\"])", 'values[last] = a["t"]'),
     ("actions", "int(days) * 86400", "int(days) * 86401"),

@@ -37,6 +37,7 @@ import fcntl
 import gzip
 import hashlib
 import importlib
+import io
 import os
 import pty
 import re
@@ -50,6 +51,7 @@ import sys
 import tempfile
 import termios
 import time
+import zipfile
 import zlib
 from collections import Counter
 from pathlib import Path
@@ -107,6 +109,8 @@ status=$?
 [ $status != 1 ] || [ /proc/$$/fd/2 -ef /dev/null ] || echo "cat: $*: not shown" >>"$JUDGE_BROKEN"
 exit $status
 """
+# What slurm.parse says of a reply without a list or a field that every reader asks for.
+LACKS = re.compile(rb"(QUERIES|FIELDS)\s+needs\s+updating")
 # How a Python ends that never came to the program's own work.
 NOT_STARTED = re.compile(rb"^(?:ModuleNotFound|Import|Syntax|Indentation|Name)Error\b", re.M)
 
@@ -371,6 +375,8 @@ def shows_nothing(case, run):
     sent = case.signal or "JUDGE_END" in case.env or any(isinstance(k, int) or "\x03" in k for k in typed)
     if not sent and (run.status < 0 or run.status >= 126):
         return f"it ended with {run.status}: not started, or killed"
+    if LACKS.search(run.stdout + run.stderr):
+        return "a reply of Slurm's that the case made up lacks what every reader asks for"
     if run.broken:
         return "a stand-in failed of itself: " + "; ".join(sorted(set(run.broken))[:5])
     return None
@@ -448,7 +454,7 @@ def on_terminal(argv, env, cwd, case):
     while time.monotonic() < until:
         if readable(ours, 0.05):
             seen += os.read(ours, 65536)
-        elif child.poll() is not None:
+        elif child.poll() is not None and not readable(ours, 0):  # what it drew as it ended is read
             status = child.returncode
             break
         if keys and (found := re.search(keys[0][0].encode(), seen[from_here:])):
@@ -489,6 +495,8 @@ def tree(top):
     found, packed = {}, {}
     for path, st in entries(top):
         content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        if path.suffix == ".xlsx" and isinstance(content, bytes):
+            content = workbook(content)
         if path.suffix == ".gz" and isinstance(content, bytes):
             packed[path] = hashlib.sha256(content).hexdigest()
             content = unpacked(content)
@@ -510,6 +518,20 @@ def unpacked(data):
         return f"[judge: no whole gzip file: {e}]\n".encode() + data
     name = data[10:].split(b"\0")[0] if len(data) > 3 and data[3] & 8 else b""
     return f"[gzip {data[:10].hex()} {name!r}]\n".encode() + held
+
+
+def workbook(data):
+    """What a workbook holds: each member as the archive names it, in its order, with its time,
+    mode and method, then its bytes. How they are packed is the compressor's own."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as book:
+            parts = [
+                (m.filename, m.date_time, m.compress_type, oct(m.external_attr), book.read(m))
+                for m in book.infolist()
+            ]
+    except (zipfile.BadZipFile, zlib.error, EOFError) as e:
+        return f"[judge: no whole workbook: {e}]\n".encode() + data
+    return b"".join(f"[{said}]\n".encode() + held + b"\n" for *said, held in parts)
 
 
 def differences(old, new):
@@ -626,6 +648,17 @@ def said(results, made_up, quiet):
     return 1 if failed or not results else 0
 
 
+def broken_place(module, old):
+    """The file of the package that has OLD to break in MODULE: once, or the break says nothing."""
+    # Its own, or one it has from Ansible's (roles/cluster_tools_lib/vars, the shared modules).
+    directories = ("roles/cluster_tools_lib/files/cluster_tools", "plugins/module_utils", "plugins/filter")
+    places = (f"{directory}/{module}.py" for directory in directories)
+    place = next(place for place in places if (ROOT / place).exists())
+    if (count := (ROOT / place).read_text().count(old)) != 1:
+        sys.exit(f"judge: {module}.py has {old!r} {count} times, not once: mend the break (judge/cases)")
+    return place
+
+
 def broken_copy(top, module, old, new):
     """A copy of the package with OLD in MODULE made NEW; the directory it is in."""
     role = top / "roles/cluster_tools_lib"
@@ -634,14 +667,8 @@ def broken_copy(top, module, old, new):
             shutil.copytree(ROOT / "roles/cluster_tools_lib" / part, role / part)
         for part in ("module_utils", "filter"):
             shutil.copytree(ROOT / "plugins" / part, top / "plugins" / part)
-    # Its own, or one it has from Ansible's (roles/cluster_tools_lib/vars, the shared modules).
-    directories = ("roles/cluster_tools_lib/files/cluster_tools", "plugins/module_utils", "plugins/filter")
-    places = (f"{directory}/{module}.py" for directory in directories)
-    place = next(place for place in places if (ROOT / place).exists())
-    text = (ROOT / place).read_text()
-    if text.count(old) != 1:
-        sys.exit(f"judge: {module}.py has {old!r} {text.count(old)} times, not once")
-    (top / place).write_text(text.replace(old, new))
+    place = broken_place(module, old)
+    (top / place).write_text((ROOT / place).read_text().replace(old, new))
     return role / "files"
 
 
@@ -694,6 +721,9 @@ def main(argv=None):
 
         return probe.main(python, Path(args.binary).with_name("ct-probe"), args.seed)
     modules = programs(args.programs)
+    for module in modules.values():
+        for part, old, _ in module.BREAKS:
+            broken_place(part, old)
     runner = Runner(python, args.binary)
     if args.action == "prove":
         return prove(runner, modules, args.jobs)

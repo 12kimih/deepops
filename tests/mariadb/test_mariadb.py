@@ -50,6 +50,9 @@ class Repository(unittest.TestCase):
         self.assertEqual(
             render("{{ mariadb_items }}", values(mariadb_branch="12.3")), [], "Debian's unit does it"
         )
+        # The rpm's own drop-in too, or it passes for a change by hand (HostHandChangeNew).
+        claimed = render("{{ mariadb_items }}", v)
+        self.assertTrue(any(i.endswith("/migrated-from-my.cnf-settings.conf") for i in claimed), claimed)
 
 
 class Series(unittest.TestCase):

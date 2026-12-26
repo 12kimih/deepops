@@ -198,7 +198,7 @@ Evidence: Held back on, Host up for.
 
 {program} runs in Python on {host}: no Rust was judged against the live release (severity `info`, class `backlog`, after `1d`)
 
-The Python changed and its Rust was not judged with it, or the judge found a difference. `rust/tools/release_build.py judged` in the deploy checkout says which; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary.
+The Python changed and no binary was judged and built with it, or the judge found a difference in some program, which holds back all. `rust/tools/release_build.py deliver` in a batch job says which and builds it; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary.
 
 Evidence: Runs in Python on.
 

@@ -37,9 +37,10 @@ Only then does the role leave `pending`. `pending: all` means no role is ported 
 Every managed role depends first on `roles/platforms`, with `platforms_role` set to its
 own name. Before the role, or anything it depends on, changes a host, the check reads
 the host's distribution and stops the play when the host runs none of the platforms or
-the role is still pending on its platform. It runs once per role and play, for a role
-the play lists and for one a task includes, whole or a part of it. The controller
-(localhost outside the inventory) is no target.
+the role is still pending on its platform. It holds for a role the play lists and for one
+a task includes, whole or a part of it. A host is judged once in a run, for the first such
+role: the roles after it read what was found, and only one still pending on the platform
+is judged again. The controller (localhost outside the inventory) is no target.
 
 A component whose role is pending on a host's platform never ran there, so it has
 nothing there to remove: where the host should not have it, the component map

@@ -147,6 +147,10 @@ def whom(add):
         "{}",
         "{",
         '{"muted": "a kim"}',
+        '{"muted": "kim"}',
+        '{"muted": {"kim": 1}}',
+        '["kim"]',
+        '"kim"',
     ):
         add(f"preferences {text}", files={"prefs.json": text})
     add("no preferences named", config={"prefs_file": ""}, files={"prefs.json": '{"muted": ["kim"]}'})
@@ -235,6 +239,10 @@ def failures(add):
     for token in ("", "\n", "  xoxb-2  \n\n"):
         add(f"token {token!r}", files={"token": token})
     add("no token named", config={"token_file": ""})
+    add("a token file that is not there", config={"token_file": "none/token"})
+    add("a token file that is a directory", config={"token_file": "{dir}"})
+    add("a token that is no text", files={"token": b"xoxb-\xff"})
+    add("no token where nobody is told", config={"token_file": "none/token", "notify_medium": "none"})
     for args in (
         (),
         ("{dir}/c.json",),
@@ -272,7 +280,9 @@ BREAKS = [
     ("job_notice", '>= cfg["coalesce_seconds"]', '> cfg["coalesce_seconds"]'),
     ("job_notice", "if len(thread) > len(posted):", "if thread and not posted:"),
     ("job_notice", 'log=False, thread_ts=open_["ts"])', "log=False)"),
-    ("job_notice", "if not tells or not token", "if not token"),
+    ("job_notice", "    if not tells:\n        return 0\n", ""),
+    ("job_notice", "return isinstance(logins, list) and login in logins", "return login in (logins or [])"),
+    ("job_notice", "        return 3\n", "        return 1\n"),
     ("job_notice", 'env.get("SLURM_JOB_USER") or recipient_login(', "recipient_login("),
     ("job_notice", 'return bool(job) and rule_cancelled(job.get("admin_comment"))', "return False"),
     ("job_notice", "            write_atomic(path, json.dumps(state), mode=0o600)\n            raise", "            raise"),

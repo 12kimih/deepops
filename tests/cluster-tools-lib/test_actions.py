@@ -63,6 +63,15 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self.counts(), {})
         self.assertEqual(os.stat(self.ledger.path).st_mode & 0o777, 0o600)
 
+    def test_the_directory_it_makes_is_open_to_nobody_else(self):
+        for first in (lambda ledger: ledger.add("kim", [("gpu-idle", 1)], NOW), lambda ledger: ledger.publish(NOW)):  # fmt: skip
+            with tempfile.TemporaryDirectory() as tmp:
+                ledger = actions.Ledger(f"{tmp}/state/ledger.json", f"{tmp}/x.prom", 7)
+                old = os.umask(0o022)
+                self.addCleanup(os.umask, old)
+                first(ledger)
+                self.assertEqual(os.stat(f"{tmp}/state").st_mode & 0o777, 0o700)
+
     def test_a_damaged_ledger_starts_empty(self):
         Path(self.ledger.path).parent.mkdir(parents=True)
         Path(self.ledger.path).write_text("{not json")

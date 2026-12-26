@@ -23,10 +23,12 @@ tells a person anything, its cluster_person_notices; slack by default). This is 
 side of the bot: where the cluster tells nobody (none) it does not start, and nothing of
 the rest needs it.
 
-Every DM goes through cluster_tools.slack.Slack.dm (the bot's own client posts only to
-channels): a notice (a decision on a request, a reminder, the account notice, a
-project's change, the shared data's cleanup, a request held for its approver) is
-logged; the answer to what a person just did is not.
+Everything goes to Slack through the one client (cluster_tools.slack.Slack), never Bolt's
+own, so each call is asked whether the cluster tells people: a DM (dm()), a form or the Home
+tab (views.*), and the answer to a command, which goes to the address Slack gave with it
+(permit()). A notice (a decision on a request, a reminder, the account notice, a project's
+change, the shared data's cleanup, a request held for its approver) is logged; the answer to
+what a person just did is not.
 
 The rounds that act on other hosts (the ban watch's sharing, the shared data's cleanup)
 and those that keep the channels (the docs notices, the channels' guides) are not here:
@@ -34,6 +36,7 @@ each runs in a timer of its own (cluster_bot.rounds), so a token Slack refuses o
 unreachable stops the bot alone, never them.
 """
 
+import json
 import re
 import sys
 import threading
@@ -148,7 +151,7 @@ def refused_token(dms):
 
 
 def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=None, *, dms):
-    """The app; DMS (messenger(cfg)) sends every DM."""
+    """The app; DMS (messenger(cfg)) sends everything: no handler takes Bolt's own client."""
     from slack_bolt import App  # the venv's; imported here so the logic tests need no Slack
     from slack_bolt.error import BoltUnhandledRequestError
 
@@ -173,7 +176,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         a newcomer has no login yet, so the one asked for."""
         return escape(user_of(slack_id) or (req or {}).get("user") or slack_id)
 
-    def tell(client, slack_id, outcome, log=False):
+    def tell(slack_id, outcome, log=False):
         """The outcome: a line in the help channel (the request's thread when it has one),
         naming the person as text, and a DM to them, logged (LOG) when it comes later than
         the ask. What a feature says (describe, the outcome) holds what people typed and
@@ -188,7 +191,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         dms.post(channels["help"], text, thread_ts=thread, cls=None if thread else "answer")
         dm(slack_id, escape(outcome.text), kind="request", log=log)
 
-    def submit(client, slack_id, req):
+    def submit(slack_id, req):
         """Submit REQ for SLACK_ID; the outcome."""
         outcome = engine.submit(req)
         if outcome.status == "held":
@@ -229,12 +232,16 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             engine.note(outcome.key, slack_id=slack_id, thread_ts=first)
             dm(slack_id, escape(outcome.text), kind="request", log=False)
         else:
-            tell(client, slack_id, outcome)
+            tell(slack_id, outcome)
         return outcome
+
+    def open_form(body, view):
+        """VIEW shown to whoever sent BODY, over what they are looking at."""
+        dms.call("views.open", trigger_id=body["trigger_id"], view=json.dumps(view))
 
     prefs = Prefs(cfg["prefs_file"])
 
-    def publish_home(client, slack_id):
+    def publish_home(slack_id):
         login = user_of(slack_id)
         if not login:
             return
@@ -251,24 +258,24 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         )
         if project is not None:
             view["blocks"] += projects_blocks.home(login, projects, projects_root)
-        client.views_publish(user_id=slack_id, view=view)
+        dms.call("views.publish", user_id=slack_id, view=json.dumps(view))
 
     @app.event("app_home_opened")
-    def home_opened(event, client):
+    def home_opened(event):
         if event.get("tab") == "home":
-            publish_home(client, event["user"])
+            publish_home(event["user"])
 
     @app.action(re.compile(r"home\.link\.\d+"))
     def home_link(ack):
         ack()  # a link button opens its address itself; Slack still tells the app
 
     @app.action("home.notices")
-    def notices(ack, body, client, action):
+    def notices(ack, body, action):
         ack()
         login = user_of(body["user"]["id"])
         if login:
             prefs.set_muted(login, action["value"] == "off")
-            publish_home(client, body["user"]["id"])
+            publish_home(body["user"]["id"])
 
     connect = cfg.get("connect") or {}
 
@@ -277,11 +284,12 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         them alone: through the request's own response_url, which Slack gives for every
         place. chat.postEphemeral reaches only a channel the bot is in, so /<cluster> help in
         a DM or another channel ended in channel_not_found and no answer (2026-12-13)."""
+        dms.permit("response_url")
         sent = respond(**rich.message(text), response_type="ephemeral", replace_original=False)
         if sent.status_code != 200:
             print(f"cluster-bot: an answer Slack refused: {sent.status_code} {sent.body}", file=sys.stderr)
 
-    def join_command(body, client, respond):
+    def join_command(body, respond):
         if join is None or user_of(body["user_id"]):
             text = "이 클러스터에서는 Slack으로 계정을 신청할 수 없습니다."
             if join:
@@ -294,19 +302,19 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             print(f"cluster-bot: join: the teams could not be read: {e}", file=sys.stderr)
             answer(respond, "팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
             return
-        client.views_open(trigger_id=body["trigger_id"], view=accounts_blocks.join_form(teams))
+        open_form(body, accounts_blocks.join_form(teams))
 
     @app.view("join.submit")
-    def join_submit(ack, body, client, view):
+    def join_submit(ack, body, view):
         v = view["state"]["values"]
         req = {"kind": "join", "user": v["login"]["v"]["value"].strip(), "name": v["name"]["v"]["value"].strip(),
                "account": v["team"]["v"]["selected_option"]["value"], "key": v["key"]["v"]["value"],
                "slack": body["user"]["id"]}  # fmt: skip
         ack()
-        if submit(client, body["user"]["id"], req).status != "refused":
+        if submit(body["user"]["id"], req).status != "refused":
             dm(body["user"]["id"], onboarding.join_text(connect, cfg["command"]), kind="join", log=False)
 
-    def leave_command(body, client, respond):
+    def leave_command(body, respond):
         user = user_of(body["user_id"])
         if join is None or not user:
             answer(respond, "정리할 계정이 없습니다.")
@@ -319,10 +327,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             leave.get("grace_days"),
             leave.get("keep_days"),
         )
-        client.views_open(trigger_id=body["trigger_id"], view=view)
+        open_form(body, view)
 
     @app.view("leave.submit")
-    def leave_submit(ack, body, client, view):
+    def leave_submit(ack, body, view):
         ack()
         slack_id, values = body["user"]["id"], view["state"]["values"]
         if slack_id in admins and "login" in values:
@@ -332,18 +340,18 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if login:
             req = {"kind": "leave", "user": login, "ends": values["ends"]["v"]["selected_date"],
                    "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
-    def unban_command(body, client, respond):
+    def unban_command(body, respond):
         if unban is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if unban
                     else "이 클러스터에서는 Slack으로 차단 해제를 신청할 수 없습니다.")  # fmt: skip
             answer(respond, text)
             return
-        client.views_open(trigger_id=body["trigger_id"], view=bans_blocks.unban_form())
+        open_form(body, bans_blocks.unban_form())
 
     @app.view("unban.submit")
-    def unban_submit(ack, body, client, view):
+    def unban_submit(ack, body, view):
         v = view["state"]["values"]
         ip = address(v["ip"]["v"]["value"])
         if ip is None:
@@ -354,7 +362,6 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         user = user_of(slack_id)
         if user:
             submit(
-                client,
                 slack_id,
                 {"kind": "unban", "user": user, "ip": ip, "reason": v["reason"]["v"]["value"] or ""},
             )
@@ -370,7 +377,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         found = [user_of(s) for s in slack_ids]
         return [x for x in found if x], [s for s, x in zip(slack_ids, found) if not x]
 
-    def project_command(body, client, respond):
+    def project_command(body, respond):
         if project is None or not user_of(body["user_id"]):
             text = (
                 NOT_IN_ROSTER
@@ -379,21 +386,19 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             )
             answer(respond, text)
             return
-        client.views_open(
-            trigger_id=body["trigger_id"], view=projects_blocks.new_form(cfg["projects"]["places"])
-        )
+        open_form(body, projects_blocks.new_form(cfg["projects"]["places"]))
 
     # Shared data (cluster_bot.data): the request form.
-    def data_command(body, client, respond):
+    def data_command(body, respond):
         if data is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if data
                     else "이 클러스터에서는 Slack으로 공유 데이터를 신청할 수 없습니다.")  # fmt: skip
             answer(respond, text)
             return
-        client.views_open(trigger_id=body["trigger_id"], view=data_blocks.form(data.kinds))
+        open_form(body, data_blocks.form(data.kinds))
 
     @app.view("data.submit")
-    def data_submit(ack, body, client, view):
+    def data_submit(ack, body, view):
         v = view["state"]["values"]
 
         def value(field):
@@ -410,10 +415,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             return
         ack()
         if req["user"]:
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
     # Temporary larger disk limits (cluster_bot.increase): the request, or giving it back.
-    def increase_command(body, client, respond):
+    def increase_command(body, respond):
         user = user_of(body["user_id"])
         if increase is None or not user:
             text = (NOT_IN_ROSTER if increase
@@ -428,10 +433,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             return
         fs = increase.filesystem
         view = increase_blocks.back_form(fs, mine) if mine else increase_blocks.ask_form(fs, now, REASON)
-        client.views_open(trigger_id=body["trigger_id"], view=view)
+        open_form(body, view)
 
     @app.view("increase.ask")
-    def increase_ask(ack, body, client, view):
+    def increase_ask(ack, body, view):
         reason = " ".join((view["state"]["values"]["reason"]["v"]["value"] or "").split())
         if not reason:
             ack(response_action="errors", errors={"reason": "사유를 입력하세요"})
@@ -439,24 +444,22 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         ack()
         user = user_of(body["user"]["id"])
         if user:
-            submit(
-                client, body["user"]["id"], {"kind": "increase", "op": "ask", "user": user, "reason": reason}
-            )
+            submit(body["user"]["id"], {"kind": "increase", "op": "ask", "user": user, "reason": reason})
 
     @app.view("increase.back")
-    def increase_back(ack, body, client, view):
+    def increase_back(ack, body, view):
         ack()
         user = user_of(body["user"]["id"])
         if user:
-            submit(client, body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
+            submit(body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
 
-    def help_command(body, client, respond):
+    def help_command(body, respond):
         footer = home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", ""))
         answer(
             respond, commands.help_lines(command, engine.features, footer, cfg.get("cluster_commands") or [])
         )
 
-    def usage_command(body, client, respond):
+    def usage_command(body, respond):
         login = user_of(body["user_id"])
         text = ("\n".join([f"**{login}님의 {home_blocks.USAGE_TITLE}**", *usage_lines(login, cfg), "",
                            home_blocks.USAGE_NOTE])
@@ -482,46 +485,44 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
     # had until the owner imports the manifest again (the deploy writes it), and a name
     # other than the bot's is counted so the administrators are told to.
     @app.command(re.compile(r"^/"))
-    def cluster_command(ack, body, client, respond):
+    def cluster_command(ack, body, respond):
         ack()
         if body.get("command") != command:
             unanswered.record(unanswered_metrics, body, "renamed")
         name, _ = commands.parse(body.get("text", ""))
-        handlers[name](body, client, respond)
+        handlers[name](body, respond)
 
     @app.action("project.new")
-    def project_new(ack, body, client):
+    def project_new(ack, body):
         ack()
-        client.views_open(
-            trigger_id=body["trigger_id"], view=projects_blocks.new_form(cfg["projects"]["places"])
-        )
+        open_form(body, projects_blocks.new_form(cfg["projects"]["places"]))
 
     @app.action("project.join")
-    def project_join(ack, body, client):
+    def project_join(ack, body):
         ack()
         view = projects_blocks.join_form(projects, user_of(body["user"]["id"]))
         if view is None:
             dm(body["user"]["id"], "참여를 요청할 공동작업 폴더가 없습니다.", kind="project", log=False)
             return
-        client.views_open(trigger_id=body["trigger_id"], view=view)
+        open_form(body, view)
 
     @app.action("project.menu")
-    def project_menu(ack, body, client, action):
+    def project_menu(ack, body, action):
         ack()
         op, name = action["selected_option"]["value"].split(":", 1)
         slack_id = body["user"]["id"]
         if op == "manage":
-            client.views_open(trigger_id=body["trigger_id"], view=projects_blocks.manage_form(name))
+            open_form(body, projects_blocks.manage_form(name))
         elif op == "purpose":
             purpose = (projects.get(name) or {}).get("purpose", "")
-            client.views_open(trigger_id=body["trigger_id"], view=projects_blocks.purpose_form(name, purpose))
+            open_form(body, projects_blocks.purpose_form(name, purpose))
         else:  # leave, close: the request itself (each says what it will do in its DM)
             req = project_req(slack_id, op, name)
             if req:
-                submit(client, slack_id, req)
+                submit(slack_id, req)
 
     @app.view("project.new.submit")
-    def project_new_submit(ack, body, client, view):
+    def project_new_submit(ack, body, view):
         v = view["state"]["values"]
         name = v["name"]["v"]["value"].strip()
         picked = {
@@ -543,19 +544,19 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         req = project_req(slack_id, "new", name, purpose=(v["purpose"]["v"]["value"] or "").strip(), place=place,
                           **{role: found for role, (found, _) in picked.items()})  # fmt: skip
         if req:
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
     @app.view("project.join.submit")
-    def project_join_submit(ack, body, client, view):
+    def project_join_submit(ack, body, view):
         ack()
         v, slack_id = view["state"]["values"], body["user"]["id"]
         req = project_req(slack_id, "join", v["project"]["v"]["selected_option"]["value"],
                           role=v["role"]["v"]["selected_option"]["value"])  # fmt: skip
         if req:
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
     @app.view("project.manage.submit")
-    def project_manage_submit(ack, body, client, view):
+    def project_manage_submit(ack, body, view):
         v = view["state"]["values"]
         login = user_of(v["person"]["v"]["selected_user"])
         if not login:
@@ -568,16 +569,16 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             slack_id, "set", view["private_metadata"], login=login, role=None if role == "remove" else role
         )
         if req:
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
     @app.view("project.purpose.submit")
-    def project_purpose_submit(ack, body, client, view):
+    def project_purpose_submit(ack, body, view):
         ack()
         slack_id = body["user"]["id"]
         purpose = (view["state"]["values"]["purpose"]["v"]["value"] or "").strip()
         req = project_req(slack_id, "purpose", view["private_metadata"], purpose=purpose)
         if req:
-            submit(client, slack_id, req)
+            submit(slack_id, req)
 
     # One of the bot's messages deleted by an administrator (cluster_bot.remove): only they
     # see the answer.
@@ -594,7 +595,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
 
     @app.action("request.approve")
     @app.action("request.deny")
-    def decide(ack, body, client, respond, action):
+    def decide(ack, body, respond, action):
         ack()
         admin = body["user"]["id"]
         # An administrator, or one of the people the request is held for (a project's owners).
@@ -620,9 +621,9 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             return
         # The held message keeps all it said, its buttons gone, the decision below it.
         text, blocks = shared.decided(body["message"], line)
-        client.chat_update(channel=channel, ts=body["message"]["ts"], **rich.message(text, blocks))
+        dms.update(channel, body["message"]["ts"], text, blocks)
         if req.get("slack_id"):
-            tell(client, outcome.request["slack_id"], outcome, log=True)
+            tell(outcome.request["slack_id"], outcome, log=True)
 
     # Registered last, so every handler above is asked first. A link button made
     # elsewhere (a notice's, from the docs, under an action id Slack gave it) opens its

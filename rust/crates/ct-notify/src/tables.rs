@@ -115,6 +115,15 @@ pub const KINDS: &[(&str, Kind)] = &[
     ("maintenance-move", Kind::Event),
 ];
 
+/// The Web API methods known to reach no person.
+pub const REACHES_NOBODY: &[&str] = &["apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add", "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit", "chat.delete", "chat.getPermalink", "conversations.canvases.create", "conversations.history", "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose", "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail"];
+
+/// Those that go by their place and what they say.
+pub const POSTS: &[&str] = &["chat.postMessage", "chat.update"];
+
+/// What the client itself gives a post or an edit.
+pub const POST_PARAMS: &[&str] = &["attachments", "blocks", "channel", "metadata", "text", "thread_ts", "ts", "unfurl_links", "unfurl_media"];
+
 /// The language of each role a channel has, and of a DM.
 pub const LANGUAGE: &[(&str, &str)] = &[
     ("admin", "en"),

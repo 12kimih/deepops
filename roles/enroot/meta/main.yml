@@ -18,3 +18,4 @@ dependencies:
   - role: slurm_paths  # slurm_pyxis_entry (tasks/absent.yml)
   - role: people_defaults  # people (enroot_people)
   - role: enroot_defaults  # enroot_runtime_path, enroot_cache_path, enroot_data_path, enroot_user_dirs
+  - role: deploy_defaults  # what people_defaults reads of it

@@ -67,18 +67,12 @@ impl App {
     }
 }
 
-// BUG(port): a line break after an app's ID or name passes, and goes to Slack with it.
-fn without_line_end(text: &str) -> &str {
-    text.strip_suffix('\n').unwrap_or(text)
-}
-
 pub(super) fn is_app_id(text: &str) -> bool {
-    identifier(without_line_end(text), &['A']).is_some()
+    identifier(text, &['A']).is_some()
 }
 
 /// Whether an app may be named so: lowercase, digits, underscores.
 pub(super) fn is_name(text: &str) -> bool {
-    let text = without_line_end(text);
     let first = |c: char| c.is_ascii_lowercase() || c == '_';
     text.starts_with(first) && text.chars().all(|c| first(c) || c.is_ascii_digit())
 }

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -275,6 +276,93 @@ class Settle(unittest.TestCase):
         self.assertFalse(watched({"name": "x.timer", "state": "started"}, {"changed": True}))
         self.assertFalse(watched({"name": "bot", "state": "stopped"}, {"changed": True}))
         self.assertFalse(watched({"name": "bot", "state": "restarted"}, {"changed": True, "failed": True}))
+
+
+REPEATING = (
+    "TimersMonotonic={ OnUnitInactiveUSec=5min ; next_elapse=0 }\n"
+    "TimersMonotonic={ OnBootUSec=5min ; next_elapse=0 }\n"
+)
+ONCE = "TimersMonotonic={ OnBootUSec=5min ; next_elapse=0 }\n"
+# A systemctl whose timer has no next run until its unit has run (recorded in the file
+# done); a restart of the timer does not help it, as with systemd's own once it triggered.
+TIMER_SYSTEMCTL = """#!/bin/sh
+case "$*" in
+  "start --no-block x.service") echo started >> "$(dirname "$0")/done"
+    [ -e "$(dirname "$0")/dead" ] || touch "$(dirname "$0")/runs" ;;
+  "start "* | "restart "*) exit 1 ;;
+  "show -P Unit "*) echo x.service ;;
+  "show -P ActiveState "*) echo inactive ;;
+  "show "*) if [ -e "$(dirname "$0")/runs" ]; then echo SubState=waiting; else echo SubState=elapsed; fi
+    echo "TimersMonotonic={ OnUnitInactiveUSec=5min ; next_elapse=0 }" ;;
+esac
+"""
+
+
+class Timer(unittest.TestCase):
+    """state=started runs the unit of a repeating timer that has no next run."""
+
+    def test_which_timer_stands_still(self):
+        still = systemd_unit.no_next_run
+        self.assertTrue(still(f"SubState=elapsed\n{REPEATING}UnitState=inactive\n"))
+        self.assertTrue(still(f"SubState=elapsed\n{REPEATING}UnitState=failed\n"))
+        self.assertFalse(still(f"SubState=waiting\n{REPEATING}UnitState=inactive\n"))
+        self.assertFalse(still(f"SubState=running\n{REPEATING}UnitState=activating\n"))
+        self.assertFalse(still(f"SubState=elapsed\n{REPEATING}UnitState=active\n"))
+        self.assertFalse(still(f"SubState=elapsed\n{ONCE}UnitState=inactive\n"), "it runs once a boot")
+        self.assertFalse(still("SubState=dead\nUnitState=\n"), "not installed yet, in a preview")
+
+    def test_only_a_timer_asked_to_run(self):
+        asked = systemd_unit.starts_a_timer
+        self.assertTrue(asked({"name": "x.timer", "state": "started"}, {}))
+        self.assertFalse(asked({"name": "x.timer", "state": "started"}, {"failed": True}))
+        self.assertFalse(asked({"name": "x.timer", "state": "stopped"}, {}))
+        self.assertFalse(asked({"name": "x.timer", "enabled": True}, {}))
+        self.assertFalse(asked({"name": "x.service", "state": "started"}, {}))
+
+    def action(self, folder, check=False, dead=False):
+        """The task on a stuck timer, its commands run with the systemctl above."""
+        fake = Path(folder) / "systemctl"
+        fake.write_text(TIMER_SYSTEMCTL)
+        fake.chmod(0o755)
+        if dead:
+            (Path(folder) / "dead").touch()
+        env = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}"}
+
+        def execute(module_name, module_args, task_vars):
+            del task_vars
+            if module_name != "ansible.legacy.command":
+                return {"changed": False}
+            done = subprocess.run(module_args["argv"], env=env, capture_output=True, text=True,
+                                  timeout=bounds.CHILD)  # fmt: skip
+            return {"rc": done.returncode, "stdout": done.stdout, "stderr": done.stderr}
+
+        module = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
+        module._task = mock.Mock(args={"name": "x.timer", "state": "started"}, check_mode=check)
+        module._connection = mock.Mock(transport="ssh")
+        module._execute_module = execute
+        with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
+            return module.run(task_vars={})
+
+    def test_its_unit_is_run_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.action(tmp)
+            self.assertTrue(result["changed"])
+            self.assertNotIn("failed", result)
+            self.assertEqual((Path(tmp) / "done").read_text(), "started\n")
+            self.assertFalse(self.action(tmp)["changed"], "it has a next run now")
+
+    def test_a_preview_reports_it_and_runs_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.action(tmp, check=True)
+            self.assertTrue(result["changed"])
+            self.assertIn("would run the unit of x.timer", result["diff"]["prepared"])
+            self.assertFalse((Path(tmp) / "done").exists())
+
+    def test_one_its_unit_does_not_help_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.action(tmp, dead=True)
+            self.assertTrue(result["failed"])
+            self.assertIn("it would never run", result["msg"])
 
 
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")

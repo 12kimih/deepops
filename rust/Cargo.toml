@@ -19,6 +19,7 @@ ct-hosts = { path = "crates/ct-hosts" }
 ct-devices = { path = "crates/ct-devices" }
 ct-prom = { path = "crates/ct-prom" }
 ct-queue = { path = "crates/ct-queue" }
+ct-reports = { path = "crates/ct-reports" }
 ct-site = { path = "crates/ct-site" }
 ct-slurm = { path = "crates/ct-slurm" }
 ct-state = { path = "crates/ct-state" }
@@ -26,6 +27,7 @@ ct-storage = { path = "crates/ct-storage" }
 ct-sys = { path = "crates/ct-sys" }
 ct-term = { path = "crates/ct-term" }
 ct-text = { path = "crates/ct-text" }
+ct-usage = { path = "crates/ct-usage" }
 ct-walk = { path = "crates/ct-walk" }
 ct-web = { path = "crates/ct-web" }
 # Every crate from outside the workspace, each with what it is for. A new one is a decision
@@ -35,7 +37,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 indexmap = "2.15"                                                                         # maps in the order of insertion, as Python's dict
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }  # local time, by the host's own zone files
 md-5 = "0.11"                                                                             # the digest dpkg and ucf record of a file: compared with theirs, guarding nothing (ct-hosts)
-nix = { version = "0.32", default-features = false, features = ["dir", "fs", "hostname", "poll", "process", "sched", "signal", "socket", "time", "user"] }  # accounts through NSS, signals, pipes, the boot clock, a socket never waited for
+nix = { version = "0.32", default-features = false, features = ["dir", "fs", "hostname", "poll", "process", "quota", "resource", "sched", "signal", "socket", "time", "user"] }  # accounts through NSS, signals, pipes, the boot clock, a socket never waited for, a quota, the CPU time used
 regex = { version = "1.13", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }  # the patterns a config holds (ct-hosts)
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }         # dnf's history database (ct-hosts)
 rustix = { version = "1.1", default-features = false, features = ["fs", "process", "std", "termios"] }  # the terminal; a process by its descriptor; attributes of files (ACLs)

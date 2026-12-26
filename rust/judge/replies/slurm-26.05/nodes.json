@@ -12,8 +12,14 @@
  },
  "nodes": [
   {
+   "address": "node01",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000000,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -33,6 +39,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -49,8 +56,14 @@
    "reservation": ""
   },
   {
+   "address": "node02",
    "alloc_cpus": 54,
    "alloc_memory": 233280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000060,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -70,6 +83,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "MIXED"
@@ -86,8 +100,14 @@
    "reservation": ""
   },
   {
+   "address": "node03",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000120,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -107,6 +127,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -123,8 +144,14 @@
    "reservation": ""
   },
   {
+   "address": "node04",
    "alloc_cpus": 32,
    "alloc_memory": 138240,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000180,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -144,6 +171,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "MIXED"
@@ -160,8 +188,14 @@
    "reservation": ""
   },
   {
+   "address": "node05",
    "alloc_cpus": 60,
    "alloc_memory": 259200,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000240,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -181,6 +215,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "MIXED"
@@ -197,8 +232,14 @@
    "reservation": ""
   },
   {
+   "address": "node06",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000300,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -218,6 +259,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -234,8 +276,14 @@
    "reservation": ""
   },
   {
+   "address": "node07",
    "alloc_cpus": 88,
    "alloc_memory": 380160,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000360,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -255,6 +303,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "MIXED"
@@ -271,8 +320,14 @@
    "reservation": ""
   },
   {
+   "address": "node08",
    "alloc_cpus": 74,
    "alloc_memory": 319680,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000420,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -292,6 +347,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "MIXED"
@@ -308,8 +364,14 @@
    "reservation": ""
   },
   {
+   "address": "node09",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000480,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -329,6 +391,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -345,8 +408,14 @@
    "reservation": ""
   },
   {
+   "address": "node10",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000540,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -366,6 +435,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -382,8 +452,14 @@
    "reservation": ""
   },
   {
+   "address": "node11",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000600,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -403,6 +479,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -419,8 +496,14 @@
    "reservation": ""
   },
   {
+   "address": "node12",
    "alloc_cpus": 104,
    "alloc_memory": 449280,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000660,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -440,6 +523,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "ALLOCATED"
@@ -456,8 +540,14 @@
    "reservation": ""
   },
   {
+   "address": "node13",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000720,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -477,6 +567,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -493,8 +584,14 @@
    "reservation": ""
   },
   {
+   "address": "node14",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000780,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -514,6 +611,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -530,8 +628,14 @@
    "reservation": ""
   },
   {
+   "address": "node15",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000840,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -551,6 +655,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -567,8 +672,14 @@
    "reservation": ""
   },
   {
+   "address": "node16",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000900,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -588,6 +699,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -604,8 +716,14 @@
    "reservation": ""
   },
   {
+   "address": "node17",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000960,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -625,6 +743,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -641,8 +760,14 @@
    "reservation": ""
   },
   {
+   "address": "node18",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001020,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -662,6 +787,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -678,8 +804,14 @@
    "reservation": ""
   },
   {
+   "address": "node19",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001080,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -699,6 +831,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -715,8 +848,14 @@
    "reservation": ""
   },
   {
+   "address": "node20",
    "alloc_cpus": 0,
    "alloc_memory": 0,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001140,
+    "set": true
+   },
    "cpus": 112,
    "effective_cpus": 104,
    "gpu_spec": "",
@@ -736,6 +875,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 0,
+   "reservation": "",
    "specialized_memory": 65536,
    "state": [
     "IDLE"
@@ -752,8 +892,14 @@
    "reservation": ""
   },
   {
+   "address": "node21",
    "alloc_cpus": 192,
    "alloc_memory": 1781760,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001200,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -773,6 +919,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -790,8 +937,14 @@
    "reservation": ""
   },
   {
+   "address": "node22",
    "alloc_cpus": 192,
    "alloc_memory": 1781760,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001260,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -811,6 +964,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -828,8 +982,14 @@
    "reservation": ""
   },
   {
+   "address": "node23",
    "alloc_cpus": 192,
    "alloc_memory": 890880,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001320,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -849,6 +1009,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -866,8 +1027,14 @@
    "reservation": ""
   },
   {
+   "address": "node24",
    "alloc_cpus": 192,
    "alloc_memory": 1336320,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001380,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -887,6 +1054,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -904,8 +1072,14 @@
    "reservation": ""
   },
   {
+   "address": "node25",
    "alloc_cpus": 192,
    "alloc_memory": 890880,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001440,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -925,6 +1099,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -942,8 +1117,14 @@
    "reservation": ""
   },
   {
+   "address": "node26",
    "alloc_cpus": 192,
    "alloc_memory": 1336320,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001500,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -963,6 +1144,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -980,8 +1162,14 @@
    "reservation": ""
   },
   {
+   "address": "node27",
    "alloc_cpus": 192,
    "alloc_memory": 1336320,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001560,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -1001,6 +1189,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED",
@@ -1018,8 +1207,14 @@
    "reservation": ""
   },
   {
+   "address": "node28",
    "alloc_cpus": 96,
    "alloc_memory": 890880,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794001620,
+    "set": true
+   },
    "cpus": 224,
    "effective_cpus": 208,
    "gpu_spec": "0-47,56-103",
@@ -1039,6 +1234,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 12,
+   "reservation": "",
    "specialized_memory": 131072,
    "state": [
     "MIXED"

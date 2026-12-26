@@ -4,28 +4,28 @@
     release_build.py python            the name of the Python package's release at this commit
     release_build.py build OUT_DIR     builds the binary of this commit into OUT_DIR as
                                        cluster-tools-COMMIT; prints {"path", "sha256", "commit",
-                                       "python"}
-    release_build.py judged DIR        that binary with what the judge says of it, as a deploy
-                                       takes it: DIR/RELEASE/cluster-tools and judged.json
+                                       "python", "programs"}
+    release_build.py deliver DIR       judges this commit whole if it was not, builds that binary
+                                       and puts it where a deploy takes it from:
+                                       DIR/RELEASE/cluster-tools and judged.json
     release_build.py pushed COMMIT     starts the job that does so for COMMIT, where the clone
-                                       has a place and a way for it (below); scripts/push.sh
+                                       says where and how (below); scripts/push.sh
 
 `cluster-tools --version` then says the commit it was built from and the release of the Python it
 was judged against: the directory's name under /usr/local/lib/cluster-tools/releases on a host
 that runs the same Python, as the name is the content's (roles/cluster_tools_lib,
-files/release.py). A tree with changes is refused, since no commit names it.
-
-`judged` runs the judge on each program and names in judged.json those without a difference: a
-deploy gives a host the Rust of these alone (rust/SWITCH.md). A program is judged again only if
-the Rust changed or a module of the Python it can load. A difference in what programs share (a
-case of a module that is no program, or the probe) withholds every program that loads it.
+files/release.py). A tree with changes is refused, since no commit names it, and so is a commit that
+had no whole judgement of its own (rust/tools/check.sh whole, whose record rust/tools/judged.py
+keeps). So nothing goes to a host from a commit in which any program differs. "programs" are the
+ones the binary has that have cases: a deploy gives a host the Rust of these alone.
 
 `pushed` does nothing unless the clone says where and how, once:
     git config deepops.rustBuilds DIR
-    git config deepops.rustBuildJob "sbatch --qos=short -c 32 -t 1:00:00 --wrap"   (or: sh -c)
-The command is given one more argument, a line for a shell, which works in a clone of its own.
+    git config deepops.rustBuildJob "sbatch --qos=short -c 48 -t 1:30:00 --wrap"   (or: sh -c)
+The command is given one more argument, a line for a shell, which works in a clone of its own and
+leaves the record in this one.
 
-Building and judging are work for a batch job; the toolchain as rust/tools/check.sh finds it.
+Judging and building are work for a batch job; the toolchain as rust/tools/check.sh finds it.
 Needs PyYAML (the checkout's .venv).
 """
 
@@ -46,7 +46,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "roles/cluster_tools_lib"
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
-import tool_modules  # noqa: E402
+import judged  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
 
@@ -80,12 +80,19 @@ def said_by(*argv):
 KEPT = 10  # builds in DIR: more releases than any host is behind
 
 
-def build(out_dir, judge=None):
-    """The binary of this commit in OUT_DIR, and what is said of it. JUDGE is called with it and
-    its probe before they are gone."""
-    if said_by("git", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules"):
-        sys.exit("release_build: the tree has changes, which no commit names")
-    commit, python = said_by("git", "rev-parse", "HEAD"), python_release()
+def judged_whole():
+    """Whether this commit had a whole judgement of its own."""
+    return said_by("git", "rev-parse", "HEAD") in judged.records()
+
+
+def build(out_dir):
+    try:
+        commit = judged.here()
+    except ValueError as e:
+        sys.exit(f"release_build: {e}")
+    if not judged_whole():
+        sys.exit("release_build: nothing is built for a host from a commit nobody judged whole")
+    python = python_release()
     env = {**os.environ, "CLUSTER_TOOLS_COMMIT": commit, "CLUSTER_TOOLS_PYTHON": python}
     if not shutil.which("cargo"):
         own = Path(os.environ.get("DEEPOPS_RUST_TOOLCHAIN") or Path.home() / ".cache/rust-toolchain")
@@ -93,10 +100,10 @@ def build(out_dir, judge=None):
             RUSTUP_HOME=f"{own}/rustup", CARGO_HOME=f"{own}/cargo", PATH=f"{own}/cargo/bin:{env['PATH']}"
         )
     with tempfile.TemporaryDirectory(prefix="cluster-tools-") as target:
-        env["CARGO_TARGET_DIR"] = target
-        cargo = ["cargo", "build", "--release", "--locked", "--quiet", "--bins"]
+        env.setdefault("CARGO_TARGET_DIR", target)
+        cargo = ["cargo", "build", "--release", "--locked", "--quiet", "--bin", "cluster-tools"]
         subprocess.run(cargo, cwd=ROOT / "rust", env=env, check=True)
-        made = Path(target, "release/cluster-tools")
+        made = Path(env["CARGO_TARGET_DIR"], "release/cluster-tools")
         said = said_by(str(made), "--version").split()
         if said != ["commit", commit, "python", python]:
             sys.exit(f"release_build: the binary says {said} of itself")
@@ -106,94 +113,50 @@ def build(out_dir, judge=None):
         shutil.copyfile(made, beside)
         beside.chmod(0o755)
         beside.rename(path)
-        said = judge(made) if judge else {}
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    return {"path": str(path), "sha256": digest, "commit": commit, "python": python, **said}
+    cases = {case.stem for case in tracked("rust/judge/cases/*.py")}
+    programs = [name for name in said_by(str(path), "--list").split() if name in cases]
+    return {"path": str(path), "sha256": digest, "commit": commit, "python": python, "programs": programs}
 
 
-def records(directory):
+def delivered(directory):
     """{release: what judged.json says} of the builds in DIRECTORY, the newest last."""
     found = sorted(Path(directory).glob("*/judged.json"), key=lambda path: path.stat().st_mtime)
     return {path.parent.name: json.loads(path.read_text()) for path in found}
 
 
-def loaded(names):
-    """{name: the digest of every module of the package it can load, and those modules}."""
-    modules = tool_modules.package(ROOT)
-    out = {}
-    for name in names:
-        closure = tool_modules.closure([name], modules) if name in modules else []
-        content = json.dumps(tool_modules.content(closure, modules), sort_keys=True)
-        out[name] = (hashlib.sha256(content.encode()).hexdigest()[:16], closure)
-    return out
-
-
-def equal(binary, *words):
-    """Whether the judge finds no difference of BINARY in WORDS; what it says goes to stderr."""
-    print(f"judging {' '.join(words)}", file=sys.stderr, flush=True)
-    python = os.environ.get("JUDGE_PYTHON", "/usr/bin/python3")
-    argv = [python, "-B", str(ROOT / "rust/judge/judge.py"), "--binary", str(binary), *words]
-    return subprocess.run(argv, cwd=ROOT / "rust", stdout=sys.stderr).returncode == 0
-
-
-def verdicts(binary, rust, before):
-    """What the judge says of BINARY, by program: {"programs": [...], "differ": [...],
-    "of": {name: digest}}. BEFORE: the records there are; RUST: the tree of the Rust."""
-    has = said_by(str(binary), "--list").split()
-    cases = {path.stem for path in tracked("rust/judge/cases/*.py")} - {"__init__"}
-    of = loaded(sorted(cases))
-    known = {
-        (name, digest)
-        for one in before.values()
-        if one["rust"] == rust
-        for name, digest in one["of"].items()
-        if name not in one["differ"]
-    }
-    differ = [
-        name
-        for name, (digest, _) in of.items()
-        if (name, digest) not in known and not equal(binary, "run", name)
-    ]
-    if not equal(binary, "probe"):
-        differ.append("probe")
-    shared = {name for name in differ if name not in has}
-    good = [
-        name
-        for name in has
-        if name in cases and name not in differ and "probe" not in shared and not shared & set(of[name][1])
-    ]
-    return {
-        "rust": rust,
-        "programs": good,
-        "differ": differ,
-        "of": {name: one[0] for name, one in of.items()},
-    }
-
-
-def judged(directory):
-    """This commit's binary and its verdicts in DIRECTORY, unless they are there."""
-    rust, python, before = said_by("git", "rev-parse", "HEAD:rust"), python_release(), records(directory)
-    if before.get(python, {}).get("rust") == rust:
-        return before[python]
-    place = Path(directory, python)
+def deliver(directory):
+    """This commit's binary in DIRECTORY, unless one of the same content is there."""
+    python = python_release()
+    there = delivered(directory).get(python, {})
+    if there.get("content") == judged.key("HEAD"):
+        return there
     beside = Path(directory, f".{python}.{os.getpid()}")
-    try:
-        said = build(beside, lambda binary: verdicts(binary, rust, before))
-        Path(said.pop("path")).rename(beside / "cluster-tools")
-        (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
-        if place.exists():
-            place.rename(beside / "before")
-        beside.rename(place)
-        shutil.rmtree(place / "before", ignore_errors=True)
-    finally:
-        shutil.rmtree(beside, ignore_errors=True)
-    for old in list(records(directory))[:-KEPT]:
+    with tempfile.TemporaryDirectory(prefix="cluster-tools-") as target:
+        os.environ.setdefault("CARGO_TARGET_DIR", target)  # one for the judgement and the build
+        if not judged_whole():
+            whole = subprocess.run([str(ROOT / "rust/tools/check.sh"), "whole"], stdout=sys.stderr)
+            if whole.returncode or not judged_whole():
+                sys.exit("release_build: this commit has no whole judgement: hosts run its Python")
+        try:
+            said = build(beside)
+            Path(said.pop("path")).rename(beside / "cluster-tools")
+            said = {**judged.records()[said["commit"]], **said}
+            (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
+            place = Path(directory, python)
+            if place.exists():
+                place.rename(beside / "before")
+            beside.rename(place)
+            shutil.rmtree(place / "before", ignore_errors=True)
+        finally:
+            shutil.rmtree(beside, ignore_errors=True)
+    for old in list(delivered(directory))[:-KEPT]:
         shutil.rmtree(Path(directory, old))
     return said
 
 
 def pushed(commit):
-    """Starts `judged` for COMMIT as the clone's configuration says; what was started, or ""."""
+    """Starts `deliver` for COMMIT as the clone's configuration says; what was started, or ""."""
 
     def configured(key):
         done = subprocess.run(
@@ -204,25 +167,39 @@ def pushed(commit):
     directory, job = configured("deepops.rustBuilds"), configured("deepops.rustBuildJob")
     if not directory or not job:
         return ""
+    if any(one["content"] == judged.key(commit) for one in delivered(directory).values()):
+        return ""  # neither the Python nor the Rust changed, nor what judges them
     clone = said_by("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
     # The environment itself, not this checkout's link to it: a push's checkout goes after it.
     inside = sys.prefix != sys.base_prefix
     python = os.path.join(os.path.realpath(sys.prefix), "bin/python") if inside else sys.executable
-    line = (
-        "set -e; d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; "
-        f'git clone -q --shared --no-checkout {shlex.quote(clone)} "$d/tree"; git -C "$d/tree" checkout -q {shlex.quote(commit)}; '
-        f'{shlex.quote(python)} -B "$d/tree/rust/tools/release_build.py" judged {shlex.quote(directory)}'
+    refs = f"'{judged.REFS}*:{judged.REFS}*'"
+    line = "; ".join(
+        (
+            "set -e",
+            "d=$(mktemp -d)",
+            "trap 'rm -rf \"$d\"' EXIT",
+            f'git clone -q --shared --no-checkout {shlex.quote(clone)} "$d/tree"',
+            'cd "$d/tree"',
+            f"git checkout -q {shlex.quote(commit)}",
+            f"git fetch -q origin {refs}",
+            *([f"ln -s {shlex.quote(os.path.realpath(sys.prefix))} .venv"] if inside else []),
+            "status=0",
+            f"{shlex.quote(python)} -B rust/tools/release_build.py deliver {shlex.quote(directory)} || status=$?",
+            f"git push -q origin {refs} || :",  # the record stays, whatever came of the build
+            "exit $status",
+        )
     )
     argv = [*shlex.split(job), line]
     subprocess.run(argv, check=True, stdout=sys.stderr)
-    return f"{argv[0]}: the Rust of {commit[:12]} is built and judged into {directory}"
+    return f"{argv[0]}: the Rust of {commit[:12]} is judged and built into {directory}"
 
 
 def main(argv):
     if argv == ["python"]:
         print(python_release())
-    elif len(argv) == 2 and argv[0] in ("build", "judged"):
-        print(json.dumps({"build": build, "judged": judged}[argv[0]](argv[1])))
+    elif len(argv) == 2 and argv[0] in ("build", "deliver"):
+        print(json.dumps({"build": build, "deliver": deliver}[argv[0]](argv[1])))
     elif len(argv) == 2 and argv[0] == "pushed":
         said = pushed(argv[1])
         if said:

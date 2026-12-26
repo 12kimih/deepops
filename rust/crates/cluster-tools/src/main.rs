@@ -16,7 +16,9 @@ const PROGRAMS: &[&[Program]] = &[
     ct_notify::PROGRAMS,
     ct_operations::PROGRAMS,
     ct_queue::PROGRAMS,
+    ct_reports::PROGRAMS,
     ct_storage::PROGRAMS,
+    ct_usage::PROGRAMS,
 ];
 
 /// The commit this was built from, and the release of the Python package it was judged against

@@ -106,8 +106,10 @@ dependencies = [
  "ct-notify",
  "ct-operations",
  "ct-queue",
+ "ct-reports",
  "ct-storage",
  "ct-sys",
+ "ct-usage",
 ]
 
 [[package]]
@@ -218,6 +220,22 @@ name = "ct-operations"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-notify",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-state",
+ "ct-storage",
+ "ct-sys",
+ "ct-text",
+ "ct-walk",
+ "flate2",
+ "indexmap",
+ "jiff",
+ "nix",
+ "rustix",
+ "signal-hook",
+ "thiserror",
 ]
 
 [[package]]
@@ -260,6 +278,29 @@ dependencies = [
  "ct-term",
  "ct-text",
  "indexmap",
+]
+
+[[package]]
+name = "ct-reports"
+version = "0.0.0"
+dependencies = [
+ "ct-cli",
+ "ct-hosts",
+ "ct-notify",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-storage",
+ "ct-sys",
+ "ct-term",
+ "ct-text",
+ "ct-usage",
+ "ct-walk",
+ "flate2",
+ "indexmap",
+ "jiff",
+ "nix",
+ "thiserror",
 ]
 
 [[package]]
@@ -339,6 +380,26 @@ dependencies = [
 name = "ct-text"
 version = "0.0.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "ct-usage"
+version = "0.0.0"
+dependencies = [
+ "ct-cli",
+ "ct-notify",
+ "ct-prom",
+ "ct-queue",
+ "ct-site",
+ "ct-slurm",
+ "ct-storage",
+ "ct-sys",
+ "ct-term",
+ "ct-text",
+ "indexmap",
+ "jiff",
+ "nix",
  "thiserror",
 ]
 

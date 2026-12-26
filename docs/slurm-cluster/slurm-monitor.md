@@ -542,7 +542,7 @@ the administrators see it:
 | `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
-| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) is cancelled after an hour (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
+| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) for an hour, and again once asked to judge it anew, is cancelled (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells. What a
 forbidden rule names is ended as it is found (`cluster_tools.forbidden`:
@@ -556,6 +556,18 @@ setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 failed, the alert of the running thing fires, the notices' record has it once, and the
 person gets no DM (a DM only of what was done; `cluster_tools.person_alerts`
 `told`) and sees it in `usage`. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
+
+The two rules that cancel a job for its alert (GPUs per node, a job that never runs) hold
+back while a reservation of every node, or a `MAINT` one over more than one, is on, and for
+an hour after slurmctld started (`usage_report.held_back`); the first run that finds one on
+enforce says in the unit's journal what it would cancel and the next one cancels. Slurm
+looks at a job it judged never to run no more (priority 0), so a good job judged under a
+`slurm.conf` wrong for a moment would wait for good: it is asked to judge the job anew
+(`slurm.judge_again`, an update of the job that changes nothing), and the run ten minutes
+or more later cancels only what it judged so again. A job back in the queue is told nobody
+and counted (`slurm_usage_report_jobs_rejudged_total`): many at once mean a `slurm.conf`
+that was wrong for a while.
+
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
 
@@ -941,12 +953,18 @@ it: no notice comes before it and none is waited for
 for the run's jobs, and the hour's line names it;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well, and
-checks the job is still its owner's (an id Slurm reused names another job). On report
+checks the job is still its owner's (an id Slurm reused names another job) and still the
+run that was judged: the same start and last resume, computing, holding the GPUs found
+idle. It checks again right before the `scancel`; a job requeued, suspended or resized
+meanwhile keeps running and is judged anew by the next runs. On report
 nothing is cancelled and nobody told: the unit's journal says once per job what would
 have been. The day message names them either way. A run makes its cancels
 first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20
 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
-unit's journal on every cluster. Each run writes its last success
+unit's journal on every cluster. Each cancel is in the state file before its `scancel`
+and out of it before its DM: a run killed between the two leaves it to the next, which
+asks Slurm (its accounting once Slurm forgot the job) whether the rule's cancel went and
+tells the owner then, once. Each run writes its last success
 (`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
 
 Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`

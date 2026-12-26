@@ -7,6 +7,9 @@
                           table in rust/PORTING.md is current
     port_map.py write     bring that table up to date
     port_map.py ported MODULE...   record the modules' Python as judged now
+    port_map.py affected REVISION  the files of judge/cases that a change since REVISION may touch,
+                          each on a line: by their Python, their crate or their cases; "all"
+                          where the change is in what all of them are built on
 
 Lines, imports and tests are read from the sources, never written by hand. Standard
 library only (Python 3.11 or newer: tomllib).
@@ -102,6 +105,84 @@ def tables(plan, files):
     return "\n".join(out)
 
 
+# Beside the crates of the base package: what every program is built or judged with.
+FOR_ALL = ("rust/judge/", "rust/Cargo.", "rust/rust-toolchain.toml", "tests/cluster-tools/bin/", "tests/cluster-tools/fixtures/",
+           "tests/cluster-tools/scenario.py", "tests/cluster-tools/common.py", "tests/lib/")  # fmt: skip
+
+
+def reached(start, edges):
+    """START with everything that EDGES ({name: the names it leads to}) lead to from there."""
+    found, left = set(), list(start)
+    while left:
+        name = left.pop()
+        if name not in found:
+            found.add(name)
+            left += edges.get(name, ())
+    return found
+
+
+def dependents():
+    """{crate: the crates of the workspace that stand on it}."""
+    out = {}
+    for manifest in repo_files.tracked("rust/crates/*/Cargo.toml"):
+        for used in tomllib.loads(manifest.read_text()).get("dependencies", {}):
+            out.setdefault(used, set()).add(manifest.parent.name)
+    return out
+
+
+def judged_by(files):
+    """{a file of judge/cases: the modules it judges}: its own, and those its breaks are in."""
+    out = {}
+    for path in repo_files.tracked("rust/judge/cases/[a-z]*.py"):
+        said = {node.targets[0].id: node.value for node in ast.parse(path.read_text()).body
+                if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}  # fmt: skip
+        words = set()
+        # The breaks name a module in place, or by a name the file gives it.
+        for node in ast.walk(said["BREAKS"]):
+            node = said.get(node.id) if isinstance(node, ast.Name) else node
+            if isinstance(node, ast.Constant):
+                words.add(node.value)
+        out[path.stem] = {path.stem} | words & set(files)
+    return out
+
+
+def touched(changed, plan, files):
+    """The files of judge/cases that a change of the paths CHANGED may touch, or None for all."""
+    module_of = {str(path.relative_to(ROOT)): name for name, path in files.items()}
+    crates_of = {name: entry["crates"].split(", ") for name, entry in plan["packages"].items()}
+    modules, crates, cases = set(), set(), set()
+    for name in changed:
+        place = name.split("/")
+        if name in module_of:
+            modules.add(module_of[name])
+        elif name.startswith("rust/judge/cases/"):
+            cases.add(place[-1].removesuffix(".py"))
+        elif name.startswith(FOR_ALL):
+            return None
+        elif name.startswith("rust/crates/"):
+            if place[2] in crates_of["base"]:
+                return None
+            crates.add(place[2])
+    stands_on = dependents()
+    for package, own in crates_of.items():
+        if reached(crates, stands_on) & set(own):
+            modules |= set(plan["packages"][package]["modules"])
+    importers_of = {}
+    for name, path in files.items():
+        for used in uses(path, set(files)):
+            importers_of.setdefault(used, set()).add(name)
+    modules = reached(modules, importers_of)
+    known = judged_by(files)
+    return sorted(cases & set(known) | {case for case, of in known.items() if of & modules})
+
+
+def affected(revision, plan, files):
+    said = subprocess.run(["git", "diff", "--name-only", "-z", revision], cwd=ROOT, check=True, capture_output=True,
+                          text=True, errors="replace").stdout  # fmt: skip
+    found = touched([name for name in said.split("\0") if name], plan, files)
+    return ["all"] if found is None else found
+
+
 def problems(plan, files):
     found = []
     home = {}
@@ -140,10 +221,13 @@ def page(plan, files):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("check", "write", "ported"):
+    if not argv or argv[0] not in ("check", "write", "ported", "affected"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     plan, files = tomllib.loads(MAP.read_text()), sources()
+    if argv[0] == "affected":
+        print("\n".join(affected(argv[1], plan, files)))
+        return 0
     if argv[0] == "ported":
         kept = {**plan["ported"], **{m: blob(files[m]) for m in argv[1:]}}
         head = MAP.read_text().split("[ported]\n")[0]

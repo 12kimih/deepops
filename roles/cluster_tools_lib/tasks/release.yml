@@ -71,7 +71,7 @@
         that: cluster_tools_lib_rust_binary.stat.checksum | default('') == _cluster_tools_lib_rust_judged.sha256
         fail_msg: >-
           {{ _cluster_tools_lib_rust_build }}/cluster-tools is not the binary its judged.json names:
-          build it again (rust/tools/release_build.py judged).
+          build it again (rust/tools/release_build.py deliver).
         quiet: true
 
     - name: Copy the binary beside the package

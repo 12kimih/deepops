@@ -67,20 +67,23 @@ login see "Commands of a login" below.
 `HASH` is the Python's content, and `cluster-tools --version` says which `HASH` the binary was
 judged against. `release.py rust` refuses any other. The launcher finds `rust/PROGRAM` through the
 live link, so the one atomic switch of a release moves both sides, a rollback takes both back, and
-a host never runs a Rust and a Python of different versions. A program that the judge found a
-difference in has no link and runs in Python; the others are not held up by it.
+a host never runs a Rust and a Python of different versions. A program the judge has no cases for has
+no link and runs in Python.
 
 **The binary belongs to the release.** The push that changes the Python (or the Rust) starts a job
 that builds the binary and judges it: `scripts/push.sh` calls `release_build.py pushed`, which does
 nothing until the clone says once where and how:
 
     git config deepops.rustBuilds DIR
-    git config deepops.rustBuildJob "sbatch --qos=short -c 32 -t 1:00:00 --wrap"
+    git config deepops.rustBuildJob "sbatch --qos=short -c 48 -t 1:30:00 --wrap"
 
-The job writes `DIR/HASH/cluster-tools` and `judged.json`: the digest, the commit, the programs
-without a difference and those with one. Only what the push touched is judged again: a program
-whose modules are the same, on the same Rust, keeps its verdict. The probe of the shared functions
-runs each time. A difference in what programs share withholds every program that can load it.
+The job works in a clone of its own. It judges the commit whole (`rust/tools/check.sh whole`), which
+leaves the one record there is of it (`rust/tools/judged.py`, a ref of the clone), builds the binary, and
+writes `DIR/HASH/cluster-tools` and `judged.json`: that record with the digest and the programs. **A
+binary for a host comes only from a commit with a whole judgement of its own, without a difference**:
+one program that differs holds back all, and a host whose Python changed runs all of it in Python
+until that is mended. A push that changes neither the Python, the Rust nor what judges them starts
+nothing.
 
 The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`). One that comes
 before the job is through finds none, and the host runs that release's Python until the next
@@ -203,7 +206,7 @@ the very end those that act on jobs, nodes or logins: `usage_report`, `node_reco
 The evidence each program's turn stands on: a program starts its first step only with "same" here from
 a host of the kind it starts on. Later shadows are added as rows, with the release of the Python and
 the commit of the binary; a verdict stands for its release alone, and for a later one as far as the
-judge kept the program's verdict (`judged.json`, above). No name of a host stands here.
+program's Python and Rust are the same. No name of a host stands here.
 
 **Release `e1ff7c4c4a45d2c8`, binary `8d61b01b2`, 2026-12-26**, one cluster, each host once, by an
 administrator:
@@ -309,5 +312,4 @@ condition, above). Its plays have, with a stand-in for systemctl, in a mount nam
 the program went over, an empty list took everything away again, and a second run of that changed
 nothing.
 
-`release_build.py judged` has built and judged the whole of one commit: 492 s on 32 CPUs, 40 programs
-without a difference, and 0.6 s where nothing had changed.
+The job after a push has not run yet as it is now, with the one record.

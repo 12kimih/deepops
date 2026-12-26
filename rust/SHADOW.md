@@ -40,28 +40,54 @@ status 1 and "shadow: this command is not run here", and the report has it. The 
 root as data, and its answers go where the program cannot write. This list is the one place where
 root acts for a program, so it is where a mistake would count: a line there has to be one that
 changes nothing. The test holds a row of commands that act, and an option in every free place,
-against every list. One line does more than read: `rpm -Va` and `rpm -Vf` run the verify scripts of
+against every list. Root runs each in an empty directory that goes with it, as storcli writes a log
+where it runs. One line does more than read: `rpm -Va` and `rpm -Vf` run the verify scripts of
 the packages, as root, which `host_drift` does in each live run too.
+
+A command that has no stand-in runs in the box itself, by an account that may do nothing: the tool looks
+for the commands in the system's directories, in Storage Scale's and where the config names them. One the config names is known by the config's key
+(a vendor's build of `storcli`), and only if root alone can change the file and every directory above it.
+Slurm's shared answers (`slurm_share`) are asked by a socket, so both sides are told of no share and
+ask `scontrol`. `TMPDIR` is an empty directory of each run's own.
 
 **Modes.** The config is the live one with each mode that ends or removes set to `report`, in a
 copy. This is not what makes it safe; it makes the two say what they would do, where on
 `enforce` they would say what they failed to do.
 
-**What it costs the host.** At most three rounds of three runs of each program, at nice 19, one
-after the other, and each reading command once a round: `rpm -Va` for `host_drift` reads every
-packaged file each time (`--rounds 1` for one round). A program has 180 s and a command 60 s. The
-outputs are in memory (`/run`), in a directory of root's, and go with the run.
+**What it costs the host.** At most twelve rounds of three runs of each program, most need one, at
+nice 19, one after the other, and each reading command once a round. A program has 180 s and a
+command 60 s. The outputs are in memory (`/run`), in a directory of root's, and go with the run. Two
+programs read much: `scratch_space` walks the scratch space, on storage that others share, in each
+run, so it is named by itself at a quiet hour with `--rounds 1`; and with `--forget`, which leaves what
+each program remembers of its last run out of its copy, `host_drift` asks `rpm -Va --configfiles`,
+which reads every packaged configuration file.
 
 ## What is a difference
 
 Exit status, output, errors, the commands asked for and every file written are compared. The
-Rust runs between two Pythons. A line counts if neither Python has it, or if both have it and the
-Rust does not, and a number that moved between the Pythons counts only if the Rust's is not
-between theirs. It must come in every one of three rounds; else the program is told as `moved`.
+Rust runs between two Pythons, round after round, and a round is the last one as soon as nothing is
+left open: one, for a program without a difference.
+
+- **Words, their form, their order and how often they come** differ if both Pythons have a line and
+  the Rust does not, or the other way round, in each of three rounds.
+- **A number on which the Pythons agree** differs if the Rust has another in each of three rounds.
+- **A number that moves by itself** (a person's memory, a job's) lies outside the two Pythons by
+  chance: above both in a third of the rounds and below both in a third. So its side is counted. It
+  differs if the Rust's is on the same side in every round, once there were enough rounds that chance
+  would do that to any of the numbers in fewer than one shadow of a hundred: 5 rounds for one such
+  number, 11 for 340. Up to 12 are run. If they are not enough the verdict is `moved`.
+- **A series of many such numbers** differs if more of them lean to one side than chance allows
+  (`leans`): a small fault in everybody's figure, which no single figure would show.
+
+A fault smaller than what a number moves by, in that number alone, is not seen. `figures` in the
+report says how the moving ones lay: above, between, below.
 
 Runs that are alike and show nothing are no agreement: a program that did not start, or that
 said, asked and wrote nothing, is told as `nothing compared`, and the exit status is 1 as for a
-difference.
+difference. So is `write refused`: the program writes a file the tool does not know, for which it
+had no copy, and what the two say of that differs by itself. The names of such files in the configs
+are `WRITTEN`; `tests/cluster-tools-lib/test_shadow_config.py` holds it to every path the roles
+write in a config.
 
 Every report has the version of both sides: the release of the live Python, which is the name of its
 directory and made from its content, and the commit of the binary with the release that was judged
@@ -86,7 +112,7 @@ at on the host.
 | `host_evidence` | the real words of nvidia-smi, systemctl, loginctl, ipmitool and nft; a whole `/proc` with its size, order and odd names; the kernel's cgroup files; the time a run takes on them | dockerd's list (no socket); kernel stacks (they need CAP_SYS_ADMIN); an end carried out |
 | `egress_metrics` | nft's JSON of the loaded tables, ip's of the addresses, every socket of the host and who holds it | what a tailscaled answers: each is held to share |
 | `neighbour_metrics` | ip's JSON of the neighbour table | - |
-| `host_drift` | the package database, changed files, the histories of apt and dnf, the audit log | - |
+| `host_drift` | the package database, changed files, the histories of apt and dnf, the audit log | with its state: `rpm -Va --configfiles`, which it asks once in `full_hours` and remembers between; `--forget` shows it |
 | `package_copies` | the copies packages left | a copy removed |
 | `container_gc` | the stores, their times and owners, what it would remove | a removal |
 | `metrics` | slurmctld's JSON of every job and node | - |
@@ -114,6 +140,9 @@ processes and files are real in a namespace, and on the first live host.
    Python, and put it on a disk of the host, not a home, where any account may run it. Read `READS`:
    each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
+   Every `run` is a unit: `systemd-run --pipe --wait --collect --quiet -- /usr/bin/python3 -I -B
+   shadow.py run ...`, with whole paths. From a session it refuses: its own reads and memory would
+   count for that person's slice, which the programs measure.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.
 

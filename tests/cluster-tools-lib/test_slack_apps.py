@@ -284,6 +284,8 @@ class Run(unittest.TestCase):
         self.declare("cluster_bot", app_id="", from_bot=True)
         _, _, err, _ = self.run_it(FakeSlack({}, bot_app=""))
         self.assertIn("names no app", err)
+        _, _, err, _ = self.run_it(FakeSlack({}, bot_app="A1\n"))
+        self.assertIn("names no app", err)
 
     def test_no_token_is_ever_printed(self):
         self.declare("cluster_bot", app_id="", from_bot=True)
@@ -306,6 +308,10 @@ class Run(unittest.TestCase):
         for name, text in (("Bad-Name", json.dumps({"label": "x", "id": "A1", "from_bot": False, "manifest": {}})),
                            ("no_id", json.dumps({"label": "x", "id": "", "from_bot": False, "manifest": {}})),
                            ("bad_id", json.dumps({"label": "x", "id": "a1", "from_bot": False, "manifest": {}})),
+                           ("id_and_a_line", json.dumps({"label": "x", "id": "A1\n", "from_bot": False,
+                                                         "manifest": {}})),
+                           ("name_and_a_line\n", json.dumps({"label": "x", "id": "A1", "from_bot": False,
+                                                             "manifest": {}})),
                            ("extra", json.dumps({"label": "x", "id": "A1", "from_bot": False, "manifest": {},
                                                  "token": "x"})),
                            ("not_json", "{")):  # fmt: skip

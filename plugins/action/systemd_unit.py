@@ -40,6 +40,14 @@ does: systemd_service takes "activating" for running and starts nothing, so a on
 its timer had begun passed as run before it ended, and the deploy read a textfile it
 had not written yet (host-drift.service, 2026-12-13).
 
+A repeating timer left with no next run has its unit run once now, which gives it one: a
+timer counts OnUnitInactiveSec= and OnUnitActiveSec= from a run of its unit in this boot,
+and an OnBootSec= already past counts only for a timer that never triggered (systemd keeps
+the time of the last trigger over a reload, a restart and, with Persistent=, a boot). So a
+weekly timer a deploy gave such times stood still, active, with nothing failed, whether it
+was restarted or not (the GPU diagnostics, 2026-12-26). state=started asks for a timer
+that runs its unit, so no role need remember it; a preview reports it.
+
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
 (roles/textfile_keep, tasks_from: refresh) fails the deploy with what it printed.
@@ -88,6 +96,13 @@ while [ "$i" -lt "$secs" ]; do
 done
 echo "$state"
 """
+# On the host: what says whether timer $1 will run its unit again.
+TIMER_SCRIPT = r"""
+systemctl show "$1" -p SubState -p TimersMonotonic
+echo "UnitState=$(systemctl show -P ActiveState "$(systemctl show -P Unit "$1")")"
+"""
+TIMER_RUN = 'systemctl start --no-block "$(systemctl show -P Unit "$1")"'
+REPEATS = ("OnUnitInactiveUSec=", "OnUnitActiveUSec=")
 STATES = {"started": "start", "stopped": "stop", "restarted": "restart", "reloaded": "reload"}
 # What a unit's links can be set to in an image, systemd_service's order: mask, then enable.
 OFFLINE = (("masked", "mask", "unmask"), ("enabled", "enable", "disable"))
@@ -160,6 +175,24 @@ def watched(args, result):
         and bool(result.get("changed"))
         and not result.get("failed")
         and unit_type == "service"
+    )
+
+
+def starts_a_timer(args, result):
+    """Whether the task asked for a running timer and did not fail."""
+    name = str(args.get("name") or "")
+    return args.get("state") == "started" and name.endswith(".timer") and not result.get("failed")
+
+
+def no_next_run(shown):
+    """Whether TIMER_SCRIPT's output is of a repeating timer that will not run its unit
+    again: elapsed, with its unit not running. A timer meant to run once a boot has no time
+    that repeats, and one whose unit runs or stays active waits for that to end."""
+    lines = (shown or "").splitlines()
+    return (
+        "SubState=elapsed" in lines
+        and any(line.startswith("TimersMonotonic=") and any(r in line for r in REPEATS) for line in lines)
+        and any(line in ("UnitState=inactive", "UnitState=failed") for line in lines)
     )
 
 
@@ -249,6 +282,18 @@ class ActionModule(ActionBase):
             if joined.get("rc"):
                 result["failed"] = True
                 result["msg"] = (joined.get("stderr") or joined.get("stdout") or "").strip()
+        if starts_a_timer(args, result) and self.timer_stands_still(args["name"], task_vars):
+            result["changed"] = True
+            result["msg"] = f"{args['name']} had no next run"
+            if self._task.check_mode:
+                result["diff"] = {"prepared": f"would run the unit of {args['name']}: it has no next run\n"}
+            else:
+                started = self.command(["sh", "-c", TIMER_RUN, "sh", args["name"]], task_vars)
+                if started.get("rc") or self.timer_stands_still(args["name"], task_vars):
+                    result["failed"] = True
+                    result["msg"] += ", and has none after its unit was started: it would never run. " + (
+                        started.get("stderr") or ""
+                    )
         if start_failed(args, result) and not self._task.check_mode:
             journal = self._execute_module(
                 module_name="ansible.legacy.command",
@@ -293,6 +338,14 @@ class ActionModule(ActionBase):
                     "Its journal: " + " | ".join(failure["journal"][-8:])
                 )
         return self.missing_in_check(args, result)
+
+    def timer_stands_still(self, name, task_vars):
+        self._reading = True
+        try:
+            shown = self.command(["sh", "-c", TIMER_SCRIPT, "sh", name], task_vars)
+        finally:
+            self._reading = False
+        return no_next_run(shown.get("stdout"))
 
     def missing_in_check(self, args, result):
         if self._task.check_mode and result.get("failed") and MISSING in str(result.get("msg", "")):

@@ -65,6 +65,11 @@ class ShowsNothing(unittest.TestCase):
             with self.subTest(script):
                 self.assertEqual(self.judged(self.calls(script)), [])
 
+    def test_a_reply_without_a_field_is_not(self):
+        text = "print('nodes: no bug; cluster_tools.slurm.FIELDS needs\\n  updating for this release')"
+        self.assertEqual(self.judged(text)[0][0], NOTHING)
+        self.assertEqual(self.judged(text, abrupt="a node without its fields"), [])
+
     def test_a_traceback_is_told_from_a_difference(self):
         self.assertEqual(self.judged("print(1)", "print(1); {}['x']")[0][0], ENDED)
 

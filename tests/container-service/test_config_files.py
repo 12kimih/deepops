@@ -51,6 +51,24 @@ class Request(unittest.TestCase):
         self.assertEqual(unread(service()), [])
         self.assertEqual(unread(service(args=["/etc/x/x.yml"])), [])
 
+    def test_a_file_named_as_a_url_is_read(self):
+        asked = service(args=["-httpAuth.password=file:///etc/x/password"], config_files=["/etc/x/password"])
+        self.assertEqual(unread(asked), [])
+        asked["args"] = ["-httpAuth.password=file:///etc/x/password.old"]
+        self.assertEqual(len(unread(asked)), 1)
+
+    def test_the_log_search_reads_its_password(self):
+        # Its role's own arguments and file (the first deploy was refused, 2026-12-26).
+        v = role_variables("log_search")
+        asked = service(
+            args=render("{{ _log_search_args }}", v),
+            config_files=[render("{{ _log_search_password_file }}", v)],
+        )
+        asked["mounts"] = [
+            {"src": render("{{ log_search_config_dir }}", v), "dst": render("{{ log_search_config_dir }}", v)}
+        ]
+        self.assertEqual(unread(asked), [])
+
     def test_a_file_not_in_the_arguments_is_the_images_default_at_best(self):
         problems = unread(service(args=[]))
         self.assertEqual(len(problems), 1)

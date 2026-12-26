@@ -3024,7 +3024,7 @@ tests:
             exp_annotations:
               evidence: "Runs in Python on: n1."
               summary: "p1 runs in Python on n1: no Rust was judged against the live release"
-              description: "The Python changed and its Rust was not judged with it, or the judge found a difference. `rust/tools/release_build.py judged` in the deploy checkout says which; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary."
+              description: "The Python changed and no binary was judged and built with it, or the judge found a difference in some program, which holds back all. `rust/tools/release_build.py deliver` in a batch job says which and builds it; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary."
 
   - name: "a program that takes much longer in Rust is told, and a short one's jitter is not"
     interval: 1m

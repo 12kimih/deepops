@@ -10,6 +10,17 @@
 # without them.
 - name: Close the images and write their registry
   block:
+    # Of an image the roles finished in: the close of the other refuses it, by itself.
+    - name: Ready each node set's image for its boot
+      ansible.builtin.include_tasks: image_boot.yml
+      loop: "{{ _warewulf_sets | dict2items }}"
+      loop_control:
+        loop_var: warewulf_set
+        label: "{{ warewulf_set.key }}: {{ warewulf_set.value.image }}"
+      vars:
+        _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
+      when: hostvars[_warewulf_image_host].warewulf_image_applied | default(false)
+
     - name: Close and build each node set's image
       ansible.builtin.include_tasks: image_close_set.yml
       loop: "{{ _warewulf_sets | dict2items }}"
@@ -18,6 +29,16 @@
         label: "{{ warewulf_set.key }}: {{ warewulf_set.value.image }}"
       vars:
         _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
+
+    - name: Wait for the images' builds
+      ansible.builtin.include_tasks: image_job.yml
+      loop: "{{ warewulf_image_build_jobs | default({}) | dict2items }}"
+      loop_control:
+        loop_var: warewulf_build
+        label: "{{ warewulf_build.key }}"
+      vars:
+        _warewulf_job: "{{ warewulf_build.value }}"
+        _warewulf_job_name: "the build of {{ warewulf_build.key }}"
 
     # A secret no image holds any more (the directory's client taken off every node set)
     # leaves the runtime overlay too.

@@ -22,9 +22,9 @@ use ct_text::{Json, json, number};
 use crate::notices::CLEARED;
 
 const SCHEMA: i64 = 1;
-const COUNT: &str = "cluster_rule_actions";
-const LAST: &str = "cluster_rule_action_last_seconds";
-const WINDOW: &str = "cluster_rule_actions_window_seconds";
+pub const COUNT: &str = "cluster_rule_actions";
+pub const LAST: &str = "cluster_rule_action_last_seconds";
+pub const WINDOW: &str = "cluster_rule_actions_window_seconds";
 const DAY: i64 = 86400;
 /// For a config that does not say how long an action is kept.
 const DAYS: i64 = 7;
@@ -67,7 +67,7 @@ impl Ledger {
 
     /// Adds the actions of one notice to a login, (rule, key) each.
     pub fn add(&self, login: &str, events: &[(String, String)], now: f64) -> Result<(), Failure> {
-        let _held = files::hold(&self.path, "actions", None)?;
+        let _held = self.hold()?;
         let mut people = self.load();
         let mine = people.entry(login.to_owned()).or_default();
         let at = Json::Int(number::truncate(now));
@@ -95,8 +95,15 @@ impl Ledger {
     /// Writes the ledger without what left the window, and its counts again: they follow the
     /// window without a new action, and fill a textfile directory a boot emptied.
     pub fn publish(&self, now: f64) -> Result<(), Failure> {
-        let _held = files::hold(&self.path, "actions", None)?;
+        let _held = self.hold()?;
         self.save(self.load(), now)
+    }
+
+    /// The ledger to this process alone, in a directory open to nobody else: the lock is the first
+    /// file in it, and would have one made with the default mode.
+    fn hold(&self) -> Result<files::Hold, Failure> {
+        make_private(&self.path)?;
+        files::hold(&self.path, "actions", None)
     }
 
     /// The people of the file; a missing or damaged one, or a damaged entry, starts empty.
@@ -125,7 +132,6 @@ impl Ledger {
             actions.retain(|action| time(action, "t") >= since);
         }
         people.retain(|_, actions| !actions.is_empty());
-        make_private(&self.path)?;
         let listed = people.iter().map(|(login, actions)| {
             let actions = actions.iter().cloned().map(Json::Map).collect();
             (login.as_str(), Json::List(actions))
@@ -140,7 +146,6 @@ impl Ledger {
 }
 
 /// Makes the directory of the ledger, for root alone where it makes one.
-// BUG(port): the lock beside the ledger makes the directory first, open to everyone.
 fn make_private(path: &Path) -> Result<(), Failure> {
     let whole = std::path::absolute(path).map_err(|error| Failure::file(path, error))?;
     let Some(directory) = whole.parent() else {
