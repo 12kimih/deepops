@@ -140,6 +140,7 @@ import errno
 import grp
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -440,47 +441,56 @@ def _tree(dfd, dev, judge, remove):
     for name in found:
         st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
         if st.st_dev != dev:
-            return f"{name}: another filesystem"
+            return f"{escape(name)}: another filesystem"
         if stat.S_ISDIR(st.st_mode):
             why = judge(st, True)
             if why:
-                return f"{name}: {why}"
+                return f"{escape(name)}: {why}"
             cfd = cleanup.open_dir(name, os.O_NOFOLLOW, dir_fd=dfd)
             try:
                 why = _tree(cfd, dev, judge, remove)
             finally:
                 os.close(cfd)
             if why:
-                return f"{name}/{why}"
+                return f"{escape(name)}/{why}"
             if remove:
                 os.rmdir(name, dir_fd=dfd)
         elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
             why = judge(st, False)
             if why:
-                return f"{name}: {why}"
+                return f"{escape(name)}: {why}"
             if remove:
                 os.unlink(name, dir_fd=dfd)
         else:
-            return f"{name}: neither a file nor a directory"
+            return f"{escape(name)}: neither a file nor a directory"
     return None
 
 
+# What would end a line, or steer the terminal it is shown on: the control characters, and the
+# two separators str.splitlines cuts at.
+_CONTROL = re.compile(r"[\\\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_ESCAPED = re.compile(r"\\(x[0-9a-f]{2}|u[0-9a-f]{4}|.)")
+_SHORT = {"\\": "\\", "\t": "t", "\n": "n", "\r": "r"}
+_LONG = {v: k for k, v in _SHORT.items()}
+
+
 def escape(path):
-    """PATH (str, any bytes as surrogates) on one line: backslash, tab and newline escaped."""
-    return path.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+    """PATH (str, any bytes as surrogates) on one line, whoever reads or shows it: backslash,
+    tab, newline and carriage return as \\\\, \\t, \\n and \\r, any other control character or
+    line separator as \\xNN or \\uNNNN."""
+
+    def short(m):
+        c = m[0]
+        return "\\" + (_SHORT.get(c) or (f"x{ord(c):02x}" if ord(c) < 256 else f"u{ord(c):04x}"))
+
+    return _CONTROL.sub(short, path)
 
 
 def unescape(text):
-    out, i = [], 0
-    while i < len(text):
-        c = text[i]
-        if c == "\\" and i + 1 < len(text):
-            out.append({"\\": "\\", "t": "\t", "n": "\n"}.get(text[i + 1], text[i + 1]))
-            i += 2
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+    """The path escape() wrote as TEXT."""
+    return _ESCAPED.sub(
+        lambda m: _LONG.get(m[1]) or (chr(int(m[1][1:], 16)) if len(m[1]) > 1 else m[1]), text
+    )
 
 
 def projects_of(host, cfg):

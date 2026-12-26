@@ -381,6 +381,31 @@ class Cleanup(Base):
         self.run_at(NOW + 15 * DAY)
         self.assertFalse(os.path.lexists(old))
 
+    def test_a_name_is_one_line_wherever_it_is_shown(self):
+        """A carriage return or a line separator in a name cut its entry in the list in two,
+        and a newline in the reason a unit was kept forged a line of the log."""
+        odd = "a\rb\x0bc\x1cd\x85e\u2028f\u2029g\x1b[31m\\x41\\\\ \udcff"
+        self.assertEqual(ss.unescape(ss.escape(odd)), odd)
+        self.assertEqual(ss.escape("a\r\x1b\u2028\\"), "a\\r\\x1b\\u2028\\\\")
+        name = "odd\rx\u2028y"
+        self.file(f"alice/{name}/old", 70)
+        self.file("alice/live", 1)
+        self.run_at(NOW)
+        listing = Path(self.root, "alice", ".purge-list").read_bytes().decode()
+        rows = ss.read_list(listing)[1]
+        self.assertEqual([r[3] for r in rows], [self.path(f"alice/{name}/")])
+        self.assertEqual(len(ss.show(Host(), self.root, "alice", NOW)[0].splitlines()), 4)
+        used = "new\nremove /etc/passwd"
+        self.file(f"alice/{name}/{used}", 0, data=b"")
+        due = {self.path(f"alice/{name}"): {**self.due()[self.path(f"alice/{name}")]}}
+        due[self.path(f"alice/{name}")].update(due=NOW, dated=NOW - 14 * DAY, told=NOW - 14 * DAY)
+        os.utime(self.path(f"alice/{name}"), (NOW - 70 * DAY, NOW - 70 * DAY))
+        ss.remove(Host(told={"alice": NOW - 14 * DAY}), self.cfg, due, NOW, False, self.said.append)
+        kept = [s for s in self.said if s.startswith("keep ")]
+        self.assertEqual(len(kept), 1)
+        self.assertIn("new\\nremove /etc/passwd: used", kept[0])
+        self.assertEqual([s for s in self.said if len(s.splitlines()) > 1], [])
+
     def test_a_growing_list_goes_grace_days_after_its_first_notice(self):
         """The record keeps each person's latest notice, and a person whose list grows is
         told again a week later: with grace_days of 7 or more the latest notice was never
