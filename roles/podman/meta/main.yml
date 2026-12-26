@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: podman}
   # deepops_paths, through system_accounts: sm_software_path (where docker-rootless installed), deepops_image_build, deepops_without_gpu, deepops_containerized
   - role: people_defaults  # people (podman_people)
   - role: podman_defaults  # podman_storage_root

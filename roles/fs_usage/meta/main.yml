@@ -9,7 +9,6 @@ galaxy_info:
   # One program for every platform's kernel and bpftrace (conformance/fs_usage.yml).
 dependencies:
   - role: platforms
-    vars: {platforms_role: fs_usage}
   - role: fs_usage_defaults  # fs_usage_filesystems
   - role: cluster_tools_lib  # cluster_tools.fs_usage
   # prometheus_paths, through cluster_tools_lib: grafana_dashboard_folders, grafana_dashboard_forms, grafana_dashboard_sets

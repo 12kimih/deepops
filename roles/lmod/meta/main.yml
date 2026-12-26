@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: lmod}
   # deepops_paths, through slurm_paths: deepops_dir, sm_* module paths
   - role: user_environment_defaults  # user_environment_files, user_environment_shells, user_environment_system_rc
   - role: slurm_paths  # slurm_clusters (its hosts)

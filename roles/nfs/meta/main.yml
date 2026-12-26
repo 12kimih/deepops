@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: nfs}
   - role: network_defaults  # cluster_networks
   - role: nfs_common  # its settings and items; installed by present.yml
   # deepops_paths, through nfs_common: node_exporter_prom_dir, node_exporter_prom_keep_dir

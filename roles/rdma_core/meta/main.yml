@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: rdma_core}
   - role: deepops_paths  # deepops_containerized, deepops_image_build
 
 galaxy_info:

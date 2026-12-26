@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: home_leftovers}
   - role: people_defaults  # people, people_home_root
   # deepops_paths, through deploy_defaults: deepops_state_dir, where the record is kept
   - role: deploy_defaults  # what people_defaults reads of it

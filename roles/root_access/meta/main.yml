@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: root_access}
   - role: people_defaults  # people, people_break_glass
   - role: network_defaults  # sshd_door_check_args
   - role: deploy_defaults  # what people_defaults reads of it

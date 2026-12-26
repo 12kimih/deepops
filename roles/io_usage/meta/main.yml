@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: io_usage}
   - role: cluster_tools_lib  # cluster_tools.io_usage
   # slurm_paths, through cluster_tools_lib: slurm_install_prefix (scontrol)
   - role: io_defaults  # io_fairness_models: the measured mounts

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: openhpc_software}
   - role: deepops_paths  # deepops_package_lock_timeout
 
 galaxy_info:

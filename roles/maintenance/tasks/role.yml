@@ -2,6 +2,13 @@
 # A role's change made inside the maintenance window (between drain and reboot), for a
 # change that breaks running jobs: playbooks/nvidia-software/nvidia-driver.yml switches
 # driver branches this way.
+# Named by a variable, so nothing says from the tree whether it is ported to the platform.
+- name: Check the node runs a platform the role is ported to, {{ maintenance_role }}
+  ansible.builtin.include_role:
+    name: platforms
+  vars:
+    platforms_role: "{{ maintenance_role }}"
+
 - name: Apply to the drained node the role {{ maintenance_role }}
   ansible.builtin.include_role:
     name: "{{ maintenance_role }}"

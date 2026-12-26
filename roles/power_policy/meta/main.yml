@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: power_policy}
   - role: cluster_tools_lib  # cluster_tools.power_policy
   # deepops_paths, through cluster_tools_lib: power_policy_program, its config and units, node_exporter_prom_dir
 

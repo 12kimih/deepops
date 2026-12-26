@@ -3,7 +3,6 @@
 # the component registry each exporter's scrape targets follow, from roles/deploy_defaults.
 dependencies:
   - role: platforms
-    vars: {platforms_role: prometheus}
   - role: prometheus_paths
   # slurm_paths, through deploy_defaults: slurm_slurmctld_port
   - role: deploy_defaults

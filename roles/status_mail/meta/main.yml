@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: status_mail}
   - role: cluster_tools_lib
   # prometheus_paths, through cluster_tools_lib: prometheus_url
   # deploy_defaults, through cluster_tools_lib: cluster_mail_smtp_*, cluster_mail_sender

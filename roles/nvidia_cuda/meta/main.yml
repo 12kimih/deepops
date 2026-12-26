@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: nvidia_cuda}
   - role: nvidia_versions  # nvidia_driver_cuda_release, nvidia_dgx_cuda_release
   - role: user_environment_defaults  # user_environment_files (the profile script's name)
 

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: raid_metrics}
   - role: raid_defaults  # raid_storcli
   - role: cluster_tools_lib  # cluster_tools.raid_metrics
   # deepops_paths, through raid_defaults: deepops_state_dir, node_exporter_prom_dir

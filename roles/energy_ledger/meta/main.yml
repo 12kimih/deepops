@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: energy_ledger}
   - role: cluster_tools_lib
   # deploy_defaults, through cluster_tools_lib: energy_ledger_group_attribute
   # prometheus_paths, through cluster_tools_lib: prometheus_url

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: journald}
   - role: cluster_tools_lib  # cluster_tools.journald
   # deepops_paths, through cluster_tools_lib: deepops_memory_filesystems, node_exporter_prom_dir
 

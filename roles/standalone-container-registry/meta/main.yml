@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: standalone-container-registry}
   # deepops_paths, through deploy_defaults: deepops_dir, sm_* module paths
   # proxy_defaults, through deploy_defaults: proxy_env
   - role: standalone_container_registry_defaults  # its port, cache_enable

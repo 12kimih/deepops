@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: job_examples}
   # deepops_paths, through deploy_defaults: job_examples_dir
   - role: deploy_defaults  # slurm_enable_scratch_space, whether Enroot and Pyxis are installed
   - role: scratch_space_defaults  # scratch_space_root

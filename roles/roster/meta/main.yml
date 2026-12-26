@@ -8,6 +8,5 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: roster}
   - role: people_defaults  # people
   - role: deploy_defaults  # what people_defaults reads of it

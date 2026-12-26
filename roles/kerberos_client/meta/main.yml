@@ -10,4 +10,3 @@ galaxy_info:
     - development
 dependencies:
   - role: platforms
-    vars: {platforms_role: kerberos_client}

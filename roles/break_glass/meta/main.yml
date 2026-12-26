@@ -4,7 +4,6 @@ galaxy_info:
   role_name: break_glass
 dependencies:
   - role: platforms
-    vars: {platforms_role: break_glass}
   # deepops_paths, through deploy_defaults: deepops_pam_configs_dir, node_exporter_prom_dir,
   # deepops_selinux, deepops_selinux_packages
   - role: people_defaults  # people, people_break_glass

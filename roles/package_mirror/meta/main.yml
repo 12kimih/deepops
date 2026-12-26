@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: package_mirror}
   # deploy_defaults, through cluster_tools_lib: package_mirror_root
   - role: cluster_tools_lib  # cluster_tools.package_mirror
   # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir, node_exporter_prom_keep_dir

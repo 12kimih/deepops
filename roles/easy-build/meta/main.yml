@@ -1,6 +1,5 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: easy-build}
   # deepops_paths, through system_accounts: sm_* and easybuild_* paths
   - role: system_accounts  # system_accounts: the build account

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: slack_apps}
   # deploy_defaults, through cluster_tools_lib: failover_target
   - role: cluster_tools_lib
   - role: slack_defaults  # slack_manager_token, slack_bot_token, slack_apps_*

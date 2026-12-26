@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: cluster_sudoers}
   # deepops_paths, through system_accounts: deepops_component_record
   - role: people_defaults  # people_uid_min, people_uid_max
   - role: system_accounts  # system_account_uids (never a person)

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: cuda_host_compiler}
   - role: cuda_toolkit_defaults  # cuda_versions, cuda_toolkit_host_gcc, tasks_from host_compilers
 
 galaxy_info:

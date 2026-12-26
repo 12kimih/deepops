@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: node_user_policy}
   # deepops_paths, through deploy_defaults: deepops_jobs_only_file, deepops_image_build, deepops_sysctl_prefix, node_exporter_prom_dir, node_exporter_prom_keep_dir (node_user_policy_items)
   - role: deploy_defaults  # slurm_node_jobs_only
   - role: people_defaults  # people_uid_min, people_uid_max, people_deployers, people_admins (node_access_defaults)

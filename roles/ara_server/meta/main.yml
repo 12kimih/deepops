@@ -4,5 +4,4 @@ galaxy_info:
   role_name: ara_server
 dependencies:
   - role: platforms
-    vars: {platforms_role: ara_server}
   - role: deepops_paths  # deepops_selinux

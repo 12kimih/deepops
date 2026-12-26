@@ -1,6 +1,5 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: nginx-docker-registry-cache}
   - role: nginx_docker_cache_defaults  # nginx_docker_cache_ca_path, nginx_docker_cache_ca
   # deepops_paths, through nginx_docker_cache_defaults: tls_expiry_dir

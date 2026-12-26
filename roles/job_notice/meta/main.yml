@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: job_notice}
   # slurm_paths, through slack_defaults: job_notice_command, slurm_username
   # deepops_paths, through slack_defaults: deepops_state_dir, node_exporter_unprivileged_dir (its DM counts)
   # deploy_defaults, through slack_defaults: cluster_person_notices (false: no job notice to send)

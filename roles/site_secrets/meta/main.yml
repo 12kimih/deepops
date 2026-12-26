@@ -4,4 +4,3 @@ galaxy_info:
   role_name: site_secrets
 dependencies:
   - role: platforms
-    vars: {platforms_role: site_secrets}

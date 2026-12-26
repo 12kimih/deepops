@@ -2,7 +2,6 @@
 # prometheus_config_dir and prometheus_cfg_endpoint_dir come from roles/prometheus_paths.
 dependencies:
   - role: platforms
-    vars: {platforms_role: prometheus-ipmi-exporter}
   # deepops_paths, through cluster_tools_lib: deepops_image_build
   # prometheus_paths, through cluster_tools_lib
   - role: deploy_defaults  # the component map: where Prometheus runs

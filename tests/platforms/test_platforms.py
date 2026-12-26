@@ -138,18 +138,146 @@ class Table(unittest.TestCase):
         self.assertEqual(releases("Rocky"), {"9", "10"})
 
 
+INCLUDES = ("include_role", "import_role", "ansible.builtin.include_role", "ansible.builtin.import_role")
+
+
+def read(path):
+    return yaml.safe_load(path.read_text())
+
+
+def dependencies(root, role):
+    """ROLE's dependency entries, each as a mapping."""
+    meta = root / "roles" / role / "meta" / "main.yml"
+    found = ((read(meta) or {}).get("dependencies") or []) if meta.is_file() else []
+    return [d if isinstance(d, dict) else {"role": d} for d in found]
+
+
+def lists(node):
+    """Every list of tasks or plays in NODE, to any depth."""
+    if isinstance(node, list):
+        yield node
+        for item in node:
+            yield from lists(item)
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from lists(value)
+
+
+def included(task):
+    """What role the task TASK includes, or None."""
+    args = next((task[k] for k in INCLUDES if k in task), None) if isinstance(task, dict) else None
+    return args.get("name") if isinstance(args, dict) else None
+
+
+def unseen(root):
+    """({role: why the play's one check does not see it}, [each include by a variable's name
+    that no check of that name stands before]) of the tree at ROOT."""
+    why, unnamed = {}, []
+    files = [
+        *root.glob("playbooks/**/*.yml"),
+        *root.glob("roles/*/tasks/**/*.yml"),
+        *root.glob("roles/*/handlers/**/*.yml"),
+    ]
+    for path in sorted(files):
+        rel, checked = path.relative_to(root).as_posix(), set()
+        for steps in lists(read(path)):
+            for step in steps:
+                name = included(step)
+                if name == "platforms":
+                    checked.add((step.get("vars") or {}).get("platforms_role"))
+                elif name and "{{" in name:
+                    if name not in checked:
+                        unnamed.append(f"{rel}: {name}")
+                elif name:
+                    why.setdefault(name, f"{rel} includes it")
+                for entry in (step.get("roles") or []) if isinstance(step, dict) else []:
+                    if isinstance(entry, dict) and "when" in entry:
+                        why.setdefault(
+                            entry.get("role") or entry.get("name"), f"{rel} has it under a condition"
+                        )
+    for path in root.glob("roles/*/meta/main.yml"):
+        for entry in dependencies(root, path.parent.parent.name):
+            if "when" in entry:
+                why.setdefault(entry["role"], f"{path.relative_to(root)} has it under a condition")
+    # What such a role depends on comes with it.
+    todo = list(why)
+    while todo:
+        role = todo.pop()
+        for entry in dependencies(root, role):
+            if entry["role"] not in why and entry["role"] != "platforms":
+                why[entry["role"]] = f"{role} depends on it ({why[role]})"
+                todo.append(entry["role"])
+    return why, unnamed
+
+
+def misplaced(root, table, managed):
+    """What is wrong with the checks of the tree at ROOT, as messages."""
+    why, unnamed = unseen(root)
+    held = {r for key in table for r in platforms.platform_pending(table, key, managed)}
+    wrong = [f"{include}: include platforms with this name before it" for include in unnamed]
+    for role in managed:
+        first = (dependencies(root, role) or [{}])[0]
+        given = first.get("vars") or {}
+        if first.get("role") != "platforms":
+            wrong.append(f"{role}: its first dependency is platforms")
+        elif given.get("platforms_role", role) != role:
+            wrong.append(f"{role}: it gives another's name, {given['platforms_role']}")
+        elif role in held and role in why and "platforms_role" not in given:
+            wrong.append(f"{role}: pending somewhere, and {why[role]}: it needs platforms_role")
+        elif (
+            "platforms_role" in given
+            and not (role in held and role in why)
+            and "platforms_from_controller" not in given
+        ):
+            wrong.append(f"{role}: the play's one check sees it, so platforms_role only costs a check more")
+    return wrong
+
+
 class EveryRole(unittest.TestCase):
-    def test_each_managed_role_runs_the_check_first(self):
-        for role in MANAGED:
-            with self.subTest(role=role):
-                meta = yaml.safe_load((ROOT / "roles" / role / "meta/main.yml").read_text())
-                first = (meta.get("dependencies") or [None])[0]
-                # A role acting from the machine running Ansible says so, and the check
-                # reads that machine instead (out-of-band power).
-                expected = {"platforms_role": role}
-                if (first or {}).get("vars", {}).get("platforms_from_controller") is True:
-                    expected["platforms_from_controller"] = True
-                self.assertEqual(first, {"role": "platforms", "vars": expected})
+    def test_each_managed_role_is_judged_by_the_plays_check_or_its_own(self):
+        self.assertEqual(misplaced(ROOT, TABLE, MANAGED), [])
+
+    def test_a_role_that_loses_its_check_is_found(self):
+        """This tree, each time with one rule broken."""
+        named = sorted(r for r in MANAGED if "platforms_role" in (dependencies(ROOT, r)[0].get("vars") or {}))
+        self.assertGreater(len(named), 10)
+        table = {"p": {"pending": ["late"]}}
+        good = {
+            "roles/late/meta/main.yml": "dependencies: [{role: platforms, vars: {platforms_role: late}}]",
+            "roles/early/meta/main.yml": "dependencies: [{role: platforms}]",
+            "roles/early/tasks/main.yml": "- include_role: {name: late}",
+        }
+        plain = {"roles/late/meta/main.yml": "dependencies: [{role: platforms}]"}
+        alone = {"roles/early/tasks/main.yml": "[]"}
+        by_name = "- block:\n  - include_role: {name: '{{ x }}'}\n"
+        play = "- hosts: all\n  roles: [%s]\n"
+        for change, said in (
+            ({}, None),
+            (plain, "early/tasks/main.yml includes it"),
+            ({**plain, **alone}, None),
+            (alone, "only costs a check more"),
+            ({**plain, **alone, "playbooks/a.yml": play % "early, late"}, None),
+            ({**plain, **alone, "playbooks/a.yml": play % "{role: late, when: x}"}, "a.yml has it under a condition"),
+            ({**plain, **alone, "playbooks/b/a.yml": play % "early" + "  tasks:\n  - block:\n    - import_role: {name: late}\n"},
+             "b/a.yml includes it"),
+            ({**plain, **alone, "roles/early/meta/main.yml": "dependencies: [{role: platforms}, {role: late, when: x}]"},
+             "early/meta/main.yml has it under a condition"),
+            ({**plain, "roles/early/tasks/main.yml": "- include_role: {name: mid}", "roles/mid/meta/main.yml": "dependencies: [late]"},
+             "mid depends on it"),
+            ({"roles/early/handlers/main.yml": by_name}, "handlers/main.yml: {{ x }}: include platforms with this name"),
+            ({"roles/early/handlers/main.yml": "- include_role: {name: platforms}\n  vars: {platforms_role: '{{ x }}'}\n" + by_name}, None),
+            ({"roles/early/handlers/main.yml": "- include_role: {name: platforms}\n  vars: {platforms_role: '{{ y }}'}\n" + by_name},
+             "include platforms with this name"),
+            ({"roles/late/meta/main.yml": "dependencies: [{role: platforms, vars: {platforms_role: early}}]"}, "another's name"),
+            ({"roles/early/meta/main.yml": "dependencies: []"}, "early: its first dependency is platforms"),
+        ):  # fmt: skip
+            with self.subTest(said=said, change=change), tempfile.TemporaryDirectory() as tmp:
+                for rel, text in {**good, **change}.items():
+                    (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (Path(tmp) / rel).write_text(text)
+                found = misplaced(Path(tmp), table, ["early", "late"])
+                self.assertEqual(len(found), 0 if said is None else 1, found)
+                self.assertIn(said or "", "".join(found))
 
     def test_only_managed_roles_run_it(self):
         for path in tracked("roles"):
@@ -372,6 +500,81 @@ class OnceInARun(unittest.TestCase):
         self.assertTrue(judged["unnamed"][-1][0], "a role that names none is no role that was judged")
         self.assertIn("'last' is undefined", judged["unnamed"][-1][1])
         self.assertEqual(went_on, {"ported"})
+
+
+PLAY = """
+- hosts: all
+  gather_facts: false
+  vars: {ansible_facts: {distribution: Ubuntu, distribution_version: "24.04"}}
+  roles: ROLES
+  tasks:
+    - ansible.builtin.include_role: {name: ported}
+    - ansible.builtin.include_role: {name: ported, tasks_from: part}
+"""
+
+
+class OnceAPlay(unittest.TestCase):
+    """The play's one check judges its roles, whatever tells two uses of a role apart: core
+    runs a role once a play and host, and one skipped or not reached has not run."""
+
+    def play(self, roles, **hosts):
+        """{host: what ran there, "check" for each judgement, its refusal the last}."""
+        table = {"u": {**Filter.TABLE["u"], "pending": ["late", "own"]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for role, name in (("first", ""), ("base", ""), ("late", ""), ("ported", ""), ("own", "own")):
+                (Path(tmp) / "roles" / role / "meta").mkdir(parents=True)
+                (Path(tmp) / "roles" / role / "tasks").mkdir()
+                own = f", vars: {{platforms_role: {name}}}" if name else ""
+                needs = f"{{role: platforms{own}}}" + (", {role: base}" if role == "first" else "")
+                (Path(tmp) / "roles" / role / "meta" / "main.yml").write_text(f"dependencies: [{needs}]")
+                for part in ("main", "part"):
+                    (Path(tmp) / "roles" / role / "tasks" / f"{part}.yml").write_text(
+                        f"- ansible.builtin.debug: {{msg: ran {role}}}"
+                    )
+            (Path(tmp) / "play.yml").write_text(PLAY.replace("ROLES", roles))
+            (Path(tmp) / "inventory.yml").write_text(yaml.safe_dump({"all": {
+                "hosts": {n: {**v, "ansible_connection": "local"} for n, v in hosts.items()},
+                "vars": {"ansible_python_interpreter": sys.executable},
+            }}))  # fmt: skip
+            done = subprocess.run(
+                [str(Path(sys.executable).parent / "ansible-playbook"), "-i", f"{tmp}/inventory.yml",
+                 "-e", json.dumps({"deepops_platforms": table}), f"{tmp}/play.yml"],
+                env=unrecorded.env(ANSIBLE_ROLES_PATH=f"{tmp}/roles:{ROOT}/roles", ANSIBLE_STDOUT_CALLBACK="json",
+                                   ANSIBLE_CONFIG=str(ROOT / "ansible.cfg")),
+                capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+        ran = {h: [] for h in hosts}
+        for task in json.loads(done.stdout[done.stdout.index("{") :])["plays"][0]["tasks"]:
+            for host, result in task["hosts"].items():
+                msg = result.get("msg", "")
+                if "ported to" in task["task"]["name"] and not result.get("skipped"):
+                    ran[host].append(msg if result.get("failed") else "check")
+                elif str(msg).startswith("ran "):
+                    ran[host].append(msg[4:])
+        return ran
+
+    def test_one_check_for_all_its_roles(self):
+        self.assertEqual(self.play("[first, ported]", a={}),
+                         {"a": ["check", "base", "first", "ported", "ported", "ported"]})  # fmt: skip
+
+    def test_a_pending_role_stops_the_host_before_the_first_role(self):
+        for roles in ("[first, late]", "[first, {role: late, tags: x}]"):
+            found = self.play(roles, a={})["a"]
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("late is not yet ported to Ubuntu 24.04", found[0])
+
+    def test_a_role_with_a_check_of_its_own_is_judged_only_where_it_runs(self):
+        found = self.play("[first, {role: own, when: wants}, ported]", a={"wants": False}, b={"wants": True})
+        self.assertEqual(found["a"], ["check", "base", "first", "ported", "ported", "ported"])
+        self.assertEqual(found["b"][:3], ["check", "base", "first"])
+        self.assertEqual(len(found["b"]), 4)
+        self.assertIn("own is not yet ported", found["b"][3])
+
+    def test_a_check_skipped_with_the_first_role_is_asked_by_the_next(self):
+        found = self.play("[{role: first, when: wants}, late]", a={"wants": False}, b={"wants": True})
+        for host in found:
+            self.assertEqual(len(found[host]), 1, found)
+            self.assertIn("late is not yet ported", found[host][0])
 
 
 if __name__ == "__main__":

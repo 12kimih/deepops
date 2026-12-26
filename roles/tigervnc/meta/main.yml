@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: tigervnc}
   - role: deepops_paths  # deepops_cache_dir
 
 galaxy_info:

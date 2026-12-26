@@ -41,13 +41,21 @@ for a pending one and says that reason; no scenario of it runs there.
 
 ## What a deploy does on a platform
 
-Every managed role depends first on `roles/platforms`, with `platforms_role` set to its
-own name. Before the role, or anything it depends on, changes a host, the check reads
-the host's distribution and stops the play when the host runs none of the platforms or
-the role is still pending on its platform. It holds for a role the play lists and for one
-a task includes, whole or a part of it. A host is judged once in a run, for the first such
-role: the roles after it read what was found, and only one still pending on the platform
-is judged again. The controller (localhost outside the inventory) is no target.
+Every managed role depends first on `roles/platforms`. Ansible runs a role once a play and
+host where nothing tells two of its uses apart, so one check, before the play's first role,
+judges every role of the play: it reads the host's distribution and stops the host when it
+runs none of the platforms or one of the roles is still pending on its platform. Nothing has
+changed the host by then. What was found is kept: a host is judged once in a run, and only a
+role pending on its platform is judged again. The controller (localhost outside the
+inventory) is no target.
+
+A role the check cannot see from the play has a check of its own, by giving its name
+(`platforms_role`) in the dependency: one that a task includes, whole or a part of it, or
+that stands under a condition, while it is still pending on some platform. A task that
+includes a role by a variable's name includes `platforms` with that name first. Which roles
+these are is read from the tree: `tests/platforms` fails for one without its check, and for a
+name that is not needed, as each is a task more for every host. So the name goes when the
+role is ported everywhere, and comes when a task first includes a pending one.
 
 A component whose role is pending on a host's platform never ran there, so it has
 nothing there to remove: where the host should not have it, the component map
@@ -70,7 +78,8 @@ this table; `tests/platforms` checks both.
    difference between platforms is a variable of the role (or a filter for a shared
    vocabulary, like `plugins/filter/arch.py`), never a copy of the tasks.
 3. Take the role off the platform's `pending` list in your working tree: until then the
-   check above stops its scenarios too, and `molecule.py` does not list them.
+   check above stops its scenarios too, and `molecule.py` does not list them. Where it was
+   the last platform, `tests/platforms` asks for the role's `platforms_role` to go too.
 4. Run them on the platform (`scripts/deepops/molecule.py test ROLE@PLATFORM`), and commit
    the shorter list only when they pass.
 

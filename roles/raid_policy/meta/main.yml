@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: raid_policy}
   - role: raid_defaults  # raid_storcli
   - role: cluster_tools_lib  # cluster_tools.raid_policy
 

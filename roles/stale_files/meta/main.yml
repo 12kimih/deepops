@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: stale_files}
   - role: deepops_paths  # source_build_manifests
 
 galaxy_info:

@@ -10,7 +10,6 @@ galaxy_info:
   # so never Rocky Linux 9 (conformance/shared_data_watch.yml).
 dependencies:
   - role: platforms
-    vars: {platforms_role: shared_data_watch}
   - role: shared_space_defaults  # shared_space_root, shared_space_data
   - role: people_defaults  # people_uid_min, people_uid_max
   # system_accounts, through shared_space_defaults: system_account_uids (the services, never people)

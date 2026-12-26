@@ -3,7 +3,6 @@
 # the administrators' Slack channel and mention: roles/slack_defaults.
 dependencies:
   - role: platforms
-    vars: {platforms_role: alertmanager}
   # prometheus_paths, through cluster_tools_lib
   - role: slack_defaults  # cluster_notices_made (the class user route)
   # deploy_defaults, through slack_defaults

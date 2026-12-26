@@ -10,7 +10,6 @@ galaxy_info:
   # names is the same in every platform's kernel (conformance/nfsd_usage.yml).
 dependencies:
   - role: platforms
-    vars: {platforms_role: nfsd_usage}
   - role: cluster_tools_lib  # cluster_tools.nfsd_usage
   - role: io_defaults  # io_fairness_models: the measured mounts
   # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir

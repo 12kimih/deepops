@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: slurm_metrics}
   - role: cluster_tools_lib
   # prometheus_paths, through cluster_tools_lib: prometheus_port
   # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir

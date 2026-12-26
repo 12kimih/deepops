@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: container_storage_gc}
   - role: container_storage_gc_defaults  # its unused period and fill level
   - role: cluster_tools_lib  # cluster_tools.container_gc
   - role: people_defaults  # people (container_storage_gc_people)

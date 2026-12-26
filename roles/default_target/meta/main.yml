@@ -4,4 +4,3 @@ galaxy_info:
   role_name: default_target
 dependencies:
   - role: platforms
-    vars: {platforms_role: default_target}

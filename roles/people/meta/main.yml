@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: people}
   - role: people_defaults  # people, people_home_root, people_default_shell, people_home_mode, break_glass_home_root
   - role: system_accounts  # system_accounts: the IDs a person may not take
   # deepops_paths, through system_accounts: deepops_selinux, node_exporter_prom_keep_dir: the due files' textfile

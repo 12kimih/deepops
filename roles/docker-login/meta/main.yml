@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: docker-login}
   - role: deepops_paths  # deepops_state_dir, where the role records its logins
 
 galaxy_info:

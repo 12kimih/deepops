@@ -8,6 +8,5 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: os_updates}
   - role: os_updates_defaults  # os_updates_policy, os_updates_metrics
   # deepops_paths, through os_updates_defaults: deepops_component_record, node_exporter_prom_dir

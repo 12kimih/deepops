@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: log_search}
   - role: deploy_defaults
   - role: rsyslog_defaults  # rsyslog_validate, rsyslog_server_calls_dir, rsyslog_log_retention_days
   - role: cluster_tools_lib  # cluster_tools.log_search

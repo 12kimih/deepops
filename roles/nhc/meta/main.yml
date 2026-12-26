@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: nhc}
   # slurm_paths, through cluster_tools_lib: slurm_install_prefix, slurm_config_dir, nhc_program, host groups
   - role: facts
   # deepops_paths, through facts: source_build_root, deepops_image_build, deepops_image_nodes

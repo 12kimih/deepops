@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: user_path_check}
   - role: cluster_tools_lib
   # system_accounts, through cluster_tools_lib: system_accounts, system_groups
   - role: enroot_defaults  # enroot_user_dirs

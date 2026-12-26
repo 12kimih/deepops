@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: bubblewrap}
   - role: deepops_paths  # apparmor_userns_items
 
 galaxy_info:

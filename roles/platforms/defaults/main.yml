@@ -1,8 +1,13 @@
 ---
-# Set by the dependency entry of the role this check runs for, never by a site:
-#   platforms_role             that role's own name (required)
+# Set by the dependency entry of a role, never by a site:
+#   platforms_role             that role's own name, which gives it a check of its own. Only
+#                              where the play's one check cannot see the role: a task
+#                              includes it, or it stands under a condition, and it is still
+#                              pending on some platform (tests/platforms finds which). A task
+#                              that includes a role by a variable's name includes this one
+#                              with that name first
 #   platforms_from_controller  whether it acts from the machine running Ansible rather than
 #                              on the host (out-of-band chassis power, roles/bmc_power):
 #                              that machine's system is the one judged, so the check
-#                              passes for a host whose own is gone
+#                              passes for a host whose own is gone; with platforms_role
 platforms_from_controller: false

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: preflight}
   - role: deploy_defaults  # deepops_components, cluster_system_reserve
   - role: people_defaults  # people_uid_min, people_uid_max, people_admins (node_access_defaults)
   - role: node_access_defaults  # slurm_allow_ssh_user, node_user_policy_jobs_only, login_private_dirs_admins

@@ -13,7 +13,6 @@ galaxy_info:
     - slurm
 dependencies:
   - role: platforms
-    vars: {platforms_role: enroot}
   # deepops_paths, through enroot_defaults: deepops_containerized, deepops_sysctl_prefix
   # slurm_paths, through deploy_defaults: slurm_pyxis_entry (tasks/absent.yml)
   - role: people_defaults  # people (enroot_people)

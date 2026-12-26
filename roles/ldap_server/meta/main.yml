@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: ldap_server}
   - role: directory_defaults  # ldap_* settings, directory_groups, directory_netgroups
   # people_defaults, through directory_defaults: people, people_home_root, people_default_shell, people_break_glass
   - role: cluster_tools_lib  # cluster_tools.ldap_backup, cluster_tools_lib_config_records

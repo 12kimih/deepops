@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: host_evidence}
   - role: cluster_tools_lib  # cluster_tools.host_evidence
   # slurm_paths, through cluster_tools_lib: slurm_config_dir
   # deepops_paths, through cluster_tools_lib: deepops_jobs_only_file, deepops_container_label, node_exporter_prom_dir

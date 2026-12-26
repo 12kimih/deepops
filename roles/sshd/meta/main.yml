@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: sshd}
   # system_accounts, through slack_defaults: sshd_hostbased_exclude_users
   - role: network_defaults  # cluster_networks, for sshd_hostbased_group; sshd_door_port
   # people_defaults, through slack_defaults: people, people_break_glass: the door's accounts and keys

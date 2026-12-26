@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: miniforge}
   - role: deepops_paths  # sm_* paths, deepops_cache_dir
 
 galaxy_info:

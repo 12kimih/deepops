@@ -8,7 +8,6 @@ galaxy_info:
   min_ansible_version: "2.17"
 dependencies:
   - role: platforms
-    vars: {platforms_role: ingress_policy}
   # network_defaults, through cluster_tools_lib: cluster_networks, cluster_trusted_sources, cluster_hosts
   # deepops_paths, through cluster_tools_lib: deepops_sysctl_prefix, deepops_image_build, node_exporter_prom_dir
   - role: cluster_tools_lib  # the neighbour metrics program

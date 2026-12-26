@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: host_drift}
   - role: cluster_tools_lib  # cluster_tools.host_drift
   # deepops_paths, through cluster_tools_lib: host_audit_config_dirs, deepops_component_record, source_build_manifests, node_exporter_prom_dir, deepops_state_dir
 

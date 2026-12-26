@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: disk_quota}
   # deepops_paths, through cluster_tools_lib: deepops_containerized, node_exporter_prom_dir
   - role: cluster_tools_lib  # cluster_tools.disk_quota
   # people_defaults, through slack_defaults: people

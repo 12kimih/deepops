@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: ssh_rate}
   # deepops_paths, through cluster_tools_lib: deepops_pam_configs_dir, node_exporter_prom_dir
   - role: people_defaults  # people_break_glass (ssh_rate_exempt_users)
   # deploy_defaults, through cluster_tools_lib: cluster_user_warn_fraction

@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: scratch_space}
   # people_defaults, through slack_defaults: people, people_home_mode
   # shared_space_defaults, through cluster_tools_lib: shared_projects (those placed on the scratch space)
   # deploy_defaults, through slack_defaults: cluster_cleanup_top, cluster_removal_requires_notice, cluster_person_notices
