@@ -43,6 +43,23 @@ deepops_service_retry_service: |-
   RestartSec={{ deepops_service_retry.delay }}
   RestartSteps={{ deepops_service_retry.steps }}
   RestartMaxDelaySec={{ deepops_service_retry.max }}
+# How the service of a path unit (PathChanged=) runs its command: these words, the files
+# watched, "--", the command (filter systemd_exec_line). systemd takes the path unit's
+# watch off the files while the service runs (path_enter_running, in its core), so a
+# change made meanwhile started nothing: the second of two passwords set within the run
+# never reached the directory. The command runs again until the files are as they were
+# before it started. deepops_path_service_unit goes in that service's [Unit]: a start
+# limit reached (five starts in ten seconds by default, a loop that sets some passwords)
+# ends the path unit itself, which then watches nothing (tests/systemd-unit/test_path_units.py).
+deepops_until_unchanged:
+  - /bin/sh
+  - -c
+  - >-
+    files=; while [ "$1" != -- ]; do files="$files $1"; shift; done; shift;
+    was=$(cksum $files 2>&1); while "$@" || exit; do
+    now=$(cksum $files 2>&1); [ "$now" != "$was" ] || exit 0; was=$now; done
+  - sh
+deepops_path_service_unit: StartLimitIntervalSec=0
 # The kernel arguments each role asked for (roles/host_baseline tasks_from: kernel_args),
 # a file of its own per role (one argument a line): on a host with a boot loader what the
 # role added there, in a node image what its nodes must boot with, which roles/warewulf

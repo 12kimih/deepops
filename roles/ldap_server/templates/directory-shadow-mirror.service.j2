@@ -2,11 +2,12 @@
 [Unit]
 Description=Give the directory the passwords /etc/shadow has
 After={{ ldap_server_unit }}
+{{ deepops_path_service_unit }}
 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
-ExecStart={{ ldap_server_mirror_command }} {{ ldap_server_mirror_config }}
+ExecStart={{ (deepops_until_unchanged + ['/etc/shadow', '--', ldap_server_mirror_command, ldap_server_mirror_config]) | systemd_exec_line }}
 TimeoutStartSec=5min
 # `systemctl stop` is a clean end; a run past the time limit still fails.
 SuccessExitStatus=SIGTERM

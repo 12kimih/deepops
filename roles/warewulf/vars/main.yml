@@ -229,7 +229,7 @@ _warewulf_rebuild_unit_files:
       [Service]
       Slice={{ deepops_services_slice }}
       Type=oneshot
-      ExecStart=/usr/bin/wwctl overlay build
+      ExecStart={{ (deepops_until_unchanged + _warewulf_account_files + ['--', '/usr/bin/wwctl', 'overlay', 'build']) | systemd_exec_line }}
       # Every node's overlays, a minute or so; one that hangs ends and runs again at the next change.
       TimeoutStartSec=15min
   - name: "{{ _warewulf_rebuild_unit }}.path"
@@ -239,6 +239,7 @@ _warewulf_rebuild_unit_files:
       Description=Watch the server's accounts and root's keys the Warewulf nodes are given
 
       [Path]
+      {{ deepops_path_service_unit }}
       {% for file in _warewulf_account_files %}
       PathChanged={{ file }}
       {% endfor %}
