@@ -1,39 +1,36 @@
 ---
 # The directories of people_purge_paths ({login} filled in) that are this host's own:
-# on a local filesystem (findmnt reads the mount table, so a dead NFS server cannot hang
-# this; one on NFS is its server's), or on a parallel one (GPFS, Lustre, BeeGFS), whose
-# servers are no host of the cluster: there the one host people_purge_parallel_host acts,
-# or every client would purge the same home. A directory, owned by the person, and not
+# on a local filesystem (path_filesystem: a dead NFS server cannot hang this; one on NFS is
+# its server's), or on a parallel one (GPFS, Lustre, BeeGFS), whose servers are no host
+# of the cluster: there the one host people_purge_parallel_host acts, or every client
+# would purge the same home. A directory, owned by the person, and not
 # itself a mount point. people_purge_dated: everyone with an `ends` (the alert's
 # metric), else only those due now (playbooks/utilities/people-purge.yml). Sets
 # people_purge_local: [{login, uid, ends, due, path}].
-- name: Read the filesystem each of the people's directories is on
-  ansible.builtin.command:
-    argv: [findmnt, --noheadings, --output, "FSTYPE,TARGET", --target, "{{ item.path }}"]
-  loop: "{{ people | people_purge_targets(people_leave_keep_days, people_purge_paths, dated=people_purge_dated) }}"
-  loop_control:
-    label: "{{ item.path }}"
-  register: people_purge_fstype
-  changed_when: false
-  failed_when: people_purge_fstype.rc > 1  # 1: no such path, nothing here
-  check_mode: false
-
-- name: Look at each local directory
-  ansible.builtin.stat:
-    path: "{{ item.item.path }}"
-    follow: false
-    get_checksum: false
-  loop: "{{ people_purge_fstype.results }}"
-  loop_control:
-    label: "{{ item.item.path }}"
-  when:
-    - item.rc == 0
-    - (item.stdout.split() | last | default('')) != item.item.path
-    - not (_fstype | network_fstype) or (_fstype | parallel_fstype | bool and inventory_hostname == people_purge_parallel_host)
+- name: Find the people's directories that are this host's own
   vars:
-    _fstype: "{{ item.stdout.split() | first | default('') }}"
-  register: people_purge_stat
+    _targets: "{{ people | people_purge_targets(people_leave_keep_days, people_purge_paths, dated=people_purge_dated) }}"
+  block:
+    - name: Read the filesystem each of the people's directories is on
+      path_filesystem:
+        paths: "{{ _targets | map(attribute='path') | unique }}"
+      register: people_purge_places
 
-- name: Keep the person's own directories
-  ansible.builtin.set_fact:
-    people_purge_local: "{{ people_purge_stat.results | people_purge_owned }}"
+    - name: Look at each local directory
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        follow: false
+        get_checksum: false
+      loop: "{{ _targets }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when:
+        - _at.mount != item.path
+        - not _at.network or (_at.fstype | parallel_fstype | bool and inventory_hostname == people_purge_parallel_host)
+      vars:
+        _at: "{{ people_purge_places.paths[item.path] }}"
+      register: people_purge_stat
+
+    - name: Keep the person's own directories
+      ansible.builtin.set_fact:
+        people_purge_local: "{{ people_purge_stat.results | people_purge_owned }}"

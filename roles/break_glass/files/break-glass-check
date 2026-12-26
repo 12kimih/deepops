@@ -59,74 +59,21 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ beside the commands of /usr/local/libexec
+# Installed beside this file (roles/break_glass); in the repository, plugins/module_utils.
+from path_placement import mounts, network_types, placement  # noqa: E402
+
 DIRECTORY_MODULES = ("pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so")
-
-
-def mounts(text):
-    """[(mountpoint, fstype)] of /proc/self/mountinfo, longest mountpoint first."""
-    out = []
-    for line in text.splitlines():
-        left, _, right = line.partition(" - ")
-        fields, after = left.split(), right.split()
-        if len(fields) >= 5 and after:
-            point = fields[4].encode().decode("unicode_escape")  # \040 for a space
-            out.append((point, after[0]))
-    return sorted(out, key=lambda m: len(m[0]), reverse=True)
-
-
-def fstype(path, table):
-    """The filesystem type PATH lives on, by its mountpoint (never by touching PATH: a
-    stat on a hard NFS mount whose server is gone does not return)."""
-    path = os.path.normpath(path)
-    for point, kind in table:
-        if path == point or path.startswith(point.rstrip("/") + "/"):
-            return kind
-    return "unknown"
-
-
-def network_types(pattern):
-    """PATTERN (--network-fstypes) as one expression that matches a type whole."""
-    return re.compile(f"(?:{pattern})")
-
-
-def local(path, table, network):
-    """Whether PATH lies on a filesystem of this host's own, and its type: none of
-    NETWORK's types, and placed (an unknown one may be anything)."""
-    kind = fstype(path, table)
-    return network.fullmatch(kind) is None and kind != "unknown", kind
-
-
-def lands(path, table, network, root=""):
-    """Where PATH leads once each link on its way is followed (/home may be a link to
-    another filesystem, and a home one of its own), read from the links alone and never
-    past a mount of NETWORK's types: looking at anything there hangs while a hard mount's
-    server is gone (os.path.realpath would). ROOT: the links are read under it (tests)."""
-    todo, here, links = [p for p in path.split("/") if p], "/", 0
-    while todo:
-        name = todo.pop(0)
-        if name in (".", ".."):
-            here = os.path.dirname(here) if name == ".." else here
-            continue
-        here = os.path.join(here, name)
-        if not local(here, table, network)[0] or links > 40:  # the kernel's own limit
-            return os.path.join(here, *todo)
-        try:
-            link = os.readlink(root + here)
-        except OSError:  # no link, or nothing there
-            continue
-        links += 1
-        here = "/" if link.startswith("/") else os.path.dirname(here)
-        todo = [p for p in link.split("/") if p] + todo
-    return here
 
 
 def placed(path, table, network, root=""):
     """(whether PATH, its links followed, is on a filesystem of this host's own; how to say it)."""
     if not path.startswith("/"):
         return False, f"{path} is no absolute path"
-    place = lands(path, table, network, root)
-    ok, kind = local(place, table, network)
-    return ok, f"{path} on {kind}" if place == os.path.normpath(path) else f"{path} -> {place} on {kind}"
+    at = placement(path, table, network, root)
+    ok = not at["network"] and at["mount"] != ""
+    way = path if at["place"] == os.path.normpath(path) else f"{path} -> {at['place']}"
+    return ok, f"{way} on {at['fstype']}"
 
 
 def passwd_entry(text, login):

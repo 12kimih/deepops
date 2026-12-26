@@ -51,11 +51,8 @@ class OneList(unittest.TestCase):
         self.assertEqual([e["network"] for e in entries], [True, True, False])
 
     def test_one_host_purges_a_home_many_share(self):
-        task = next(
-            t
-            for t in load("roles/people/tasks/purge_local.yml")
-            if same_name(t.get("name"), "Look at each local directory")
-        )
+        [block] = load("roles/people/tasks/purge_local.yml")
+        task = next(t for t in block["block"] if same_name(t.get("name"), "Look at each local directory"))
         for fstype, host, acts in (
             ("gpfs", "node1", False),
             ("lustre", "node1", False),
@@ -64,14 +61,22 @@ class OneList(unittest.TestCase):
             ("fuse.sshfs", "head", False),
             ("xfs", "node1", True),
         ):
-            item = {"rc": 0, "stdout": f"{fstype} /", "item": {"path": "/home/someone"}}
             names = {
-                "item": item,
-                "_fstype": fstype,
+                "item": {"path": "/home/someone"},
+                "_at": {"mount": "/", "fstype": fstype, "network": mounts.network_fstype(fstype)},
                 "inventory_hostname": host,
                 "people_purge_parallel_host": "head",
             }
             self.assertEqual(all(condition(c, names) for c in task["when"]), acts, f"{fstype} on {host}")
+
+    def test_no_role_asks_findmnt_about_a_path_that_may_be_a_share(self):
+        """findmnt --target looks at each step of the path: below a dead hard mount it waits
+        for the server (plugins/action/path_filesystem.py). Left are paths the same role has
+        just written or looked at, or that are this host's own by what they are."""
+        left = {"roles/job_scratch", "roles/nfs", "roles/podman", "roles/slurm", "roles/ssh_rate"}
+        found = {"/".join(f.relative_to(ROOT).parts[:2]) for f in tracked("roles/*/tasks/*.yml")
+                 if re.search(r"findmnt.*--target", f.read_text())}  # fmt: skip
+        self.assertEqual(found - left, set())
 
     def test_no_role_keeps_a_list_of_its_own(self):
         own = re.compile(r"\b(nfs4\?|nfs\|nfs4|lustre\|gpfs|gpfs\|beegfs|match\('nfs'\))")

@@ -76,14 +76,14 @@ class Derive(unittest.TestCase):
 
         def result(**st):
             return {
-                "item": {"item": t},
+                "item": t,
                 "stat": {"exists": True, "isdir": True, "islnk": False, "uid": 1001, **st},
             }
 
         self.assertEqual(people.people_purge_owned([result()]), [t])
         for st in ({"uid": 1002}, {"isdir": False}, {"islnk": True}, {"exists": False}):
             self.assertEqual(people.people_purge_owned([result(**st)]), [], st)
-        self.assertEqual(people.people_purge_owned([{"item": {"item": t}, "skipped": True}]), [])
+        self.assertEqual(people.people_purge_owned([{"item": t, "skipped": True}]), [])
 
     def test_a_purge_path_names_one_persons_directory_only(self):
         for bad in [

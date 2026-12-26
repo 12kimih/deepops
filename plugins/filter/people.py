@@ -441,7 +441,7 @@ def people_purge_owned(results):
     owned by their person: what may be measured or removed."""
     out = []
     for r in results or []:
-        st, target = r.get("stat") or {}, (r.get("item") or {}).get("item") or {}
+        st, target = r.get("stat") or {}, r.get("item") or {}
         if (
             st.get("exists")
             and st.get("isdir")

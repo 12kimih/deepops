@@ -14,7 +14,11 @@ _break_glass_heartbeat_files: "{{ [_break_glass_heartbeat_file] if _break_glass_
 break_glass_items: >-
   {{ (['file:' ~ _break_glass_command, 'file:' ~ _break_glass_profile_file]
       + _break_glass_heartbeat_files | map('regex_replace', '^', 'file:') | list if _break_glass_reporting | bool else [])
-     + (['file:' ~ break_glass_check_command] if break_glass_users | length > 0 else []) }}
+     + (['file:' ~ break_glass_check_command, 'file:' ~ _break_glass_check_library] if break_glass_users | length > 0 else []) }}
+# Beside the check, which imports it from its own directory; it imports nothing of the
+# repository's itself (tests/path-filesystem).
+_break_glass_check_library: "{{ break_glass_check_command | dirname }}/path_placement.py"
+_break_glass_check_library_source: "{{ role_path }}/../../plugins/module_utils/path_placement.py"
 # Whether the session report is on: a last-resort account, and its sessions reported.
 _break_glass_reporting: "{{ break_glass_users | length > 0 and break_glass_report_sessions | bool }}"
 # Whether every host keeps the last-resort accounts in its own files, one it lacks made
