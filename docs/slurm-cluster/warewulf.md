@@ -205,9 +205,13 @@ drained first); it runs only on the machine running Ansible, through the node's 
   the image's `dnf.conf` and installs what its packages lack
   (`warewulf_image_documentation`).
 - **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
-  by digest (`warewulf_images`, `warewulf_node_platform`), imported with `--syncuser` under
-  the name `rockylinux-<tag>` and built. An imported image is never imported again: a new
-  pin is a new name, and the site's changes stay in the old one until it moves them.
+  by digest (`warewulf_images`, `warewulf_node_platform`), imported under the name
+  `rockylinux-<tag>`, given the server's accounts and their numbers (`wwctl image
+  syncuser`, after moving the names only the image has off the server's numbers) and
+  built. A file whose owner is renumbered loses its setuid and setgid bits, which the role
+  puts back as the image's rpm records them. An imported image is never imported again:
+  a new pin is a new name, and the site's changes stay in the old one until it moves
+  them.
 - **Services.** warewulfd enabled and running; after a change to warewulf.conf,
   nodes.conf or the overlays, `wwctl configure` of TFTP, DHCP, NFS (when on) and SSH,
   a restart of warewulfd and `wwctl overlay build`. Where firewalld is installed, its

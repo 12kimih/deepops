@@ -1,10 +1,9 @@
 ---
 # Each node set's image from the Warewulf project's own images, by digest, with the
-# server's accounts (--syncuser, as OpenHPC 4.2.1 section 5.3 imports it), then built
-# for the nodes (Images, Building Images): every set imports the same source under its
-# own name (_warewulf_sets). An imported image is the site's from then on (the image
-# play changes it in place): it is never imported again, and a new pin is a new name
-# (warewulf_image_name).
+# server's accounts (image_accounts.yml), then built for the nodes (Images, Building
+# Images): every set imports the same source under its own name (_warewulf_sets). An
+# imported image is the site's from then on (the image play changes it in place): it is
+# never imported again, and a new pin is a new name (warewulf_image_name).
 - name: Import each node set's image
   change_command:
     argv:
@@ -13,11 +12,32 @@
       - import
       - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
       - "{{ item.value.image }}"
-      - --syncuser
     creates: "{{ warewulf_chroot_dir }}/{{ item.value.image }}/rootfs"
   loop: "{{ _warewulf_sets | dict2items }}"
   loop_control:
     label: "{{ item.key }}: {{ item.value.image }}"
+
+# What an import with --syncuser does (OpenHPC 4.2.1 section 5.3), by the image play's own
+# steps: --syncuser stops at a name only the image has on a number of the server's, and
+# the image stays, unsynced, for the next run to take as imported. An image not built yet
+# is one no run has finished here.
+- name: Look for each image's build
+  ansible.builtin.stat:
+    path: "/var/lib/warewulf/provision/images/{{ item.value.image }}.img"
+  loop: "{{ _warewulf_sets | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value.image }}"
+  register: warewulf_images_built
+
+- name: Give each new image the server's account numbers
+  ansible.builtin.include_tasks: image_accounts.yml
+  loop: "{{ warewulf_images_built.results | rejectattr('stat.exists') | map(attribute='item.value.image') | list }}"
+  loop_control:
+    loop_var: warewulf_new_image
+  vars:
+    _warewulf_set_image_name: "{{ warewulf_new_image }}"
+    _warewulf_image_new: true
+  when: not ansible_check_mode  # a preview imported nothing
 
 # The nodes' private host keys are the group warewulf_host_keys_group's by number
 # (tasks/overlays.yml): the image's group of that name must have the server's number,

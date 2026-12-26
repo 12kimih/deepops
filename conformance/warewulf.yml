@@ -198,7 +198,7 @@ upstreams:
         verdict: deviates
         reason: "The munge key and the wait-wwclient drop-ins are as the guide gives them; slurmd's options are not the overlay's slurmd.ww but the image's /etc/sysconfig/slurmd, written by roles/slurm as on any host: the overlay replaced that file at boot with the --conf-server line alone, and the PMIx settings the pyxis wiki gives for MPI in containers were lost (2026-12-14)."
       - id: image-import
-        text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, with --syncuser, then builds it (Building Images; OpenHPC builds it in 5.7.2).'
+        text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, gives it the server''s accounts as --syncuser does (image-accounts), then builds it (Building Images; OpenHPC builds it in 5.7.2).'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
         code: ["roles/warewulf/tasks/image.yml#Import each node set's image", "roles/warewulf/tasks/image.yml#Build each node set's image", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
         verdict: conforms
@@ -206,6 +206,11 @@ upstreams:
         text: '"Overlay autobuild has been broken at various times prior to v4.5.6; so it''s a reasonable practice to rebuild overlays manually after changes to the cluster": `wwctl overlay build`.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
         code: ["roles/warewulf/tasks/services.yml#Build the overlays"]
+        verdict: conforms
+      - id: image-accounts
+        text: 'syncuser refuses a name only the image has on a number the server gives another ("syncuser cannot determine what name should be assigned"), and an import with --syncuser that stops there leaves the image, unsynced. It renumbers the image''s files with os.Chown and sets no mode, and chown(2) clears the setuid and setgid bits of an executable, for root too. The role imports without --syncuser and gives the image the server''s numbers by the image play''s steps, on a new image and at each close: the image''s own names move off the server''s numbers, `wwctl image syncuser --write`, then the bits rpm records for the packages'' files.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/image/syncuser.go
+        code: ["roles/warewulf/tasks/image_accounts.yml#Give the image the server's account numbers", "roles/warewulf/tasks/image_accounts.yml#Give the packages' programs the setuid and setgid bits a new owner took", roles/warewulf/vars/main.yml#_warewulf_package_modes, "roles/warewulf/tasks/image.yml#Give each new image the server's account numbers", "roles/warewulf/tasks/image_close_set.yml#Give the image the server's account numbers"]
         verdict: conforms
       - id: accounts-from-server
         text: '`wwctl image syncuser` "replace[s] /etc/passwd (or /etc/group) in the image with the equivalent file from the host while retaining names unique to the image", at import, exec, shell or build alone; the syncuser overlay "updates /etc/passwd and /etc/group to include all users on both the Warewulf server and from the image", the image''s lines first (passwd.ww, group.ww: UniqueField keeps the first), so the image''s copy as built wins for every name both have. The role''s runtime templates merge as syncuser.go does, the server''s file first, and the runtime overlay is fetched again while the nodes run; shadow and gshadow the same way where set, mode 0000.'
