@@ -3,7 +3,10 @@
     check(smtp, where)        -> ConfigError when SMTP is no usable mail server setting
     sender(cfg)               -> the From line: CFG's sender, or its smtp's user
     build(...)                -> an EmailMessage: text, its HTML, and any attachments
-    send(smtp, msg)           -> hand MSG to the server; raises what smtplib raises
+    send(smtp, msg)           -> hand MSG to the server; raises what smtplib raises, and
+                                 returns the recipients it refused while it took the mail
+                                 for the others: whoever sends raises Refused(them) once
+                                 it has noted what went out
 
 SMTP is {host, port, security, user, password}, the deploy's cluster_mail_smtp_*
 (roles/deploy_defaults): security starttls, ssl or none, and a user that is empty for a
@@ -19,6 +22,16 @@ from .config import ConfigError
 
 TIMEOUT = 60
 SECURITY = ("starttls", "ssl", "none")
+
+
+class Refused(OSError):
+    """The mail server took a mail, but not for these recipients (what send returned)."""
+
+    def __init__(self, refused):
+        said = (
+            f"{who} ({code} {text.decode(errors='replace')})" for who, (code, text) in sorted(refused.items())
+        )
+        super().__init__(f"the mail server refused {', '.join(said)}; the others have the mail")
 
 
 def check(smtp, where):
@@ -62,4 +75,4 @@ def send(smtp, msg, smtp_class=None):
             server.starttls(context=context)
         if smtp["user"]:
             server.login(smtp["user"], smtp["password"])
-        server.send_message(msg)
+        return server.send_message(msg)
