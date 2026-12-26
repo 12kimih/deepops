@@ -14,10 +14,14 @@
     runai_corefile_block: "    hosts {\n      {{ runai_exposure_address | default('') }} {{ runai_platform_domain }}\n      fallthrough\n    }  # deepops-runai\n"
   no_log: true
 
+# This role's block as it should be, whatever block an earlier run left: with another
+# address or domain, the old one would go on answering for it.
 - name: Compute the new Corefile
   ansible.builtin.set_fact:
-    runai_corefile_clean: >-
-      {{ runai_corefile_old | regex_replace('    hosts \{\n[^}]*\}  # deepops-runai\n', '') }}
+    runai_corefile_new: >-
+      {{ _clean | regex_replace('(\.:53 \{\n)', '\1' ~ runai_corefile_block) if runai_coredns_present | bool else _clean }}
+  vars:
+    _clean: "{{ runai_corefile_old | regex_replace('    hosts \\{\n[^}]*\\}  # deepops-runai\n', '') }}"
   no_log: true
 
 - name: Apply the Corefile change
@@ -29,10 +33,7 @@
       {{ runai_kubectl }} -n kube-system rollout restart {{ runai_dns_workload }}
   args:
     executable: /bin/bash
-    stdin: >-
-      {{ runai_corefile_clean | regex_replace('(\.:53 \{\n)', '\1' ~ runai_corefile_block) if runai_coredns_present | bool else runai_corefile_clean }}
+    stdin: "{{ runai_corefile_new }}"
     stdin_add_newline: false
   register: runai_corefile_apply
-  when: >-
-    (runai_coredns_present | bool and 'deepops-runai' not in runai_corefile_old)
-    or (not runai_coredns_present | bool and 'deepops-runai' in runai_corefile_old)
+  when: runai_corefile_new != runai_corefile_old
