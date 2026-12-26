@@ -1,9 +1,8 @@
 ---
 # The MIT Kerberos client (roles/kerberos_client), off unless a realm is set: krb5-user
 # and its PAM and SASL modules from the distribution, unpinned. From the upstream
-# conformance audit (identity group, section 3), which read MIT's krb5.conf page for
-# krb5 1.22.3, not a distribution's package (identity KRB-1), so the record was
-# written for no platform.
+# conformance audit (identity group, section 3), which read MIT's krb5.conf page; read
+# again on 2026-12-26 with each platform's packages and the files they ship.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
@@ -13,13 +12,13 @@ upstreams:
   - name: MIT Kerberos client (krb5-user)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: []
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: the audit read MIT krb5 1.22.3's documents, not Ubuntu's package
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [kerberos_client]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
-      - {url: "https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html", title: "MIT Kerberos krb5.conf (krb5 1.22.3)", read: 2026-12-06}
+      - {url: "https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html", title: "MIT Kerberos krb5.conf (krb5 1.22.3)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/krb5/krb5/krb5-1.21.3-final/src/util/profile/prof_get.c", title: "krb5 1.21.3, how a boolean is read (profile_parse_boolean)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/", title: "Ubuntu 26.04 LTS release notes, Kerberos (/etc/krb5.conf.d, the default encryption types)", read: 2026-12-26}
     requirements:
       - id: role-state
         text: The role is a 2016 Galaxy import (min_ansible_version 1.4, Ubuntu precise to saucy) with no state (present, absent, kept), no component record and no removal path.
@@ -34,13 +33,16 @@ upstreams:
         code: ["roles/kerberos_client/templates/krb5.conf.j2#[logging]"]
         verdict: deviates
         reason: Harmless on a client (identity KRB-2 a).
+      - id: snippets
+        text: 'The krb5.conf file "can include other files" (includedir DIRNAME). Ubuntu 26.04: "Kerberos has been configured to observe the /etc/krb5.conf.d/ directory by default." Rocky Linux''s own file includes it first ("To opt out of the system crypto-policies configuration of krb5, remove the symlink at /etc/krb5.conf.d/crypto-policies"). The role writes the whole file, so it keeps that line, first as they have it, on those platforms; on Ubuntu 24.04, whose file reads no directory, it writes none, since a file that includes a missing one is refused ("Included profile directory could not be read"). Without the line Rocky Linux 9s library also takes arcfour-hmac and the camellia types, which its policy leaves out (krb5_get_permitted_enctypes, krb5-libs 1.21.1-9.el9_7).'
+        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        code: [roles/kerberos_client/vars/main.yml#_kerberos_client_reads_snippets, roles/kerberos_client/templates/krb5.conf.j2#includedir, roles/kerberos_client/molecule/default/verify.yml]
+        verdict: conforms
       - id: pam-profile
-        text: libpam-krb5 adds its own pam-auth-update profile when installed, outside roles/pam_profile's record.
-        source: "observed: roles/kerberos_client/vars/main.yml (libpam-krb5 not installed, Ubuntu 24.04)"
+        text: 'libpam-krb5''s own pam-auth-update profile ("Kerberos authentication", Default: yes, priority 704) is on from the install, for people alone (minimum_uid=1000), outside roles/pam_profile''s record. On Rocky Linux the role installs the client tools and no PAM module (pam_krb5 is EPEL''s).'
+        source: "observed: /usr/share/pam-configs/krb5 and /etc/pam.d/common-*, libpam-krb5 4.11-1build3 (Ubuntu 24.04) and 4.11-2build1 (26.04), 2026-12-26"
         code: [roles/kerberos_client/vars/main.yml#kerberos_client_ubuntu_pkg]
-        verdict: open
-        finding: "cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b)"
-        until: 2027-01-05
+        verdict: conforms
       - id: selinux-package
         text: python3-selinux is installed on Ubuntu, where it has no use.
         source: "observed: roles/kerberos_client/vars/main.yml, Ubuntu 24.04 (AppArmor, not SELinux)"
@@ -49,16 +51,15 @@ upstreams:
         finding: identity KRB-2 c
         until: 2027-01-05
       - id: boolean-syntax
-        text: forwardable = {{ true }} renders True; the krb5.conf page does not define boolean syntax or case.
-        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        text: 'A boolean the template renders as True or False is read: MIT compares it without case with y, yes, true, t, 1, on and n, no, false, nil, 0, off (profile_parse_boolean), and refuses any other word.'
+        source: "https://raw.githubusercontent.com/krb5/krb5/krb5-1.21.3-final/src/util/profile/prof_get.c"
         code: [roles/kerberos_client/defaults/main.yml#kerberos_client_forwardable, roles/kerberos_client/templates/krb5.conf.j2#forwardable]
-        verdict: open
-        finding: "cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d)"
-        until: 2027-01-05
+        expect: {kerberos_client_forwardable: true}
+        verdict: conforms
     assumptions:
       - id: dns-lookups
         kind: other
-        text: The role writes dns_lookup_realm and dns_lookup_kdc into [libdefaults], rendered False (the case question of boolean-syntax); the audit judged neither value against the krb5.conf page.
+        text: The role writes dns_lookup_realm and dns_lookup_kdc into [libdefaults], rendered False (read as false, boolean-syntax).
         source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
         code: [roles/kerberos_client/defaults/main.yml#kerberos_client_dns_lookup_realm, roles/kerberos_client/defaults/main.yml#kerberos_client_dns_lookup_kdc]
       - id: config-path

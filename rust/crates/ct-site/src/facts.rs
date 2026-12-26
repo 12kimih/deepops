@@ -22,7 +22,11 @@ pub struct Site {
 impl Site {
     /// The facts of this host; none where the file is absent or no JSON object.
     pub fn load() -> Self {
-        let path = env::var(PATH_ENV).unwrap_or_else(|_| PATH.to_owned());
+        Site::read(&env::var(PATH_ENV).unwrap_or_else(|_| PATH.to_owned()))
+    }
+
+    /// The facts in another file; none where it is absent or no JSON object.
+    pub fn read(path: &str) -> Self {
         Site::new(
             fs::read_to_string(path)
                 .ok()

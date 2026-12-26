@@ -8,9 +8,6 @@
     fail_msg: "The NIS master needs nis_domain (group_vars/all.yml)."
     quiet: true
 
-- name: Load OS-specific NIS server variables
-  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}.yml"
-
 - name: Look for a restart an earlier run left undone
   ansible.builtin.include_role:
     name: restart_due
@@ -29,8 +26,7 @@
     component_record_action: begin
     component_record_items: "{{ nis_server_items }}"
 
-# On Debian, installing ypserv tries to start it before the database exists (it
-# would fail).
+# Installing ypserv tries to start it before the database exists (it would fail).
 - name: Install the NIS server packages without starting their daemons yet
   ansible.builtin.include_role:
     name: quiet_install
@@ -43,25 +39,13 @@
   ansible.builtin.command: "nisdomainname {{ nis_domain }}"
   changed_when: false
 
-- name: Persist the NIS domain (Debian /etc/defaultdomain)
+- name: Persist the NIS domain
   ansible.builtin.copy:
     dest: /etc/defaultdomain
     content: "{{ nis_domain }}\n"
     owner: root
     group: root
     mode: "0644"
-  when: ansible_facts.os_family == "Debian"
-
-- name: Persist the NIS domain (RHEL /etc/sysconfig/network)
-  ansible.builtin.lineinfile:
-    path: /etc/sysconfig/network
-    regexp: "^NISDOMAIN="
-    line: "NISDOMAIN={{ nis_domain }}"
-    create: true
-    owner: root
-    group: root
-    mode: "0644"
-  when: ansible_facts.os_family == "RedHat"
 
 # Restrict which client networks may query this server (security).
 - name: Configure NIS securenets
@@ -91,11 +75,11 @@
   ansible.builtin.assert:
     that:
       - item in nis_ypserv_maps
-      - nis_ypserv_rule.security | default('none') in ['port', 'deny', 'des']
+      - nis_ypserv_rule.security | default('none') in ['port', 'deny']
       - (nis_ypserv_maps.index(item) | int) < (nis_ypserv_catchall | int)
     fail_msg: >-
       nis_server_ypserv_rules does not protect '{{ item }}'. It must appear with
-      security port/deny/des AND before the catch-all `*` rule, because ypserv applies
+      security port or deny AND before the catch-all `*` rule, because ypserv applies
       the first match -- otherwise the map is served to any unprivileged caller
       securenets allows, which publishes every password hash.
   loop: "{{ nis_server_ypserv_protected_maps }}"

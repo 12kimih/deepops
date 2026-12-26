@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use ct_text::text::lines;
+use ct_sys::procfs::lines;
 
 /// How deep in slices Slurm's scope may sit (cgroup.conf's `CgroupSlice` may nest).
 const SLICE_DEPTH: usize = 4;
@@ -48,10 +48,22 @@ fn path_of(line: &str) -> Option<&str> {
     path.starts_with('/').then_some(path).filter(|_| numbered)
 }
 
+/// Where Slurm's scope is among the parts of a path. A directory of its name counts only where
+/// root alone makes directories, in slices and never below user.slice: the rest of the tree is
+/// delegated, and a person or a container names directories there as it likes.
+fn scope_of(parts: &[&str]) -> Option<usize> {
+    let at = parts.iter().position(|part| is_scope(part))?;
+    let slices = parts
+        .get(..at)?
+        .iter()
+        .all(|part| part.strip_suffix(".slice").is_some());
+    (slices && parts.first() != Some(&"user.slice")).then_some(at)
+}
+
 /// Whether a path is in Slurm's hierarchy, and the key of its job there.
 fn key_of(path: &str) -> (bool, Option<&str>) {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    if let Some(scope) = parts.iter().position(|part| is_scope(part)) {
+    if let Some(scope) = scope_of(&parts) {
         return (
             true,
             parts
@@ -82,11 +94,7 @@ fn key_of(path: &str) -> (bool, Option<&str>) {
 
 /// Where the process of a cgroup file's text is.
 pub fn classify(text: &str) -> Place {
-    let paths: Option<Vec<&str>> = lines(text)
-        .into_iter()
-        .filter(|line| !line.is_empty())
-        .map(path_of)
-        .collect();
+    let paths: Option<Vec<&str>> = lines(text).map(path_of).collect();
     let Some(paths) = paths.filter(|paths| !paths.is_empty()) else {
         return Place::Unreadable;
     };
@@ -108,11 +116,10 @@ pub fn classify(text: &str) -> Place {
 /// The job directory of a cgroup file's text, under the cgroup v2 root; None for a process in no
 /// job or on cgroup v1, whose controllers each have a tree.
 pub fn job_path(text: &str) -> Option<String> {
-    let all = lines(text);
-    let mut filled = all.into_iter().filter(|line| !line.is_empty());
+    let mut filled = lines(text);
     let path = path_of(filled.next()?).filter(|_| filled.next().is_none())?;
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    let scope = parts.iter().position(|part| is_scope(part))?;
+    let scope = scope_of(&parts)?;
     parts.get(scope + 1).filter(|below| **below != "system")?;
     Some(format!("/{}", parts.get(..scope + 2)?.join("/")))
 }
@@ -132,7 +139,10 @@ pub fn scopes(root: &Path) -> Vec<String> {
         for name in directories.map(|entry| entry.file_name().to_string_lossy().into_owned()) {
             if is_scope(&name) {
                 found.push(format!("{path}/{name}"));
-            } else if name.strip_suffix(".slice").is_some() && depth < SLICE_DEPTH {
+            } else if name.strip_suffix(".slice").is_some()
+                && depth < SLICE_DEPTH
+                && (depth > 0 || name != "user.slice")
+            {
                 left.push((format!("{path}/{name}"), depth + 1));
             }
         }

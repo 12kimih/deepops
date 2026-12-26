@@ -2,24 +2,34 @@
 - name: Verify
   hosts: all
   become: true
+  # Which platforms' own file reads the snippets, as the role has it.
+  vars_files: [../../vars/main.yml]
   tasks:
     - name: Read the client configuration
       ansible.builtin.slurp:
         src: /etc/krb5.conf
       register: krb5_conf
 
-    - name: Check the client tools are installed
-      ansible.builtin.command: dpkg-query -W -f=${Status} krb5-user libpam-krb5
-      register: krb5_pkgs
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    # kinit reads the whole file, its includes too, before it asks for the realm's server:
+    # a file it cannot read says so, one it can fails to reach a KDC.
+    - name: Have the library read the file
+      ansible.builtin.command: kinit -n nobody@EXAMPLE.COM
+      register: krb5_read
       changed_when: false
+      failed_when: krb5_read.stderr is search('(?i)configuration|profile|includ')
 
     - name: The realm and its servers come from kerberos_client_realm_name
       ansible.builtin.assert:
         that:
-          - krb5_pkgs.stdout == 'install ok installedinstall ok installed'
+          - _packages | difference(ansible_facts.packages) | length == 0
+          - ('includedir /etc/krb5.conf.d/' in content) == _kerberos_client_reads_snippets | bool
           - "'default_realm = EXAMPLE.COM' in content"
           - "'kdc = kerberos.example.com' in content"
           - "'admin_server = kerberos.example.com' in content"
           - "'.example.com = EXAMPLE.COM' in content"
       vars:
         content: "{{ krb5_conf.content | b64decode }}"
+        _packages: "{{ ['krb5-workstation'] if ansible_facts.os_family == 'RedHat' else ['krb5-user', 'libpam-krb5'] }}"

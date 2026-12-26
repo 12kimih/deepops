@@ -21,7 +21,7 @@ hosts_add_ansible_managed_hosts_groups: ["server-cluster"]
 # The desktop they run, installed and removed with them (roles/host_baseline removes the
 # desktop from every server without them): its packages, its vendors' applications and
 # its snaps (every other application snap goes).
-#tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]
+#tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]  # example
 #tigervnc_desktop_apps: []
 #tigervnc_desktop_snaps: []
 # Examples: Google Chrome and VS Code, each vendor's package told to leave its repository

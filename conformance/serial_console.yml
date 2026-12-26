@@ -9,7 +9,7 @@ upstreams:
   - name: GRUB serial terminal and kernel console
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The RHEL family boots through grubby and BLS entries, the next record.
     roles: [serial_console]
@@ -17,6 +17,8 @@ upstreams:
     documents:
       - {url: https://www.gnu.org/software/grub/manual/grub/grub.html, title: GNU GRUB manual, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/kernel-parameters.txt, title: Linux v6.8 kernel-parameters.txt, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/kernel-parameters.txt, title: "Linux v7.0 kernel-parameters.txt (Ubuntu 26.04; console= the same)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/update-grub.8.html, title: "update-grub(8), GRUB 2.14 (Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: grub-terminal
         text: GRUB_TERMINAL "overrides both GRUB_TERMINAL_INPUT and GRUB_TERMINAL_OUTPUT"; values console and serial.
@@ -56,6 +58,12 @@ upstreams:
         verdict: open
         finding: os-base serial console unverified claim (grub.cfg.new)
         until: 2027-01-05
+    assumptions:
+      - id: grub-2604
+        kind: config-path
+        text: Ubuntu 26.04's GRUB (2.14) reads /etc/default/grub and then /etc/default/grub.d/*.cfg, and its update-grub is grub-mkconfig -o /boot/grub/grub.cfg, written to grub.cfg.new, checked with grub-script-check and copied over grub.cfg, as 2.12's.
+        source: "observed: /usr/sbin/grub-mkconfig and /usr/sbin/update-grub of grub2-common 2.14-2ubuntu2.1; the plays of roles/serial_console/molecule/default in the Ubuntu 26.04 image of roles/platforms (2026-12-26)"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
     own_settings:
       serial_console_enabled: deepops' own switch, off by default because which port SOL is wired to is a BIOS setting the site confirms; no GRUB capability.
   - name: GRUB serial terminal and kernel console (Rocky Linux)

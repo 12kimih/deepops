@@ -13,7 +13,7 @@ use ct_sys::proc::{Call, How};
 use ct_sys::{files, output, time};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
-use ct_text::text::{lines, repr, strip};
+use ct_text::text::{lines, of_file, repr, strip};
 
 /// Seconds the database may take over a statement.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -286,14 +286,15 @@ impl Store {
             };
         }
         let failed = |error| Error::File(Failure::file(path, error));
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
             Err(error) => return Err(failed(error)),
         };
-        let why = match json::parse(&text) {
-            Ok(Json::Map(map)) => return Ok(map),
-            Ok(_) => "not a JSON object".to_owned(),
+        let why = match of_file(bytes).map(|text| json::parse(&text)) {
+            Ok(Ok(Json::Map(map))) => return Ok(map),
+            Ok(Ok(_)) => "not a JSON object".to_owned(),
+            Ok(Err(error)) => format!("not JSON ({error})"),
             Err(error) => format!("not JSON ({error})"),
         };
         let aside = format!("{}.bad.{}", path.display(), time::seconds_now());

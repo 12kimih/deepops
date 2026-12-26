@@ -295,7 +295,7 @@ writes how many of the node's daemon threads wait and the longest wait
 
 | Way | What it gives | Why not |
 |-----|---------------|---------|
-| VFS by bpftrace (this) | every filesystem's bytes and each metadata operation by cgroup, with their time | needs BTF (Rocky 9's kernel has it) and bpftrace |
+| VFS by bpftrace (this) | every filesystem's bytes and each metadata operation by cgroup, with their time | needs BTF (every platform's kernel has it) and bpftrace |
 | `/proc/<pid>/io` sums | bytes and read/write calls per process, any filesystem together | no metadata operations (stat, readdir, open), no filesystem; a process that exits between two reads is lost |
 | cgroup `io.stat` | block I/O per cgroup | sees no network or parallel filesystem |
 | mmpmon `fs_io_s` | the node's own count per filesystem | per node only: no job, no person |

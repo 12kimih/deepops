@@ -94,9 +94,10 @@ import sys
 import time
 from collections import Counter
 
-from . import config, job_cgroup, proc
+from . import config, job_cgroup, proc, procfs
 from .blockdev import device_name, whole_disk_of
 from .files import write_atomic, write_textfile
+from .procfs import read
 from .prom import label_value as label
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
@@ -135,14 +136,6 @@ def load_config(path):
     return cfg
 
 
-def read(path):
-    try:
-        with open(path) as f:
-            return f.read()
-    except OSError:  # a process or cgroup gone meanwhile
-        return None
-
-
 def name_of(uid):
     try:
         return pwd.getpwuid(uid).pw_name
@@ -165,10 +158,8 @@ def process(proc_root, pid):
     stat = read(os.path.join(proc_root, pid, "stat"))
     if io is None or status is None or stat is None:
         return None
-    fields = dict(line.split(":", 1) for line in io.splitlines() if ":" in line)
-    status_fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
-    uid = int(status_fields.get("Uid", "0").split()[0])
-    ppid = status_fields.get("PPid", "0").strip()
+    fields, uid = procfs.fields(io), procfs.uid(status) or 0
+    ppid = procfs.fields(status).get("PPid", "0")
     start = stat.rsplit(")", 1)[-1].split()[19]  # field 22, after the command's parentheses
     written = max(int(fields.get("write_bytes", 0)) - int(fields.get("cancelled_write_bytes", 0)), 0)
     counts = [int(fields.get(k, 0)) for k in PROC_IO] + [written]

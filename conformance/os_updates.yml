@@ -3,17 +3,23 @@
 # and the Ubuntu archive's apt sources they update from (roles/package_repos tasks_from:
 # ubuntu, run by playbooks/generic/os-updates.yml), Ubuntu 24.04's packages. From the upstream conformance audit of 2026-12-06 (os-base
 # group, "OS updates"). No changelog was read: release_notes names the Ubuntu Server page.
+# Read on 2026-12-26 for Ubuntu 26.04 (unattended-upgrades 2.12, needrestart 3.11, apt 3.2)
+# and Rocky Linux 10 (dnf 4.20.0, dnf-plugins-core 4.7.0).
 upstreams:
   - name: unattended-upgrades
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
-    unaudited: [rocky-9]
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
     unaudited_reason: Ubuntu's package; the RHEL family's security updates are dnf-automatic's (its record below).
     roles: [os_updates, os_updates_defaults]
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
       - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
+      - {url: https://documentation.ubuntu.com/server/how-to/software/automatic-updates/, title: "Automatic updates (Ubuntu Server, 2026; Allowed-Origins and Package-Blacklist as before)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/unattended-upgrade.8.html, title: "unattended-upgrade(8), 2.12ubuntu9 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt.conf.5.html, title: "apt.conf(5), apt 3.2 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (APT 3; Linux kernel 7.0)", read: 2026-12-26}
     requirements:
       - id: local-file
         text: Local settings go in a later apt.conf.d file, not in edits of 50unattended-upgrades.
@@ -105,21 +111,32 @@ upstreams:
         text: Slurm marks a node DOWN when it does not reboot within ResumeTimeout after RebootProgram.
         source: "observed: man slurm.conf(5) of the installed Slurm 26.05.6 (RebootProgram, ResumeTimeout)"
         code: [roles/os_updates/templates/deepops-reboot.j2]
+      - id: kernel-package-names
+        kind: other
+        text: From Ubuntu 26.04 on a kernel's image depends on more module packages of its own release (linux-main-modules-zfs-7.0.0-56-generic, linux-main-modules-v4l2loopback-7.0.0-56-generic); what a removed one leaves in state rc is purged with the kernel's.
+        source: "observed: apt-cache depends linux-image-generic, Ubuntu 26.04 (7.0.0-56.56, 2026-12-26)"
+        code: ["roles/os_updates/tasks/debian.yml#Purge what the removed kernels left"]
+      - id: tested-2604
+        kind: other
+        text: On Ubuntu 26.04 unattended-upgrade reads the role's origins and blacklist, the full upgrade command upgrades every package, and the metrics command plans with apt 3.2, counts the held ones and publishes.
+        source: "observed: unattended-upgrade --dry-run -v, deepops-upgrade and os-updates-metrics in ubuntu:26.04; the plays of roles/os_updates/molecule/default in the image of roles/platforms, without systemd (2026-12-26)"
+        code: [roles/os_updates/files/os-updates-metrics, roles/os_updates/templates/deepops-upgrade.j2]
     own_settings:
       os_updates_metrics: deepops' own pending-update metrics (node_exporter textfile), no capability of unattended-upgrades.
 
   - name: needrestart
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
-    unaudited: [rocky-9]
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
     unaudited_reason: Ubuntu's package; dnf-automatic restarts nothing and the role installs no needrestart on the RHEL family.
     roles: [os_updates]
-    packages: {ubuntu-24.04: needrestart}
+    packages: {ubuntu-24.04: needrestart, ubuntu-26.04: needrestart}
     upstream: 'git https://github.com/liske/needrestart v(\d+)\.(\d+)'
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
       - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/needrestart.1.html, title: "needrestart(1), 3.11 (Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: restart-mode
         text: 'On 24.04 "needrestart restarts the affected services automatically by default ... could cause a critical service to be restarted at an unexpected time"; override in /etc/needrestart/conf.d/ with $nrconf{restart} = ''l'' (list only).'
@@ -149,7 +166,7 @@ upstreams:
   - name: Ubuntu archive sources (apt)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-10, rocky-9]
     unaudited_reason: >-
       Ubuntu's archive only: tasks_from ubuntu acts on Ubuntu, and on Rocky Linux the
@@ -160,6 +177,8 @@ upstreams:
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html, title: "sources.list(5), apt 2.8 (read installed)", read: 2026-12-07}
       - {url: https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html, title: "apt-transport-mirror(1), apt 2.8 (read installed)", read: 2026-12-07}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/sources.list.5.html, title: "sources.list(5), apt 3.2 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/apt-transport-mirror.1.html, title: "apt-transport-mirror(1), apt 3.2 (Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: security-host
         text: 'Ubuntu takes the <release>-security suite from the distribution''s security host and the other suites from the archive or a mirror: the ubuntu:24.04 image''s ubuntu.sources has "URIs: http://archive.ubuntu.com/ubuntu/" with "Suites: noble noble-updates noble-backports" and "URIs: http://security.ubuntu.com/ubuntu/" with "Suites: noble-security"; python-apt''s Ubuntu.info gives devel-security "BaseURI-amd64: http://security.ubuntu.com/ubuntu/", "BaseURI-i386: http://security.ubuntu.com/ubuntu/" and "BaseURI: http://ports.ubuntu.com/ubuntu-ports/" for the other architectures.'
@@ -191,8 +210,8 @@ upstreams:
   - name: Rocky Linux repositories (dnf)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9]
-    unaudited: [ubuntu-24.04]
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Rocky Linux's repositories; the Ubuntu archive's sources are the record above.
     roles: [os_updates]
     release_notes: https://docs.rockylinux.org/releases/
@@ -213,13 +232,13 @@ upstreams:
       - id: vault-layout
         kind: config-path
         text: A minor's vault tree keeps the paths the stock baseurls name under $contentdir/$releasever (BaseOS/$basearch/os/, the source and debug trees), so only that prefix changes.
-        source: "observed: the commented baseurls of rocky-repos 9 (rocky, rocky-addons, rocky-extras, rocky-devel; 36, one per mirror list) and the repodata of vault/rocky/9.7 BaseOS and AppStream on dl.rockylinux.org, 2026-12-11"
+        source: "observed: the commented baseurls of rocky-repos 9 (rocky, rocky-addons, rocky-extras, rocky-devel; 36, one per mirror list) and the repodata of vault/rocky/9.7 BaseOS and AppStream on dl.rockylinux.org, 2026-12-11; the commented baseurls of rocky-repos 10.3 and the repodata of vault/rocky/10.2 BaseOS, AppStream, CRB, extras, security and NFV, 2026-12-26"
         code: [roles/os_updates_defaults/defaults/main.yml#os_updates_rocky_baseurl_pattern]
   - name: dnf-automatic
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9]
-    unaudited: [ubuntu-24.04]
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: The RHEL family's package; Ubuntu's are unattended-upgrades and needrestart (above).
     roles: [os_updates]
     release_notes: https://dnf.readthedocs.io/en/latest/release_notes.html
@@ -227,6 +246,10 @@ upstreams:
       - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic (configuration file sections), read: 2026-12-11}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html, title: DNF needs-restarting Plugin, read: 2026-12-16}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html, title: DNF post-transaction-actions Plugin, read: 2026-12-16}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/automatic.rst, title: "DNF Automatic, dnf 4.20.0 (Rocky Linux 10)", read: 2026-12-26}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Check-Update, Repoquery)", read: 2026-12-26}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/needs_restarting.rst, title: "dnf needs-restarting, dnf-plugins-core 4.7.0", read: 2026-12-26}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/post-transaction-actions.rst, title: "dnf post-transaction-actions, dnf-plugins-core 4.7.0 (the same text)", read: 2026-12-26}
     requirements:
       - id: security-only
         text: '[commands] upgrade_type "security only those with an issued security advisory"; apply_updates "Whether packages comprising the available updates should be applied by dnf-automatic.timer"; reboot "never does not reboot the system".'
@@ -264,3 +287,8 @@ upstreams:
         text: Rocky Linux 9's dnf-automatic, 4.14.0 with the distribution's backports, has the options the current page documents (reboot, the [base] section) in its /etc/dnf/automatic.conf.
         source: "observed: /etc/dnf/automatic.conf of dnf-automatic-4.14.0-31.el9.rocky.0.1 (vault/rocky/9.7 BaseOS), 2026-12-11"
         code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes"]
+      - id: el10-options
+        kind: config-path
+        text: Rocky Linux 10's dnf-automatic, 4.20.0, has the same file, options and timer; its needs-restarting takes the boot time from systemd's UnitsLoadStartTimestamp first.
+        source: "observed: rpm -ql and rpm -qc of dnf-automatic-4.20.0-28.el10, /etc/dnf/automatic.conf and /etc/dnf/plugins/post-transaction-actions.conf, and os-updates-metrics run there, Rocky Linux 10.3 (2026-12-26)"
+        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes", "roles/os_updates/files/os-updates-metrics#measure_dnf"]

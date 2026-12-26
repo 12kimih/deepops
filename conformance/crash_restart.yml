@@ -2,12 +2,13 @@
 # A host that starts again after its kernel panicked or its system froze
 # (roles/crash_restart): the kernel's own panic timeout, and systemd's use of a hardware
 # watchdog. Read on 2026-12-23: systemd-system.conf(5) as Rocky Linux 9.7 installs it
-# (252) and the kernel's documentation.
+# (252) and the kernel's documentation; on 2026-12-26 again for Ubuntu 26.04 (systemd 259,
+# Linux 7.0).
 upstreams:
   - name: Linux and systemd (restart after a crash)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [crash_restart]
     release_notes: https://github.com/systemd/systemd/blob/main/NEWS
     documents:
@@ -16,6 +17,10 @@ upstreams:
       - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/driver-api/ipmi.rst, title: "Linux v6.8 The Linux IPMI Driver, Watchdog", read: 2026-12-23}
       - {url: https://raw.githubusercontent.com/systemd/systemd/v252/src/core/main.c, title: "systemd 252 src/core/main.c, MANAGER_RELOAD", read: 2026-12-23}
       - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/shared/module-util.c, title: systemd 255 src/shared/module-util.c, read: 2026-12-23}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-system.conf.html, title: "systemd-system.conf(5), systemd 259", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v259/src/core/main.c, title: "systemd 259 src/core/main.c, MANAGER_RELOAD (the same calls)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v259/src/shared/module-util.c, title: "systemd 259 src/shared/module-util.c (the same flag)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Linux kernel 7.0: crash dumps enabled by default on servers)", read: 2026-12-26}
     requirements:
       - id: panic-timeout
         text: 'kernel.panic: "if zero, the kernel will loop forever"; "if positive, the kernel will reboot after the corresponding number of seconds".'

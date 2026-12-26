@@ -64,7 +64,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, enforcement, forbidden, proc, prom, unix_http
+from . import config, enforcement, forbidden, proc, procfs, prom, unix_http
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import read_textfile, write_atomic
@@ -139,25 +139,14 @@ def ephemeral_ports(proc_root):
         return 32768, 60999
 
 
-def real_uid(status):
-    """The real uid from /proc/PID/status (setuid programs change only the effective)."""
-    for line in status.splitlines():
-        if line.startswith("Uid:"):
-            return int(line.split()[1])
-    raise OSError("no Uid line")
-
-
 def process(proc_root, pid, ranges):
     """(uid, names, argv) of process PID of a user in RANGES, or None: gone, or another's."""
     entry = Path(proc_root, str(pid))
-    try:
-        uid = real_uid((entry / "status").read_text())
-        if not in_ranges(uid, ranges):
-            return None
-        argv = [a for a in (entry / "cmdline").read_bytes().decode(errors="replace").split("\0") if a]
-        names = {(entry / "comm").read_text().strip()}
-    except OSError:  # gone meanwhile
+    uid = procfs.uid(procfs.read(entry / "status"))
+    if uid is None or not in_ranges(uid, ranges):  # gone meanwhile, or another's
         return None
+    argv = [a for a in (procfs.read(entry / "cmdline") or "").split("\0") if a]
+    names = {procfs.comm(proc_root, pid)}
     try:
         names.add(os.path.basename(os.readlink(entry / "exe")).removesuffix(" (deleted)"))
     except OSError:
@@ -179,11 +168,7 @@ def processes(proc_root, ranges):
 
 def top_cgroup(proc_root, pid):
     """The first cgroup below the root of process PID (user.slice), "" if unknown."""
-    try:
-        text = Path(proc_root, str(pid), "cgroup").read_text()
-    except OSError:
-        return ""
-    for line in text.splitlines():
+    for line in procfs.lines(procfs.read(Path(proc_root, str(pid), "cgroup"))):
         if line.startswith("0::/"):  # the unified hierarchy, cgroups(7)
             return line[4:].split("/")[0]
     return ""
@@ -197,9 +182,9 @@ def socket_owners(proc_root, pids, inodes):
         fd_dir = Path(proc_root, str(pid), "fd")
         try:
             fds = list(fd_dir.iterdir())
-            comm = Path(proc_root, str(pid), "comm").read_text().strip()
         except OSError:
             continue
+        comm = procfs.comm(proc_root, pid)
         cgroup = top_cgroup(proc_root, pid)
         for fd in fds:
             try:
@@ -362,10 +347,10 @@ def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-m
     for entry in Path(proc_root).iterdir():
         if not entry.name.isdigit():
             continue
-        try:
-            start = forbidden.start_of((entry / "stat").read_text())
-        except OSError:  # gone meanwhile
+        stat = procfs.read(entry / "stat")
+        if not stat:  # gone meanwhile
             continue
+        start = forbidden.start_of(stat)
         row = barred(entry.name)
         if row:
             found.append({"pid": int(entry.name), "start": start, "user": user_name(row[0]), "process": row[1],

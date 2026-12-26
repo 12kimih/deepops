@@ -1,8 +1,9 @@
 ---
 # Time sync with chrony (roles/deepops_chrony), each platform's own package: Ubuntu
-# 24.04's (4.5 with backported fixes) and Rocky Linux's (4.8 on 9.9 and 10.3; upstream
-# is at 4.9). From the upstream conformance audit of 2026-12-06 (os-base group, "Time
-# sync") for Ubuntu; the Rocky Linux port of 2026-12-10 for Rocky Linux. The Ubuntu man
+# 24.04's (4.5 with backported fixes) and 26.04's (4.8), and Rocky Linux's (4.8 on 9.9 and
+# 10.3; upstream is at 4.9). From the upstream conformance audit of 2026-12-06 (os-base group, "Time
+# sync") for Ubuntu; the Rocky Linux port of 2026-12-10 for Rocky Linux, the port of 2026-12-26 for
+# Ubuntu 26.04. The Ubuntu man
 # pages were read installed; their noble pages are the same text. Red Hat's own guides
 # (RHEL 9 "Configuring basic system settings", RHEL 10 "Configuring time
 # synchronization") refused the fetch (HTTP 403 to automated clients) and are not read:
@@ -12,22 +13,41 @@ upstreams:
   - name: chrony
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [deepops_chrony]
-    packages: {ubuntu-24.04: chrony}
+    packages: {ubuntu-24.04: chrony, ubuntu-26.04: chrony}
     upstream: 'git https://gitlab.com/chrony/chrony (\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://chrony-project.org/news.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html, title: chrony.conf(5) (chrony 4.5), read: 2026-12-06}
       - {url: https://chrony-project.org/news.html, title: chrony news, read: 2026-12-06}
       - {url: https://chrony-project.org/doc/4.5/chronyd.html, title: chronyd(8) (chrony 4.5), read: 2026-12-10}
+      - {url: https://chrony-project.org/doc/4.8/chrony.conf.html, title: "chrony.conf(5), chrony 4.8 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/server/how-to/networking/chrony-client/, title: "Ubuntu Server: Synchronize time using chrony (2026-12-14)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/server/explanation/networking/about-time-synchronisation/, title: "Ubuntu Server: About time synchronization (2026-12-14)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Chrony)", read: 2026-12-26}
     requirements:
       - id: package-defaults
         text: The package's reference config on Ubuntu 24.04 sets confdir, sourcedir /run/chrony-dhcp and /etc/chrony/sources.d, keyfile, driftfile, ntsdumpdir, logdir, maxupdateskew 100.0, rtcsync, makestep 1 3 and leapsectz right/UTC; the template keeps them (DHCP's sourcedir as dhcp-sourcedir says).
         source: "observed: /usr/share/chrony/chrony.conf and /etc/chrony/chrony.conf, chrony 4.5-1ubuntu4.2 (2026-12-10)"
         code: [roles/deepops_chrony/vars/main.yml#chrony_platform_config, roles/deepops_chrony/vars/debian.yml#chrony_config_confdir, roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
+        verdict: conforms
+      - id: package-defaults-2604
+        text: Ubuntu 26.04's chrony.conf has the same directives but its own pools (moved to sources.d) and leapseclist /usr/share/zoneinfo/leap-seconds.list in place of leapsectz right/UTC, a zone its tzdata does not ship (tzdata-legacy does).
+        source: "observed: /etc/chrony/chrony.conf of chrony 4.8-2ubuntu1 and /usr/share/zoneinfo of tzdata 2026f-0ubuntu0.26.04.1, Ubuntu 26.04 (2026-12-26)"
+        code: [roles/deepops_chrony/vars/main.yml#chrony_platform_config, "roles/deepops_chrony/templates/chrony.conf.j2#chrony_platform.leap"]
+        verdict: conforms
+      - id: package-pools
+        text: '"Ubuntu''s NTP servers are defined in a new snippet in /etc/chrony/sources.d/ubuntu-ntp-pools.sources. If you edited /etc/chrony/chrony.conf, ensure that the servers defined in [it] are not used twice"; each is marked prefer, over NTS. The role names every source itself (chrony_upstream, or the cluster''s own servers), so the package is told to write none, by its debconf question chrony/configure_ubuntu_pools_in_sourcesd (its postinst then removes the file at every upgrade too), and a file already there goes. A site that wants Ubuntu''s NTS servers names them in chrony_upstream.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: ["roles/deepops_chrony/tasks/present.yml#Leave the package's own time sources out", "roles/deepops_chrony/tasks/present.yml#Remove the time sources the package wrote before"]
+        verdict: conforms
+      - id: os-time-service
+        text: '"Chrony is now used as the default time daemon replacing systemd-timesyncd for new installations" (from 25.10 on; ubuntu-minimal and ubuntu-server-minimal depend on it first): on 26.04 removing it is refused, as on Rocky Linux, and its record lists no package of ours.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: ["roles/deepops_chrony/tasks/absent.yml#Refuse to remove the OS's own time service", roles/deepops_chrony/vars/main.yml#chrony_items]
         verdict: conforms
       - id: dhcp-sourcedir
         text: 'The package''s chrony.conf reads the NTP servers DHCP hands out ("Use time sources from DHCP." sourcedir /run/chrony-dhcp, written per interface by its dhclient and NetworkManager hooks); a host that takes time from chrony_upstream reads them too.'

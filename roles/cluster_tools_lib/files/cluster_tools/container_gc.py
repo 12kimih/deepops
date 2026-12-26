@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import cleanup, config, enforcement, proc
+from . import cleanup, config, enforcement, proc, procfs
 from .cli import run_main
 from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
@@ -119,29 +119,11 @@ def processes(proc_root="/proc"):
     for entry in os.listdir(proc_root):
         if not entry.isdigit():
             continue
-        try:
-            status = Path(proc_root, entry, "status").read_text()
-        except OSError:
-            continue
-        try:
-            argv = [
-                a
-                for a in Path(proc_root, entry, "cmdline").read_bytes().decode(errors="replace").split("\0")
-                if a
-            ]
-        except OSError:
-            argv = []
-        name = uid = None
-        zombie = False
-        for line in status.splitlines():
-            if line.startswith("Name:"):
-                name = line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else ""
-            elif line.startswith("Uid:"):
-                uid = int(line.split()[1])
-            elif line.startswith("State:"):
-                zombie = line.split()[1:2] == ["Z"]
-        if uid is not None and not zombie:
-            out.setdefault(uid, set()).update(program_names(name, argv))
+        status = procfs.read(Path(proc_root, entry, "status"))
+        argv = [a for a in (procfs.read(Path(proc_root, entry, "cmdline")) or "").split("\0") if a]
+        said, uid = procfs.fields(status), procfs.uid(status)
+        if uid is not None and said.get("State", "").split()[:1] != ["Z"]:
+            out.setdefault(uid, set()).update(program_names(said.get("Name"), argv))
     return out
 
 

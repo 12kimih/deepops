@@ -3,8 +3,8 @@
 # deepops_components: present on every host of the deploy while chrony_install is on,
 # left alone with chrony_install false (the site manages time sync). absent, only when
 # the site names chrony in deepops_component_removals, hands time sync back to the OS:
-# systemd-timesyncd on Ubuntu. On Rocky Linux chrony is the OS's own time service and
-# stays.
+# systemd-timesyncd on Ubuntu 24.04. On Rocky Linux and on Ubuntu 26.04 chrony is the
+# OS's own time service and stays.
 chrony_state: present
 chrony_service_state: started
 chrony_service_enabled: true

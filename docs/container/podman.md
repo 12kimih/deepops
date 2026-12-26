@@ -147,8 +147,9 @@ Anything else after a configuration change (`podman system migrate` is suggested
 `roles/podman` when `slurm_install_podman` is true (the default). It follows the
 [rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md)
 with the distribution packages, each named in `podman_packages` by platform because
-Debian installs without recommends: on Ubuntu 24.04 (podman 4.9) `podman`, `crun`,
-`uidmap`, `slirp4netns`, `netavark`, `aardvark-dns`, `catatonit`, `apparmor`; on Rocky
+Debian installs without recommends: on Ubuntu 24.04 (podman 4.9) and 26.04 (podman 5.7)
+`podman`, `crun`, `uidmap`, `slirp4netns`, `netavark`, `aardvark-dns`, `catatonit`,
+`apparmor`; on Rocky
 Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `passt`
 (pasta, the rootless network since podman 5), `netavark`, `aardvark-dns`, and on 10
 `catatonit`, which Rocky Linux 9's podman package carries itself.
@@ -163,7 +164,9 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
 - **Storage.** `/etc/containers/storage.conf` sets the overlay driver and
   `rootless_storage_path = "<podman_storage_root>/$UID"`. `/etc/tmpfiles.d/podman-storage.conf`
   keeps each person's directory, owned by them and mode 0700, so no user can claim
-  another's name first. Kernel 6.8 supports native overlay in a user namespace, so
+  another's name first. For podman before 6 it also names root's `runroot` and
+  `graphroot` (podman's defaults), without which root's podman refuses the file; podman 6
+  (Rocky Linux 10) would take them for every user, so there it does not. Kernel 6.8 supports native overlay in a user namespace, so
   fuse-overlayfs is not needed. The storage root must be on local disk. The role
   writes the settings before it installs the package: the package starts root's
   podman at once (its auto-update timer), and root's podman keeps the storage driver it
@@ -219,7 +222,11 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
 - **Runtime.** containers.conf names the OCI runtime (`podman_runtime: crun`). Unset,
   podman took the first it found, which without crun was runc from Docker's
   containerd.io (`/usr/bin/runc`): another role's package, with no AppArmor profile.
-- **AppArmor.** Ubuntu 24.04 restricts unprivileged user namespaces. The apparmor
+- **Rootless network.** podman's own default, but on Ubuntu 26.04, where it is pasta:
+  that release's `passt` package confines pasta to namespaces under `/run/user/<UID>`,
+  and a job's podman keeps them under the job's `XDG_RUNTIME_DIR`. There
+  `podman_rootless_network_cmd` names `slirp4netns`, the network Ubuntu 24.04 has.
+- **AppArmor.** Ubuntu restricts unprivileged user namespaces. The apparmor
   package's `podman`, `crun` and `slirp4netns` profiles grant them to those programs
   only (at `/usr/bin`; Ubuntu's `runc` profile is for `/usr/sbin/runc`); the role
   fails if they are missing and loads any that is not loaded.

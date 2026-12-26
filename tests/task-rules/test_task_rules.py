@@ -338,7 +338,7 @@ PACKAGE_DIRS = {
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/fail2ban": "fail2ban", "/etc/fail2ban/fail2ban.d": "fail2ban",
     "/etc/dnf/plugins/post-transaction-actions.d": "python3-dnf-plugin-post-transaction-actions",
-    "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
+    "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",
     "/etc/rpm": "rpm", "/etc/tigervnc": "tigervncserver", "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
@@ -660,7 +660,6 @@ RUN_ONCE_PROBE_OK = {
 }
 INSTALL_GATED_OK = {
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
-    "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
     "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
     "roles/tigervnc/tasks/present.yml": "a preview has not downloaded the package yet",
     "roles/fail2ban/tasks/present.yml": "a preview has not downloaded the package yet",

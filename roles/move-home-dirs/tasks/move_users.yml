@@ -8,6 +8,29 @@
     mode: "0755"
     state: directory
 
+# Homes elsewhere than /home get the labels of the tree they are in, by which a confined
+# service may not read them: sshd no ~/.ssh, so no key logs in, the temporary user's
+# below first. semanage-fcontext(8) -e: "The context labeling for the target subtree is
+# made equivalent to that defined for the source", and "Remember to run restorecon after
+# you set the file context".
+- name: Install what sets SELinux file contexts
+  repo_package:
+    name: "{{ deepops_selinux_packages }}"
+    state: present
+  when: deepops_selinux_packages | length > 0
+
+- name: Have SELinux label as /home {{ move_home_dirs_new_root }}
+  community.general.sefcontext:
+    target: "{{ move_home_dirs_new_root | regex_replace('(.)/+$', '\\1') }}"
+    substitute: /home
+    state: present
+  when: deepops_selinux | bool
+
+- name: Give its SELinux label to {{ move_home_dirs_new_root }}
+  change_command:
+    argv: [restorecon, "{{ move_home_dirs_new_root }}"]
+  when: deepops_selinux | bool
+
 # A fresh, private (0700) directory per run on the control host. A fixed /tmp path
 # could be created first by another user, whose key would then get passwordless sudo.
 - name: Create a private directory for the temporary user's key

@@ -174,6 +174,41 @@ class Acting(unittest.TestCase):
             self.assertEqual(found, {"n1": "would_cycle"})
         self.assertEqual((self.downs, self.cycles), ([], []))
 
+    def test_a_cycle_that_cannot_be_kept_is_not_done(self):
+        def full():
+            raise OSError(28, "No space left on device")
+
+        with self.assertRaises(OSError):
+            nr.act({"n1": "due"}, [gone("n1")], kept_since("n1"), CFG, NOW, log=QUIET, bmc_call=self.bmc(),
+                   down=self.down, save=full)  # fmt: skip
+        self.assertEqual((self.downs, self.cycles), ([], []))
+
+    def test_the_cycle_is_kept_before_the_bmc_is_asked(self):
+        kept, order = kept_since("n1"), []
+
+        def call(target, cfg, action):
+            order.append("bmc")
+            return True, ""
+
+        nr.act({"n1": "due"}, [gone("n1")], kept, CFG, NOW, log=QUIET, bmc_call=call, down=self.down,
+               save=lambda: order.append(list(kept["n1"]["cycles"])))  # fmt: skip
+        self.assertEqual(order, [[NOW], "bmc"])
+
+    def test_a_cycle_its_bmc_did_not_confirm_starts_the_cooldown(self):
+        kept = kept_since("n1")
+        nr.act(
+            {"n1": "due"}, [gone("n1")], kept, CFG, NOW, log=QUIET, bmc_call=self.bmc(False), down=self.down
+        )
+        self.assertEqual(nr.look([gone("n1")], kept, CFG, NOW + 60, probe(), QUIET), {"n1": "cooldown"})
+
+    def test_a_node_not_set_down_was_not_tried(self):
+        def refuse(name, reason):
+            raise nr.slurm.Error("no controller")
+
+        kept = kept_since("n1")
+        nr.act({"n1": "due"}, [gone("n1")], kept, CFG, NOW, log=QUIET, bmc_call=self.bmc(), down=refuse)
+        self.assertEqual((kept["n1"]["cycles"], kept["n1"]["last"], self.cycles), ([], 0, []))
+
     def test_a_refused_cycle_is_a_bmc_error_and_not_counted(self):
         kept, found = kept_since("n1"), {"n1": "due"}
         nr.act(

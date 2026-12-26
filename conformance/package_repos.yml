@@ -10,11 +10,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      This record is the dnf half of package_repos. On Ubuntu the role writes apt deb822
-      sources, keyrings and pins, whose documents (sources.list(5), apt_preferences(5))
-      are read in os_updates' Ubuntu archive record and host_baseline's apt record.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: The dnf half of package_repos; its apt half is the next record.
     roles: [package_repos]
     release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
     documents:
@@ -110,3 +107,46 @@ upstreams:
         text: 'ansible.builtin.dnf lists its resolved transaction in results as "Installed: NEVRA" (dnf''s install set) and "Removed: NEVRA" (its remove set, which holds the version an upgrade or downgrade replaces), in check mode as in a run; repo_package reads installs, refusals and held packages from it.'
         source: "observed: ansible-core 2.22.0 lib/ansible/module_utils/_embed/dnf.py (_ensure_impl)"
         code: [plugins/module_utils/dnf_transaction.py, plugins/action/repo_package.py]
+  - name: apt sources, keys and pins (package_repos)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Read on 2026-12-26 for Ubuntu 26.04 (apt 3.2); 24.04's apt 2.8 has the same options.
+    # The archive's own sources and mirrors are os_updates' Ubuntu archive record.
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The apt half of package_repos; dnf's is the record above.
+    roles: [package_repos]
+    release_notes: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/sources.list.5.html, title: "sources.list(5), apt 3.2 (deb822, Signed-By)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/apt-secure.8.html, title: "apt-secure(8), apt 3.2 (USER CONFIGURATION: keyrings)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt_preferences.5.html, title: "apt_preferences(5), apt 3.2", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (APT 3: apt-key removed)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/, title: "CUDA Installation Guide for Linux, 4.7.3 Ubuntu, Network Repository Installation", read: 2026-12-26}
+    requirements:
+      - id: apt-signed-by
+        text: 'Signed-By "is an option to require a repository to pass apt-secure(8) verification with a certain set of keys rather than all trusted keys apt has configured ... a list of absolute paths to keyring files (have to be accessible and readable for the _apt system user)"; "keys may be placed in /etc/apt/keyrings for local keys, or /usr/share/keyrings for keys managed by packages".'
+        source: https://manpages.ubuntu.com/manpages/resolute/man5/sources.list.5.html
+        code: ["roles/package_repos/tasks/repo.yml#Add the source (deb822), trusting only that key", "roles/package_repos/tasks/repo.yml#Create the keyring directory"]
+        verdict: conforms
+      - id: no-apt-key
+        text: '"The apt-key command has been removed": no role calls it; a key is a file of its own, read by gpg.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: ["roles/package_repos/tasks/repo.yml#Install the signing key", roles/package_repos/vars/main.yml#_package_repos_prerequisites]
+        verdict: conforms
+      - id: cuda-keyring
+        text: 'NVIDIA has a repository for Ubuntu 26.04 (ubuntu2604), added by its keyring package: "wget https://developer.download.nvidia.com/compute/cuda/repos/<distro>/<arch>/cuda-keyring_1.1-1_all.deb", dpkg -i, apt update. Each directory''s own build of the package is pinned by checksum.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/
+        code: [roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_checksums, "roles/package_repos/tasks/cuda.yml#Install the CUDA keyring", roles/package_repos/defaults/main.yml#package_repos_cuda_source_file]
+        verdict: conforms
+    assumptions:
+      - id: cuda-keyring-files
+        kind: config-path
+        text: The ubuntu2604 packages install /etc/apt/sources.list.d/cuda-ubuntu2604-<arch>.list, /usr/share/keyrings/cuda-archive-keyring.gpg and a pin of their own, as ubuntu2404's do.
+        source: "observed: the contents of cuda-keyring_1.1-1_all.deb of ubuntu2604/x86_64 and ubuntu2604/sbsa (2026-12-26)"
+        code: [roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_file, roles/package_repos/defaults/main.yml#package_repos_cuda_source_file]
+      - id: apt-repo-tested
+        kind: other
+        text: On Ubuntu 26.04 a third party's repository is added with its key, source and pin, resolves at the pin's priority, and leaves nothing once absent.
+        source: "observed: the plays of roles/package_repos/molecule/default in the Ubuntu 26.04 image of roles/platforms (2026-12-26)"
+        code: [roles/package_repos/molecule/default/verify.yml]

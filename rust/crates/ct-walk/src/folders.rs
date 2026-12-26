@@ -21,16 +21,18 @@ struct Folder {
     bytes: Option<i64>,
     files: i64,
     used: f64,
-    owners: BTreeMap<String, i64>,
+    /// None holds what is no person's: root's files, a service's.
+    owners: BTreeMap<Option<String>, i64>,
 }
 
 impl Folder {
-    /// Who holds most of its bytes; of equals the last by name.
-    fn owner(&self) -> &str {
-        self.owners
+    /// Who holds most of its bytes; of equals the last by name. None where that is no person.
+    fn owner(&self) -> Option<&str> {
+        let most = self
+            .owners
             .iter()
-            .max_by_key(|&(name, bytes)| (bytes, name))
-            .map_or("", |(name, _)| name)
+            .max_by_key(|&(name, bytes)| (bytes, name));
+        most.and_then(|(name, _)| name.as_deref())
     }
 }
 
@@ -93,8 +95,8 @@ impl Folders {
         })
     }
 
-    /// Counts a file.
-    pub fn add(&mut self, path: &str, owner: &str, size: i64, used: f64) {
+    /// Counts a file; its owner is None where that is no person.
+    pub fn add(&mut self, path: &str, owner: Option<&str>, size: i64, used: f64) {
         let Some(name) = self.folder(path) else {
             return;
         };
@@ -102,7 +104,7 @@ impl Folders {
         *folder.bytes.get_or_insert(0) += size;
         folder.files += 1;
         folder.used = folder.used.max(used);
-        *folder.owners.entry(owner.to_owned()).or_insert(0) += size;
+        *folder.owners.entry(owner.map(str::to_owned)).or_insert(0) += size;
     }
 
     /// Counts the use of a directory, which is no file.
@@ -132,7 +134,8 @@ impl Folders {
         found
     }
 
-    /// So many folders unused past the stale days, by bytes times the days past it.
+    /// So many folders unused past the stale days, by bytes times the days past it. One that no
+    /// person holds is nobody's to clean.
     pub fn ranked(&self, now: f64, stale_days: i64, top: usize) -> Vec<Candidate> {
         let mut found: Vec<Candidate> = self
             .folders
@@ -140,10 +143,10 @@ impl Folders {
             .filter_map(|(path, folder)| {
                 let unused_days = truncate(((now - folder.used) / DAY).floor());
                 let bytes = folder.bytes.filter(|&bytes| bytes > 0)?;
-                let worth = unused_days > stale_days;
-                worth.then(|| Candidate {
+                let user = folder.owner().filter(|_| unused_days > stale_days)?;
+                Some(Candidate {
                     path: path.clone(),
-                    user: folder.owner().to_owned(),
+                    user: user.to_owned(),
                     bytes,
                     unused_days,
                 })
@@ -159,8 +162,9 @@ impl Folders {
     pub fn sized(&self, top: usize) -> (Vec<Sized>, BTreeMap<String, Rest>) {
         let mut people: BTreeMap<&str, Vec<Sized>> = BTreeMap::new();
         for (path, folder) in &self.folders {
-            let Some(bytes) = folder.bytes else { continue };
-            let user = folder.owner();
+            let (Some(bytes), Some(user)) = (folder.bytes, folder.owner()) else {
+                continue;
+            };
             let sized = Sized {
                 path: path.clone(),
                 user: user.to_owned(),

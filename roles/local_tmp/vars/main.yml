@@ -6,7 +6,13 @@ _local_tmp_private: "{{ deepops_components[_local_tmp.private] | default('absent
 _local_tmp_dirs: "{{ _local_tmp | local_disk_dirs(_local_tmp_private) }}"
 _local_tmp_mounts: "{{ _local_tmp | local_disk_mounts(_local_tmp_private) }}"
 _local_tmp_on_disks: "{{ local_disk_devices | length > 0 and not deepops_image_build | bool }}"
-_local_tmp_bind_conditions: "{{ _local_tmp | local_disk_bind_conditions(_local_tmp_private) }}"
+# The conditions of the directories' mount units: where the binds are, or may come from a
+# node's own nodes.conf entry (a Warewulf node and its image, whose nodes name their own
+# disks). Not on another host that names no disk: from Ubuntu 24.10 on systemd's own
+# tmp.mount puts a tmpfs on /tmp, and a drop-in of that unit's name would keep it off.
+_local_tmp_bind_conditions: >-
+  {{ _local_tmp | local_disk_bind_conditions(_local_tmp_private)
+     if _local_tmp_on_disks | bool or deepops_warewulf_booted | bool else [] }}
 # Each bind's mount unit's drop-in (systemd.unit(5)), one per bind, in order.
 _local_tmp_dropins: >-
   {{ _local_tmp_bind_conditions | map(attribute='path') | map('systemd_mount_unit')

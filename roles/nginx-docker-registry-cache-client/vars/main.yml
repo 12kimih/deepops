@@ -18,8 +18,8 @@ _nginx_docker_cache_trust:
   Debian:
     bundle: /etc/ssl/certs/ca-certificates.crt
     sources: ["{{ nginx_docker_cache_ca_client_crt_ubuntu | dirname }}", /etc/ca-certificates.conf]
-    update: [update-ca-certificates, --fresh]
+    rebuild: [update-ca-certificates, --fresh]
   RedHat:
     bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
     sources: ["{{ nginx_docker_cache_ca_client_crt_el | dirname }}"]
-    update: [update-ca-trust, extract]
+    rebuild: [update-ca-trust, extract]

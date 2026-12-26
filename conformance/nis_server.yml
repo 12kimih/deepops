@@ -1,0 +1,62 @@
+---
+# The NIS master (roles/nis_server): Ubuntu's ypserv 4.2 and yp-tools, unpinned. Written
+# on 2026-12-26 for Ubuntu 24.04 and 26.04, whose packages are the same releases rebuilt.
+# The RHEL family has no NIS since its release 9, so the role stays pending there.
+upstreams:
+  - name: ypserv
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: >-
+      Rocky Linux 9 and 10 have no ypserv, in their own repositories or in EPEL (dnf list,
+      2026-12-26): Red Hat ended NIS with RHEL 8. The directory there is LDAP
+      (roles/ldap_server).
+    roles: [nis_server]
+    packages: {ubuntu-24.04: ypserv, ubuntu-26.04: ypserv}
+    upstream: 'git https://github.com/thkukuk/ypserv v(\d+)\.(\d+)\.?(\d+)?'
+    release_notes: https://github.com/thkukuk/ypserv/releases
+    documents:
+      - {url: https://wiki.debian.org/BullseyeNis, title: "Debian's NIS HOWTO since bullseye, How to setup a master NIS server", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypserv.8.html, title: "ypserv(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/ypserv.conf.5.html, title: "ypserv.conf(5), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypinit.8.html, title: "ypinit(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
+      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-26}
+    requirements:
+      - id: securenets
+        text: '"add your local network number to the file /etc/ypserv.securenets ... the default is to allow everybody to access your NIS server. It is however strongly recommended." ypserv(8) reads /var/yp/securenets, which the package makes a link to that file. The role writes the cluster''s networks and localhost, and no IPv6 network, so an IPv6 client, whom the access rules below do not cover ("This rules are ignored for IPv6"), is refused here.'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_server/vars/main.yml#nis_server_securenets_path, roles/nis_server/defaults/main.yml#nis_server_securenets, roles/nis_server/tasks/present.yml#Configure NIS securenets]
+        verdict: conforms
+      - id: access-rules
+        text: 'ypserv.conf: "All rules are tried one by one. If no match is found, access to a map is allowed"; security is "one of none, port, deny", and port allows "access if from port < 1024". The role refuses to write rules that leave a map of password hashes at anything but port or deny, or after a catch-all.'
+        source: https://manpages.ubuntu.com/manpages/resolute/en/man5/ypserv.conf.5.html
+        code: [roles/nis_server/defaults/main.yml#nis_server_ypserv_rules, roles/nis_server/tasks/present.yml#Assert the protected maps are restricted and ordered ahead of any catch-all, tests/nis-server/test_protected_maps.py]
+        verdict: conforms
+      - id: domain
+        text: Set the domain in /etc/defaultdomain; ypserv.service sets the kernel's from it at each start (ExecStartPre domainname -F).
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_server/tasks/present.yml#Persist the NIS domain]
+        verdict: conforms
+      - id: build
+        text: 'The maps are built with "/usr/lib/yp/ypinit -m", and by make in /var/yp from then on.'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_server/vars/main.yml#nis_server_ypinit, roles/nis_server/tasks/present.yml#Initialize the NIS master database (first run only), roles/nis_server/tasks/present.yml#Bring the NIS maps up to date with their source files]
+        verdict: conforms
+    assumptions:
+      - id: units
+        kind: service
+        text: ypserv ships ypserv.service, yppasswdd.service and ypxfrd.service.
+        source: "observed: dpkg -L ypserv, 4.2-2build2 (Ubuntu 24.04) and 4.2-3 (26.04), 2026-12-26"
+        code: [roles/nis_server/vars/main.yml#nis_server_service, roles/nis_server/vars/main.yml#nis_server_yppasswdd_service, roles/nis_server/vars/main.yml#nis_server_ypxfrd_service]
+      - id: securenets-link
+        kind: config-path
+        text: /var/yp/securenets is the package's link to /etc/ypserv.securenets, and the file the daemon opens.
+        source: "observed: ls -l and strace of ypserv -d, ypserv 4.2-3 (Ubuntu 26.04), 2026-12-26"
+        code: [roles/nis_server/vars/main.yml#nis_server_securenets_path]
+    commands:
+      - {command: "ypcat passwd.byname (from a client)", needs: [securenets, build]}
+    own_settings:
+      nis_server_enable_yppasswdd: deepops' choice whether people change a NIS password with yppasswd, the package's own daemon
+      nis_server_enable_ypxfrd: deepops' choice whether the package's map transfer daemon runs, for sites with slave servers
+      nis_server_manage_ypserv_conf: deepops' own switch to leave a site's hand-kept ypserv.conf alone

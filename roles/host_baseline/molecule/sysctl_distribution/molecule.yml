@@ -1,13 +1,16 @@
 ---
 # tasks_from sysctl_distribution (the role runs it on a host, not in a container): a
-# distribution's /etc/sysctl.conf changed by hand is written again from its package,
+# distribution's kernel settings file changed by hand is written again from its package,
 # fetched by the package manager and checked against the digest it recorded, and a second
-# run finds nothing changed. dnf installs a file's package by the file's path; apt has
-# no such install, and procps ships Ubuntu's.
+# run finds nothing changed. The file is /etc/sysctl.conf; Ubuntu 26.04's procps ships its
+# settings under /usr/lib/sysctl.d and in /etc a README alone. dnf installs a file's
+# package by the file's path; apt has no such install, and procps ships Ubuntu's.
 provisioner:
   inventory:
     group_vars:
       all:
+        sysctl_test_file: >-
+          {{ '/etc/sysctl.d/README.sysctl' if ansible_facts.distribution_version == '26.04' else '/etc/sysctl.conf' }}
         sysctl_test_install:
           Debian: [apt-get, install, -y, -q, procps]
           RedHat: [dnf, install, -y, -q, /etc/sysctl.conf]

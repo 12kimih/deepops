@@ -288,8 +288,9 @@ class Folders:
         return out
 
     def owner(self, name):
-        """Who holds most of folder NAME's bytes (the first by name where they tie)."""
-        return max(self.owners[name].items(), key=lambda kv: (kv[1], kv[0]))[0]
+        """Who holds most of folder NAME's bytes (the last by name where they tie): None
+        where that is no person (root, a service), as the caller names such files' owner."""
+        return max(self.owners[name].items(), key=lambda kv: (kv[1], kv[0] or ""))[0]
 
     def ranked(self, now, stale_days, top):
         """[{path, user, bytes, unused_days}] of the TOP folders unused past STALE_DAYS,
@@ -297,9 +298,10 @@ class Folders:
         out = []
         for name, nbytes in self.size.items():
             unused = int((now - self.used[name]) // DAY)
-            if unused <= stale_days or nbytes <= 0:
+            user = self.owner(name)
+            if unused <= stale_days or nbytes <= 0 or user is None:  # nobody's to clean
                 continue
-            out.append({"path": name, "user": self.owner(name), "bytes": nbytes, "unused_days": unused})
+            out.append({"path": name, "user": user, "bytes": nbytes, "unused_days": unused})
         out.sort(key=lambda c: (-(c["bytes"] * (c["unused_days"] - stale_days)), c["path"]))
         return out[:top]
 
@@ -310,7 +312,9 @@ class Folders:
         directly in it) are the folder of the base's path."""
         mine = defaultdict(list)
         for name, nbytes in self.size.items():
-            mine[self.owner(name)].append((nbytes, name))
+            user = self.owner(name)
+            if user is not None:
+                mine[user].append((nbytes, name))
         listed, rest = [], {}
         for user in sorted(mine):
             ordered = sorted(mine[user], key=lambda f: (-f[0], f[1]))

@@ -14,8 +14,8 @@ upstreams:
       - {version: "29.10.1", notes: "https://docs.docker.com/engine/release-notes/29/#29101", read: 2026-12-06, note: "security fixes only (containers D1)"}
       - {version: "29.10.2", notes: "https://github.com/moby/moby/releases/tag/docker-v29.10.2", read: 2026-12-11, note: "security and bug fixes (CLI TLS key exchange, Go 1.27.5, BuildKit 0.35.2, containerd 2.4.3 static); nothing the roles set changes"}
     documents:
-      - {url: https://docs.docker.com/engine/install/ubuntu.md, title: Install Docker Engine on Ubuntu, read: 2026-12-06}
-      - {url: https://docs.docker.com/engine/install/rockylinux/, title: "Install Docker Engine on Rocky Linux (Rocky Linux 8, 9, 10)", read: 2026-12-11}
+      - {url: https://docs.docker.com/engine/install/ubuntu.md, title: "Install Docker Engine on Ubuntu (OS requirements: 26.04, 24.04, 22.04)", read: 2026-12-26}
+      - {url: https://docs.docker.com/engine/install/rockylinux/, title: "Install Docker Engine on Rocky Linux (Rocky Linux 8, 9, 10)", read: 2026-12-26}
       - {url: https://docs.docker.com/engine/install/linux-postinstall.md, title: Linux post-installation steps, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security.md, title: Docker Engine security, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security/protect-access.md, title: Protect the Docker daemon socket, read: 2026-12-06}
@@ -37,12 +37,17 @@ upstreams:
         code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_local_exclusive_groups, "roles/cluster_sudoers/tasks/main.yml#Keep the administrators' local groups", plugins/filter/accounts.py#local_people]
         verdict: conforms
       - id: conflicting-packages
-        text: Remove the conflicting packages docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd and runc first; the role's list lacks docker-buildx.
+        text: Remove the conflicting packages docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd and runc first.
         source: https://docs.docker.com/engine/install/ubuntu.md
         code: [roles/docker/defaults/main.yml#docker_conflicting_packages, roles/docker/tasks/ubuntu.yml#Remove the packages that conflict with Docker Engine]
-        verdict: open
-        finding: containers D2
-        until: 2027-01-05
+        expect:
+          docker_conflicting_packages: {contains: {Debian: [docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd, runc]}}
+        verdict: conforms
+      - id: ubuntu-releases
+        text: 'The same steps on every supported release, "Ubuntu Resolute 26.04 (LTS)" and "Ubuntu Noble 24.04 (LTS)" among them: the suite is the release''s code name and the version string ends in it (5:29.10.2-1~ubuntu.26.04~resolute), which the role''s version pattern leaves open.'
+        source: https://docs.docker.com/engine/install/ubuntu.md
+        code: ["roles/docker/tasks/ubuntu.yml#Install Docker Engine + plugins", "roles/docker/tasks/ubuntu.yml#Add the Docker apt repository", roles/package_repos/tasks/repo.yml]
+        verdict: conforms
       - id: install
         text: Add the key and the repository, then apt install docker-ce=VERSION docker-ce-cli=VERSION containerd.io docker-buildx-plugin docker-compose-plugin (docker-ce-rootless-extras comes as a Recommends, as with the docs' command). The role names that Recommends and holds it at the engine's version with docker-ce and docker-ce-cli (Docker publishes it at every engine version), since an upgrade of the engine never moves an installed Recommends, which stayed at 27.1.1 under engine 29.10.2.
         source: https://docs.docker.com/engine/install/ubuntu.md
@@ -121,15 +126,14 @@ upstreams:
         finding: containers D5
         until: 2027-01-05
       - id: prune-until
-        text: 'docker image prune --filter until= removes only images "created before given timestamp" (the build time); the daily prune can remove a deepops service image while its unit is briefly stopped, and two comments in the repository say otherwise.'
+        text: 'docker image prune --filter until= removes only images "created before given timestamp" (the build time), whatever their last use: the daily prune holds each image a deepops service runs with a container while it prunes, so a unit stopped at that moment keeps its image.'
         source: https://docs.docker.com/reference/cli/docker/image/prune.md
         code:
           - roles/docker/defaults/main.yml#docker_prune_after
           - roles/docker/tasks/present.yml#Install the prune service
+          - roles/docker/templates/docker-prune-images.j2
           - roles/container_image/tasks/main.yml
-        verdict: open
-        finding: containers D4
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: containerd-runc
         kind: path
@@ -148,6 +152,11 @@ upstreams:
           systemd cgroup driver"). Read on 2026-12-15 (reference page re-read).
         source: https://docs.docker.com/reference/cli/dockerd.md
         code: [roles/container_service/templates/container.service.j2#--cgroup-parent]
+      - id: engine-on-each-platform
+        kind: other
+        text: 'The role''s packages at docker_engine_version install and its daemon.json validates (dockerd --validate) on every platform; dockerd 29.10.2 starts with it, live-restore and the local log driver on, the iptables firewall backend over nf_tables.'
+        source: "observed: the role run twice (the second changing nothing) in Ubuntu 26.04.1's container, then dockerd in the foreground there, 2026-12-26"
+        code: [roles/docker/defaults/main.yml#docker_engine_version, "roles/docker/tasks/present.yml#Apply the daemon-wide Docker options"]
     own_settings:
       docker_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       docker_service_enabled: Whether the role enables and starts docker.service after install; deepops' own service toggle, the documents read do not speak to it.

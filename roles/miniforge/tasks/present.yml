@@ -58,6 +58,22 @@
       change_command:
         argv: [bash, "{{ miniforge_installer }}", -b, -p, "{{ miniforge_prefix }}"]
 
+    - name: Read the conda settings the installer wrote
+      ansible.builtin.slurp:
+        src: "{{ miniforge_prefix }}/.condarc"
+      register: miniforge_condarc_written
+      when: not ansible_check_mode
+
+    - name: Check the role keeps what the installer sets
+      ansible.builtin.assert:
+        that: miniforge_condarc_written.content | b64decode | from_yaml == _miniforge_condarc_shipped
+        fail_msg: >-
+          Miniforge {{ miniforge_version }} writes another .condarc than
+          _miniforge_condarc_shipped (roles/miniforge/vars/main.yml), over which the site's
+          settings go: {{ miniforge_condarc_written.content | b64decode | from_yaml }}. Bring it up to date.
+        quiet: true
+      when: not ansible_check_mode
+
     - name: Mark the install finished
       ansible.builtin.copy:
         content: "{{ miniforge_version }}\n"
@@ -71,16 +87,10 @@
 
 - name: Write the base installation's conda settings
   ansible.builtin.copy:
-    content: "{{ miniforge_condarc | to_nice_yaml(indent=2) }}"
+    content: "{{ _miniforge_condarc_shipped | combine(miniforge_condarc) | to_nice_yaml(indent=2) }}"
     dest: "{{ miniforge_prefix }}/.condarc"
     mode: "0644"
-  when: miniforge_condarc | length > 0 and (not ansible_check_mode or miniforge_done.stat.exists)
-
-- name: Remove the base installation's settings the site no longer sets
-  ansible.builtin.file:
-    path: "{{ miniforge_prefix }}/.condarc"
-    state: absent
-  when: miniforge_condarc | length == 0
+  when: not ansible_check_mode or miniforge_done.stat.exists
 
 - name: Save what mamba gives a shell
   ansible.builtin.include_tasks: mamba_hook.yml
@@ -94,8 +104,9 @@
   when: not ansible_check_mode or miniforge_done.stat.exists
 
 # As a user meets it: an unprivileged account (nobody) with a clean login shell loads
-# the module, finds conda and activates the base environment; and a script started from
-# that shell, as a job script is, loads it again and does the same.
+# the module, finds conda with a channel to install from and activates the base
+# environment; and a script started from that shell, as a job script is, loads it again
+# and does the same.
 - name: Check the module gives a user conda
   ansible.builtin.command:
     argv:
@@ -113,6 +124,7 @@
       - -c
       - >-
         module load miniforge/{{ miniforge_version }} && conda activate base && mamba --version
+        && conda config --show channels | grep -q '^ *- '
         && test "$CONDA_PREFIX" = {{ miniforge_prefix | quote }} && conda deactivate
         && bash -c 'module load miniforge/{{ miniforge_version }} && conda activate base && conda --version'
   register: miniforge_check

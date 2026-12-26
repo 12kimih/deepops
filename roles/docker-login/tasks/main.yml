@@ -1,4 +1,10 @@
 ---
+# python3-docker is EPEL's on Rocky Linux; a no-op elsewhere.
+- name: Add EPEL (RHEL family)
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+
 - name: Ensure python3 docker module is installed
   repo_package:
     name: python3-docker

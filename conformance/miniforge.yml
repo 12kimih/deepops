@@ -1,6 +1,7 @@
 ---
 # conda-forge's Miniforge in the shared software tree as an Lmod module (roles/miniforge):
-# its README at the release's tag (install, activation, uninstall), the release's
+# its README at the release's tag (install, activation, uninstall), read again whole on
+# 2026-12-26 for the port to every platform, the release's
 # published checksums, Lmod's execute, by which the shell reads conda's setup, and
 # Anaconda's terms, which are why a site moves its users from Anaconda's repository to
 # conda-forge.
@@ -12,7 +13,8 @@ upstreams:
     roles: [miniforge]
     release_notes: https://github.com/conda-forge/miniforge/releases/tag/26.11.0-0
     documents:
-      - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md, title: "Miniforge README at 26.11.0-0 (Requirements and installers, Install: Unix-like platforms, Uninstall)", read: 2026-12-24}
+      - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md, title: "Miniforge README at 26.11.0-0 (Requirements and installers, Install: Unix-like platforms, Uninstall)", read: 2026-12-26}
+      - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/Miniforge3/construct.yaml, title: "Miniforge3's construct.yaml at 26.11.0-0 (write_condarc: True)", read: 2026-12-26}
       - {url: https://github.com/conda-forge/miniforge/releases/tag/26.11.0-0, title: "Release 26.11.0-0 (Miniforge3-26.11.0-0-Linux-<arch>.sh and the .sha256 beside each)", read: 2026-12-24}
       - {url: https://lmod.readthedocs.io/en/latest/050_lua_modulefiles.html, title: "Lmod: Lua modulefile functions (execute, myShellType, prepend_path)", read: 2026-12-16}
       - {url: https://www.anaconda.com/legal/terms/terms-of-service, title: "Anaconda Terms of Service (July 15, 2025), section 1", read: 2026-12-15}
@@ -27,6 +29,16 @@ upstreams:
         text: The release publishes Miniforge3-<version>-Linux-<arch>.sh.sha256 beside each installer; the role downloads only the installer of the pinned release whose sha256 it holds.
         source: https://github.com/conda-forge/miniforge/releases/tag/26.11.0-0
         code: ["roles/miniforge/tasks/present.yml#Refuse a release without its checksum", "roles/miniforge/tasks/present.yml#Download the installer"]
+        verdict: conforms
+      - id: linux-platforms
+        text: 'Linux x86_64 and aarch64, "Minimum Version: glibc >= 2.17"; the installer brings its own Python. Rocky Linux 9 has glibc 2.34 and 10 2.39, Ubuntu 24.04 2.39 and 26.04 2.43.'
+        source: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md
+        code: ["roles/miniforge/tasks/present.yml#Run the installer", roles/miniforge/defaults/main.yml#miniforge_checksums]
+        verdict: conforms
+      - id: shipped-condarc
+        text: '"The conda-forge channel is set as the default (and only) channel": the installer writes that into <prefix>/.condarc (write_condarc: True), conda-forge with its two mirrors. Without the file conda has no channel at all ("NoChannelsConfiguredError: No channels are configured", conda 26.11.0), so no one can create an environment. The role keeps the installer''s keys under the site''s, checks them against the installer''s file at each install, and checks as a user that a channel is there.'
+        source: https://github.com/conda-forge/miniforge/blob/26.11.0-0/Miniforge3/construct.yaml
+        code: [roles/miniforge/vars/main.yml#_miniforge_condarc_shipped, "roles/miniforge/tasks/present.yml#Check the role keeps what the installer sets", "roles/miniforge/tasks/present.yml#Write the base installation's conda settings", "roles/miniforge/tasks/present.yml#Check the module gives a user conda"]
         verdict: conforms
       - id: activation
         text: '"Then you should create the path to conda and activate conda. Run this command: source \"${HOME}/conda/etc/profile.d/conda.sh\" # For mamba support also run the following command source \"${HOME}/conda/etc/profile.d/mamba.sh\"", then "conda activate". The module has the shell read conda.sh and, for mamba.sh, the text it evaluates (`mamba shell hook --shell posix`), saved at each deploy (Lmod''s execute, "Run any command with a certain mode"), at a load and at a refresh.'

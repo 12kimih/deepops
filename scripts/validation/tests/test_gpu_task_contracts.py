@@ -167,21 +167,13 @@ class MigApplyFailureContract(unittest.TestCase):
                 self.assertNotIn("ignore_errors", task)
 
     def test_installation_requires_a_successful_capability_probe(self):
-        # Without this the Red Hat branch installed the MIG manager on nodes
-        # whose capability was never established.
-        for name, family in (
-            ("Install MIG Manager (apt)", "Debian"),
-            ("Install MIG Manager (dnf)", "RedHat"),
-        ):
-            with self.subTest(name=name):
-                self.assertLessEqual(
-                    {
-                        "has_mig.rc == 0",
-                        "(mig_manager_installed.stdout | trim) != 'installed ' ~ mig_manager_version ~ '-' ~ mig_manager_release",
-                        f'ansible_facts.os_family == "{family}"',
-                    },
-                    conditions(MIG_ROLE, name),
-                )
+        self.assertLessEqual(
+            {
+                "has_mig.rc == 0",
+                "(mig_manager_installed.stdout | trim) != 'installed ' ~ mig_manager_version ~ '-' ~ mig_manager_release",
+            },
+            conditions(MIG_ROLE, "Install MIG Manager from the release file"),
+        )
 
     def test_a_failed_probe_is_reported_rather_than_skipped(self):
         # rc 2 is the probe's own "the query never ran"; the gpus fact (PCI bus) keeps

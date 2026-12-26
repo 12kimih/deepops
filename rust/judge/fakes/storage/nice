@@ -1,0 +1,4 @@
+#!/bin/bash
+# nice(1): what follows its option runs as it is.
+shift 2
+exec "$@"

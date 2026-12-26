@@ -90,7 +90,7 @@
 # kubectl apply says "unchanged" for what is already so: only the rest is a change.
 - name: Create StorageClasses
   change_command:
-    argv: [kubectl, apply, -f, "{{ deepops_dir }}/trident-installer/sc-{{ item.metadata.name }}.yaml"]
+    argv: ["{{ kubectl_bin }}", apply, -f, "{{ deepops_dir }}/trident-installer/sc-{{ item.metadata.name }}.yaml"]
   with_items: "{{ storageClasses_to_create }}"
   when: create_StorageClasses
   run_once: true
@@ -100,7 +100,7 @@
 # One snapshot controller per cluster: Kubespray's, matched to its Kubernetes.
 - name: Look for the volume snapshot CRDs
   ansible.builtin.command:
-    argv: [kubectl, get, crd, volumesnapshotclasses.snapshot.storage.k8s.io]
+    argv: ["{{ kubectl_bin }}", get, crd, volumesnapshotclasses.snapshot.storage.k8s.io]
   register: trident_snapshot_crd
   changed_when: false
   failed_when: false
@@ -129,7 +129,7 @@
 
 - name: Create volume snapshot classes
   change_command:
-    argv: [kubectl, apply, -f, "{{ deepops_dir }}/trident-installer/snapclass-{{ item.metadata.name }}.yaml"]
+    argv: ["{{ kubectl_bin }}", apply, -f, "{{ deepops_dir }}/trident-installer/snapclass-{{ item.metadata.name }}.yaml"]
   with_items: "{{ volume_snapshot_classes_to_create }}"
   when: enable_volume_snapshots
   run_once: true

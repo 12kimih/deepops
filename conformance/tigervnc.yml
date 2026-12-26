@@ -1,5 +1,10 @@
 ---
-# TigerVNC desktops (roles/tigervnc): the project's own package for Ubuntu.
+# TigerVNC desktops (roles/tigervnc): the project's own package for Ubuntu 24.04, the
+# distribution's on Rocky Linux 9. Pending on the two others, where nothing it can serve
+# is there (read 2026-12-26): the project builds no package for Ubuntu 26.04
+# (SourceForge, 1.16.2: 22.04 and 24.04), whose GNOME runs on Wayland alone, and Rocky
+# Linux 10 has neither tigervnc-server nor an X11 session to run in it (the project's
+# el10 package is there; EPEL 10 has no Xfce).
 upstreams:
   - name: tigervnc
     pin: roles/tigervnc/defaults/main.yml#tigervnc_version
@@ -8,7 +13,7 @@ upstreams:
     roles: [tigervnc]
     release_notes: https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2
     documents:
-      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: How to start TigerVNC server, read: 2026-12-13}
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: How to start TigerVNC server, read: 2026-12-26}
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncsession.man.in, title: vncsession(8), read: 2026-12-13}
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncserver@.service.in, title: vncserver@.service, read: 2026-12-13}
       - {url: https://github.com/microsoft/vscode-docs/blob/main/docs/setup/linux.md, title: Visual Studio Code on Linux, read: 2026-12-20}
@@ -30,10 +35,9 @@ upstreams:
         expect: {tigervnc_localhost: true}
         verdict: conforms
       - id: desktop-session
-        text: 'The session option "should match the name of a session desktop file from /usr/share/xsessions directory" (ubuntu: ubuntu-session''s ubuntu.desktop).'
+        text: 'The session option "should match the name of a session desktop file from /usr/share/xsessions directory" (ubuntu: ubuntu-session''s ubuntu.desktop; on Rocky Linux 9 gnome: gnome-session-xsession''s gnome.desktop).'
         source: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md
         code: [roles/tigervnc/defaults/main.yml#tigervnc_desktop_packages, roles/tigervnc/defaults/main.yml#tigervnc_options]
-        expect: {tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]}
         verdict: conforms
       - id: vendor-repository-left-alone
         text: 'VS Code: "run this command before installing the .deb package to automatically install the apt repository and signing key: echo \"code code/add-microsoft-repo boolean true\" | sudo debconf-set-selections"; answered false, the package writes no source of its own.'
@@ -51,3 +55,31 @@ upstreams:
         text: Google Chrome's package writes its source (google-chrome.sources) on install while /etc/default/google-chrome says repo_add_once="true" or is missing, and rewrites an existing one daily while it says repo_reenable_on_distupgrade="true"; both "false", it leaves the source alone.
         source: "observed: google-chrome-stable 159, /etc/cron.daily/google-chrome (install_deb822_sources, MAIN), 2026-12-20"
         code: [roles/tigervnc/tasks/desktop.yml#Write the files the vendors' packages read about their repositories]
+  - name: tigervnc-server (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu takes the project's own package, the first record's.
+    roles: [tigervnc]
+    packages: {rocky-9: tigervnc-server}
+    upstream: 'git https://github.com/TigerVNC/tigervnc v(\d+)\.(\d+)\.(\d+)'
+    release_notes: https://github.com/TigerVNC/tigervnc/releases
+    documents:
+      - {url: "man:vncserver@.service", title: "tigervnc-server 1.16.2-4.el9_9.2: HOWTO.md (the project's, unchanged), /usr/lib/systemd/system/vncserver@.service, /etc/tigervnc", read: 2026-12-26}
+    requirements:
+      - id: same-layout
+        text: The package has the project's files at the project's paths, vncserver@.service and /etc/tigervnc's vncserver.users, vncserver-config-defaults and vncserver-config-mandatory; its defaults file names session=gnome, which the role writes over (its options are all mandatory ones).
+        source: "observed: rpm2cpio of AppStream's tigervnc-server-1.16.2-4.el9_9.2 and the project's tigervnc-server-1.16.2-1.el9, compared, 2026-12-26"
+        code: [roles/tigervnc/vars/main.yml#tigervnc_packages, "roles/tigervnc/tasks/present.yml#Install the distribution's TigerVNC (RHEL family)", "roles/tigervnc/tasks/present.yml#Leave no defaults below the mandatory options"]
+        verdict: conforms
+      - id: x-server-fixes
+        text: 'Xvnc is built with the X server''s source: 1.16.2-4.2 was "Rebuild for updated xorg-x11-server", with seven CVE fixes of 2026-11-30, after the project''s own 1.16.2 packages of March: the distribution''s package is the one whose security fixes arrive.'
+        source: "observed: rpm -q --changelog of tigervnc-server-1.16.2-4.el9_9.2, 2026-12-26"
+        code: [roles/tigervnc/vars/main.yml#tigervnc_packages]
+        verdict: conforms
+      - id: selinux
+        text: tigervnc-server requires tigervnc-selinux where selinux-policy-targeted is installed, so the policy for vncsession comes with it.
+        source: "observed: rpm -qpR tigervnc-server-1.16.2-4.el9_9.2, (tigervnc-selinux if selinux-policy-targeted), 2026-12-26"
+        code: ["roles/tigervnc/tasks/present.yml#Install the distribution's TigerVNC (RHEL family)"]
+        verdict: conforms

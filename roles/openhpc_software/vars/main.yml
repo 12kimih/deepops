@@ -1,7 +1,16 @@
 ---
-# The default environment packages (OpenHPC's lmod-defaults-<compiler>-<mpi>-ohpc), which
-# all ship /opt/ohpc/pub/modulefiles/ohpc: installed after the retired ones go.
-_openhpc_software_defaults: "{{ openhpc_software_packages | select('match', 'lmod-defaults-') | list }}"
+# The default environment packages (OpenHPC's lmod-defaults-<compiler>-<mpi>-ohpc on the
+# 3.x line, modules-defaults-* on the 4.x line since 4.2), which all ship
+# /opt/ohpc/pub/modulefiles/ohpc: installed after the retired ones go.
+_openhpc_software_defaults: "{{ openhpc_software_packages | select('match', '(lmod|modules)-defaults-') | list }}"
+# OpenHPC's PMIx beside an Open MPI built against it (openmpi5-pmix-gnu16-ohpc), whose
+# package requires libpmix.so.2 and not the package it loads it from (pmix-ohpc, in
+# /opt/ohpc/admin). OpenHPC's Slurm brings that one, which deepops keeps out
+# (roles/openhpc_repos); left to choose, dnf installs another family's Open MPI for the
+# library it carries, and mpicc does not start.
+_openhpc_software_pmix: "{{ ['pmix-ohpc'] if openhpc_software_packages | select('match', 'openmpi.*-pmix-') | list | length > 0 else [] }}"
+# The packages installed before the default environment.
+_openhpc_software_first: "{{ (openhpc_software_packages | reject('in', _openhpc_software_defaults) | list + _openhpc_software_pmix) | unique }}"
 # What the component installs, for its record (roles/component_record): the packages
 # named, which absent removes with what they alone pulled in.
-openhpc_software_items: "{{ openhpc_software_packages | map('regex_replace', '^', 'package:') | list }}"
+openhpc_software_items: "{{ (openhpc_software_packages + _openhpc_software_pmix) | unique | map('regex_replace', '^', 'package:') | list }}"

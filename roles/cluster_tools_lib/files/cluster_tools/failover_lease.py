@@ -15,7 +15,9 @@ Holding the lease starts the systemd target the one-host services are part of; l
 or not renewing it in time, stops the target before the lease runs out: a host that
 renewed last at T stops at T + what was left of the lease - MARGIN intervals (its own
 monotonic clock), and the next host takes it only after it ran out in the database, so no
-two hosts run the services at once. Stopping the daemon gives the lease up and stops them.
+two hosts run the services at once. Nothing may hold the daemon up past that moment: a
+statement gets no more time than is left until then, and the start of the target is not
+waited for. Stopping the daemon gives the lease up and stops them.
 """
 
 import argparse
@@ -69,8 +71,9 @@ def read(rows):
 
 
 class Lease:
-    """One host's view: whether it may run the services now. SQL runs a statement and
-    returns its rows (mariadb.run of the lease's database); CLOCK is monotonic."""
+    """One host's view: whether it may run the services now. SQL(statement, seconds) runs
+    it and returns its rows (mariadb.run of the lease's database), or fails once SECONDS
+    have passed; CLOCK is monotonic."""
 
     def __init__(self, cfg, sql, clock=time.monotonic):
         self.cfg, self.sql, self.clock = cfg, sql, clock
@@ -78,11 +81,13 @@ class Lease:
 
     def step(self):
         """One round: True while this host holds the lease with time to stop before it
-        runs out. A database that does not answer keeps what was held until then."""
+        runs out. A database that does not answer keeps what was held until then, and is
+        waited for no longer (a second at least)."""
         cfg = self.cfg
         asked = self.clock()
+        patience = min(max(self.deadline - asked, 1), mariadb.TIMEOUT) if self.holding() else mariadb.TIMEOUT
         try:
-            holder, left = read(self.sql(step_sql(cfg["host"], cfg["place"], cfg["ttl"])))
+            holder, left = read(self.sql(step_sql(cfg["host"], cfg["place"], cfg["ttl"]), patience))
         except (mariadb.Error, ValueError, IndexError):
             return self.holding()
         margin = MARGIN * cfg["interval"]
@@ -95,11 +100,17 @@ class Lease:
     def give_up(self):
         me = mariadb.hexed(self.cfg["host"])
         self.deadline = 0.0
-        self.sql(f"UPDATE {LEASE} SET holder = '', until = NOW(3) WHERE id = 1 AND holder = {me}")
+        self.sql(
+            f"UPDATE {LEASE} SET holder = '', until = NOW(3) WHERE id = 1 AND holder = {me}", mariadb.TIMEOUT
+        )
 
 
-def systemctl(*args):
-    proc.run(["systemctl", *args], timeout=600)
+def systemctl(verb, target):
+    """VERB (start or stop) TARGET. A stop is waited for: the lease is given up only once
+    the services are gone. A start is only asked for, since the lease is renewed
+    meanwhile, however long the services take; a stop replaces a start still going on."""
+    wait = [] if verb == "stop" else ["--no-block"]
+    proc.run(["systemctl", *wait, verb, target], timeout=600)
 
 
 def publish(cfg, holding):
@@ -125,6 +136,7 @@ def run(cfg, sql, apply=systemctl, sleep=time.sleep, rounds=None):
         while not stopping and rounds != 0:
             holding = lease.step()
             if holding != running:
+                running = running or holding  # a start that fails is stopped below
                 apply("start" if holding else "stop", cfg["target"])
                 running = holding
                 publish(cfg, holding)
@@ -164,10 +176,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     cfg = load(args.config)
 
-    def sql(statement):
-        return mariadb.run(cfg["database"], cfg["socket"], statement)
+    def sql(statement, seconds=mariadb.TIMEOUT):
+        return mariadb.run(cfg["database"], cfg["socket"], statement, seconds)
 
     if args.action == "run":
+        # A daemon that was killed left the services running, on a lease that runs out;
+        # and a database that does not answer ends this one at its first statement.
+        systemctl("stop", cfg["target"])
         for statement in SCHEMA:
             sql(statement)
         run(cfg, sql)

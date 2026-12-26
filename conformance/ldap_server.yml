@@ -1,5 +1,6 @@
 ---
-# The cluster's directory (roles/ldap_server): Ubuntu's OpenLDAP slapd 2.6, unpinned,
+# The cluster's directory (roles/ldap_server): Ubuntu's OpenLDAP slapd 2.6 (2.6.10 on
+# 24.04, 2.6.13 on 26.04), unpinned,
 # and on Rocky Linux 389 Directory Server (2.9 on 9.9, 3.3 on 10.3), the RHEL family's
 # LDAP server. From the upstream conformance audit (identity group, section 1) for
 # OpenLDAP; the Rocky Linux port of 2026-12-15 for 389 Directory Server, read in its
@@ -11,11 +12,11 @@ upstreams:
   - name: OpenLDAP slapd
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: Rocky Linux runs 389 Directory Server instead, the next record.
     roles: [ldap_server]
-    packages: {ubuntu-24.04: slapd}
+    packages: {ubuntu-24.04: slapd, ubuntu-26.04: slapd}
     upstream: 'git https://git.openldap.org/openldap/openldap.git OPENLDAP_REL_ENG_(\d+)_(\d+)_(\d+)'
     release_notes: https://www.openldap.org/software/release/
     documents:
@@ -32,6 +33,11 @@ upstreams:
       - {url: "man:slapm-ppm(5)", title: "slapm-ppm(5), slapd-contrib 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-07}
       - {url: "https://github.com/cracklib/cracklib/blob/v2.9.6/src/lib/fascist.c", title: "cracklib 2.9.6 FascistCheck", read: 2026-12-07}
       - {url: "man:slapo-syncprov(5)", title: "slapo-syncprov(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-22}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/", title: "Ubuntu 26.04 LTS summary, OpenLDAP (OpenSSL in place of GnuTLS, Type=notify, the AppArmor profile)", read: 2026-12-26}
+      - {url: "https://ubuntu.com/server/docs/how-to/openldap/install-openldap/", title: "Ubuntu Server, Install and configure LDAP", read: 2026-12-26}
+      - {url: "https://ubuntu.com/server/docs/how-to/openldap/ldap-and-tls/", title: "Ubuntu Server, LDAP and TLS", read: 2026-12-26}
+      - {url: "https://git.openldap.org/openldap/openldap/-/raw/OPENLDAP_REL_ENG_2_6_13/CHANGES", title: "OpenLDAP 2.6.11 to 2.6.13, changes", read: 2026-12-26}
+      - {url: "https://manpages.ubuntu.com/manpages/resolute/en/man5/slapd-config.5.html", title: "slapd-config(5), slapd 2.6.13 (Ubuntu 26.04): two notes on replication more than 24.04's; slapo-ppolicy(5), slapo-syncprov(5) and slapm-ppm(5) the same", read: 2026-12-26}
     requirements:
       - id: ssf
         text: Require protection for every operation; the local socket (ldapi) gets SSF 71 (olcLocalSSF "The default is 71").
@@ -47,6 +53,11 @@ upstreams:
         text: TLS with a trusted CA (step 5).
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
         code: [roles/ldap_server/vars/main.yml#olcTLSCertificateFile, roles/ldap_server/tasks/tls.yml#Issue the server's certificate]
+        verdict: conforms
+      - id: openssl
+        text: '26.04: "The OpenLDAP packages are now built against OpenSSL instead of GnuTLS"; a GnuTLS priority string left in olcTLSCipherSuite "will prevent slapd from starting after the upgrade". The role sets none, and its key and certificate (PEM, the openldap group''s to read) serve either library.'
+        source: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/"
+        code: [roles/ldap_server/vars/main.yml#olcTLSCertificateFile]
         verdict: conforms
       - id: password-hash
         text: Password Modify hashes with olcPasswordHash on the frontend; the crypt salt format is global.
@@ -127,6 +138,16 @@ upstreams:
         text: slapd runs from its SysV init script through systemd's generator (Type=forking).
         source: "observed: systemctl cat slapd, slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
         code: [roles/ldap_server/tasks/openldap.yml#Start slapd]
+      - id: service-26
+        kind: service
+        text: Ubuntu 26.04's slapd.service is the package's own unit, Type=notify, which makes /run/slapd itself; the role's restart drop-in and its unit item name slapd.service on both releases. A customized AppArmor profile would need its rule for systemd's notify socket ("or slapd will fail to start with a timeout"); the role changes none.
+        source: "observed: /usr/lib/systemd/system/slapd.service and /etc/apparmor.d/usr.sbin.slapd, slapd 2.6.13+dfsg-0ubuntu0.26.04.1, 2026-12-26"
+        code: [roles/ldap_server/tasks/openldap.yml#Start slapd, roles/ldap_server/tasks/openldap.yml#Start slapd again for as long as it fails]
+      - id: tools-unconfined
+        kind: path
+        text: slapadd and slapcat are hard links of slapd under names of their own, which its AppArmor profile (/usr/sbin/slapd) does not match, so the monthly restore test may load into its scratch directory.
+        source: "observed: ls -l /usr/sbin/slap*, slapd 2.6.10 (Ubuntu 24.04) and 2.6.13 (26.04), 2026-12-26"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/ldap_backup.py#def restore"]
       - id: init-ldif
         kind: config-path
         text: Ubuntu's /usr/share/slapd/slapd.init.ldif makes the first database, with olcDbMaxSize 1073741824.

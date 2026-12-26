@@ -105,6 +105,14 @@ class Folders(unittest.TestCase):
             values[prom.key("disk_cleanup_scan_timestamp_seconds", filesystem="/home")], str(NOW)
         )
 
+    def test_a_folder_no_person_holds_is_in_no_list(self):
+        f = cleanup.Folders(["/scratch/p"])
+        f.add("/scratch/p/ours/a", None, 9, 0)
+        f.add("/scratch/p/ours/b", "alice", 9, 0)
+        f.add("/scratch/p/root/a", None, 9, 0)
+        self.assertEqual([x["path"] for x in f.sized()[0]], ["/scratch/p/ours"])
+        self.assertEqual([x["path"] for x in f.ranked(100 * cleanup.DAY, 30, 5)], ["/scratch/p/ours"])
+
     def test_every_folder_is_sized_the_largest_of_each_person_first(self):
         """2026-12-06: a person 14 TB over the coming limit ran du on their home for
         100 minutes to find what to delete. The scan's own walk says it."""

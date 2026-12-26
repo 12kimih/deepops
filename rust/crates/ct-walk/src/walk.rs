@@ -57,7 +57,7 @@ pub fn open_directory(path: &Path) -> io::Result<Dir> {
         )
     };
     match open(OFlag::O_NOATIME) {
-        Err(Errno::EPERM) => Ok(open(OFlag::empty())?),
+        Err(Errno::EPERM | Errno::EACCES) => Ok(open(OFlag::empty())?),
         other => Ok(other?),
     }
 }

@@ -14,8 +14,7 @@
 # sets it from deepops_components. Absent only when named in deepops_component_removals.
 nis_server_state: present
 
-# /etc/ypserv.securenets (Debian) or /var/yp/securenets (RHEL): which client networks
-# may query this server, as "NETMASK NETWORK" lines: localhost and the IPv4 sources the
+# /etc/ypserv.securenets: which client networks may query this server, as "NETMASK NETWORK" lines: localhost and the IPv4 sources the
 # cluster trusts (cluster_trusted_sources, roles/network_defaults; a host address as
 # 255.255.255.255), or the RFC1918 private ranges while cluster_networks is empty (a
 # wide-open server is a security risk).

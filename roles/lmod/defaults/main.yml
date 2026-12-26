@@ -5,7 +5,7 @@ lmod_state: present
 
 # Lmod built from TACC's release source, as https://lmod.readthedocs.io/en/latest/030_installing.html
 # describes. Distribution packages lag far behind (Ubuntu 24.04 ships 8.6.19 from 2022,
-# without the 9.4 security fix for CVE-2026-85013), so the role builds the release.
+# 26.04 8.7.60, both without the 9.4 security fix for CVE-2026-85013), so the role builds the release.
 # upstream: git https://github.com/TACC/Lmod (\d+)\.(\d+)\.(\d+)
 lmod_version: "9.5.1"
 lmod_src_url: "https://github.com/TACC/Lmod/archive/refs/tags/{{ lmod_version }}.tar.gz"

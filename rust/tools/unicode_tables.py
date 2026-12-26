@@ -20,6 +20,11 @@ SETS = (
         lambda c: unicodedata.east_asian_width(c) in ("W", "F"),
     ),
     ("UNPRINTABLE", "what `str.isprintable` refuses", lambda c: not c.isprintable()),
+    (
+        "WORD",
+        "characters of a word (`\\w`): letters and numbers of any script, and `_`",
+        lambda c: c.isalnum() or c == "_",
+    ),
     ("DECIMAL", "decimal digits of any script, each run of ten from its zero", str.isdecimal),
 )
 

@@ -3,17 +3,20 @@
 # systemd-journald. From the upstream conformance audit of 2026-12-06 (monitoring group,
 # journald section) for Ubuntu 24.04 (systemd 255), read again on 2026-12-10 for Rocky
 # Linux 9 (systemd 252) and 10 (systemd 257), each manual page at its version; its
-# molecule scenario passes on both.
+# molecule scenario passes on both. Read on 2026-12-26 for Ubuntu 26.04 (systemd 259).
 upstreams:
   - name: systemd-journald
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [journald]
-    packages: {ubuntu-24.04: systemd, rocky-9: systemd, rocky-10: systemd}
+    packages: {ubuntu-24.04: systemd, ubuntu-26.04: systemd, rocky-9: systemd, rocky-10: systemd}
     upstream: 'git https://github.com/systemd/systemd v(\d+)'
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/259/journald.conf.html, title: "journald.conf(5) (systemd 259: Storage= defaults to persistent)", read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-journald.service.html, title: systemd-journald.service(8) (systemd 259), read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/journalctl.html, title: "journalctl(1) (systemd 259; --flush, --header, --system the same)", read: 2026-12-26}
       - {url: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html, title: journald.conf(5) (systemd 255), read: 2026-12-10}
       - {url: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html, title: journald.conf(5) (systemd 252), read: 2026-12-10}
       - {url: https://www.freedesktop.org/software/systemd/man/257/journald.conf.html, title: "journald.conf(5) (systemd 257: the main file may be under /usr/lib, drop-in ranges)", read: 2026-12-10}
@@ -37,12 +40,12 @@ upstreams:
         code: [roles/journald/defaults/main.yml#journald_system_keep_free_share, roles/journald/vars/main.yml#_journald_keep_free, roles/journald/templates/journald.conf.j2#SystemKeepFree]
         verdict: conforms
       - id: limits-and-split
-        text: 'SystemMaxFiles defaults to 100 and SystemMaxUse to 10% capped at 4G; "SplitMode ... Defaults to uid", and "the journal daemon will assign users read access to their journal files". The same in 252, 255 and 257.'
+        text: 'SystemMaxFiles defaults to 100 and SystemMaxUse to 10% capped at 4G; "SplitMode ... Defaults to uid", and "the journal daemon will assign users read access to their journal files". The same in 252, 255, 257 and 259.'
         source: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html
         code: [roles/journald/defaults/main.yml#journald_system_max_files, roles/journald/templates/journald.conf.j2#SystemMaxFiles]
         verdict: conforms
       - id: storage-persistent
-        text: 'Storage= "Defaults to auto in the default journal namespace"; "auto behaves like persistent if the /var/log/journal directory exists, and volatile otherwise", and "splitting up journal files by user is only available for journals stored persistently". The RHEL family ships no such directory: "By default, the systemd journal stores logs only in a small ring buffer in /run/log/journal, which is not persistent" (RHEL 9 and 10). Storage=persistent is set explicitly.'
+        text: 'Storage= "Defaults to auto in the default journal namespace"; "auto behaves like persistent if the /var/log/journal directory exists, and volatile otherwise", and "splitting up journal files by user is only available for journals stored persistently". The RHEL family ships no such directory: "By default, the systemd journal stores logs only in a small ring buffer in /run/log/journal, which is not persistent" (RHEL 9 and 10). Storage=persistent is set explicitly, systemd 259''s own default (Ubuntu 26.04).'
         source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_persistent_logging_by_using_the_journald_rhel_system_role
         code: [roles/journald/templates/journald.conf.j2#Storage=persistent]
         verdict: conforms

@@ -14,3 +14,29 @@ upstreams:
     release_notes: https://github.com/NetApp/trident/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'Trident on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [netapp-trident]
+    release_notes: https://github.com/NetApp/trident/releases
+    documents:
+      - {url: https://docs.netapp.com/us-en/trident/trident-get-started/requirements.html, title: 'Requirements (Tested host operating systems)', read: 2026-12-26}
+      - {url: https://docs.netapp.com/us-en/trident/trident-use/worker-node-prep.html, title: 'Prepare the worker node (NFS volumes)', read: 2026-12-26}
+    requirements:
+      - id: operating-systems
+        text: '"Though Trident does not officially support specific operating systems, the following are known to work": Rocky Linux 8.6 or later, Ubuntu 22.04 LTS or later; Kubernetes 1.27 to 1.37.'
+        source: https://docs.netapp.com/us-en/trident/trident-get-started/requirements.html
+        code: ["roles/netapp-trident/defaults/main.yml#trident_version"]
+        verdict: conforms
+      - id: nfs-tools
+        text: 'Worker nodes need the NFS tools: nfs-utils on RHEL 8 and later, nfs-common on Ubuntu.'
+        source: https://docs.netapp.com/us-en/trident/trident-use/worker-node-prep.html
+        code: ["playbooks/k8s-cluster/netapp-trident.yml#Install nfs utils (Ubuntu)", "playbooks/k8s-cluster/netapp-trident.yml#Install nfs utils (Red Hat / CentOS)"]
+        verdict: conforms
+    own_settings:
+      create_StorageClasses: 'Whether the role creates the site''s StorageClasses; deepops'' own step.'
+      create_backends: 'Whether the role creates the sites backends; deepops own step.'
+      trident_hide_backend_details: 'Whether the backends credentials stay out of the output; deepops own.'
+      enable_volume_snapshots: 'Whether the role creates snapshot classes; deepops own step.'
+      copy_tridentctl_to_localhost: 'Whether tridentctl is fetched to the controller; deepops own.'

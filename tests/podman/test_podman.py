@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import jinja2
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +43,21 @@ class Order(unittest.TestCase):
         template = (ROLE / "templates/storage.conf.j2").read_text()
         self.assertIn('graphroot = "{{ _podman_graphroot }}"', template)
         self.assertIn("_podman_graphroot", (ROLE / "tasks/root-store.yml").read_text())
+
+    def test_roots_store_is_named_only_where_a_user_never_gets_it(self):
+        """Podman 6 (Rocky Linux 10) takes storage.conf's graphroot for a rootless user
+        too, over rootless_storage_path: with root's there no user could run podman
+        (2026-12-26). An older podman refuses a file without it ("runroot must be set")."""
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined, trim_blocks=True, autoescape=False)
+        template = env.from_string((ROLE / "templates/storage.conf.j2").read_text())
+        names = {"ansible_managed": "x", "_podman_runroot": "/r", "_podman_graphroot": "/g"}
+        for rootful, wanted in (
+            (True, ["driver", "runroot", "graphroot", "rootless_storage_path"]),
+            (False, ["driver", "rootless_storage_path"]),
+        ):
+            text = template.render(podman_storage_root="/s", _podman_storage_conf_rootful=rootful, **names)
+            keys = [k.split("=")[0].strip() for k in text.splitlines() if "=" in k and k[0] != "#"]
+            self.assertEqual(keys, wanted)
 
 
 class Held(unittest.TestCase):

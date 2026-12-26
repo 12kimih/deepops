@@ -45,8 +45,9 @@ the lowest CPU and disk priority and within `package_mirror_throttle` (dnf.conf(
 
 - takes the repository from its URL alone (`--repofrompath`, `--repo`), with the host's
   excludes ignored (`--disableexcludes=all`) and modular packages unfiltered;
-- checks each package against the repository's key (`--gpgcheck`: one that fails is not
-  kept, and the run fails);
+- checks each package against the repository's key alone (`gpgkey`, several apart by a
+  space, read by rpm into a keyring of that fetch; `--gpgcheck`: a package another key
+  signed is not kept, and the run fails), whatever keys the host itself trusts;
 - keeps the repository's own metadata (`--download-metadata`), deletes what upstream
   dropped (`--delete`), and, unless `newest_only` is false, only each package's newest
   version (`--newest-only`);

@@ -237,6 +237,36 @@ class Program(unittest.TestCase):
         self.assertTrue(sets)
         self.assertEqual(set(sets), {"(int64)$cg->level - (int64)$1"})
 
+    def test_it_reads_only_what_every_platform_s_kernel_has(self):
+        # What a kernel of one platform lacks, bpftrace refuses there at the start: each of
+        # these is gone from one of 6.12 (Rocky Linux 10) and 7.0 (Ubuntu 26.04).
+        text = re.sub(r"//.*", "", PROGRAM.read_text())
+        self.assertNotRegex(text, r"args\.inode\b", "do_dentry_open's argument, until 6.12")
+        self.assertNotRegex(text, r"kn->parent\b", "__parent in 7.0")
+        self.assertNotRegex(text, r"rd->old_dir\b", "renamedata's, until 7.0")
+        create = re.search(r"^fexit:vfs_create\n\{.*?^\}", text, re.S | re.M)[0]
+        self.assertNotIn("args.dir", create, "vfs_create's argument, until 7.0")
+
+    def test_a_close_is_counted_where_close_2_goes(self):
+        # close(2) calls filp_flush itself, never filp_close, in every platform's kernel (5.14
+        # of Rocky Linux 9.6 on, 6.8, 6.12, 7.0): counted at filp_close alone, a file closed
+        # by its program was not seen, only those left open at its exit.
+        text = PROGRAM.read_text()
+        for function in ("filp_flush", "filp_close"):
+            for kind in ("fentry", "fexit"):
+                self.assertEqual(len(re.findall(rf"^{kind}:{function}$", text, re.M)), 1)
+        ends = re.findall(r"^fexit:filp_\w+\n\{.*?^\}", text, re.S | re.M)
+        self.assertTrue(all("&& @start[tid, 4])" in e and "delete(@start[tid, 4])" in e for e in ends))
+
+    def test_a_directory_made_counts_whatever_vfs_mkdir_returns(self):
+        # 0 or -errno; in 7.0 the new dentry (a kernel address, negative as an int64) or -errno.
+        text = re.search(r"^fexit:vfs_mkdir\n\{.*?^\}", PROGRAM.read_text(), re.S | re.M)[0]
+        self.assertIn("$r = (int64)retval;", text)
+        condition = re.search(r"if \((\$r .*)\) \{", text)[1].replace("$r", "r").replace("||", "or")
+        dentry = 0xFFFF888012345678 - 2**64
+        made = {r: eval(condition, {"r": r}) for r in (0, -1, -17, -4095, dentry)}
+        self.assertEqual(made, {0: True, -1: False, -17: False, -4095: False, dentry: True})
+
     @unittest.skipUnless(shutil.which("bpftrace") and os.geteuid() == 0, "bpftrace, as root")
     def test_bpftrace_takes_it(self):
         r = subprocess.run(

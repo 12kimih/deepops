@@ -16,10 +16,10 @@ package_mirror_state: present
 # The repositories fetched, each {name, url, gpgkey, newest_only}: name, the directory
 # under the snapshot (letters, digits, . _ -); url, the repository's base URL upstream
 # (the directory of its repodata/; dnf's $basearch and $releasever are not expanded);
-# gpgkey, the URL of the key its packages are signed with (a package that fails it is
-# not kept); newest_only (default true), only each package's newest version upstream
-# (older snapshots keep the earlier ones), false for every version (a repository the
-# hosts install pinned versions from).
+# gpgkey, the URL of the key its packages are signed with, several apart by a space (a
+# package none of them signed is not kept); newest_only (default true), only each
+# package's newest version upstream (older snapshots keep the earlier ones), false for
+# every version (a repository the hosts install pinned versions from).
 #   - {name: epel-9, url: "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/",
 #      gpgkey: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9"}
 package_mirror_repos: []

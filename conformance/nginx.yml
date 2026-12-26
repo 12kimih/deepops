@@ -9,7 +9,7 @@ upstreams:
     roles: [nginx]
     release_notes: https://nginx.org/en/CHANGES-1.30
     documents:
-      - {url: https://nginx.org/en/linux_packages.html, title: "nginx: Linux packages", read: 2026-12-13}
+      - {url: https://nginx.org/en/linux_packages.html, title: "nginx: Linux packages (Ubuntu 24.04 noble and 26.04 resolute, RHEL and derivatives 9.x and 10.x)", read: 2026-12-26}
       - {url: https://nginx.org/en/docs/stream/ngx_stream_proxy_module.html, title: Module ngx_stream_proxy_module, read: 2026-12-23}
       - {url: https://nginx.org/en/docs/stream/ngx_stream_upstream_module.html, title: Module ngx_stream_upstream_module, read: 2026-12-23}
     requirements:

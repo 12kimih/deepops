@@ -14,3 +14,33 @@ upstreams:
     release_notes: https://docs.nvidia.com/datacenter/tesla/drivers/index.html
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'GPU Operator on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [nvidia-gpu-operator]
+    release_notes: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html, title: 'Platform Support (26.7: Ubuntu 26.04 and 24.04, Rocky Linux 10.1 and 9.7, Kubernetes 1.33 to 1.37)', read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html, title: 'Installing the NVIDIA GPU Operator (Prerequisites)', read: 2026-12-26}
+    requirements:
+      - id: operating-systems
+        text: 'The Operator is validated on Ubuntu 26.04 and 24.04 LTS and Rocky Linux 10.1 and 9.7 with Kubernetes 1.33 to 1.37; from 26.7.0 its driver images are tagged with the major release on Rocky Linux ("rocky10"). The images of gpu_operator_driver_version are published for all four (ubuntu24.04, ubuntu26.04, rocky9, rocky10; nvcr.io, 2026-12-26).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_version"]
+        verdict: conforms
+      - id: one-release
+        text: 'With the driver container "all worker nodes or node groups to run GPU workloads ... must run the same operating system version"; with the driver installed on the hosts they may differ. The Operator deploys its driver and toolkit only where the deploy installs neither on the hosts.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_driver", "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_toolkit"]
+        verdict: conforms
+      - id: clients
+        text: 'kubectl and helm are on the machine that installs it: Kubespray puts both in /usr/local/bin, which sudo on Rocky Linux does not search, so the roles name them by path.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/deepops_paths/defaults/main.yml#kubectl_bin", "roles/deepops_paths/defaults/main.yml#helm_bin"]
+        verdict: conforms
+    own_settings:
+      gpu_operator_enable_dcgm: 'The charts own dcgm.enabled, off as in the chart; not judged by the documents read for the operating systems.'
+      gpu_operator_enable_migmanager: 'The charts own migManager.enabled, on as in the chart; not judged here.'
+      gpu_operator_nvaie_enable: 'Whether the site has NVIDIA AI Enterprise; deepops own choice of repository.'
+      gpu_operator_nvaie_nls_enabled: 'The licence server kind a site with NVIDIA AI Enterprise uses.'

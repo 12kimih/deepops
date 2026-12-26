@@ -3,7 +3,7 @@
 # role's program (roles/fs_usage/files/fs-usage.bt) for a minute on one host and the run
 # history keeps what it printed, with the CPU time it took. It starts no unit and leaves
 # no file behind (the program's copy goes when the play ends); bpftrace itself is
-# installed where it is missing (Rocky Linux's package, as the deploy installs it: on a
+# installed where it is missing (the distribution's, as the deploy installs it: on a
 # node booted from an image it is gone at the next boot). bpftrace stops on SIGINT,
 # detaching every probe, and prints its maps.
 #   uv run ansible-playbook -l <one host> playbooks/slurm-cluster/fs-usage-probe.yml

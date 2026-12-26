@@ -55,8 +55,8 @@ If a site already uses BCM or another fleet manager, keep that system authoritat
 
 In order to set up and use MAAS, you should at minimum have the following components:
 
-- An Ubuntu 22.04, 24.04 or 26.04 server which you can use to run MAAS; `maas_series`
-  follows the controller's release (MAAS 3.5 on 22.04, 3.7 on 24.04, 3.8 on 26.04).
+- An Ubuntu 24.04 or 26.04 server which you can use to run MAAS; `maas_series` follows
+  the controller's release (MAAS 3.7 on 24.04, 3.8 on 26.04).
 - One or more servers which you will manage using MAAS
 - A network connection between all the servers on which you can safely run DHCP. This is needed so that MAAS can provision IP addresses to the nodes it manages.
 - A network connection which you can use to log into the MAAS server. This may be the same network as the inter-node network, or it may be a separate network.
@@ -67,7 +67,7 @@ In this example, we will use:
 
 - An internal (VM-only) network on which we'll use the subnet `192.168.1.0/24`
 - An external network connection on which we'll use the subnet `192.168.122.0/24`
-- `maas-vm`, a pre-installed Ubuntu 22.04 (or 24.04) virtual machine
+- `maas-vm`, a pre-installed Ubuntu 24.04 (or 26.04) virtual machine
   - `maas-vm` has IP `192.168.1.1` on the internal network, and `192.168.122.90` on the external network
 - `test-vm`, a "blank" virtual machine with no OS, on the same VM host
   - `test-vm` has a connection only to the internal network, which is not configured yet
@@ -94,7 +94,7 @@ Please consult your hypervisor documentation for instructions on doing this.
    maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
    ```
    The MAAS release series follows the controller's Ubuntu release (`maas_series`: 3.8 on
-   26.04, 3.7 on 24.04, 3.5 on 22.04); set it only to pin another series. Its PPA is added
+   26.04, 3.7 on 24.04); set it only to pin another series. Its PPA is added
    with the PPA's signing key checked against its fingerprint.
 1. Run the Ansible playbook to install:
    ```bash

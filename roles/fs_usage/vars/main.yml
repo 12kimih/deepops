@@ -5,7 +5,7 @@ _fs_usage_program: /usr/local/share/fs-usage/fs-usage.bt
 _fs_usage_textfile: "{{ node_exporter_prom_dir }}/fs-usage.prom"
 _fs_usage_state_file: /var/lib/fs-usage/state.json
 _fs_usage_units: [fs-usage.service]
-# Rocky Linux's bpftrace runs the program (AppStream). It is not an item of the record:
+# The distribution's bpftrace runs the program. It is not an item of the record:
 # another tool may use it, and the role never removes a package it did not bring alone.
 _fs_usage_package: bpftrace
 # Its dashboards (grafana_dashboard_sets), installed where Grafana runs.

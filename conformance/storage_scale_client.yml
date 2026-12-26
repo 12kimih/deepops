@@ -23,7 +23,7 @@ upstreams:
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmbuildgpl-command", title: "mmbuildgpl command", read: 2026-12-11}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command", title: "mmsdrrestore command (-p, -F, -R; restoring a node's configuration)", read: 2026-12-11}
       - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF; 5.2.3.8, 5.2.3.9 and 6.0.2.0 read for Ubuntu and RHEL 10)", read: 2026-12-26}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", read: 2026-12-13}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmdiag-command", title: "mmdiag command (--waiters, -Y; root authority)", read: 2026-12-15}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command", title: "mmcrfileset command (--inode-space new, --inode-limit, preallocation, -t; root and remote shell)", read: 2026-12-14}
@@ -87,6 +87,12 @@ upstreams:
         source: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html
         code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_tested_kernels, "roles/storage_scale_client/tasks/kernel.yml#Check IBM tested the release with the kernel"]
         verdict: conforms
+      - id: ubuntu
+        text: 'IBM supports Ubuntu Server ("Only the default, non-rolling generic kernel image for the Ubuntu Server edition is supported"): the FAQ lists 24.04 with 5.2.3 (24.04.4 6.8.0-139.139 at 5.2.3.9) and 26.04 first with 6.0.2.0 (7.0.0-27-generic), RHEL 10 from 6.0.0.1 on. There the packages are .deb files, from gpfs_debs, installed with "dpkg -i gpfs.base*deb gpfs.gpl*deb gpfs.license.*.deb gpfs.gskit*deb gpfs.msg*deb gpfs.compression*deb"; the portability layer needs linux-generic, cpp, gcc, g++, binutils, libelf-dev and m4, and mmbuildgpl --build-package writes it as /tmp/deb/gpfs.gplbin-<kernel>_<version>_amd64.deb.'
+        source: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html
+        code: [roles/storage_scale_client/tasks/install.yml, roles/storage_scale_client/tasks/gpl.yml]
+        verdict: deviates
+        reason: The role installs IBM's RPM packages alone, so it stays pending on Ubuntu (docs/deepops/platforms.md). The licensed .deb set was not at hand to write and measure the other way with, and at the pinned 5.2.3 no Ubuntu 26.04 is supported.
       - id: clone-distribution
         text: 'FAQ Q2.2: distributions built from RHEL sources (Rocky Linux) are not tested by IBM, which "will not be able to provide support for any problems specific to the use of the latter".'
         source: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html

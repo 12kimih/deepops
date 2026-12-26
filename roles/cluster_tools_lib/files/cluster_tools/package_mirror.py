@@ -18,8 +18,9 @@ textfile with its kept copy (roles/textfile_keep restores it at boot). Under the
 A host reads one snapshot (its date, or latest), so every host and image installs the
 same versions whenever it installs, and a version moves only with a new snapshot.
 A snapshot is published only when every repository was fetched and its packages'
-signatures checked (reposync --gpgcheck removes one that fails): a repository that
-failed leaves latest where it was, and the run fails naming it. A day's second run
+signatures checked against its own key (keyring_argv, and reposync --gpgcheck, which
+removes one that fails): a repository that failed leaves latest where it was, and the run
+fails naming it. A day's second run
 replaces that day's snapshot. Snapshots past keep (oldest first) go, never a pinned one
 or the one latest names. Python 3.9 or newer, standard library and dnf only.
 """
@@ -29,6 +30,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -91,18 +93,28 @@ def load_config(path):
     return cfg
 
 
-def reposync_argv(repo, dest, throttle, arches=()):
+def keyring_argv(repo, keyring):
+    """REPO's key (or keys, URLs or paths apart by a space) into the rpm keyring under
+    KEYRING, an empty directory. reposync --gpgcheck looks a package's key up in the rpm
+    keyring of dnf's install root and reads no gpgkey of the repository: on the host's own
+    it took a package any key the host trusts had signed, and removed every package of a
+    repository whose key the host does not hold."""
+    return ["rpmkeys", "--root", keyring, "--import", *repo["gpgkey"].split()]
+
+
+def reposync_argv(repo, dest, keyring, throttle, arches=()):
     """dnf reposync for REPO alone, into DEST: the repository from its URL (no .repo file
-    of the host is read for it), its packages checked against its key, the host's
-    excludes ignored (a mirror is the repository's, not the host's choice), modular
-    packages not filtered, its metadata kept, what upstream dropped deleted. With ARCHES,
-    those architectures alone (--arch: "default is all architectures", reposync(8)), so
+    of the host is read for it), its packages checked against the keyring under KEYRING
+    (keyring_argv: the install root, which nothing is installed into; --releasever=/ reads
+    the release from the host, as there is none in it), the host's excludes ignored (a
+    mirror is the repository's, not the host's choice), modular packages not filtered, its
+    metadata kept, what upstream dropped deleted. With ARCHES, those architectures alone (--arch: "default is all architectures", reposync(8)), so
     --delete removes a package of another that an earlier run fetched."""
     name = repo["name"]
     argv = [
-        "dnf", "-q", "-y", "reposync",
+        "dnf", "-q", "-y", f"--installroot={keyring}", "--releasever=/", "reposync",
         f"--repofrompath={name},{repo['url']}", f"--repo={name}",
-        f"--setopt={name}.gpgcheck=1", f"--setopt={name}.gpgkey={repo['gpgkey']}",
+        f"--setopt={name}.gpgcheck=1",
         f"--setopt={name}.module_hotfixes=1", f"--setopt={name}.skip_if_unavailable=0",
         "--disableexcludes=all", "--gpgcheck", "--download-metadata", "--delete",
         "--remote-time", "--norepopath", f"--download-path={dest}",
@@ -215,17 +227,19 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
             start = now()
             # The metadata of this run alone: upstream's, then rewritten for what came.
             shutil.rmtree(os.path.join(dest, METADATA), ignore_errors=True)
-            steps = (
-                ("reposync", reposync_argv(repo, dest, cfg["throttle"], cfg.get("arches", []))),
-                ("createrepo_c", createrepo_argv(dest)),
-            )
-            for step, argv in steps:
-                try:
-                    code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
-                except proc.TimeoutExpired:
-                    code = f"timeout after {FETCH_TIMEOUT} s"
-                if code != 0:
-                    break
+            with tempfile.TemporaryDirectory(prefix="package-mirror-") as keyring:
+                steps = (
+                    ("reading its gpgkey", keyring_argv(repo, keyring)),
+                    ("reposync", reposync_argv(repo, dest, keyring, cfg["throttle"], cfg.get("arches", []))),
+                    ("createrepo_c", createrepo_argv(dest)),
+                )
+                for step, argv in steps:
+                    try:
+                        code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
+                    except proc.TimeoutExpired:
+                        code = f"timeout after {FETCH_TIMEOUT} s"
+                    if code != 0:
+                        break
             ok = code == 0 and os.path.isfile(os.path.join(dest, METADATA, "repomd.xml"))
             if not ok:
                 failed.append(repo["name"])

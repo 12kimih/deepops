@@ -1,6 +1,8 @@
 ---
-# The NFS server's per-person measure (roles/nfsd_usage): Ubuntu's bpftrace 0.20.2 runs
-# deepops' program on nfsd's functions of Linux 6.8. The requirements come from the
+# The NFS server's per-person measure (roles/nfsd_usage): the distribution's bpftrace runs
+# deepops' program on nfsd's functions, written against bpftrace 0.20.2 and Linux 6.8 of
+# Ubuntu 24.04; the functions it names were read again on 2026-12-26 in the kernels of
+# Ubuntu 26.04 (7.0), Rocky Linux 9 (5.14) and 10 (6.12). The requirements come from the
 # installed package's man page and the kernel's source of the running series, read for
 # this record. Its first probe (playbooks/slurm-cluster/nfsd-usage-probe.yml,
 # 2026-12-17) refused to compile: the byte counts now come from nfsd's tracepoints.
@@ -8,9 +10,9 @@ upstreams:
   - name: bpftrace
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [nfsd_usage]
-    packages: {ubuntu-24.04: bpftrace}
+    packages: {ubuntu-24.04: bpftrace, ubuntu-26.04: bpftrace, rocky-9: bpftrace, rocky-10: bpftrace}
     upstream: 'git https://github.com/bpftrace/bpftrace v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.20.2
     documents:
@@ -19,6 +21,10 @@ upstreams:
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/vfs.c?h=v6.8", title: "Linux 6.8 fs/nfsd/vfs.c", read: 2026-12-06}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/nfsfh.c?h=v6.8", title: "Linux 6.8 fs/nfsd/nfsfh.c", read: 2026-12-06}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/auth.c?h=v6.8", title: "Linux 6.8 fs/nfsd/auth.c", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes up to 0.26 (Rocky Linux 9 and 10 ship 0.26.1, Ubuntu 26.04 0.25.0)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/net/sunrpc/svc.c", title: "Linux 7.0 net/sunrpc/svc.c and svc_xprt.c, fs/nfsd/vfs.c, nfsfh.c, auth.c and trace.h", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 10's kernel (6.12), the same files", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 9's kernel (5.14), the same files", read: 2026-12-26}
     requirements:
       - id: btf
         text: 'kfunc and kretfunc "make use of BTF type information to derive the type of function arguments at compile time" (Kernel features: BTF); the probes on nfsd need the module''s BTF, /sys/kernel/btf/nfsd.'
@@ -49,6 +55,11 @@ upstreams:
         text: 'nsecs is ktime_get_ns or ktime_get_boot_ns; rq_stime is ktime_get(). The program times a request between its own two timestamps (svc_process, svc_send), never against rq_stime.'
         source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
         code: [roles/nfsd_usage/files/nfsd-usage.bt]
+        verdict: conforms
+      - id: every-kernel
+        text: 'In each platform''s kernel svc_handle_xprt calls svc_process(rqstp), which ends in svc_send(rqstp); fh_verify(rqstp, fhp, type, access) and nfsd_commit(rqstp, fhp, ...) take what the program reads; nfsd_io_class is (rqstp, fhp, offset, len), its done events with the bytes moved. The kernel''s own type information has every function, argument and member the program names, on 6.8, 6.12 and 7.0 (5.14''s was read in its source alone). That the program attaches and counts there, only a run on an NFS server shows (playbooks/slurm-cluster/nfsd-usage-probe.yml), before the first deploy on each platform.'
+        source: "https://raw.githubusercontent.com/torvalds/linux/v7.0/net/sunrpc/svc.c"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt, playbooks/slurm-cluster/nfsd-usage-probe.yml]
         verdict: conforms
     assumptions:
       - id: request-path
