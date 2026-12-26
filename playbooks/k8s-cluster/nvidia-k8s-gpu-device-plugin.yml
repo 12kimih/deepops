@@ -9,6 +9,7 @@
     - name: Install k8s GPU plugin
       ansible.builtin.include_role:
         name: nvidia-k8s-gpu-device-plugin
+        public: true  # its include arguments read deploy_defaults, which it depends on too
       vars:
         k8s_gpu_plugin_state: "{{ deepops_components.k8s_gpu_plugin | component_phase(deepops_phase) }}"
       run_once: true

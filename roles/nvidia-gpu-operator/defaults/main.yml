@@ -19,8 +19,6 @@ gpu_operator_nvaie_chart_name: "gpu-operator"
 # upstream: helm https://helm.ngc.nvidia.com/nvidia gpu-operator
 gpu_operator_chart_version: "v26.7.3"
 
-k8s_gpu_mig_strategy: "mixed"
-
 # Enable/Disable specific components of GPU Operator. The driver and the container
 # toolkit are the Operator's exactly where the hosts have none: the deploy's rule that
 # installs each on the hosts (deepops_component_registry, its k8s_cluster rule for

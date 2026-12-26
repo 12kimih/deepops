@@ -2,3 +2,4 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-k8s-gpu-feature-discovery}
+  - role: deploy_defaults  # k8s_gpu_mig_strategy

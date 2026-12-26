@@ -44,8 +44,6 @@ ROLES_PATH = [ROOT / "roles", ROOT / "roles" / "galaxy", ROOT / "submodules" / "
 
 # Deliberate per-role overrides: (variable, role).
 INTENTIONAL = set()
-# Kubernetes plugin roles each run standalone against a cluster, by design.
-STANDALONE = {"k8s_gpu_mig_strategy"}
 # runai finds a GPU Operator release some other play installed; it does not load
 # that role, so it names the release the same way as a fallback.
 FALLBACK_OK = {("roles/runai/tasks/fractioning_preflight.yml", "gpu_operator_release_name")}
@@ -135,7 +133,7 @@ class SharedRoleDefaultTests(unittest.TestCase):
     maxDiff = None
 
     def test_a_shared_variable_is_defined_once(self):
-        twice = {n: sorted(r) for n, r in role_defaults().items() if len(r) > 1 and n not in STANDALONE}
+        twice = {n: sorted(r) for n, r in role_defaults().items() if len(r) > 1}
         self.assertEqual(twice, {}, "define it once, in a shared defaults role the readers depend on")
         self.assertGreater(len(role_defaults()), 500, "the scan found too few role variables")
 
