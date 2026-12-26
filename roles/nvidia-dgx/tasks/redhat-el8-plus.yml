@@ -21,8 +21,9 @@
     - ansible_facts.distribution == 'RedHat'
 
 - name: Enable Rocky Linux CRB repository for DGX Software Stack
-  ansible.builtin.command: dnf config-manager --set-enabled crb
-  changed_when: false
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: crb
   when:
     - ansible_facts.distribution == 'Rocky'
     - ansible_facts.distribution_major_version == '9'
