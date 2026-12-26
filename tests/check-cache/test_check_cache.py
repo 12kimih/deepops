@@ -9,6 +9,7 @@ a traced process cannot be traced again."""
 
 import concurrent.futures
 import datetime
+import io
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -164,6 +166,7 @@ class Services(unittest.TestCase):
                 (["docker", "image", "inspect", pinned], [engine]),
                 (["docker", "pull", "--quiet", pinned], [engine]),
                 (["docker", "pull", "registry.example/x:1"], None),
+                (["docker", "load", "--input", "/x.tar"], [engine]),
                 (["docker", "images"], None),
                 (["docker", "run", pinned, "..."], None),
                 (["python3", "x.py"], None),
@@ -235,6 +238,10 @@ class Services(unittest.TestCase):
         self.assertEqual(
             (trace.routed, [r[:3] for r in trace.reached]), ({"AF_INET"}, [("udp", "192.0.2.1", 53)])
         )
+
+    def test_a_pipe_opened_by_its_descriptor_is_no_file(self):
+        trace = parsed('10 openat(AT_FDCWD</w>, "/dev/fd/63", O_RDONLY) = 3<pipe:[615759862]>\n')
+        self.assertEqual(set(trace.first), {"/dev/fd/63"})
 
     def test_a_process_that_outlives_the_step_says_nothing_more(self):
         self.assertEqual(parsed("10 ???( <detached ...>\n").problems, [])
@@ -389,6 +396,14 @@ class Steps(unittest.TestCase):
             os.utime(self.outside, (2000, 2000))
             self.assertNotEqual(cc._meta(str(self.outside)), state)
 
+    def test_a_file_this_account_cannot_read_counts_by_its_being_there(self):
+        with unittest.mock.patch.object(cc.Digests, "of", lambda *_: ""):  # as open() refused it
+            first = cc._meta(str(self.outside))
+            self.outside.write_text("longer than it was\n")
+            self.assertEqual(cc._meta(str(self.outside)), first)
+            self.outside.write_text("")
+            self.assertNotEqual(cc._meta(str(self.outside)), first)
+
     def test_what_a_program_says_of_the_host_is_an_input(self):
         """hostname(1), uname -n and ip(8) ask the kernel, and open no file that says it."""
         for argv, files in ((["uname", "-n"], [cc.NAME]), (["uname", "-s"], []), (["/bin/hostname"], [cc.NAME]),
@@ -427,6 +442,119 @@ class Steps(unittest.TestCase):
         self.assertKept("cat a.txt; ls sub >/dev/null")
         (self.tree / "a.txt").chmod(0o755)  # the same blob, another mode
         self.assertEqual(self.plan("cat a.txt; ls sub >/dev/null")[0], "trace")
+
+    def why(self, command, name="step", now=None):
+        """What plan says of COMMAND, of the step and in the one line."""
+        said = io.StringIO()
+        self.runs += 1
+        state = self.tmp / f"logs{self.runs}" / "cache"
+        cc.plan(state, [(name, command)], tree=self.tree, now=now, why=said)
+        line = (state / "why").read_text() if (state / "why").exists() else ""
+        return said.getvalue().strip(), line.strip()
+
+    def test_it_says_why_a_step_has_no_pass_to_take(self):
+        """A check that ran everything said nothing: which of a variable, a config a commit
+        further or another tree it was had to be guessed (2026-12-26)."""
+        command = f"cat a.txt {self.outside} no-such; ls d; true"
+        self.assertEqual(self.why(command)[0], "step: no pass of it yet")
+        self.assertKept(command)
+        self.assertEqual(self.why(command), ("", ""))
+        (self.tree / "a.txt").write_text("changed\n")
+        each, line = self.why(command)
+        self.assertEqual(each, "step: a.txt")
+        self.assertRegex(line, r"^Not taken from the store \(1 steps\).*: 1 a\.txt$")
+        git(self.tree, "checkout", "--", "a.txt")
+        self.outside.write_text("changed\n")
+        self.assertEqual(self.why(command)[0], f"step: {self.outside}")
+        (self.tree / "no-such").write_text("")
+        self.assertEqual(self.why(command)[0], f"step: {self.outside} and 1 more")
+        (self.tree / "no-such").unlink()
+        self.outside.write_text("outside\n")
+        with unittest.mock.patch.dict(os.environ, LANG="tlh", DEEPOPS_X="1"):
+            self.assertEqual(self.why(command)[0], "step: another DEEPOPS_X, LANG")
+        self.assertEqual(self.why(command + " "), ("step: another command", unittest.mock.ANY))
+        tomorrow = time.time() + 86400
+        self.assertEqual(self.why(command, now=tomorrow)[0], "step: its pass is of another day")
+        with unittest.mock.patch.object(cc, "runner_key", lambda places: ["another"]):
+            self.assertIn("another check.sh", self.why(command)[0])
+        with unittest.mock.patch.object(cc, "host_key", lambda: ["another"]):
+            self.assertEqual(self.why(command)[0], "step: another kernel")
+        with unittest.mock.patch.dict(os.environ, DEEPOPS_X="hunter2"):
+            self.assertKept(command)
+        store = b"".join(p.read_bytes() for p in cc.store_dir(self.tree).glob("v*/*.pack"))
+        self.assertNotIn(
+            b"hunter2",
+            store
+            + b"".join(
+                map(zlib.decompress, [p.read_bytes() for p in cc.store_dir(self.tree).glob("v*/*.pack")])
+            ),
+        )
+
+    def test_every_kind_of_input_runs_it_again_and_back_as_it_was_it_is_taken(self):
+        """The rule the cache stands on, a kind at a time: changed, the step is not skipped;
+        as it was, its pass is good again; and the reason said is that input."""
+        host = self.tmp / "etc"
+        tool, link = host / "bin" / "tool", host / "current"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("#!/bin/sh\necho 1.0\n")
+        tool.chmod(0o755)
+        (host / "conf").write_text("a\n")
+        link.symlink_to("conf")
+        command = f"cat a.txt {link}; {tool}; ls d {host}; [ -e {host}/absent ]; [ -e d/none ]; git ls-files d; true"
+        self.assertKept(command)
+
+        def rewritten(path, text):
+            before = path.read_text()
+            return lambda: path.write_text(text), lambda: path.write_text(before)
+
+        def there(path):
+            return lambda: path.write_text("x"), path.unlink
+
+        def relinked():
+            link.unlink()
+            link.symlink_to("bin/tool")
+
+        def linked_back():
+            link.unlink()
+            link.symlink_to("conf")
+
+        for what, (change, back), says in (
+            ("a file of the tree", rewritten(self.tree / "a.txt", "b\n"), "a.txt"),
+            ("its mode", (lambda: (self.tree / "a.txt").chmod(0o755), lambda: (self.tree / "a.txt").chmod(0o644)), "a.txt"),
+            ("a name in a directory of the tree", there(self.tree / "d" / "new"), "d"),
+            ("a file of the tree that was not there", there(self.tree / "d" / "none"), "d"),
+            ("a file of the host", rewritten(host / "conf", "b\n"), "etc/"),
+            ("its owner's right to it", (lambda: (host / "conf").chmod(0o600), lambda: (host / "conf").chmod(0o644)), "etc/"),
+            ("where a link leads", (relinked, linked_back), "etc/current"),
+            ("a tool of another version", rewritten(tool, "#!/bin/sh\necho 1.1\n"), "bin/tool"),
+            ("a name in a directory of the host", there(host / "new"), "etc"),
+            ("a file of the host that was not there", there(host / "absent"), "etc"),
+        ):  # fmt: skip
+            with self.subTest(what=what):
+                change()
+                self.assertEqual(self.plan(command)[0], "trace")
+                self.assertIn(says, self.why(command)[0])
+                back()
+                self.assertEqual(self.plan(command)[0], "cached", "as it was")
+
+    def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
+        """A test that gathers facts read this host's name, and ran again on every other."""
+        name, other = self.tmp / "hostname", self.tmp / "other"
+        name.write_text("one\n")
+        other.write_text("x\n")
+        command = f"cat {name} {other}"
+        with unittest.mock.patch.object(cc, "IDENTITY", re.compile(re.escape(str(name)))):
+            with unittest.mock.patch.object(cc.platform, "node", lambda: "one"):
+                self.assertKept(command)
+            name.write_text("two\n")
+            self.assertEqual(self.plan(command)[0], "trace", "it may hang on the name")
+            self.assertEqual(self.why(command)[0], f"step: {cc.WHICH_HOST}")
+            with unittest.mock.patch.object(cc.platform, "node", lambda: "two"):
+                self.assertKept(command)
+            name.write_text("three\n")
+            self.assertEqual(self.plan(command)[0], "cached", "it passed on two")
+            other.write_text("y\n")
+            self.assertEqual(self.plan(command)[0], "trace", "what is no name counts as before")
 
     def test_a_tools_cache_in_the_tree_is_no_input(self):
         # ruff reads and writes its cache in the tree it checks, keyed by what it checks.
@@ -500,6 +628,20 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.plan(names)[0], "cached")
         (self.tree / ".git" / "HEAD").write_text("nothing\n")  # no repository to git
         self.assertEqual(cc._head(self.tree / ".git" / "HEAD"), "v:no")
+
+    def test_a_commit_named_by_its_digest_is_one_whatever_is_checked_out(self):
+        for argv, only_finds in (
+            (("git", "archive", "1c426637^", "roles/a", "roles/b"), True),
+            (("git", "-C", "/x", "show", "1c426637:roles/a.py"), True),
+            (("git", "ls-tree", "-r", "1c426637~2"), True),
+            (("git", "show", "HEAD:roles/a.py"), False),
+            (("git", "archive", "main", "1c426637"), False),
+            (("git", "show", "1c426637", "HEAD"), False),
+            (("git", "show"), False),
+            (("git", "ls-tree", "-r", "HEAD"), False),
+            (("git", "log", "1c426637"), False),
+        ):
+            self.assertEqual(cc._finds_repository(argv), only_finds, argv)
 
     def test_the_environment_is_one_place_under_every_name_it_has(self):
         """A worktree has a link .venv and a commit hook's tree has none: it runs in the
@@ -636,6 +778,15 @@ class States(unittest.TestCase):
                          "/proc/modules"):  # fmt: skip
                 self.assertEqual(places.place(path), ("P", path))
             self.assertEqual(places.state("P", "/proc", "l"), "n:")
+        with tempfile.TemporaryDirectory() as tmp:
+            held = []
+            for total in (527430656, 527430660, 263715328):
+                info = Path(tmp) / "meminfo"
+                info.write_text(f"MemTotal:       {total} kB\nMemFree:        {total // 3} kB\n")
+                with unittest.mock.patch.dict(cc.PROC_STEADY, {str(info): cc.PROC_STEADY["/proc/meminfo"]}):
+                    held.append(cc._read(str(info)))
+            self.assertEqual(held[0], held[1], "two hosts of one make")
+            self.assertNotEqual(held[0], held[2])
         first = cc._read("/proc/meminfo")
         held = bytearray(b"x" * (64 << 20))  # MemFree is another number now
         self.assertEqual(cc._read("/proc/meminfo"), first)
@@ -706,7 +857,13 @@ class States(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             git(tmp, "init", "-q")
             places = cc.Places.of(tmp, str(Path(tmp) / "logs"))
-            for path in ("/var/lib/sss/mc/group", "/var/tmp/dnf-someone-abc/metadata_lock.pid"):
+            for path in (
+                "/var/lib/sss/mc/group",
+                "/var/tmp/dnf-someone-abc/metadata_lock.pid",
+                "/run/netns/cni-1",
+                "/var/lib/docker/rootfs/overlayfs/ab",
+                "/run/log/journal/ab/system.journal",
+            ):
                 self.assertIsNone(places.place(path), path)
             self.assertEqual(places.place("/var/lib/sss/db"), ("O", "/var/lib/sss/db"))
 
@@ -725,6 +882,8 @@ class States(unittest.TestCase):
                 second = cc._read(str(table))
                 table.write_text(base + devices.format(65962201))
                 self.assertEqual(cc._read(str(table)), second, "what each host's kernel counted")
+                table.write_text("".join(reversed(base.splitlines(keepends=True))) + devices.format(1))
+                self.assertEqual(cc._read(str(table)), second, "in another order")
                 table.write_text(base + "server:/export /home nfs4 rw 0 0\n")
                 self.assertNotEqual(cc._read(str(table)), first)
 
@@ -759,12 +918,15 @@ class Packs(unittest.TestCase):
 
     def entry(self, key, made, days="today", kept=True, chunk=None, runner="r"):
         chunk = chunk or f"c-{key}"
-        return {"key": key, "name": f"step {key}", "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
+        return {"key": key, "name": f"step {key}", "why": "", "asked": {}, "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
                 "names": "", "made": made, "kept": kept}  # fmt: skip
 
-    def add(self, ident, entry, used=None):
+    def add(self, ident, entry, used=None, hosts=None):
         chunks = {name: json.dumps([["O", "/x", "s"]]) for name in entry["chunks"]}
-        cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {})
+        cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {}, hosts or {})
+
+    def packs(self):
+        return list((self.root / cc.VERSION).glob("*.pack"))
 
     def store(self):
         return cc.Store(self.root).load()
@@ -773,7 +935,7 @@ class Packs(unittest.TestCase):
         self.add("a", self.entry("k", 1, chunk="shared"))
         self.add("b", self.entry("k", 2, chunk="shared"))
         self.assertEqual(self.store().passes("k"), ["b", "a"], "the latest first")
-        self.assertEqual(len(list(self.root.iterdir())), 2, "a file a run")
+        self.assertEqual(len(self.packs()), 2, "a file a run")
         self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
 
     def test_what_a_step_read_without_a_pass_is_no_pass(self):
@@ -784,11 +946,28 @@ class Packs(unittest.TestCase):
     def test_a_pack_cut_short_or_of_another_format_is_none(self):
         self.add("a", self.entry("k", 1))
         self.add("b", self.entry("j", 1))
-        first, second = sorted(self.root.glob("*.pack"))
+        first, second = sorted(self.packs())
         first.write_bytes(first.read_bytes()[:-3])
         self.assertEqual(sorted(self.store().entries), ["b"])
-        with unittest.mock.patch.object(cc, "FORMAT", 0):
-            self.assertEqual(self.store().entries, {})
+        self.assertEqual((self.store().packs, self.store().damaged), ([second], [first]))
+
+    def test_no_version_of_the_file_removes_what_another_wrote(self):
+        """One in an older worktree merged the packs of the newest with its own, which it
+        could not read, and every landing of that evening ran everything."""
+        self.add("a", self.entry("k", 1))
+        ours = self.packs()
+        older = [self.root / "1-1-0.pack", self.root / "v1" / "1-1-0.pack"]
+        for path in older:
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"what this version cannot read")
+        with unittest.mock.patch.object(cc, "VERSION", "v1"), unittest.mock.patch.object(cc, "MAX_PACKS", 0):
+            cc.Store(self.root).load().tidy("today")
+        self.assertEqual(sorted([*self.packs(), *older]), sorted([*ours, *older]))
+        os.utime(older[0], (1000, 1000))
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 0):
+            self.store().tidy("today")
+        self.assertEqual([p.exists() for p in older], [False, True], "days later, another's goes")
+        self.assertEqual(self.store().passes("k"), ["a"])
 
     def test_many_packs_become_one_of_what_is_still_good(self):
         for n in range(cc.MAX_PACKS + 1):
@@ -797,10 +976,10 @@ class Packs(unittest.TestCase):
         self.add("k0", old)
         # Another run reads the packs before they go, and finds the directory changed.
         reader = cc.Store(self.root)
-        gone = sorted(self.root.glob("*.pack"))[0]
+        gone = sorted(self.packs())[0]
         self.assertTrue(reader._read(gone))
         self.store().tidy("today")
-        self.assertEqual(len(list(self.root.glob("*.pack"))), 1)
+        self.assertEqual(len(self.packs()), 1)
         left = set(reader.load().entries) & set(self.store().entries)
         self.assertEqual(left, {f"k{n}" for n in range(1, cc.MAX_PACKS + 1)})
         self.assertEqual(set(self.store().chunks), {f"c-k{n}" for n in range(1, cc.MAX_PACKS + 1)})
@@ -813,6 +992,18 @@ class Packs(unittest.TestCase):
         with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
             self.store().tidy("today")
         self.assertEqual(self.store().passes("k"), [f"k{n}" for n in range(cc.RUNNERS + 1, 1, -1)])
+
+    def test_the_hosts_a_step_passed_on_are_known_past_its_passes(self):
+        self.add("a", self.entry("k", 1), hosts={"step k": ["h1"]})
+        self.assertFalse(self.store().anywhere("step k"))
+        self.add("b", self.entry("k", 2), hosts={"step k": ["h1"]})
+        self.assertFalse(self.store().anywhere("step k"), "the same host twice")
+        self.add("c", self.entry("k", 3), hosts={"step k": ["h2"]})
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
+            self.store().tidy("tomorrow")
+        self.assertEqual(self.store().passes("k"), [])
+        self.assertTrue(self.store().anywhere("step k"))
+        self.assertFalse(self.store().anywhere("step j"))
 
     def test_past_the_bounds_the_least_recently_used_pass_goes(self):
         for n in range(cc.PER_STEP + 2):

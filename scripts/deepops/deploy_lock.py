@@ -39,18 +39,22 @@ LOCKS = os.environ.get("DEEPOPS_RUN_LOCKS") or os.path.expanduser("~/.cache/deep
 # roles/deploy_lock's deploy_lock_dir (a test keeps the two equal). DEEPOPS_SHARED_LOCKS
 # points it elsewhere (tests): a directory given so may be the caller's own.
 SYSTEM_SHARED = "/run/deepops-locks"
+# Where deploy_runs.py notes the runs that did not end well: roles/deploy_lock's
+# deploy_lock_runs_dir, the same administrators'.
+SYSTEM_RUNS = "/var/lib/deepops/deploy-runs"
 SHARED = os.environ.get("DEEPOPS_SHARED_LOCKS", SYSTEM_SHARED)
 SYSTEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 def shared_dir(path=None):
-    """(the shared directory, None) when this account can use it, else (None, why not)."""
+    """(the shared directory, None) when this account can use it, else (None, why not). PATH:
+    another one of the administrators' (deploy_runs.py's notes), held to the same."""
     path = path or SHARED
     try:
         st = os.lstat(path)
     except FileNotFoundError:
         return None, f"{path} does not exist (roles/deploy_lock makes it: playbooks/utilities/ara-server.yml)"
-    owners = {0} if path == SYSTEM_SHARED else {0, os.getuid()}
+    owners = {0} if path in (SYSTEM_SHARED, SYSTEM_RUNS) else {0, os.getuid()}
     if not stat.S_ISDIR(st.st_mode) or st.st_uid not in owners:
         return None, f"{path} is not a directory owned by root"
     if st.st_mode & 0o007:

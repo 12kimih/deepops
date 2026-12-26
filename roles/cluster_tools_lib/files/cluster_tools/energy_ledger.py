@@ -71,9 +71,10 @@ from pathlib import Path
 from . import slurm
 from .cli import run_main
 from .config import ConfigError, require
-from .files import write_atomic, write_textfile
+from .files import read_state, write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
+from .site import host_key, natural
 
 VERSION = 1
 MINUTE = 60
@@ -324,11 +325,11 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             }  # fmt: skip
         return rows[k]
 
-    for host in sorted(set(wall) - compute):
+    for host in sorted(set(wall) - compute, key=host_key):
         row, missing = fill_gaps(wall[host], max_gap)
         shared[host] = {"wall_j": sum(w * MINUTE for w in row if w is not None), "missing_minutes": missing}
 
-    for node in sorted(compute):
+    for node in sorted(compute, key=host_key):
         rating = ratings.get(node) or {}
         gw, cw = float(rating.get("gpu_watts", 0)), float(rating.get("cpu_watts", 0))
         n_gpus, n_cpus = int(rating.get("gpus", 0)), int(rating.get("cpus", 0))
@@ -437,7 +438,8 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for n, o in nodes_out.items()
             if o["wall_missing_minutes"]
         ]
-        + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]]
+        + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]],
+        key=_of_host,
     )
     measured = [
         f"{n}: gpus {o['gpu_missing_minutes']} min" for n, o in nodes_out.items() if o["gpu_missing_minutes"]
@@ -448,7 +450,12 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
         if o["unmapped_minutes"]
     ]
     return {"version": VERSION, "start": start, "end": end, "complete": not incomplete, "incomplete": incomplete,
-            "measured_incomplete": sorted(measured), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+            "measured_incomplete": sorted(measured, key=_of_host), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+
+
+def _of_host(line):
+    """The order of the "HOST: what it lacks" lines: the hosts' own (site.host_key)."""
+    return host_key(line.partition(":")[0])
 
 
 def labs_active(members, day):
@@ -617,8 +624,14 @@ def render_text(model):
         )
     pool = model["pool"]
     out += ["", "Common pool:"]
-    out += [f"  idle {p}: {v:.1f} kWh" for p, v in sorted(pool["idle_by_partition_kwh"].items())]
-    out += [f"  shared host {h}: {v:.1f} kWh" for h, v in sorted(pool["shared_hosts_kwh"].items())]
+    out += [
+        f"  idle {p}: {v:.1f} kWh"
+        for p, v in sorted(pool["idle_by_partition_kwh"].items(), key=lambda r: natural(r[0]))
+    ]
+    out += [
+        f"  shared host {h}: {v:.1f} kWh"
+        for h, v in sorted(pool["shared_hosts_kwh"].items(), key=lambda r: host_key(r[0]))
+    ]
     out.append(f"  maintenance: {pool['maintenance_kwh']:.1f} kWh")
     if pool["unshared_kwh"]:
         out.append(f"  not shared (no lab to share it): {pool['unshared_kwh']:.1f} kWh")
@@ -653,10 +666,18 @@ def day_path(cfg, day):
 
 
 def read_day(cfg, day):
+    """DAY's ledger, or None where it has none. One that is there and cannot be read or is
+    damaged raises (files.read_state): computed over, it would lose whose labs were charged."""
+    return read_state(str(day_path(cfg, day)), "energy-ledger", refuse=True)
+
+
+def lacks(cfg, day):
+    """Whether DAY is still to compute: it has no ledger, or one that cannot be read, which
+    make_day says and leaves as it is."""
     try:
-        return json.loads(day_path(cfg, day).read_text())
-    except (OSError, ValueError):
-        return None
+        return read_day(cfg, day) is None
+    except OSError:
+        return True
 
 
 def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
@@ -668,6 +689,7 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     now = int(now or time.time())
     if end > now:
         raise ValueError(f"{day} has not ended")
+    before = read_day(cfg, day)
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
     # After accounting: a run that ended in between is still in the controller's list.
@@ -683,7 +705,6 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     )
     led = compute_day(start, end, runs, wall, gpu, held, cfg, partitions,
                       lambda r: accounting.is_maintenance(r["job"], found))  # fmt: skip
-    before = read_day(cfg, day)
     if before and _lost(before, led) > 0:
         raise RuntimeError(
             f"Prometheus holds {_lost(before, led)} minutes of wall power less than when it was computed; "
@@ -821,7 +842,7 @@ def _main(ap, args):
             todo = [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
-            todo = [d for d in todo if d == today - datetime.timedelta(days=1) or read_day(cfg, d) is None]
+            todo = [d for d in todo if d == today - datetime.timedelta(days=1) or lacks(cfg, d)]
         failed = make_days(cfg, todo)
         publish(cfg, today)
         if today.day == 1 and not (args.date or args.first):

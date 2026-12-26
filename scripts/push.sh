@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Check and push this checkout's commits to origin's main; what is pushed is what was checked.
 #   scripts/push.sh            rebase onto origin/main, run scripts/check.sh, push
+#   scripts/push.sh --check    the rebase and the check alone: what it proves the push of the
+#                              same tree does not run again (scripts/deepops/land.py: in a
+#                              batch job, where the CPUs are)
 #   (DEEPOPS_CONFIG_DIR: the site config checkout, checked at its origin's main; by
 #   default the checkout's config/, else the clone's; none: check without a site config)
 #
@@ -24,6 +27,12 @@
 # check then run again, so what is pushed is always what was checked.
 set -euo pipefail
 
+check_only=""
+case "${1:-}" in
+    "") ;;
+    --check) check_only=1 ;;
+    *) echo "push.sh: unknown argument ${1}; see its head" >&2; exit 2 ;;
+esac
 cd "$(git rev-parse --show-toplevel)"
 remote=origin
 # Every rebase here keeps merges (--rebase-merges): an integration branch that merged
@@ -32,6 +41,7 @@ remote=origin
 # replayed them one by one, and stopped on conflicts the merges had already resolved,
 # though origin's main was an ancestor of the branch (2026-12-12).
 branch=main
+said_by=push.sh pages=pushed  # scripts/deepops/config-tree.sh
 # Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
 # never waits behind commit hooks.
 # It stops at its first failure (CHECK_FAIL_FAST): a failed push costs the queue that
@@ -48,11 +58,6 @@ fi
 
 lock="$(git rev-parse --git-common-dir)/deepops-push.lock"
 queue="$(git rev-parse --git-common-dir)/deepops-push.queue"
-# Fetches of several checkouts of one clone at once race for its refs: one at a time.
-fetch() {
-    (flock 8; git -C "$1" fetch -q "${remote}" "${branch}") 8>>"$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/deepops-fetch.lock"
-}
-
 # The site config the check reads: never the checkout itself, which a deploy may be
 # running from (scripts/deepops/sync.py moves the shared ones only between runs). Its
 # origin's main goes into a throwaway worktree with the checkout's own unpushed commits
@@ -85,21 +90,10 @@ if [[ -n "${config}" && ! -e "${config}" ]]; then
     echo "push.sh: DEEPOPS_CONFIG_DIR ${config} does not exist" >&2
     exit 2
 fi
-python="${DEEPOPS_PYTHON:-.venv/bin/python}"
-[[ -x "${python}" ]] || python=python3
-config_pages=""
-config_tree=""
-config_base=""
-config_scratch=""
-# shellcheck source=scripts/deepops/scratch.sh
-. scripts/deepops/scratch.sh
-drop_config_tree() {
-    if [[ -n "${config_tree}" ]]; then
-        scratch_worktree_remove "${config}" "${config_tree}"
-        scratch_drop "${config_scratch}"
-        config_tree=""
-    fi
-}
+# shellcheck source=scripts/deepops/export-tree.sh
+. scripts/deepops/export-tree.sh  # and scratch.sh
+# shellcheck source=scripts/deepops/config-tree.sh
+. scripts/deepops/config-tree.sh  # fetch, make_config_tree, drop_config_tree
 ticket=""
 solo=""
 self="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -125,8 +119,7 @@ check_tree=""
 check_scratch=""
 drop_check_tree() {
     if [[ -n "${check_tree}" ]]; then
-        scratch_worktree_remove . "${check_tree}"
-        git branch -q -D "push-check-$$" >/dev/null 2>&1 || true
+        drop_tree . "${check_tree}"
         scratch_drop "${check_scratch}"
         check_tree=""
     fi
@@ -139,18 +132,15 @@ check_commit() {
     scratch_prune_worktrees .
     scratch_dir check_scratch check || return 1
     check_tree="${check_scratch}/tree"
-    if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
-        python3 scripts/deepops/worktree.py add "${check_tree}" "push-check-$$" --from "${commit}" --lock "$(scratch_worktree_reason)" >/dev/null
-    else
-        git worktree add -q --lock --reason "$(scratch_worktree_reason)" -b "push-check-$$" "${check_tree}" "${commit}"
-    fi || { drop_check_tree; return 1; }
-    # Its config/ is the config it is checked with, as in a commit hook's tree: linked to
-    # the clone's, a step that reads config/ judged another one, and no pass of the hook's
-    # was found.
-    if [[ -L "${check_tree}/config" && -d "${config_tree_dir:-}" ]]; then
-        ln -sfn "${config_tree_dir}" "${check_tree}/config"
-    fi
-    (cd "${check_tree}" && "$@") || rc=$?
+    # As a commit hook's copy (export-tree.sh): what no commit holds linked from here, the
+    # submodules too. A worktree made ready anew (worktree.py add) cloned Kubespray from its
+    # origin each time, twenty seconds of every push and minutes where the network was slow
+    # (2026-12-26). Its config/ is the config it is checked with: linked to the clone's, a
+    # step that reads config/ judged another one, and no pass of the hook's was found.
+    local linked=""
+    [[ ! -d "${config_tree_dir:-}" ]] || linked="${config_tree_dir}"
+    export_tree "${PWD}" "${commit}" "${check_tree}" "${linked}" || { drop_check_tree; return 1; }
+    (cd "${check_tree}" && DEEPOPS_CHECK_TREE="$(git rev-parse "${commit}^{tree}")" "$@") || rc=$?
     drop_check_tree
     return "${rc}"
 }
@@ -163,52 +153,6 @@ leave() {
 # A stop (INT, TERM) waits for the check running in the foreground, which a stop of the
 # process group ends too, before its tree goes from under it.
 on_exit leave
-make_config_tree() {
-    drop_config_tree
-    config_pages=""
-    if [[ -z "${config}" ]]; then
-        config_tree_dir=none
-        return 0
-    fi
-    if ! git -C "${config}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        config_tree_dir="${config}"
-        return 0
-    fi
-    fetch "${config}"
-    config_base="$(git -C "${config}" rev-parse "${remote}/${branch}")"
-    scratch_dir config_scratch push
-    config_tree="${config_scratch}/config"
-    # A killed run's tree is swept with its directory (scratch.sh); its entry goes here.
-    scratch_prune_worktrees "${config}"
-    git -C "${config}" worktree add -q --lock --reason "$(scratch_worktree_reason)" --detach "${config_tree}" HEAD
-    if ! git -C "${config_tree}" rebase -q --rebase-merges "${config_base}" >/dev/null 2>&1; then
-        git -C "${config_tree}" rebase --abort >/dev/null 2>&1 || true
-        echo "push.sh: the config checkout's unpushed commits do not rebase onto ${remote}/${branch}; rebase them there first" >&2
-        return 1
-    fi
-    config_tree_dir="${config_tree}"
-    regenerate_pages
-}
-
-# The site's pages regenerated from this deepops, committed in the throwaway tree when
-# they changed: config_pages is then that commit, pushed after deepops. The checkout's
-# own unpushed commits go with it, so they must already sit on the config's origin
-# (pushed as they are, the checkout stays level with its origin).
-regenerate_pages() {
-    [[ -f scripts/docs/generate.py ]] || return 0
-    DEEPOPS_CONFIG_DIR="${config_tree}" "${python}" scripts/docs/generate.py --site >/dev/null
-    [[ -n "$(git -C "${config_tree}" status --porcelain)" ]] || return 0
-    if ! git -C "${config}" merge-base --is-ancestor "${config_base}" HEAD; then
-        echo "push.sh: this change regenerates the site config's pages, and the config checkout has unpushed commits behind ${remote}/${branch}; rebase or push them first" >&2
-        return 1
-    fi
-    git -C "${config_tree}" add -A
-    DEEPOPS_REV="$(git rev-parse HEAD)" git -C "${config_tree}" commit -q \
-        -m "docs: regenerate the pages from deepops $(git rev-parse --short=12 HEAD)"
-    config_pages="$(git -C "${config_tree}" rev-parse HEAD)"
-    echo "push.sh: the site config's pages change with this push: $(git -C "${config_tree}" diff --name-only HEAD~1 | tr '\n' ' ')" >&2
-}
-
 config_origin() {  # the config's origin main now ("" for a config that is no checkout)
     if [[ -n "${config}" ]] && git -C "${config}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         fetch "${config}"
@@ -396,8 +340,10 @@ fi
 # Only a commit whose tree passed the full check takes a place in the queue: one that
 # fails would otherwise fail there, with every push behind it waiting (an urgent push
 # is checked at the head instead). The check runs here, in a slot of the commit hooks'.
-# DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts).
-if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
+# DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts);
+# DEEPOPS_PUSH_GATE=passed checks nothing here: a tree with no pass ends it (status 75), for
+# land.py to have it checked elsewhere.
+if [[ -n "${check_only}" || ( -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ) ]]; then
     # Rebased first: a conflict with main is found now, not at the head of the queue
     # after a whole check (2026-12-07), and the tree checked is the one to be pushed.
     fetch .
@@ -417,7 +363,10 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
     tree="$(git rev-parse 'HEAD^{tree}')"
     passed="$(ls "$(dirname "$(check_pass_file x)")/${tree}-"* 2>/dev/null | head -1 || true)"
     if [[ -n "${passed}" ]]; then
-        echo "push.sh: this tree passed the full check at $(cat "${passed}"); queueing" >&2
+        echo "push.sh: this tree passed the full check at $(cat "${passed}"); $([[ -n "${check_only}" ]] && echo nothing to check || echo queueing)" >&2
+    elif [[ "${DEEPOPS_PUSH_GATE:-1}" == passed ]]; then
+        echo "push.sh: no full check has passed on this tree; not queued" >&2
+        exit 75
     else
         echo "push.sh: no full check has passed on this tree; checking it before it joins the queue" >&2
         # With the config the queue's check reads (its origin's main and the checkout's
@@ -432,6 +381,7 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
         fi
         drop_config_tree
     fi
+    [[ -z "${check_only}" ]] || exit 0
 fi
 
 # This push's place in the queue: a ticket named by when it came, so the oldest is first

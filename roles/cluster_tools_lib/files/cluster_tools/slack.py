@@ -528,7 +528,7 @@ class Slack:
             API + "auth.test", data=b"", headers={"Authorization": f"Bearer {self.token}"}
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self._within(self.timeout, "auth.test")) as resp:
                 header, body = resp.headers.get("x-oauth-scopes"), json.load(resp)
         except urllib.error.HTTPError as e:
             with e:
@@ -1158,14 +1158,18 @@ def cursored(slack, method, key, **params):
     """Every item under KEY in METHOD's answers, page after page (PAGE each), up to the
     answer whose next_cursor is empty, null or absent (Slack's pagination guide: only that
     ends a list; a page may hold fewer than asked and not be the last). A page that cannot
-    be read raises (Error): a list cut short is never taken for the whole."""
-    cursor = ""
+    be read raises (Error), and so does a next page read before, which would be read again
+    without end: a list cut short is never taken for the whole."""
+    cursor, read = "", set()
     while True:
         body = slack.call(method, **params, limit=PAGE, **({"cursor": cursor} if cursor else {}))
         yield from body.get(key) or []
         cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""
         if not cursor:
             return
+        if cursor in read:
+            raise Error(f"Slack {method} failed: its next page is one read before")
+        read.add(cursor)
 
 
 def channels(slack):

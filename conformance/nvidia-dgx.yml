@@ -72,13 +72,6 @@ upstreams:
         verdict: open
         finding: nvidia X8
         until: 2027-01-05
-      - id: persistenced-user
-        text: The role's persistenced override runs nvidia-persistenced --user root; NVIDIA's README says it is "strongly recommended ... run as a non-root user". No reason is written.
-        source: "observed: nvidia-persistenced README (chapter 30) in nvidia-compute-utils-580-server 580.196.07, Ubuntu 24.04"
-        code: [roles/nvidia-dgx/files/nvidia-persistenced-override.conf]
-        verdict: open
-        finding: nvidia 12.2 (persistenced as root)
-        until: 2027-01-05
       - id: el9
         text: 'EL 9 and Rocky Linux 9: nvidia-repo-setup-25.02-1.el9, CRB, kernel-devel and kernel-headers of the running kernel, the group "DGX <model> Configurations", then on NVSwitch systems "dnf module install --nobest -y nvidia-driver:580-open/fm" with nv-persistence-mode and nvidia-fm-enable (nvlsm on B200 and B300), on Station A100 the default profile with libnvidia-nscq-580, nvidia-conf-xconfig and nv-docker-gpus, and "dnf group install -y --allowerasing ''NVIDIA Container Runtime''"; Docker CE or Podman, and nvidia-conf-cachefilesd "If you want to use your RAID array for caching".'
         source: https://docs.nvidia.com/dgx/dgx-el9-user-guide/installing_dgx_software.html

@@ -247,14 +247,15 @@ def gpus_per_node(data):
 
 
 def gpus_by_partition(data):
-    """The partitions that take only some GPU counts a node, a list item each:
-    "- `gpu-big`: 8". Refused when the site gives none, so a page never states an empty rule."""
+    """The partitions that take only some GPU counts a node, a list item each, in the order
+    of the partitions' table (slurm.conf's): "- `gpu-big`: 8". Refused when the site gives
+    none, so a page never states an empty rule."""
     own = data["policy"].get("gpus_by_partition") or {}
     if not own:
         raise ValueError("policy.gpus_by_partition is empty: the site gives no partition its own GPU counts")
-    return "".join(
-        f"- `{name}`: {', '.join(str(n) for n in counts)}\n" for name, counts in sorted(own.items())
-    )
+    listed = [r["name"] for r in data.get("partitions") or []]
+    order = sorted(own, key=lambda name: (listed.index(name) if name in listed else len(listed), name))
+    return "".join(f"- `{name}`: {', '.join(str(n) for n in own[name])}\n" for name in order)
 
 
 def partitions_table(data):

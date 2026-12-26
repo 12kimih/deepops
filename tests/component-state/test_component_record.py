@@ -379,6 +379,7 @@ class Run(unittest.TestCase):
                               env=unrecorded.env(ANSIBLE_CALLBACK_RESULT_FORMAT="json"), timeout=unrecorded.TIMEOUT)  # fmt: skip
         if fails:
             self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
+            self.output = done.stdout + done.stderr
             return None
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         self.output = done.stdout
@@ -427,6 +428,16 @@ class Run(unittest.TestCase):
         # A directory named deepops a host never had is no evidence: a preview of the
         # removal on such a host (grafana's dashboards on a node without Grafana) is clean.
         self.assertEqual(self.play("absent", [f"dir:{self.base}/dashboards/deepops"], check=True), 0)
+
+    def test_a_record_that_cannot_be_read_is_named_and_left(self):
+        # "Expecting value: line 1 column 1 (char 0); nothing done" named no file.
+        for text in ("", "[]"):
+            with self.subTest(text=text):
+                self.record.write_text(text)
+                self.play("present", [], fails=True)
+                self.assertIn(self.record.name, self.output)
+                self.assertIn("nothing done", self.output)
+                self.assertEqual(self.record.read_text(), text)
 
     def test_malformed_items_are_refused_before_anything_is_removed(self):
         conf = self.base / "conf"
@@ -656,6 +667,12 @@ class RunSources(unittest.TestCase):
         self.assertEqual(self.recorded(), first, "--tags")
         self.play("--check")
         self.assertEqual(self.recorded(), first, "--check")
+
+    def test_a_host_left_out_by_limit_keeps_its_digest_until_a_whole_run(self):
+        self.set_upstream("ntp.example.invalid")
+        self.play()
+        first = self.recorded()
+        self.set_upstream("other.example.invalid")
         self.play("--limit", "b")
         self.assertEqual(self.recorded(), first, "--limit: a did not run")
         self.assertEqual(self.recorded("b"), self.expected("b"), "--limit: b did")
@@ -699,6 +716,11 @@ class RunSources(unittest.TestCase):
         self.assertEqual(self.named(), {own: ["bash"]})
         self.play("-e", "install=tar")
         self.assertEqual(self.named(), {own: ["bash", "tar"]}, "no role of the play: its names only add up")
+
+    def test_a_role_applied_whole_names_what_it_named_this_run(self):
+        self.set_upstream("ntp.example.invalid")
+        self.play()
+        own = str(self.playbook)
         path = Path(f"{self.record}-a")
         data = json.loads(path.read_text())
         data["named"].update({"sshd": ["openssh-server", "gone"], "nfs": ["nfs-common"]})
@@ -706,23 +728,26 @@ class RunSources(unittest.TestCase):
         self.play("--check")
         self.assertEqual(self.named()["sshd"], ["openssh-server", "gone"], "--check writes nothing")
         self.play()
-        self.assertEqual(self.named(), {own: ["bash", "tar"], "nfs": ["nfs-common"]},
+        self.assertEqual(self.named(), {own: ["bash"], "nfs": ["nfs-common"]},
                          "sshd, applied whole, named nothing this run; nfs is not this play's")  # fmt: skip
 
-    def test_a_host_that_fails_a_task_or_a_handler_records_nothing(self):
+    def test_a_host_whose_handler_fails_records_nothing(self):
         self.set_upstream("ntp.example.invalid")
         self.play()
-        first = {h: self.recorded(h) for h in "ab"}
+        first = self.recorded("b")
         self.set_upstream("other.example.invalid")
         self.play("-e", json.dumps({"handler_fails": ["b"]}), ok=False)
-        self.assertEqual(self.recorded("b"), first["b"], "its restart failed: not deployed")
+        self.assertEqual(self.recorded("b"), first, "its restart failed: not deployed")
         self.assertEqual(self.recorded("a"), self.expected("a"), "the other host ran it all")
+
+    def test_a_host_that_fails_a_task_records_nothing(self):
+        self.set_upstream("ntp.example.invalid")
+        self.play()
+        first = self.recorded("a")
+        self.set_upstream("other.example.invalid")
         self.play("-e", json.dumps({"fail_hosts": ["a"]}), ok=False)
-        self.assertEqual(self.recorded("a"), self.expected("a"))
+        self.assertEqual(self.recorded("a"), first, "a task failed: not deployed")
         self.assertEqual(self.recorded("b"), self.expected("b"))
-        self.set_upstream("third.example.invalid")
-        self.play("-e", json.dumps({"fail_hosts": ["a"]}), ok=False)
-        self.assertNotEqual(self.recorded("a"), self.expected("a"), "a task failed: not deployed")
 
     def test_the_implicit_localhost_records_nothing_and_stops_nothing(self):
         # 2026-11-29: ara-server.yml (hosts: localhost, not in the inventory) failed here,

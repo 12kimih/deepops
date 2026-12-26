@@ -18,6 +18,7 @@ descriptor is and where (mounts, opened) without asking the filesystem.
 """
 
 import os
+import signal
 
 from .cleanup import unescape_mount
 
@@ -92,3 +93,21 @@ def opened(proc_root, pid, fd):
         return int(said["flags"], 8), int(said["mnt_id"])
     except (KeyError, ValueError):
         return None
+
+
+def signal_held(pid, sig, still):
+    """SIG to the process PID if STILL() says it is one to signal. The kernel gives the number
+    of a process that ended to a new one: PID is held open first (pidfd), STILL reads whose
+    it is after that, and the signal goes to the one held. If it is there to take it, its
+    number was nobody else's meanwhile; if not, the signal reaches nobody."""
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        if still():
+            signal.pidfd_send_signal(fd, sig)
+    except ProcessLookupError:
+        pass
+    finally:
+        os.close(fd)

@@ -339,13 +339,14 @@
       Description=Restart the containers whose copy of /etc/hosts or /etc/resolv.conf is not the host's
       Requisite=docker.service
       After=docker.service
+      {{ deepops_path_service_unit }}
 
       [Service]
       Slice={{ deepops_services_slice }}
       Type=oneshot
       # Each restart waits for its container to start; a large Prometheus replays its WAL.
       TimeoutStartSec=15min
-      ExecStart={{ _docker_name_files_command }}
+      ExecStart={{ (deepops_until_unchanged + _docker_name_files | sort + ['--', _docker_name_files_command]) | systemd_exec_line }}
 
 - name: Install the name files watch
   ansible.builtin.copy:

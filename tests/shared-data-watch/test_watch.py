@@ -193,9 +193,15 @@ class Saved(Tree):
         self.assertIn("shared_data_watch_last_success_timestamp_seconds 1000000", text)
         self.assertEqual(watch.read_state(self.cfg["state"])["last"], w.last)
 
-    def test_an_unreadable_state_is_no_state(self):
-        Path(self.cfg["state"]).write_text("{")
+    def test_a_damaged_state_is_set_aside_and_an_unreadable_one_ends_the_run(self):
+        path = Path(self.cfg["state"])
+        path.write_text("{")
         self.assertIsNone(watch.read_state(self.cfg["state"]))
+        self.assertEqual([p.read_text() for p in path.parent.glob(path.name + ".bad.*")], ["{"])
+        self.assertFalse(path.exists())
+        path.mkdir()
+        with self.assertRaises(OSError):
+            watch.read_state(self.cfg["state"])
 
     def test_the_configuration_is_checked(self):
         path = Path(self.tmp.name, "cfg.json")

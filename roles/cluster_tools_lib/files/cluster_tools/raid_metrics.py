@@ -95,7 +95,7 @@ from datetime import datetime
 from . import config, prom
 from .cli import run_main
 from .exits import CANNOT_RUN, NoAnswer
-from .files import write_atomic
+from .files import read_state, write_atomic
 from .storcli import ask, cache_policy, optional, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "textfile": str}
@@ -324,15 +324,6 @@ def last_completed(seen, key, completed, now):
     return seen[key]["at"]
 
 
-def load_state(path):
-    try:
-        with open(path) as f:
-            state = json.load(f)
-        return state if isinstance(state, dict) else {}
-    except (FileNotFoundError, ValueError):
-        return {}
-
-
 def collect(storcli, now=None, declared=None, seen=None):
     """{series: value} of every controller storcli answers for. DECLARED: the config's
     cache_protection, patrol_read_days and consistency_check_days. SEEN: the completions
@@ -405,7 +396,9 @@ def main(argv=None):
 
     def body():
         cfg = load_config(argv[0])
-        seen = load_state(cfg["state"]) if cfg.get("state") else None
+        seen = None
+        if cfg.get("state"):
+            seen = read_state(cfg["state"], "raid-metrics", "every check counts from now", holding=True) or {}
         values = collect(cfg["storcli"], declared=cfg, seen=seen)
         if seen is not None:
             os.makedirs(os.path.dirname(os.path.abspath(cfg["state"])), exist_ok=True)

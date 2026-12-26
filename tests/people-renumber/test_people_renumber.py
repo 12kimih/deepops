@@ -7,7 +7,9 @@ import io
 import json
 import os
 import shutil
+import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -30,6 +32,11 @@ for name in [m for m in sys.modules if m == "cluster_tools" or m.startswith("clu
     del sys.modules[name]
 sys.path.insert(0, str(PACKAGE))
 pr = importlib.import_module("cluster_tools.people_renumber")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import swaps  # noqa: E402
+
+SETXATTR = os.setxattr  # the real one: the tests of the walk stand in for it
+
 sys.path.remove(str(PACKAGE))
 
 UID, GID = os.getuid(), os.getgid()
@@ -209,6 +216,36 @@ class Processes(unittest.TestCase):
         self.assertEqual(sorted(pr.processes_of(moves, {10, 11}, str(self.proc))), [12, 13])
 
 
+class Ending(unittest.TestCase):
+    """The end of a process of the old numbers: a child of the test's, the only one ever found."""
+
+    def end(self, moves):
+        """What became of the child, where the first look finds it and MOVES says whether what
+        has its number by the time of the signal is of a number that moves."""
+        child = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        looks = [[child.pid]]
+        with mock.patch.object(pr, "processes_of", lambda *_: looks.pop() if looks else []):
+            pr.end_processes(lambda uid: UID + 1 if moves else None, set(), wait=0)
+        try:
+            return child.wait(timeout=5 if moves else 0.3)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def test_one_that_moves_is_ended(self):
+        self.assertEqual(self.end(True), -signal.SIGTERM)
+
+    def test_another_that_has_its_number_by_then_is_not(self):
+        self.assertIsNone(self.end(False))
+
+    def test_one_that_ended_meanwhile_is_nothing(self):
+        child = subprocess.Popen(["true"])
+        child.wait()
+        with mock.patch.object(pr, "processes_of", side_effect=[[child.pid], [], [], [], []]):
+            pr.end_processes(lambda uid: None, set(), wait=0)
+
+
 class Walking(unittest.TestCase):
     """The walk on a tree of the test's own files, its owner moved to another number."""
 
@@ -222,19 +259,27 @@ class Walking(unittest.TestCase):
         os.chmod(self.tmp / "s", 0o4755)
         os.symlink("d", self.tmp / "l")
         self.calls = []
-        real = {n: getattr(pr.os, n) for n in ("lchown", "chmod", "setxattr")}
-        for name in real:
-            setattr(
-                pr.os,
-                name,
-                lambda *a, n=name, **k: self.calls.append((n, os.path.relpath(a[0], self.tmp)) + a[1:]),
-            )
-            self.addCleanup(setattr, pr.os, name, real[name])
+
+        def noted(name):
+            def call(entry, *more):  # what is changed is an entry held open: which one, by its path
+                self.calls.append((name, os.path.relpath(self.held(entry), self.tmp), *more))
+
+            return call
+
+        for owner, name in ((pr.files, "give"), (pr.os, "chmod"), (pr.os, "setxattr")):
+            patch = mock.patch.object(owner, name, noted(name))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def held(entry):
+        """The path of the entry held open as ENTRY, a descriptor or its name in /proc."""
+        return os.readlink(entry if isinstance(entry, str) else f"/proc/self/fd/{entry}")
 
     def test_every_entry_once_bits_back(self):
         uid = pr.mapper({UID: UID + 1}, [])
         counts = pr.Walk("0:0", str(self.tmp), uid, pr.mapper({}, []), workers=3).run()
-        chowned = sorted(c[1] for c in self.calls if c[0] == "lchown")
+        chowned = sorted(c[1] for c in self.calls if c[0] == "give")
         self.assertEqual(len([p for p in chowned if p in ("d/e/f", "d/g")]), 1)
         self.assertEqual(sorted(set(chowned) - {"d/e/f", "d/g"}), [".", "d", "d/e", "l", "s"])
         self.assertIn(("chmod", "s", 0o4755), self.calls)
@@ -245,15 +290,66 @@ class Walking(unittest.TestCase):
         self.addCleanup(setattr, pr.os, "getxattr", real)
 
         def getxattr(path, name, **kw):
-            if name == pr.CAPABILITY and path.endswith("/s"):
+            if name == pr.CAPABILITY and self.held(path).endswith("/s"):
                 return b"caps"
             return real(path, name, **kw)
 
         pr.os.getxattr = getxattr
         pr.Walk("0:0", str(self.tmp), pr.mapper({UID: UID + 1}, []), pr.mapper({}, []), workers=2).run()
         on_s = [c for c in self.calls if c[1] == "s"]
-        self.assertEqual([c[0] for c in on_s], ["lchown", "chmod", "setxattr"])
+        self.assertEqual([c[0] for c in on_s], ["give", "chmod", "setxattr"])
         self.assertEqual(on_s[-1][2:], (pr.CAPABILITY, b"caps"))
+
+    def test_the_numbers_in_a_real_acl_move(self):
+        """Read of the file itself, however it is held: of a file with nothing else to move, of a
+        directory's two, and beside a new owner."""
+        named = struct.pack("<I", 2) + b"".join(
+            struct.pack("<HHI", *entry)
+            for entry in ((1, 7, 0xFFFFFFFF), (2, 4, 70001), (4, 4, 0xFFFFFFFF), (16, 4, 0xFFFFFFFF), (32, 0, 0xFFFFFFFF))
+        )  # fmt: skip
+        for path, name in (("s", pr.ACL_ACCESS), ("d", pr.ACL_ACCESS), ("d", pr.ACL_DEFAULT)):
+            try:
+                SETXATTR(self.tmp / path, name, named)
+            except OSError as e:
+                self.skipTest(f"no ACLs on this filesystem: {e}")
+        for owner in ({}, {UID: UID + 1}):
+            with self.subTest(owner=owner):
+                self.calls.clear()
+                walk = pr.Walk(
+                    "0:0", str(self.tmp), pr.mapper({**owner, 70001: 70002}, []), pr.mapper({}, []), workers=1
+                )
+                walk.run()
+                wanted = pr.acl_renumbered(named, {70001: 70002}.get, {}.get)
+                found = sorted(c[1:] for c in self.calls if c[0] == "setxattr")
+                self.assertEqual(
+                    found,
+                    [
+                        ("d", pr.ACL_ACCESS, wanted),
+                        ("d", pr.ACL_DEFAULT, wanted),
+                        ("s", pr.ACL_ACCESS, wanted),
+                    ],
+                )
+
+    def test_a_file_put_in_anothers_place_is_judged_itself(self):
+        """The one looked at moves; what has its name by the time it is given keeps its own."""
+        other = self.tmp / "other"
+        other.write_text("x")
+        ino, moved = other.stat().st_ino, self.tmp / "s"
+        uid = pr.mapper({UID: UID + 1}, [])
+
+        def act(*_):
+            os.rename(moved, self.tmp / "aside")
+            os.rename(other, moved)
+
+        def of_s(name, *_):
+            return os.path.basename(str(name)) == "s"
+
+        with swaps.anothers(other), swaps.given() as given:
+            walk = pr.Walk("0:0", str(self.tmp), uid, pr.mapper({}, []), workers=1)
+            with swaps.after("getxattr", act, of_s) as done:
+                walk.run()
+        self.assertTrue(done)
+        self.assertNotIn(ino, given)
 
     def test_nothing_to_move_touches_nothing(self):
         pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=2).run()

@@ -1,9 +1,10 @@
 ---
-# Applies to the [ldap-server] inventory group -- the ONE node that runs the cluster's
-# LDAP directory (OpenLDAP) when ldap_suffix is set (AUTH in group_vars/all.yml). The
-# ldap_server role (run by authentication.yml, which slurm-cluster.yml imports) installs
-# slapd with TLS from the cluster's own CA, and fills the tree from the people roster
-# with the groups and netgroups in AUTH. docs/deepops/accounts.md.
+# Applies to the [ldap-server] inventory group -- the host that runs the cluster's LDAP
+# directory when ldap_suffix is set (AUTH in group_vars/all.yml), or the several that
+# each hold it whole ([failover] lists them too). The ldap_server role (run by
+# authentication.yml, which slurm-cluster.yml imports) installs slapd (389 Directory
+# Server on Rocky Linux) with TLS from the cluster's own CA, and fills the tree from the
+# people roster with the groups and netgroups in AUTH. docs/deepops/accounts.md.
 
 # Make the people roster's homes here (roles/people), where this host has /home on its
 # own disk or may write it as root; the clients make none. Exactly one host does: set it

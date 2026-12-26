@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, stopped_at  # noqa: E402
 from cluster_tools import prom as prom_text  # noqa: E402
 from cluster_tools import ssh_rate  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
@@ -116,6 +116,14 @@ class Run(unittest.TestCase):
             self.assertTrue([k for k in told if "kim" in k])
             self.assertEqual({login: [rule for rule, _ in got] for login, got in self.kept.items()},
                              {"zed": ["ssh-rate"], "kim": ["ssh-rate"]}, "both refusals kept for their person")  # fmt: skip
+
+    def test_a_run_that_is_stopped_tells_nobody_again_and_the_rest_next(self):
+        """Who was told was written once all were: a Ctrl-C in between had them told again."""
+        text = counts({"kim": 120, "lee": 120, "park": 120}, blocked=("kim", "lee", "park"))
+        with tempfile.TemporaryDirectory() as d:
+            with stopped_at("lee"):
+                self.run_ssh(text, d)
+            self.assertEqual([p[0] for p in self.run_ssh(text, d, NOW + 300)], ["ULEE", "UPARK"])
 
     def test_off_tells_no_one(self):
         text = counts({"kim": 95})

@@ -15,10 +15,12 @@ design. Bare `nvidia-smi` over SSH reporting `No devices were found` on an
 otherwise healthy node is expected.
 
 ```bash
-srun --gpus=1 nvidia-smi          # the authoritative test on Slurm nodes
+python3 scripts/validation/validate_slurm.py --json   # on a cluster node: a GPU batch job
 ```
 
-If the srun job sees the GPU, the driver is fine. Stop here.
+`gpu_job_ok: true` means a job sees its GPUs: the driver is fine. Stop here. By hand it is
+a batch job (`sbatch --wait --gres=gpu:<type>:<count> --wrap nvidia-smi`): a site may
+refuse interactive ones, and a GPU count its nodes do not give.
 
 ## 2. Is the hardware visible at all?
 

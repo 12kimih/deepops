@@ -792,7 +792,7 @@ What it logs is on it alone. `journalctl -u rsyslog` on {client} says why its se
 
 Evidence: Last line, Its rsyslog, Host up for.
 
-Why: One host of them stopped sending: its lines of before keep the tree above from being empty, so nothing said it, and a node in memory loses what it logged since at its next boot. Every host logs within a day (its timers). Of a host that answers now: one that is down is HostDown's, and one gone from the inventory leaves its lines until their age.
+Why: One host of them stopped sending: its lines of before keep the tree above from being empty, so nothing said it, and a node in memory loses what it logged since at its next boot. Every host logs within a day (its timers). Of a host that answers now: one that is down is HostDown's, and one gone from the inventory leaves its lines until their age. Never the log server, which keeps its own: one that was a client before has old lines there, and read as silent.
 
 ### HostDiskAlmostFull
 

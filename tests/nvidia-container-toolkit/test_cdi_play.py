@@ -87,7 +87,7 @@ class Cdi(unittest.TestCase):
             "record": str(base / "record.json"),
             "nvidia_container_toolkit_cdi": cdi,
             "nvidia_container_toolkit_cdi_env": str(self.env_file),
-            "nvidia_container_toolkit_apt_hook": str(base / "90-cdi-refresh"),
+            "nvidia_container_toolkit_package_hook": str(base / "90-cdi-refresh"),
         }
         env = unrecorded.env(
             ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_DISPLAY_SKIPPED_HOSTS="true",

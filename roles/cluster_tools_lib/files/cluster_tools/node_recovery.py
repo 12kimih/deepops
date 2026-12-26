@@ -66,7 +66,9 @@ from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import held as alone
 from .files import write_atomic
+from .files import read_state as read_kept
 from .prom import series
+from .site import host_key
 
 NUMBER = (int, float)
 CONFIG_KEYS = {
@@ -127,15 +129,12 @@ def load_config(path):
 # --- State -----------------------------------------------------------------------------
 
 
-def read_state(path):
+def read_state(path, holding=False):
     """{"nodes": {node: {since, cycles: [times], total, last, unpowered}}}: a missing or damaged file
-    is a fresh start (since counts again from this run, which only delays)."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    nodes = data.get("nodes") if isinstance(data, dict) else None
+    is a fresh start (since counts again from this run, which only delays); one that cannot be
+    read raises, and no node is cycled past a limit nobody can count (files.read_state)."""
+    data = read_kept(path, "node-recovery", "every node is counted afresh", holding) or {}
+    nodes = data.get("nodes")
     out = {}
     for name, rec in (nodes or {}).items():
         if not isinstance(rec, dict):
@@ -263,7 +262,7 @@ def look(nodes, kept, cfg, now, probe, log=print):
             else:
                 status = "due"
         found[name] = status
-    due = sorted(n for n, s in found.items() if s == "due")
+    due = sorted((n for n, s in found.items() if s == "due"), key=host_key)
     if len(due) > cfg["max_nodes"]:
         log(f"node-recovery: {len(due)} nodes gone at once ({', '.join(due)}), more than {cfg['max_nodes']}: "
             "none is cycled")  # fmt: skip
@@ -283,7 +282,7 @@ def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, do
     at every run, on a node that is booting."""
     by_name = {n["name"]: n for n in nodes}
     acting = enforcement.acts(cfg["mode"]) and not dry_run
-    for name, status in sorted(found.items()):
+    for name, status in sorted(found.items(), key=lambda r: host_key(r[0])):
         rec, node = kept[name], by_name[name]
         held_for = int(now - rec["since"])
         if status == "due" and not acting:
@@ -394,7 +393,7 @@ def run(cfg, dry_run=False, now=None, log=print):
 
 def one_run(cfg, dry_run, now, log):
     now = time.time() if now is None else now
-    kept = read_state(cfg["state_file"])["nodes"]
+    kept = read_state(cfg["state_file"], holding=not dry_run)["nodes"]
     nodes = slurm.load("nodes")["nodes"]
     # A node gone from Slurm (renamed, removed) or from the targets is forgotten.
     present = {n["name"] for n in nodes} & set(cfg["targets"])

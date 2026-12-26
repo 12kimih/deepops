@@ -1,6 +1,7 @@
 """usage_bill: each period's CPU and GPU hours of every person and group, mailed as a bill.
 
     slurm-usage-report --bill [--dry-run] [--force]      (cluster_tools.usage_report)
+    slurm-usage-report --bill --settle PERIOD
 
 A period runs from start_day of one month to the day before start_day of the next (1:
 the calendar month); a run bills the last one that has ended, once: a period already
@@ -35,6 +36,14 @@ workbook (cluster_tools.xlsx: summary, groups, combined figure, people) are atta
 and kept in dir with the record of what was sent (state.json). Each group's shares are
 compared with the period before, read from the database the same way.
 
+No bill is mailed twice by itself. "sending" is in the record before the mail goes and
+"sent" once the server took it, each on the disk before the next step. A run that finds a
+period only "sending" (one that was killed, lost its power or its disk, or got no answer from
+the mail server) cannot know whether that mail arrived: it sends nothing and fails, every
+time, until a person looked in a recipient's mailbox and said it: --settle PERIOD (it
+arrived) or --force (send it). The Message-ID is the same for the same bill (_message_id),
+so a mail that went out twice after all shows as one.
+
 The mail goes through smtp (cluster_tools.mail); sender is the From line (the SMTP user
 without one). A period with no job at all in the database is refused, nothing sent: slurmdbd not
 ready (the timer fires at boot when a run was missed), never an empty bill. Python 3.9 or
@@ -42,14 +51,16 @@ newer, standard library only.
 """
 
 import datetime
+import hashlib
 import html
 import json
 import os
 import time
+from email.utils import parseaddr
 
 from . import accounting, dates, energy_ledger, mail, site, slurm, xlsx
 from .config import ConfigError
-from .files import write_atomic
+from .files import held, set_aside, write_atomic
 
 NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
@@ -451,6 +462,16 @@ def text_body(model):
     return "\n".join(lines) + "\n"
 
 
+def _message_id(bill, model):
+    """The same for the same figures of the same period of this cluster's bill, whenever and
+    wherever it is sent, so a mail server or a reader sees that a second one is the first
+    again; a bill that was corrected in between is another mail."""
+    sender = parseaddr(mail.sender(bill))[1]
+    what = "\n".join((site.info().get("name", ""), sender, render_html(model)))
+    digest = hashlib.sha256(what.encode()).hexdigest()[:16]
+    return f"<usage-bill.{key(model['span'])}.{digest}@{sender.rpartition('@')[2] or 'localhost'}>"
+
+
 def message(bill, model, page, book_path):
     name = f"cluster_report_{key(model['span'])}"
     with open(book_path, "rb") as f:
@@ -463,26 +484,66 @@ def message(bill, model, page, book_path):
         page,
         [(f"{name}.html", "text", "html", page.encode()),
          (f"{name}.xlsx", "application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet", book)],
+        _message_id(bill, model),
     )  # fmt: skip
 
 
 def read_state(path):
-    """The record of the bills sent; none yet where there is no file. RuntimeError where the
-    file does not say: a bill that went out would be mailed again."""
+    """The record of the bills, {"sending": {period: when}, "sent": {period: when}}: the first
+    those whose mail was begun and not seen to its end. None yet where there is no file.
+    RuntimeError where the file does not say: a bill that went out would be mailed again."""
     try:
         with open(path) as f:
-            sent = json.load(f)["sent"]
-        if not isinstance(sent, dict):
-            raise TypeError("its sent is no object")
+            state = json.load(f)
+        sent, sending = state["sent"], state.get("sending", {})
+        if not isinstance(sent, dict) or not isinstance(sending, dict):
+            raise TypeError("its sent or sending is no object")
     except FileNotFoundError:
-        return {"sent": {}}
+        return {"sending": {}, "sent": {}}
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise RuntimeError(f"{path} does not say which bills were sent ({type(e).__name__}: {e}); "
                            "nothing sent (--force sends this one and begins the record anew)") from e  # fmt: skip
-    return {"sent": sent}
+    return {"sending": sending, "sent": sent}
 
 
-def run(
+def _write_state(path, state):
+    write_atomic(path, json.dumps(state, indent=1, sort_keys=True), mode=0o600)
+
+
+def _moment(now):
+    return datetime.datetime.fromtimestamp(now).isoformat(timespec="seconds")
+
+
+def _unknown(period_key, at):
+    return (f"the mail of {period_key} was being sent at {at} and no run saw whether it went; look in a "
+            f"recipient's mailbox. It arrived: slurm-usage-report --bill --settle {period_key}")  # fmt: skip
+
+
+def settle(bill, period_key, now=None, log=print):
+    """Note the bill of PERIOD_KEY (key()), which was being sent, as sent: a person saw that it
+    arrived. RuntimeError where none is."""
+    path = os.path.join(bill["dir"], "state.json")
+    os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
+    with held(path, "slurm-usage-report --bill --settle"):
+        state = read_state(path)
+        if period_key not in state["sending"]:
+            open_ones = ", ".join(sorted(state["sending"])) or "none"
+            raise RuntimeError(f"no bill of {period_key!r} is being sent (being sent: {open_ones})")
+        del state["sending"][period_key]
+        state["sent"][period_key] = _moment(time.time() if now is None else now)
+        _write_state(path, state)
+    log(f"usage bill: {period_key} is noted as sent")
+    return 0
+
+
+def run(bill, *args, **kw):
+    """_run, one at a time: two at once would both find the period not sent."""
+    os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
+    with held(os.path.join(bill["dir"], "state.json"), "slurm-usage-report --bill"):
+        return _run(bill, *args, **kw)
+
+
+def _run(
     bill,
     dry_run=False,
     force=False,
@@ -494,21 +555,30 @@ def run(
     host="",
     maint=None,
 ):
-    """Bill the last period that ended; 0, or RuntimeError when the database holds no job of it.
+    """Bill the last period that ended; 0, or RuntimeError when the database holds no job of
+    it, or when a bill's mail was begun and its end is not known (_unknown): this period's,
+    and nothing is sent, or an earlier one's, said at the end.
     MAINT: the accounting.Maintenance of this period and the one before (read from Slurm
     without)."""
     now = time.time() if now is None else now
     span = period(today or datetime.date.today(), bill["start_day"])
     state_path = os.path.join(bill["dir"], "state.json")
+    broken = False
     try:
         state = read_state(state_path)
     except RuntimeError:
         if not force and not dry_run:
             raise
-        state = {"sent": {}}
-    if key(span) in state["sent"] and not force and not dry_run:
-        log(f"usage bill: {_fmt_span(span)} was sent at {state['sent'][key(span)]}; --force sends it again")
-        return 0
+        broken, state = True, {"sending": {}, "sent": {}}
+    if not force and not dry_run:
+        if key(span) in state["sending"]:
+            raise RuntimeError(f"nothing sent: {_unknown(key(span), state['sending'][key(span)])}; "
+                               "it did not: slurm-usage-report --bill --force")  # fmt: skip
+        if key(span) in state["sent"]:
+            log(
+                f"usage bill: {_fmt_span(span)} was sent at {state['sent'][key(span)]}; --force sends it again"
+            )
+            return _all_known(state)
     if maint is None:
         first, last = before(span)[0], span[1] + DAY
         maint = accounting.maintenance(first.isoformat(), last.isoformat(), bill["admin_groups"])
@@ -530,7 +600,6 @@ def run(
         power_before = None  # the ledger began within it: no change to show
     model = report(bill, span, people, groups, earlier, maintenance, power, power_before)
     page = render_html(model, host)
-    os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
     base = os.path.join(bill["dir"], f"cluster_report_{key(span)}")
     write_atomic(base + ".html", page, mode=0o600)
     xlsx.write(base + ".xlsx.tmp", workbook_sheets(model))
@@ -539,11 +608,39 @@ def run(
     if dry_run:
         log(f"usage bill: {_fmt_span(span)} written to {base}.html and .xlsx; not sent (--dry-run)")
         return 0
-    refused = sender(bill["smtp"], message(bill, model, page, base + ".xlsx"))
-    state["sent"][key(span)] = datetime.datetime.fromtimestamp(now).isoformat(timespec="seconds")
-    write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True), mode=0o600)
+    msg = message(bill, model, page, base + ".xlsx")
+    if broken:
+        log(
+            f"usage bill: the record that did not say which bills were sent is kept as {set_aside(state_path)}"
+        )
+    earlier_try = state["sending"].get(key(span))
+    state["sending"][key(span)] = _moment(now)
+    _write_state(state_path, state)
+    try:
+        refused = sender(bill["smtp"], msg)
+    except mail.Unknown as e:
+        raise RuntimeError(f"{e}: {_unknown(key(span), _moment(now))}; "
+                           "it did not: slurm-usage-report --bill --force") from e  # fmt: skip
+    except Exception:
+        # It did not go: the next run sends it, unless an earlier one's is still not known.
+        if earlier_try is None:
+            del state["sending"][key(span)]
+        else:
+            state["sending"][key(span)] = earlier_try
+        _write_state(state_path, state)
+        raise
+    del state["sending"][key(span)]
+    state["sent"][key(span)] = _moment(now)
+    _write_state(state_path, state)
     if refused:
         raise mail.Refused(refused)
     log(f"usage bill: {_fmt_span(span)} sent to {len(bill['recipients'])} recipient(s): "
         f"{model['people']} people, {model['groups']} groups")  # fmt: skip
+    return _all_known(state)
+
+
+def _all_known(state):
+    """0, or RuntimeError naming the bills, none this run's, whose mail nobody saw to its end."""
+    if state["sending"]:
+        raise RuntimeError("; ".join(_unknown(k, at) for k, at in sorted(state["sending"].items())))
     return 0

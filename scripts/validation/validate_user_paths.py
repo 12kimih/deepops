@@ -43,7 +43,8 @@ user's scratch directory (the site's scratch root), removed at the end; local st
 under $TMPDIR or /tmp. Jobs are cancelled on a timeout or an interrupt, containers and
 images removed. It refuses to run as root.
 
-Exit codes: 0 every step that ran passed, 1 a step failed, 2 usage or environment error.
+Exit codes: 0 every step that ran passed, 1 a step failed or a tier asked for proved
+nothing (all its steps were skipped: "unproven"), 2 usage or environment error.
 """
 
 import argparse
@@ -3083,15 +3084,18 @@ def _job_gpu(ctx, ran):
 def summary(ctx, tiers):
     checks = list(ctx.results.values())
     failed = [c["name"] for c in checks if c["status"] == "fail"]
+    # A tier whose every step was skipped says nothing of the user's path: no pass.
+    unproven = [t for t in tiers if not any(c["tier"] == t and c["status"] != "skip" for c in checks)]
     return {
         "schema_version": 1,
-        "ok": not failed,
+        "ok": not failed and not unproven,
         "host": socket.gethostname(),
         "user": user(),
         "at": int(time.time()),
         "tiers": tiers,
         "counts": {s: sum(c["status"] == s for c in checks) for s in ("pass", "fail", "skip")},
         "failed": failed,
+        "unproven": unproven,
         "checks": checks,
     }
 
@@ -3213,6 +3217,11 @@ def parse_args(argv):
     unknown = [t for t in args.tiers if t not in TIERS]
     if unknown:
         p.error("unknown tier: " + ", ".join(unknown))
+    if not args.tiers:
+        p.error("--tiers names no tier")
+    strays = [n for n in args.only if n not in STEPS or STEPS[n].tier not in args.tiers]
+    if strays:
+        p.error("no such step in the tiers " + ", ".join(args.tiers) + " (--list): " + ", ".join(strays))
     args.image = args.image or role_default("deploy_defaults", "validation_small_container")
     args.cpus_command = args.cpus_command or role_default(
         "user_environment_defaults", "user_environment_cpus_command"
@@ -3280,6 +3289,7 @@ def main(argv=None):
         shutil.rmtree(tmp, ignore_errors=True)
     if args.only:
         ctx.results = {k: v for k, v in ctx.results.items() if k in args.only}
+        args.tiers = [t for t in args.tiers if any(STEPS[n].tier == t for n in args.only)]
     result = summary(ctx, args.tiers)
     if args.record or args.textfile:
         write_record(ctx, result)
@@ -3289,6 +3299,8 @@ def main(argv=None):
         for c in result["checks"]:
             print(f"{c['status']:4} {c['tier']:8} {c['name']}: {c['reason']}")
         print(f"ok={result['ok']} " + " ".join(f"{k}={v}" for k, v in result["counts"].items()))
+        if result["unproven"]:
+            print("every step was skipped, so nothing is proved: " + ", ".join(result["unproven"]))
     return 0 if result["ok"] else 1
 
 

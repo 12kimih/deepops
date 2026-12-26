@@ -67,6 +67,10 @@
     baseurl: "{{ package_repos_cuda_url }}/"
     gpgkey: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_rhel_gpgkeys[package_repos_cuda_release | string] }}"
     gpgcheck: true
+    # The Container Toolkit is published here too, at every version: it comes from its own
+    # repository, held at its pin there (roles/nvidia_container_toolkit), or a dnf upgrade
+    # took the newest from this one.
+    exclude: ['nvidia-container-toolkit*', 'libnvidia-container*']
   register: package_repos_cuda_yum
   when: ansible_facts.os_family == 'RedHat'
 

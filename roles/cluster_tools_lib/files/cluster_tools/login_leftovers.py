@@ -279,18 +279,12 @@ def config(cfg, where=""):
 
 
 def load_state(path):
-    """What the last run remembered: {seen, clients, procs, told}; empty when there is
-    none or it does not read (said on stderr): the spans then start again."""
-    text = _read(path)
-    try:
-        state = json.loads(text) if text else {}
-    except ValueError:
-        print(f"host-evidence: {RULE}: {path} does not read; every span starts again", file=sys.stderr)
-        state = {}
-    return {
-        k: state.get(k) if isinstance(state.get(k), dict) else {}
-        for k in ("seen", "clients", "procs", "told")
-    }
+    """What the last run remembered ({seen, clients, procs, told}) and whether this one may
+    write it (files.take_state); empty when there is none or it does not read: the spans then
+    start again."""
+    state, writable = files.take_state(path, f"host-evidence: {RULE}", "every span starts again")
+    parts = ("seen", "clients", "procs", "told")
+    return {k: state.get(k) if isinstance(state.get(k), dict) else {} for k in parts}, writable
 
 
 def leave_out(state, now):
@@ -502,7 +496,7 @@ def run(
 ):
     """One run on CFG (config()): judge, act per kind's mode, remember; the series to
     publish. KEPT: the last textfile's series (prom.parse), whose ends stand an hour."""
-    state = load_state(cfg["state"])
+    state, writable = load_state(cfg["state"])
     procs = read(proc_root)
     loginctl = cfg.get("loginctl", "loginctl")
     found = [f for f in judge(cfg, procs, present_now(loginctl), state, now, cfg.get("ended_logins"))
@@ -546,7 +540,8 @@ def run(
             values[k] = values.get(k, 0) + f.count
     state["told"] = still
     try:
-        files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
+        if writable:
+            files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
     except OSError as e:
         print(f"host-evidence: {RULE}: {e}", file=sys.stderr)
     values.update(forbidden.ended_series(RULE, ended, kept, now))

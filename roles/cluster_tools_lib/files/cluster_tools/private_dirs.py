@@ -70,7 +70,7 @@ from . import config, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import held_open, rename_new, rename_seen, write_atomic
+from .files import held_open, made_directory, rename_new, rename_seen, same, write_atomic
 from .accounts import service_uids, uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
@@ -186,9 +186,7 @@ def check_nested(paths, nested):
 
 def _made_like(path, like):
     """PATH made as a directory with the owner and mode of LIKE (an lstat)."""
-    os.mkdir(path, 0o700)
-    os.chown(path, like.st_uid, like.st_gid)
-    os.chmod(path, stat.S_IMODE(like.st_mode))
+    os.close(made_directory(path, like.st_uid, like.st_gid, stat.S_IMODE(like.st_mode)))
 
 
 def _as_owner(seen, argv, fds):
@@ -218,22 +216,6 @@ def _empty(seen, fd):
     _as_owner(seen, ["find", f"/proc/self/fd/{fd}/", "-mindepth", "1", "-delete"], (fd,))
 
 
-def _same(st, seen):
-    return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
-
-
-def _own_directory(name, seen, target):
-    """A new directory NAME in the directory TARGET, of the account that owns SEEN: open."""
-    os.mkdir(name, 0o700, dir_fd=target)
-    fd = os.open(name, _DIR, dir_fd=target)
-    try:
-        os.fchown(fd, seen.st_uid, seen.st_gid)
-    except OSError:
-        os.close(fd)
-        raise
-    return fd
-
-
 def _carry(name, to, seen, source, target):
     """NAME of the directory SOURCE, the entry SEEN, copied to TO in TARGET (open
     directories on two filesystems) and removed; whether it was SEEN. The copy is made by
@@ -247,12 +229,12 @@ def _carry(name, to, seen, source, target):
         return _carry_file(name, to, seen, source, target)
     old = os.open(name, _DIR, dir_fd=source)
     try:
-        if not _same(os.fstat(old), seen):
+        if not same(os.fstat(old), seen):
             return False
         here = f"/proc/self/fd/{old}/"
         if _as_owner(seen, ["find", here, "-type", "s", "-print", "-quit"], (old,)):
             raise OSError(errno.EXDEV, SOCKET)
-        new = _own_directory(to, seen, target)
+        new = made_directory(to, seen.st_uid, seen.st_gid, dir_fd=target)
         try:
             try:
                 _as_owner(seen, ["cp", "-a", "--", f"{here}.", f"/proc/self/fd/{new}/"], (old, new))
@@ -274,11 +256,11 @@ def _carry_file(name, to, seen, source, target):
     and renamed from there, so that nobody's file or link at TO is written through and a
     copy that fails leaves no part of itself."""
     aside = f".{secrets.token_hex(8)}.moving"
-    new = _own_directory(aside, seen, target)
+    new = made_directory(aside, seen.st_uid, seen.st_gid, dir_fd=target)
     try:
         here, there = f"/proc/self/fd/{source}/{name}", f"/proc/self/fd/{new}/entry"
         _as_owner(seen, ["cp", "-a", "-T", "--", here, there], (source, new))
-        if not _same(os.lstat(name, dir_fd=source), seen):
+        if not same(os.lstat(name, dir_fd=source), seen):
             return False
         rename_new("entry", to, new, target)
         os.unlink(name, dir_fd=source)
@@ -461,10 +443,14 @@ def _merge(source, target, src, dst, out, skip=()):
     def move(name, entry, st):
         there, to = _lstat(name, target), name
         if there and stat.S_ISDIR(st.st_mode) and stat.S_ISDIR(there.st_mode) and st.st_uid == there.st_uid:
+            # Both are in directories their owner writes in: what is open is what was looked at,
+            # or its entries would go into, or come out of, another's directory put there since.
             inner = os.open(name, _DIR, dir_fd=source)
             try:
                 into = os.open(name, _DIR, dir_fd=target)
                 try:
+                    if not (same(os.fstat(inner), st) and same(os.fstat(into), there)):
+                        raise OSError(errno.ESTALE, CHANGED)
                     _merge(inner, into, entry, os.path.join(dst, name), out)
                 finally:
                     os.close(into)

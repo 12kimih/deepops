@@ -8,11 +8,15 @@ run's removal leaves it."""
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -291,6 +295,38 @@ class PreviewVerdict(unittest.TestCase):
         self.assertEqual(rp.unchecked_others(rp.installs_in("dnf", dnf), files), [])
 
 
+class Downloads(unittest.TestCase):
+    """An install dnf could not download every package for is run again."""
+
+    LOST = {
+        "failed": True,
+        "msg": "Failed to download packages: big-1-1.noarch: Cannot download, all mirrors were "
+        "already tried without success",
+    }
+
+    def install(self, answers):
+        """What _install returns for the module's ANSWERS in turn, and the waits it made."""
+        action, waits = object.__new__(rp.ActionModule), []
+        action._display = mock.Mock()
+        action._execute_module = mock.Mock(side_effect=answers)
+        done = action._install("dnf", {"name": ["big"]}, {}, sleep=waits.append)
+        self.assertEqual(action._execute_module.call_count, len(waits) + 1)
+        return done, waits
+
+    def test_a_broken_download_is_run_again_until_it_is_through(self):
+        done, waits = self.install([self.LOST, self.LOST, {"changed": True}])
+        self.assertEqual((done, len(waits)), ({"changed": True}, 2))
+
+    def test_it_ends_after_the_download_roles_retries(self):
+        limits = yaml.safe_load((ROOT / "roles/download/defaults/main.yml").read_text())
+        done, waits = self.install([self.LOST] * (limits["download_retries"] + 1))
+        self.assertEqual((done, waits), (self.LOST, [limits["download_delay"]] * limits["download_retries"]))
+
+    def test_any_other_failure_is_the_modules_own(self):
+        refused = {"failed": True, "msg": "Depsolve Error occurred"}
+        self.assertEqual(self.install([refused]), (refused, []))
+
+
 class Simulation(unittest.TestCase):
     def test_the_install_takes_the_tasks_arguments(self):
         self.assertEqual(
@@ -373,6 +409,24 @@ class Simulation(unittest.TestCase):
         self.assertEqual(rp.named(["/var/cache/x/enroot.rpm", "https://e.invalid/a.deb", "x.deb", "*",
                                    "@Development Tools", "kernel-devel-*"]), [])  # fmt: skip
         self.assertEqual(rp.named(None), [])
+
+    @unittest.skipUnless(shutil.which("rpm") and Path("/usr/bin/dnf").exists(), "needs an rpm host")
+    def test_a_version_in_a_dnf_spec_is_no_part_of_the_name(self):
+        # 2026-12-26: Docker's record named docker-ce-29.10.2, a package no host has, and
+        # the installed one read as claimed by nobody.
+        def rpm(*args):
+            return subprocess.run(["rpm", "-q", "--qf", *args], capture_output=True, text=True).stdout
+
+        bash = rpm("%{VERSION}-%{RELEASE}.%{ARCH}", "bash")
+        specs = [f"bash-{bash}", f"bash-{bash.split('-')[0]}", "deepops-none-1.2"]
+        plugin = rp.ActionModule.__new__(rp.ActionModule)
+        plugin._low_level_execute_command = lambda command, sudoable: {
+            "rc": (done := subprocess.run(["sh", "-c", command], capture_output=True, text=True)).returncode,
+            "stdout": done.stdout,
+        }
+        self.assertEqual(
+            plugin._without_versions(["rpm", *specs]), ["rpm", "bash", "deepops-none-1.2"], "each once"
+        )
 
     def test_an_install_counts_for_the_roles_that_asked(self):
         class Role:

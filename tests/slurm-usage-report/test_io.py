@@ -13,7 +13,7 @@ from unittest import mock
 ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, stopped_at  # noqa: E402
 from slurm_reply import Controller, job_reply, record  # noqa: E402
 from cluster_tools import cards, io_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
@@ -859,6 +859,18 @@ class IoCancel(unittest.TestCase):
                     self.assertEqual(saved["cancelled"]["101"], {"t": NOW, "user": "alice", "label": "101"},
                                      "the hour's record names it")  # fmt: skip
                 self.assertEqual(self.stopped(d, NOW + 600, ctld, minutes=0), ([], True), "told once")
+
+    def test_a_run_that_is_stopped_tells_nobody_again_and_the_rest_next(self):
+        """Everybody left the record before the first DM: a run stopped after it told no other."""
+        begun = {n: {"t": NOW - 60, "user": user, "rule": "io-heavy", "label": n, "said": f"to {user}", "went": True}
+                 for n, user in (("1", "alice"), ("2", "bob"), ("3", "carol"))}  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "io.json").write_text(json.dumps({"begun": begun}))
+            with stopped_at("bob"):
+                self.stopped(d, NOW, Controller(), minutes=0)
+            self.assertEqual(sorted(json.loads(Path(d, "io.json").read_text())["begun"]), ["2", "3"])
+            told, _ = self.stopped(d, NOW + 300, Controller(), minutes=0)
+            self.assertEqual(["to bob" in told[0], "to carol" in told[1], len(told)], [True, True, 2])
 
     def test_of_a_process_only_its_own_run_knew(self):
         """No record of the kernel's says who ended a process: told only where the run that did it

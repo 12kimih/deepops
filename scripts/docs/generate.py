@@ -77,13 +77,19 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts" / "deepops"), str(ROOT / "scripts" / "docs")]
+sys.path[:0] = [
+    str(ROOT / "scripts" / "deepops"),
+    str(ROOT / "scripts" / "docs"),
+    str(ROOT / "roles" / "cluster_tools_lib" / "files"),
+]
 import cli  # noqa: E402
 import conformance  # noqa: E402
 import settings  # noqa: E402
-from repo_files import tracked  # noqa: E402
+from repo_files import submodules, tracked  # noqa: E402
 import readmes  # noqa: E402
 import yaml_load  # noqa: E402
+from cluster_tools import vocab  # noqa: E402
+from cluster_tools.site import natural  # noqa: E402
 
 NAME = r"(?P<name>[\w:./@-]+)"
 BLOCK = re.compile(
@@ -207,11 +213,11 @@ def gen_tree(top, _page=None):
     check: what another checkout has not committed yet must not make a page stale for
     everyone."""
     depth = len(Path(top).parts)
-    names = set()
+    names = {path.relative_to(ROOT).parts[depth] + "/" for path in submodules(top)}
     for path in tracked(top):
         parts = path.relative_to(ROOT).parts
         if len(parts) > depth:
-            names.add(parts[depth] + ("/" if len(parts) > depth + 1 or path.is_dir() else ""))
+            names.add(parts[depth] + ("/" if len(parts) > depth + 1 else ""))
     if top == "roles":
         names.discard("galaxy/")
     names = sorted(names, key=lambda n: (not n.endswith("/"), n))
@@ -358,11 +364,11 @@ class Site:
 
     def hosts(self, target):
         if not target:
-            return sorted(self.config.hosts)
+            return sorted(self.config.hosts, key=natural)
         if target in self.config.hosts:
             return [target]
         if self.config.group_hosts.get(target):
-            return sorted(self.config.group_hosts[target])
+            return sorted(self.config.group_hosts[target], key=natural)
         raise SystemExit(f"setting:...@{target}: the inventory has no such host or group with hosts")
 
     def setting(self, path, target):
@@ -381,7 +387,7 @@ class Site:
             found[host] = dig(value, keys, f"setting:{path}")
         values = list(found.values())
         if any(v != values[0] for v in values):
-            hosts = ", ".join(sorted(found))
+            hosts = ", ".join(found)
             raise SystemExit(
                 f"setting:{path}: the hosts differ ({hosts}); name one: setting:{path}@HOST or @GROUP"
             )
@@ -508,13 +514,14 @@ def gen_group(group, page=None):
     site = _site(page, "group")
     if not site.config.group_hosts.get(group):
         raise SystemExit(f"group:{group}: the inventory has no such group with hosts")
-    return ", ".join(code(h) for h in sorted(site.config.group_hosts[group])) + "\n"
+    return ", ".join(code(h) for h in sorted(site.config.group_hosts[group], key=natural)) + "\n"
 
 
 def gpu_kinds(counts):
     """{type: count} (cluster_tools.slurm node_gpus, "" for GPUs of no type) as the table
-    shows them: `type` N, sorted, untyped GPUs as `gpu`."""
-    return ", ".join(f"{code(k or 'gpu')} {c}" for k, c in sorted(counts.items()))
+    shows them: `type` N, in the order every table has, untyped GPUs as `gpu`."""
+    order = sorted(counts.items(), key=lambda kc: vocab.gpu_order(kc[0]))
+    return ", ".join(f"{code(k or 'gpu')} {c}" for k, c in order)
 
 
 def gen_partitions(_arg, page=None):
@@ -732,6 +739,9 @@ def main(argv):
             print(error, file=sys.stderr)
             return 1
     config = Path(os.environ.get("DEEPOPS_CONFIG_DIR", ROOT / "config"))
+    if args.site and not config.is_dir():
+        print(f"no site config at {config} (DEEPOPS_CONFIG_DIR): no page of it was read", file=sys.stderr)
+        return 2
     rev = settings.site_rev(config) if args.check and config.is_dir() else None
     with tempfile.TemporaryDirectory() as tmp:
         root = config

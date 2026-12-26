@@ -98,6 +98,7 @@ from . import (
     notices,
     private_dirs,
     proc,
+    procfs,
     rich,
     slurm,
 )
@@ -480,10 +481,11 @@ class Host:
                 return
             for base, _, _ in os.walk(group):
                 for pid in self.read(f"{base}/cgroup.procs").split():
-                    try:
-                        os.kill(int(pid), signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                    procfs.signal_held(
+                        int(pid),
+                        signal.SIGTERM,
+                        lambda pid=pid, base=base: pid in self.read(f"{base}/cgroup.procs").split(),
+                    )
         except OSError:  # gone; what still stands is seen by populated()
             pass
 
@@ -970,12 +972,22 @@ class Run:
     # state
 
     def load(self):
+        """The window's state, a new one where there is none. One that is damaged ends the run,
+        as one that cannot be read does: whether the logins are closed, what a work has begun
+        and whether the administrators gave their go-ahead stand in it alone."""
+        path = self.cfg["state_file"]
         try:
-            state = json.loads(self.host.read(self.cfg["state_file"]))
-        except (OSError, ValueError):
+            state = json.loads(self.host.read(path))
+        except FileNotFoundError:
             state = {}
+        except ValueError as e:
+            state, why = None, f"not JSON ({e})"
+        else:
+            why = "not a JSON object"
         if not isinstance(state, dict):
-            state = {}
+            raise CannotRun(
+                f"{path}: {why}: nothing done; put it right, or move it away to begin the window anew"
+            )
         if state.get("window") != self.cfg["start"]:
             state = {"window": self.cfg["start"], "phase": "idle", "told": state.get("told", {}),
                      "work": state.get("work", {})}  # fmt: skip

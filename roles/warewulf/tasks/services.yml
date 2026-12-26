@@ -21,7 +21,12 @@
 # broken at various times", so build them after changes). Each service by itself, not
 # --all, which would also run hostfile on the host overlay that has no hosts file. The
 # digest of what they read is kept once they ran: a run that failed in between
-# configures again.
+# configures again. The images' account files are among it: every account template takes
+# the names only the image has from them (the syncuser overlay's, and
+# _warewulf_account_templates), and Warewulf builds an overlay again only when nodes.conf
+# is newer (getOverlayFile, internal/pkg/warewulfd/util.go). An image that gained a
+# service's account with a package booted without it: the overlay's passwd, built
+# before, replaced the image's.
 - name: Read what the services were last configured with
   ansible.builtin.slurp:
     src: "{{ warewulf_configured_file }}"
@@ -32,7 +37,7 @@
   ansible.builtin.stat:
     path: "{{ item }}"
     checksum_algorithm: sha256
-  loop: ["{{ warewulf_conf_file }}", "{{ warewulf_nodes_file }}", /etc/hosts]
+  loop: "{{ [warewulf_conf_file, warewulf_nodes_file, '/etc/hosts'] + _warewulf_images_account_files }}"
   register: warewulf_settings_files
 
 # Every file, link and mode under the server's own overlays, so that nothing written

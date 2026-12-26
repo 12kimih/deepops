@@ -89,7 +89,7 @@ upstreams:
       - id: keep-node-host-keys
         text: '`wwctl configure ssh` makes each node host key /etc/warewulf/keys/ssh_host_<type>_key with ssh-keygen only when no file of that name is there ("Skipping, key already exists"), for the key types warewulf.conf names (ssh: key types, default ed25519, ecdsa, rsa). The role copies a replaced provisioner''s keys of those names there first, never over one Warewulf has, so the nodes keep their host keys.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/configure/ssh.go
-        code: ["roles/warewulf/tasks/present.yml#Adopt the nodes' SSH host keys from the provisioner this one replaces", roles/warewulf/defaults/main.yml#warewulf_ssh_host_keys_from, roles/warewulf/vars/main.yml#warewulf_ssh_key_types]
+        code: ["roles/warewulf/tasks/present.yml#Adopt the nodes' SSH host keys from the provisioner this one replaces", roles/warewulf/defaults/main.yml#warewulf_ssh_host_keys_from, roles/warewulf/defaults/main.yml#warewulf_ssh_key_types]
         verdict: conforms
       - id: host-overlay-hosts
         text: '"Any modification of a distribution overlay with wwctl actually makes changes to an automatically-generated site overlay cloned from the distribution overlay"; "A site overlay always takes precedence over a distribution overlay with the same name." The role deletes /etc/hosts.ww from the host overlay with `wwctl overlay delete`, and clones it again for a new release, since the site copy shadows the new distribution overlay whole.'

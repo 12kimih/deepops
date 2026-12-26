@@ -108,7 +108,9 @@ node's minutes were those.
 and the monthly reports under `reports/`; `roles/slurm_backup` archives the directory
 with the controller's other state. A day can be computed again while Prometheus keeps
 its data (`prometheus_retention_time`); one it holds less of than when the day was
-computed stays as it is:
+computed stays as it is. So does one whose file cannot be read or is damaged: computed
+over, it would charge that day to the labs of today. Every command that needs it fails and
+names the file, until it is put back from a backup or, with none, moved away:
 
 ```bash
 sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --date 2026-01-31

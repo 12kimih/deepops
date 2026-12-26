@@ -219,6 +219,35 @@ class JobNotice(unittest.TestCase):
         for i in range(32):
             self.assertIn(f"`{i}` train", shown)
 
+    def test_a_notice_waits_only_so_long_for_the_one_before_it(self):
+        """While Slack hangs, every job that ends would add a waiting process on the controller."""
+        from cluster_tools import files
+
+        state = json.loads(self.cfg.read_text())["state_file"]
+        with files.held(state, "job-notice"), mock.patch.object(jn, "LOCK_WAIT", 0.3), \
+                mock.patch("sys.stderr", io.StringIO()) as err:  # fmt: skip
+            self.assertEqual(self.run_notice("alice"), 3)
+        self.assertEqual(FakeSlack.calls, [])
+        self.assertRegex(err.getvalue(), r"^job-notice: notice not sent: .* held after 0.3 s by `job-notice`")
+        self.assertEqual(self.run_notice("alice"), 0)
+        self.assertEqual(len(FakeSlack.calls), 1)
+
+    def test_messages_that_cannot_be_read_are_left_and_the_notice_goes(self):
+        state = Path(json.loads(self.cfg.read_text())["state_file"])
+        state.parent.mkdir()
+        state.mkdir()  # a file whose read fails
+        with mock.patch("sys.stderr", io.StringIO()) as err, mock.patch.object(jn, "write_atomic") as write:
+            self.assertEqual(self.run_notice("alice"), 0)
+        self.assertEqual([c[0] for c in FakeSlack.calls], ["post"])
+        write.assert_not_called()
+        self.assertIn("left as it is and not written", err.getvalue())
+        state.rmdir()
+        state.write_text('{"UALICE": ')
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.run_notice("alice")
+        self.assertEqual([p.read_text() for p in state.parent.glob("s.json.bad.*")], ['{"UALICE": '])
+        self.assertIn("UALICE", json.loads(state.read_text()))
+
 
 if __name__ == "__main__":
     unittest.main()

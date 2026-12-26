@@ -4,7 +4,9 @@ post() to the member's DM channel (dm_channel(), the member itself unless overri
 and records each DM's kind and login in self.dms, and the actions it is of (Slack.dm's
 EVENTS, cluster_tools.actions) by login in self.events, whether it reached them or not."""
 
+import contextlib
 import json
+from unittest import mock
 
 
 class FakeDM:
@@ -31,6 +33,25 @@ class FakeDM:
             self.records = []
         self.records.append((kind, login, text))
         return "", ""
+
+
+@contextlib.contextmanager
+def stopped_at(login):
+    """A run of cluster_tools.usage_report ended by Ctrl-C as it comes to tell LOGIN, those
+    before it told."""
+    from cluster_tools import usage_report
+
+    look_up, came = usage_report.slack_id, []
+
+    def slack_id(user, *args):
+        if user == login:
+            came.append(user)
+            raise KeyboardInterrupt
+        return look_up(user, *args)
+
+    with mock.patch.object(usage_report, "slack_id", slack_id), contextlib.suppress(KeyboardInterrupt):
+        yield
+    assert came, f"the run never came to {login}"
 
 
 def refuse_unlinked(member, kind, login):

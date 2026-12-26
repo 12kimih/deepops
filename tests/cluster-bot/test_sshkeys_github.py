@@ -45,6 +45,16 @@ class Keys(unittest.TestCase):
             with self.assertRaisesRegex(sshkeys.Invalid, "개인키"):
                 sshkeys.parse(Path(ed).read_text())
 
+    def test_a_key_cut_short_in_the_pasting_is_refused(self):
+        # Its kind is whole, and base64 cut at a multiple of four still decodes: it was
+        # registered, and no login with it ever worked.
+        with tempfile.TemporaryDirectory() as tmp:
+            for kind, bits in (("ed25519", None), ("rsa", 3072)):
+                whole = Path(keygen(tmp, kind, bits) + ".pub").read_text().split()[1]
+                for cut in (4, 8, 24):
+                    with self.subTest(kind=kind, cut=cut), self.assertRaises(sshkeys.Invalid):
+                        sshkeys.parse(f"ssh-{kind} {whole[:-cut]}")
+
     def test_garbage_is_refused(self):
         for line in (
             "",

@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1872,6 +1873,30 @@ class Config(Base):
         ):
             with self.subTest(bad=bad), self.assertRaises(mw.config.ConfigError):
                 self.config(bad.pop("works", [self.move()]), **bad)
+
+
+class EndGroup(unittest.TestCase):
+    def test_only_a_process_still_of_the_group_is_ended(self):
+        """Its number may be another's by the time of the signal: a child of the test's stands in."""
+        for stays in (True, False):
+            with self.subTest(stays=stays), tempfile.TemporaryDirectory() as group:
+                child = subprocess.Popen(["sleep", "60"])
+                self.addCleanup(child.wait)
+                self.addCleanup(child.kill)
+                host, reads = mw.Host(), []
+
+                def read(path, child=child, stays=stays, reads=reads):
+                    reads.append(path)
+                    return f"{child.pid}\n" if stays or len(reads) == 1 else ""
+
+                with mock.patch.object(host, "read", read):
+                    host.end_group(group, os.stat(group).st_ino)
+                try:
+                    self.assertEqual(
+                        (stays, child.wait(timeout=5 if stays else 0.3)), (True, -signal.SIGTERM)
+                    )
+                except subprocess.TimeoutExpired:
+                    self.assertFalse(stays)
 
 
 if __name__ == "__main__":

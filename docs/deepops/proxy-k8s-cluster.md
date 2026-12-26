@@ -9,8 +9,9 @@ address missing from it sends the cluster's own traffic to the proxy.
 
 ## 1. The provisioning machine
 
-Uncomment the values in `scripts/deepops/proxy.sh` before running `scripts/setup.sh`,
-whose downloads then go through the proxy:
+Set them in the shell that runs `scripts/setup.sh` and the other tools, whose downloads
+then go through the proxy (`setup.sh` hands them to the commands it runs as root). In
+`~/.profile` they are there at every login:
 
 ```bash
 export http_proxy="http://10.0.2.5:3128"
@@ -18,12 +19,11 @@ export https_proxy="http://10.0.2.5:3128"
 export no_proxy="localhost,cluster.local,127.0.0.1,::1,10.0.2.10,10.0.2.20,10.0.2.30"
 ```
 
-The scripts under `scripts/k8s/` take it from the shell: `. scripts/deepops/proxy.sh`
-first.
+The scripts under `scripts/k8s/` take them from the shell too.
 
 ## 2. The playbooks
 
-They do not read that file. Set the same values in `config/group_vars/all.yml`, where
+They do not read the shell's. Set the same values in `config/group_vars/all.yml`, where
 commented examples are:
 
 ```yaml

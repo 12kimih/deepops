@@ -74,6 +74,7 @@
     - _container_service.state == 'started'
     - _container_service.config_files | length > 0
     - not ansible_check_mode
+    - not deepops_image_build | bool  # no container runs there
   block:
     - name: Read the running container's arguments and mounts, {{ _container_service.unit }}
       ansible.builtin.command:

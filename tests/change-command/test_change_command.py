@@ -54,10 +54,19 @@ PLAY = """
         argv: [touch, "{{ out }}/unheld"]
         unless: [test, -e, "{{ out }}/unheld"]
       register: r_unheld
+    - name: Unless a probe holds, asked again at each try
+      change_command:
+        argv: [sh, -c, 'echo x >> "$1"; exit 1', sh, "{{ out }}/tries"]
+        unless: [test, -e, "{{ out }}/tries"]
+      register: r_tries
+      until: ansible_check_mode or r_tries is not failed
+      retries: 3
+      delay: 0
     - name: Record
       ansible.builtin.copy:
         content: "{{ {'argv': r_argv, 'cmd': r_cmd, 'shell': r_shell, 'creates': r_creates,
-                     'guarded': r_guarded, 'held': r_held, 'unheld': r_unheld} | to_json }}"
+                     'guarded': r_guarded, 'held': r_held, 'unheld': r_unheld,
+                     'tries': r_tries} | to_json }}"
         dest: "{{ record }}"
         mode: "0600"
       check_mode: false
@@ -99,7 +108,8 @@ class ChangeCommand(unittest.TestCase):
     def test_without_check_it_is_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             got, files, _ = run(Path(tmp))
-        self.assertEqual(files, ["argv", "cmd", "shell", "unheld"])
+        self.assertEqual(files, ["argv", "cmd", "shell", "tries", "unheld"])
+        self.assertIn("not needed", got["tries"].get("msg", ""), "the first try did it, the second saw it")
         self.assertEqual((got["argv"]["rc"], got["shell"]["stdout"]), (0, "done"))
         self.assertTrue(got["argv"]["changed"] and got["guarded"]["changed"])
         self.assertFalse(got["creates"]["changed"])
