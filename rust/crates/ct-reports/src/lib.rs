@@ -12,6 +12,7 @@ pub mod site_usage;
 pub mod status_mail;
 mod strict;
 pub mod usage_bill;
+pub mod usage_report;
 pub mod words;
 pub mod xlsx;
 mod zip;
@@ -24,4 +25,5 @@ pub const PROGRAMS: &[Program] = &[
     Program { name: "energy_ledger", main: energy_ledger::main },
     Program { name: "record_archive", main: record_archive::main },
     Program { name: "status_mail", main: status_mail::main },
+    Program { name: "usage_report", main: usage_report::main },
 ];

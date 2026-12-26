@@ -120,6 +120,12 @@ class Sample(unittest.TestCase):
                          "no io.stat: the processes' bytes alone, not measured")  # fmt: skip
         self.assertEqual(login_procs.remember(now, 18 * G)["bytes"]["20:9"], 9 * G)
 
+    def test_a_sample_is_remembered_in_one_order(self):
+        """A directory lists its entries in an order of its own: the same processes gave another
+        state file from run to run."""
+        now = {key: {"bytes": n} for n, key in enumerate(("7:1", "20:9", "3:5"))}
+        self.assertEqual(list(login_procs.remember(now, 1)["bytes"]), ["20:9", "3:5", "7:1"])
+
     def test_an_unread_figure_is_unknown_never_zero_and_leaves_the_parts_unmeasured(self):
         """An unreadable /proc/<pid>/io was 0 bytes: the process was never named and the
         others' parts grew by its I/O. Unknown now stays unknown (None), and one unknown

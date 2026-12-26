@@ -1,0 +1,4 @@
+#!/bin/bash
+# Whether the target of the services one host runs is active here, as systemctl.txt says.
+if [ -e systemctl.txt ]; then cat systemctl.txt; else echo inactive; fi
+[ ! -e systemctl.fails ] || { cat systemctl.fails >&2; exit 4; }

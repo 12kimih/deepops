@@ -220,8 +220,9 @@ def named(now, slice_now, before):
 
 
 def remember(now, slice_now):
-    """What a later named() needs of this sample: {"bytes": {key: bytes}, "slice"}."""
-    return {"bytes": {key: p["bytes"] for key, p in now.items()}, "slice": slice_now}
+    """What a later named() needs of this sample: {"bytes": {key: bytes}, "slice"}, in the
+    order of the keys: a directory's own is no order."""
+    return {"bytes": {key: p["bytes"] for key, p in sorted(now.items())}, "slice": slice_now}
 
 
 def slice_bytes(uid, cgroup_root="/sys/fs/cgroup", disk=None):

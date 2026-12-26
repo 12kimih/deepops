@@ -355,7 +355,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | 1 | queue | 1,629 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
 | 1 | notify | 4,082 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
 | 1 | storage | 6,387 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
-| 1 | hosts | 6,093 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
+| 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,832 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,565 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
 | 2 | operations | 5,566 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
@@ -425,7 +425,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | log_search | 56 | devices | cli, exits, files, prom | - | ported |
 | login_leftovers | 565 | hosts | accounts, config, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom | `people.py` | ported |
 | login_load | 290 | hosts | cleanup, config, enforcement, files, forbidden, job_cgroup, login_leftovers, procfs, prom, slurm | - | ported |
-| login_procs | 260 | hosts | accounts, blockdev, forbidden, job_cgroup, procfs | - | ported |
+| login_procs | 261 | hosts | accounts, blockdev, forbidden, job_cgroup, procfs | - | ported |
 | login_reserve | 206 | devices | cli, exits, files, proc, service_budget, sizes | `slurm_conf.py` | ported |
 | login_usage | 44 | usage | cli, rules, usage | - | Python |
 | logins | 117 | storage | - | - | ported |
@@ -486,7 +486,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | unix_http | 134 | hosts | proc | - | ported |
 | usage | 240 | usage | cli, config, exits, prometheus, render, rules, site | - | Python |
 | usage_bill | 549 | reports | accounting, config, dates, energy_ledger, files, mail, site, slurm, xlsx | - | Python |
-| usage_report | 2,966 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | Python |
+| usage_report | 2,966 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | ported |
 | user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | ported |
 | user_quota | 52 | usage | - | - | Python |
 | vocab | 468 | base | - | `slurm_node.py`, `site_facts.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_slurm.py` | ported |
