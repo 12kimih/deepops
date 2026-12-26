@@ -44,6 +44,27 @@ groups:
           # evidence: never('host-evidence')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A rule that ends things left what it found, for the host has no name for whose it is
+      # (cluster_tools.forbidden): nothing is ended of an account without one. The
+      # directory not answering and an account that is gone look alike on the host.
+      - alert: RuleKnowsNoName
+        expr: sum by (instance, host) (rule_unnamed_accounts) > 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Rules on {{ $labels.host }} end nothing of accounts the host cannot name"
+          description: >-
+            A rule found what it ends and left it: the account has no name on
+            {{ $labels.host }}, so whether it is exempt is not known. Either the directory does
+            not answer there or the account is gone: `getent passwd LOGIN` of a person of the
+            directory and `systemctl status sssd` on the host tell which. The rules go on by
+            themselves once the names are back; of an account that is gone,
+            `journalctl -u host-evidence -u egress-policy-metrics` names the UID and
+            `ps -U UID -o pid,lstart,args` its processes, to end by hand.
+          # evidence: rows('Accounts without a name', 'rule_unnamed_accounts{host=%q}', '{rule} {value:count}', by='host')
+          evidence: "Accounts without a name: {{ with printf `rule_unnamed_accounts{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"rule\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
   # What people leave behind on a login node over time (roles/host_evidence,
   # cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md): each kind on its
   # own mode (login_leftovers_<kind>_mode). The host counts what is past a kind's threshold

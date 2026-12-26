@@ -245,6 +245,18 @@ class EgressMetricsTests(unittest.TestCase):
             self.assertEqual(sorted(pid for pid, _ in signalled), [200, 201, 202, 204, 206],
                              "no person is exempt: the old list changes nothing")  # fmt: skip
 
+    def test_nothing_is_ended_of_one_the_directory_does_not_name(self):
+        for entry in self.proc.iterdir():
+            if entry.name.isdigit():
+                (entry / "stat").write_text(f"{entry.name} (x) S 1 1 1 0 " + "0 " * 14 + "777 0\n")
+        em._NAMES[2000] = "2000"
+        with mock.patch.object(em.forbidden, "end", return_value=True) as end:
+            ended = em.end_tunnels(dict(CFG, tunnel_mode="enforce"), self.proc, lambda line: None)
+        self.assertEqual({e["user"] for e in ended}, {"dave"})
+        self.assertNotIn(200, [call.args[0] for call in end.call_args_list])
+        values = prom.parse(em.textfile(dict(CFG), TABLE, INBOUND, proc_root=self.proc, now=1700000000))
+        self.assertEqual(values[prom.key("rule_unnamed_accounts", rule="tunnel")], "1")
+
     def test_an_end_is_published_for_a_while_and_no_account_is_allowed_by_exemption(self):
         key = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="lt")
         old = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="gost")

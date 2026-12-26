@@ -77,6 +77,33 @@ class Act(unittest.TestCase):
         self.assertEqual(([i["what"] for i in ended], [i["what"] for i in left]), (["a"], ["b", "c"]))
         self.assertEqual(said, ["r: a of kim: ended", "r: b of lee: not ended: no", "r: c of kim: still there after SIGKILL"])  # fmt: skip
 
+    def test_nothing_is_ended_of_an_account_without_a_name(self):
+        """2026-12-26: a silent directory made an exempt administrator a number, and the
+        rule ended the processes of 2004, no name of the exempt."""
+        found = [
+            {"user": "2004", "what": "a"},
+            {"user": "kim", "what": "b"},
+            {"user": "2004", "what": "c"},
+            {"user": "2009", "what": "d", "listed": True},
+        ]
+        said = []
+        self.assertEqual(forbidden.act("report", "r", found, self.fail, said.append), ([], found))
+        self.assertEqual(forbidden.ended_series("r", [], {}, 1000), {}, "nothing stands still on report")
+        ended, left = forbidden.act("enforce", "r", found, lambda item: True, said.append)
+        self.assertEqual(([i["what"] for i in ended], [i["what"] for i in left]), (["b", "d"], ["a", "c"]))
+        forbidden.act("enforce", "r", found[:1], self.fail, said.append)
+        self.assertEqual(
+            [line for line in said if "no name" in line],
+            [
+                "r: nothing ended of UID 2004: no name here (the directory does not answer, or the account is gone)"
+            ],
+            "once a run",
+        )
+        self.assertEqual(forbidden.ended_series("other", [], {}, 1000), {})
+        self.assertEqual(
+            forbidden.ended_series("r", [], {}, 1000), {prom.key("rule_unnamed_accounts", rule="r"): 1}
+        )
+
     def test_an_end_is_published_until_it_is_old(self):
         def key(user):
             return prom.key(forbidden.SERIES, rule="r", user=user, process="x")

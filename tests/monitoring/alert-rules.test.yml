@@ -5304,6 +5304,27 @@ tests:
               summary: "The facts nvidia-smi gives of n1 its alerts state have not been read for 10 minutes"
               description: "host-evidence gets no answer from nvidia-smi, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host."
 
+  - name: rules that have no name for an account warn after 5 minutes, once a host
+    interval: 1m
+    input_series:
+      - series: 'rule_unnamed_accounts{host="n1", instance="n1:9100", rule="process-outside-job"}'
+        values: '2x8 _x20'
+      - series: 'rule_unnamed_accounts{host="n1", instance="n1:9100", rule="tunnel"}'
+        values: '1x8 _x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RuleKnowsNoName
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RuleKnowsNoName
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Accounts without a name: process-outside-job 2, tunnel 1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "Rules on n1 end nothing of accounts the host cannot name"
+              description: "A rule found what it ends and left it: the account has no name on n1, so whether it is exempt is not known. Either the directory does not answer there or the account is gone: `getent passwd LOGIN` of a person of the directory and `systemctl status sssd` on the host tell which. The rules go on by themselves once the names are back; of an account that is gone, `journalctl -u host-evidence -u egress-policy-metrics` names the UID and `ps -U UID -o pid,lstart,args` its processes, to end by hand."
+
   - name: host evidence that stopped warns after 10 minutes; one that never reported after 30
     interval: 1m
     input_series:

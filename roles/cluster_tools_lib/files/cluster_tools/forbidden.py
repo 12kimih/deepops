@@ -4,6 +4,7 @@
                                               whether it is gone (pidfd, judged again first)
     act(mode, rule, found, end_one, log)   -> (the ones ended, the ones left): FOUND ended on
                                               enforce, all of them left on report
+                                              or of nobody the host can name
     say(line)                              -> a line of what a run did, read or not
     ended_series(rule, ended, kept, now)   -> {series: when it was ended}, KEEP seconds long
     start_of(stat), running_for(stat, up)  -> a process's start time; how long it has run
@@ -24,7 +25,15 @@ alert that was there before.
 
 Each rule's MODE is the site's ("enforce" or "report": cluster_end_tunnels and the like, roles/
 deploy_defaults). No person is exempt (the jobs-only rule's own list
-aside, roles/node_user_policy), and the accounts outside the people's UIDs are never
+aside, roles/node_user_policy). Nothing is ended of anybody the host cannot name
+(accounts.unnamed: the directory does not answer, or for some only, or the account is
+gone): who is exempt is known by name, and until 2026-12-26 a silent directory made an
+exempt administrator a number, no name of the list, whose processes were ended. The run
+says so and publishes, while it is so,
+
+    rule_unnamed_accounts{rule}    the accounts RULE left alone for having no name
+
+which an alert reads (RuleKnowsNoName). The accounts outside the people's UIDs are never
 touched: the caller leaves them out of FOUND, and its JUDGE, asked again right
 before the signal, refuses anything that is no longer what it was. A process is signalled
 through a pidfd opened before that check, so nothing else can take the pid in between.
@@ -37,13 +46,14 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import enforcement, procfs, prom
+from . import accounts, enforcement, procfs, prom
 
 # How long a process has to end after SIGTERM before SIGKILL, and how often it is looked at.
 GRACE = 10.0
 POLL = 0.2
 WORKERS = 16  # how many are ended at a time
 SERIES = "rule_ended_timestamp_seconds"
+UNNAMED = "rule_unnamed_accounts"
 # How long an end is published: the alert that tells the person stands well within it.
 KEEP = 3600
 
@@ -116,14 +126,32 @@ def end(pid, start, judge, proc_root="/proc", grace=GRACE, clock=time.monotonic,
         os.close(fd)
 
 
+# {rule: the accounts without a name this run left alone} (act), for ended_series.
+_SPARED = {}
+
+
 def act(mode, rule, found, end_one, log):
     """Carry out RULE on FOUND (what this run found of it, each a mapping with "user" and
     "what"): on enforce END_ONE(item) ends each, WORKERS at a time (a unit's time is
     short and one may take twice GRACE), one that fails or stays being left; on report
-    all are left. (ended, left). Each end and each failure is one line to LOG."""
-    found = list(found)
-    if not found or not enforcement.acts(mode):
-        return [], found
+    all are left, and so is what is of an account without a name (accounts.unnamed), but
+    one that says it is "listed": known by its number from a list of the site's own.
+    (ended, left). Each end and each failure is one line to LOG, and the accounts
+    without a name are one."""
+    everything = list(found)
+    if not everything or not enforcement.acts(mode):
+        return [], everything
+    spared, found = [], []
+    for item in everything:
+        (spared if accounts.unnamed(item["user"]) and not item.get("listed") else found).append(item)
+    said = _SPARED.setdefault(rule, set())
+    news = {i["user"] for i in spared} - said
+    if news:
+        said |= news
+        log(
+            f"{rule}: nothing ended of UID {', '.join(sorted(news, key=int))}: no name here"
+            " (the directory does not answer, or the account is gone)"
+        )
 
     def attempt(item):
         try:
@@ -136,14 +164,16 @@ def act(mode, rule, found, end_one, log):
     for item, (_, said) in zip(found, results):
         log(f"{rule}: {item['what']} of {item['user']}: {said}")
     return ([i for i, (done, _) in zip(found, results) if done],
-            [i for i, (done, _) in zip(found, results) if not done])  # fmt: skip
+            spared + [i for i, (done, _) in zip(found, results) if not done])  # fmt: skip
 
 
 def ended_series(rule, ended, kept, now):
     """{series key: when}: the ends of RULE to publish: those of this run (ENDED, each the
     labels of one: user, process and, for a card, device) at NOW, and those KEPT (the
-    producer's last textfile, prom.parse) younger than KEEP seconds."""
-    out = {}
+    producer's last textfile, prom.parse) younger than KEEP seconds. With them the count
+    of the accounts without a name RULE left alone in this run (act)."""
+    spared = _SPARED.pop(rule, None)
+    out = {prom.key(UNNAMED, rule=rule): len(spared)} if spared else {}
     for key, at in kept.items():
         name, labels = key
         if name == SERIES and dict(labels).get("rule") == rule and 0 <= now - float(at) < KEEP:

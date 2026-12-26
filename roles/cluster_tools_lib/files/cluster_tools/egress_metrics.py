@@ -61,14 +61,13 @@ import getopt
 import ipaddress
 import json
 import os
-import pwd
 import re
 import sys
 import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, enforcement, forbidden, proc, procfs, prom, unix_http
+from . import accounts, config, enforcement, forbidden, proc, procfs, prom, unix_http
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import read_textfile, write_atomic
@@ -580,10 +579,7 @@ def user_name(uid):
     if not isinstance(uid, int):
         return str(uid)
     if uid not in _NAMES:
-        try:
-            _NAMES[uid] = pwd.getpwuid(uid).pw_name
-        except KeyError:  # not in the directory (any more)
-            _NAMES[uid] = str(uid)
+        _NAMES[uid] = accounts.name_of(uid)
     return _NAMES[uid]
 
 

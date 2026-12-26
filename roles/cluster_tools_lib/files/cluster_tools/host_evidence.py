@@ -200,6 +200,7 @@ from pathlib import Path
 
 from . import (accounts, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
+from .accounts import name_of
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -314,15 +315,6 @@ def load_config(path):
     if cfg.get("login_load"):
         cfg["login_load"] = login_load.config(cfg["login_load"], path)
     return cfg
-
-
-def name_of(uid):
-    import pwd
-
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
 
 
 # {part: whether every command of it answered} of this run (answer()).
@@ -456,8 +448,8 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
 
     def end_one(item):
         def judge():
-            if not barred(item["pid"]):
-                raise PermissionError(f"process {item['pid']} is a job's or an exempt account's now")
+            if barred(item["pid"]) != item["user"]:
+                raise PermissionError(f"process {item['pid']} is a job's, an exempt or another account's now")
 
         return forbidden.end(item["pid"], item["start"], judge, root, **how)
 

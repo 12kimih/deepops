@@ -68,6 +68,26 @@ def is_person(uid, first=None, last=None, services=None):
     return first <= uid <= last and uid not in (service_uids() if services is None else services)
 
 
+def name_of(uid):
+    """The login of UID, or UID as text while this host cannot name it (unnamed)."""
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def unnamed(user):
+    """Whether USER (name_of's answer) is a number that stands for a login nobody gave: whose
+    it is is not known, so no rule may act on it (an exempt login is known by its name).
+
+    Why there is none cannot be told here. Python's KeyError, the errno of getpwuid_r and
+    nss_sss itself say "no such account" for one the directory has never heard of and for
+    one it holds while sssd is out of reach alike (2026-12-26, sssd's directory hidden
+    from a process: NSS_STATUS_NOTFOUND, errno 0), and sssd does so for one it has not
+    cached while its server is away. A login of digits alone is none useradd(8) makes."""
+    return user.isdigit()
+
+
 def home_owner(path, first=None, last=None, services=None):
     """The passwd entry of the person (is_person, by FIRST, LAST and SERVICES) whose home
     directory PATH is, None for any other path. The account is asked for by PATH's last

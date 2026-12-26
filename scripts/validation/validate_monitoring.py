@@ -214,9 +214,9 @@ SOURCES = {
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the GPU diagnostics between jobs (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
-    # What a rule ended on its own, each by the check that found it (cluster_tools.forbidden:
-    # host_evidence, egress_metrics).
-    "rule_ended": r"rule_ended_timestamp_seconds",
+    # What a rule ended on its own, and whom it left for having no name, each by the check
+    # that found it (cluster_tools.forbidden: host_evidence, egress_metrics).
+    "rule_ended": r"rule_(ended_timestamp_seconds|unnamed_accounts)",
     "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
     # The disk under each measured mount and the services' I/O on it (roles/io_usage): one
     # series per measured mount, none where io_fairness_models names none.

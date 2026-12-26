@@ -269,6 +269,23 @@ class Run(unittest.TestCase):
         self.assertEqual(values, {ended: int(NOW)})
         self.assertTrue(any("ended" in line for line in self.lines))
 
+    def test_nothing_is_ended_of_one_the_directory_does_not_name(self):
+        """Whose editor's server a process is goes by the home of its account: with no answer
+        a server was an idle program. One whose login has ended is on the site's own list."""
+        self.seed()
+        unnamed = prom.key("rule_unnamed_accounts", rule=ll.RULE)
+        with mock.patch.object(ll.forbidden, "end", return_value=True) as end:
+            c = cfg(str(self.path))
+            c["modes"].update(idle="enforce", former="enforce")
+            values = ll.run(c, {}, NOW, log=self.lines.append, proc_root=self.h.proc, present_now=lambda _: {}, names=str)  # fmt: skip
+            end.assert_not_called()
+            self.assertEqual(values.pop(unnamed), 1)
+            self.assertEqual(list(values.values()), [2])
+            c["ended_logins"] = {str(UID): "2000-01-01"}
+            values = ll.run(c, {}, NOW, log=self.lines.append, proc_root=self.h.proc, present_now=lambda _: {}, names=str)  # fmt: skip
+        self.assertEqual(sorted(call.args[0] for call in end.call_args_list), [10, 11])
+        self.assertNotIn(unnamed, values)
+
     def test_enforce_waits_for_one_who_logged_in_meanwhile(self):
         self.seed()
         answers = iter([{}, {UID: ["9"]}])

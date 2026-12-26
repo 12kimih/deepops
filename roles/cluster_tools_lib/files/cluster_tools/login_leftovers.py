@@ -84,6 +84,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from . import accounts, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
+from .accounts import name_of
 from .config import ConfigError
 from .procfs import read as _read
 
@@ -469,13 +470,6 @@ def nudge(parent, proc_root="/proc"):
         os.close(fd)
 
 
-def name_of(uid):
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
-
-
 def run(
     cfg,
     kept,
@@ -559,7 +553,9 @@ def end_login(rule, f, user, proc_root, log, **how):
 
         return forbidden.end(p.pid, p.start, judge, proc_root, **how)
 
-    items = [{"proc": p, "user": user, "what": f"{f.kind}: {p.comm} (pid {p.pid}), {f.reason}"}
+    # Whose login has ended is on the site's list by number: the directory may know it no more.
+    listed = f.kind == "former"
+    items = [{"proc": p, "user": user, "listed": listed, "what": f"{f.kind}: {p.comm} (pid {p.pid}), {f.reason}"}
              for p in reversed(f.procs)]  # fmt: skip
     _, left = forbidden.act(enforcement.ENFORCE, rule, items, end_one, log)
     return not left

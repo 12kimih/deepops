@@ -612,6 +612,16 @@ Evidence: Units, Host up for.
 
 Why: The unit installed, never a success: the alert above has no timestamp to compare.
 
+### RuleKnowsNoName
+
+Rules on {host} end nothing of accounts the host cannot name (severity `warning`, after `5m`)
+
+A rule found what it ends and left it: the account has no name on {host}, so whether it is exempt is not known. Either the directory does not answer there or the account is gone: `getent passwd LOGIN` of a person of the directory and `systemctl status sssd` on the host tell which. The rules go on by themselves once the names are back; of an account that is gone, `journalctl -u host-evidence -u egress-policy-metrics` names the UID and `ps -U UID -o pid,lstart,args` its processes, to end by hand.
+
+Evidence: Accounts without a name.
+
+Why: A rule that ends things left what it found, for the host has no name for whose it is (cluster_tools.forbidden): nothing is ended of an account without one. The directory not answering and an account that is gone look alike on the host.
+
 ### LoginLeftoverProcess
 
 {user} left {process} process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)
