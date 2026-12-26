@@ -109,7 +109,7 @@ def cases():
     add("stopped by the service manager", [(30, rows()), (30, rows(2))], STOPPED)
     add("silent for too long", [(30, rows())], "pause 1500", {"stall_seconds": 1})
     add("silent from the start", [], "pause 1500", {"stall_seconds": 1})
-    add("a silence of nothing", [(30, rows())], keys={"stall_seconds": 0}, uncaught="nfsd-usage")
+    add("a silence of nothing", [(30, rows())], keys={"stall_seconds": 0})
     spaced = {"mountinfo": MOUNTINFO + "64 29 8:17 / /srv/my\\040data rw - xfs z rw\n"}
     add("a mount with a space", [(30, rows())], keys={"mounts": ["/srv/my data"]}, files=spaced)
     add("no print at all", [])
@@ -199,10 +199,12 @@ def cases():
 
 
 BREAKS = [
+    ('nfsd_usage', 'unescape_mount(fields[4])', 'fields[4]'),
+    ('nfsd_usage', 'cfg.get("stall_seconds", STALL) < 1', 'cfg.get("stall_seconds", STALL) < 0'),
     ("nfsd_usage", '"Time nfsd threads spent on the requests.", 1e-9', '"Time nfsd threads spent on the requests.", 1e-6'),
     ("nfsd_usage", 'struct.pack("<I", value)', 'struct.pack(">I", value)'),
     ("nfsd_usage", 'f"{value >> 20}:{value & 0xFFFFF}"', 'f"{value >> 20}:{value & 0xFF}"'),
-    ("nfsd_usage", "fields[4] in mounts", "fields[4] in mounts and fields[2] not in out and '0:' not in fields[2]"),
+    ("nfsd_usage", "unescape_mount(fields[4])) in mounts", "unescape_mount(fields[4])) in mounts and '0:' not in fields[2]"),
     ("nfsd_usage", "            return str(uid)", "            cache[uid] = str(uid)"),
     ("nfsd_usage", ":.9g}", ":.6g}"),
     ("nfsd_usage", "host = ip or \"unknown\"", "host = ip"),
@@ -210,6 +212,6 @@ BREAKS = [
     ("nfsd_usage", "            remove(cfg[\"textfile\"])", "            pass"),
     ("nfsd_usage", "lambda *_: sys.exit(0)", "lambda *_: sys.exit(1)"),
     ("nfsd_usage", "elif time.time() - started >= once:", "elif time.time() - started > 2 * once:"),
-    ("nfsd_usage", 'cfg.get("stall_seconds", STALL)', "STALL if once else 2"),
+    ("nfsd_usage", 'silence=cfg.get("stall_seconds", STALL)', "silence=STALL if once else 2"),
     ("proc", 'signal.SIGTERM)\n            except', 'signal.SIGKILL)\n            except'),
 ]  # fmt: skip

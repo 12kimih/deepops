@@ -27,29 +27,68 @@ pub(super) const NO_DATE: &str = "-";
 /// Names tried for a new list before its directory is given up.
 const TRIES: usize = 10;
 
-/// A path on one line: backslash, tab and newline escaped.
+/// A path on one line, whoever reads or shows it: a backslash, a tab, a newline and a carriage
+/// return as `\\`, `\t`, `\n` and `\r`; any other control character, and the two separators
+/// Python ends a line at, as `\xNN` or `\uNNNN`, so no name steers a terminal either.
 pub(super) fn escape(path: &str) -> String {
-    // BUG(port): a carriage return stays, and a list is read with it as a line's end.
-    path.replace('\\', "\\\\")
-        .replace('\t', "\\t")
-        .replace('\n', "\\n")
-}
-
-pub(super) fn unescape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match (c, c == '\\') {
-            (_, true) => match chars.next() {
-                Some('t') => out.push('\t'),
-                Some('n') => out.push('\n'),
-                Some(other) => out.push(other),
-                None => out.push('\\'),
-            },
-            (c, false) => out.push(c),
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\0'..='\x1f' | '\x7f'..='\u{9f}' => {
+                out.extend(["\\x", &format!("{:02x}", u32::from(c))]);
+            }
+            '\u{2028}' | '\u{2029}' => {
+                out.extend(["\\u", &format!("{:04x}", u32::from(c))]);
+            }
+            c => out.push(c),
         }
     }
     out
+}
+
+/// The character that so many digits after an `x` or a `u` stand for, and what follows them.
+fn numbered(text: &str, digits: usize) -> Option<(char, &str)> {
+    let (number, rest) = text.split_at_checked(digits)?;
+    let plain = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let number = Some(number).filter(|number| number.bytes().all(plain))?;
+    let c = u32::from_str_radix(number, 16)
+        .ok()
+        .and_then(char::from_u32);
+    Some((c?, rest))
+}
+
+/// The path [`escape`] wrote; a backslash before anything else is that alone.
+pub(super) fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, tail)) = rest.split_once('\\') {
+        out.push_str(before);
+        let mut chars = tail.chars();
+        let Some(c) = chars.next() else {
+            out.push('\\');
+            return out;
+        };
+        let after = chars.as_str();
+        let long = match c {
+            'x' => numbered(after, 2),
+            'u' => numbered(after, 4),
+            _ => None,
+        };
+        let short = match c {
+            't' => '\t',
+            'n' => '\n',
+            'r' => '\r',
+            other => other,
+        };
+        let (c, after) = long.unwrap_or((short, after));
+        out.push(c);
+        rest = after;
+    }
+    out + rest
 }
 
 /// A unit as the run says it: a folder with its files counted.
@@ -249,10 +288,13 @@ mod tests {
 
     #[test]
     fn an_escaped_path_comes_back() {
-        for path in ["a\\b", "tab\tand\nline", "\\", "\\n", "학습"] {
+        let odd = "a\rb\u{b}c\u{1c}d\u{85}e\u{2028}f\u{2029}\u{1b}[31m\\x41\\u0041";
+        for path in ["a\\b", "tab\tand\nline", "\\", "\\n", "학습", odd] {
             let line = escape(path);
-            assert!(!line.contains(['\t', '\n']));
+            assert_eq!(ct_text::text::lines(&line), [line.as_str()]);
+            assert!(!line.contains(char::is_control));
             assert_eq!(unescape(&line), path);
         }
+        assert_eq!(unescape("\\xz\\u12\\q\\"), "xzu12q\\");
     }
 }

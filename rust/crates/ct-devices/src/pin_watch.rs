@@ -121,8 +121,6 @@ fn pins(directory: &str) -> (Vec<Pin>, Vec<String>) {
 }
 
 fn is_digest(text: &str) -> bool {
-    // BUG(port): a newline at the end passes, as `$` of a pattern lets it, and never matches.
-    let text = text.strip_suffix('\n').unwrap_or(text);
     text.len() == 64
         && text
             .bytes()

@@ -66,6 +66,12 @@ directory gives every node the same answer by every path.
    +cluster_admins ALL=(ALL:ALL) ALL
    ```
 
+On Ubuntu 26.04 `sudo` is sudo-rs, which reads no netgroup: it passes over the rule, and
+nobody in the netgroup has sudo. The role then switches the host to the original sudo,
+which Ubuntu installs and supports beside it (`update-alternatives --set sudo
+/usr/bin/sudo.ws`), before it writes the rule, and back to the distribution's own once
+`cluster_sudoers_netgroup` is empty (`cluster_sudoers_original_sudo`).
+
 The rule **requires a password by default** (`cluster_sudoers_nopasswd: false`). Set
 `cluster_sudoers_nopasswd: true` only where the `sudo -v` check above fails.
 

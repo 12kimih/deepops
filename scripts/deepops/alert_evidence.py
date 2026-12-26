@@ -73,6 +73,7 @@ DASHBOARDS = {
     "ingress-policy.yml": "hosts()",
     "io-usage.yml": "storage()",
     "ldap-server.yml": None,
+    "log-search.yml": None,  # its dashboard is in the logs' organisation, whose number the site's Grafana gave it
     "maintenance-window.yml": None,
     "monitoring.yml": None,
     "node-recovery.yml": "hosts()",

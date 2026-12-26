@@ -1,17 +1,18 @@
 ---
 # The host firewall's nftables tables: roles/nft_table loads each, roles/egress_policy
-# (what users reach outside) and roles/ingress_policy (what reaches the host) write them.
-# One record for both policies, on Ubuntu 24.04 and Rocky
-# Linux 9, which ship the same nftables (1.0.9). From the upstream conformance
-# audit of 2026-12-06 (os-base group, "Firewall"). No changelog was read: release_notes
-# names nft(8).
+# (what users reach outside), roles/ingress_policy (what reaches the host) and
+# roles/nat_gateway (what the cluster's hosts reach through one of them) write them. One
+# record for the three, on Ubuntu 24.04 and Rocky Linux 9 (nftables 1.0.9), Ubuntu 26.04
+# (1.1.6) and Rocky Linux 10 (1.1.5). From the upstream conformance audit of 2026-12-06
+# (os-base group, "Firewall"); the newer two read on 2026-12-26, with nat_gateway. No
+# changelog was read: release_notes names nft(8).
 upstreams:
   - name: nftables
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9]
-    roles: [nft_table, egress_policy, ingress_policy]
-    packages: {ubuntu-24.04: nftables, rocky-9: nftables}
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [nft_table, egress_policy, ingress_policy, nat_gateway]
+    packages: {ubuntu-24.04: nftables, ubuntu-26.04: nftables, rocky-9: nftables, rocky-10: nftables}
     upstream: 'git https://git.netfilter.org/nftables v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
     documents:
@@ -19,6 +20,10 @@ upstreams:
       - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), read: 2026-12-06}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-06}
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_firewalls_and_packet_filters/getting-started-with-nftables_firewall-packet-filters, title: "Red Hat Enterprise Linux 9, Getting started with nftables", read: 2026-12-13}
+      - {url: "man:nft(8)", title: "nft(8), nftables 1.1.6-1 (Ubuntu 26.04) and 1.1.5-6.el10_2 (Rocky Linux 10.3)", read: 2026-12-26}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables, title: "RHEL 10: Configure NAT using nftables", read: 2026-12-26}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-creating_and_managing_nftables_tables_chains_and_rules, title: "RHEL 10: Create and manage nftables tables, chains, and rules", read: 2026-12-26}
+      - {url: "man:tc-cake(8)", title: "tc-cake(8), iproute2 6.19.0 (Ubuntu 26.04) and iproute-tc 7.0.0 (Rocky Linux 10.3)", read: 2026-12-26}
     requirements:
       - id: atomic-replace
         text: nft -f swaps in the whole file in one step; the table may have to exist first; flush table does not flush sets. Each ruleset creates, deletes and defines its table in one file, so its sets are replaced too.
@@ -32,7 +37,7 @@ upstreams:
         verdict: conforms
       - id: boot-order
         text: Load before the network comes up, as nftables.service does (Before=network-pre.target, DefaultDependencies=no).
-        source: "observed: the packaged nftables.service, nftables 1.0.9-1ubuntu0.1"
+        source: "observed: the packaged nftables.service, nftables 1.0.9-1ubuntu0.1 (Ubuntu 24.04), the same file in 1.1.6-1 (26.04, 2026-12-26)"
         code: [roles/nft_table/templates/nft-table.service.j2#Before=network-pre.target]
         verdict: conforms
       - id: own-table
@@ -52,12 +57,12 @@ upstreams:
         verdict: conforms
       - id: nftables-service
         text: nftables.service's config begins with flush ruleset and its ExecStop is nft flush ruleset; the table units are After=, PartOf= and WantedBy nftables.service, so they load again after it starts.
-        source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1"
+        source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1 (Ubuntu 24.04) and 1.1.6-1 (26.04, 2026-12-26)"
         code: [roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
         verdict: conforms
       - id: nftables-service-redhat
         text: Red Hat's nftables.service loads /etc/sysconfig/nftables.conf, which as packaged holds no rule and no flush; its ExecStop is nft flush ruleset and its ExecReload begins with one, so it is masked there too, or the table units follow it.
-        source: "observed: the packaged nftables.service and /etc/sysconfig/nftables.conf, nftables-1.0.9-6.el9_7"
+        source: "observed: the packaged nftables.service and /etc/sysconfig/nftables.conf, nftables-1.0.9-6.el9_7 and 1.1.5-6.el10_2 (2026-12-26)"
         code: ["roles/nft_table/tasks/main.yml#Keep the distribution's nftables.service from flushing every table", roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
         verdict: conforms
       - id: flush-others
@@ -76,12 +81,20 @@ upstreams:
         code: [roles/ingress_policy/templates/ingress-policy.nft.j2#socket cgroupv2 level 1, "roles/ingress_policy/tasks/present.yml#Refuse people's sockets without cgroup v2", "roles/nft_table/templates/nft-table.service.j2#Wants={{ slices"]
         verdict: conforms
       - id: dynamic-sets
-        text: The ingress SSH limit uses meter, which nft(8) 1.0.9 does not document; it documents dynamic sets with add and update (as the egress table uses).
-        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
-        code: [roles/ingress_policy/templates/ingress-policy.nft.j2]
-        verdict: open
-        finding: os-base F6
-        until: 2027-01-05
+        text: 'A limit per address is a dynamic set filled from the packet path: a set with "flags dynamic" and a size, and the set statement "update @setname { expression [timeout timeout] ... }" with a limit for each element. nft(8) documents no `meter` (1.0.9, 1.1.5, 1.1.6), whose set also kept every address it had ever seen: the ingress SSH limit and the egress limits use sets of their own with a timeout.'
+        source: "man:nft(8)"
+        code: ["roles/ingress_policy/templates/ingress-policy.nft.j2#update @ssh_new4", "roles/egress_policy/templates/egress-policy.nft.j2#update @connection_user4"]
+        verdict: conforms
+      - id: masquerade
+        text: '"Masquerading automatically uses the IP address of the outgoing interface": a postrouting chain of type nat (priority 100, srcnat) with an oifname rule, whose name must be the interface''s real one ("alternative names (altname) are not supported"), and net.ipv4.ip_forward on in a sysctl.d file. The role takes the interface of the default route from the facts, and masquerades only what comes from the cluster''s networks.'
+        source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables
+        code: [roles/nat_gateway/templates/nat-gateway.nft.j2#masquerade, roles/nat_gateway/defaults/main.yml#nat_gateway_external_interface, "roles/nat_gateway/tasks/present.yml#Forward between the host's interfaces"]
+        verdict: conforms
+      - id: cake
+        text: 'CAKE shares a line by host: "dual-srchost: Flows are defined by the 5-tuple, and fairness is applied first over source addresses, then over individual flows. Good for use on egress traffic from a LAN to the internet", dual-dsthost the same by destination for what comes in, and "nat: Instructs Cake to perform a NAT lookup before applying flow-isolation rules". What arrives passes an ifb device, "ingress" telling CAKE so. Only at a bandwidth below the line''s does the queue build here.'
+        source: "man:tc-cake(8)"
+        code: [roles/nat_gateway/templates/nat-gateway-fair-share.service.j2#dual-srchost, roles/nat_gateway/defaults/main.yml#nat_gateway_fair_share_mbit]
+        verdict: conforms
     assumptions:
       - id: skuid
         kind: other
@@ -90,18 +103,24 @@ upstreams:
         code: [roles/egress_policy/defaults/main.yml#egress_policy_restricted_uids]
       - id: packaged-flush
         kind: config-path
-        text: The packaged /etc/nftables.conf begins with flush ruleset.
-        source: "observed: the packaged /etc/nftables.conf, nftables 1.0.9-1ubuntu0.1"
+        text: Ubuntu's packaged /etc/nftables.conf begins with flush ruleset.
+        source: "observed: the packaged /etc/nftables.conf, nftables 1.0.9-1ubuntu0.1 (24.04) and 1.1.6-1 (26.04, 2026-12-26)"
         code: [roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
       - id: postinst-try-restart
         kind: maintainer-script
         text: An nftables upgrade try-restarts nftables.service, only while it is active.
         source: "observed: /var/lib/dpkg/info/nftables.postinst, nftables 1.0.9-1ubuntu0.1"
         code: [roles/nft_table/templates/nft-table.service.j2]
+      - id: tc-package
+        kind: other
+        text: 'tc and its CAKE are iproute2''s on Ubuntu and iproute-tc''s on Rocky Linux; the kernel modules (sch_cake, ifb, act_mirred, cls_matchall) are in kernel-modules-core on Rocky Linux 9 and 10, which every install has.'
+        source: "observed: the BaseOS file lists of Rocky Linux 9.9 and 10.3 (2026-12-26)"
+        code: [roles/nat_gateway/tasks/fair_share_present.yml#Install tc]
     commands:
       - {command: "a user's TCP connection to an outside host on port 8080 (refused at once)", needs: [atomic-replace, check-first, boot-order]}
       - {command: "a user's TCP connection to an outside host on port 443 (connects)", needs: [atomic-replace, check-first, own-table]}
     own_settings:
+      nat_gateway_fair_share: "deepops' switch for sharing the line by host (CAKE, cake); no nftables capability"
       ingress_policy_mac_binding: "deepops' own policy (address to MAC binding in nftables tables it writes); no upstream switch"
       ingress_policy_arp_strict: "deepops' hardening choice of three kernel sysctls (arp_ignore, arp_announce, send_redirects); ip-sysctl not read for this record"
       ingress_policy_neighbour_metrics: "deepops' own metrics (cluster_tools.neighbour_metrics)"

@@ -78,6 +78,11 @@ upstreams:
         verdict: open
         finding: os-base OSU-2
         until: 2027-01-05
+      - id: reboot-program-environment
+        text: slurmd starts RebootProgram with SLURM_NODE_NAME alone in its environment (_rpc_reboot, run_args.env), and dpkg stops at "PATH is not set", so deepops-reboot sets one.
+        source: "observed: Slurm 26.11.1's src/slurmd/slurmd/req.c, and `env -i sh -c 'dpkg --configure -a'` on Ubuntu 24.04 and 26.04"
+        code: ["roles/os_updates/templates/deepops-reboot.j2#export PATH="]
+        verdict: conforms
       - id: reexec-hang
         text: The held list's reason "a daemon-reexec from an unattended upgrade can leave systemd hung" rests on experience; no upstream page read says so (libc6's postinst does run systemctl daemon-reexec on every upgrade).
         source: "observed: /var/lib/dpkg/info/libc6:amd64.postinst, Ubuntu 24.04"
@@ -244,6 +249,7 @@ upstreams:
     release_notes: https://dnf.readthedocs.io/en/latest/release_notes.html
     documents:
       - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic (configuration file sections), read: 2026-12-11}
+      - {url: https://dnf.readthedocs.io/en/latest/command_ref.html, title: "DNF Command Reference (upgrade, --refresh, --comment)", read: 2026-12-26}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html, title: DNF needs-restarting Plugin, read: 2026-12-16}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html, title: DNF post-transaction-actions Plugin, read: 2026-12-16}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/automatic.rst, title: "DNF Automatic, dnf 4.20.0 (Rocky Linux 10)", read: 2026-12-26}
@@ -280,6 +286,11 @@ upstreams:
         text: 'post-transaction-actions runs "package_filter:transaction_state:command" lines of the .action files under /etc/dnf/plugins/post-transaction-actions.d/; "any duplicate commands will be removed and each command will only be executed once per transaction", so a filter of every package starts one measurement.'
         source: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html
         code: ["roles/os_updates/tasks/metrics.yml#Measure again after every dnf transaction"]
+        verdict: conforms
+      - id: full-upgrade
+        text: 'dnf upgrade "Updates each package to the latest version that is both available and resolvable"; --refresh "Set metadata as expired before running the command"; --comment "Add a comment to the transaction history". The rolling update''s reboot runs it so on the RHEL family; the packages dnf-automatic holds back are in its own configuration, which dnf does not read.'
+        source: https://dnf.readthedocs.io/en/latest/command_ref.html
+        code: ["roles/os_updates/templates/deepops-upgrade.j2#deepops-upgrade \"$@\" upgrade", "roles/os_updates/tasks/redhat.yml#Install the full upgrade and Slurm's reboot program"]
         verdict: conforms
     assumptions:
       - id: el9-options

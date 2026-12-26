@@ -472,6 +472,8 @@ class Blocks(unittest.TestCase):
             self.assertIn(board["uid"], blocks.DASHBOARDS, f"say what {board['title']} shows")
         # Every form a cluster may get (grafana_dashboard_forms): its own line, by its title.
         for path in sorted((Path(__file__).resolve().parents[2] / "src/dashboards").glob("*.json")):
+            if path.name == "log-search.json":
+                continue  # the administrators' alone, in no folder a person opens (roles/log_search)
             board = json.loads(path.read_text())
             self.assertTrue(blocks.said_of(board), f"say what {board['title']} ({path.name}) shows")
         local = blocks.dashboards(dict(site, services={"dashboard": True, "dashboards": [

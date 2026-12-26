@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import platform_images  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
+
 PARSER = r"""#!/usr/bin/env python3
 import re, sys
 state, flag, path = sys.argv[0] + ".loaded", sys.argv[1], sys.argv[-1]
@@ -162,6 +166,22 @@ class Role(unittest.TestCase):
         ):
             done = self.play(profiles)
             self.assertNotEqual(done.returncode, 0, profiles)
+
+
+class Bubblewrap(unittest.TestCase):
+    def test_one_profile_named_bwrap_on_each_platform(self):
+        """roles/bubblewrap: Ubuntu 26.04's apparmor package ships a profile bwrap for
+        /usr/bin/bwrap, in a file of another name; the role writes its own only where none
+        does, and records only what it wrote."""
+        own = [{"file": "bwrap", "program": "/usr/bin/bwrap"}]
+        expected = {"ubuntu-24.04": (own, True), "ubuntu-26.04": ([{"file": "bwrap-userns-restrict"}], False)}
+        for platform, (profiles, recorded) in expected.items():
+            facts = platform_images.PLATFORMS[platform]["facts"]
+            variables = {**role_variables("bubblewrap"), "ansible_facts": {**facts, "os_family": "Debian"}}
+            with self.subTest(platform=platform):
+                self.assertEqual(render("{{ _bubblewrap_profiles }}", variables), profiles)
+                items = render("{{ bubblewrap_items }}", variables)
+                self.assertEqual("file:/etc/apparmor.d/bwrap" in items, recorded)
 
 
 APPARMOR_PARSER = shutil.which("apparmor_parser", path="/usr/sbin:/sbin:/usr/bin")

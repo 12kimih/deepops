@@ -24,6 +24,14 @@
 # cluster_sudoers_local_groups below to keep that group in step.
 cluster_sudoers_netgroup: ""
 
+# Ubuntu 26.04's sudo is sudo-rs, which reads the same /etc/sudoers but no netgroup
+# ("netgroups are not supported yet": it skips the rule, and nobody in the netgroup has
+# sudo). The original sudo is installed beside it as sudo.ws and supported there, so a
+# host whose administrators come from a netgroup runs that one, by the distribution's own
+# switch (update-alternatives); without a netgroup the distribution's choice stands.
+# true: the original either way. Of no effect where the original is the platform's own.
+cluster_sudoers_original_sudo: "{{ cluster_sudoers_netgroup | length > 0 }}"
+
 # The local groups the administrators are in: the group the stock `%sudo` rule grants
 # (deepops_admin_group, roles/deepops_paths: sudo, wheel on the RHEL family; list it as
 # "{{ deepops_admin_group }}", never by name), the path that still works when the
@@ -107,6 +115,7 @@ cluster_sudoers_keep:
 # default; a wrong password where the distribution's sudoers turns mail_badpass on, as
 # Ubuntu's does). true leaves sudo's own settings. On a host with no mail program each
 # such attempt only logs that the mailer could not be run, so a site that keeps none
-# sets false: sudo is told to send no mail (Defaults !mailerpath, sudoers(5)) in a file
-# of its own, which goes when this is true again.
+# sets false: sudo is told to send no mail (Defaults !mailerpath, sudoers(5); sudo-rs
+# never sends any and passes over the line) in a file of its own, which goes when this
+# is true again.
 cluster_sudoers_mail: true

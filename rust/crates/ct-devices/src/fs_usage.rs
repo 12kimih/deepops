@@ -29,7 +29,7 @@ use ct_text::number::float;
 use ct_text::text::of_file;
 
 use crate::io_usage::make_parent;
-use crate::probe::{Asked, Probe, STALL};
+use crate::probe::{Asked, Probe, Silence};
 use crate::said::unforeseen;
 use host::{Host, Mounts};
 use tally::{Counts, Tally};
@@ -85,7 +85,7 @@ struct Config {
     filesystems: Vec<String>,
     host: Host,
     mountinfo: String,
-    stall_seconds: i64,
+    stall: Silence,
     grace_seconds: i64,
 }
 
@@ -129,12 +129,18 @@ impl Config {
         }
         let text = |key| config.get(key).text().to_owned();
         let or = |key, usual: &str| config.get(key).as_str().unwrap_or(usual).to_owned();
-        let config = Config {
+        let filesystems: Vec<String> = listed.iter().map(|kind| kind.text().to_owned()).collect();
+        if magics(&filesystems).len() > MAGIC_SLOTS {
+            return Err(wrong(&format!(
+                "the program watches at most {MAGIC_SLOTS} kinds of filesystem"
+            )));
+        }
+        Ok(Config {
             bpftrace: text("bpftrace"),
             program: text("program"),
             textfile: text("textfile"),
             state_file: text("state_file"),
-            filesystems: listed.iter().map(|kind| kind.text().to_owned()).collect(),
+            filesystems,
             host: Host {
                 cgroup_root: or("cgroup_root", "/sys/fs/cgroup"),
                 proc_root: or("proc_root", "/proc"),
@@ -142,33 +148,15 @@ impl Config {
                 squeue: or("squeue", "squeue"),
             },
             mountinfo: or("mountinfo", "/proc/self/mountinfo"),
-            stall_seconds: config.get("stall_seconds").as_int().unwrap_or(STALL),
+            stall: Silence::of(path, &config)?,
             grace_seconds: config.get("grace_seconds").as_int().unwrap_or(GRACE),
-        };
-        if config.magics().len() > MAGIC_SLOTS {
-            return Err(wrong(&format!(
-                "the program watches at most {MAGIC_SLOTS} kinds of filesystem"
-            )));
-        }
-        Ok(config)
-    }
-
-    /// The magics of the watched filesystems, each once, in their order.
-    fn magics(&self) -> Vec<String> {
-        let mut found: Vec<String> = Vec::new();
-        for magic in self.filesystems.iter().filter_map(|kind| magic(kind)) {
-            let magic = magic.to_string();
-            if !found.contains(&magic) {
-                found.push(magic);
-            }
-        }
-        found
+        })
     }
 
     fn probe(&self, level: &str, magics: &[String]) -> Result<Probe, Failure> {
         let arguments = [self.program.as_str(), level].into_iter();
         let arguments: Vec<&str> = arguments.chain(magics.iter().map(String::as_str)).collect();
-        Probe::start(NAME, &self.bpftrace, &arguments, self.stall_seconds)
+        Probe::start(NAME, &self.bpftrace, &arguments, self.stall)
     }
 
     fn save(&self, tally: &Tally) -> Result<(), Failure> {
@@ -228,6 +216,18 @@ fn watch(config: &Config) -> Result<u8, Failure> {
     Err(done)
 }
 
+/// The magics of the watched filesystems, each once, in their order.
+fn magics(filesystems: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for magic in filesystems.iter().filter_map(|kind| magic(kind)) {
+        let magic = magic.to_string();
+        if !found.contains(&magic) {
+            found.push(magic);
+        }
+    }
+    found
+}
+
 /// The state an earlier run left; nothing where it is not there or is damaged.
 fn load(path: &Path) -> Json {
     let text = fs::read(path).ok().and_then(|bytes| of_file(bytes).ok());
@@ -239,7 +239,7 @@ fn load(path: &Path) -> Json {
 fn write_each(config: &Config, tally: &mut Tally) -> Failure {
     let mut each = || -> Result<(), Failure> {
         stoppable()?;
-        let (level, magics) = (config.host.job_level(), config.magics());
+        let (level, magics) = (config.host.job_level(), magics(&config.filesystems));
         loop {
             let mut probe = config.probe(&level, &magics)?;
             loop {
@@ -264,7 +264,7 @@ fn write_each(config: &Config, tally: &mut Tally) -> Failure {
 fn once(config: &Config, seconds: i64) -> Result<u8, Failure> {
     let mut tally = Tally::default();
     stoppable()?;
-    let (level, magics) = (config.host.job_level(), config.magics());
+    let (level, magics) = (config.host.job_level(), magics(&config.filesystems));
     let started = time::now();
     'runs: loop {
         let mut probe = config.probe(&level, &magics)?;

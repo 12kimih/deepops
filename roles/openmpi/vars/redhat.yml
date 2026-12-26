@@ -1,8 +1,18 @@
 ---
+# The PMIx in Open MPI's own release (5.0.11): Rocky Linux 9's 3.2.3 is older than Open MPI
+# 5.0 takes (4.2.0), and its bundled PRRTE does not compile against 10's 4.2.8 (it calls
+# pmix_path_nfs, there from 4.2.9). Its client speaks to the older server in Slurm
+# (srun --mpi=pmix, conformance/openmpi.yml).
+openmpi_pmix: internal
 openmpi_deps:
-  - "@Development Tools"
-  # The PMIx, hwloc and libevent Slurm's packages use (openmpi_configure).
-  - pmix-devel
+  # What the build runs, by name: the group "Development Tools" brings debuggers and
+  # documentation tools too, and with them a newer glibc, which the hold on it refuses.
+  - gcc
+  - gcc-c++
+  - make
+  - perl
+  - bzip2
+  # The hwloc and libevent Slurm's packages use (openmpi_configure).
   - hwloc-devel
   - libevent-devel
   # UCX's headers: Open MPI 5 reaches InfiniBand and RoCE only through UCX

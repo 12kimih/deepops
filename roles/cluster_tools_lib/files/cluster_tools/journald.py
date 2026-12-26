@@ -24,6 +24,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import glob
+import math
 import re
 import sys
 import time
@@ -67,7 +68,7 @@ def main(argv=None):
         days = float(argv[1]) if len(argv) in (2, 3) else None
     except ValueError:
         days = None
-    if not days or days <= 0:
+    if days is None or not 0 < days < math.inf:  # nan is neither
         print("usage: journal-retention TEXTFILE DAYS [TMPFILES_GLOB]", file=sys.stderr)
         return CANNOT_RUN
 

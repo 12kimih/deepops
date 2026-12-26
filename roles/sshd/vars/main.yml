@@ -2,7 +2,17 @@
 # What the drop-in writes: the role's own defaults under the site's sshd_settings.
 _sshd_settings: >-
   {{ ({'PerSourceMaxStartups': sshd_per_source_max_startups | int} if sshd_per_source_max_startups | int > 0 else {})
+     | combine({'PerSourcePenaltyExemptList': _sshd_penalty_exempt | join(',')}
+               if _sshd_has_penalties and sshd_penalty_exempt_sources | length > 0 else {})
      | combine(sshd_settings) }}
+# Whether the host's sshd has penalties, as sshd -T prints them (tasks/main.yml reads it
+# before the drop-in is written): the platform does not say it, Rocky Linux 9 took OpenSSH
+# 9.9 in 9.9 alone. A network is written by its own address: sshd refuses one with host
+# bits set.
+_sshd_has_penalties: "{{ (sshd_before | default({})).stdout_lines | default([]) | select('match', '^persourcepenalties ') | list | length > 0 }}"
+_sshd_penalty_exempt: >-
+  {{ ['127.0.0.0/8', '::1'] + sshd_penalty_exempt_sources | networks_of_version(4)
+     + sshd_penalty_exempt_sources | networks_of_version(6) }}
 # The ports are sshd_ports', the rest the role's own.
 _sshd_match_reserved: [match, port, include, hostbasedauthentication]
 # What the accounts sshd_admins_only refuses are shown (sshd_admins_only_message).

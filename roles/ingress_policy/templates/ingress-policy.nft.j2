@@ -38,6 +38,11 @@ table inet ingress_policy {
 	set hosts4 { type ipv4_addr; flags interval; auto-merge;{{ elements(_ingress_policy_host_addresses | networks_of_version(4)) }} }
 	set hosts6 { type ipv6_addr; flags interval; auto-merge;{{ elements(_ingress_policy_host_addresses | networks_of_version(6)) }} }
 {% endif %}
+{% if ingress_policy_ssh_new_per_minute | int > 0 %}
+	# A token bucket of new SSH connections per address; an idle entry expires once full again.
+	set ssh_new4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 10m; }
+	set ssh_new6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 10m; }
+{% endif %}
 {% if bound %}
 	set bound4 { type ether_addr . ipv4_addr;{{ elements(pairs | dictsort | map('reverse') | map('join', ' . ') | list) }} }
 	set bound_addresses4 { type ipv4_addr;{{ elements(pairs | list | sort) }} }
@@ -72,8 +77,8 @@ table inet ingress_policy {
 		iifname { {{ ingress_policy_trusted_interfaces | map('to_json') | join(', ') }} } accept
 {% endif %}
 {% if ingress_policy_ssh_new_per_minute | int > 0 %}
-		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new meter ssh_new4 { ip saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
-		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new meter ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
+		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new update @ssh_new4 { ip saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
+		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new update @ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
 {% endif %}
 		tcp dport @inbound_tcp accept
 		udp dport @inbound_udp accept

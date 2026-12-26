@@ -395,6 +395,12 @@
   vars:
     deepops_phase: install
 
+# The search over those lines, once the listener hands them over.
+- name: Install the log search
+  import_playbook: slurm-cluster/log-search.yml
+  vars:
+    deepops_phase: install
+
 - name: Set up rsyslog forwarding from compute nodes to head node | Install rsyslog client
   import_playbook: generic/rsyslog-client.yml
   vars:
@@ -942,6 +948,11 @@
 
 - name: Remove the rsyslog client where it is no longer wanted
   import_playbook: generic/rsyslog-client.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the log search where it is no longer wanted
+  import_playbook: slurm-cluster/log-search.yml
   vars:
     deepops_phase: remove
 

@@ -56,6 +56,14 @@ scrape_configs:
       - targets: ['localhost:{{ thanos_query_http_port }}']
         labels: {host: '{{ inventory_hostname }}', module: thanos-query}
 {% endif %}
+{% if deepops_components.log_search | default('absent') == 'present' %}
+  - job_name: log-search
+    params:
+      authKey: ['{{ log_search_metrics_key }}']
+    static_configs:
+      - targets: ['localhost:{{ log_search_port }}']
+        labels: {host: '{{ inventory_hostname }}', module: victoria-logs}
+{% endif %}
   - job_name: alertmanager
 {% if alertmanager_clustered %}
     scheme: https

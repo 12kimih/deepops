@@ -215,6 +215,8 @@ def cases():
 
 
 BREAKS = [
+    ('pin_watch', 'SHA256.fullmatch(sha)', 'SHA256.match(sha)'),
+    ('pin_watch', 'NAME.fullmatch(path.stem)', 'NAME.match(path.stem)'),
     ("pin_watch", "SHORT = 12", "SHORT = 13"),
     ("pin_watch", 'not url.startswith("https://")', 'not url.startswith("http")'),
     ("pin_watch", "int(published == entry[\"sha256\"])", "int(published != entry[\"sha256\"])"),
@@ -223,7 +225,7 @@ BREAKS = [
     ("pin_watch", 'values[key("pinned_download_readable", name=name)] = 0\n            continue', "continue"),
     ("pin_watch", "return 1 if problems else 0", "return 1 if problems or unread else 0"),
     ("pin_watch", "for line in problems + unread:", "for line in unread + problems:"),
-    ("pin_watch", 'r"^[0-9a-f]{64}$"', 'r"^[0-9a-fA-F]{64}$"'),
-    ("pin_watch", 'r"^[a-z_][a-z0-9_]*$"', 'r"^[a-z_][a-z0-9_-]*$"'),
+    ("pin_watch", 'r"[0-9a-f]{64}"', 'r"[0-9a-fA-F]{64}"'),
+    ("pin_watch", 'r"[a-z_][a-z0-9_]*"', 'r"[a-z_][a-z0-9_-]*"'),
     ("pin_watch", "for name, entry in sorted(declared.items()):", "for name, entry in sorted(declared.items(), reverse=True):"),
 ]  # fmt: skip

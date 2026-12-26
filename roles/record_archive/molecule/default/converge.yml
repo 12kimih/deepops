@@ -24,7 +24,14 @@
         path: /var/log/deepops-hosts/n1/2026-01-02/syslog.log
         state: touch
         modification_time: "202601022359.00"
-        access_time: "202601022359.00"
+        access_time: preserve  # reading it moves it, and the second converge would touch it again
         mode: "0644"
+
+    # The host holds the accounting database too (slurm-master), whose archive roles/slurm makes.
+    - name: Create the accounting archive
+      ansible.builtin.file:
+        path: /var/spool/slurmdbd-archive
+        state: directory
+        mode: "0700"
   roles:
     - role: record_archive

@@ -1,0 +1,65 @@
+---
+# A line another host sends is found too, the feed's file is root's alone, and the
+# component's absent path leaves rsyslog running without it.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    verify_search:
+      url: http://127.0.0.1:9428/select/logsql/query
+      method: POST
+      body_format: form-urlencoded
+      user: deepops
+      password: molecule-only
+      force_basic_auth: true
+      return_content: true
+  tasks:
+    - name: Send a line to the log server's listener
+      ansible.builtin.command:
+        argv: [logger, --tcp, --server, 127.0.0.1, --port, "514", --tag, deepops-verify, "molecule sent"]
+      changed_when: false
+
+    # Ansible logs what its modules are asked too, so other lines hold the words as well.
+    - name: Search for it
+      ansible.builtin.uri: "{{ verify_search | combine({'body': {'query': '\"molecule sent\"'}}) }}"
+      register: verify_found
+      until: "'\"app_name\": \"deepops-verify\"' in verify_found.content"
+      retries: 20
+      delay: 1
+
+    - name: Read who may read the feed's file and the hosts' lines
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/rsyslog.d/00-deepops-log-search.conf, /var/log/deepops-hosts]
+      register: verify_files
+
+    - name: Nobody else reads the password or the lines
+      ansible.builtin.assert:
+        that:
+          - verify_files.results[0].stat.mode == '0600'
+          - verify_files.results[0].stat.pw_name == 'root'
+          - verify_files.results[1].stat.mode == '0750'
+
+- name: Take the component away
+  hosts: all
+  become: true
+  roles:
+    - role: log_search
+      log_search_state: absent
+  tasks:
+    - name: Look for what it left
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/rsyslog.d/00-deepops-log-search.conf, /etc/rsyslog.d/deepops-remote.d]
+      register: verify_left
+
+    - name: Check rsyslog runs without it
+      ansible.builtin.command: systemctl is-active rsyslog
+      changed_when: false
+
+    - name: Nothing of it is left
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ verify_left.results }}"
+      loop_control:
+        label: "{{ item.item }}"

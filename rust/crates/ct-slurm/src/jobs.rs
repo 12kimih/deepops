@@ -1,7 +1,5 @@
 //! Jobs: their names, the tasks a record stands for, and the CPUs they hold or will hold.
 
-use std::collections::BTreeSet;
-
 use ct_text::number::parse_int;
 use ct_text::text::all_digits;
 use ct_text::{Json, number};
@@ -324,8 +322,11 @@ pub struct Judged {
 }
 
 /// What of a job is not its partition's default. Read from Slurm alone, never from what the
-/// submit policy was told: only a judge apart from both sees them differ. A job waiting for
-/// several partitions is sized for the least of them, so any partition's default is right.
+/// submit policy was told: only a judge apart from both sees them differ.
+///
+/// A GPU job's CPUs and memory follow from its GPUs by the partition it runs in, that one alone;
+/// one that waits has none yet. A CPU job's memory follows from its CPUs from its submission on,
+/// so a waiting one is judged by any partition it is offered to.
 pub fn off_default(
     job: &Json,
     defaults: &IndexMap<String, Defaults>,
@@ -335,8 +336,7 @@ pub fn off_default(
 ) -> Off {
     let state = JobState::of(job.get("job_state"));
     let holds = state.holds();
-    // A waiting job Slurm itself will size has nothing to judge yet.
-    if !holds && (!state.has("PENDING") || cpus_per_gpu(job) != 0) {
+    if !holds && !state.has("PENDING") {
         return Off::default();
     }
     let tres = Tres::parse(
@@ -355,9 +355,7 @@ pub fn off_default(
     if cpus == 0 || memory == 0 {
         return Off::default();
     }
-    let named: BTreeSet<&str> = ct_text::text::listed(job.get("partition").text())
-        .into_iter()
-        .collect();
+    let named = ct_text::text::listed(job.get("partition").text());
     if gpus == 0 {
         let of = |part: &&str| {
             defaults
@@ -375,76 +373,62 @@ pub fn off_default(
             },
         };
     }
-    if !judged.gpu_jobs {
+    let runs_in = match named.as_slice() {
+        [part] if holds => Some(*part),
+        _ => None,
+    };
+    let default = runs_in.and_then(|part| Some((part, defaults.get(part)?)));
+    let Some((part, default)) = default.filter(|(_, d)| judged.gpu_jobs && d.cpu_per_gpu != 0)
+    else {
         return Off::default();
-    }
-    let mut kinds: IndexMap<&str, BTreeSet<String>> = IndexMap::new();
-    let mut most: IndexMap<&str, i64> = IndexMap::new();
-    for node in nodes.records() {
-        for part in node.get("partitions").items().iter().map(Json::text) {
-            kinds
-                .entry(part)
-                .or_default()
-                .extend(node_gpus(node.get("gres").text()).into_keys());
-            let threads = most.entry(part).or_insert(1);
-            *threads = (*threads).max(
-                node.get("threads")
-                    .as_int()
-                    .filter(|&n| n != 0)
-                    .unwrap_or(1),
-            );
-        }
-    }
-    let mut types: BTreeSet<String> = tres
-        .keys()
-        .filter_map(|key| key.strip_prefix("gres/gpu:"))
-        .map(str::to_owned)
-        .collect();
-    if types.is_empty() {
-        types = named
+    };
+    let of_part = |node: &&Json| {
+        node.get("partitions")
+            .items()
             .iter()
-            .filter_map(|part| kinds.get(part))
-            .flatten()
-            .cloned()
-            .collect();
-    }
-    let (mut all_cpus, mut all_memory, mut threads) = (Vec::new(), Vec::new(), 1);
-    for (part, default) in defaults {
-        let shares_type = kinds
-            .get(part.as_str())
-            .is_some_and(|own| !own.is_disjoint(&types));
-        if default.cpu_per_gpu == 0 || !(named.contains(part.as_str()) || shares_type) {
-            continue;
-        }
-        let core = if select.task_per_core {
-            most.get(part.as_str()).copied().unwrap_or(1)
-        } else {
-            1
-        };
-        threads = threads.max(core);
-        let want = default.cpu_per_gpu * core * gpus;
-        all_cpus.push(want);
-        if default.mem_per_gpu != 0 {
-            all_memory.push(default.mem_per_gpu * gpus);
-        } else if default.mem_per_cpu != 0 {
-            all_memory.push(want * default.mem_per_cpu);
-        }
-    }
-    // Tasks that do not divide the CPUs leave the rest, in whole cores each.
-    let spare = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1) * threads;
-    let right = all_cpus
-        .iter()
-        .any(|&want| want - spare < cpus && cpus <= want);
+            .any(|p| p.text() == part)
+    };
+    let threads = |node: &Json| {
+        node.get("threads")
+            .as_int()
+            .filter(|&n| n != 0)
+            .unwrap_or(1)
+    };
+    let core = if select.task_per_core {
+        nodes
+            .records()
+            .iter()
+            .filter(of_part)
+            .map(threads)
+            .max()
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    let want = default.cpu_per_gpu * core * gpus;
+    // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
+    // rest, in whole cores each.
+    let tasks = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1);
+    let spare = if core > 1 { tasks * core } else { 1 };
+    let per_gpu = if default.mem_per_gpu != 0 {
+        default.mem_per_gpu
+    } else {
+        default.cpu_per_gpu * core * default.mem_per_cpu
+    };
+    let right = want - spare < cpus && cpus <= want;
+    let memory_wants = (per_gpu != 0).then_some(per_gpu * gpus);
     Off {
-        cpu: if right { None } else { share(cpus, &all_cpus) },
-        memory: share(memory, &all_memory),
+        cpu: if right { None } else { share(cpus, &[want]) },
+        memory: share(memory, memory_wants.as_slice()),
     }
 }
 
 /// The share of the nearest of what was wanted, None where it is one of them to 1 % (Slurm
 /// prints memory rounded).
 fn share(got: i64, wants: &[i64]) -> Option<f64> {
-    let near = *wants.iter().min_by_key(|&&want| (got - want).abs())?;
+    let near = *wants
+        .iter()
+        .min_by_key(|&&want| ((got - want).abs(), want))?;
     let (got, near) = (number::float(got), number::float(near));
     ((got - near).abs() > near * 0.01).then(|| number::round_to(got / near, 3))
 }

@@ -207,6 +207,15 @@
     name: pam_profile
     tasks_from: prepare
 
+# A fresh Ubuntu host has no /usr/local/libexec.
+- name: Make the mark's directory
+  ansible.builtin.file:
+    path: "{{ _fail2ban_authenticated | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Install the mark of an accepted login
   ansible.builtin.template:
     src: fail2ban-authenticated.j2

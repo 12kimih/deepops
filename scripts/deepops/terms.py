@@ -55,6 +55,8 @@ QUOTING = {
     "roles/cluster_bot/files/cluster_bot/restyle.py",
     "roles/cluster_bot/files/cluster_bot/status_english.py",
     "roles/cluster_tools_lib/files/cluster_tools/earlier_titles.py",
+    # Its copy for the Rust, written by rust/tools/shared_tables.py.
+    "rust/crates/ct-notify/src/earlier_titles.rs",
     "tests/cluster-bot/test_tidy.py",
     "tests/slurm-usage-report/test_disk.py",
     "tests/cluster-bot/test_restyle.py",

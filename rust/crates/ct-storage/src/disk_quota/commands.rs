@@ -122,6 +122,14 @@ impl Step {
         }
     }
 
+    /// Whether the steps after it stand on it: limits on quotas that are not counted or not on
+    /// hold nobody, and the quota file of quotas still on must stay.
+    pub(super) fn is_needed(&self) -> bool {
+        ["quotacheck ", "quotaon ", "quotaoff "]
+            .iter()
+            .any(|command| self.text.starts_with(command))
+    }
+
     /// The hard limits of a user, soft ones none.
     pub(super) fn set_quota(user: &str, blocks: i64, files: i64, mount: &str) -> Self {
         let (blocks, files) = (blocks.to_string(), files.to_string());

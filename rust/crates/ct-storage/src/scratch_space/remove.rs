@@ -391,8 +391,6 @@ pub(super) fn remove(
             match remove_unit(&config.root, unit, &judge, config.mode) {
                 Ok(None) => {}
                 Ok(Some(why)) => {
-                    // BUG(port): a name in the reason is not escaped, so a newline in it breaks
-                    // the line.
                     say(&format!("keep {}: {why}", escape(&path)))?;
                     continue;
                 }

@@ -14,7 +14,7 @@ from cluster_tools import (container_gc, egress_metrics, forbidden, host_evidenc
                            login_load, login_procs, procfs)  # fmt: skip
 from repo_scan import tracked  # noqa: E402
 
-KOREAN = "학습프로그램".encode()[:15]  # as the kernel keeps it: cut in a letter's middle
+KOREAN = "1학습프로그램".encode()[:15]  # as the kernel keeps it: cut in a letter's middle
 SPOOF = b"x\x0bUid:\t0\t0\t0\t0"[:15]  # a line's end to str.splitlines(), none to the kernel
 
 
@@ -46,6 +46,8 @@ class Names(unittest.TestCase):
         process(self.root, 11, SPOOF)
 
     def test_a_name_no_text_holds_ends_no_reader(self):
+        with self.assertRaises(UnicodeDecodeError):
+            KOREAN.decode()  # five letters alone are 15 bytes, and whole
         for pid in (10, 11):
             with self.subTest(pid=pid):
                 self.assertEqual(procfs.uid(procfs.read(f"{self.root}/{pid}/status")), 1001)

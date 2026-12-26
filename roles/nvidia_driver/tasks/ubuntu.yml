@@ -158,6 +158,30 @@
     update_cache: true
   when: nvidia_driver_install_method == 'nvidia_repo'
 
+# This path's modules are built by DKMS for the kernel the host boots: "manually ensure
+# the correct version of the kernel headers and development packages are installed prior to
+# installing the NVIDIA driver". The driver's packages depend on no headers, and without
+# them DKMS builds nothing. The archive's prebuilt modules need none.
+# https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/pre-installation-actions.html
+- name: Install the headers of the kernel the host boots (Ubuntu, nvidia_repo)
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: kernel_packages
+  vars:
+    host_baseline_kernel_packages: [headers]
+  when: nvidia_driver_install_method == 'nvidia_repo'
+
+# Named, not left to dkms, which only recommends "gcc | c-compiler": on a host without a
+# compiler Ubuntu 26.04's apt (3.2) meets that with pcc, the Portable C Compiler, whose
+# build of the modules fails ("unknown option '-std=gnu11'") and the driver's install
+# with it.
+- name: Install the compiler DKMS builds the modules with (Ubuntu, nvidia_repo)
+  repo_package:
+    use: apt
+    name: [gcc, make]
+    state: present
+  when: nvidia_driver_install_method == 'nvidia_repo'
+
 - name: Install the NVIDIA driver from the NVIDIA repo (Ubuntu, nvidia_repo)
   repo_package:
     use: apt

@@ -1,10 +1,10 @@
 ---
 # Every toolkit offered (roles/cuda_toolkit_defaults, at the default driver branch) has a
 # compiler its nvcc accepts on this host, installed: the distribution's default g++, or
-# the versioned one the record names. The offer reaches back to CUDA 11.8, whose nvcc
-# takes GCC 11 at most: Ubuntu 24.04's default is GCC 13, so it takes versioned ones;
-# the default of Rocky Linux 9 (GCC 11) and 10 (GCC 14, for the toolkits that accept it)
-# serves every toolkit offered there.
+# the versioned one the record names. On Ubuntu 24.04 the offer reaches back to CUDA 11.8,
+# whose nvcc takes GCC 11 at most, and the default is GCC 13, so it takes versioned ones;
+# the default of Ubuntu 26.04 (GCC 15) and Rocky Linux 9 (GCC 11) and 10 (GCC 14) serves
+# every toolkit offered there.
 - name: Verify
   hosts: all
   tasks:
@@ -28,7 +28,7 @@
         that:
           - _default_package in ansible_facts.packages
           - _versioned | reject('in', ansible_facts.packages) | list | length == 0
-          - (_versioned | length > 0) == (ansible_facts.os_family == 'Debian')
+          - (_versioned | length > 0) == (ansible_facts.distribution_version == '24.04')
           - chc_default.stdout is match('[0-9]+')
           - _component.state == 'present'
         fail_msg: >-

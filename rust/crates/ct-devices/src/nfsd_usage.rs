@@ -23,10 +23,11 @@ use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
 use ct_text::number::{float, general};
 use ct_text::text::words as split_words;
+use ct_walk::unescaped;
 use indexmap::{IndexMap, IndexSet};
 
 use crate::accounts::Logins;
-use crate::probe::{Asked, Probe, STALL, device, map_row};
+use crate::probe::{Asked, Probe, Silence, device, map_row};
 use crate::said::unforeseen;
 
 const NAME: &str = "nfsd-usage";
@@ -120,7 +121,7 @@ struct Config {
     /// The mounts whose exports are measured.
     mounts: IndexSet<String>,
     mountinfo: String,
-    stall_seconds: i64,
+    stall: Silence,
 }
 
 impl Config {
@@ -166,7 +167,7 @@ impl Config {
                 .as_str()
                 .unwrap_or("/proc/self/mountinfo")
                 .to_owned(),
-            stall_seconds: config.get("stall_seconds").as_int().unwrap_or(STALL),
+            stall: Silence::of(path, &config)?,
         })
     }
 
@@ -176,11 +177,12 @@ impl Config {
         let text = fs::read_to_string(&self.mountinfo).unwrap_or_default();
         let mut found = IndexMap::new();
         for line in text.split('\n') {
-            // BUG(port): a space in a mount's path stands there as \040 and is not undone.
-            if let [_, _, number, _, point, ..] = split_words(line).as_slice()
-                && self.mounts.contains(*point)
-            {
-                found.insert((*number).to_owned(), (*point).to_owned());
+            let [_, _, number, _, point, ..] = split_words(line)[..] else {
+                continue;
+            };
+            let point = unescaped(point);
+            if self.mounts.contains(&point) {
+                found.insert(number.to_owned(), point);
             }
         }
         found
@@ -188,7 +190,7 @@ impl Config {
 
     fn probe(&self) -> Result<Probe, Failure> {
         signals::catch_terminate().map_err(|error| Failure::File { path: None, error })?;
-        Probe::start(NAME, &self.bpftrace, &[&self.program], self.stall_seconds)
+        Probe::start(NAME, &self.bpftrace, &[&self.program], self.stall)
     }
 }
 

@@ -26,6 +26,8 @@ OFFERED = {
     "offers": {"argv": ["{dir}/service"]},
 }
 TEXTS = {
+    "listed": '["/bin/sh"]',
+    "none": "null",
     "broken": '{"argv": [',
     "nothing": "",
     "octets": b'{"argv": ["/bin/\xff"]}',
@@ -121,6 +123,9 @@ def _no_script(at):
 
 
 BREAKS = [
+    ("bot_serve", "not isinstance(argv, list)", "False"),
+    ("bot_serve", 'record.get("argv") if isinstance(record, dict) else None', 'record.get("argv")'),
+    ("bot_serve", 'raise Error(f"not a request: {original!r}: {e}") from None', "raise"),
     ("bot_serve", "stat.S_IWGRP | stat.S_IWOTH", "stat.S_IWOTH"),
     ("bot_serve", "stat.S_IWGRP | stat.S_IWOTH", "stat.S_IWGRP"),
     ("bot_serve", "st.st_uid != owner or", "False or"),
@@ -132,7 +137,7 @@ BREAKS = [
     ("bot_serve", "{0,31}\")\n", "{0,31}\", re.I)\n"),
     ("bot_serve", "a != OFFERS for a in args[1:]", "a for a in args[1:]"),
     ("bot_serve", "[n for n in offers(args[0]) if not only or n in only]", "offers(args[0])"),
-    ("bot_serve", "if only and (shlex", "if False and (shlex"),
+    ("bot_serve", "if only and (_words", "if False and (_words"),
     ("bot_serve", '"LANG": "C.UTF-8", "SSH_ORIGINAL_COMMAND"', '**os.environ, "SSH_ORIGINAL_COMMAND"'),
     ("bot_serve", "original.strip() == OFFERS", "original == OFFERS"),
     ("bot_serve", "except (Error, OSError, ValueError):\n            pass", "except (Error, ValueError):\n            pass"),

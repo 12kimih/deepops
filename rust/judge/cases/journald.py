@@ -27,7 +27,8 @@ def said(text, status=0, err=""):
 def aged(entries):
     """A preparation: ENTRIES, {path: (age of the write, of the last use, of the change in days,
     mode or kind)}, made in the run's directory, the deepest first aged; and the host's lines
-    that give each its change time, which nobody can set."""
+    that give each the two times that are not ours to keep: its change, which nobody can set,
+    and its last use, which whoever lists a directory moves to the clock's now."""
 
     lines = {}
 
@@ -53,8 +54,9 @@ def aged(entries):
             times = (NOW - used * DAY + 0.75, NOW - written * DAY + 0.25)
             os.utime(top / name, times, follow_symlinks=False)
         lines[top] = [
-            f"?changed\t{(top / name).lstat().st_ino}\t{int(NOW - changed * DAY)}"
-            for name, (_, _, changed, _) in entries.items()
+            f"?{time}\t{(top / name).lstat().st_ino}\t{int(NOW - days * DAY)}"
+            for name, (_, used, changed, _) in entries.items()
+            for time, days in (("changed", changed), ("used", used))
         ]
 
     return prepare, lines.pop
@@ -87,8 +89,8 @@ def cases():
 
     for args in ((), ("j.prom",), ("j.prom", "soon"), ("j.prom", "0"), ("j.prom", "-3"), ("j.prom", "nan"), ("j.prom", "14", "x", "y"), ("-h",), ("j.prom", ""),
                  ("j.prom", "0.5"), ("j.prom", "1e2"), ("j.prom", " 7 "), ("j.prom", "1_0"), ("j.prom", "3.14159"), ("j.prom", "+2.")):  # fmt: skip
-        add(f"arguments {args}", args, uncaught="journal-retention" if args[1:2] == ("nan",) else "")
-    add("days without end", ("j.prom", "inf"), uncaught="journal-retention")
+        add(f"arguments {args}", args)
+    add("days without end", ("j.prom", "inf"))
     for name, text in {
         "none": "No journal files were found.", "nothing": "", "a file without entries": HEADER.replace("(6613d18c8c343)", "(0)"), "all without": HEADER.replace("6614124e775da", "0").replace("6613d18c8c343", "0"),
         "no clock in it": HEADER.replace("Head realtime", "Head other"), "a word for a number": HEADER.replace("(6613d18c8c343)", "(xyz)"), "capitals": HEADER.replace("6613d18c8c343", "6613D18C8C343"),
@@ -274,11 +276,12 @@ def cases():
 
 
 BREAKS = [
+    ('journald', '0 < days < math.inf', '0 < days'),
+    ("journald", "not 0 < days", "not 1 <= days"),
     ("journald", "return min(heads) if heads else None", "return max(heads) if heads else None"),
     ("journald", "if real and int(real.group(1), 16):", "if real:"),
     ("journald", "int(days * 86400)", "int(days) * 86400"),
     ("journald", "if len(argv) == 3 else", "if len(argv) == 4 else"),
-    ("journald", "if not days or days <= 0:", "if not days or days < 1:"),
     ("journald", "{err or rc}", "{err}"),
     ("tmpfiles_age", 'keep_first = age.startswith("~")', "keep_first = False"),
     ("tmpfiles_age", "if st.st_dev != dev:", "if False:"),

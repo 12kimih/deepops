@@ -1759,7 +1759,7 @@ tests:
               evidence: "Last ran: 10h 0m 0s ago. Units: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "A last-resort login on n1 would not be reported"
-              description: &hook "PAM has not run the login hook, or it could not write, for three hours: `grep break-glass /etc/pam.d/common-session*` and `systemctl status cron` on the host; playbooks/generic/break-glass.yml puts the hook back."
+              description: &hook "PAM has not run the login hook, or it could not write, for three hours: `grep -r break-glass /etc/pam.d` and `systemctl status cron` (crond on Rocky Linux) on the host; playbooks/generic/break-glass.yml puts the hook back."
           - exp_labels: {severity: warning, host: n2}
             exp_annotations:
               evidence: "Last ran: not since the boot. Units: no data. Host up for: 12h 0m 0s."

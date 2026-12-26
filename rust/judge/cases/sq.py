@@ -55,6 +55,37 @@ def scene(name, make):
     return path
 
 
+def complete(path):
+    """What a cluster answers beside what the tests' replies in PATH have: its slurm.conf and the
+    clusters of its accounting database, itself alone."""
+    if not (path / "config.json").exists():
+        shutil.copy(REPLIES / "slurm-26.05/config.json", path)
+    if not (path / "clusters.json").exists():
+        meta = json.loads((path / "nodes.json").read_text())["meta"]
+        listed = [{"name": meta["slurm"]["cluster"], "controller": {"host": "ctl", "port": 6817}}]
+        (path / "clusters.json").write_text(json.dumps({"meta": meta, "errors": [], "clusters": listed}))
+
+
+def busy_cluster():
+    """The tests' busy cluster."""
+
+    def make(path):
+        scenario.write(path)
+        complete(path)
+
+    return scene("busy", make)
+
+
+def drained_cluster():
+    """The tests' own fixture: a cluster with nothing running."""
+
+    def make(path):
+        shutil.copytree(FIXTURES, path, dirs_exist_ok=True)
+        complete(path)
+
+    return scene("drained", make)
+
+
 def edited(base, **edits):
     """A copy of the replies in BASE with EDITS, {file: function of its data or a text}."""
 
@@ -234,6 +265,7 @@ def made_up(seed):
             (path / f"{name}.json").write_text(
                 json.dumps({"meta": meta, "errors": [], **data}, ensure_ascii=seed % 2 == 0)
             )
+        complete(path)
 
     return make
 
@@ -241,7 +273,7 @@ def made_up(seed):
 def clusters(path):
     """The busy cluster with three more in its accounting database: one that answers, one that
     does not, one no controller serves."""
-    busy = scene("busy", scenario.write)
+    busy = busy_cluster()
     shutil.copytree(busy, path, dirs_exist_ok=True)
     here = json.loads((busy / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
     served = {"host": "ctl", "port": 6817}
@@ -283,13 +315,14 @@ def live_series(replies, seed):
 
 
 def cases():
-    busy = scene("busy", scenario.write)
-    drained, recorded = FIXTURES, REPLIES / "slurm-26.05"
+    busy, drained, recorded = busy_cluster(), drained_cluster(), REPLIES / "slurm-26.05"
     several = scene("several", clusters)
     out = []
 
     def add(name, args, replies=busy, files=None, **kw):
         env = {"FIXTURES": "{dir}/slurm", **kw.pop("env", {})}
+        if replies == several:
+            kw.setdefault("abrupt", "one of its clusters gives no answer")
         out.append(Case(name, "sq", tuple(args), env, {"slurm": replies, **(files or {})}, **kw))
 
     for args in ARGS:
@@ -379,7 +412,7 @@ def broken_replies(add):
         "a missing field": {"nodes": without("nodes", "tres")}, "missing fields": {"jobs": lambda d: [j.pop(f) for j in d["jobs"] for f in ("qos", "cpus")]},
         "a partition's missing field": {"partitions": without("partitions", "qos")}, "no meta": {"nodes": put(meta=None)}, "odd names": {"jobs": names},
         "no gres_used": {"nodes": without("nodes", "gres_used")}, "no qos": {"qos": "{"}, "no associations": {"assoc": "[]"},
-        "no database": {"qos": None, "assoc": None},
+        "no database": {"qos": None, "assoc": None}, "no config": {"config": None}, "no list of clusters": {"clusters": None},
         "a job's GRES beside its nodes": {"jobs": lambda d: d["jobs"][0].update(gres_detail=["gpu:a10:1(IDX:0)", "gpu:a10:1(IDX:1)"])},
         "big numbers": {"jobs": lambda d: d["jobs"][0].update(priority=value(2**40), cpus=value(2**33))},
         "a whole-number field plain": {"jobs": lambda d: [j.update(priority=7, time_limit=90) for j in d["jobs"]]},
@@ -393,7 +426,10 @@ def broken_replies(add):
     for name, edit in edits.items():
         replies = scene(f"broken-{name.replace(' ', '-').replace(chr(39), '')}", edited(busy, **edit))
         for args in ((), ("--json",), ("-a", "-W", "-G", "-p", "a10*,debug")):
-            add(f"{name}: {' '.join(args)}", args, replies)
+            gone = "a reply that is not there" if None in edit.values() else ""
+            if name == "no meta":
+                gone = "a cluster that says no name is taken for another of its list"
+            add(f"{name}: {' '.join(args)}", args, replies, abrupt=gone)
 
 
 def site_cases(add, several, recorded):

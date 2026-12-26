@@ -64,7 +64,7 @@ import time
 from . import config, dates, slurm, vocab
 from .cli import run_main
 from .exits import CannotRun
-from .files import held, write_atomic
+from .files import held, set_aside, write_atomic
 from .prom import series
 
 CONFIG_KEYS = {
@@ -512,15 +512,55 @@ def publish(cfg, kept):
         write_atomic(path, text)
 
 
-def read_state(cfg):
+def is_time(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_record(value):
+    """Whether VALUE is a node's record as note writes it."""
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("result"), str)
+        and all(is_time(value.get(k, 0)) for k in ("attempted", "diagnosed"))
+        and isinstance(value.get("failed", []), list)
+        and all(isinstance(t, str) for t in value.get("failed", []))
+    )
+
+
+# What the state file holds of each node, and what a value of it is.
+KEPT = {"seen": is_time, "reserved": is_time, "nodes": is_record}
+
+
+def read_state(cfg, holding=False):
     """{"looked": when the last look ended, "seen": {node: when first}, "reserved": {node: its
-    reservation's start}, "nodes": {node: the record of its last try (note)}}."""
+    reservation's start}, "nodes": {node: the record of its last try (note)}}. A damaged file
+    is said and what is whole in it goes on, the rest afresh: a node without its record is
+    due, one diagnosis a look, where a look that ends over it would diagnose none ever again.
+    HOLDING its lock, about to write it anew, the damaged file is set aside first."""
+    path, wrong = cfg["state_file"], ""
     try:
-        with open(cfg["state_file"]) as f:
+        with open(path) as f:
             data = json.load(f)
     except FileNotFoundError:
         data = {}
-    return {"looked": data.get("looked", 0), **{k: data.get(k, {}) for k in ("seen", "reserved", "nodes")}}
+    except ValueError as e:
+        data, wrong = {}, f"not JSON ({e})"
+    if not isinstance(data, dict):
+        data, wrong = {}, "not a JSON object"
+    kept = {"looked": data.get("looked", 0)}
+    if not is_time(kept["looked"]):
+        kept["looked"], wrong = 0, "looked is no time"
+    for part, whole in KEPT.items():
+        found = data.get(part, {})
+        if not isinstance(found, dict):
+            found, wrong = {}, f"{part} is not an object"
+        kept[part] = {node: value for node, value in found.items() if whole(value)}
+        if lost := sorted(set(found) - set(kept[part])):
+            wrong = f"{part}: damaged for {', '.join(lost)}"
+    if wrong:
+        aside = f"; set aside as {set_aside(path)}" if holding else ""
+        print(f"gpu-diag-idle: {path}: {wrong}{aside}, going on with what is whole in it", file=sys.stderr)
+    return kept
 
 
 # --- The look ------------------------------------------------------------------------
@@ -663,7 +703,7 @@ def run_look(cfg, only="", dry_run=False, now=None, log=print):
         note(cfg, name, rec)
         log(f"gpu-diag-idle: {name}: {rec['result']} {','.join(rec['failed'])} {rec['why']}".rstrip())
     with held(cfg["state_file"], "gpu-diag-idle"):
-        kept = read_state(cfg)
+        kept = read_state(cfg, holding=True)
         kept["looked"], kept["reserved"] = int(time.time()), reserved
         # A node gone from Slurm (renamed, removed) is forgotten, or it would be overdue for ever.
         kept["nodes"] = {n: r for n, r in kept["nodes"].items() if n in found}
@@ -679,7 +719,7 @@ def note(cfg, name, rec):
         os.makedirs(cfg["raw_dir"], exist_ok=True)
         write_atomic(os.path.join(cfg["raw_dir"], f"{name}.json"), rec["raw"])
     with held(cfg["state_file"], "gpu-diag-idle"):
-        kept = read_state(cfg)
+        kept = read_state(cfg, holding=True)
         previous = kept["nodes"].get(name, {})
         kept["nodes"][name] = {
             "result": rec["result"], "failed": rec["failed"], "why": rec["why"], "drained": rec["drained"],

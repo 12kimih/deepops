@@ -12,6 +12,7 @@ use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, procfs, signals};
 use ct_text::text::{lines, strip, words};
+use ct_walk::unescaped;
 use indexmap::IndexMap;
 
 use super::NAME;
@@ -174,8 +175,7 @@ impl Mounts {
             let kept = found.get(number);
             if kept.is_none_or(|(_, kept_whole)| whole && !kept_whole) {
                 let mount = Mount {
-                    // BUG(port): of the escapes of a mount table only the space is undone.
-                    point: point.replace("\\040", " "),
+                    point: unescaped(point),
                     fstype: fstype.to_owned(),
                 };
                 found.insert(number.to_owned(), (mount, whole));

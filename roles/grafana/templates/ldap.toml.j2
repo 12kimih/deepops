@@ -12,6 +12,13 @@ bind_dn = "{{ grafana_ldap_bind_dn }}"
 bind_password = """{{ grafana_ldap_bind_password }}"""
 search_filter = "{{ grafana_ldap_search_filter }}"
 search_base_dns = ["{{ grafana_ldap_search_base }}"]
+{% if _grafana_logs_org_id | int > 0 %}
+# A person's groups are their own entry alone, which the mappings below name: who
+# administers is the roster's to say, not a group's of the directory.
+group_search_filter = "{{ grafana_ldap_search_filter }}"
+group_search_base_dns = ["{{ grafana_ldap_search_base }}"]
+group_search_filter_user_attribute = "uid"
+{% endif %}
 
 [servers.attributes]
 username = "uid"
@@ -23,3 +30,12 @@ email = "uid"
 [[servers.group_mappings]]
 group_dn = "*"
 org_role = "Viewer"
+{% if _grafana_logs_org_id | int > 0 %}
+{% for login in grafana_logs_admins %}
+
+[[servers.group_mappings]]
+group_dn = "uid={{ login }},{{ grafana_ldap_search_base }}"
+org_role = "{{ _grafana_logs_role }}"
+org_id = {{ _grafana_logs_org_id | int }}
+{% endfor %}
+{% endif %}

@@ -158,9 +158,9 @@ _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
 # The GPU counts per node a job is held to, wherever the policy says them: the cluster's, a
 # partition's own or a QoS's (the three roles/prometheus publishes for the alert).
 _cluster_tools_gpu_counts: >-
-  {{ (slurm_job_submit_policy.gpus_per_node | default([], true))
-     + ((slurm_job_submit_policy.gpus_per_node_by_partition | default({}, true)).values() | sum(start=[]))
-     + ((slurm_job_submit_policy.gpus_per_node_by_qos | default({}, true)).values() | sum(start=[])) }}
+  {{ slurm_submit_policy.gpus_per_node
+     + (slurm_submit_policy.gpus_per_node_by_partition.values() | sum(start=[]))
+     + (slurm_submit_policy.gpus_per_node_by_qos.values() | sum(start=[])) }}
 # The limit each person has on a login node's own temporary folders (roles/local_tmp).
 _cluster_tools_login_tmp: >-
   {{ {'bytes': local_tmp_person_gib | int * 1024 ** 3, 'files': local_tmp_person_files | int}
@@ -253,7 +253,7 @@ _cluster_tools_usage_cfg:
   login_tmp: "{{ _cluster_tools_login_tmp }}"
   # Slurm's limits on running and queued jobs, read from Slurm itself: on is all. The QoS
   # whose jobs carry a license count together against a limit on it.
-  qos_licenses: "{{ slurm_job_submit_policy.qos_licenses | default({}, true) if _cluster_tools_job_nodes | length > 0 else {} }}"
+  qos_licenses: "{{ slurm_submit_policy.qos_licenses if _cluster_tools_job_nodes | length > 0 else {} }}"
   queued: "{{ {'on': true} if _cluster_tools_usage_active['queued-jobs'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
@@ -274,7 +274,7 @@ _cluster_tools_usage_cfg:
   # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;
   # [] where it sets none.
   job_accounts: >-
-    {{ (slurm_job_submit_policy | default({})).accounts | default({}, true) | dict2items
+    {{ slurm_submit_policy.accounts | dict2items
        | selectattr('key', 'in', ['cpu', 'gpu']) | map(attribute='value') | select | unique | sort }}
   # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),
   # no row promises a DM or a notice.
