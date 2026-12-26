@@ -35,6 +35,14 @@ class UncleanBoots(unittest.TestCase):
         for count in (0, 2):
             self.assertEqual(run(f"echo {count}"), (0, ""))
 
+    def test_a_message_beside_the_count_is_said_and_not_counted(self):
+        """The first run after its record was damaged: a node of five crashes passed it."""
+        message = "boots: /var/lib/deepops/boots.json: not JSON, only the journal's boots are known"
+        for count, drained in ((0, False), (5, True)):
+            status, said = run(f'echo "{message}" >&2; echo {count}')
+            self.assertEqual(status != 0, drained, said)
+            self.assertIn(message, said)
+
     def test_what_cannot_be_judged_drains_nobody_and_is_said(self):
         """Ubuntu 26.04 has no `last`, which this read: it passed there without a word."""
         for script, why in (
@@ -43,6 +51,8 @@ class UncleanBoots(unittest.TestCase):
                 "boots: the journal is not kept on disk",
             ),
             ("exit 1", "failed"),
+            ("exit 0", "gave no count"),
+            ("echo 5 boots", "gave no count"),
         ):
             status, said = run(script)
             self.assertEqual(status, 0)

@@ -5,6 +5,11 @@
 # returned 1"). A check whose tool fails, hangs or reports nothing it can read fails
 # too: the node is not known to be healthy, and passing on no output hid broken GPUs.
 # Reasons hold no single quote (NHC passes them to its offline helper inside one).
+#
+# What a program says on stderr is never counted or searched: it goes to NHC's log, where
+# the checks' stdout and stderr go. Only a check that has failed by the program's status
+# takes it (2>&1), into its reason. What a check that passes has to say it says with NHC's
+# log: NHC's warn writes to the stderr of whoever started NHC, not to its log.
 
 # Bounds each nvidia-smi try (seconds): a GPU that has fallen off the bus can hang it.
 # roles/nhc sets it in NHC's sysconfig (nhc_nvidia_smi_timeout) and sizes NHC's own
@@ -87,12 +92,14 @@ check_nv_pcie_link_width() {
 # The diagnostics exit non-zero when a test fails or DCGM is unreachable; a missing
 # program fails. $1: the host engine (--host, unix://<socket>); dcgmi's default when
 # absent. $2: the program, dcgm-diag (one run per GPU model, which dcgmi diag needs on a
-# node of two models; roles/nvidia_dcgm installs it); without it, dcgmi diag itself.
+# node of two models; roles/nvidia_dcgm installs it); without it, dcgmi diag itself. A run
+# that passed prints its results: one that printed none tested nothing.
 check_nv_dcgmi_diag() {
     local out host=() program=(dcgmi diag)
     [ -n "$1" ] && host=(--host "$1")
     [ -n "$2" ] && program=("$2")
-    if ! out="$(timeout 900 "${program[@]}" "${host[@]}" -r 1 2>&1)" || grep -qiE 'error|fail' <<<"$out"; then
+    if ! out="$(timeout 900 "${program[@]}" "${host[@]}" -r 1)" || [ -z "$out" ] \
+        || grep -qiE 'error|fail' <<<"$out"; then
         die 1 "${FUNCNAME[0]}: DCGM diag -r 1 failed"
         return 1
     fi
@@ -285,12 +292,17 @@ check_pcie_acs() {
 # ended: roles/crash_restart starts it again) comes back each time and takes new jobs,
 # which die at the next one. $2 such boots within $3 hours, as $1 counts them by the
 # journal (cluster_tools.boots), drain it; it returns by itself once fewer are that recent.
-# Where they cannot be counted the node keeps its jobs, and NHC's log warns of it at each run:
-# Ubuntu 26.04 has no `last`, which this read before, and passed there unjudged (2026-12).
+# Where they cannot be counted (no status 0, or a reply that is no number) the node keeps its
+# jobs, and NHC's log says so at each run, after what the program said of it: Ubuntu 26.04
+# has no `last`, which this read before, and passed there unjudged (2026-12).
 check_unclean_boots() {
     local count
-    if ! count="$(timeout "$(nhc_seconds_left)" "$1" unclean --hours "$3" 2>&1)"; then
-        warn "${FUNCNAME[0]}: not judged: ${count:-$1 failed}"
+    if ! count="$(timeout "$(nhc_seconds_left)" "$1" unclean --hours "$3")"; then
+        log "WARNING: ${FUNCNAME[0]}: not judged: $1 failed"
+        return 0
+    fi
+    if [[ ! "$count" =~ ^[0-9]+$ ]]; then
+        log "WARNING: ${FUNCNAME[0]}: not judged: $1 gave no count"
         return 0
     fi
     if [ "$count" -ge "$2" ]; then
