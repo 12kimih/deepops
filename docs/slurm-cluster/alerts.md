@@ -2236,7 +2236,17 @@ The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an
 
 Evidence: Share of the default.
 
-Why: A job whose CPUs or memory are not what its partition's defaults bring for its GPUs (its CPUs, for a CPU job), where the submit policy leaves neither to people (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged on what Slurm says of its partitions and allocated, never on what the policy was told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy working out a wrong share is seen at its first job. Only jobs submitted since slurm.conf and the policy were last written count: the older hold what held then.
+Why: A job whose CPUs or memory are not what its partition's defaults bring for its GPUs (its CPUs, for a CPU job), where the submit policy leaves neither to people (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged on what Slurm says of its partitions and allocated, never on what the policy was told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy working out a wrong share is seen at its first job. This one is about the policy and the slurm.conf there are: the jobs submitted before either was last written hold what held then (SlurmJobSizeOffEarlier).
+
+### SlurmJobSizeOffEarlier
+
+{value} Slurm jobs from before the last change of the sizes have another {what} than jobs get now (severity `info`, class `backlog`, after `5m`)
+
+They were submitted before slurm.conf or the submit policy was last written. A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has until it ends. New jobs are not concerned.
+
+Evidence: Share of the default.
+
+Why: The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was mended, those that still wait can be put right, those that run keep it to their end. Without this nobody saw them any more, and a node half used looked like a new fault (2026-12-26).
 
 ### SlurmGpuMetricsStale
 
