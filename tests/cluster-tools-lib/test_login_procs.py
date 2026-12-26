@@ -175,6 +175,8 @@ class Sample(unittest.TestCase):
             os.symlink("/proc/self/status", Path(d, "11", "cwd"))  # on procfs: another device
             Path(d, "11", "fd").mkdir()
             os.symlink(Path(mount, "closed-meanwhile"), Path(d, "11", "fd", "3"))
+            for pid in (10, 11):
+                shutil.copy("/proc/self/mountinfo", Path(d, str(pid), "mountinfo"))
             self.assertEqual(
                 [login_procs.has_file_on(d, pid, there) for pid in (10, 11, 12)], [True, False, False],
                 "what cannot be read holds nothing",

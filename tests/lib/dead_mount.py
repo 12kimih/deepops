@@ -1,0 +1,158 @@
+"""A filesystem that has stopped answering, for a test of what must not wait for it.
+
+    result = dead_mount.run(call)      CALL(directory, fds) -> a JSON value, in a process of its
+                                       own; HUNG where it was not back within SECONDS
+
+A file server that is gone and a person's own FUSE program that sleeps look alike to who
+stats a file there: the call never returns. This mounts such a FUSE filesystem in user and
+mount namespaces of its own (nothing of the host's is touched, no privilege is needed). It
+answers until CALL's process holds a directory and a file of it open (FDS) and stands in a
+directory there; from then on it answers nothing. When the run ends its device is closed, which
+frees whoever still waits (fuse(4)): no process stays behind.
+"""
+
+import ctypes
+import json
+import os
+import select
+import signal
+import struct
+import tempfile
+import time
+import unittest
+
+HUNG = "hung"
+SECONDS = 5
+NEWNS, NEWUSER = 0x20000, 0x10000000
+REC, PRIVATE = 0x4000, 0x40000
+LOOKUP, FORGET, GETATTR, OPEN, INIT, OPENDIR, INTERRUPT, FORGETS = 1, 2, 3, 14, 26, 27, 36, 42
+NAMES = ["/"]  # each name asked for, its node its place: "file" is a file, any other a directory
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def _called(result):
+    if result:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+
+def own_namespaces():
+    """This process in user and mount namespaces of its own, root in them."""
+    uid, gid = os.getuid(), os.getgid()
+    _called(libc.unshare(NEWUSER | NEWNS))
+    for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"), ("gid_map", f"0 {gid} 1")):
+        with open(f"/proc/self/{name}", "w") as f:
+            f.write(text)
+    _called(libc.mount(b"none", b"/", None, ctypes.c_ulong(REC | PRIVATE), None))
+
+
+def mount(path, kind=b"fuse"):
+    """The device of a FUSE filesystem mounted at PATH, whose requests nobody answers yet."""
+    device = os.open("/dev/fuse", os.O_RDWR | os.O_CLOEXEC)
+    options = f"fd={device},rootmode=40000,user_id=0,group_id=0,allow_other".encode()
+    _called(libc.mount(b"dead", os.fsencode(path), kind, ctypes.c_ulong(0), options))
+    return device
+
+
+def answer(device):
+    """Answers the next request: no attribute is kept, so every stat asks again."""
+    asked = os.read(device, 1 << 17)
+    _, opcode, unique, node = struct.unpack_from("<IIQQ", asked)
+    if opcode in (FORGET, INTERRUPT, FORGETS):
+        return
+
+    def attributes(number):
+        mode = 0o100644 if NAMES[number - 1] == b"file" else 0o40755
+        return struct.pack("<6Q10I", number, *[0] * 5, *[0] * 3, mode, 1, 0, 0, 0, 4096, 0)
+
+    error, body = 0, b""
+    if opcode == INIT:
+        body = struct.pack("<4IHHIIHHI28x", 7, 31, 0, 0, 1, 1, 4096, 1, 1, 0, 0)
+    elif opcode == GETATTR:
+        body = struct.pack("<QII", 0, 0, 0) + attributes(node)
+    elif opcode == LOOKUP:
+        name = asked[40:].rstrip(b"\0")
+        if name not in NAMES:
+            NAMES.append(name)
+        number = NAMES.index(name) + 1
+        body = struct.pack("<4QII", number, 0, 0, 0, 0, 0) + attributes(number)
+    elif opcode in (OPEN, OPENDIR):
+        body = struct.pack("<QII", 1, 0, 0)
+    else:
+        error = -38  # ENOSYS
+    os.write(device, struct.pack("<IiQ", 16 + len(body), error, unique) + body)
+
+
+def _asks(call, directory, said, device):
+    """CALL's process: opens, stands there, says so and calls."""
+    os.close(device)  # or the device would never be closed while this one waits
+    fds = [
+        os.open(f"{directory}/below", os.O_RDONLY | os.O_DIRECTORY),
+        os.open(f"{directory}/file", os.O_RDONLY),
+    ]
+    os.chdir(f"{directory}/home")
+    os.write(said, b"open\n")
+    time.sleep(0.2)  # the last answers are given, and none after them
+    try:
+        result = {"ok": call(directory, fds)}
+    except BaseException as e:
+        result = {"raised": repr(e)}
+    os.write(said, json.dumps(result).encode() + b"\n")
+
+
+def _serves(call, directory, said):
+    """The filesystem's process, which has CALL's below it; what it said goes to SAID."""
+    own_namespaces()
+    device = mount(directory)
+    theirs, ours = os.pipe()
+    child = os.fork()
+    if not child:
+        os.close(theirs)
+        _asks(call, directory, ours, device)
+        os._exit(0)
+    os.close(ours)
+    told, until = b"", time.monotonic() + SECONDS
+    while told.count(b"\n") < 2 and time.monotonic() < until:
+        alive = b"\n" not in told
+        for ready in select.select([theirs, *([device] if alive else [])], [], [], 0.1)[0]:
+            if ready == device:
+                answer(device)
+            else:
+                more = os.read(theirs, 1 << 16)
+                if not more:
+                    until = 0
+                told += more
+    os.close(device)
+    os.kill(child, signal.SIGKILL)
+    os.waitpid(child, 0)
+    os.write(said, told)
+
+
+def run(call):
+    """What CALL(directory, fds) returns while the filesystem at DIRECTORY answers nothing;
+    HUNG where it does not return. Skips the test where the host allows no such mount."""
+    with tempfile.TemporaryDirectory() as top:
+        theirs, ours = os.pipe()
+        child = os.fork()
+        if not child:
+            try:
+                _serves(call, top, ours)
+            except OSError as e:
+                os.write(ours, json.dumps({"refused": str(e)}).encode())
+            finally:
+                os._exit(0)
+        os.close(ours)
+        with open(theirs, "rb") as f:
+            told = f.read().decode()
+        os.waitpid(child, 0)
+    if told.startswith('{"refused"'):
+        raise unittest.SkipTest(f"no namespaces or no FUSE here: {json.loads(told)['refused']}")
+    said = told.split("\n")
+    if said[0] != "open":
+        raise AssertionError(f"the filesystem never came up: {told!r}")
+    if not said[1]:
+        return HUNG
+    result = json.loads(said[1])
+    if "raised" in result:
+        raise AssertionError(result["raised"])
+    return result["ok"]

@@ -117,6 +117,7 @@ def proc(root, pid, comm, *, uid=1003, rchar=0, syscr=0, cwd=None, session=1, tt
     (base / "fd").mkdir(exist_ok=True)
     if cwd and not (base / "cwd").exists():
         os.symlink(cwd, base / "cwd")
+    (base / "mountinfo").write_text(Path("/proc/self/mountinfo").read_text())
 
 
 class LoginProcess(unittest.TestCase):

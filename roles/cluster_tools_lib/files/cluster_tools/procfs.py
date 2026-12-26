@@ -9,7 +9,16 @@ while it lived (2026-12-26). A name may also hold what str.splitlines() takes fo
 vertical tab, a file separator): "x\\vUid:\\t0" read as root's process, which the rules
 leave alone. In status the kernel escapes only the newline and the backslash
 (fs/proc/array.c, proc_task_name).
+
+Nor does a reader follow a process to its files. A person mounts a filesystem of their own
+(FUSE) or loses a server, and a stat of anything there never returns: the reader hung in it
+at every run and its rules held for nobody on that host. The kernel says here what a
+descriptor is and where (mounts, opened) without asking the filesystem.
 """
+
+import os
+
+from .cleanup import unescape_mount
 
 
 def read(path):
@@ -48,3 +57,37 @@ def uid(status):
 def comm(proc_root, pid):
     """The name of process PID, "" once it is gone."""
     return (read(f"{proc_root}/{pid}/comm") or "").rstrip("\n")
+
+
+def mounts(proc_root, pid):
+    """{mount ID: (device number, mount point)} of the mounts PID sees, in the order they
+    were made; none where they cannot be read. The device is what stat() gives of a file
+    there as st_dev, known without asking the filesystem, which may never answer."""
+    out = {}
+    for line in lines(read(f"{proc_root}/{pid}/mountinfo")):
+        number, _, device, _, point = (line.split(" ") + [""] * 5)[:5]
+        major, _, minor = device.partition(":")
+        if number.isdigit() and major.isdigit() and minor.isdigit():
+            out[int(number)] = (os.makedev(int(major), int(minor)), unescape_mount(point))
+    return out
+
+
+def mount_above(table, path):
+    """The device number of the mount of TABLE (mounts()) that PATH is on by its text: the
+    longest mount point above it, the last mounted where several share one; None without."""
+    best = None
+    for device, point in table.values():
+        above = path == point or path.startswith(point.rstrip("/") + "/")
+        if above and (best is None or len(point) >= len(best[1])):
+            best = (device, point)
+    return best[0] if best else None
+
+
+def opened(proc_root, pid, fd):
+    """(open(2)'s flags, mount ID) of PID's descriptor FD, or None once it is closed: what
+    a stat of it would say, without following it to a filesystem that may never answer."""
+    said = fields(read(f"{proc_root}/{pid}/fdinfo/{fd}"))
+    try:
+        return int(said["flags"], 8), int(said["mnt_id"])
+    except (KeyError, ValueError):
+        return None

@@ -82,6 +82,15 @@ def home_owner(path, first=None, last=None, services=None):
     return entry if same and is_person(entry.pw_uid, first, last, services) else None
 
 
+def in_home(path, home, directories):
+    """Whether the program at PATH is in one of DIRECTORIES of HOME: below a directory named
+    as HOME is, by the text alone. A home that a link leads to, and an entry of it kept on
+    another disk (cluster_tools.home_links), are under the login's name too, as homes are
+    named; nothing is read at HOME, which may be on a server that does not answer."""
+    name = os.path.basename(home.rstrip("/"))
+    return bool(name) and any(f"/{name}/{directory}/" in path for directory in directories)
+
+
 def people(first=None, last=None, services=None):
     """The passwd entries of the people (is_person, by FIRST, LAST and SERVICES) this host
     knows, by login: the accounts its passwd list has, and those of the directory with a

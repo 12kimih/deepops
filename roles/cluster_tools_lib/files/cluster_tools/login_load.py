@@ -163,19 +163,22 @@ def shared_mounts(filesystems, mounts="/proc/self/mounts"):
 
 
 def reads_shared(pid, mounts, proc_root="/proc"):
-    """Whether PID has a directory under one of MOUNTS open now."""
+    """Whether PID has a directory under one of MOUNTS open now, by the flag it was opened
+    with (procfs.opened): a stat of it would wait for a file server that does not answer."""
     base = os.path.join(proc_root, str(pid), "fd")
     try:
-        links = [os.path.join(base, fd) for fd in os.listdir(base)]
+        numbers = os.listdir(base)
     except OSError:
         return False
-    for link in links:
+    for fd in numbers:
         try:
-            path = os.readlink(link)
-            if any(path == m or path.startswith(m.rstrip("/") + "/") for m in mounts) and os.path.isdir(link):
-                return True
-        except OSError:
+            path = os.readlink(os.path.join(base, fd))
+        except OSError:  # closed meanwhile
             continue
+        if any(path == m or path.startswith(m.rstrip("/") + "/") for m in mounts):
+            said = procfs.opened(proc_root, pid, fd)
+            if said and said[0] & os.O_DIRECTORY:
+                return True
     return False
 
 

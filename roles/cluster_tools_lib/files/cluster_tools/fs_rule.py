@@ -104,9 +104,8 @@ def login_process(uid, mountpoint, measure, proc_root="/proc", sample=SAMPLE, sl
     """{key, pid, comm, moved} of UID's login process with a file on MOUNTPOINT that did
     the most of MEASURE (bytes: rchar + wchar; meta: syscr + syscw) over SAMPLE seconds,
     or None where none did any."""
-    try:
-        device = os.stat(mountpoint).st_dev
-    except OSError:
+    device = login_procs.device_of(mountpoint)
+    if device is None:
         return None
     before = _sample(uid, device, proc_root)
     sleep(sample)
