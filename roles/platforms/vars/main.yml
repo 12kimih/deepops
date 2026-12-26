@@ -77,7 +77,6 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - openhpc_software
       - openmpi
-      - os_updates
       - package_mirror
       - prometheus-ipmi-exporter
       - raid_metrics
