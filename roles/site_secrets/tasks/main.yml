@@ -36,7 +36,8 @@
 
 - name: Plan each secret
   ansible.builtin.set_fact:
-    site_secrets_plan: "{{ site_secrets_site.results | site_secrets_plan(_installed, site_secrets_adopt_from) }}"
+    site_secrets_plan: >-
+      {{ site_secrets_site.results | site_secrets_plan(_installed, site_secrets_adopt_from, site_secrets_adopt_hosts) }}
   vars:
     _installed: "{{ dict(ansible_play_hosts | zip(ansible_play_hosts | map('extract', hostvars, 'site_secrets_installed'))) }}"
   run_once: true
