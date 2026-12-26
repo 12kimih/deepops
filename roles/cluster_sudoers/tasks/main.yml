@@ -164,13 +164,11 @@
                                          cluster_sudoers_local_members,
                                          cluster_sudoers_local_people
                                          + _accounts | local_people(people_uid_min, people_uid_max, system_account_uids))) }}
-    # Every account the plan may meet, as getent's facts: the host's own, and the
-    # exclusive groups' members from wherever they are.
-    _lines: "{{ cluster_sudoers_exclusive_accounts.stdout_lines | default([]) }}"
+    # Every account the plan may meet: the host's own, and the exclusive groups' members
+    # from wherever they are.
     _accounts: >-
       {{ ansible_facts.getent_passwd
-         | combine(dict(_lines | map('split', ':') | map('first')
-                        | zip(_lines | map('regex_replace', '^[^:]*:', '') | map('split', ':')))) }}
+         | combine(cluster_sudoers_exclusive_accounts.stdout_lines | default([]) | passwd_facts) }}
   block:
     - name: Refuse to take every administrator out
       ansible.builtin.assert:

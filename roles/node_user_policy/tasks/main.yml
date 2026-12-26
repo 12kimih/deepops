@@ -27,6 +27,9 @@
 
 - name: Restrict lingering
   when: node_user_policy_manage_linger | bool
+  vars:
+    _lingering: "{{ node_user_policy_lingering.files | default([]) | map(attribute='path') | map('basename') | sort }}"
+    _accounts: "{{ node_user_policy_lingering_accounts.stdout_lines | default([]) | passwd_facts }}"
   block:
     # polkitd ships the rules directory; without polkitd no one but root can enable
     # lingering anyway, so the rule is written only where it is installed.
@@ -50,12 +53,31 @@
         file_type: file
       register: node_user_policy_lingering
 
-    # disable-linger stops the user's manager too, so their services end now.
+    # A flag may outlive its account (someone purged, whom the directory no longer names),
+    # and may be a service's: getent says whose each is, exit 2 that one is nobody's.
+    - name: Read the accounts of who lingers
+      ansible.builtin.command:
+        cmd: getent passwd -- {{ _lingering | map('quote') | join(' ') }}
+      register: node_user_policy_lingering_accounts
+      changed_when: false
+      failed_when: node_user_policy_lingering_accounts.rc not in [0, 2]
+      check_mode: false  # read-only; --check needs the result
+      when: _lingering | length > 0
+
+    # disable-linger stops the user's manager too, so their services end now. People's
+    # alone: root's and the service accounts' are no login's work left running.
     - name: Disable lingering for users not allowed to
       change_command:
         argv: [loginctl, disable-linger, "{{ item }}"]
-      loop: "{{ node_user_policy_lingering.files | map(attribute='path') | map('basename')
+      loop: "{{ _accounts | local_people(people_uid_min, people_uid_max, system_account_uids)
                 | reject('in', node_user_policy_linger_users) | list }}"
+
+    # loginctl knows no such user and would fail the run; no one is left to run anything.
+    - name: Remove the lingering flags of accounts that are gone
+      ansible.builtin.file:
+        path: "/var/lib/systemd/linger/{{ item }}"
+        state: absent
+      loop: "{{ _lingering | reject('in', _accounts) | reject('in', node_user_policy_linger_users) | list }}"
 
 # Only the rule this role wrote goes: a site's own of the same name stays.
 - name: Remove the lingering rule when the policy is off

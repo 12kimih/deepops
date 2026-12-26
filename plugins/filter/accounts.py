@@ -130,6 +130,14 @@ def cluster_sudoers_group_plan(groups, getent_group, accounts, members, people):
     return out
 
 
+def passwd_facts(lines):
+    """LINES of `getent passwd` as ansible's getent passwd facts: {name: [password, uid,
+    ...]}. For what one command asks of every source at once: the getent module keeps no
+    name it finds nowhere apart from an error."""
+    rows = [str(line).split(":") for line in lines or [] if ":" in str(line)]
+    return {row[0]: row[1:] for row in rows}
+
+
 def local_people(getent_passwd, uid_min, uid_max, services=()):
     """The accounts (GETENT_PASSWD, as ansible's getent passwd facts: {name: [password,
     uid, ...]}) whose UID is a person's, from UID_MIN to UID_MAX (login.defs UID_MIN and
@@ -196,6 +204,7 @@ class FilterModule:
             "qos_in_order": qos_in_order,
             "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
             "local_people": local_people,
+            "passwd_facts": passwd_facts,
             "local_accounts_check": local_accounts_check,
             "accounts_disjoint": accounts_disjoint,
             "with_site_numbers": with_site_numbers,
