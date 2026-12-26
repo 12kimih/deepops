@@ -20,6 +20,9 @@
 # placed there meanwhile is not killed by the reboot. The upgrade's start and end are
 # logged, to measure os_updates_reboot_upgrade_seconds.
 set -u
+# slurmd starts this with SLURM_NODE_NAME alone in its environment, and dpkg refuses to run
+# without a PATH.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 node=$(hostname -s)
 # Which reboot this is, only slurmctld knows: without its answer the node would reboot
 # without its upgrade and count as updated. So no answer is no reboot.

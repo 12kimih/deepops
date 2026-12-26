@@ -78,6 +78,11 @@ upstreams:
         verdict: open
         finding: os-base OSU-2
         until: 2027-01-05
+      - id: reboot-program-environment
+        text: slurmd starts RebootProgram with SLURM_NODE_NAME alone in its environment (_rpc_reboot, run_args.env), and dpkg stops at "PATH is not set", so deepops-reboot sets one.
+        source: "observed: Slurm 26.11.1's src/slurmd/slurmd/req.c, and `env -i sh -c 'dpkg --configure -a'` on Ubuntu 24.04 and 26.04"
+        code: ["roles/os_updates/templates/deepops-reboot.j2#export PATH="]
+        verdict: conforms
       - id: reexec-hang
         text: The held list's reason "a daemon-reexec from an unattended upgrade can leave systemd hung" rests on experience; no upstream page read says so (libc6's postinst does run systemctl daemon-reexec on every upgrade).
         source: "observed: /var/lib/dpkg/info/libc6:amd64.postinst, Ubuntu 24.04"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deepops-upgrade, the full upgrade Slurm's RebootProgram runs in a rolling update, on
-each family: what it asks of the package manager (stand-ins record it), and that both
-families install it with the reboot program slurm.conf names."""
+each family: what it asks of the package manager (stand-ins record it), that it gets a
+PATH from the reboot program, and that both families install the two."""
 
 import os
 import subprocess
@@ -56,6 +56,37 @@ class Upgrade(unittest.TestCase):
     def test_a_failed_upgrade_is_the_program_s_failure(self):
         """deepops-reboot does not reboot after one."""
         self.assertEqual([asked(family, rc=1)[1] for family in ("Debian", "RedHat")], [1, 1])
+
+
+class Reboot(unittest.TestCase):
+    def test_the_upgrade_has_a_path_though_slurmd_gives_none(self):
+        """slurmd starts RebootProgram with SLURM_NODE_NAME alone, and "dpkg: error: PATH is
+        not set" ended every rolling update's upgrade on Ubuntu."""
+        reason = role_variables("os_updates")["os_updates_rolling_reason"]
+        with tempfile.TemporaryDirectory() as tmp:
+            record = f"NodeName=n State=DOWN+REBOOT_ISSUED Reason={reason} 1 "
+            for tool, does in {
+                "hostname": "echo n",
+                "scontrol": f"echo '{record}'",
+                "logger": ":",
+                "systemd-cat": 'shift 2; exec "$@"',
+                "units-kept": ":",
+                "upgrade": f'env > "{tmp}/env"',
+                "systemctl": f'echo "$*" > "{tmp}/asked"',
+            }.items():
+                Path(tmp, tool).write_text(f"#!/bin/sh\n{does}\n")
+                Path(tmp, tool).chmod(0o755)
+            text = render(
+                (TEMPLATE.parent / "deepops-reboot.j2").read_text(),
+                {**values("Debian"), "units_kept_program": f"{tmp}/units-kept", "_os_updates_upgrade_command": f"{tmp}/upgrade"},
+            )  # fmt: skip
+            text = text.replace("PATH=/usr/local/sbin:", f"PATH={tmp}:/usr/local/sbin:")
+            Path(tmp, "reboot").write_text(text.replace("/bin/systemctl", f"{tmp}/systemctl") + "\n")
+            done = subprocess.run(["/bin/sh", f"{tmp}/reboot"], timeout=bounds.CHILD, capture_output=True,
+                                  check=False, env={"SLURM_NODE_NAME": "n"})  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertRegex(Path(tmp, "env").read_text(), r"(?m)^PATH=.")
+            self.assertEqual(Path(tmp, "asked").read_text(), "reboot\n")
 
 
 class Installed(unittest.TestCase):
