@@ -34,9 +34,6 @@ WORDS = (
 )
 ADDRESSES = ("a@example.org", "b.c+d@mail.example.org", "연구실 <lab@example.org>", "Lab Admin <admin@example.org>", '"Lab, Admin" <admin@example.org>', '"연구, 실 Lab." <x@example.org>', "<y@example.org>", "연구실 관리자 team <t@example.org>",
              "아주 긴 이름의 연구실 관리자 여러 사람이 함께 쓰는 주소 이름입니다 정말 긴 이름 <long@example.org>")  # fmt: skip
-# A name longer than a line is judged alone: among others Python cuts it word by word, with empty
-# encoded words between (rust/PORTING.md, Known differences).
-SHORT = ADDRESSES[:-1]
 LINES = (
     "",
     "안녕하세요",
@@ -120,6 +117,15 @@ def written():
     calls += (
         [build(recipients=[a]) for a in ADDRESSES]
         + [build(sender=a) for a in ADDRESSES]
+        + [
+            build(recipients=["연구실 <lab@example.org>", f"{'n' * n} <b@example.org>", "c@example.org"])
+            for n in range(1, 90)
+        ]
+        + [
+            build(recipients=[f"{'word ' * n}<b@example.org>", *more])
+            for n in range(1, 40, 3)
+            for more in ((), ("c@example.org",))
+        ]
         + [build(recipients=[f"user{i}@example.org" for i in range(n)]) for n in (0, 2, 3, 4, 40)]
     )
     names = (
@@ -147,7 +153,7 @@ def made_up(seed):
         yield build(
             subject,
             r.choice(ADDRESSES),
-            [r.choice(SHORT) for _ in range(r.randint(1, 7))],
+            [r.choice(ADDRESSES) for _ in range(r.randint(1, 7))],
             text,
             page,
             [FILE] if r.random() < 0.2 else [],
@@ -241,11 +247,12 @@ def cases():
 
 
 BREAKS = [
+    ("mail", "if len(groups) < 2:", "if len(groups) < 99:"),
+    ("mail", "str(group)", "str(value)"),
     ("mail", "return server.send_message(msg)", "server.send_message(msg)"),
     ("mail", "in sorted(refused.items())", "in refused.items()"),
     ("mail", 'msg.set_content(text)', 'msg.set_content(text.strip())'),
     ("mail", 'if page:', "if page and not attachments:"),
-    ("mail", '", ".join(recipients)', '",".join(recipients)'),
     ("mail", "filename=name)", "filename=name.lower())"),
     ("mail", 'subtype="html"', 'subtype="htm"'),
     ("mail", 'if smtp["security"] == "starttls":', 'if smtp["security"] != "ssl":'),

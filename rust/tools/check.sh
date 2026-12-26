@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # The Rust workspace's own checks, as scripts/check.sh runs them.
 #   rust/tools/check.sh lint     format, lints, unit tests, dependencies and their licences
-#   rust/tools/check.sh judge    the release binary beside the Python: every case, the shared
-#                                functions, and the Python tests that call a command
+#   rust/tools/check.sh judge    the release binary beside the Python: the cases of the programs
+#                                whose Python, Rust or cases differ from origin/main (all, where
+#                                what they are built on does), the shared functions, and the
+#                                Python tests that call a command; says what it left out
+#   rust/tools/check.sh whole    the same for every program, and records the commit it judged
+#                                (rust/tools/judged.py): a batch job, sbatch -c 48
 # Where the host has no Rust toolchain a check says so and passes: the Python is what runs,
 # and CI has one. The toolchain is cargo on PATH, else the one DEEPOPS_RUST_TOOLCHAIN names (a
 # directory with rustup/ and cargo/ in it), by default ~/.cache/rust-toolchain.
@@ -43,29 +47,61 @@ lint)
         echo "summary: dependencies not judged, no cargo-deny on this host"
     fi
     ;;
-judge)
+judge | whole)
     if [ -z "${JUDGE_PYTHON:-}" ] && ! /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 9))' 2>/dev/null; then
         # uv has every version of Python; the reference is one it may fetch.
         JUDGE_PYTHON="$(uv python find 3.9 2>/dev/null || { uv python install --quiet 3.9 && uv python find 3.9; })"
         export JUDGE_PYTHON
     fi
+    python="${JUDGE_PYTHON:-/usr/bin/python3}"
+    # The map is TOML, which Python reads from 3.11 on.
+    newer=python3
+    python3 -c 'import tomllib' 2>/dev/null || newer="${root}/.venv/bin/python"
+    names=()
+    told="$(mktemp)"
+    trap 'rm -f "${told}"' EXIT
+    if [ "$1" = whole ]; then
+        python3 tools/judged.py begin | tee "${told}"
+    else
+        # What a push changes, against what is on main already.
+        since="$(git merge-base HEAD "${DEEPOPS_JUDGE_SINCE:-origin/main}")"
+        touched="$("${newer}" tools/port_map.py affected "${since}")"
+        if [ -z "${touched}" ]; then
+            echo "summary: no program judged: neither its Python, its Rust nor its cases changed since ${since:0:12}"
+            exit 0
+        fi
+        if [ "${touched}" = all ]; then
+            if said="$(python3 tools/judged.py same 2>/dev/null)"; then
+                echo "summary: every program, by the whole judgement of the same content: ${said}"
+                exit 0
+            fi
+            echo "summary: every program judged: what all are built on or judged with changed"
+        else
+            mapfile -t names <<<"${touched}"
+            left="$(find judge/cases -name '*.py' -printf '%f\n' | sed 's/\.py$//' | grep -vxF "${touched}" | sort | tr '\n' ' ' || true)"
+            echo "summary: judged ${names[*]}; left out, for nothing of theirs changed: ${left:-none}"
+        fi
+    fi
     cargo build --release --locked --quiet
     export CLUSTER_TOOLS_BINARY="${CARGO_TARGET_DIR}/release/cluster-tools"
-    python="${JUDGE_PYTHON:-/usr/bin/python3}"
-    "${python}" tools/unicode_tables.py | cmp - crates/ct-text/src/unicode.rs
-    "${python}" judge/test_host.py
-    "${python}" judge/test_judge.py
-    "${python}" judge/test_shadow.py
-    "${python}" judge/judge.py run
-    "${python}" judge/judge.py probe
-    cd "${root}/tests/cluster-tools"
-    # Every program the binary has whose Python tests call it from outside.
-    for program in $("${CLUSTER_TOOLS_BINARY}" --list); do
-        [ ! -e "test_${program}.py" ] || python3 ../lib/strict_unittest.py -q "test_${program}"
-    done
+    {
+        "${python}" tools/unicode_tables.py | cmp - crates/ct-text/src/unicode.rs
+        "${python}" judge/test_host.py
+        "${python}" judge/test_judge.py
+        "${newer}" judge/test_judged.py
+        "${python}" judge/test_shadow.py
+        "${python}" judge/judge.py run "${names[@]}"
+        for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}"; done
+        # Every program the binary has whose Python tests call it from outside.
+        for program in $("${CLUSTER_TOOLS_BINARY}" --list); do
+            [ ! -e "${root}/tests/cluster-tools/test_${program}.py" ] ||
+                (cd "${root}/tests/cluster-tools" && python3 ../lib/strict_unittest.py -q "test_${program}")
+        done
+    } 2>&1 | tee -a "${told}"
+    [ "$1" != whole ] || python3 tools/judged.py record "${told}"
     ;;
 *)
-    sed -n '2,5s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+    sed -n '2,9s/^# \{0,1\}//p' tools/check.sh >&2
     exit 2
     ;;
 esac

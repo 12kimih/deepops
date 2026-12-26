@@ -41,6 +41,7 @@ def client(options):
         # Left out where the call leaves it out: what a client does by default is judged too.
         **({"tells": options["tells"]} if "tells" in options else {}),
         ledger=actions.Ledger(*ledger) if ledger else None,
+        admins=options.get("admins", ""),
     )
 
 
@@ -158,6 +159,7 @@ FUNCTIONS = {
     "record": lambda kind, login, text, blocks: Held.client.record(kind, login, text, blocks),
     "dm_channel": lambda who: Held.client.dm_channel(who),
     "update": lambda *args: Held.client.update(*args),
+    "update_look": lambda channel, old, *args: Held.client.update(channel, old["ts"], *args, old=old),
     "language": lambda channel: Held.client.language(channel),
     "member": member,
     "ran": lambda now: Held.client.counts.ran(now),

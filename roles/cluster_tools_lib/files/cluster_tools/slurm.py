@@ -609,8 +609,10 @@ def accounting_runs(jobs, start, end, read=None):
 def job_records(job_id, run=run, kind="jobs"):
     """What Slurm answers for JOB_ID, through RUN: the job, or every task of the array or
     component of the heterogeneous job that has this id. [] when it knows none. KIND
-    jobs_detail: with the GPUs each holds."""
-    return parse(kind, run(*QUERIES[kind][0], str(job_id)))["jobs"]
+    jobs_detail: with the GPUs each holds. Asked by the number JOB_ID starts with: scontrol
+    reads no list of tasks (ARRAY_[TASKS]), and answers with every task to any form."""
+    number = re.match(r"\d*", str(job_id))[0] or str(job_id)
+    return parse(kind, run(*QUERIES[kind][0], number))["jobs"]
 
 
 def with_id(job_id, jobs):
@@ -618,12 +620,22 @@ def with_id(job_id, jobs):
     return next((j for j in jobs if str(j["job_id"]) == str(job_id)), None)
 
 
-def address(job):
+def named(job_id, jobs):
+    """The record among JOBS that JOB_ID names, by its own id or as every message and
+    series names it (job_label: an array's task is ARRAY_TASK there), or None."""
+    return with_id(job_id, jobs) or next((j for j in jobs if job_label(j) == str(job_id)), None)
+
+
+def address(job, waiting=False):
     """The form that selects exactly the job of the record JOB: ARRAY_TASK, JOB+OFFSET
-    for a component of a heterogeneous job, else its id. NotOneJob for the record of an
-    array's tasks that have not started."""
+    for a component of a heterogeneous job, else its id. The record of an array's tasks
+    that have not started is NotOneJob, unless WAITING: a rule on jobs that wait means them
+    all, ARRAY_[TASKS]; one whose list Slurm cut short stays NotOneJob."""
     array, task, het = num(job["array_job_id"]), num(job["array_task_id"]), num(job["het_job_id"])
     if array:
+        tasks = (job.get("array_task_string") or "").split("%")[0]
+        if task is None and waiting and re.fullmatch(r"[0-9,:-]+", tasks):
+            return f"{array}_[{tasks}]"
         if task is None:
             raise NotOneJob(f"job {job['job_id']} is the tasks of array {array} not started yet, not one job")
         return f"{array}_{task}"
@@ -652,9 +664,27 @@ def comment(job, text, run=run):
     return run("scontrol", "update", f"JobId={address(job)}", f"AdminComment={text}")
 
 
+def judge_again(job, run=run):
+    """Have Slurm judge the job of the record JOB anew, one it judged never to run
+    (job_unrunnable): that leaves it at priority 0, which no scheduling pass looks at, so
+    one judged under a slurm.conf wrong for a moment would wait for good. Any update of such a
+    job drops the reason and gives its priority back (Slurm 26.05.6 src/slurmctld/job_mgr.c
+    _update_job, "removing the bad constraints to reevaluate"); this one writes its
+    AdminComment as it is, and releases no hold, as `scontrol release` would."""
+    comment_ = f"AdminComment={job.get('admin_comment') or ''}"
+    return run("scontrol", "update", f"JobId={address(job, waiting=True)}", comment_)
+
+
 def cancel(jobs, run=run):
     """Cancel the jobs of the records JOBS, and no other."""
     return run("scancel", *[address(j) for j in jobs])
+
+
+def cancel_marked(job, text, run=run, waiting=False):
+    """Cancel the job of the record JOB (WAITING: address), TEXT in its AdminComment by the
+    same request (slurmctld writes it before it ends the job: src/slurmctld/job_mgr.c
+    _foreach_signal_job)."""
+    return run("scancel", f"--admin-comment={text}", address(job, waiting))
 
 
 # --- Generic resources (GRES) -------------------------------------------------------

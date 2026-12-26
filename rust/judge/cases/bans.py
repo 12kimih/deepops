@@ -152,5 +152,5 @@ BREAKS = [
     ("bans", 'if args == ["serve"]:', 'if args[:1] == ["serve"]:'),
     ("bans", ".strip() or 0)", " or 0)"),
     ("bans", "return ipaddress.ip_network(text, strict=False)", "return ipaddress.ip_network(text)"),
-    ("bot_serve", "words = shlex.split(original or \"\")\n    if not words or len(words)", "words = (original or \"\").split()\n    if not words or len(words)"),
+    ("bot_serve", 'return shlex.split(original or "")', 'return (original or "").split()'),
 ]  # fmt: skip

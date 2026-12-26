@@ -106,6 +106,7 @@ dependencies = [
  "ct-notify",
  "ct-operations",
  "ct-queue",
+ "ct-reports",
  "ct-storage",
  "ct-sys",
  "ct-usage",
@@ -277,6 +278,29 @@ dependencies = [
  "ct-term",
  "ct-text",
  "indexmap",
+]
+
+[[package]]
+name = "ct-reports"
+version = "0.0.0"
+dependencies = [
+ "ct-cli",
+ "ct-hosts",
+ "ct-notify",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-storage",
+ "ct-sys",
+ "ct-term",
+ "ct-text",
+ "ct-usage",
+ "ct-walk",
+ "flate2",
+ "indexmap",
+ "jiff",
+ "nix",
+ "thiserror",
 ]
 
 [[package]]

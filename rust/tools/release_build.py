@@ -9,7 +9,8 @@
 `cluster-tools --version` then says the commit it was built from and the release of the Python it
 was judged against: the directory's name under /usr/local/lib/cluster-tools/releases on a host
 that runs the same Python, as the name is the content's (roles/cluster_tools_lib,
-files/release.py). A tree with changes is refused, since no commit names it. Run in a batch job;
+files/release.py). A tree with changes is refused, since no commit names it, and so is a commit that
+had no whole judgement of its own (rust/tools/check.sh whole). Run in a batch job;
 the toolchain as rust/tools/check.sh finds it. Needs PyYAML (the checkout's .venv).
 """
 
@@ -62,6 +63,11 @@ def said_by(*argv):
 def build(out_dir):
     if said_by("git", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules"):
         sys.exit("release_build: the tree has changes, which no commit names")
+    judged = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "rust/tools/judged.py"), "of"], stdout=subprocess.DEVNULL
+    )
+    if judged.returncode:
+        sys.exit("release_build: nothing is built for a host from a commit nobody judged whole")
     commit, python = said_by("git", "rev-parse", "HEAD"), python_release()
     env = {**os.environ, "CLUSTER_TOOLS_COMMIT": commit, "CLUSTER_TOOLS_PYTHON": python}
     if not shutil.which("cargo"):

@@ -1,0 +1,6 @@
+#!/bin/bash
+# A cancel as the case has it: what the controller says of its jobs from then on is slurm/after,
+# and slurm/scancel, where it is there, is why it fails, whatever it did.
+[ -e slurm/after ] && cat slurm/after >slurm/scontrol.jobs
+[ -e slurm/scancel ] && { cat slurm/scancel >&2; exit 1; }
+exit 0

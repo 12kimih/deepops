@@ -40,12 +40,13 @@ does: systemd_service takes "activating" for running and starts nothing, so a on
 its timer had begun passed as run before it ended, and the deploy read a textfile it
 had not written yet (host-drift.service, 2026-12-13).
 
-A repeating timer left with no next run is started anew: a timer counts OnUnitInactiveSec=
-and OnUnitActiveSec= from a run of its unit in this boot, and an OnBootSec= already past
-counts only when the timer starts. One that was running when a deploy gave it such times
-is only reloaded, so its unit never ran again, with the timer active and nothing failed
-(the GPU diagnostics, 2026-12-26). state=started asks for a timer that runs its unit, so
-each role need not remember it; a preview reports it.
+A repeating timer left with no next run has its unit run once now, which gives it one: a
+timer counts OnUnitInactiveSec= and OnUnitActiveSec= from a run of its unit in this boot,
+and an OnBootSec= already past counts only for a timer that never triggered (systemd keeps
+the time of the last trigger over a reload, a restart and, with Persistent=, a boot). So a
+weekly timer a deploy gave such times stood still, active, with nothing failed, whether it
+was restarted or not (the GPU diagnostics, 2026-12-26). state=started asks for a timer
+that runs its unit, so no role need remember it; a preview reports it.
 
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
@@ -100,6 +101,7 @@ TIMER_SCRIPT = r"""
 systemctl show "$1" -p SubState -p TimersMonotonic
 echo "UnitState=$(systemctl show -P ActiveState "$(systemctl show -P Unit "$1")")"
 """
+TIMER_RUN = 'systemctl start --no-block "$(systemctl show -P Unit "$1")"'
 REPEATS = ("OnUnitInactiveUSec=", "OnUnitActiveUSec=")
 STATES = {"started": "start", "stopped": "stop", "restarted": "restart", "reloaded": "reload"}
 # What a unit's links can be set to in an image, systemd_service's order: mask, then enable.
@@ -284,13 +286,13 @@ class ActionModule(ActionBase):
             result["changed"] = True
             result["msg"] = f"{args['name']} had no next run"
             if self._task.check_mode:
-                result["diff"] = {"prepared": f"would restart {args['name']}: it has no next run\n"}
+                result["diff"] = {"prepared": f"would run the unit of {args['name']}: it has no next run\n"}
             else:
-                again = self.command(["systemctl", "restart", args["name"]], task_vars)
-                if again.get("rc") or self.timer_stands_still(args["name"], task_vars):
+                started = self.command(["sh", "-c", TIMER_RUN, "sh", args["name"]], task_vars)
+                if started.get("rc") or self.timer_stands_still(args["name"], task_vars):
                     result["failed"] = True
-                    result["msg"] += ", and has none after a restart: its unit would never run. " + (
-                        again.get("stderr") or ""
+                    result["msg"] += ", and has none after its unit was started: it would never run. " + (
+                        started.get("stderr") or ""
                     )
         if start_failed(args, result) and not self._task.check_mode:
             journal = self._execute_module(

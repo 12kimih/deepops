@@ -32,9 +32,12 @@ With `cluster_notify_medium: none` no tool of the cluster can send a DM. There i
 client for Slack (`cluster_tools.slack.Slack`); it tells nobody unless its maker says the
 cluster does, and one that tells nobody refuses, before Slack is asked, every method it
 does not know to reach no person: a DM, a form, a file, a reminder, an invitation, and any
-method Slack adds later. It posts and edits in channels alone, and never with a mention of a
-person. The bot's own forms, Home tab and answers go through the same client, and the bot
-does not start on such a cluster. The app cannot reach a person either: its token has no
+method Slack adds later. It posts and edits in channels alone, and mentions no person, no
+group and not everyone (@here, @channel), so an announcement there carries no
+`slack_announce_mention`. One mention passes: the administrators' group
+(`slack_admin_group_id`) in their own channel, which calls them to what they must act on. The
+bot's own forms, Home tab and answers go through the same client, and the bot does not start
+on such a cluster. The app cannot reach a person either: its token has no
 `im:write` ([Turning it on](#turning-it-on)). A deploy refuses a channel setting that holds
 a person's ID. `tests/slack/test_tells_no_one.py` names every maker of a client, fails on
 a new one, and drives each on such a cluster with the network recorded.

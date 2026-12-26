@@ -386,7 +386,7 @@ def cases():
     restore("blanks in the list", a_set(GOOD, sums=good.replace("  ", " \t ").replace("\n", "\r\n")))
     restore("every file there may be", a_set({**GOOD, KEY: b"k", DIRS: packed("d/x")}))
     for name, state in {
-        "empty": packed(), "of no archive": gzip.compress(b"x" * 700, mtime=0), "of nothing": gzip.compress(b"", mtime=0), "that is no gzip": b"not at all", "of no bytes": b"", "not compressed": packed("a", mode="w"),
+        "empty": packed(), "of no archive": gzip.compress(b"x" * 700, mtime=0), "of nothing squeezed": gzip.compress(b"", mtime=0), "that is no gzip": b"not at all", "of no bytes": b"", "not compressed": packed("a", mode="w"),
         "with a wrong member": gzip.compress(gzip.decompress(packed("a", "b")).replace(b"b\0", b"c\0", 1), mtime=0), "with long names": packed("n" * 150, "가" * 50), "of zeros": gzip.compress(bytes(1024), mtime=0),
         "with less than a header": gzip.compress(b"abc", mtime=0), "that ends in a member": gzip.compress(gzip.decompress(packed("a"))[:515], mtime=0),
     }.items():  # fmt: skip

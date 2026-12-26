@@ -28,6 +28,8 @@ pub enum Kind {
     NumberOrNull,
     /// A list, or null for the tool's own.
     ListOrNull,
+    /// A list, or the map a config written before has.
+    ListOrMap,
 }
 
 impl Kind {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Number => "number",
             Kind::NumberOrNull => "number or null",
             Kind::ListOrNull => "list or null",
+            Kind::ListOrMap => "list or dict",
             Kind::Fraction => "float",
             Kind::List => "list",
             Kind::Map => "dict",
@@ -57,6 +60,7 @@ impl Kind {
             Kind::Map => matches!(value, Json::Map(_)),
             Kind::NumberOrNull => matches!(value, Json::Null) || Kind::Number.fits(value),
             Kind::ListOrNull => matches!(value, Json::Null | Json::List(_)),
+            Kind::ListOrMap => matches!(value, Json::List(_) | Json::Map(_)),
         }
     }
 }

@@ -85,10 +85,11 @@ notice, word for word what a person would have read, and says it was not sent. O
 A client tells nobody unless its maker says the cluster does (TELLS, from its medium), and
 one that tells nobody cannot reach a person at all: call(), the one way to Slack, takes
 only what is known to reach no person (reaches_person: REACHES_NOBODY, and a message whose
-place is a channel and which mentions no person), whoever asks. So a new tool that forgets
-the medium, and a method nobody has judged yet, are refused, never heard. What is sent to
-Slack past call() (the bot's answer to a command, to an address Slack gave it) asks
-permit() first.
+place is a channel and which mentions nobody: no person, no group, not everyone), whoever
+asks. So a new tool that forgets the medium, and a method nobody has judged yet, are refused,
+never heard. One mention passes: the administrators' own group (ADMINS) in their own channel,
+or nobody would be called to what they must act on. What is sent to Slack past call() (the
+bot's answer to a command, to an address Slack gave it) asks permit() first.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError,
 NoAnswer the Error of a call Slack gave no answer to (a timeout, a reset, HTTP 5xx).
@@ -194,8 +195,7 @@ ACTION = "cluster_action"
 ACTION_KNOWN = 60 * 86400
 # A mention of a person (no channel post may hold one: a person is told by DM) and of a
 # group or everyone (only an administrators' action may), as text and as rich text.
-PERSON = re.compile(r"<@[UW][A-Z0-9]+")
-GROUP = re.compile(r"<!(?:subteam\^|here\b|channel\b|everyone\b)")
+MENTION = re.compile(r"<(@[UW][A-Z0-9]+|!subteam\^[A-Z0-9]*|!(?:here|channel|everyone)\b)")
 # A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...)
 # and a person by @name are none.
 CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")
@@ -257,12 +257,12 @@ class NoAnswer(Error):
     may or may not have taken effect. CODE is None."""
 
 
-def reaches_person(method, params):
+def reaches_person(method, params, spared=frozenset()):
     """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel:
     every one that is not known not to. A post or an edit reaches one unless its place is a
-    channel and it mentions no person (a mention rings for them wherever it stands); a
-    canvas's access, where it is given to members by ID; any other, unless it is one of
-    REACHES_NOBODY."""
+    channel and it mentions nobody but SPARED (a mention rings wherever it stands, a group's
+    and everyone's as a person's; mentioned()); a canvas's access, where it is given to
+    members by ID; any other, unless it is one of REACHES_NOBODY."""
     if method in POSTS:
         if not CHANNEL.fullmatch(params.get("channel") or "") or not POST_PARAMS.issuperset(params):
             return True
@@ -270,7 +270,7 @@ def reaches_person(method, params):
             said = {k: json.loads(params.get(k) or "[]") for k in ("blocks", "attachments")}
         except ValueError:
             return True
-        return mentions({"text": params.get("text") or "", **said})[0]
+        return not mentioned({"text": params.get("text") or "", **said}) <= spared
     if method == "canvases.access.set":
         return bool(params.get("user_ids"))
     return method not in REACHES_NOBODY
@@ -381,6 +381,16 @@ def _day_start(now):
     return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+def _say(line, file=None):
+    """LINE in the journal (stdout, or FILE). Where it cannot be written (a pipe whose reader
+    is gone, a full disk) nothing is raised: what it tells of has happened, a message sent
+    among it, and a caller told that it failed would send that again."""
+    try:
+        print(line, file=file)
+    except (OSError, ValueError):  # ValueError: the stream is closed
+        pass
+
+
 class DmCounts:
     """What a sender's DMs and posts came to, for Prometheus: the textfile PATH (every
     sender's in node_exporter_unprivileged_dir, root's and the service accounts' alike)
@@ -420,13 +430,13 @@ class DmCounts:
         try:
             count_in_textfile(self.path, **changes)
         except OSError as e:
-            print(f"slack: the DM counts were not written to {self.path}: {e}", file=sys.stderr)
+            _say(f"slack: the DM counts were not written to {self.path}: {e}", sys.stderr)
 
 
 class Slack:
     def __init__(
         self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None,
-        tells=False, ledger=None,
+        tells=False, ledger=None, admins="",
     ):  # fmt: skip
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
         # Each person's actions, the ones dm() is told of (cluster_tools.actions.Ledger), or None.
@@ -434,25 +444,40 @@ class Slack:
         # Whether people are told (cluster_tools.notices: tells(medium)): where not, dm() logs
         # the notice and sends none, and call() refuses whatever would reach a person.
         self.tells = tells
+        # The mention of the administrators' group (<!subteam^S...>), or "": the one that
+        # reaches somebody where nobody is told, in the administrators' channel alone (PLACES).
+        self.admins = admins
         self.counts = counts  # DmCounts, or None
         self.places = dict(places or {})  # {channel name or ID: role (slack_channels' key)}
         # The monotonic time past which no call is made (BUDGET seconds from now), or None.
         self.deadline = None if budget is None else time.monotonic() + budget
 
-    def _left(self, method):
-        """Seconds a call may still take: TIMEOUT, or less once the budget runs short;
-        Error when it is spent."""
+    def _within(self, seconds, method):
+        """SECONDS, or what is left of the budget when that is less; Error when it is spent."""
         if self.deadline is None:
-            return self.timeout
+            return seconds
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise Error(f"Slack {method} not sent: this run's time for Slack is spent", code="over_budget")
-        return min(self.timeout, left)
+        return min(seconds, left)
+
+    def _pause(self, seconds, method):
+        """Wait before METHOD is sent again. Only the budget cuts it short: a call's own TIMEOUT
+        did, and a Retry-After past it was answered with a second call Slack refused again."""
+        time.sleep(self._within(seconds, method))
 
     def permit(self, method, params=None):
         """Error (code "tells_no_one") when this client tells nobody and METHOD with PARAMS may
         reach a person: the one check, asked by call() and by whatever sends to Slack past it."""
-        if not self.tells and reaches_person(method, params or {}):
+        params = params or {}
+        if self.tells or not reaches_person(method, params):
+            return
+        called = mentioned({"text": self.admins}) if self.admins.startswith("<!subteam^") else frozenset()
+        if (
+            not called
+            or reaches_person(method, params, called)
+            or self._role(params.get("channel") or "") != "admin"
+        ):
             raise Error(f"Slack {method} not sent: this cluster tells no one", code="tells_no_one")
 
     def call(self, method, **params):
@@ -467,7 +492,7 @@ class Slack:
                 API + method, data=data, headers={"Authorization": f"Bearer {self.token}"}
             )
             try:
-                with urllib.request.urlopen(req, timeout=self._left(method)) as resp:
+                with urllib.request.urlopen(req, timeout=self._within(self.timeout, method)) as resp:
                     body = json.load(resp)
                 break
             except urllib.error.HTTPError as e:
@@ -476,7 +501,7 @@ class Slack:
                     failed = e
                 if wait is not None:
                     limited = True
-                    time.sleep(min(wait, self._left(method)))
+                    self._pause(wait, method)
                     continue
                 if e.code < 500:
                     raise Error(f"Slack {method} failed: {failed}") from None
@@ -485,7 +510,7 @@ class Slack:
             tries += 1
             if not repeatable or tries >= TRANSIENT_TRIES:
                 raise NoAnswer(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
-            time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)))
+            self._pause(TRANSIENT_WAIT * 2 ** (tries - 1), method)
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
         if not body.get("ok") and body.get("error") != "users_not_found":
@@ -670,7 +695,7 @@ class Slack:
                 tries += 1
                 if self.dry_run or tries >= TRANSIENT_TRIES:
                     raise
-                time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left("chat.postMessage")))
+                self._pause(TRANSIENT_WAIT * 2 ** (tries - 1), "chat.postMessage")
                 try:
                     ts = self._landed(channel, thread_ts, mark, began)
                 except Error as unread:
@@ -734,7 +759,7 @@ class Slack:
             self._count(kind, "log_failed")
             raise Error(f"the {kind} notice about {login} was not recorded: {e}") from e
         self._count(kind, "recorded")
-        print(f"notice {kind} {login} recorded")
+        _say(f"notice {kind} {login} recorded")
         return "", ""
 
     def _log_dm(self, kind, login, msg, link):
@@ -742,9 +767,9 @@ class Slack:
             self.dm_log.record(self, _logged(kind, login, dm_log_entry(kind, login, msg, link)))
         except (Error, OSError) as e:
             self._count(kind, "log_failed")
-            print(
+            _say(
                 f"slack: the DM to {login} ({kind}) was {'sent' if link else 'not sent'}; logging it failed: {e}",
-                file=sys.stderr,
+                sys.stderr,
             )
 
     def _dm(self, member, text, blocks, *, kind, login, log, thread_ts):
@@ -774,13 +799,13 @@ class Slack:
         if self.dry_run:
             raise NotDelivered(f"dry run: the {kind} DM to {login} was printed, not sent", code="dry_run")
         self._count(kind, "sent")
-        print(f"dm {kind} {login} {channel} {ts}")
+        _say(f"dm {kind} {login} {channel} {ts}")
         if logged and not self.dry_run:
             try:
                 link = self.call("chat.getPermalink", channel=channel, message_ts=ts).get("permalink", "")
             except (Error, OSError) as e:
                 self._count(kind, "log_failed")
-                print(f"slack: the DM to {login} ({kind}) was sent; logging it failed: {e}", file=sys.stderr)
+                _say(f"slack: the DM to {login} ({kind}) was sent; logging it failed: {e}", sys.stderr)
             else:
                 self._log_dm(kind, login, msg, link)
         return channel, ts
@@ -789,10 +814,16 @@ class Slack:
         if self.counts is not None and not self.dry_run:
             self.counts.add(kind, result)
 
-    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None):
+    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None, old=None):
         """Edit the message TS in CHANNEL to TEXT and BLOCKS; METADATA its mark,
-        ATTACHMENTS its legacy attachments (an alert's), each left as it is when None."""
+        ATTACHMENTS its legacy attachments (an alert's), each left as it is when None. OLD, the
+        message as Slack holds it, when the edit puts only its look right (cluster_bot.restyle):
+        it may keep whom the message mentions, and one it did not mention is refused."""
         msg = rich.message(text, blocks or None)
+        if old is not None:
+            new = mentioned({**msg, "attachments": attachments or []}) - mentioned(old)
+            if new:
+                raise Error(f"Slack chat.update to {channel}: {ts} did not mention {', '.join(sorted(new))}")
         params = {"channel": channel, "ts": ts, "text": msg["text"], "blocks": json.dumps(msg["blocks"])}
         if metadata:
             params["metadata"] = json.dumps(metadata)
@@ -810,14 +841,20 @@ READ = ("text", "value", *rich.ATTACHMENT_TEXT)
 
 
 def mentions(msg):
-    """(a person, a group or everyone) mentioned in MSG (rich.message: text and blocks, and
-    attachments when it has any): a mention element, or a mention written out in a text
-    Slack reads (READ); a value shown literally mentions no one, whatever it spells."""
-    found = {"person": False, "group": False}
+    """(a person, a group or everyone) mentioned in MSG (mentioned())."""
+    found = mentioned(msg)
+    return any(m.startswith("@") for m in found), any(m.startswith("!") for m in found)
+
+
+def mentioned(msg):
+    """Whom MSG (rich.message: text and blocks, and attachments when it has any) mentions, each
+    as Slack writes it between < and >: "@U...", "!subteam^S...", "!here". A mention is an
+    element, or written out in a text Slack reads (READ); a value shown literally mentions no
+    one, whatever it spells."""
+    found = set()
 
     def read(text):
-        found["person"] |= bool(PERSON.search(text))
-        found["group"] |= bool(GROUP.search(text))
+        found.update(MENTION.findall(text))
 
     def walk(node):
         if isinstance(node, list):
@@ -825,8 +862,12 @@ def mentions(msg):
                 walk(n)
         elif isinstance(node, dict):
             kind = node.get("type")
-            found["person"] |= kind == "user"
-            found["group"] |= kind in ("usergroup", "broadcast")
+            if kind == "user":
+                found.add(f"@{node.get('user_id', '')}")
+            elif kind == "usergroup":
+                found.add(f"!subteam^{node.get('usergroup_id', '')}")
+            elif kind == "broadcast":
+                found.add(f"!{node.get('range', '')}")
             for k in READ if kind is None else ("text",) if kind == rich.MRKDWN else ():
                 if isinstance(node.get(k), str):
                     read(node[k])
@@ -834,8 +875,8 @@ def mentions(msg):
                 if isinstance(v, (list, dict)):
                     walk(v)
 
-    walk([{"text": msg["text"]}, msg["blocks"], msg.get("attachments") or []])
-    return found["person"], found["group"]
+    walk([{"text": msg.get("text") or ""}, msg.get("blocks") or [], msg.get("attachments") or []])
+    return found
 
 
 # What the administrators' records say of a removal whose notice reached no one.

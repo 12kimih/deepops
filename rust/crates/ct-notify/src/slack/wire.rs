@@ -9,7 +9,7 @@ use ct_web::{Answer, Client};
 
 use super::Tells;
 use super::error::Error;
-use super::mention::mentions;
+use super::mention::{Mentions, mentions};
 use crate::rich::Content;
 use crate::rich::inline::is_code;
 use crate::tables::{POST_PARAMS, POSTS, REACHES_NOBODY};
@@ -18,53 +18,29 @@ const API: &str = "https://slack.com/api/";
 /// The longest wait a rate-limited call takes before its one retry, in seconds.
 const RETRY_MAX: i64 = 60;
 
-/// Whether a call may reach a person rather than a channel: every one that is not known not to.
-/// A post or an edit reaches one unless its place is a channel and it mentions no person (a
-/// mention rings for them wherever it stands); a canvas's access, where it is given to members
-/// by ID; any other, unless it is one of [`REACHES_NOBODY`].
-pub fn reaches_person(method: &str, params: &[(&str, &str)]) -> bool {
-    if POSTS.contains(&method) {
-        return post_reaches_person(params);
+/// Whether a call may reach a person rather than a channel: every one that is not known not to. A
+/// post or an edit reaches one unless its place is a channel and it mentions nobody but the spared
+/// (a group's mention rings, and everyone's, as a person's does); a canvas's access, where it is
+/// given to members by ID.
+pub fn reaches_person(method: &str, params: &[(&str, &str)], spared: &Mentions) -> bool {
+    let request = Request { method, params };
+    match method {
+        _ if POSTS.contains(&method) => {
+            !is_channel(request.param("channel"))
+                || !params.iter().all(|(name, _)| POST_PARAMS.contains(name))
+                || !(request.mentions()).is_some_and(|found| found.beside(spared).is_empty())
+        }
+        "canvases.access.set" => !request.param("user_ids").is_empty(),
+        _ => !REACHES_NOBODY.contains(&method),
     }
-    if method == "canvases.access.set" {
-        return !value(params, "user_ids").is_empty();
-    }
-    !REACHES_NOBODY.contains(&method)
 }
 
-fn post_reaches_person(params: &[(&str, &str)]) -> bool {
-    // Another parameter may make a name in the text a mention, or carry a text of its own.
-    let known = |(name, _): &(&str, &str)| POST_PARAMS.contains(name);
-    if !is_channel(value(params, "channel")) || !params.iter().all(known) {
-        return true;
-    }
-    let part = |name| {
-        let text = value(params, name);
-        json::parse(if text.is_empty() { "[]" } else { text })
-    };
-    let (Ok(blocks), Ok(attachments)) = (part("blocks"), part("attachments")) else {
-        return true;
-    };
-    let content = Content {
-        text: value(params, "text").to_owned(),
-        blocks: vec![blocks],
-        attachments: vec![attachments],
-    };
-    mentions(&content).person
-}
-
-/// A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...) and
-/// a person by @name are none.
+/// A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...) and a
+/// person by @name are none.
 fn is_channel(place: &str) -> bool {
     let named = |name: &str| !name.is_empty() && !name.contains('\n');
     place.strip_prefix(['C', 'G']).is_some_and(is_code)
         || place.strip_prefix('#').is_some_and(named)
-}
-
-/// The value of a parameter, "" where it is not given.
-fn value<'a>(params: &[(&str, &'a str)], name: &str) -> &'a str {
-    let found = params.iter().find(|(own, _)| *own == name);
-    found.map_or("", |&(_, value)| value)
 }
 
 /// A call that may be sent. There is no other way to make one than [`Request::permitted`], and
@@ -75,14 +51,15 @@ pub(super) struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    /// The call, unless it would reach a person from a client that tells nobody.
+    /// The call, unless it would reach a person from a client that tells nobody, the spared aside.
     pub(super) fn permitted(
         tells: Tells,
+        spared: &Mentions,
         method: &'a str,
         params: &'a [(&'a str, &'a str)],
     ) -> Result<Self, Error> {
         let request = Request { method, params };
-        if tells == Tells::Nobody && reaches_person(method, params) {
+        if tells == Tells::Nobody && reaches_person(method, params, spared) {
             return Err(Error::coded(
                 format!("Slack {method} not sent: this cluster tells no one"),
                 "tells_no_one",
@@ -93,7 +70,25 @@ impl<'a> Request<'a> {
 
     /// The value of a parameter, "" where it has none.
     pub(super) fn param(&self, name: &str) -> &'a str {
-        value(self.params, name)
+        let found = self.params.iter().find(|(own, _)| *own == name);
+        found.map_or("", |&(_, value)| value)
+    }
+
+    /// Whom the message of a post mentions; None where it cannot be read.
+    fn mentions(&self) -> Option<Mentions> {
+        let list = |name: &str| match self.param(name) {
+            "" => Some(Vec::new()),
+            text => Some(match json::parse(text).ok()? {
+                Json::List(items) => items,
+                other => vec![other],
+            }),
+        };
+        let content = Content {
+            text: self.param("text").to_owned(),
+            blocks: list("blocks")?,
+            attachments: list("attachments")?,
+        };
+        Some(mentions(&content))
     }
 
     pub(super) fn has(&self, name: &str) -> bool {
@@ -211,76 +206,88 @@ pub(super) fn raised(why: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Every way of the Web API's to put something before one person.
-    const TO_A_PERSON: [(&str, &str); 19] = [
-        ("conversations.invite", "C0123"),
-        ("files.completeUploadExternal", "C0123"),
-        ("reminders.add", ""),
-        ("a.method.of.next.year", "C0123"),
-        ("chat.postMessage", ""),
-        ("conversations.open", ""),
-        ("chat.postMessage", "D0123"),
-        ("chat.postMessage", "U0123"),
-        ("chat.postMessage", "W0123"),
-        ("chat.postMessage", "@kim"),
-        ("chat.update", "D0123"),
-        ("chat.update", "@김"),
-        ("chat.postEphemeral", "C0123"),
-        ("chat.scheduleMessage", "C0123"),
-        ("chat.meMessage", "C0123"),
-        ("chat.startStream", "C0123"),
-        ("views.open", ""),
-        ("views.push", ""),
-        ("views.publish", ""),
-    ];
+    const PERSON: &str =
+        r#"[{"type": "rich_text", "elements": [{"type": "user", "user_id": "U1"}]}]"#;
 
-    #[test]
-    fn no_request_to_a_person_can_be_made_where_nobody_is_told() {
-        for (method, channel) in TO_A_PERSON {
-            let params = [("text", "x"), ("channel", channel)];
-            let refused = Request::permitted(Tells::Nobody, method, &params).err();
-            let code = refused.as_ref().and_then(Error::code);
-            assert_eq!(code, Some("tells_no_one"), "{method} {channel}");
-            assert!(Request::permitted(Tells::People, method, &params).is_ok());
-        }
+    fn is_refused(method: &str, params: &[(&str, &str)]) -> bool {
+        let admins = Mentions::of("<!subteam^S1>");
+        assert!(Request::permitted(Tells::People, &Mentions::default(), method, params).is_ok());
+        let refused = Request::permitted(Tells::Nobody, &admins, method, params).err();
+        refused.as_ref().and_then(Error::code) == Some("tells_no_one")
     }
 
     #[test]
-    fn a_mention_in_a_channel_reaches_the_person() {
-        let blocks = r#"[{"type": "section", "text": {"type": "mrkdwn", "text": "<@U0123>"}}]"#;
-        for more in [
-            ("text", "for <@U0123>"),
-            ("blocks", blocks),
-            ("blocks", "no JSON"),
-            ("link_names", "1"),
+    fn a_method_nobody_has_judged_is_refused_where_nobody_is_told() {
+        for method in [
+            "conversations.open",
+            "conversations.invite",
+            "views.open",
+            "views.publish",
+            "views.push",
+            "chat.postEphemeral",
+            "chat.scheduleMessage",
+            "chat.meMessage",
+            "chat.startStream",
+            "files.completeUploadExternal",
+            "files.remote.share",
+            "reminders.add",
+            "reactions.add",
+            "a.methodOfNextYear",
+            "",
         ] {
-            let params = [("channel", "C0123"), more];
-            assert!(reaches_person("chat.postMessage", &params), "{more:?}");
+            assert!(is_refused(method, &[("channel", "C0123")]), "{method}");
         }
-        assert!(reaches_person(
+        assert!(is_refused(
             "canvases.access.set",
             &[("user_ids", "[\"U1\"]")]
         ));
-        assert!(!reaches_person(
+        assert!(!is_refused(
             "canvases.access.set",
             &[("channel_ids", "[\"C1\"]")]
         ));
+        for method in REACHES_NOBODY {
+            assert!(!is_refused(method, &[("channel", "D0123")]), "{method}");
+        }
     }
 
     #[test]
-    fn a_channel_is_reached_whoever_is_told() {
-        for (method, channel) in [
-            ("chat.postMessage", "C0123"),
-            ("chat.postMessage", "#admin"),
-            ("chat.update", "G0123"),
-            ("chat.delete", "D0123"),
-            ("conversations.history", "D0123"),
-        ] {
-            let params = [("channel", channel)];
-            assert!(
-                Request::permitted(Tells::Nobody, method, &params).is_ok(),
-                "{method} {channel}"
-            );
+    fn a_post_goes_to_a_channel_and_mentions_no_person() {
+        for method in ["chat.postMessage", "chat.update"] {
+            for place in [
+                "D0123",
+                "U0123",
+                "W0123",
+                "@kim",
+                "@\u{ae40}",
+                "kim",
+                "",
+                " C1",
+                "C1\nD1",
+            ] {
+                assert!(
+                    is_refused(method, &[("text", "x"), ("channel", place)]),
+                    "{place}"
+                );
+            }
+            for more in [
+                ("text", "<@U0123> x"),
+                ("text", "<!here> x"),
+                ("text", "<!subteam^S1> <!subteam^S2>"),
+                ("blocks", PERSON),
+                ("attachments", r#"[{"text": "<@U0123>"}]"#),
+                ("blocks", "[cut"),
+                ("link_names", "true"),
+                ("markdown_text", "x"),
+            ] {
+                assert!(
+                    is_refused(method, &[("channel", "C0123"), more]),
+                    "{more:?}"
+                );
+            }
+            for place in ["C0123", "G0123", "#admin"] {
+                let params = [("text", "<!subteam^S1> x"), ("channel", place)];
+                assert!(!is_refused(method, &params), "{place}");
+            }
         }
     }
 }

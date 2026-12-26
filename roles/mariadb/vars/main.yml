@@ -43,4 +43,7 @@ _mariadb_version_command:
 # The start of the server on the RHEL family brings its system tables to its version, as
 # Debian's unit does (/etc/mysql/debian-start): MariaDB's rpm unit does not.
 _mariadb_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-upgrade.conf
-mariadb_items: "{{ ['file:' ~ _mariadb_dropin] if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else [] }}"
+# MariaDB's rpm writes a drop-in of its own beside it as it is installed, whatever my.cnf
+# says (mariadb-service-convert in its %post; empty where it sets nothing for mysqld_safe).
+_mariadb_rpm_dropin: /etc/systemd/system/mariadb.service.d/migrated-from-my.cnf-settings.conf
+mariadb_items: "{{ ['file:' ~ _mariadb_dropin, 'file:' ~ _mariadb_rpm_dropin] if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else [] }}"

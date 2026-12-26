@@ -9,6 +9,7 @@ these are. Skipped where a host gives no such namespace; run in a job, not on a 
 import atexit
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -167,13 +168,15 @@ sys.exit(main())
 """
 # Stands for the binary: the Python itself, or one that says one address less.
 BINARY = """#!{python} -I
-import subprocess, sys
+import os, subprocess, sys, tempfile
 if sys.argv[1] == "--list":
     print("neighbour_metrics")
     sys.exit(0)
 if sys.argv[1] == "--version":
     print("commit c0\\npython {judged}")
     sys.exit(0)
+with tempfile.TemporaryDirectory() as own:  # as storcli's callers make one
+    assert os.path.dirname(own) == os.environ["TMPDIR"] and os.environ["CLUSTER_TOOLS_SLURM_SHARE"] == ""
 done = subprocess.run([{python!r}, "-I", "-B", {launcher!r}, *sys.argv[2:]]).returncode
 with open(sys.argv[3]) as f:
     text = f.read()
@@ -231,12 +234,12 @@ def whole(top):
         # A build of the judge's does not say what it is; what it does is compared all the same.
         sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
         said = {"versions": lambda *_: sides} if name == "given" else {}
-        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, **said), \
+        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, in_a_session=lambda: False, **said), \
                 mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
             print(name, end=" ", flush=True)
             shadow.main(["run", "neighbour_metrics", "--binary", str(binary)])
     (top / "same").chmod(0o700)  # root runs it and the box's account may not
-    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, in_a_session=lambda: False), \
             mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
         try:
             shadow.main(["run", "neighbour_metrics", "--binary", str(top / "same")])
@@ -451,6 +454,74 @@ class Commands(unittest.TestCase):
                 commands.answer(argv)
             self.assertEqual(ran, [whole])
 
+    def test_a_command_outside_the_systems_directories_has_its_stand_in_and_is_run_by_root(self):
+        """Storage Scale's are called by their whole path: without a stand-in mmlsfs ran in the box,
+        by an account that may not, and both sides failed on it."""
+        with tempfile.TemporaryDirectory() as top, mock.patch.object(shadow, "PLACE", top):
+            top = os.path.realpath(top)
+            Path(top, "bin").mkdir()
+            command = Path(top, "bin/mmlsfs")
+            command.write_text("#!/bin/sh\npwd\ntouch storcli.log\n")
+            command.chmod(0o755)
+            self.assertIn("/usr/lpp/mmfs/bin", shadow.SEARCH.split(":"))
+            with mock.patch.object(shadow, "SEARCH", f"{shadow.SYSTEM['PATH']}:{top}/bin"):
+                self.assertIn(str(command), shadow.names_of(shadow.READS["disk_quota"], {}))
+                self.assertNotIn(str(command), shadow.names_of(shadow.READS["metrics"], {}))
+                status, out, _ = shadow.Commands.read(["mmlsfs", "fs1"])
+            where = shadow.base64.b64decode(out).decode().strip()
+            self.assertEqual((status, os.path.dirname(where)), (0, top), "in a directory that goes with it")
+            self.assertEqual(sorted(os.listdir(top)), ["bin"])
+
+    def test_a_command_the_config_names_is_known_by_its_key_and_its_arguments_stay_on_the_list(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = os.path.realpath(top)
+            real, link = Path(top, "opt/real"), Path(top, "sbin/vendorcli")
+            for path in (real, link):
+                path.parent.mkdir()
+            real.write_text("")
+            real.chmod(0o755)
+            link.symlink_to(real)
+            modes, stat = {}, os.stat
+
+            def by_root(path, **more):  # as root's own files, but for what MODES says of one
+                uid, mode = modes.get(str(path), (0, 0o755))
+                return (
+                    mock.Mock(st_uid=uid, st_mode=mode)
+                    if str(path).startswith(("/tmp", top)) or str(path) == "/"
+                    else stat(path, **more)
+                )
+
+            config = {"storcli": str(link), "textfile": f"{top}/none"}
+            with (
+                mock.patch.object(shadow.os, "stat", by_root),
+                mock.patch.object(shadow.os.path, "isfile", lambda path: str(path) == str(real)),
+            ):
+                named = shadow.named_by(config)
+                self.assertEqual(named, {str(link): ("storcli", str(real))})
+                # Whoever may write in a directory above it could exchange the file.
+                for place, uid, mode in (
+                    (real, 1000, 0o755),
+                    (real, 0, 0o775),
+                    (real.parent, 1000, 0o755),
+                    (real.parent, 0, 0o1777),
+                    (top, 0, 0o757),
+                ):
+                    modes = {str(place): (uid, mode)}
+                    self.assertEqual(shadow.named_by(config), {}, (str(place), uid, oct(mode)))
+            commands = shadow.Commands(top, top, shadow.READS["raid_metrics"], named)
+            self.addCleanup(commands.stop)
+            ran = []
+            commands.read = lambda argv: ran.append(argv) or (0, "", "")
+            for line in (
+                "vendorcli /call show all J",
+                "vendorcli /c0/v0 set wrcache=WB J",
+                "othercli /call show all J",
+                "vendorcli /call show all J -H",
+            ):
+                commands.answer(line.split(" "))
+            self.assertEqual(ran, [[str(real), "/call", "show", "all", "J"]], "the file that was looked at")
+            self.assertEqual(len(commands.refused), 3)
+
     def test_a_question_is_data_and_no_way_for_roots_writes(self):
         with tempfile.TemporaryDirectory() as top:
             asks, answers, live = (Path(top, name) for name in ("asks", "answers", "live"))
@@ -472,17 +543,142 @@ class Commands(unittest.TestCase):
             self.assertEqual((commands.refused, live.read_text()), (["?"], '["systemctl", "list-units"]'))
 
 
-class Differences(unittest.TestCase):
-    def test_what_the_host_changed_meanwhile_is_no_difference(self):
-        first, second = {"stdout": "a 1\nb 2\nc 3"}, {"stdout": "a 1\nb 5\nc 3"}
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 2\nc 3"}, second), [])
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 5\nc 3"}, second), [])
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 3\nc 3"}, second), [])  # between them
-        self.assertEqual(
-            shadow.differences(first, {"stdout": "a 1\nb 6\nc 3"}, second), [("stdout", "+", "b 6")]
+class Written(unittest.TestCase):
+    def made(self, top, **more):
+        """A shadow of a program whose config names a textfile and a state."""
+        for name in ("prom", "lib"):
+            Path(top, name).mkdir()
+        Path(top, "lib/state.json").write_text("{}")
+        Path(top, "lib/other").write_text("x")
+        config = Path(top, "c.json")
+        config.write_text(
+            json.dumps({"textfile": f"{top}/prom/x.prom", "state_file": f"{top}/lib/state.json"})
         )
-        found = shadow.differences(first, {"stdout": "a 1\nb 2\nc 4"}, second)
-        self.assertEqual(found, [("stdout", "+", "c 4"), ("stdout", "-", "c 3")])
+        with mock.patch.object(shadow, "launched", return_value=("io_usage", [], top)):
+            return shadow.Shadow("io_usage", "x.service", "/x", [str(config)], "b", Path(top), **more)
+
+    def test_each_directory_it_writes_in_is_a_copy_and_a_state_can_be_left_out(self):
+        for forget, there in ((False, ["other", "state.json"]), (True, ["other"])):
+            with tempfile.TemporaryDirectory() as top, mock.patch.object(shadow.os, "chown"):
+                top = os.path.realpath(top)
+                made = self.made(top, forget=forget)
+                self.assertEqual(made.writes, [f"{top}/lib", f"{top}/prom"])
+                made.copy_of(f"{top}/lib", Path(top, "copy"))
+                self.assertEqual(sorted(path.name for path in Path(top, "copy").iterdir()), there)
+                self.assertTrue(Path(top, "lib/state.json").exists())
+
+    def test_a_write_the_box_refused_is_no_difference_of_the_port(self):
+        """io_usage told its state in a key the tool did not know, and "differs" was read of it."""
+        way = shadow.WAYS["io_usage"]
+        said = "OSError: [Errno 30] Read-only file system: 'x'"
+        runs = [
+            {"status": "1", "stdout": "", "stderr": text}
+            for text in (f"Traceback\n{said}", f"io-usage: {said}", f"Traceback\n{said}")
+        ]
+        judged = shadow.Judged()
+        judged.add(*runs)
+        self.assertTrue(judged.differs())
+        told = shadow.report(
+            mock.Mock(module="io_usage", way=way), judged, {"python": [1], "rust": [1]}, [], runs, str
+        )
+        self.assertEqual(told["verdict"], "write refused")
+        self.assertIn("WRITTEN", told["why"])
+
+
+class Differences(unittest.TestCase):
+    def judged(self, *rounds):
+        """What is said after ROUNDS, each the three runs' stdout, and whether another could say more."""
+        judged = shadow.Judged()
+        for runs in rounds:
+            judged.add(*({"stdout": text} for text in runs))
+        return [(sign, line) for _, sign, line in judged.differs()], judged
+
+    def test_what_the_host_changed_meanwhile_is_no_difference(self):
+        for rust in (2, 5, 3):  # as the first Python, as the second, between them
+            found, judged = self.judged(("a 1\nb 2", f"a 1\nb {rust}", "a 1\nb 5"))
+            self.assertEqual((found, judged.open(), judged.undecided()), ([], False, False))
+        found, judged = self.judged(("a 1\nb 2", "a 1\nb 6", "a 1\nb 5"))
+        self.assertEqual(
+            (found, judged.open(), judged.undecided()), ([], True, True), "outside, once: not yet"
+        )
+        found, judged = self.judged(("b 2", "b 6", "b 5"), ("b 7", "b 6", "b 5"))
+        self.assertEqual((found, judged.open()), ([], False))
+
+    def test_a_number_on_which_the_pythons_agree_has_to_be_the_rusts(self):
+        rounds = [("c 3", "c 4", "c 3")] * 2
+        self.assertEqual(self.judged(*rounds)[0], [("|", "c 3 | 4 | 3")])
+        self.assertEqual(self.judged(*rounds, ("c 3", "c 3", "c 3"))[0], [], "it moved, once each")
+        # In a line of words, by its place in it.
+        self.assertEqual(len(self.judged(("read 5 of 9", "read 5 of 8", "read 5 of 9"))[0]), 1)
+
+    def test_words_their_form_their_order_and_how_often_are_compared(self):
+        for python, rust in (("a", "b"), ("x 1", "y 1"), ('m{u="1"} 1', 'm{u="2"} 1'), ("m 1", "m 1.0"), ("m 1\nn 2", "n 2\nm 1"),
+                             ("took 5 s", "took 5 s\ntook 5 s"), ("took 5 s\ntook 6 s", "took 5 s"), ("a\nb", "a")):  # fmt: skip
+            found, judged = self.judged(*[(python, rust, python)] * 2)
+            self.assertTrue(found, (python, rust))
+            self.assertTrue(judged.open())
+            self.assertEqual(
+                self.judged((python, rust, python), (python, python, python))[0], [], "in every round"
+            )
+
+    def many(self, rounds, rust, people=343, seed=1):
+        """Rounds of PEOPLE's memory, which moves by itself; RUST makes the Rust's of a true one."""
+        some = random.Random(seed)
+        own = [some.randint(10**6, 10**9) for _ in range(people)]
+
+        def run(change=lambda who, value: value):
+            return "\n".join(
+                f'memory{{user="u{who}"}} {change(who, value * some.uniform(0.99, 1.01)):.0f}'
+                for who, value in enumerate(own)
+            )
+
+        return self.judged(*[(run(), run(rust), run()) for _ in range(rounds)])
+
+    def test_many_figures_that_move_are_no_difference_by_chance(self):
+        for seed in range(12):
+            for rounds in (1, 2, 3, 8, 12):
+                found, judged = self.many(rounds, lambda _, value: value, seed=seed)
+                self.assertEqual((found, judged.leans()), ([], []))
+            self.assertFalse(judged.undecided())
+        self.assertEqual(sorted(judged.figures()), ["above", "below", "between", "moving"])
+
+    def test_a_series_that_leans_and_one_person_on_one_side_are_differences(self):
+        # Each a little more than it is, within what it moves by: no single one shows it.
+        _, judged = self.many(3, lambda _, value: value * 1.008)
+        ((what, name, above, below),) = judged.leans()
+        self.assertEqual((what, name), ("stdout", "memory"))
+        self.assertGreater(above, 3 * below)
+        found, judged = self.many(12, lambda who, value: value * 1.1 if who == 7 else value)
+        self.assertEqual([line.split(" ")[0] for _, line in found], ['memory{user="u7"}'])
+        self.assertEqual(judged.leans(), [])
+        found, judged = self.many(3, lambda who, value: value * 1.1 if who == 7 else value)
+        self.assertEqual((found, judged.undecided()), ([], True), "three rounds are too few among so many")
+
+    def test_it_runs_as_a_unit_and_not_from_a_session(self):
+        with tempfile.TemporaryDirectory() as top:
+            for text, session in (("0::/user.slice/user-0.slice/session-3.scope\n", True), ("0::/system.slice/run-u5.service\n", False),
+                                  ("4:memory:/user.slice/user-0.slice\n0::/\n", True)):  # fmt: skip
+                Path(top, "cgroup").write_text(text)
+                self.assertEqual(shadow.in_a_session(Path(top, "cgroup")), session)
+        with (
+            mock.patch.object(shadow.os, "getuid", return_value=0),
+            mock.patch.object(shadow, "in_a_session", return_value=True),
+        ):
+            with self.assertRaisesRegex(SystemExit, "systemd-run --pipe --wait"):
+                shadow.main(["run", "--binary", "/x", "io_usage"])
+
+    def test_the_programs_stand_before_or_after_the_options(self):
+        seen = []
+        with mock.patch.object(
+            shadow, "run", side_effect=lambda args: seen.append((args.programs, args.binary)) or 0
+        ):
+            for words in (
+                ["run", "a", "b", "--binary", "/x"],
+                ["run", "--binary", "/x", "a", "b"],
+                ["--binary", "/x", "run", "a", "b"],
+            ):
+                shadow.main(words)
+        self.assertEqual(seen, [(["a", "b"], "/x")] * 3)
 
     def test_no_name_and_no_number_of_the_host_is_shown(self):
         with tempfile.TemporaryDirectory() as library:

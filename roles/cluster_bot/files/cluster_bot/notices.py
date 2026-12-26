@@ -75,6 +75,7 @@ from cluster_tools.slack import (
 from cluster_tools.slack import own as own_ids
 
 from . import remove
+from .sender import tells
 
 # Who the delete log names for a post this round deleted (cluster_bot.remove).
 ROUND = "the docs notices round"
@@ -525,7 +526,8 @@ def main(argv=None):
     docs = cfg.get("notices") or {}
     if not (docs.get("url") and docs.get("channel")):
         parser.error(f"{args.config}: no notices url or channel")
-    slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(), places={docs["channel"]: "announce"})
+    slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(), places={docs["channel"]: "announce"},
+                  tells=tells(cfg))  # fmt: skip
     said = []
 
     def say(line):

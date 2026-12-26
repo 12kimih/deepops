@@ -35,6 +35,8 @@ the host is; it is taken away before the program starts. Its keys, all optional:
                 processes only proc/PID tells of, each until shortly before the next ("{n}" in
                 argv: which one)
     addresses   ["10.0.0.5/24"] of the run's one interface beside 127.0.0.1; no route leaves it
+    beside      true: the run shares the judge's own loopback, for a program that also talks to a
+                stand-in that listens there (cluster.Cluster); no addresses then
     udp         {"127.0.0.1:53": [answer, ...]}: a server's answers in turn, the last from then
                 on: "echo" (what was asked), "" (silence) or bytes in hexadecimal
 
@@ -280,7 +282,7 @@ def outside(argv):
         spec = json.load(f)
     try:
         {"one": map_one, "range": map_range}[spec.get("ids", "one")]()
-        called(libc.unshare(NEWNS | NEWPID | NEWNET | NEWTIME))
+        called(libc.unshare(NEWNS | NEWPID | NEWTIME | (0 if spec.get("beside") else NEWNET)))
         if "uptime" in spec:
             set_clocks(spec["uptime"])
     except (OSError, StopIteration, subprocess.CalledProcessError) as e:
@@ -335,7 +337,8 @@ class World:
         for name, script in self.spec.get("programs", {}).items():
             put(os.path.join(stand_ins, name), STAND_IN + script)
             os.chmod(os.path.join(stand_ins, name), 0o755)
-        self.network()
+        if not self.spec.get("beside"):
+            self.network()
         self.mount()
         self.serve()
         env = {**os.environ, "PATH": f"{stand_ins}:{os.environ['PATH']}"}

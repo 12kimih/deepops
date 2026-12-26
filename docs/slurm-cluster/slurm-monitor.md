@@ -542,7 +542,7 @@ the administrators see it:
 | `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
-| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) is cancelled after an hour (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
+| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) for an hour, and again once asked to judge it anew, is cancelled (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells. What a
 forbidden rule names is ended as it is found (`cluster_tools.forbidden`:
@@ -556,6 +556,18 @@ setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 failed, the alert of the running thing fires, the notices' record has it once, and the
 person gets no DM (a DM only of what was done; `cluster_tools.person_alerts`
 `told`) and sees it in `usage`. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
+
+The two rules that cancel a job for its alert (GPUs per node, a job that never runs) hold
+back while a reservation of every node, or a `MAINT` one over more than one, is on, and for
+an hour after slurmctld started (`usage_report.held_back`); the first run that finds one on
+enforce says in the unit's journal what it would cancel and the next one cancels. Slurm
+looks at a job it judged never to run no more (priority 0), so a good job judged under a
+`slurm.conf` wrong for a moment would wait for good: it is asked to judge the job anew
+(`slurm.judge_again`, an update of the job that changes nothing), and the run ten minutes
+or more later cancels only what it judged so again. A job back in the queue is told nobody
+and counted (`slurm_usage_report_jobs_rejudged_total`): many at once mean a `slurm.conf`
+that was wrong for a while.
+
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
 

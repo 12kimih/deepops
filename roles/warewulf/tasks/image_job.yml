@@ -1,0 +1,11 @@
+---
+# Waits for what was left running for an image, and stops where it failed: _warewulf_job
+# is its job, empty when there was nothing to run (or under --check).
+- name: "Wait for {{ _warewulf_job_name }}"
+  ansible.builtin.async_status:
+    jid: "{{ _warewulf_job }}"
+  register: warewulf_image_job_end
+  until: warewulf_image_job_end is finished
+  retries: "{{ (_warewulf_image_job_seconds / 2) | int }}"
+  delay: 2
+  when: _warewulf_job | length > 0

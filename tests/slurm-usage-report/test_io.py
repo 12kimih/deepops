@@ -420,8 +420,8 @@ class IoCancel(unittest.TestCase):
 
     CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
-        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
-        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scancel", (job,)), ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
+        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scancel", ("--admin-comment=cluster-rule-cancel io-heavy", job)),
+        ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
 
     def run_io(self, prom, d, now, member=True, fail=False, to=None, **cfg):
         posted, calls = [], []
@@ -449,7 +449,11 @@ class IoCancel(unittest.TestCase):
             if argv[0] != "squeue":
                 calls.append(argv)
                 # Slurm's record of a job, before and after its scancel (ladder.cancel reads both).
-                state = ("CANCELLED", "COMPLETING") if ("scancel", argv[-1]) in calls else ("RUNNING",)
+                state = (
+                    ("CANCELLED", "COMPLETING")
+                    if ("scancel", argv[-1]) in [(c[0], c[-1]) for c in calls]
+                    else ("RUNNING",)
+                )
                 return (
                     job_reply(argv[-1], *state, user="alice")
                     if argv[:3] == ("scontrol", "--all", "--json")
@@ -591,6 +595,16 @@ class IoCancel(unittest.TestCase):
             self.assertIn("alice: job 101", lists[0])
             posted, _, saved = self.run_io(self.held(0, now=()), d, NOW + day + 300, io_cancel_jobs="report")
             self.assertEqual(([t for c, t in posted if c == "#admins"], saved["would"]), ([], {}))
+
+    def test_a_damaged_entry_of_the_days_list_ends_no_run(self):
+        """The first run of the next day ended on it before it wrote its state, and so did
+        every one after it: the rule cancelled and forgot."""
+        with tempfile.TemporaryDirectory() as d:
+            left = {"would": {"5": 5, "6": {"t": NOW, "user": "bob", "mount": "/home", "share": 0.5, "what": "job 6"}},
+                    "would_day": {"day": "2000-01-01"}}  # fmt: skip
+            Path(d, "io.json").write_text(json.dumps(left))
+            _, _, saved = self.run_io(self.held(0, now=()), d, NOW, io_cancel_jobs="report")
+            self.assertEqual(list(saved["would"]), ["6"])
 
     def test_nothing_is_cancelled_while_slurm_does_not_say_which_jobs_run(self):
         with tempfile.TemporaryDirectory() as d:

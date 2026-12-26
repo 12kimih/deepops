@@ -151,6 +151,21 @@ class SlackTests(unittest.TestCase):
         sleep.assert_called_once_with(7)
         self.assertEqual(urlopen.call_count, 2)
 
+    def test_the_whole_retry_after_is_waited_whatever_a_call_may_take(self):
+        """Cut to a call's TIMEOUT, the second call came too early and was refused as well."""
+        self.assertGreater(slack.RETRY_MAX, slack.TIMEOUT)
+        for budget, waited in ((None, slack.RETRY_MAX), (600, slack.RETRY_MAX), (45, 45)):
+            ok = io.BytesIO(json.dumps({"ok": True}).encode())
+            limited = self.http_error(429, str(slack.RETRY_MAX))
+            with (
+                self.subTest(budget=budget),
+                mock.patch("time.monotonic", return_value=0.0),
+                mock.patch("urllib.request.urlopen", side_effect=[limited, ok]),
+                mock.patch("time.sleep") as sleep,
+            ):
+                slack.Slack("xoxb-test", budget=budget).call("auth.test")
+                sleep.assert_called_once_with(waited)
+
     def test_a_second_429_or_another_error_fails_once(self):
         for errors in (
             [self.http_error(429, "1"), self.http_error(429, "1")],
@@ -167,6 +182,56 @@ class SlackTests(unittest.TestCase):
                     self.assertRaisesRegex(slack.Error, "chat.postMessage failed: HTTP Error"),
                 ):
                     slack.Slack("xoxb-test").post("#c", "x", thread_ts="1.0")
+
+    def test_a_dm_that_went_is_delivered_whatever_becomes_of_its_journal_line(self):
+        """job_notice forgot a message whose line it could not print, so the next job opened a
+        second one beside it."""
+
+        class Sent(slack.Slack):
+            def call(self, method, **params):
+                return {"ok": True, "ts": "1.2", "channel": {"id": "D1"}, "permalink": ""}
+
+        class Gone(io.StringIO):
+            def write(self, text):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        closed = io.StringIO()
+        closed.close()
+        for stream in (Gone(), closed):
+            broken = mock.Mock(record=mock.Mock(side_effect=OSError("no log")))
+            with (
+                self.subTest(type(stream).__name__),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch("sys.stdout", stream),
+                mock.patch("sys.stderr", stream),
+            ):
+                counts = slack.DmCounts(f"{tmp}/gone/x.prom", "test")
+                client = Sent("xoxb-test", tells=True, dm_log=broken, counts=counts)
+                self.assertEqual(client.dm("U1", "x", kind="job", login="kim"), ("D1", "1.2"))
+
+    def test_an_edit_of_a_look_keeps_the_messages_mentions_and_adds_none(self):
+        """The restyle on a cluster that tells people: Slack rings for nobody at an edit, and what
+        an old message says stays; a mention it did not have would be news."""
+        edits = []
+
+        class Client(slack.Slack):
+            def call(self, method, **params):
+                edits.append(method)
+                return {"ok": True}
+
+        client = Client("xoxb-test", tells=True)
+        old = {"ts": "1", "text": "<!here> <@U1> x", "blocks": rich.blocks("<!here> <@U1> <!subteam^S1> x")}
+        for text in ("**x** <@U1>", "<!here> <@U1> x", "<!subteam^S1> <!here>", "x"):
+            client.update("C0", "1", text, rich.blocks(text), old=old)
+        self.assertEqual(len(edits), 4)
+        for text in ("<@U2> x", "<!channel> x", "<!subteam^S2> x", "<!here> <@U1> <@U2>"):
+            with self.subTest(text), self.assertRaisesRegex(slack.Error, "did not mention"):
+                client.update("C0", "1", text, rich.blocks(text), old=old)
+        with self.assertRaisesRegex(slack.Error, "did not mention"):
+            client.update("C0", "1", "x", attachments=[{"text": "<@U2>"}], old=old)
+        self.assertEqual(len(edits), 4)
+        client.update("C0", "1", "<@U2> x")
+        self.assertEqual(len(edits), 5, "an edit of the message itself, by its own maker")
 
     def test_a_budget_spent_sends_nothing_more_and_bounds_each_wait(self):
         """A run with a time to keep (the usage report's SLACK_BUDGET): no call is made once

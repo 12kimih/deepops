@@ -3,7 +3,6 @@ play that applies one records what it deployed at its true end (docs/deepops/
 component-state.md, What a deploy records). 2026-11-27: the epilog fix in roles/slurm was
 never listed, because only components recorded a digest."""
 
-import io
 import json
 import re
 import subprocess
@@ -127,12 +126,20 @@ class Sources(unittest.TestCase):
             cs.image_digests(data, ["n1", "n2"]),
             {"slurm": "a", "bmc": {"n1": "1", "n2": "2"}, "gpu": "g"},
         )
-        asked = ["--config", "c", "digest", "--hosts", "image,n3", "--images", '{"image": ["n1", "n2"]}']
-        with mock.patch.object(cs, "cached", lambda config, hosts, names: {h: data[h] for h in hosts}), \
-                mock.patch("sys.stdout", new_callable=io.StringIO) as out:  # fmt: skip
-            cs.main(asked)
+        records = {"recorded": {n: n for n in ("slurm", "bmc", "gpu")}, "managed": [], "pulls": {}}
+        with mock.patch.object(cs, "cached", lambda config, names: (data, records)):
+            got = cs.of_play("c", ["image", "n3", "unknown"], {"image": ["n1", "n2"]}, ["slurm", "bmc"])
+        same = {k: v for k, v in cs.image_digests(data, ["n1", "n2"]).items() if k != "gpu"}
+        self.assertEqual(got["hosts"], {"image": same, "n3": data["n3"], "unknown": {}})
+
+    def test_what_a_play_records_is_kept_with_the_digests(self):
+        """Read once for a state of the trees: every play's end read again how the roles
+        depend on one another, a second for each of a deploy's two hundred plays."""
+        records = cs.role_records(self.tree)
+        self.assertEqual(json.loads(json.dumps(records)), records, "the cache holds it as it is")
+        self.assertEqual(records["recorded"], cs.recorded(self.tree))
         self.assertEqual(
-            json.loads(out.getvalue()), {"image": cs.image_digests(data, ["n1", "n2"]), "n3": data["n3"]}
+            records["pulls"]["scratch_space"], sorted(cs.Closure(self.tree).pulls("scratch_space"))
         )
 
     def test_no_role_counts_a_shared_roles_whole_run(self):
@@ -267,9 +274,14 @@ class Cache(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(cs, "CACHE", Path(d)), \
                 mock.patch.object(cs, "_state_key", return_value="k"), \
                 mock.patch.object(cs, "sources", return_value={"node": {"a": "1"}}) as work:  # fmt: skip
-            self.assertEqual(cs.cached("config", ["node"]), {"node": {"a": "1"}})
-            self.assertEqual(cs.cached("config", ["node", "image"]), {"node": {"a": "1"}, "image": {}})
-            self.assertEqual(work.call_count, 1)
+            roles = {"recorded": {"a": "a"}, "managed": [], "pulls": {}}
+            with mock.patch.object(cs, "role_records", return_value=roles) as read:
+                self.assertEqual(cs.cached("config"), ({"node": {"a": "1"}}, roles))
+                got = cs.of_play("config", ["node", "image"], {}, ["a"])
+                self.assertEqual(got["hosts"], {"node": {"a": "1"}, "image": {}})
+                self.assertEqual((work.call_count, read.call_count), (1, 1))
+                (Path(d) / "k.json").write_text('{"node": {"a": "1"}}')  # another version's
+                self.assertEqual(cs.cached("config"), ({"node": {"a": "1"}}, roles))
 
 
 if __name__ == "__main__":

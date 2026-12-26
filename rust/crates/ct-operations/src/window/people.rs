@@ -11,7 +11,7 @@ use ct_site::enforcement::REPORT_ONLY;
 use ct_sys::digest::{Algorithm, hex};
 use ct_sys::exits::Failure;
 use ct_text::i18n::{self, Language};
-use ct_text::text::strip;
+use ct_text::text::{lstrip, strip};
 use ct_text::{Json, number};
 use indexmap::IndexMap;
 
@@ -47,6 +47,16 @@ const MOVE: About = About {
     title: "점검에 따른 경로 변경",
 };
 
+/// The administrators' group as a message mentions it, or "" where the site has none.
+fn admin_mention(config: &Config) -> String {
+    let group = &config.admin_group;
+    if group.is_empty() {
+        String::new()
+    } else {
+        format!("<!subteam^{group}>")
+    }
+}
+
 /// The client; None without a token, and for a rehearsal.
 pub(super) fn client(config: &Config) -> Option<Slack> {
     if config.token_file.is_empty() || config.rehearsal {
@@ -62,6 +72,7 @@ pub(super) fn client(config: &Config) -> Option<Slack> {
         tells: config.medium.tells(),
         places,
         log: log.map(|channel| DailyLog::of_notices(channel)),
+        admins: admin_mention(config),
         ..Setup::default()
     };
     Some(Slack::new(token, setup))
@@ -109,17 +120,12 @@ impl Run<'_> {
     /// What the administrators must act on, mentioning their group, each thing once.
     pub(super) fn call(&mut self, text: &str) -> Result<(), Failure> {
         self.log(&format!("calls the administrators: {text}"))?;
-        let group = &self.config.admin_group;
-        let body = if group.is_empty() {
-            text.to_owned()
-        } else {
-            format!("<!subteam^{group}> {text}")
-        };
+        let body = format!("{} {text}", admin_mention(self.config));
         let digest = hex(Algorithm::Sha256, text.as_bytes());
         let key = format!("maintenance:{}", digest.get(..16).unwrap_or(&digest));
         self.post(&Post {
             channel: &self.config.admin_channel,
-            text: &body,
+            text: lstrip(&body),
             class: Some(Class::Action(&key)),
             ..Post::default()
         })

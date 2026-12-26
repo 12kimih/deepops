@@ -38,13 +38,12 @@ tree with uncommitted changes hashes what is on disk; a config file in YAML by w
 says, so a comment or the layout moves none (2026-12-09: one comment in people.yml put
 every component of every host behind).
 
-  component_source.py [--config DIR] digest [--hosts H1,H2] [--roles R1,R2]
+  component_source.py [--config DIR] digest [--hosts H1,H2]
       {host: {component: digest}} as JSON, for the hosts named (default: all), and
-      under "component_record" the record's own; with --roles, only what a play that
-      applied those roles whole records, as {hosts, managed}: component_record's
-      tasks_from sources runs this at each play's end (cached for the trees as they are);
-      with --images '{"IMAGE": ["H1", "H2"]}', a node image among the hosts gets what its
-      nodes would (image_digests())
+      under "component_record" the record's own.
+
+What a play records at its end is of_play() (plugins/action/play_sources.py, run by
+component_record's tasks_from sources).
 """
 
 import ast
@@ -1062,33 +1061,48 @@ def _state_key(config_dir):
     return h.hexdigest()
 
 
-def cached(config_dir, hosts, names=None):
-    """sources() for the working trees, through a per-state cache: a deploy asks once per
-    component, and the trees do not move under it (scripts/deepops/deploy_lock.py). Where
-    nothing can be cached (a config outside git), only the components NAMES (default:
-    every one)."""
+def role_records(tree):
+    """What a play that applied a role records, read once from TREE: {recorded: {name:
+    role} (recorded()), managed: the names that are no component, pulls: {role: the shared
+    roles it pulls in whole}}."""
+    pulls = {}
+    if shared_roles(tree):
+        closure = Closure(tree)
+        roles = {
+            PurePosixPath(p).parts[1] for p in closure.files if p.startswith("roles/") and p.count("/") > 1
+        }
+        pulls = {r: sorted(closure.pulls(r)) for r in sorted(roles)}
+    return {"recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls}
+
+
+def cached(config_dir, names=None):
+    """(sources() of the working trees, role_records() of this one), through a per-state
+    cache: a deploy asks at the end of every play, and the trees do not move under it
+    (scripts/deepops/deploy_lock.py). The key is worked out each time all the same: a play
+    that makes a site's missing secrets changes the config. Where nothing can be cached (a
+    config outside git), only the digests of NAMES (default: every one)."""
     key = _state_key(config_dir)
     path = CACHE / f"{key}.json" if key else None
-    data = None
     if path and path.is_file():
         try:
-            data = json.loads(path.read_text())
-        except ValueError:
-            data = None
+            held = json.loads(path.read_text())
+            return held["digests"], held["roles"]
+        except (ValueError, KeyError, TypeError):
+            pass  # cut short, or another version's: worked out again
+    roles = role_records(settings.Tree(ROOT))
     # The key covers the inventory, so a cached result holds every host it has: one not
     # there (a node image's, which its run adds) is in no new one either. Computing again
     # for it took 7 s at the end of each of a node image's hundred plays.
-    if data is None:
-        data = sources(config_dir, names=None if path else names)
-        if path:
-            CACHE.mkdir(parents=True, exist_ok=True)
-            for old in CACHE.glob("*.json"):
-                old.unlink(missing_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp")
-            with os.fdopen(fd, "w") as f:
-                json.dump(data, f)
-            os.replace(tmp, path)
-    return {h: data.get(h, {}) for h in hosts}
+    data = sources(config_dir, names=None if path or names is None else applied_names(names, roles))
+    if path:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        for old in CACHE.glob("*.json"):
+            old.unlink(missing_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp")
+        with os.fdopen(fd, "w") as f:
+            json.dump({"digests": data, "roles": roles}, f)
+        os.replace(tmp, path)
+    return data, roles
 
 
 def image_digests(data, nodes):
@@ -1106,28 +1120,33 @@ def image_digests(data, nodes):
     return out
 
 
-def applied_names(roles):
-    """The names a play that applied ROLES whole records (applied())."""
-    tree = settings.Tree(ROOT)
-    if shared_roles(tree):
-        closure = Closure(tree)
-        roles = set(roles).union(*(closure.pulls(r) for r in sorted(roles)))
-    return {n for n, r in recorded(tree).items() if r in roles} | {RECORD}
+def applied_names(roles, records):
+    """The names a play that applied ROLES whole records (applied()); RECORDS:
+    role_records()."""
+    roles = set(roles).union(*(records["pulls"].get(r, ()) for r in roles))
+    return {n for n, r in records["recorded"].items() if r in roles} | {RECORD}
 
 
-def applied(digests, roles, names=None):
+def applied(digests, roles, records=None):
     """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
     {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
     component_record's own digest kept for every host, and the digest of every shared role
-    those roles pull in whole (a play's own roles name no dependency). NAMES:
-    applied_names(ROLES), when already worked out."""
-    tree = settings.Tree(ROOT)
-    names = applied_names(roles) if names is None else names
-    managed = sorted(set(managed_roles(tree)) & names)
+    those roles pull in whole (a play's own roles name no dependency). RECORDS:
+    role_records(), when already worked out."""
+    records = records or role_records(settings.Tree(ROOT))
+    names = applied_names(roles, records)
     return {
         "hosts": {h: {n: d for n, d in row.items() if n in names} for h, row in digests.items()},
-        "managed": managed,
+        "managed": sorted(set(records["managed"]) & names),
     }
+
+
+def of_play(config_dir, hosts, images, roles):
+    """applied() for the end of a play that applied ROLES on HOSTS, of which IMAGES ({image:
+    [its nodes]}) are node images (plugins/action/play_sources.py)."""
+    data, records = cached(config_dir, roles)
+    out = {h: image_digests(data, images[h]) if h in images else data.get(h, {}) for h in hosts}
+    return applied(out, roles, records)
 
 
 def main(argv):
@@ -1136,24 +1155,12 @@ def main(argv):
     sub = parser.add_subparsers(dest="command", required=True)
     dg = sub.add_parser("digest", help="each host's component digests, as JSON")
     dg.add_argument("--hosts", help="comma-separated (default: every inventory host)")
-    dg.add_argument("--images", default="{}", help="JSON {image: [its nodes]} of the node images in --hosts")
-    dg.add_argument(
-        "--roles",
-        help="comma-separated: only what these roles record, as {hosts, managed} (a play's end)",
-    )
     args = parser.parse_args(argv)
-    roles = {r for r in args.roles.split(",") if r} if args.roles is not None else None
-    names = applied_names(roles) if roles is not None else None
     if args.hosts:
-        images = json.loads(args.images)
-        hosts = [h for h in args.hosts.split(",") if h]
-        named = dict.fromkeys(h for host in hosts for h in images.get(host, [host]))
-        data = cached(args.config, list(named), names)
-        out = {h: image_digests(data, images[h]) if h in images else data[h] for h in hosts}
+        data, _ = cached(args.config)
+        out = {h: data.get(h, {}) for h in args.hosts.split(",") if h}
     else:
-        out = sources(args.config, names=names)
-    if roles is not None:
-        out = applied(out, roles, names)
+        out = sources(args.config)
     json.dump(out, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
     return 0

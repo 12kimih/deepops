@@ -52,6 +52,7 @@ class ActionModule(ActionBase):
             probe = self._task.copy()
             probe.args = {"argv": [str(word) for word in unless]}
             probe.check_mode = False  # it only reads, so it runs in a preview too
+            probe.async_val = 0  # answered here, also for a task that runs on by itself (async)
             probe.changed_when = []
             probe.failed_when = []
             seen = self._command(probe).run(task_vars=task_vars)

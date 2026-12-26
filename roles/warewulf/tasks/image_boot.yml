@@ -1,9 +1,11 @@
 ---
-# One node set's image, before it is closed (image_close_set.yml): what its boot
+# One node set's image, before any is closed (image_close.yml): what its boot
 # (warewulf_ipxe_menu_entry) needs in it. The two stage, as Bootloaders' "Two-stage boot:
 # dracut" says: the release's warewulf-dracut, then `dracut --force --no-hostonly --add
 # wwinit --regenerate-all`, whose initramfs warewulfd serves from the image. Run in the
-# image by chroot while its mounts are up, as `wwctl image exec` would.
+# image by chroot while its mounts are up, as `wwctl image exec` would. An initramfs takes
+# half a minute, each image's its own files: they are made side by side, and each image's
+# close waits for its own (image_job.yml).
 - name: Fetch the release's dracut module
   ansible.builtin.include_role:
     name: download
@@ -35,7 +37,16 @@
   change_command:
     argv: [chroot, "{{ _warewulf_image_rootfs }}", dracut, --force, --no-hostonly, --add, wwinit, --regenerate-all]
     unless: [chroot, "{{ _warewulf_image_rootfs }}", sh, -c, "{{ _warewulf_initramfs_current }}"]
+  async: "{{ _warewulf_image_job_seconds }}"
+  poll: 0
+  register: warewulf_image_job
   when: _warewulf_set_two_stage | bool
+
+- name: Note the job
+  ansible.builtin.set_fact:
+    warewulf_image_initramfs_jobs: >-
+      {{ warewulf_image_initramfs_jobs | default({})
+         | combine({_warewulf_set_image_name: warewulf_image_job.ansible_job_id | default('')}) }}
 
 - name: Remove the dracut module from an image booted in one stage
   change_command:

@@ -87,6 +87,7 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
 )
 
 from . import bans_blocks, remove, scopes, status_english
+from .sender import tells
 
 KOREAN = status_english.TITLES  # the lists' names the rules of before 2026-12-24 write
 
@@ -1521,7 +1522,8 @@ def restyle(
             if not dry_run:
                 # Its own mark kept: what finds it again (keep(), a log's count) reads it.
                 slack.update(cid, m["ts"], new["text"], new["blocks"], m.get("metadata"),
-                             attachments=new["attachments"] if m.get("attachments") else None)  # fmt: skip
+                             attachments=new["attachments"] if m.get("attachments") else None,
+                             old=m)  # fmt: skip
                 pause(PAUSE)
         gone = {COPY: (copies, _delete_log), EMPTIED: (emptied, _emptied_log)}
         for what, (ms, entry) in gone.items():
@@ -1566,7 +1568,7 @@ def main(argv=None):
     if not channels:
         parser.error(f"{args.config}: no channels (tidy.channels)")
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(),
-                  places={name: role for role, name in channels.items() if name})  # fmt: skip
+                  places={name: role for role, name in channels.items() if name}, tells=tells(cfg))  # fmt: skip
     admin = (cfg.get("channels") or {}).get("admin")
     if args.show:
         for name in sorted({n for n in channels.values() if n}):

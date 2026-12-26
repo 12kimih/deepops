@@ -80,7 +80,7 @@ pub(crate) fn text_answer(name: &str, call: &Call<'_>) -> Option<Json> {
         }
         "mentions" => {
             let found = slack::mentions(&content(call.at(0)));
-            list(vec![found.person.into(), found.group.into()])
+            list(vec![found.person().into(), found.group().into()])
         }
         "copies" => {
             let messages: Vec<Message> = call.items(1).iter().cloned().map(Message).collect();
@@ -101,9 +101,12 @@ pub(crate) fn text_answer(name: &str, call: &Call<'_>) -> Option<Json> {
             ))
         }
         "reaches_person" => {
-            let given = call.at(1).as_map().into_iter().flatten();
-            let params: Vec<_> = given.map(|(name, value)| (name, value.text())).collect();
-            wire::reaches_person(call.text(0), &params).into()
+            let given = call.map(1);
+            let params: Vec<(&str, &str)> = given
+                .iter()
+                .map(|(name, value)| (name, value.text()))
+                .collect();
+            wire::reaches_person(call.text(0), &params, &slack::Mentions::default()).into()
         }
         "marked" => {
             let part = call.at(1).as_int().unwrap_or(0);

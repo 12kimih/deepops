@@ -328,7 +328,7 @@ def cases():
         add(f"words: {' '.join(args) or 'none'}", args)
     for key in ("nodes", "reason", "state", "textfile"):
         add(f"config: no {key}", ("config.json", "status"), cfg=config(**{key: None}))
-    for name, over in {"no nodes": {"nodes": []}, "a node of no text": {"nodes": ["g1", 5]}, "a node without a name": {"nodes": [""]}, "the retired key": {"scontrol": "x"}, "a key nobody reads": {"x": 1}, "a wrong kind": {"resume_timeout": "1"}, "no kept copy": {"textfile_kept": None}}.items():  # fmt: skip
+    for name, over in {"an empty list of nodes": {"nodes": []}, "a node of no text": {"nodes": ["g1", 5]}, "a node without a name": {"nodes": [""]}, "the retired key": {"scontrol": "x"}, "a key nobody reads": {"x": 1}, "a wrong kind": {"resume_timeout": "1"}, "no kept copy": {"textfile_kept": None}}.items():  # fmt: skip
         add(f"config: {name}", ("config.json", "start"), cfg=config(**over))
     add("a config of the diagnosis that is wrong", state=begun(), files={"diag.json": "{}"})
     add("metrics that cannot be written", state=begun(), files={"prom.d/x": None, "prom.d": "x"})

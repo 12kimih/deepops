@@ -351,5 +351,5 @@ BREAKS = [
     ("metrics", '"cpu_jobs": bool(policy.get("cpu_jobs_use_default_memory"))', '"cpu_jobs": True'),
     ("metrics", 'if not vocab.job_holds(job["job_state"]):', 'if "RUNNING" not in job["job_state"]:'),
     ("slurm", "abs(got - near) <= near * 0.01", "abs(got - near) <= near * 0.02"),
-    ("slurm", "any(w - spare < cpus <= w for w in all_cpus)", "any(w == cpus for w in all_cpus)"),
+    ("slurm", "want - spare < cpus <= want", "cpus == want"),
 ]  # fmt: skip

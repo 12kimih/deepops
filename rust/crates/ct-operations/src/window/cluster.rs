@@ -1,6 +1,7 @@
 //! What a window asks of Slurm: its jobs read and cancelled, and the reservation that keeps the
 //! cluster closed moved and removed.
 
+use ct_slurm::acting::On;
 use ct_slurm::states::rule_cancel_comment;
 use ct_slurm::{Kind, acting};
 use ct_sys::exits::Failure;
@@ -90,7 +91,9 @@ impl Run<'_> {
         }
         // The marks may have taken a while.
         let leave = self.take(&format!("cancel {what}"), Some("scancel"))?;
-        let addresses = targets.iter().map(|job| acting::address(&job.record));
+        let addresses = targets
+            .iter()
+            .map(|job| acting::address(&job.record, On::Running));
         let addresses: Result<Vec<String>, _> = addresses.collect();
         let addresses = addresses.map_err(Failure::from)?;
         let mut argv = vec!["scancel"];
@@ -239,7 +242,7 @@ impl Run<'_> {
 
 /// Writes into a job that a rule of the cluster's cancelled it.
 fn mark(job: &Job, leave: &Leave) -> Result<(), String> {
-    let address = acting::address(&job.record).map_err(|error| error.to_string())?;
+    let address = acting::address(&job.record, On::Running).map_err(|error| error.to_string())?;
     let (id, comment) = (
         format!("JobId={address}"),
         format!("AdminComment={}", rule_cancel_comment(RULE)),

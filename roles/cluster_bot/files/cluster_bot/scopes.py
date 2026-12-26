@@ -98,7 +98,8 @@ def main(argv=None):
         print(__doc__.splitlines()[2].strip(), file=sys.stderr)
         return 2
     cfg = json.loads(Path(argv[0]).read_text())
-    slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(), places={cfg["channels"]["admin"]: "admin"})
+    slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(), places={cfg["channels"]["admin"]: "admin"},
+                  admins=cfg.get("admin_mention", ""))  # fmt: skip
     try:
         lacking = run(cfg, slack, argv[1], argv[2], time.time())
     except Error as e:

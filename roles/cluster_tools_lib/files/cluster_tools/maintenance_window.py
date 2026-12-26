@@ -1122,11 +1122,22 @@ class Run:
             places = {self.cfg.get("channel", ""): "status", self.cfg.get("admin_channel", ""): "admin"}
             log = self.cfg.get("dm_log_channel", "")
             self._slack = (
-                Slack(token, places=places, dm_log=DmLog(log) if log else None, tells=self.tells_people())
+                Slack(
+                    token,
+                    places=places,
+                    dm_log=DmLog(log) if log else None,
+                    tells=self.tells_people(),
+                    admins=self.admin_mention(),
+                )
                 if token
                 else False
             )
         return self._slack
+
+    def admin_mention(self):
+        """The administrators' group as a message mentions it, or "" where the site has none."""
+        group = self.cfg.get("admin_group_id", "")
+        return f"<!subteam^{group}>" if group else ""
 
     def tells_people(self):
         """Whether the cluster tells a person anything (notify_medium, cluster_tools.notices)."""
@@ -1150,8 +1161,7 @@ class Run:
         """What the administrators must act on, mentioning their group, each thing once."""
         self.host.log(f"calls the administrators: {text}")
         if self.slack() and self.cfg.get("admin_channel"):
-            group = self.cfg.get("admin_group_id", "")
-            body = f"<!subteam^{group}> {text}" if group else text
+            body = f"{self.admin_mention()} {text}".lstrip()
             try:
                 self.slack().post(
                     self.cfg["admin_channel"],

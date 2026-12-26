@@ -28,9 +28,11 @@ import argparse
 import base64
 import difflib
 import json
+import math
 import os
 import pwd
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -47,6 +49,9 @@ PLACE = "/run"  # in memory, where the outputs are until the run ends
 LIMIT = 180  # seconds for one run of a program
 COMMAND_LIMIT = 60  # and for one command that reads
 SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
+# Where the commands are that have a stand-in: the system's, and Storage Scale's, which its callers
+# name by their whole path. One left out here runs in the box itself, by an account that may not.
+SEARCH = f"{SYSTEM['PATH']}:/usr/lpp/mmfs/bin"
 COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
@@ -89,7 +94,11 @@ class Way:
         self.settles, self.words, self.writes, self.masks, self.never = settles, words, writes, masks, never
 
 
-WRITTEN = ("textfile", "textfile_kept", "state", "history")
+# What the configs name of the files a program writes, and of those what it remembers from one run
+# to the next (tests/cluster-tools-lib/test_shadow_config.py: every path a role writes in one).
+STATE = ("state", "state_file", "history")
+WRITTEN = ("textfile", "textfile_kept", "scan_textfile", "scan_textfile_kept", *STATE)
+REFUSED_WRITE = "Read-only file system"  # how a write in the box ends that has no copy to go to
 BUDGET = (r"timed out after \d+(\.\d+)? seconds", "timed out after N seconds")
 WAYS = {
     "host_evidence": Way("the real answers of nvidia-smi, systemctl, loginctl, ipmitool and nft; the size, the order and the odd names of a whole /proc; cgroup files of the kernel that runs; how long a run takes on them",
@@ -226,12 +235,17 @@ class Commands:
 
     The questions come from the box, in a directory its account writes: each is read as data, a
     regular file and no link. The answers go to a directory of root's, so nothing there can
-    lead a write of root's elsewhere. PATHS: where a command is that is in none of the system's
+    lead a write of root's elsewhere. NAMED (named_by): where a command is that is in none of the system's
     directories, by the live config."""
 
-    def __init__(self, asks, answers, reads, paths=()):
+    def __init__(self, asks, answers, reads, named=None):
         self.asks, self.answers = str(asks), str(answers)
-        self.reads, self.paths = [pattern(one) for one in reads], {os.path.basename(p): p for p in paths}
+        self.reads = [pattern(one) for one in reads]
+        self.paths = {os.path.basename(name): path for name, (_, path) in (named or {}).items()}
+        # A vendor's build of storcli has another name: the config's key says what it is.
+        self.known_as = {
+            os.path.basename(name): key.replace("_", "-") for name, (key, _) in (named or {}).items()
+        }
         self.given, self.refused, self.asked, self.over = {}, [], [], False
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
@@ -271,8 +285,9 @@ class Commands:
         line = APART.join(argv)
         self.asked.append(" ".join(argv))
         if line not in self.given:
+            known = APART.join([self.known_as.get(argv[0], argv[0]), *argv[1:]])
             if not any(APART in word or "\0" in word for word in argv) and any(
-                one.fullmatch(line) for one in self.reads
+                one.fullmatch(asked) for one in self.reads for asked in (line, known)
             ):
                 self.given[line] = self.read([self.paths.get(argv[0], argv[0]), *argv[1:]])
             else:
@@ -287,8 +302,10 @@ class Commands:
     @staticmethod
     def read(argv):
         try:
-            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_LIMIT, env=SYSTEM,
-                                  start_new_session=True)  # fmt: skip
+            # storcli writes its log where it runs.
+            with tempfile.TemporaryDirectory(prefix="shadow-", dir=PLACE) as cwd:
+                done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_LIMIT, cwd=cwd,
+                                      env={**SYSTEM, "PATH": SEARCH}, start_new_session=True)  # fmt: skip
         except (OSError, subprocess.TimeoutExpired) as e:
             return 127, "", base64.b64encode(f"{e}\n".encode()).decode()
         status = done.returncode if done.returncode >= 0 else 128 - done.returncode
@@ -310,26 +327,31 @@ ALWAYS = (
 )
 
 
+def roots_alone(path):
+    """Whether root alone can change what is at PATH, a path without links: the file and every
+    directory above it are root's and nobody else may write in them. In a sticky directory another
+    may not move root's file, but could have put this one there."""
+    return all(
+        one.st_uid == 0 and not one.st_mode & 0o022 for one in map(os.stat, [path, *Path(path).parents])
+    )
+
+
 def named_by(config):
-    """The commands CONFIG names by their whole path, where root alone can change them."""
-    found = []
-    for value in config.values():
-        if (
-            isinstance(value, str)
-            and value.startswith("/")
-            and os.path.isfile(value)
-            and os.access(value, os.X_OK)
-        ):
-            st = os.stat(value)
-            if st.st_uid == 0 and not st.st_mode & 0o022:
-                found.append(value)
+    """{a command as CONFIG names it, by its whole path: (the config's key, the file it leads to)},
+    where root alone can change that file. Root runs the file that was looked at, not the name."""
+    found = {}
+    for key, value in config.items():
+        if isinstance(value, str) and value.startswith("/"):
+            path = os.path.realpath(value)
+            if os.path.isfile(path) and os.access(path, os.X_OK) and roots_alone(path):
+                found[value] = (key, path)
     return found
 
 
 def names_of(reads, config):
     """Every path at which a command of READS or one CONFIG names is on this host."""
     names = {re.match(r"\w[\w-]*", one)[0] for one in reads} | set(ALWAYS.split())
-    paths = {Path(directory, name) for directory in SYSTEM["PATH"].split(":") for name in names}
+    paths = {Path(directory, name) for directory in SEARCH.split(":") for name in names}
     paths |= {Path(value) for value in named_by(config)}
     return sorted({os.path.realpath(path) for path in paths if path.is_file()})
 
@@ -409,15 +431,18 @@ def files_of(top):
 class Shadow:
     """The runs of one program of this host."""
 
-    def __init__(self, module, unit, command, words, binary, private):
+    def __init__(self, module, unit, command, words, binary, private, forget=False):
         self.module, self.unit, self.way = module, unit, WAYS[module]
         self.binary, self.private = binary, private
+        self.scratch = private / "scratch"
+        self.scratch.mkdir(exist_ok=True)
         _, first, self.library = launched(command)
         self.command, self.words = command, self.way.words([*first, *words])
         if self.words is None:
             raise LookupError(f"{unit} does something else than what is run here")
         self.first = first
         self.config, self.config_path = self.read_config()
+        self.states, self.forget = set(), forget
         self.writes = self.written()
 
     def read_config(self):
@@ -439,6 +464,8 @@ class Shadow:
                     look(value)
                 elif key in WRITTEN and isinstance(value, str) and value.startswith("/"):
                     named.append(value)
+                    if key in STATE:
+                        self.states.add(os.path.realpath(value))
 
         look(self.config if isinstance(self.config, dict) else {})
         directories = {os.path.realpath(os.path.dirname(path)) for path in named}
@@ -447,6 +474,12 @@ class Shadow:
                 raise LookupError(f"{directory} is no directory of its own here")
         # One inside another is in the other's mount: the outer one first.
         return sorted(directories)
+
+    def copy_of(self, directory, into):
+        copied(directory, into, ACCOUNT)
+        for path in self.states if self.forget else ():
+            if os.path.dirname(path) == directory:
+                (into / os.path.basename(path)).unlink(missing_ok=True)
 
     def argv(self, side):
         # The launcher puts its own first words before these, the binary is given them.
@@ -458,11 +491,14 @@ class Shadow:
     def run(self, side, commands, asks, number):
         place = self.private / f"{self.module}-{number}-{side}"
         place.mkdir()
-        writable, instead = {str(asks): str(asks)}, {}
+        # An empty directory of its own for what it makes meanwhile, by one name in every run.
+        (place / "scratch").mkdir()
+        os.chown(place / "scratch", ACCOUNT, ACCOUNT)
+        writable, instead = {str(asks): str(asks), str(self.scratch): str(place / "scratch")}, {}
         before = {}
         for n, directory in enumerate(self.writes):
             copy = place / f"written-{n}"
-            copied(directory, copy, ACCOUNT)
+            self.copy_of(directory, copy)
             writable[directory] = str(copy)
             before[n] = files_of(copy)
         if self.config_path:
@@ -476,7 +512,8 @@ class Shadow:
             instead[path] = str(self.private / "stand-ins" / os.path.basename(path))
         spec = {
             "account": ACCOUNT, "writable": writable, "instead": instead, "argv": self.argv(side),
-            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8"},
+            # No share of Slurm's answers: it is asked by a socket, and the box has none.
+            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8", "TMPDIR": str(self.scratch), "CLUSTER_TOOLS_SLURM_SHARE": ""},
         }  # fmt: skip
         told = place / "spec.json"
         told.write_text(json.dumps(spec))
@@ -542,6 +579,10 @@ def apart(one, other):
 
 
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
+SERIES = re.compile(r"([A-Za-z_:][\w:]*)(?:\{.*\})? (\S+)")
+ENOUGH = 3  # rounds that a difference has to stand in
+CHANCE = 0.01  # how likely, at most, chance alone put one figure on one side in every round
+LEAN = 0.001  # and how likely, at most, it put so many of one series' figures on one side
 
 
 def shape(row):
@@ -549,20 +590,134 @@ def shape(row):
     return what, NUMBER.sub("#", line)
 
 
-def differences(first, rust, second):
-    """The lines of the Rust that neither Python has, and those of both Pythons that the Rust
-    has not. A count the host moved between the Pythons is none where the Rust, which ran
-    between them, is between them too."""
-    moved = {}
-    for row in apart(first, second):
-        moved.setdefault(shape(row), []).append([float(n) for n in NUMBER.findall(row[2])])
+def figures_of(run):
+    """{the place of each number in what RUN wrote: the number}: a series by its name and labels,
+    any other number by its line without the numbers, which of these lines it is, and which number
+    in it."""
+    found = {}
+    for what, text in run.items():
+        nth = {}
+        for line in text.split("\n"):
+            places, numbers = places_of(what, line, nth)
+            found.update(zip(places, numbers))
+    return found
 
-    def between(row):
-        own = [float(n) for n in NUMBER.findall(row[2])]
-        columns = list(zip(*moved.get(shape(row), ())))
-        return bool(columns) and all(min(c) <= n <= max(c) for n, c in zip(own, columns))
 
-    return sorted(row for row in apart(first, rust) & apart(second, rust) if not between(row))
+def places_of(what, line, nth):
+    series = SERIES.fullmatch(line)
+    if series:
+        try:
+            return [(what, line[: series.start(2)], series[1])], [float(series[2])]
+        except ValueError:
+            pass
+    name = shape((what, "", line))
+    nth[name] = nth.get(name, 0) + 1
+    numbers = [float(number) for number in NUMBER.findall(line)]
+    return [(*name, nth[name], index) for index in range(len(numbers))], numbers
+
+
+class Judged:
+    """What the rounds say of the Rust, each a run of it between two of the Python.
+
+    A line is a difference if both Pythons have it and the Rust does not, or the other way round,
+    in every round. So is a number on which the Pythons agree and the Rust does not. A number
+    that moves by itself (a person's memory) is judged by its side: with no fault it lies above
+    both Pythons in a third of the rounds, below both in a third. So one that is on one side in every
+    round is a difference once that many rounds make it unlikely for any of the numbers there are;
+    and where many of one series are, each a little, their lean to one side is one."""
+
+    def __init__(self):
+        self.rounds, self.lasting, self.lines, self.sides, self.moving = 0, None, {}, {}, set()
+
+    def add(self, first, rust, second):
+        self.rounds += 1
+        runs = [figures_of(run) for run in (first, rust, second)]
+        shared = set(runs[0]) & set(runs[1]) & set(runs[2])
+        apart_from_both, rows = apart(first, rust) & apart(second, rust), set()
+        odd = {place[:2] for run in runs for place in set(run) - shared}  # not as many of them in each
+        for row in apart_from_both:
+            what, sign, line = row
+            places, numbers = places_of(what, line, {})
+            same = all(
+                runs[side].get(place) == number for side in (0, 2) for place, number in zip(places, numbers)
+            )
+            moved_line = all(line in run.get(what, "").split("\n") for run in (first, rust, second))
+            # Its numbers are judged below; its words, their form, their place and how often are here.
+            if not places or places[0][:2] in odd or moved_line or (sign == "+" and same):
+                rows.add(row)
+        for place in shared:
+            before, own, after = (run[place] for run in runs)
+            if before != after:
+                self.moving.add(place)
+            side = (own > max(before, after)) - (own < min(before, after))
+            self.sides.setdefault(place, []).append(side)
+            if side:
+                self.lines[place] = (
+                    place[0],
+                    f"{place[1]}{'' if len(place) == 3 else ' '}{before:g} | {own:g} | {after:g}",
+                )
+        found = {(row[1], shape(row)): row for row in rows}
+        kept = (
+            found if self.lasting is None else {key: row for key, row in found.items() if key in self.lasting}
+        )
+        self.lasting = kept
+
+    def one_sided(self):
+        """The numbers on one side in every round there was."""
+        return {
+            place
+            for place, sides in self.sides.items()
+            if len(sides) == self.rounds and sides[0] and len(set(sides)) == 1
+        }
+
+    def certain(self):
+        """Whether chance is unlikely to have put any moving number on one side in every round."""
+        return 2 * len(self.moving) * 3.0**-self.rounds < CHANCE
+
+    def leans(self):
+        """[(file, series, how many of it above, how many below)] of those that lean."""
+        counts = {}
+        for place in self.moving:
+            if len(place) == 3:
+                lean = sum(self.sides.get(place, ()))
+                above, below = counts.get((place[0], place[2]), (0, 0))
+                counts[place[0], place[2]] = (above + (lean > 0), below + (lean < 0))
+        return [
+            (*name, above, below)
+            for name, (above, below) in sorted(counts.items())
+            if by_chance(max(above, below), above + below) * len(counts) < LEAN
+        ]
+
+    def open(self):
+        """Whether another round could still say something: what stood in ENOUGH rounds stands, but
+        for the numbers that move, among which chance has to be ruled out."""
+        return self.undecided() or (self.rounds < ENOUGH and bool(self.lasting or self.one_sided()))
+
+    def differs(self):
+        """[(file, sign, line)]: the lasting differences, a number as Python | Rust | Python."""
+        sided = {place for place in self.one_sided() if place not in self.moving or self.certain()}
+        return [
+            *sorted(self.lasting.values()),
+            *sorted((what, "|", line) for what, line in map(self.lines.get, sided)),
+        ]
+
+    def undecided(self):
+        return bool(self.one_sided() & self.moving) and not self.certain()
+
+    def figures(self):
+        """How the numbers that move by themselves lay, over all rounds."""
+        sides = [side for place in self.moving for side in self.sides[place]]
+        return {
+            "moving": len(self.moving),
+            "above": sides.count(1),
+            "between": sides.count(0),
+            "below": sides.count(-1),
+        }
+
+
+def by_chance(most, of):
+    """How likely it is that of so many, each as likely above as below, MOST or more are on one side."""
+    return min(1.0, 2 * sum(math.comb(of, count) for count in range(most, of + 1)) / 2**of) if of else 1.0
 
 
 class Shown:
@@ -621,24 +776,34 @@ def nothing_in(seen):
     return ""
 
 
-def report(shadow, rounds, took, refused, last, shown):
+def report(shadow, judged, took, refused, last, shown):
     """The verdict on a program, with nothing of a person or the host in it. LAST: the runs of
     the last round."""
-    # A difference is one that every round has; a line with a count in it by its shape.
-    lasting = set.intersection(
-        *({(sign, shape((what, sign, line))) for what, sign, line in found} for found in rounds)
-    )
-    rows = [row for row in rounds[-1] if (row[1], shape(row)) in lasting]
-    empty = "" if rows else nothing_in(last)
+    rows, leans = judged.differs(), judged.leans()
+    empty = "" if rows or leans else nothing_in(last)
+    # A program whose write has nowhere to go says so in its own words, which differ: that is no
+    # difference of the port, and a run that ended there showed nothing.
+    if any(REFUSED_WRITE in text for one in last for text in one.values()):
+        verdict, empty = (
+            "write refused",
+            "the box refused a write: the tool does not know a file it writes (WRITTEN)",
+        )
+    elif rows or leans:
+        verdict = "differs"
+    else:
+        verdict = "nothing compared" if empty else "moved" if judged.undecided() else "same"
+    side = {"-": "python", "+": "rust", "|": "python | rust | python"}
     said = {
         "program": shadow.module,
-        "verdict": "differs" if rows else "nothing compared" if empty else "same" if not rounds[-1] else "moved",
+        "verdict": verdict,
         "why": empty,
-        "rounds": len(rounds),
+        "rounds": judged.rounds,
         "seconds": {side: round(min(times), 2) for side, times in took.items()},
         "compared": {shown(what): text.count("\n") + bool(text) for what, text in last[1].items()},
-        "differences": [{"in": shown(what), "only": "python" if sign == "-" else "rust", "line": shown(line)[:400]} for what, sign, line in rows[:60]],
+        "differences": [{"in": shown(what), "only": side[sign], "line": shown(line)[:400]} for what, sign, line in rows[:60]],
         "more": max(0, len(rows) - 60),
+        "leans": [{"in": shown(what), "series": shown(name), "above": above, "below": below} for what, name, above, below in leans],
+        "figures": judged.figures() if judged.moving else {},
         "refused": sorted({shown(line)[:200] for line in refused}),
         "not settled": shadow.way.never,
     }  # fmt: skip
@@ -659,7 +824,7 @@ def compared(shadow, private, most):
             STAND_IN.format(asks=str(asks), answers=str(answers), patience=(COMMAND_LIMIT + 5) * 100)
         )
         one.chmod(0o755)
-    rounds, took, refused, seen = [], {"python": [], "rust": []}, [], []
+    judged, took, refused, seen = Judged(), {"python": [], "rust": []}, [], []
     for number in range(most):
         commands, seen = Commands(asks, answers, reads, named_by(config)), []
         try:
@@ -673,10 +838,17 @@ def compared(shadow, private, most):
         none = [one["stderr"].strip() for one in seen if "shadow-box: no box here" in one["stderr"]]
         if none:
             refuse(none[0])
-        rounds.append(differences(*seen))
-        if not rounds[-1]:
+        judged.add(*seen)
+        if not judged.open():
             break
-    return report(shadow, rounds, took, refused, seen, Shown(shadow.library))
+    return report(shadow, judged, took, refused, seen, Shown(shadow.library))
+
+
+def in_a_session(cgroup="/proc/self/cgroup"):
+    """Whether this runs in a person's slice: what it reads and uses is then counted as theirs, by
+    the very programs it compares, and it moves their figures."""
+    with open(cgroup) as f:
+        return any("/user.slice" in line for line in f)
 
 
 def somebody(number):
@@ -720,6 +892,10 @@ def comparable(sides):
 def run(args):
     if os.getuid() != 0:
         refuse("run by root: it reads what only root may, and gives that up before a program starts")
+    if in_a_session():
+        again = shlex.join([sys.executable, "-I", "-B", os.path.abspath(sys.argv[0]), *sys.argv[1:]])
+        refuse("not from a session, whose slice its own work would count for. As a unit: "
+               f"systemd-run --pipe --wait --collect --quiet -- {again}")  # fmt: skip
     if somebody(ACCOUNT):
         refuse(f"the account number {ACCOUNT} is somebody's here")
     binary = Path(args.binary).resolve()
@@ -740,7 +916,7 @@ def run(args):
                 tell(module, "no unit of this host runs it")
             for unit, command, words in units.get(module, ()) if module in WAYS and module in has else ():
                 try:
-                    shadow = Shadow(module, unit, command, words, binary, private)
+                    shadow = Shadow(module, unit, command, words, binary, private, args.forget)
                 except LookupError as e:
                     tell(module, Shown(launched(command)[2])(str(e)))
                     continue
@@ -750,7 +926,7 @@ def run(args):
                     worst = 1
                     continue
                 said = {**compared(shadow, private, args.rounds), "versions": sides}
-                worst = max(worst, said["verdict"] in ("differs", "nothing compared"))
+                worst = max(worst, said["verdict"] in ("differs", "nothing compared", "write refused"))
                 print(json.dumps(said, ensure_ascii=False), flush=True)
     finally:
         if args.keep:
@@ -800,9 +976,15 @@ def main(argv=None):
     parser.add_argument("action", choices=("plan", "run"))
     parser.add_argument("programs", nargs="*")
     parser.add_argument("--binary", required=True, help="the Rust binary")
-    parser.add_argument("--rounds", type=int, default=3, help="at most so many of Python, Rust, Python")
+    parser.add_argument(
+        "--rounds",
+        type=int,
+        default=12,
+        help="at most so many of Python, Rust, Python (12): it ends as soon as nothing is open",
+    )
+    parser.add_argument("--forget", action="store_true", help="without what each remembers of its last run")
     parser.add_argument("--keep", action="store_true", help="leave the outputs in a directory of root's")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)  # the programs before or after the options
     return {"plan": plan, "run": run}[args.action](args)
 
 

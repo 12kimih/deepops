@@ -27,7 +27,8 @@ slurmctld only for a cancelled job, and a read that fails sends the notice.
 CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file,
 coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run, notify_medium
 (cluster_tools.notices: none, a cluster that tells no one, sends nothing).
-Without a token it exits 0 and sends nothing: a notice is never worth a failed job.
+Without a token it exits 0 and sends nothing: a notice is never worth a failed job. A
+token file that cannot be read is said in one line, with status 3.
 """
 
 import fcntl
@@ -176,9 +177,12 @@ def muted(cfg, login):
     if not path:
         return False
     try:
-        return login in (json.loads(Path(path).read_text()).get("muted") or [])
+        prefs = json.loads(Path(path).read_text())
     except (OSError, ValueError):
         return False
+    # A list alone: in a text, a login would be found inside another's.
+    logins = prefs.get("muted") if isinstance(prefs, dict) else None
+    return isinstance(logins, list) and login in logins
 
 
 CONFIG_KEYS = {"token_file": str, "members": dict, "email_domain": str, "state_file": str,
@@ -207,10 +211,16 @@ def main(argv=None, env=None, now=None):
     except config.ConfigError as e:
         print(f"job-notice: {e}", file=sys.stderr)
         return 2
-    token = Path(cfg["token_file"]).read_text().strip() if cfg.get("token_file") else ""
+    if not tells:
+        return 0
+    try:
+        token = Path(cfg["token_file"]).read_text().strip() if cfg["token_file"] else ""
+    except (OSError, ValueError) as e:
+        print(f"job-notice: {cfg['token_file']}: {getattr(e, 'strerror', None) or e}", file=sys.stderr)
+        return 3
     # The job's own user: --mail-user (the recipient argument) may name anyone.
     login = env.get("SLURM_JOB_USER") or recipient_login(args[-1], cfg.get("email_domain", ""))
-    if not tells or not token or not login or muted(cfg, login) or told_by_a_rule(env):
+    if not token or not login or muted(cfg, login) or told_by_a_rule(env):
         return 0
     counts = DmCounts(cfg["dm_metrics"], "job-notice") if cfg.get("dm_metrics") else None
     slack = Slack(token, dry_run=cfg.get("dry_run", False), counts=counts, tells=tells)

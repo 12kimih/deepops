@@ -359,10 +359,15 @@ fn highest(prometheus: &Prometheus, record: &str) -> Result<Option<f64>, Error> 
 }
 
 impl Judged {
+    /// The share alone, for a reader that says nothing of the nodes; None as for [`Judged::read`].
+    pub fn share(prometheus: &Prometheus) -> Result<Option<f64>, Error> {
+        highest(prometheus, JUDGED)
+    }
+
     /// As Prometheus' rule has it; None where its rules are older than this and say nothing of
     /// who holds a disk. One node where they predate the count.
     pub fn read(prometheus: &Prometheus) -> Result<Option<Self>, Error> {
-        let Some(share) = highest(prometheus, JUDGED)? else {
+        let Some(share) = Judged::share(prometheus)? else {
             return Ok(None);
         };
         let slow_nodes = highest(prometheus, JUDGED_NODES)?.map_or(1, truncate);
