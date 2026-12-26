@@ -69,7 +69,8 @@
 # written. Every network the hosts talk over, never one they share with others. NFS
 # exports are offered to them, fail2ban never bans them, rsyslog takes their logs, the
 # ingress and egress policies let them through, and each host's cluster_address (for
-# /etc/hosts and host-based SSH) is its address in them.
+# /etc/hosts and host-based SSH) is its address in the first of them that holds one: the
+# network the hosts reach each other over first, IPoIB or storage after it.
 #cluster_networks: []
 #cluster_networks: [10.0.0.0/16]  # example
 # On a segment shared with others (a building network bridged into the cluster's
