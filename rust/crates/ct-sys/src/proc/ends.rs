@@ -21,8 +21,8 @@ impl Raw {
     pub fn text(self) -> Done {
         Done {
             status: self.status,
-            stdout: decoded(&self.stdout),
-            stderr: decoded(&self.stderr),
+            stdout: decoded(self.stdout),
+            stderr: decoded(self.stderr),
         }
     }
 }
@@ -116,11 +116,13 @@ fn signal_name(number: u32) -> Option<&'static str> {
 }
 
 /// Text as `subprocess` gives it: bytes that are no UTF-8 replaced, every line end a newline.
-fn decoded(bytes: &[u8]) -> String {
-    let text = String::from_utf8_lossy(bytes);
+fn decoded(bytes: Vec<u8>) -> String {
+    // An answer of Slurm's may be 100 MB: it is copied only where something in it changes.
+    let text = String::from_utf8(bytes)
+        .unwrap_or_else(|odd| String::from_utf8_lossy(odd.as_bytes()).into_owned());
     if text.contains('\r') {
         text.replace("\r\n", "\n").replace('\r', "\n")
     } else {
-        text.into_owned()
+        text
     }
 }
