@@ -69,5 +69,5 @@
 # run (as repo.yml).
 - name: Note the repositories this preview adds unindexed
   ansible.builtin.set_fact:
-    package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(package_repos_release.repos) }}"
+    package_repos_unrefreshed: "{{ (package_repos_unrefreshed | default([]) + package_repos_release.repos) | unique }}"
   when: ansible_check_mode and package_repos_release_install is changed

@@ -40,7 +40,7 @@
 # (warewulf_accounts_from_server), and there is one overlay for all of them.
 - name: Require one number of the host keys' group on every node
   ansible.builtin.assert:
-    that: _warewulf_host_keys_gids | union([_server] if _server and _warewulf_host_keys_gids != ['0'] else []) | length <= 1
+    that: (_warewulf_host_keys_gids + ([_server] if _server and _warewulf_host_keys_gids != ['0'] else [])) | unique | length <= 1
     fail_msg: >-
       ssh-keysign's group differs:
       {% for image in warewulf_image_keysign.results %}{{ image.item }}: {{ image.stdout }}, {% endfor -%}

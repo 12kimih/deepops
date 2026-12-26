@@ -89,7 +89,7 @@
 # will be rather than failing for a package dnf or apt cannot know yet.
 - name: Note the CUDA repository if this preview adds it unindexed
   ansible.builtin.set_fact:
-    package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(['cuda']) }}"
+    package_repos_unrefreshed: "{{ (package_repos_unrefreshed | default([]) + ['cuda']) | unique }}"
   when:
     - ansible_check_mode
     - package_repos_cuda_yum is changed or package_repos_cuda_source is changed

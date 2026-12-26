@@ -199,7 +199,7 @@ ldap_server_replicated: "{{ ldap_server_hosts | length > 1 }}"
 ldap_server_peers: "{{ ldap_server_hosts | reject('eq', inventory_hostname) | sort }}"
 # A number of its own, the same whatever servers join or leave (1 to 4095); two servers
 # whose names give one number are refused (plugins/filter/directory.py).
-ldap_server_id: "{{ (ldap_server_hosts | union([inventory_hostname]) | ldap_server_ids)[inventory_hostname] }}"
+ldap_server_id: "{{ ((ldap_server_hosts + [inventory_hostname]) | unique | ldap_server_ids)[inventory_hostname] }}"
 _ldap_server_replicator: "{{ 'replicator' | ldap_reader_dn(ldap_suffix) }}"
 _ldap_server_replicator_reads: "{{ 'by dn.exact=\"' ~ _ldap_server_replicator ~ '\" read ' if ldap_server_replicated | bool else '' }}"
 ldap_server_replication:

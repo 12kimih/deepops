@@ -337,7 +337,7 @@
 # none of the steps above, and is as unknown.
 - name: Note a repository this preview adds unindexed
   ansible.builtin.set_fact:
-    package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union([package_repos_r.name]) }}"
+    package_repos_unrefreshed: "{{ (package_repos_unrefreshed | default([]) + [package_repos_r.name]) | unique }}"
   when:
     - ansible_check_mode
     - package_repos_state == 'present'

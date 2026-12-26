@@ -241,6 +241,9 @@
    order changes from run to run, so the file changes at every deploy and restarts what
    reads it (the Alertmanagers' peers, 2026-12-24). `reject('in', ...)` or
    `select('in', ...)` keeps the list's own order.
+   Nor is union used anywhere: `(a + b) | unique` is the same list in its own order. One
+   written whole (`to_nice_json`) is no loop, and the site facts changed at every deploy
+   (2026-12-27).
 50. A list put together with `+` is parenthesised before a filter that takes the whole of
    it: `[a] + (b) | join(' ')` joins b alone, and a list plus a text fails the task (every
    deploy that made a heartbeat check, 2026-12-24).
@@ -2220,6 +2223,21 @@ class TaskRules(unittest.TestCase):
         block = yaml.safe_load("[{block: [{block: [{ansible.builtin.include_role: {name: x}}]}]}]")[0]
         self.assertTrue(includes_role(block))
         self.assertFalse(includes_role({"block": [{"ansible.builtin.include_tasks": "x.yml"}]}))
+
+    def test_lists_are_joined_in_their_own_order(self):
+        scan = Scan(minimum=MINIMUM_FILES)
+        paths = [*ansible_files(), *role_var_files(), *tracked("roles/*/templates/**")]
+        union = re.compile(r"\|\s*union\b")
+        offenders = [
+            f"{rel(path)}:{number}"
+            for path in map(scan.seen, paths)
+            if path.is_file()
+            for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1)
+            if union.search(line)
+        ]
+        self.assertEqual(offenders, [], "(a + b) | unique keeps the order (rule 49)")
+        self.assertTrue(union.search("{{ a | union(b) }}"))
+        scan.check(self)
 
     def test_no_key_is_a_boolean_word(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []

@@ -64,9 +64,9 @@ cluster_tools_lib_derived_info:
     {%- if slurm_accounting_file | length > 0 -%}
     {%-   set spec = lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml -%}
     {{ {'qos': spec.qos | default({}, true) | list,
-        'accounts': ['root'] | union(spec.accounts | default({}, true) | list),
-        'clusters': groups | machines('slurm-cluster') | map('extract', hostvars)
-                    | map(attribute='slurm_cluster_name', default='') | select | list | union([slurm_cluster_name])} }}
+        'accounts': (['root'] + spec.accounts | default({}, true) | list) | unique,
+        'clusters': (groups | machines('slurm-cluster') | map('extract', hostvars)
+                    | map(attribute='slurm_cluster_name', default='') | select | list + [slurm_cluster_name]) | unique} }}
     {%- else -%}
     {{ {} }}
     {%- endif -%}
