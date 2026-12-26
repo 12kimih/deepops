@@ -34,16 +34,21 @@ The config's rounds {metrics} (a textfile in node_exporter_unprivileged_dir) get
 
   cluster_bot_round_last_success_timestamp_seconds{round}
 
-written only when the round did all it had to: every host read, each ban passed on,
-each removal due done. A banning host that is off is said and fails nothing while another
-answers (HostDown tells of it; it gets the bans once it is back). The bot's own rounds (cluster_bot.app every: reminders, notices)
+written only when the round did all it had to: the bans passed between the hosts read, each
+removal due done. A banning host that is not read fails nothing while another is: one that
+is off is HostDown's to tell, one that keeps the bot out has
+
+  cluster_bot_host_refused{round, target, reason}   1 for each, until a round reads it
+
+and an alert of its own by it (ClusterBotHostRefused); either gets the bans once it is back.
+The ban list has a last success beside its round's, as "ban-list". The bot's own rounds (cluster_bot.app every: reminders, notices)
 write theirs there too, each that raised nothing. Its staleness alert (roles/prometheus
 rules cluster-bot.yml) is what says a round stopped. Exit 0 then, 1 when the round
 failed (each failure a line), 2 for a config it cannot use. The two that read the docs
 site (KEPT_BY_AGE) exit 0 all the same, their failure a line and no success: the way to a
 site on the internet fails for a moment now and then, and a failed unit is told within
 minutes; such a round is watched from its first run (begun). --forget drops the last
-success of each ROUND that runs here no more (the deploy names them), which its
+success (and refusals) of each ROUND that runs here no more (the deploy names them), which its
 staleness alert would go by for good.
 
 A SIGTERM (systemctl stop, or the unit's TimeoutStartSec) ends the round as Stopped: the
@@ -66,10 +71,10 @@ from cluster_tools import (
     rich,
     state,
 )  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.files import count_in_textfile
+from cluster_tools.files import count_in_textfile, read_textfile
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
-from cluster_tools.prom import key
+from cluster_tools.prom import key, parse
 from cluster_tools.site import host_key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
@@ -85,6 +90,11 @@ from .requests import Failed
 from .sender import messenger, tells
 
 METRIC = "cluster_bot_round_last_success_timestamp_seconds"
+# A host that answered the round and kept the bot out, or could not do what it was asked: 1 for
+# each, by why (ClusterBotHostRefused). One that is off is HostDown's to tell.
+REFUSED = "cluster_bot_host_refused"
+# The ban list's own success beside its round's: the bans are shared whether or not it is kept.
+LIST = "ban-list"
 # The keys the rounds read, with their types (cluster_tools.config's way); the bot's own
 # (cluster_bot.app CONFIG_KEYS) are more, none of them needed here.
 CONFIG_KEYS = {
@@ -142,21 +152,25 @@ def ban_feature(cfg):
 
 
 def bans_round(cfg, dms):
-    """The ban watch's round; its failures, one line each. A host with no connection is
-    said alone, unless none has one: the bot's own network is out then."""
-    hosts = cfg["bans"]["hosts"]
+    """The ban watch's round; its failures, one line each. While any host answers, one that
+    does not is no failure of the round: it is said here, and one that keeps the bot out has
+    an alert of its own (REFUSED), which names it, why and what to do, where a failed unit
+    named neither. With none answering the bot's own way out is the fault: the round fails."""
+    hosts, metrics = cfg["bans"]["hosts"], cfg["rounds"]["metrics"]
     if not hosts:
         return []
+    begun(metrics, LIST)
     feature = ban_feature(cfg)
-    errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
-    off = {h for h, e in errors.items() if isinstance(e, Unreachable)}
-    if len(off) == len(hosts):
-        off = set()
-    for host in sorted(off, key=host_key):
-        print(f"cluster-bot bans: {host}: {errors[host]}, its bans wait until it is back", file=sys.stderr)
-    return [
-        f"{host}: {e}" for host, e in sorted(errors.items(), key=lambda r: host_key(r[0])) if host not in off
-    ]
+    errors, kept = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
+    if kept:
+        succeeded(metrics, LIST)
+    refused(metrics, "bans", {h: e for h, e in errors.items() if not isinstance(e, Unreachable)})
+    said = [f"{host}: {e}" for host, e in sorted(errors.items(), key=lambda r: host_key(r[0]))]
+    if len(errors) == len(hosts):
+        return said
+    for line in said:
+        print(f"cluster-bot bans: {line}, its bans wait", file=sys.stderr)
+    return []
 
 
 def data_rounds(dms, data, cfg, slack_of):
@@ -307,11 +321,30 @@ def begun(textfile, name, now=None):
     count_in_textfile(textfile, first={key(METRIC, round=name): int(time.time() if now is None else now)})
 
 
+def _refusals(textfile, name):
+    """The keys of the hosts TEXTFILE says refused the round NAME."""
+    return [k for k in parse(read_textfile(textfile)) if k[0] == REFUSED and ("round", name) in k[1]]
+
+
+def refused(textfile, name, errors):
+    """The hosts that refused the round NAME this time (ERRORS {host: Failed}) in TEXTFILE,
+    in the place of the last time's. Why is one of few words: a failure nobody foresaw (no
+    fix) carries text that may differ each time, and its alert would start anew with it."""
+    now = {
+        key(REFUSED, round=name, target=host, reason=str(e) if e.fix else "a request to it failed"): 1
+        for host, e in errors.items()
+    }
+    count_in_textfile(textfile, put=now, drop=[k for k in _refusals(textfile, name) if k not in now])
+
+
 def forget(textfile, names):
-    """The last success of each of NAMES, rounds that run here no more, taken out of
-    TEXTFILE; those that were there."""
+    """What TEXTFILE says of each of NAMES, rounds that run here no more, taken out: the last
+    success, the ban list's with the bans', and the hosts that refused it. The rounds that
+    were there."""
     gone = {key(METRIC, round=name): name for name in names}
-    return sorted(gone[k] for k in count_in_textfile(textfile, drop=gone))
+    more = [key(METRIC, round=LIST)] if "bans" in names else []
+    more += [k for name in names for k in _refusals(textfile, name)]
+    return sorted(gone[k] for k in count_in_textfile(textfile, drop=[*gone, *more]) if k in gone)
 
 
 def run(name, cfg, dms, now=None):

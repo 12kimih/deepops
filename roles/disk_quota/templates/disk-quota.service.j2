@@ -6,7 +6,8 @@ Description=Export every user's disk usage and quota limits, and set the limits 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
-TimeoutStartSec=10min
+# Longer than its wait for another's change of the increases (cluster_tools.state WAIT).
+TimeoutStartSec=15min
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _disk_quota_command }} {{ _disk_quota_config }} metrics

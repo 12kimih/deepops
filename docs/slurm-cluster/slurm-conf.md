@@ -61,18 +61,19 @@ is refused: change the setting it comes from.
 
 Each node's `NodeName=` line is what the role measures there, as `slurmd -C` reports it
 (`CPUs`, `Boards`, `SocketsPerBoard`, `CoresPerSocket`, `ThreadsPerCore`, `RealMemory`
-in whole GiB, `Gres`, and `TmpDisk` when it has a job filesystem), then what a node that
-people also log in to keeps for its system (below), then `slurm_node_policy`, then the host's `slurm_node_conf`, each read for that node
-(`slurm_node_settings`, the one place the layers meet):
+in whole GiB, `Gres`, and `TmpDisk` when it has a job filesystem), then deepops'
+`slurm_node_policy_defaults` (`CoreSpecCount: auto`, [Sizes](#sizes)), then what a node that
+people also log in to keeps for its system (below), then `slurm_node_policy`, then the host's
+`slurm_node_conf`, each read for that node (`slurm_node_settings`, the one place the layers
+meet):
 
 ```yaml
 # config/group_vars/slurm-cluster.yml: every node
 slurm_node_policy:
   NodeAddr: "{{ ansible_host }}"
-  CoreSpecCount: 4
   MemSpecLimit: 8192
 # config/host_vars/gpu01
-slurm_node_conf: {RestrictedCoresPerGPU: 10, Weight: 30}
+slurm_node_conf: {CoreSpecCount: 6, Weight: 30}
 slurm_gres:
   - {Name: gpu, Type: gtype, File: "/dev/nvidia[0-3]", Cores: 0-47}
   - {Name: gpu, Type: gtype, File: "/dev/nvidia[4-7]", Cores: 48-95}
@@ -82,7 +83,7 @@ slurm_gres:
 job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). A standalone server that
 schedules its own GPUs keeps from its jobs what it keeps from its logins,
 `cluster_tools_system_reserve` ([the services' budget](../deepops/service-budget.md)), with
-nothing to set here: 8 CPUs in whole cores and 32 GiB by default. Slurm confines slurmd
+nothing to set here: the cores of [Sizes](#sizes) and 32 GiB by default. Slurm confines slurmd
 alone to them; deepops' own services get the same cores and at most that memory as their
 one budget ([the services' budget](../deepops/service-budget.md)), and the other daemons
 (a filesystem's client among them) run where they need. Size the memory from what a node
@@ -140,8 +141,54 @@ partition, `batch`, of every node (without GPUs each job takes whole nodes, `Exc
 ```yaml
 slurm_partition_conf: {MaxTime: 30-00:00:00}
 slurm_partitions:
-  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
+  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true}
 ```
+
+### Sizes
+
+What a GPU brings its job follows from what the nodes have, by one rule for every node, so no
+site writes a number per server. Each is `auto` by default, and a number the site gives in its
+place always wins:
+
+| | `auto` | A site's own |
+|---|---|---|
+| Cores kept for the system | `CoreSpecCount`: one core in 14, rounded down, at least 2 (`cluster_tools_system_cores`); none on a node it would take over half of | `CoreSpecCount` or `CpuSpecList` in `slurm_node_policy` or `slurm_node_conf`; null for none |
+| Cores a GPU | `DefCpuPerGPU`: the node's other cores less 7% of them (`slurm_cpu_jobs_cores_percent`), in equal parts to its GPUs, rounded down | `DefCpuPerGPU` of the partition, in `slurm_partition_conf` or in `slurm_conf`; null for none |
+| Memory a CPU | `DefMemPerCPU`: the node's memory less `MemSpecLimit` over the CPUs of its cores that are not the system's | `DefMemPerCPU`, `DefMemPerGPU` or `DefMemPerNode` |
+
+What no GPU brings, the 7% and what the rounding leaves, is for the jobs that ask for none
+([CPU jobs on GPU nodes](#cpu-jobs-on-gpu-nodes)):
+
+| Cores | GPUs | System | Cores a GPU | Left for CPU jobs |
+|---|---|---|---|---|
+| 24 | 1 | 2 | 20 | 2 |
+| 28 | 8 | 2 | 3 | 2 |
+| 28 | 10 | 2 | 2 | 6 |
+| 56 | 8 | 4 | 6 | 4 |
+| 64 | 6 | 4 | 9 | 6 |
+| 64 | 10 | 4 | 5 | 10 |
+| 80 | 6 | 5 | 11 | 9 |
+| 96 | 8 | 6 | 10 | 10 |
+| 112 | 8 | 8 | 12 | 8 |
+| 144 | 8 | 10 | 15 | 14 |
+
+These are cores, whatever their threads: where a task may take one thread of a core (a site's
+`SelectTypeParameters` without `CR_ONE_TASK_PER_CORE`), Slurm counts `DefCpuPerGPU` in CPUs
+and the number written is the cores' threads.
+
+- A partition of unlike nodes gets the least of those that have GPUs; the larger ones then
+  leave more to CPU jobs. A deploy that changes the config prints each node's cores, GPUs,
+  what a GPU brings and what is left, and says where a GPU could have more by the rule: give
+  such nodes a partition of their own. A partition without GPUs gets no `DefCpuPerGPU`.
+- A deploy is refused where a GPU would get no core (more GPUs, or MIG slices, than cores to
+  share): give the partition a `DefCpuPerGPU` of its own, or null.
+- `RestrictedCoresPerGPU: auto`, on a node whose cores a site keeps beside each GPU, is the
+  number of the partition that holds the node: nobody writes it twice.
+- A changed `CoreSpecCount` is one of the changes a deploy refuses until it is accepted
+  ([below](#a-change-on-a-running-cluster)), one that auto works out too.
+- Fewer cores for CPU jobs than before: those running keep theirs, and GPU jobs may wait for
+  cores beside free GPUs until they end. A CPU job already waiting that asks for more than is
+  now left stays waiting (`PartitionCpuLimit`): its owner cancels it, or lowers its CPUs.
 
 A changed `DefCpuPerGPU` reaches the jobs that start after it, where Slurm sizes them: every
 GPU job of the submit policy's `gpu_jobs_use_defaults` on nodes of one thread a core. On

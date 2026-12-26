@@ -15,10 +15,10 @@ pre-commit hooks, on its own checkout (the working directory, or --root).
     docs_site.py build    after `zensical build`: check every link and anchor of the built
                     site, then write its exports into it: agents/AGENTS.md, llms.txt,
                     llms-full.txt, notices.json where the chat has an announce channel, and
-                    channels.json where the site has slack/
+                    channels.json where the cluster has channels
                     (the docs-site-build hook, manual; CI runs it)
 
-A site is a repository of its own holding its pages (docs/, snippets/, slack/), its
+A site is a repository of its own holding its pages (docs/, snippets/), its
 zensical.toml and its data/site.json (scripts/docs/site_facts.py, from the cluster's
 config). Everything else, the scripts, their checks and its CI, is here, once for every
 site (docs/deepops/docs-site.md).
@@ -128,7 +128,7 @@ def build(root):
     write(site / "llms-full.txt", llms.llms_full(root))
     if notices.export(site / "notices.json", root):
         return 1
-    if (root / channels.SOURCES).is_dir():
+    if channels.roles(data):
         write(
             site / "channels.json",
             json.dumps(channels.document(data, root), ensure_ascii=False, indent=1) + "\n",

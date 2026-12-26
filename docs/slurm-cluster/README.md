@@ -149,7 +149,8 @@ Pay attention to the playbook output in the terminal. The NCCL compilation and s
 The `slurm.conf`, `cgroup.conf`, `gres.conf` and `slurmdbd.conf` files come from the
 `slurm` role's templates, rendered from settings: deepops' defaults under the site's own
 (`slurm_conf`, `slurm_cgroup_conf`, `slurm_gres_conf`, `slurm_dbd_conf`), each node's
-line from what the role measures there under `slurm_node_policy` and the host's
+line from what the role measures there, with the cores its system keeps and those a GPU
+brings a job worked out from it ([Sizes](slurm-conf.md#sizes)), under `slurm_node_policy` and the host's
 `slurm_node`, and the partitions from `slurm_partitions`. Every key is checked against
 Slurm's own parameter list: [Slurm's config files from settings](slurm-conf.md).
 They live on the controller only: the nodes fetch them from `slurmctld` (configless).
@@ -199,7 +200,7 @@ Every job's tasks ask for their CPUs in whole cores where a task takes whole cor
 what the job is allocated. Requests slurmctld would refuse with a message that hides why
 are refused with the reason: GPUs on a CPU partition, a QoS the policy's account does not
 hold, more CPUs on a node than its cores leave a CPU-only job (after `CoreSpecCount` and
-`RestrictedCoresPerGPU`), `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
+`RestrictedCoresPerGPU`), or in all than the partition's nodes leave together, `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
 GPUs of no named type where the partitions hold different types. One partition may hold
 several (`gpu_partitions` lists it under each): a request that names its type passes there,
 one that does not is refused with the types, also when the job names no partition and

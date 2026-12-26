@@ -93,6 +93,7 @@ API_SCOPES = {
     "conversations.setPurpose": ("channels:write.topic", "groups:write.topic"),
     "conversations.setTopic": ("channels:write.topic", "groups:write.topic"),
     "conversations.canvases.create": "canvases:write",
+    "canvases.create": "canvases:write",
     "canvases.edit": "canvases:write",
     "canvases.delete": "canvases:write",
     "canvases.access.set": "canvases:write",

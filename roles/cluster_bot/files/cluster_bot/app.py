@@ -177,10 +177,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         return escape(user_of(slack_id) or (req or {}).get("user") or slack_id)
 
     def tell(slack_id, outcome, log=False):
-        """The outcome: a line in the help channel (the request's thread when it has one),
-        naming the person as text, and a DM to them, logged (LOG) when it comes later than
-        the ask. What a feature says (describe, the outcome) holds what people typed and
-        hosts answered: plain text, escaped into each message."""
+        """The outcome: a line in the help channel, where the cluster has one (the request's
+        thread when it has one), naming the person as text, and a DM to them, logged (LOG) when
+        it comes later than the ask. What a feature says (describe, the outcome) holds what
+        people typed and hosts answered: plain text, escaped into each message."""
         req = outcome.request
         thread = req.get("thread_ts")
         text = (
@@ -188,7 +188,8 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             if req
             else escape(outcome.text)
         )
-        dms.post(channels["help"], text, thread_ts=thread, cls=None if thread else "answer")
+        if channels["help"]:
+            dms.post(channels["help"], text, thread_ts=thread, cls=None if thread else "answer")
         dm(slack_id, escape(outcome.text), kind="request", log=log)
 
     def submit(slack_id, req):
@@ -201,12 +202,13 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             # has it: else it is withdrawn and the failure raised (the journal), so the
             # same request may be asked again.
             places = [s for s in map(slack_of, approvers) if s] or [channels["admin"]]
-            told, failure = 0, None
+            told, failure, first = 0, None, None
             try:
-                first = dms.post(
-                    channels["help"], f"{name_of(slack_id, req)}: {escape(engine.describe(req))}: 승인 대기",
-                    cls="answer",
-                )  # fmt: skip
+                if channels["help"]:  # without one the asker hears by DM alone
+                    first = dms.post(
+                        channels["help"], f"{name_of(slack_id, req)}: {escape(engine.describe(req))}: 승인 대기",
+                        cls="answer",
+                    )  # fmt: skip
                 for place in places:
                     try:
                         if place == channels["admin"]:

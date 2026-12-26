@@ -7,8 +7,9 @@ Description=Take the program of %i back to the Python, as it failed in Rust
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
-# It may start the unit once more and waits for that run (START_LIMIT in side.py).
-TimeoutStartSec=35min
+# It may start the unit once more and waits for that run (START_LIMIT in side.py), and before and
+# after it for another change of the sides (LOCK_WAIT), whose holder it then names.
+TimeoutStartSec=110min
 # An administrator who stops it takes nothing back: the program is on the Python by then.
 SuccessExitStatus=SIGTERM
 ExecStart={{ _cluster_tools_lib_side_command }} failed %i

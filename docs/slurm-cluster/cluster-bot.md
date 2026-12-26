@@ -16,7 +16,7 @@ there runs only the services the host offers (below).
 
 | | What it does | Runs as | Needs |
 |---|---|---|---|
-| The channels and the hosts | each channel's purpose, topic, canvas and bookmarks; the docs site's notices in the announcement channel, the current ones pinned; the bans passed between the hosts (`cluster_bot_share_bans`) and their pinned list; the shared data's cleanup and the temporary disk limits, where the cluster has them | rounds, each a timer of its own ([below](#how-the-bot-acts-on-other-hosts)) | `slack_bot_token`; the rounds that act on hosts act without it too |
+| The channels and the hosts | each channel's purpose, topic, canvas and bookmarks; the docs site's notices in the announcement channel, the current ones pinned; the bans passed between the hosts (`cluster_bot_share_bans`) and their list, a pinned message and a canvas; the shared data's cleanup and the temporary disk limits, where the cluster has them | rounds, each a timer of its own ([below](#how-the-bot-acts-on-other-hosts)) | `slack_bot_token`; the rounds that act on hosts act without it too |
 | People | the slash command, forms and buttons, the Home tab, the message shortcut, reminders and every answer | `cluster-bot.service`, over Socket Mode | both tokens, `slack_bot_token` and `slack_app_token` |
 
 People's side is `cluster_bot_people` (`roles/slack_defaults`), on where the cluster tells
@@ -169,15 +169,33 @@ gateway's login). The form refuses what is not an IP address before anything is 
 Every five minutes the bot's ban round reads each such host's list and, with
 `cluster_bot_share_bans` (the default), bans on every host what any of them bans (below).
 Turn it off where people log in to several hosts: each bans by its own count, and someone
-their own mistakes banned on one still gets in by another. The administrators see the bans in their channel
-without asking: the round keeps one pinned message of the bans now: the count,
-each host's count and the newest ban, with every ban, newest first, in its thread, as many
-replies as Slack's limits need, edited in place. The bans made and the bans lifted since
-its last look are appended to the same thread as records, never edited (mentioning no
-one: a ban needs no one to act, and a person locked out asks with `/<cluster> unban`): the
-message shows the bans now, its thread every change. A round that could not post them
-records nothing, so the next tells the same changes. Nothing is cut. Its first look only learns the bans made before it; a host it cannot
-read keeps its bans on the list as last seen and is named there.
+their own mistakes banned on one still gets in by another. The administrators see the bans in
+their channel without asking, in two places the round keeps:
+
+- One pinned message, "Banned addresses": how many addresses are banned, how many of them
+  the hosts banned by themselves and how many the site declares (`fail2ban_blocklist_file`,
+  "Initial list"), and the five newest automatic bans. The bans made and the bans lifted
+  since the last look are appended to its thread as records, never edited, mentioning no one:
+  a ban needs no one to act, and a person locked out asks with `/<cluster> unban`.
+- A canvas of the same name, a tab of the channel: every banned address with since when, where
+  and why, first what the hosts banned, then the initial list. A message is too small for
+  them: Slack takes a table of 100 rows and 10,000 characters in one, a canvas any number of
+  tables of 300 cells, each under a heading of the days it covers. It is written only when
+  the bans change, and once a day.
+
+Both are newest first, unlike the cluster's other lists, which ascend: a list of what
+happened is opened for what happened last. An address both a host and the site ban counts
+once, as the site's. A declared ban has the day and the place its line in the list gives it
+(`cluster-bans list`: fail2ban itself keeps neither). How to lift a ban is in the channel's
+guide alone.
+
+A round that could not post the message or a record records nothing, so the next tells the
+same changes. Its first look only learns the bans made before it. A host it cannot read keeps
+its bans on the list as last seen, with a line saying when that was. Why, and what to do, is
+an alert's to say: `ClusterBotHostRefused` names each host that answers and keeps the bot out
+or fails its request (`HostDown` one that does not answer), so nobody has to find it in the
+list. `ClusterBotRoundStale` says it when the list itself (its round `ban-list`) was not kept
+for 3 hours, the bans being passed on all the same.
 
 Alertmanager's notices (`slack_alert_channel`) are kept whole, but not by the bot: the
 first notice of each alert group, which Alertmanager edits away, is copied into its thread
@@ -340,16 +358,18 @@ The shortcut is in the app manifest the deploy writes; import it once (and reins
 app) for the shortcut.
 
 The channels' guides: each channel `slack_channels` names gets its purpose, topic, a
-canvas (the channel's README tab) and bookmarks from `<docs_url>/channels.json` (the docs
-site's build writes it, keyed by the channel's purpose, the keys of `slack_channels`),
-read every 15 minutes (its `channel-guides` round). A channel nobody but the
-administrators reads has a guide like any other
-([docs-site.md](../deepops/docs-site.md#channels-people-do-not-read)). The purpose and topic are set
-only when they differ. The canvas
-is created once and replaced in full when its text changes and once a day, so a hand
-edit lasts a day at most; it is kept read-only for the channel's members (a refusal is
-logged in the bot's journal). Only the bookmarks the bot added are kept in step; one a
-person added stays. Invite the bot to every channel it guides: setting a topic needs a
+canvas (the channel's README tab) and bookmarks from `<docs_url>/channels.json`, keyed by
+the channel's purpose (the keys of `slack_channels`), read every 15 minutes (its
+`channel-guides` round). The text is one for each kind of channel in every cluster
+(`scripts/docs/site/guides`, [docs-site.md](../deepops/docs-site.md#the-slack-channels-guides)):
+the docs site's build fills in what the cluster has. The purpose and topic are set only when they
+differ. The canvas is created once and replaced in full when its text changes and once a day,
+so a hand edit lasts a day at most; it is kept read-only for the channel's members (a refusal
+is logged in the bot's journal). Its tab carries the guide's title: Slack names a tab when its
+canvas is made, so a canvas whose tab says something else, an earlier title or Slack's own
+word for a canvas, is made again, once. Only the bookmarks the bot added are kept in step; one a
+person added stays, and so does a canvas or a pin. Invite the bot to every channel it guides:
+setting a topic needs a
 member, and a private channel's canvas too. The public site holds no service address: a
 guide writes `[[url:dashboard]]`, and the bot fills it from
 `cluster_bot_connect` (`dashboard_url`: `grafana_root_url`, the same address
@@ -357,8 +377,8 @@ the GPU usage report links). A line or bookmark whose address the bot has not is
 
 A channel may let only its managers change its tabs (the channel's details in Slack,
 Settings, "Choose who can add, remove, and reorder tabs"; everyone by default). A canvas is
-a tab, so Slack then refuses the bot a new one (`restricted_action`): the round keeps the
-channel's purpose, topic and bookmarks, says in its journal what a manager has to change, and
+a tab, so Slack then refuses the bot a new one (`restricted_action`), a guide or the ban
+list's: the round keeps the rest, says in its journal what a manager has to change, and
 counts as failed until the canvas is there. A canvas made before stays and is kept up to
 date; only a new title cannot reach its tab.
 
@@ -389,8 +409,10 @@ channels, while there is a bot token and a docs site (`cluster_info.docs_url`).
 Each round records its last success
 (`cluster_bot_round_last_success_timestamp_seconds{round}` in
 `node_exporter_unprivileged_dir`/`cluster-bot-rounds.prom`) only when it did all it had
-to: every host read, each ban passed on, each removal due done (a banning host that is off is
-said and fails nothing: `HostDown` tells of it). The two that read the docs site leave a
+to: each removal due done, and the bans passed between the hosts that could be read (one
+that could not has an alert of its own, `HostDown` or `ClusterBotHostRefused`, from
+`cluster_bot_host_refused{round, target, reason}` in the same file; with none read the round
+fails). The ban list has a success of its own there, `ban-list`. The two that read the docs site leave a
 failure to the age of that success, their unit never failed: the way to a site on the
 internet fails for a moment now and then. The Socket Mode bot's own
 rounds (reminders, account and project notices, the join form's teams) record theirs
@@ -445,8 +467,8 @@ the service and authorizes the key.
 
 The bot's ssh reads no ssh_config (`-F none`): only its own key, public-key
 authentication and the host keys the deploy pinned. A site's client settings (host-based
-authentication, shared connections) are for people and Ansible. A failure reaches Slack
-as one short reason per group of hosts, with what an administrator does about it.
+authentication, shared connections) are for people and Ansible. A host that refuses it is
+named by its alert, with the reason in a few words and what an administrator does about it.
 
 ### The GitHub App for account requests
 

@@ -172,20 +172,38 @@ _slurm_core_cpus: >-
 # (cluster_tools_system_reserve, roles/deploy_defaults).
 _slurm_node_reserve: >-
   {{ hostvars | slurm_node_reserve(_slurm_nodes, groups | machines('server-cluster'),
-                                   cluster_tools_system_reserve_defaults) }}
+                                   cluster_tools_system_reserve_defaults
+                                   | combine(cluster_tools_server_reserve_defaults)) }}
+# Each node's slurm.conf record and the site's partitions, every size left at auto worked
+# out from what the nodes have (plugins/filter/slurm_conf.py): CoreSpecCount, then each
+# partition's DefCpuPerGPU, then the RestrictedCoresPerGPU of a node that has one. What a
+# node declares nothing of and no fact says is missing here; slurm.conf refuses it.
+_slurm_nodes_measured: >-
+  {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
+                                   slurm_nodes_local | default({}), complete=false,
+                                   reserve=_slurm_node_reserve, defaults=slurm_node_policy_defaults,
+                                   system=cluster_tools_system_cores) }}
+_slurm_partitions_sized: >-
+  {{ slurm_partitions
+     | slurm_sized_partitions(_slurm_nodes_measured, [slurm_partition_conf_defaults, slurm_partition_conf],
+                              [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
+                              cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}
+_slurm_node_records: >-
+  {{ _slurm_nodes_measured
+     | slurm_restricted_cores(_slurm_partitions_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
+                              [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
+                              cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}
 # The partitions slurm.conf gets: the site's, and for each GPU partition CPU-only jobs use
 # too its twin for them ({partition: the twin's settings}, plugins/filter/slurm_conf.py
 # slurm_cpu_partitions), whose MaxCPUsPerNode is what the GPUs' jobs leave of a node: worked
 # out of DefCpuPerGPU and the nodes, so a site says once how many cores a GPU brings. The
 # submit policy sends those jobs there (job_submit.lua CPU_TWIN).
 _slurm_cpu_partitions: >-
-  {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
-                                   slurm_nodes_local | default({}), complete=false,
-                                   reserve=_slurm_node_reserve)
-     | slurm_cpu_partitions(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
+  {{ _slurm_node_records
+     | slurm_cpu_partitions(_slurm_partitions_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                             [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                             policy=slurm_submit_policy, gpu_first=slurm_gpu_jobs_first | bool) }}
-_slurm_partitions: "{{ [slurm_partitions, _slurm_cpu_partitions.values() | list] | flatten(levels=1) }}"
+_slurm_partitions: "{{ [_slurm_partitions_sized, _slurm_cpu_partitions.values() | list] | flatten(levels=1) }}"
 # {partition: its twin} of those the slurm.conf the policy goes with has.
 _slurm_cpu_twins: >-
   {%- set out = {} -%}
@@ -198,9 +216,7 @@ _slurm_cpu_twins: >-
 # its nodes keep cores for their GPUs. The submit policy refuses with the reason what
 # slurmctld would refuse without one (job_submit.lua PARTITION_CORES).
 _slurm_partition_cores: >-
-  {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
-                                   slurm_nodes_local | default({}), complete=false,
-                                   reserve=_slurm_node_reserve)
+  {{ _slurm_node_records
      | slurm_partition_cores(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                              [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                              core_cpus=_slurm_core_cpus | int) }}
@@ -211,9 +227,7 @@ _slurm_partition_cores: >-
 # core holds several CPUs (_slurm_core_cpus), as Slurm then counts DefCpuPerGPU in CPUs,
 # not cores; elsewhere Slurm gives every GPU job its partition's itself.
 _slurm_gpu_defaults: >-
-  {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
-                                   slurm_nodes_local | default({}), complete=false,
-                                   reserve=_slurm_node_reserve)
+  {{ _slurm_node_records
      | slurm_partition_gpu_defaults(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                                     [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                                     core_cpus=_slurm_core_cpus | int) }}

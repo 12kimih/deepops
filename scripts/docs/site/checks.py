@@ -33,7 +33,7 @@ import retired_names  # noqa: E402  (PyYAML: pre-commit's own dependency)
 
 # Where the pages people read are: the site's pages, the snippets they include, and the
 # Slack channels' guides.
-PAGES = ("docs", "snippets", "slack")
+PAGES = ("docs", "snippets")
 NEWS = "/news/posts/"
 
 
@@ -361,12 +361,6 @@ OFF_WORDS = {
 }
 
 
-# In a channel's guide (slack/), which the channel's own members read there: Slack itself and
-# the bot that keeps the channel may be named wherever the site may hold guides at all
-# (channels.document); a DM no one gets and a command no one can type may not.
-OFF_IN_GUIDES = {"slack": OFF_WORDS["slack"][-1:], "bot": ()}
-
-
 def features_off(root, data):
     """No page names what the cluster does not run (site.json services: the people's Slack,
     the bot and its command, the shared space's data and collaboration folders, job
@@ -378,15 +372,10 @@ def features_off(root, data):
     name = (data.get("names") or {}).get("name")
     if "bot" in words and name:  # the bot's command as it would be (cluster_bot_command)
         words["bot"].append(rf"(?<![\w/.-])/{re.escape(name)}(?![\w-])")
-    guides = {
-        feature: [p for p in found if p not in OFF_WORDS[feature] or p in OFF_IN_GUIDES.get(feature, found)]
-        for feature, found in words.items()
-    }
     out = []
     for path in pages(root, news=False):
         text = prose(path.read_text())
-        of = guides if rel(root, path).startswith(f"{channels.SOURCES}/") else words
-        for feature, patterns in of.items():
+        for feature, patterns in words.items():
             for m in (m for p in patterns for m in re.finditer(p, text)):
                 out.append(f"{rel(root, path)}: {m.group(0)}: the cluster does not run {feature} "
                            "(site.json services); take it off the page")  # fmt: skip
@@ -401,7 +390,7 @@ QUOTING_TERMS = {"data/site.json"}
 TERM_BLOCK = re.compile(
     r"<!-- BEGIN GENERATED: (term:idle_job) -->[^\n]*?<!-- END GENERATED: \1 -->|^#+ .*\{ #gpu-idle \}$"
 )
-TERM_PAGES = ("docs/", "snippets/", "slack/")
+TERM_PAGES = ("docs/", "snippets/")
 
 
 def texts(root):
@@ -549,7 +538,7 @@ def layout(root, data):
     horizontal rule (three guides put `---` before each heading, the
     other pages none)."""
     return [f"{rel(root, p)}:{n}: a heading parts a section, not a horizontal rule"
-            for p in pages(root, ("docs", "slack")) for n in rule_lines(p.read_text())]  # fmt: skip
+            for p in pages(root, ("docs",)) for n in rule_lines(p.read_text())]  # fmt: skip
 
 
 def navigation(root, data):
@@ -663,7 +652,7 @@ def exports(root, data):
         "llms.txt": lambda: llms.llms(root),
         "llms-full.txt": lambda: llms.llms_full(root),
     }
-    if (urls.site_root(root) / channels.SOURCES).is_dir():
+    if channels.roles(data):
         makers["channels.json"] = lambda: json.dumps(channels.document(data, root), ensure_ascii=False)
     made, out = {}, []
     # An export that cannot be made is a problem of its own, with every other check's.
@@ -700,15 +689,15 @@ def notice_format(root, data):
 
 
 def channel_guides(root, data):
-    """Each Slack channel's guide parses, fills from the data and fits Slack's limits; a
-    channel the bot keeps for the administrators has one (channels.document)."""
-    kept = not channels.used(data) and channels.roles(data)
-    if not kept and not (urls.site_root(root) / channels.SOURCES).is_dir():
-        return []
+    """Each Slack channel's guide fills from the data, links pages the site has and fits
+    Slack's limits (channels.document); the site holds none of its own."""
+    if (urls.site_root(root) / "slack").exists():
+        return ["slack/: the channels' guides are deepops' (scripts/docs/site/guides), the same "
+                "in every cluster; remove it"]  # fmt: skip
     try:
         channels.document(data, root)
     except (ValueError, KeyError) as err:
-        return [f"slack/: {err}"]
+        return [f"channel guides: {err}"]
     return []
 
 

@@ -131,7 +131,7 @@ class Partition(unittest.TestCase):
             return [fields.get(k) for k in ("CoreSpecCount", "CPUSpecList", "MemSpecLimit", "DefMemPerCPU")]
 
         self.assertEqual(node(), ["4", None, "32768", str((489472 - 32768) // 120 // 32 * 32)])
-        self.assertEqual(node(server=False)[:3], [None] * 3, "a node people reach through jobs alone")
+        self.assertEqual(node(server=False)[:3], ["4", None, None], "a node people reach through jobs alone")
         self.assertEqual(node(cluster_tools_system_reserve={"memory": "48G"})[:3], ["4", None, "49152"])
         self.assertEqual(node(slurm_node_policy={"MemSpecLimit": 8192})[:3], ["4", None, "8192"])
         self.assertEqual(node(slurm_node_conf={"CpuSpecList": "0-3"})[:3], [None, "0-3", "32768"])
@@ -159,8 +159,9 @@ class Partition(unittest.TestCase):
             line = self.partition(slurm_partitions=overrides.pop("partitions", gpu), **overrides)
             return {k: line[k] for k in trio if k in line}
 
-        self.assertEqual(memory(), {"DefMemPerCPU": str(4096 // 8)}, "auto, of the defaults")
-        self.assertEqual(memory(partitions=DEFAULTS["slurm_partitions"]), {"DefMemPerCPU": str(4096 // 8)})
+        share = {"DefMemPerCPU": str(4096 // 4)}  # 2 of the 4 cores are the system's
+        self.assertEqual(memory(), share, "auto, of the defaults")
+        self.assertEqual(memory(partitions=DEFAULTS["slurm_partitions"]), share)
         own = [{**gpu[0], "DefMemPerGPU": 2048}]
         self.assertEqual(memory(partitions=own), {"DefMemPerGPU": "2048"})
         self.assertEqual(memory(slurm_partition_conf={"DefMemPerNode": 1024}), {"DefMemPerNode": "1024"})

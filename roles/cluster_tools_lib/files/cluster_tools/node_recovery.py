@@ -115,9 +115,9 @@ NOWHERE = "nobody there"
 # each port and BMC_SECONDS more).
 WORKERS = 32
 ASK_SECONDS = 300
-# How long a run waits for another, a person's beside the timer's: with ASK_SECONDS after it, still
-# within the unit's TimeoutStartSec.
-STATE_WAIT = 200
+# How long a run waits for another, a person's beside the timer's: with all that a run may take
+# after it (ASK_SECONDS, the last asks, the cycles) still within the unit's TimeoutStartSec.
+STATE_WAIT = 60
 # How long a probe or a BMC call may take, in seconds.
 # Longer than the three seconds after which the kernel gives up finding the node on its own
 # network and ping says "Destination Host Unreachable" (arp(7): mcast_solicit, retrans_time).

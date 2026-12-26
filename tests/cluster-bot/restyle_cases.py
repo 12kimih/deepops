@@ -401,14 +401,8 @@ def decided(pkg):
     return messages(b.decided({"text": text, "blocks": blocks}, b.decided_admin(outcome, True, "alice")))
 
 
-def bans(pkg):
-    """The kept ban list and its thread (bans_blocks.ban_list)."""
-    card, thread = bot(pkg, "bans_blocks").ban_list(BANS, {}, "/cluster")
-    return messages(card) + [{**m, "thread": True} for m in messages(thread)]
-
-
 def bans_logged(pkg):
-    """The day log's entries of new and lifted bans."""
+    """The records of new and lifted bans; the list itself is kept, its round draws it anew."""
     b = bot(pkg, "bans_blocks")
     return messages(b.new_bans(BANS[:1])) + messages(b.lifted_bans(BANS[1:]))
 
@@ -519,7 +513,6 @@ CASES = {
     "idle-late": idle_late,
     "held": held,
     "decided": decided,
-    "bans": bans,
     "bans-logged": bans_logged,
     "dm-log": dm_log,
     "dm-log-entry": dm_log_entry,
@@ -540,8 +533,6 @@ FROM = {
     "disk": ("61921948", "until decision 12 (2026-11-28) the card mentioned people, tabled the disks and "
                          "asked the fullest disks' users: other parts; none stands (the tidy of 2026-11-30 took "
                          "them; slurm-usage-report --disk --at draws a day's again)"),
-    "bans": ("c520866b", "until 2026-11-28 the ban list was Korean (the administrators' channel is English): "
-                         "kept, it is drawn again by every bans round"),
     "dm-log-entry": ("58427060", "until 2026-11-30 16:51 the line and the copy were one reply: an edit in "
                                  "place cannot make two replies of one"),
     "delete-log-entry": ("58427060", "the same, 2026-11-30 (cluster_bot.remove from 97685a68)"),
