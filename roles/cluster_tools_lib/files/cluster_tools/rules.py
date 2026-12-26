@@ -37,6 +37,7 @@ clause before a noun, no condition; tests/cluster-tools-lib/test_rules.py).
 Python 3.9 or newer, standard library only.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -343,6 +344,15 @@ def quiet(row):
 
 def unknown(rule_id, why):
     return row(rule_id, "?", "", "?", tr(why))
+
+
+def measured(rule_id, measure):
+    """What MEASURE() says of RULE_ID; unknown, with why, where its source fails: one source
+    down never hides the other rules, and is never "ok"."""
+    try:
+        return measure()
+    except Exception as e:  # noqa: BLE001 - whatever failed, the others are still shown
+        return unknown(rule_id, reason(e))
 
 
 NO_PROMETHEUS = "Prometheus 주소 없음"
@@ -1066,7 +1076,10 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     # sources, less this run's own work (login). Measured on the login node itself (its
     # user slice): elsewhere its limit, and the row's check (usage login-node) says where
     # to look.
-    sample = login_sample(uid) if here and cfg.get("login") else None
+    sample = None
+    if here and cfg.get("login"):
+        with contextlib.suppress(OSError):  # login reads the same files, and says so
+            sample = login_sample(uid)
     # The rules that read Slurm, each while its part is on: a cluster without Slurm asks none.
     on = {
         "gpu-idle": bool(cfg.get("gpu_idle")),
@@ -1109,12 +1122,9 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         if fn is None:
             out.append(None)  # the login limits, once their sample has run
             continue
-        try:
-            out.append(fn())
-        except Exception as e:  # noqa: BLE001 - one source down never hides the other rules
-            out.append(unknown(rule_id, reason(e)))
+        out.append(measured(rule_id, fn))
     if here or not cfg.get("login"):
-        last = login(user, cfg, uid, start=sample)
+        last = measured("login-limits", lambda: login(user, cfg, uid, start=sample))
     else:
         last = elsewhere(
             "login-limits", login_limits(login_of(user, cfg), cfg.get("login_tmp")), tr("로그인 노드")
