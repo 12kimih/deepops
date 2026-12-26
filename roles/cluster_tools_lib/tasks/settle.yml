@@ -8,9 +8,12 @@
 
 - name: Publish the package, or keep the live one
   ansible.builtin.include_tasks: live.yml
+  tags: [always]  # its look at the live package, which the claim below reads
 
 # The library is deepops' own whichever role published it, so the hand-change report and
-# stale_files never count its files.
+# stale_files never count its files. Where the host's own record lacked the claim, asked
+# just before (live.yml): every play with a role of the package's comes through here, and
+# each claimed the same directory again.
 - name: Record what this role writes
   ansible.builtin.include_role:
     name: component_record
@@ -21,3 +24,4 @@
     component_record_name: cluster_tools_lib
     component_record_items: "{{ cluster_tools_lib_items }}"
   tags: [always]
+  when: not cluster_tools_lib_live_modules.claimed

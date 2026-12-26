@@ -5,19 +5,21 @@
 # from any other, it changed sq, qos, every timer and the SSH login gate under a name that
 # said one service. There a missing package is published, and a live one is kept where
 # what the play's roles use of it is the same, and refused where it is not.
-# Each file's digest, in one look: none where there is no package.
+# Each file's digest, none where there is no package, and whether the record has the claim
+# (tasks/settle.yml), in one look.
 - name: Read the live package's modules
-  ansible.builtin.command:
-    argv: [sh, -c, 'test ! -e "$1/__init__.py" || { cd -P "$1" && { sha256sum -- *.py ../cluster_bot/*.py || :; }; }',
-           sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
+  cluster_tools_live:
+    package: "{{ cluster_tools_lib_dir }}/cluster_tools"
+    record: "{{ deepops_component_record }}"
+    name: cluster_tools_lib
+    items: "{{ cluster_tools_lib_items }}"
   register: cluster_tools_lib_live_modules
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+  tags: [always]
 
 - name: Note whether this run applies cluster_tools_lib here
   ansible.builtin.set_fact:
     component_record_left: >-
-      {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or cluster_tools_lib_live_modules.stdout_lines | length == 0) else []) }}
+      {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or cluster_tools_lib_live_modules.modules | length == 0) else []) }}
 
 # Once a run on each host: the checkout does not change within it, and every later role
 # that depends on this one would publish the same release again (54 times, about 1,100

@@ -11,7 +11,7 @@
 - name: Compare the live package with this checkout's
   ansible.builtin.set_fact:
     cluster_tools_lib_compared: >-
-      {{ cluster_tools_lib_live_modules.stdout_lines
+      {{ cluster_tools_lib_live_modules.modules
          | live_package(cluster_tools_lib_required, cluster_tools_lib_checkout | default({})) }}
 
 - name: Refuse it where it is another

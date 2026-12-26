@@ -178,6 +178,32 @@ class Package(unittest.TestCase):
             self.said.count(looked), 2, "other code somewhere: each play's own use is held to it"
         )
 
+    def test_the_package_is_claimed_where_its_claim_is_missing_and_once(self):
+        """Every play with a role of the package's claimed it again, on every host."""
+        claims, record = "Record the files of cluster_tools_lib", self.dir / "components.fact"
+        item = f"dir:{self.dir}/lib"
+        self.assertEqual(self.deploy(), (True, True), self.said)
+        self.assertEqual(self.said.count(claims), 1, "a new host")
+        held = json.loads(record.read_text())
+        self.assertEqual(held["items"][item], ["cluster_tools_lib"])
+        self.assertEqual(self.deploy(), (True, True), self.said)
+        self.assertNotIn(claims, self.said, "a host that has it")
+        # What the record says counts, whoever changed it, never what an earlier play found.
+        stale = {**held, "items": {**held["items"], "file:/etc/x": ["cluster_tools_lib"]}}
+        for text in (json.dumps({**held, "items": {item: ["other"]}}), json.dumps(stale), None):
+            record.unlink() if text is None else record.write_text(text)
+            self.assertEqual(self.deploy(), (True, True), self.said)
+            self.assertEqual(self.said.count(claims), 1, text)
+            now = json.loads(record.read_text())["items"]
+            self.assertIn("cluster_tools_lib", now[item])
+            self.assertNotIn("file:/etc/x", now)
+        for tags in ("x", "people"):
+            self.assertTrue(self.deploy("--tags", tags)[0], self.said)
+            self.assertNotIn(claims, self.said, "a run of some tags looks too")
+        record.write_text("{")
+        self.assertFalse(self.deploy()[0], "a record that cannot be read is named, not passed over")
+        self.assertIn("is not JSON", self.said)
+
     def test_a_package_that_differs_elsewhere_is_kept_in_silence(self):
         before = self.publish_old(usage_report="OLD = True\n")
         self.assertEqual(self.deploy(), (True, True), self.said)
