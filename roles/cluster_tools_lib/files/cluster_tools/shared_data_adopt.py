@@ -316,6 +316,7 @@ def adopt(where, partial, source, manifest, requester, writer):
         for path in todo:
             take(src, at, path, files[path], uid, dev, writer, os.path.join(where, path))
         os.rename(os.path.basename(partial), os.path.basename(where), src_dir_fd=above, dst_dir_fd=above)
+        os.fsync(above)  # before the ledger, which is synced, says so; the renames before it go with it
     finally:
         for tree in (src, out):
             if tree:

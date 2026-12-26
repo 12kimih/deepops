@@ -38,11 +38,17 @@ def write_atomic(path, text, mode=0o644):
         if isinstance(e, OSError):
             raise OSError(e.errno, e.strerror, path) from None
         raise
-    dfd = os.open(directory, os.O_RDONLY)
+    sync_directory(directory)
+
+
+def sync_directory(path):
+    """What was made in, renamed into or removed from the directory PATH is on its disk: a
+    record that says so may be written now."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        os.fsync(dfd)
+        os.fsync(fd)
     finally:
-        os.close(dfd)
+        os.close(fd)
 
 
 @contextmanager

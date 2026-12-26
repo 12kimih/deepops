@@ -122,7 +122,7 @@ from . import bot_serve, cleanup, config, enforcement, logins, proc, prometheus,
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import held as held_alone
-from .files import write_atomic, write_textfile
+from .files import sync_directory, write_atomic, write_textfile
 from .prom import key, render
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -722,7 +722,9 @@ def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddr
                 os.fsync(out.fileno())
         if entry["sha256"] != "-" and digest.hexdigest() != entry["sha256"]:
             raise Error(f"the sha256 is {digest.hexdigest()}, not the {entry['sha256']} given")
+        sync_directory(partial)
         os.rename(partial, where)
+        sync_directory(os.path.dirname(where))  # before the ledger, which is synced, says so
     except (Error, OSError, ValueError, http.client.HTTPException) as e:
         shutil.rmtree(partial, ignore_errors=True)
         with ledger(cfg) as doc:

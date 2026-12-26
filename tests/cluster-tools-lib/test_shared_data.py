@@ -269,6 +269,31 @@ class SharedData(unittest.TestCase):
             with self.assertRaisesRegex(shared_data.Unanswered, "no listing within 1 s"):
                 shared_data.serve(self.cfg, "list", 0)
 
+    def test_a_place_is_on_the_disk_before_the_ledger_says_done(self):
+        """A power cut keeps what was synced: the ledger is, so the rename before it has to be."""
+        steps, fsync, rename = [], os.fsync, os.rename
+        kind = Path(self.root, "datasets")
+
+        def synced(fd):
+            steps.append(("sync", os.readlink(f"/proc/self/fd/{fd}")))
+            return fsync(fd)
+
+        def renamed(src, dst, **kw):
+            steps.append(("rename", str(dst)))
+            return rename(src, dst, **kw)
+
+        with mock.patch.object(os, "fsync", synced), mock.patch.object(os, "rename", renamed):
+            self.fetch("a")
+            page = lambda req, timeout: Page(b"y", "https://data.example/set.tar")  # noqa: E731
+            shared_data.download(
+                self.cfg, "datasets", "a", now=lambda: 2000, opener=page, resolve=self.resolve
+            )
+        kind = os.path.realpath(kind)
+        at = steps.index(("rename", str(Path(self.root, "datasets/a"))))
+        ledger = [i for i, (_, path) in enumerate(steps) if i > at and "ledger.json" in path]
+        self.assertIn(("sync", kind), steps[at : ledger[0]])
+        self.assertIn(("sync", f"{kind}/.a.partial"), steps[:at])
+
     def test_nobody_else_may_open_the_ledgers_locks(self):
         """Whoever can open a lock can hold it: one from before, open to all, is closed too."""
         locks = [Path(self.cfg["ledger"] + end) for end in (".lock", ".list.lock")]
