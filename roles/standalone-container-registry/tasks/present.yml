@@ -41,25 +41,18 @@
     group: root
     mode: "0700"
 
-- name: Add EPEL (RHEL family)
-  ansible.builtin.include_role:
-    name: package_repos
-    tasks_from: epel
-
-- name: Install python3 docker module
-  repo_package:
-    name: python3-docker
-    state: present
-
 # A registry started before its storage was a host directory kept it in an anonymous
 # volume: copied into the directory, from the volume's own host path, while the
 # container still uses that volume. Decided by that evidence, not by this run having
 # made the directory, so a run that failed in between finishes it; docker cp is not
 # used, since it remounts the old container's binds (one may have become a file).
 - name: Look for an earlier registry container
-  community.docker.docker_container_info:
-    name: "{{ standalone_container_registry_name }}"
+  ansible.builtin.command:
+    argv: [docker, container, inspect, "{{ standalone_container_registry_name }}"]
   register: standalone_container_registry_earlier
+  changed_when: false
+  failed_when: standalone_container_registry_earlier.rc != 0 and 'No such container' not in standalone_container_registry_earlier.stderr
+  check_mode: false  # read-only
   when: not docker_preview_installs | default(false)  # roles/docker
 
 - name: Keep what the earlier registry stored
@@ -67,7 +60,7 @@
     argv: [cp, -a, --no-clobber, "{{ _volume.Source }}/.", "{{ standalone_container_registry_data_dir }}/"]
   vars:
     _volume: >-
-      {{ (standalone_container_registry_earlier.container.Mounts | default([])
+      {{ (((standalone_container_registry_earlier.stdout | default('[]', true) | from_json) + [{}])[0].Mounts | default([])
           | selectattr('Destination', 'equalto', '/var/lib/registry')
           | selectattr('Type', 'equalto', 'volume') | selectattr('Driver', 'equalto', 'local') | list
           + [{}]) | first }}
@@ -83,12 +76,12 @@
 # container holds the port the unit's needs, so it goes first (its store is a bind,
 # kept above).
 - name: Retire the registry container run outside systemd
-  community.docker.docker_container:
-    name: "{{ standalone_container_registry_name }}"
-    state: absent
-  when:
-    - not docker_preview_installs | default(false)  # roles/docker
-    - standalone_container_registry_earlier.exists | default(false)
+  ansible.builtin.include_role:
+    name: container_service
+    tasks_from: removed
+  vars:
+    container_service_removed: "{{ standalone_container_registry_name }}"
+  when: standalone_container_registry_earlier.rc | default(1) == 0
 
 - name: Stop a cache that holds pushed content
   ansible.builtin.include_tasks: pushed.yml

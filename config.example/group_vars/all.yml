@@ -12,8 +12,8 @@
 ################################################################################
 # Pin the Python Ansible uses on the managed nodes to the system interpreter, instead
 # of letting it auto-discover a per-user Python (e.g. a uv or pip --user install that
-# happens to be first on the SSH login's PATH). Keeps module deps in one predictable
-# place -- community.docker tasks (registry, monitoring) need requests + docker there.
+# happens to be first on the SSH login's PATH): the libraries a module needs (dnf's, apt's)
+# are the system interpreter's.
 #ansible_python_interpreter: /usr/bin/python3  # example
 
 ################################################################################
