@@ -105,16 +105,26 @@ class TrackedTests(unittest.TestCase):
                 check=True,
                 env=env,
             )
+            commit = "1" * 40  # a submodule: a commit of its own, in the index alone
+            subprocess.run(
+                ["git", "update-index", "--add", "--cacheinfo", f"160000,{commit},submodules/engine"],
+                cwd=root,
+                check=True,
+                env=env,
+            )
             listing = functools.partial(gen.tracked, root=root)
+            modules = functools.partial(gen.submodules, root=root)
             with (
                 mock.patch.object(gen, "ROOT", root),
                 mock.patch.object(gen, "tracked", listing),
+                mock.patch.object(gen, "submodules", modules),
                 mock.patch.dict(os.environ, env, clear=True),
             ):
                 self.assertEqual(
                     gen.gen_tree("scripts"), "```text\n├── scripts\n│   ├── deepops\n│   └── setup.sh\n```\n"
                 )
                 self.assertIn("│   └── all.yml", gen.gen_tree("config.example/group_vars"))
+                self.assertIn("│   └── engine", gen.gen_tree("submodules"))
 
 
 class InventoryTests(unittest.TestCase):

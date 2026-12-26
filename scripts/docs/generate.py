@@ -81,7 +81,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "deepops"), str(ROOT / "scripts" / "docs"
 import cli  # noqa: E402
 import conformance  # noqa: E402
 import settings  # noqa: E402
-from repo_files import tracked  # noqa: E402
+from repo_files import submodules, tracked  # noqa: E402
 import readmes  # noqa: E402
 import yaml_load  # noqa: E402
 
@@ -207,11 +207,11 @@ def gen_tree(top, _page=None):
     check: what another checkout has not committed yet must not make a page stale for
     everyone."""
     depth = len(Path(top).parts)
-    names = set()
+    names = {path.relative_to(ROOT).parts[depth] + "/" for path in submodules(top)}
     for path in tracked(top):
         parts = path.relative_to(ROOT).parts
         if len(parts) > depth:
-            names.add(parts[depth] + ("/" if len(parts) > depth + 1 or path.is_dir() else ""))
+            names.add(parts[depth] + ("/" if len(parts) > depth + 1 else ""))
     if top == "roles":
         names.discard("galaxy/")
     names = sorted(names, key=lambda n: (not n.endswith("/"), n))

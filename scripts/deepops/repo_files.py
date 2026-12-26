@@ -1,6 +1,7 @@
 """The repository's files as git tracks them: the one listing every tool and test reads.
 
-    tracked(*pathspecs, root=ROOT)  -> sorted paths of tracked files present in the tree
+    tracked(*pathspecs, root=ROOT)     -> sorted paths of tracked files present in the tree
+    submodules(*pathspecs, root=ROOT)  -> sorted paths of the submodules, checked out or not
 
 What a commit holds, staged files included, never what git ignores or does not know:
 Galaxy's roles under roles/galaxy, environments, caches, another session's unfinished
@@ -58,3 +59,18 @@ def tracked(*pathspecs, root=ROOT):
     ).stdout
     # A file in conflict is listed once for each of its stages.
     return [root / name for name in sorted(set(filter(None, out.split("\0")))) if (root / name).is_file()]
+
+
+def submodules(*pathspecs, root=ROOT):
+    """The index's entries of mode 160000: a commit of another repository, a directory
+    here, so none of tracked()'s files."""
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--stage", "--", *pathspecs],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=True,
+    ).stdout
+    entries = (entry.split("\t", 1) for entry in out.split("\0") if entry.startswith("160000 "))
+    return sorted(root / name for _, name in entries)
