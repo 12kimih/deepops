@@ -27,6 +27,16 @@ A unit with nothing to disable (no [Install]: "static", as is-enabled says, with
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
 run (2026-12-24).
 
+daemon_reload: due has systemd read its units again before the task acts, where that is due
+by systemd's own account (plugins/module_utils/systemd_reload.py, one read of 0.1 s): a unit
+file, a drop-in or a link changed since it last read them, by whichever task or run. A task
+that starts, restarts or enables what a role just wrote says so, and one reload serves all
+that changed together. daemon_reload: true reloads without asking: for what a site's or a
+package's generator reads from elsewhere, which nobody can know (tests/task-rules lists
+each with its reason). A reload runs every generator and holds PID 1 meanwhile, for 90 s
+where the file server of a mounted share is gone, and a hundred tasks asked for one at
+every run.
+
 A task that enables a unit or reloads systemd then has systemd check the boot's
 ordering (systemd-analyze verify default.target) and fails on a cycle, naming it. At
 boot systemd breaks a cycle by deleting a start job: on two GPU nodes slurmd never
@@ -83,14 +93,18 @@ change, and leaves the rest; every role's service tasks and handlers work in an 
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 from ansible.module_utils.parsing.convert_bool import boolean
 from ansible.plugins.action import ActionBase
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+UTILS = Path(__file__).resolve().parents[1] / "module_utils"
+sys.path.insert(0, str(UTILS))
 from deepops_unit_age import JUDGE, judged, unit_name  # noqa: E402
+
+RELOAD = UTILS / "systemd_reload.py"
 
 MISSING = "Could not find the requested service"
 # systemd-analyze's report of a cycle: the cycle, each unit on it, the job it drops.
@@ -322,11 +336,29 @@ class ActionModule(ActionBase):
         if args.get("state") == "current":
             reads = [reads] if isinstance(reads, str) else reads
             whys = self.make_current(args, reads, written, start is None or boolean(start), task_vars)
-            if set(args) <= {"name", "daemon_reload"} and "state" not in args:
+            # A reload that is asked for is made all the same: what starts the unit later is to
+            # find its new file.
+            if set(args) <= {"name", "daemon_reload"} and not args.get("daemon_reload"):
                 return {**result, "changed": False, "msg": f"{args['name']} is left as it is"}
         elif start is not None or ((reads or written) and args.get("state") not in ("stopped", "restarted")):
             result.update(failed=True, msg="systemd_unit: reads, written and start go with state=current")
             return result
+        reloaded = args.get("daemon_reload") not in (None, False, "due")
+        if args.get("daemon_reload") == "due":
+            del args["daemon_reload"]
+            said = self.reload_due(args.get("name"), task_vars)
+            if said.get("failed"):
+                return {**result, **said}
+            if said["due"]:
+                result["daemon_reload"] = (
+                    f"{'would reload' if self._task.check_mode else 'reloaded'} systemd: {said['due']}"
+                )
+            reloaded = said["reloaded"]
+            if set(args) <= {"name"}:  # nothing else was asked, or a unit left as it is
+                result["changed"] = False
+                if reloaded:
+                    self.check_cycles(result, task_vars)
+                return result
         result.update(
             self._execute_module(
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
@@ -391,7 +423,7 @@ class ActionModule(ActionBase):
                 self.command(["systemctl", "daemon-reload"], task_vars)
                 result["changed"] = True
                 result["links"] = created
-        if (args.get("enabled") is True or args.get("daemon_reload")) and not self._task.check_mode:
+        if (args.get("enabled") is True or reloaded) and not self._task.check_mode:
             self.check_cycles(result, task_vars)
         if settle > 0 and not self._task.check_mode and watched(args, result):
             watch = self._execute_module(
@@ -436,6 +468,24 @@ class ActionModule(ActionBase):
         if args["state"] is None:
             del args["state"]
         return whys
+
+    def reload_due(self, name, task_vars):
+        """{due: why or "", reloaded} of systemd_reload.py, run on the host before NAME is
+        acted on; a preview asks and reloads nothing."""
+        acting = [] if self._task.check_mode else ["--reload"]
+        self._reading = True
+        try:
+            done = self.command(
+                ["python3", "-c", RELOAD.read_text(), *acting, *([name] if name else [])], task_vars
+            )
+        finally:
+            self._reading = False
+        if done.get("rc"):
+            return {
+                "failed": True,
+                "msg": f"daemon-reload: {(done.get('stderr') or done.get('msg') or '').strip()}",
+            }
+        return json.loads(done["stdout"])
 
     def timer_stands_still(self, name, task_vars):
         self._reading = True

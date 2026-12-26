@@ -1,0 +1,57 @@
+---
+- name: Verify
+  hosts: all
+  vars:
+    _etc: /etc/systemd/system
+    # at's own unit, as its package's scripts (dpkg) or systemd's file trigger (rpm) leave it.
+    _deb: "{{ ansible_facts.os_family == 'Debian' }}"
+    _install: "{{ 'apt-get update -q; apt-get install -y -q at' if _deb else 'dnf install -y -q at' }}"
+    _again: "{{ 'apt-get install -y -q --reinstall at' if _deb else 'dnf reinstall -y -q at' }}"
+    _fetch: "{{ 'apt-get download -q at' if _deb else 'dnf download -y -q at' }}"
+    _bare: "{{ 'dpkg --unpack at_*.deb' if _deb else 'rpm -e at; rpm -i --notriggers --noscripts at-*.rpm' }}"
+    _whole: "{{ 'dpkg --configure -a' if _deb else 'dnf reinstall -y -q at' }}"
+  tasks:
+    # In order: each leaves the host as the next one finds it.
+    - name: Try each case
+      ansible.builtin.include_tasks: case.yml
+      loop_control:
+        loop_var: due_case
+        label: "{{ due_case.name }}"
+      loop:
+        - {name: nothing changed, unit: due.service, do: "true", due: false}
+        - {name: a changed service, unit: due.service, do: "echo '# 1' >> {{ _etc }}/due.service"}
+        - {name: its service for a timer that did not change, unit: due.timer, do: "echo '# 2' >> {{ _etc }}/due.service"}
+        - {name: a unit new to systemd, unit: new.service, do: "sed s/due/new/ {{ _etc }}/due.service > {{ _etc }}/new.service"}
+        - {name: a unit's first drop-in, unit: due.service,
+           do: "mkdir {{ _etc }}/due.service.d; printf '[Unit]\\nDescription=x\\n' > {{ _etc }}/due.service.d/10.conf"}
+        - {name: a changed drop-in, unit: due.service, do: "echo '# 1' >> {{ _etc }}/due.service.d/10.conf"}
+        - {name: a removed drop-in, unit: due.service, do: "rm {{ _etc }}/due.service.d/10.conf"}
+        - {name: a drop-in for every unit of the kind, unit: due.service,
+           do: "mkdir {{ _etc }}/service.d; printf '[Unit]\\nDocumentation=man:x\\n' > {{ _etc }}/service.d/10.conf"}
+        - {name: a file in /etc before the package's, unit: shipped.service,
+           do: "sed 's/infinity/1000/' /usr/lib/systemd/system/shipped.service > {{ _etc }}/shipped.service"}
+        - {name: that file gone again, unit: shipped.service, do: "rm {{ _etc }}/shipped.service"}
+        - {name: a file put back with its old age, unit: due.service,
+           do: "cp {{ _etc }}/due.service /root/older; echo '# 3' >> /root/older; touch -d 2001-01-01 /root/older; cp -p /root/older {{ _etc }}/due.service"}
+        - {name: a link made by hand, unit: due.service,
+           do: "mkdir -p {{ _etc }}/shipped.service.wants; ln -s ../due.service {{ _etc }}/shipped.service.wants/due.service"}
+        - {name: that link gone, unit: due.service, do: "rm {{ _etc }}/shipped.service.wants/due.service"}
+        - {name: a unit masked by hand, unit: "", do: "ln -s /dev/null {{ _etc }}/shipped.service"}
+        - {name: that mask gone, unit: shipped.service, do: "rm {{ _etc }}/shipped.service"}
+        - {name: a unit linked from elsewhere, unit: linked.service,
+           do: "cp {{ _etc }}/due.service /opt/linked.service; ln -s /opt/linked.service {{ _etc }}/linked.service"}
+        - {name: that unit's file changed where it is, unit: due.service, do: "echo '# 1' >> /opt/linked.service"}
+        - {name: a line more in fstab, unit: "", do: "echo 'tmpfs /mnt tmpfs noauto 0 0' >> /etc/fstab"}
+        - {name: a setting of the manager's, unit: "",
+           do: "mkdir -p /etc/systemd/system.conf.d; printf '[Manager]\\nDefaultLimitCORE=0\\n' > /etc/systemd/system.conf.d/10.conf"}
+        - {name: one enabled without a reload, unit: due.timer,
+           do: "systemctl disable --no-reload due.timer; systemctl enable --no-reload due.timer"}
+        - {name: a reload by another meanwhile, unit: due.service,
+           do: "echo '# 4' >> {{ _etc }}/due.service; sleep 0.1; systemctl daemon-reload", due: false}
+        - {name: a package installed whose scripts reload, unit: atd.service, do: "{{ _install }}", due: false}
+        - {name: that package put in again, unit: atd.service, do: "{{ _again }}", due: false}
+        - {name: a package's unit written with no script run, unit: atd.service,
+           do: "cd /root; {{ _fetch }}; {{ _bare }}"}
+        - {name: its scripts run after, unit: atd.service, do: "{{ _whole }}", due: false}
+        - {name: a daemon-reexec meanwhile, unit: due.service,
+           do: "echo '# 5' >> {{ _etc }}/due.service; sleep 0.1; systemctl daemon-reexec", due: false}

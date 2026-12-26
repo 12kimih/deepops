@@ -198,6 +198,14 @@ class Task(Host):
         self.unit(ActiveState="active")
         self.assertTrue(self.act(start=False, reads=[str(self.dir / "new")])["changed"])
 
+    def test_a_unit_left_off_still_has_systemd_read_its_new_file(self):
+        """A socket's service, off until somebody calls, had its new unit file ignored."""
+        self.unit(ActiveState="inactive")
+        self.act(start=False, daemon_reload=True)
+        self.assertEqual(self.asked, [{"name": "x", "daemon_reload": True}])
+        self.act(start=False, daemon_reload=False)
+        self.assertEqual(self.asked, [])
+
     def test_its_arguments_go_with_it_alone(self):
         for args in ({"reads": ["/etc/x"]}, {"written": True}, {"start": False}):
             self.assertTrue(self.act(state="started", **args)["failed"], args)

@@ -1,0 +1,42 @@
+---
+# One case (due_case: name, unit "" for none, do, due true where a reload has to come).
+- name: "Leave systemd with nothing to read: {{ due_case.name }}"
+  ansible.builtin.command:
+    argv: [sh, -c, "sleep 0.1; systemctl daemon-reload"]
+  changed_when: true
+
+- name: "Change it: {{ due_case.name }}"
+  ansible.builtin.shell:
+    cmd: "set -e; {{ due_case.do }}"
+  changed_when: true
+
+- name: "Read what systemd says of the unit alone: {{ due_case.name }}"
+  ansible.builtin.command:
+    argv: [systemctl, show, --value, --property, NeedDaemonReload, "{{ due_case.unit or 'due.service' }}"]
+  register: due_unit_says
+  changed_when: false
+
+- name: "Act, or reload alone: {{ due_case.name }}"
+  systemd_unit: "{{ {'daemon_reload': 'due'} | combine({'name': due_case.unit, 'state': 'started'} if due_case.unit else {}) }}"
+  register: due_first
+
+- name: "Ask once more: {{ due_case.name }}"
+  systemd_unit:
+    daemon_reload: due
+  register: due_second
+
+# A masked unit aside: up to systemd 256 one with a drop-in says yes for ever.
+- name: "Read whether systemd has every unit as it is: {{ due_case.name }}"
+  ansible.builtin.shell:
+    cmd: systemctl show '*' --property=Id,LoadState,NeedDaemonReload | awk 'BEGIN {RS = ""} /LoadState=loaded/ && /NeedDaemonReload=yes/'
+  register: due_left
+  changed_when: false
+
+- name: "Check it was reloaded where it is due, once: {{ due_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - (due_first.daemon_reload is defined) == (due_case.due | default(true))
+      - due_second.daemon_reload is not defined
+      - due_left.stdout | length == 0
+    fail_msg: "first: {{ due_first.daemon_reload | default('none') }}; second: {{ due_second.daemon_reload | default('none') }}; left: {{ due_left.stdout }}"
+    success_msg: "{{ due_first.daemon_reload | default('no reload') }}; NeedDaemonReload alone: {{ due_unit_says.stdout }}"
