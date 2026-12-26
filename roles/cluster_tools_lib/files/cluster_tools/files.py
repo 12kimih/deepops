@@ -1,15 +1,19 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
-moving an entry out of a directory others write in only if it is the one looked at
-(rename_seen), never over one somebody made meanwhile (rename_new); and making a directory
-or a link for a person where they write, given to them only as the one made
-(made_directory, made_link). Python 3.9 or newer, standard library only.
+reading the state a program keeps so one that cannot be read is never taken for none and
+written over (read_state, take_state); moving an entry out of a directory others write in
+only if it is the one looked at (rename_seen), never over one somebody made meanwhile
+(rename_new); and making a directory or a link for a person where they write, given to
+them only as the one made (made_directory, made_link). Python 3.9 or newer, standard
+library only.
 """
 
 import ctypes
 import errno
 import fcntl
+import json
 import os
 import stat
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -82,6 +86,45 @@ def set_aside(path):
     aside = f"{path}.bad.{int(time.time())}"
     os.replace(path, aside)
     return aside
+
+
+def read_state(path, who, then="starting afresh", holding=False):
+    """The state a program keeps in PATH (a JSON object), or None where it has none: no file
+    yet, or a damaged one (no JSON, or no object), which is said on stderr as WHO's, with what
+    the run does THEN. A run that writes the file after is HOLDING it (its lock, or it is the
+    only one that writes it): the damaged file is set aside first. One that is there and
+    cannot be read (an I/O error, no permission) raises its OSError: taken for none, what it
+    holds was written over by the next save."""
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        why = f"not JSON ({e})"
+    else:
+        if isinstance(state, dict):
+            return state
+        why = "not a JSON object"
+    damaged(path, who, why, then, holding)
+    return None
+
+
+def damaged(path, who, why, then, holding):
+    """Say that the state file PATH of WHO is damaged (WHY) and what the run does THEN; the
+    file set aside first by the one HOLDING it (read_state)."""
+    aside = f"; set aside as {set_aside(path)}" if holding else ""
+    print(f"{who}: {path}: {why}{aside}, {then}", file=sys.stderr)
+
+
+def take_state(path, who, then):
+    """read_state for the one holding PATH whose work goes on without it: (the state, {} for
+    none; whether it may be written). One that cannot be read is said and stays as it is."""
+    try:
+        return read_state(path, who, then, holding=True) or {}, True
+    except OSError as e:
+        print(f"{who}: {path}: {e.strerror}; left as it is and not written, {then}", file=sys.stderr)
+        return {}, False
 
 
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):

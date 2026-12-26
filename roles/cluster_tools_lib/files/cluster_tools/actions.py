@@ -25,8 +25,9 @@ The textfile holds, for each person and rule with an action in the window:
     cluster_rule_actions_window_seconds            the window: `days` in seconds
 rewritten at each add and each publish (every run of the producer), so the counts
 follow the window without a new action and a textfile directory emptied by a boot fills
-again. The ledger is root's alone (mode 0600): the counts are all it shows. A ledger or
-textfile that cannot be written is the caller's to say, never a notice not sent.
+again. The ledger is root's alone (mode 0600): the counts are all it shows. A ledger that
+cannot be read, and a ledger or textfile that cannot be written, are the caller's to say,
+never a notice not sent.
 Python 3.9 or newer, standard library only.
 """
 
@@ -72,14 +73,14 @@ class Ledger:
         return files.held(self.path, "actions")
 
     def _load(self):
-        """{login: [action]}; a missing or damaged ledger, or a damaged entry, starts empty."""
-        try:
-            with open(self.path) as f:
-                data = json.load(f)
-        except (OSError, ValueError):
+        """{login: [action]}; none for a missing ledger, one that is damaged (set aside:
+        files.read_state) and a damaged entry. One that cannot be read raises, unwritten."""
+        data = files.read_state(self.path, "actions", holding=True)
+        if data is None:
             return {}
-        people = data.get("people") if isinstance(data, dict) else None
+        people = data.get("people")
         if not isinstance(people, dict):
+            files.damaged(self.path, "actions", "people is not an object", "starting afresh", True)
             return {}
         keys = {"rule", "key", "t", "last"}
         return {

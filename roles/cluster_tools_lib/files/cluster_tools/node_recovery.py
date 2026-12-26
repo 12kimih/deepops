@@ -66,6 +66,7 @@ from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import held as alone
 from .files import write_atomic
+from .files import read_state as read_kept
 from .prom import series
 from .site import host_key
 
@@ -128,15 +129,12 @@ def load_config(path):
 # --- State -----------------------------------------------------------------------------
 
 
-def read_state(path):
+def read_state(path, holding=False):
     """{"nodes": {node: {since, cycles: [times], total, last, unpowered}}}: a missing or damaged file
-    is a fresh start (since counts again from this run, which only delays)."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    nodes = data.get("nodes") if isinstance(data, dict) else None
+    is a fresh start (since counts again from this run, which only delays); one that cannot be
+    read raises, and no node is cycled past a limit nobody can count (files.read_state)."""
+    data = read_kept(path, "node-recovery", "every node is counted afresh", holding) or {}
+    nodes = data.get("nodes")
     out = {}
     for name, rec in (nodes or {}).items():
         if not isinstance(rec, dict):
@@ -395,7 +393,7 @@ def run(cfg, dry_run=False, now=None, log=print):
 
 def one_run(cfg, dry_run, now, log):
     now = time.time() if now is None else now
-    kept = read_state(cfg["state_file"])["nodes"]
+    kept = read_state(cfg["state_file"], holding=not dry_run)["nodes"]
     nodes = slurm.load("nodes")["nodes"]
     # A node gone from Slurm (renamed, removed) or from the targets is forgotten.
     present = {n["name"] for n in nodes} & set(cfg["targets"])

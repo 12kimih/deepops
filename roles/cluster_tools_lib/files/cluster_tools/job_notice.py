@@ -31,7 +31,6 @@ Without a token it exits 0 and sends nothing: a notice is never worth a failed j
 token file that cannot be read is said in one line, with status 3.
 """
 
-import fcntl
 import json
 import os
 import sys
@@ -40,7 +39,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import config, notices, slurm
-from .files import write_atomic
+from .files import held, take_state, write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, NotDelivered, Slack, escape, member
 from .render import span
@@ -122,22 +121,26 @@ def replies(lines):
 
 @contextmanager
 def locked_state(path):
+    """The open messages in PATH, held by this notice alone and written at the end. Where
+    they cannot be read the notice goes as a message of its own and the file stays as it is
+    (files.take_state)."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    with open(path + ".lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            state = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            state = {}
+    with held(path, "job-notice"):
+        state, writable = take_state(path, "job-notice", "the notice is a message of its own")
+
+        def save():
+            if writable:
+                write_atomic(path, json.dumps(state), mode=0o600)
+
         try:
             yield state
         except SlackError:
             # What Slack refused (the reply under a message it had just taken) is in the
             # state's lines: the next job's notice brings it, where a state not written
             # lost the job.
-            write_atomic(path, json.dumps(state), mode=0o600)
+            save()
             raise
-        write_atomic(path, json.dumps(state), mode=0o600)
+        save()
 
 
 def dm(slack, slack_id, text, **kw):

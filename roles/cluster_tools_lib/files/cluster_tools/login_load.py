@@ -245,23 +245,11 @@ def _uptime(proc_root):
         return float(f.read().split()[0])
 
 
-def _state(path):
-    try:
-        with open(path) as f:
-            got = json.load(f)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        print(f"host-evidence: {RULE}: {path} does not read; every span starts again", file=sys.stderr)
-        return {}
-    return got if isinstance(got, dict) else {}
-
-
 def run(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}", file=sys.stderr), proc_root="/proc",
         names=name_of, look=sample, mounts=shared_mounts, **how):  # fmt: skip
     """One run on CFG (config()): sample, judge, act per kind's mode, remember; the series
     to publish. KEPT: the last textfile's series (prom.parse), whose ends stand an hour."""
-    state = _state(cfg["state"])
+    state, writable = files.take_state(cfg["state"], f"host-evidence: {RULE}", "every span starts again")
     seen = look(proc_root) if cfg["modes"]["polling"] != enforcement.OFF else {}
     procs = read(proc_root)
     sizes = set()
@@ -284,7 +272,8 @@ def run(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}", file=sy
             k = prom.key(SERIES, user=user, kind=f.kind, process=f.top.comm, mode=mode)
             values[k] = values.get(k, 0) + 1
     try:
-        files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
+        if writable:
+            files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
     except OSError as e:
         print(f"host-evidence: {RULE}: {e}", file=sys.stderr)
     values.update(forbidden.ended_series(RULE, ended, kept, now))

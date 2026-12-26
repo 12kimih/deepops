@@ -25,7 +25,10 @@ import time
 from pathlib import Path
 
 from cluster_tools import cards, dates  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.files import write_atomic  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.files import (
+    read_state,
+    write_atomic,
+)  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import Error, Slack, mentioning
 
 from . import commands
@@ -77,18 +80,14 @@ def run(cfg, slack, out_dir, state_path, now):
     """Ask, write the metrics, tell the administrators of a change; the scopes missing."""
     lacking = missing(commands.needed(cfg.get("shape", commands.SHAPES[-1])), slack.granted_scopes())
     write_atomic(Path(out_dir) / TEXTFILE, textfile(lacking, now), mode=0o644)
-    state = Path(state_path)
-    try:
-        before = json.loads(state.read_text()).get("reported") or []
-    except (OSError, ValueError):
-        before = []
+    before = (read_state(state_path, "cluster-bot-scopes", holding=True) or {}).get("reported") or []
     if lacking != before:
         text = message(lacking, before, cfg.get("manifest", ""))
         if text:
             said, blocks = mentioning(cfg.get("admin_mention", ""), text)
             slack.post(cfg["channels"]["admin"], said, blocks, cls="action",
                        key=f"scopes {dates.day(now)} {','.join(lacking) or 'whole'}")  # fmt: skip
-        write_atomic(state, json.dumps({"reported": lacking}) + "\n", mode=0o600)
+        write_atomic(state_path, json.dumps({"reported": lacking}) + "\n", mode=0o600)
     return lacking
 
 
@@ -102,7 +101,7 @@ def main(argv=None):
                   admins=cfg.get("admin_mention", ""))  # fmt: skip
     try:
         lacking = run(cfg, slack, argv[1], argv[2], time.time())
-    except Error as e:
+    except (Error, OSError) as e:
         print(f"cluster-bot-scopes: {e}", file=sys.stderr)
         return 1
     print(f"missing: {', '.join(lacking)}" if lacking else "every scope the bot needs is granted")

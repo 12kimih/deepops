@@ -1,0 +1,223 @@
+"""The state every tool keeps in a file (cluster_tools.files read_state, take_state): one that
+is there and cannot be read is never taken for none and never written over; a damaged one is
+set aside by the run about to write it, and left as it is by one that only reads."""
+
+import contextlib
+import datetime
+import importlib
+import io
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import repo_scan  # noqa: E402
+from cluster_tools import files  # noqa: E402
+
+DAY = datetime.date(2026, 12, 1)
+
+
+def tool(name):
+    return importlib.import_module(f"cluster_tools.{name}")
+
+
+def ledger(path):
+    return tool("actions").Ledger(path, f"{path}.prom", 7)
+
+
+def raid(path):
+    module = tool("raid_metrics")
+    cfg = {"state": path, "storcli": "storcli", "textfile": f"{path}.prom"}
+    with mock.patch.object(module, "load_config", lambda _: cfg), mock.patch.object(module, "collect", lambda *_, **__: {}):  # fmt: skip
+        if module.main(["cfg"]) == 3:
+            raise OSError("said, status 3")
+
+
+def recovery(path):
+    module = tool("node_recovery")
+    cfg = {"state_file": path, "targets": {}}
+    with mock.patch.object(module.slurm, "load", side_effect=RuntimeError("past the state")):
+        module.run(cfg)
+
+
+def window(path):
+    module = tool("maintenance_window")
+    return module.Run({"works": [], "start": "", "end": "", "state_file": path})
+
+
+def scopes(path):
+    module = importlib.import_module("cluster_bot.scopes")
+    slack = mock.Mock(granted_scopes=lambda: set())
+    cfg = {"channels": {"admin": "C1"}}
+    with mock.patch.object(module.commands, "needed", lambda _: {"chat:write"}):
+        module.run(cfg, slack, str(Path(path).parent), path, 0)
+
+
+def projects(path):
+    module = importlib.import_module("cluster_bot.projects")
+    module.notify_deployed({}, path, "/p", lambda _: "U1", mock.Mock(), mock.Mock())
+
+
+def locked(path):
+    with tool("state").locked(path, {}):
+        pass
+
+
+# Each keeper of a state: what it does with PATH up to where it would write it.
+KEEPERS = {
+    "actions add": lambda p: ledger(p).add("kim", [("gpu-idle", 1)], 1e9),
+    "actions publish": lambda p: ledger(p).publish(1e9),
+    "bot document": locked,
+    "bot projects": projects,
+    "bot scopes": scopes,
+    "energy ledger": lambda p: tool("energy_ledger").read_day({"dir": p}, DAY, holding=True),
+    "fs usage": lambda p: tool("fs_usage").run({"state_file": p}),
+    "host drift": lambda p: tool("host_drift").run({"state": p}),
+    "io usage": lambda p: tool("io_usage").run({"state_file": p}),
+    "node recovery": recovery,
+    "raid metrics": raid,
+    "rolling updates": lambda p: tool("rolling_updates").load(p, holding=True),
+    "usage report": lambda p: tool("usage_report").load_state(p, holding=True),
+    "usage report's others": lambda p: tool("usage_report").side_state(
+        {"state_file": str(Path(p).parent / "x.json")}, Path(p).name, holding=True
+    ),
+}
+
+
+class Kept(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.err = io.StringIO()
+        said = contextlib.redirect_stderr(self.err)
+        said.__enter__()
+        self.addCleanup(said.__exit__, None, None, None)
+
+    def path_of(self, name):
+        where = self.dir / name.replace(" ", "-").replace("'", "")
+        where.mkdir()
+        if name == "energy ledger":
+            (where / "days").mkdir()
+            return str(where), where / "days" / f"{DAY}.json"
+        return str(where / "state.json"), where / "state.json"
+
+    def test_one_that_cannot_be_read_ends_the_run_and_is_not_written(self):
+        for name, run in KEEPERS.items():
+            given, path = self.path_of(name)
+            path.mkdir()  # a file whose read fails, for root as for anybody
+            with self.subTest(name), mock.patch.object(files.os, "replace") as moved:
+                with self.assertRaises(OSError):
+                    run(given)
+                self.assertNotIn(str(path), [str(c.args[-1]) for c in moved.call_args_list])
+                self.assertNotIn(str(path), [str(c.args[0]) for c in moved.call_args_list])
+
+    def test_a_damaged_one_is_set_aside_as_it_was(self):
+        for name, run in KEEPERS.items():
+            for text in ('{"half": ', "[1]"):
+                with self.subTest(name, text=text):
+                    given, path = self.path_of(f"{name} {len(text)}" if name != "energy ledger" else name)
+                    path.write_text(text)
+                    with contextlib.suppress(Exception):  # what follows has no host to look at
+                        run(given)
+                    aside = [p.read_text() for p in path.parent.glob("state.json.bad.*")] or [
+                        p.read_text() for p in path.parent.glob("*.json.bad.*")
+                    ]
+                    self.assertEqual(aside, [text])
+                    self.assertIn("set aside as", self.err.getvalue())
+                    if name == "energy ledger":
+                        break
+
+    def test_a_run_that_only_reads_leaves_a_damaged_one(self):
+        path = self.dir / "s.json"
+        path.write_text("{")
+        self.assertIsNone(files.read_state(str(path), "x"))
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["s.json"])
+        self.assertIsNone(files.read_state(str(self.dir / "none.json"), "x"))
+        self.assertEqual(self.err.getvalue().count("\n"), 1, "none yet is nothing to say")
+
+    def test_a_run_that_goes_on_without_it_leaves_it_too(self):
+        path = self.dir / "s.json"
+        path.mkdir()
+        self.assertEqual(files.take_state(str(path), "x", "afresh"), ({}, False))
+        self.assertIn("left as it is and not written, afresh", self.err.getvalue())
+        path.rmdir()
+        self.assertEqual(files.take_state(str(path), "x", "afresh"), ({}, True))
+        path.write_text('{"a": 1}')
+        self.assertEqual(files.take_state(str(path), "x", "afresh"), ({"a": 1}, True))
+
+    def test_the_login_rules_go_on_without_their_state_and_do_not_write_it(self):
+        from cluster_tools import enforcement
+
+        path = self.dir / "s.json"
+        path.mkdir()
+        off = mock.MagicMock()
+        off.__getitem__.return_value = enforcement.OFF
+        off.get.return_value = enforcement.OFF
+        leftovers, load = tool("login_leftovers"), tool("login_load")
+        with mock.patch.object(files, "write_atomic") as write:
+            cfg = {"state": str(path), "modes": off, "people_uids": (1000, 2000)}
+            with mock.patch.object(leftovers, "judge", lambda *_, **__: []), mock.patch.object(leftovers, "read", dict):  # fmt: skip
+                leftovers.run(cfg, {}, 0, present_now=lambda _: {}, proc_root={})
+            with mock.patch.object(load, "judge", lambda *_, **__: []), mock.patch.object(load, "read", dict), \
+                    mock.patch.object(load, "_uptime", lambda _: 0.0):  # fmt: skip
+                load.run(cfg, {}, 0, proc_root={})
+        write.assert_not_called()
+        self.assertEqual(self.err.getvalue().count("left as it is and not written"), 2)
+
+    def test_a_window_whose_state_is_damaged_or_unread_does_nothing(self):
+        from cluster_tools.exits import CannotRun
+
+        path = self.dir / "s.json"
+        self.assertEqual(window(str(path)).state["phase"], "idle")
+        for text in ("{", "[]"):
+            path.write_text(text)
+            with self.subTest(text), self.assertRaisesRegex(CannotRun, "nothing done"):
+                window(str(path))
+            self.assertEqual(path.read_text(), text)
+        path.unlink()
+        path.mkdir()
+        with self.assertRaises(OSError):
+            window(str(path))
+
+
+class Written(unittest.TestCase):
+    def test_no_tool_reads_a_state_past_an_error(self):
+        """The shape that lost them: a JSON file read, any error taken for none, by a module
+        that writes files. Each left has its reason here."""
+        import ast
+
+        known = {
+            "job_notice.py:muted": "a person's choice, which another program writes",
+            "shared_data.py:unused": "a figure of the last listing",
+            "shared_data_adopt.py:verify": "what was checked already, checked again",
+            "site.py:_read": "the site's facts, which the deploy writes",
+            "state.py:configure": "a file not moved into the database, which stays",
+        }
+        found = set()
+        tools = repo_scan.tracked("roles/cluster_tools_lib/files/*.py", "roles/cluster_bot/files/*.py")
+        self.assertGreater(len(tools), 50)
+        for path in tools:
+            for fn in (n for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.FunctionDef)):
+                for tried in (n for n in ast.walk(fn) if isinstance(n, ast.Try)):
+                    body = "".join(ast.unparse(s) for s in tried.body)
+                    if "json.load" not in body or not re.search(r"\bopen\(|read_text", body):
+                        continue
+                    for handler in tried.handlers:
+                        names = ast.unparse(handler.type) if handler.type else "OSError"
+                        inside = [n for s in handler.body for n in ast.walk(s)]
+                        does = [ast.unparse(n.func) for n in inside if isinstance(n, ast.Call)]
+                        silent = not any(isinstance(n, ast.Raise) for n in inside) and set(does) <= {"print"}
+                        if "OSError" in names and silent:
+                            found.add(f"{path.name}:{fn.name}")
+        self.assertEqual(sorted(found), sorted(known))
+
+
+if __name__ == "__main__":
+    unittest.main()

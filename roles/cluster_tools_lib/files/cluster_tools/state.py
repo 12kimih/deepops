@@ -11,8 +11,10 @@ atomically, so a crash mid-write leaves the previous one, never half of it.
                                  lacks is moved in first. Any other path, or without DB,
                                  is its file.
 
-    read(path, default)          -> the document, or DEFAULT when absent or unreadable (a
-                                 database that does not answer raises StateError)
+    read(path, default)          -> the document, or DEFAULT when absent or damaged (said); one
+                                 that cannot be read raises, and a database that does not
+                                 answer (StateError). HOLDING it, to write it after, a damaged
+                                 file is set aside first (files.read_state)
     write(path, data, mode=0o600)   its directory is made (0700) when missing
     with locked(path, default, mode) as doc:   change DOC (a dict) in place; written at
                                  the end, under one lock for the whole read, change, write
@@ -41,7 +43,7 @@ from contextlib import contextmanager
 from . import mariadb
 from .config import ConfigError
 from .exits import NoAnswer
-from .files import set_aside, write_atomic
+from .files import read_state, write_atomic
 
 _LOCKS = {}
 _GUARD = threading.Lock()
@@ -116,7 +118,7 @@ def _put(name, data):
     )
 
 
-def read(path, default):
+def read(path, default, holding=False):
     if _kept(path):
         # A database that does not answer raises: read as empty, a record of what was
         # posted or told would be done again.
@@ -125,11 +127,8 @@ def read(path, default):
         except ValueError:
             return default
         return default if doc is None else doc
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
+    doc = read_state(path, "cluster-bot", holding=holding)
+    return default if doc is None else doc
 
 
 def write(path, data, mode=0o600):
@@ -170,19 +169,5 @@ def _current(path, default):
     """The document at PATH for locked(): DEFAULT when there is none; one that is no JSON
     object (damaged) is set aside as PATH.bad.<time> and said, never written over, so the
     held requests or records it holds can be read back; one that cannot be read raises."""
-    if _kept(path):
-        doc = _get(_name(path))
-        return default if doc is None else doc
-    try:
-        with open(path) as f:
-            doc = json.load(f)
-    except FileNotFoundError:
-        return default
-    except ValueError as e:
-        doc, why = None, f"not JSON ({e})"
-    else:
-        why = "not a JSON object"
-    if isinstance(doc, dict):
-        return doc
-    print(f"cluster-bot: {path}: {why}; set aside as {set_aside(path)}, starting afresh", file=sys.stderr)
-    return default
+    doc = _get(_name(path)) if _kept(path) else read_state(path, "cluster-bot", holding=True)
+    return default if doc is None else doc
