@@ -6,6 +6,7 @@ use std::io;
 use ct_sys::exits::{Failure, numbered};
 use ct_sys::output;
 use ct_text::Json;
+use ct_text::number::parse_int;
 use ct_text::text::repr;
 
 /// The status of an end nobody planned.
@@ -47,6 +48,11 @@ pub(crate) fn class(error: &io::Error) -> &'static str {
         io::ErrorKind::NotADirectory => "NotADirectoryError",
         _ => "OSError",
     }
+}
+
+/// `int(text)`, or its refusal.
+pub(crate) fn integer(text: &str) -> Result<i64, String> {
+    parse_int(text).ok_or_else(|| format!("invalid literal for int() with base 10: {}", repr(text)))
 }
 
 /// `str(value)` of a JSON value: a text as it is, anything else as Python writes it.

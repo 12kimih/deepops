@@ -90,16 +90,9 @@ impl Archive {
     /// A new archive at a path that ends in .gz.
     pub(crate) fn create(path: &Path) -> Result<Self, Error> {
         let file = File::create(path).map_err(|error| Error::file(path, error))?;
-        let name = path.file_stem().unwrap_or_default().as_bytes().to_vec();
-        // The header has 32 bits for the time.
-        let now = u32::try_from(time::seconds_now()).unwrap_or(0);
-        let packed = GzBuilder::new()
-            .filename(name)
-            .mtime(now)
-            .operating_system(ANY_SYSTEM)
-            .write(file, Compression::best());
+        let name = path.file_stem().unwrap_or_default().as_bytes();
         Ok(Archive {
-            out: BufWriter::new(packed),
+            out: BufWriter::new(packed_into(file, Some(name))),
             written: 0,
             names: HashMap::new(),
             users: HashMap::new(),
@@ -250,6 +243,18 @@ impl Archive {
             .map(|_| ())
             .map_err(unnamed)
     }
+}
+
+/// Begins a gzip file of now, the name of what it holds in its header where one is given.
+pub(crate) fn packed_into(file: File, name: Option<&[u8]>) -> GzEncoder<File> {
+    // The header has 32 bits for the time.
+    let now = u32::try_from(time::seconds_now()).unwrap_or(0);
+    let header = GzBuilder::new().mtime(now).operating_system(ANY_SYSTEM);
+    let header = match name {
+        Some(name) => header.filename(name),
+        None => header,
+    };
+    header.write(file, Compression::best())
 }
 
 /// [`BLOCK`] as a count of bytes written.
