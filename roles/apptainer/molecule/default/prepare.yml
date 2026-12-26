@@ -1,0 +1,12 @@
+---
+# The Ubuntu image leaves out apparmor, which every Ubuntu host has: the kernel under the
+# container restricts user namespaces, so the role reads its profiles with apparmor_parser.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install AppArmor's tools as a host has them
+      ansible.builtin.apt:
+        name: apparmor
+        update_cache: true
+      when: ansible_facts.os_family == 'Debian'
