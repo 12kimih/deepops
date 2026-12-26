@@ -95,8 +95,9 @@
 # left alone. On stderr, which breaks no scp. A tree that is not there at all is Lmod's to pass over. A
 # login shell started from such a session (a job's `bash -l`, a window of tmux) asks again,
 # and has its modules once the tree answers. The silence is remembered for the account, in
-# its /run/user: for a minute nothing asks, and then for 2 seconds. Ansible opens a shell of
-# the deploying account for each task, and each would wait out the whole time.
+# its /run/user, which goes with its last session: for a minute nothing asks, and then for
+# 2 seconds. Ansible opens a shell of the deploying account for each task, and each would
+# wait out the whole time.
 - name: Write the module path of a session without the software tree
   ansible.builtin.copy:
     content: ""
