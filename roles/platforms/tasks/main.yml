@@ -3,13 +3,13 @@
 # its own name (once per role and play): the host must run one of deepops_platforms
 # and the role must be ported to it (vars/main.yml), or the play stops here, before
 # the role or anything it depends on changes the host. So it does where the site still
-# gives a setting deepops no longer reads (roles/retired_settings). The controller, localhost
-# outside the inventory, is no target.
+# gives a setting deepops no longer reads (retired_settings). The controller, localhost
+# outside the inventory, is no target. The host is judged once in a run: what was found
+# stays registered, and the check answers from it (plugins/action/check_platform.py).
 - name: Check the host runs a platform the role is ported to
   check_platform:
-    platforms: "{{ deepops_platforms }}"
     role: "{{ platforms_role }}"
-    retired: "{{ retired_settings }}"
     from_controller: "{{ platforms_from_controller }}"
+  register: platforms_judged
   when: inventory_hostname in groups['all']
   tags: [always]

@@ -2,19 +2,22 @@
 site gives a setting deepops no longer reads.
 
     - check_platform:
-        platforms: "{{ deepops_platforms }}"
         role: sshd
-        retired: "{{ retired_settings }}"    # {name: what replaces it}
         from_controller: false    # true: the role acts from the machine running Ansible
+      register: platforms_judged  # .pending: the roles pending on the host's platform, or all
+
+It reads deepops_platforms (roles/platforms) and retired_settings ({name: what replaces it}).
 
 roles/platforms runs it as the first task of every managed role, some 250 times in a whole
-deploy on every host, so it is one task and does only what the host needs: the facts
-the play has are judged as they are, read from the host when there are none, and whether
-the component map gives the role anything to do (deepops_components) is worked out only for
-a role that would be refused: that reads the whole component registry, for each host
-half of what the check cost as three tasks (2026-12-17). The retired settings are looked up
-here as well: as a role of their own fifty roles depended on, the same question was 363
-tasks of a run that adds a person.
+deploy on every host, and neither a host's system nor what the site gives changes in a run.
+So a host is judged once: the roles pending on its platform stay registered, and a role
+that is none of them is answered from that alone. Reading the host's facts for it each time,
+every package and unit a run has gathered among them, took five minutes of a node image's
+build (2026-12-26). A pending role is judged each time: whether the component map gives it
+anything to do (deepops_components) reads the whole component registry, for each host half
+of what the check cost as three tasks (2026-12-17). The retired settings are looked up here
+as well: as a role of their own fifty roles depended on, the same question was 363 tasks of
+a run that adds a person.
 
 A host that does not answer is not judged: nothing can change it, and its first task on the
 host stops it there as unreachable.
@@ -54,14 +57,19 @@ class ActionModule(ActionBase):
         del tmp
         result = super().run(task_vars=task_vars)
         args = self._task.args
-        table, role = args["platforms"], args["role"]
+        role, from_controller = args["role"], boolean(args.get("from_controller", False))
         result["changed"] = False
-        retired = args.get("retired") or {}
+        found = task_var(self._templar, task_vars, "platforms_judged", {}).get("pending")
+        if found is not None and found != "all" and role not in found and not from_controller:
+            return {**result, "pending": found}
+        table, retired = (
+            task_var(self._templar, task_vars, name) for name in ("deepops_platforms", "retired_settings")
+        )
         given = sorted(name for name in retired if name in task_vars)
         if given:
             said = " ".join(f"{name} is retired: set {retired[name]} instead." for name in given)
             return {**result, "failed": True, "msg": said}
-        if boolean(args.get("from_controller", False)):
+        if from_controller:
             facts = Distribution(module=None).get_distribution_facts()  # this process runs there
         else:
             facts = task_var(self._templar, task_vars, "ansible_facts", None) or {}
@@ -80,7 +88,11 @@ class ActionModule(ActionBase):
         refusal = platforms.platform_refusal(table, facts, role)
         if refusal and "deepops_components" in task_vars and "deepops_component_registry" in task_vars:
             refusal = platforms.platform_refusal(table, facts, role, self._acts(role, task_vars))
-        return {**result, "failed": True, "msg": refusal} if refusal else result
+        if refusal:
+            return {**result, "failed": True, "msg": refusal}
+        # From the controller, another machine was judged: what the host's own was stays.
+        pending = found if from_controller else platforms.platform_pending_roles(table, facts)
+        return result if pending is None else {**result, "pending": pending}
 
     def _acts(self, role, task_vars):
         """Whether the component map gives ROLE anything to do here (component_role_acts)."""

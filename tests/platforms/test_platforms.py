@@ -293,5 +293,70 @@ class Check(unittest.TestCase):
         self.assertEqual(stats["gone"]["unreachable"], 0)
 
 
+RUN = """
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: take Ubuntu 24.04 for the host's
+      ansible.builtin.set_fact: {ansible_distribution: Ubuntu, ansible_distribution_version: "24.04"}
+    - {include_role: {name: platforms}, vars: {platforms_role: sshd}}
+    - {include_role: {name: platforms}, vars: {platforms_role: chrony}}
+- hosts: all
+  gather_facts: false
+  pre_tasks:
+    - name: take a system deepops does not deploy to, which a host judged again would show
+      ansible.builtin.set_fact: {ansible_distribution_version: "22.04"}
+      when: inventory_hostname == 'ported'
+  roles:
+    - {role: platforms, vars: {platforms_role: fail2ban}}
+  tasks:
+    - {include_role: {name: platforms}, vars: {platforms_role: bmc_power, platforms_from_controller: true}}
+    - {include_role: {name: platforms}, vars: {platforms_role: sshd}}
+    - {include_role: {name: platforms}, vars: {platforms_role: journald}}
+    - {include_role: {name: platforms}, vars: {platforms_role: "{{ last }}"}}
+    - ansible.builtin.debug: {msg: went on}
+"""
+
+
+class OnceInARun(unittest.TestCase):
+    """A host is judged for the first managed role of a run, and the next ones are answered
+    from what was found: only a role that may be refused is judged again."""
+
+    def test_the_later_roles_read_what_the_first_found(self):
+        table = {k: {**v, "pending": ["late"]} for k, v in Filter.TABLE.items()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "play.yml").write_text(RUN)
+            hosts = {
+                "ported": {"last": "logind"},
+                "pending": {"last": "late"},
+                "unnamed": {},
+            }
+            (Path(tmp) / "inventory.yml").write_text(yaml.safe_dump({"all": {
+                "hosts": {n: {**v, "ansible_connection": "local"} for n, v in hosts.items()},
+                "vars": {"ansible_python_interpreter": sys.executable},
+            }}))  # fmt: skip
+            done = subprocess.run(
+                [str(Path(sys.executable).parent / "ansible-playbook"), "-i", f"{tmp}/inventory.yml",
+                 "-e", json.dumps({"deepops_platforms": table}), f"{tmp}/play.yml"],
+                env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), ANSIBLE_STDOUT_CALLBACK="json",
+                                   ANSIBLE_CONFIG=str(ROOT / "ansible.cfg")),
+                capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+        plays = json.loads(done.stdout[done.stdout.index("{") :])["plays"]
+        judged, went_on = {h: [] for h in hosts}, set()
+        for task in (t for play in plays for t in play["tasks"]):
+            for host, result in task["hosts"].items():
+                if "ported to" in task["task"]["name"] and not result.get("skipped"):
+                    judged[host].append((result.get("failed", False), result.get("msg", "")))
+                if result.get("msg") == "went on":
+                    went_on.add(host)
+        self.assertEqual(judged["ported"], [(False, "")] * 7, "not one judged again")
+        self.assertEqual([failed for failed, _ in judged["pending"]], [False] * 6 + [True])
+        self.assertIn("late is not yet ported", judged["pending"][-1][1])
+        self.assertTrue(judged["unnamed"][-1][0], "a role that names none is no role that was judged")
+        self.assertIn("'last' is undefined", judged["unnamed"][-1][1])
+        self.assertEqual(went_on, {"ported"})
+
+
 if __name__ == "__main__":
     unittest.main()
