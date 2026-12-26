@@ -337,6 +337,11 @@ upstreams:
         source: https://slurm.schedmd.com/accounting.html
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#cpus_held, roles/slurm/templates/etc/slurm/job_submit.lua.j2#counts_cpus]
         verdict: conforms
+      - id: held-settings
+        text: 'Licenses, AccountingStorageTRES and a partition''s AllowQos are read again by scontrol reconfigure, and slurmctld then registers a new license as a TRES with slurmdbd, so a site that holds Slurm back gets them without another version, as any setting the older release reads that takes effect by a reconfigure (slurm.conf(5): "unless otherwise noted"); DefaultQOS is read when slurmdbd starts, and slurmctld keeps its records for it meanwhile. Tried on 26.05.6 and 26.11.1 with a job running and one waiting: both were there afterwards. A counted TRES the settings lack would leave every later job''s record, so that is refused.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/tasks/settings.yml, plugins/filter/slurm_conf.py#slurm_conf_carry]
+        verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5

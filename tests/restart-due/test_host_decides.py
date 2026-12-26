@@ -27,7 +27,7 @@ RESTARTED = {
     "roles/fail2ban/tasks/present.yml: fail2ban": "the socket unit was read active",
     "roles/galera/tasks/main.yml: mariadb": "the server said it is in no cluster",
     "roles/job_scratch/tasks/present.yml: slurmd.service": "it started before the mount (_job_scratch_slurmd_older)",
-    "roles/slurm/tasks/controller.yml: slurmdbd": "the previous configuration, put back in the same step",
+    "roles/slurm/tasks/dbd_run.yml: slurmdbd": "the previous configuration, put back in the same step",
     "roles/slurm/tasks/controller_registered.yml: slurmctld": "slurmdbd was asked and holds no address for it",
     "roles/slurm/tasks/controller_restart.yml: slurmctld": "its restarts are held and staged by the role",
     "roles/slurm/tasks/slurmd_after_ctld.yml: slurmd": "its restarts are held and staged by the role",

@@ -81,9 +81,10 @@ class DbdHost(unittest.TestCase):
         tasks = {
             "roles/slurm/tasks/controller.yml": [
                 "Start mariadb", "Configure the accounting database",
-                "Setup slurm db user", "Configure slurmdbd.conf", "Start slurmdbd", "Wait for slurmdbd to be available",
+                "Setup slurm db user", "Configure slurmdbd.conf",
                 "Create cluster", "Create account", "Create users", "Converge Slurm accounting",
             ],
+            "roles/slurm/tasks/dbd_run.yml": ["Start slurmdbd", "Wait for slurmdbd to be available"],
             "roles/slurm/tasks/service-files.yml": ["Let slurmdbd finish a database conversion"],
             "roles/slurm/handlers/main.yml": ["Restart slurmdbd"],
         }  # fmt: skip
@@ -209,7 +210,7 @@ class FailoverDatabase(unittest.TestCase):
             self.assertIn(line, task["vars"]["_text"])
             for v, follows in ((failover_values("slurm", "s3"), True), (values("slurm", "ctl01"), False)):
                 self.assertEqual(render(task["vars"]["_follows"], v), follows, name)
-        for path in ("roles/slurm/tasks/controller.yml", "roles/slurm/tasks/convert.yml"):
+        for path in ("roles/slurm/tasks/dbd_run.yml", "roles/slurm/tasks/convert.yml"):
             task, _ = named(path, "Start slurmdbd")
             enabled = task["systemd_unit"]["enabled"]
             self.assertFalse(render(enabled, failover_values("slurm", "s2")), "the boot starts it nowhere")
@@ -245,7 +246,7 @@ class FailoverDatabase(unittest.TestCase):
         _task, whens = named("roles/slurm/tasks/convert.yml", "Start slurmdbd")
         for host, runs in (("s2", True), ("s1", False)):
             self.assertEqual(condition(list(whens), failover_values("slurm", host)), runs, host)
-        _task, whens = named("roles/slurm/tasks/controller.yml", "Start slurmdbd")
+        _task, whens = named("roles/slurm/tasks/dbd_run.yml", "Start slurmdbd")
         for host, runs in (("s2", True), ("s1", False)):
             v = failover_values("slurm", host, slurm_dbd_converting=True, slurm_accounting_file="",
                                 slurm_db_preview_pending=False, ansible_facts={"os_family": "Debian"})  # fmt: skip

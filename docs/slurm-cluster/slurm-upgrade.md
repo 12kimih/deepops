@@ -159,7 +159,25 @@ the whole deploy and the image build run in `slurm.yml`'s place:
 - node access: `/etc/localusers` and `pam_slurm_adopt`'s lines;
 - the submit policy (`job_submit.lua`), on the controllers after the nodes.
 
-None of it restarts anything: `slurmd` starts the scripts anew for each job, and `slurmctld`
+The settings of `slurm.conf`, `cgroup.conf` and `slurmdbd.conf` come by
+`playbooks/slurm-cluster/slurm-settings.yml` (`roles/slurm/tasks/settings.yml`), run by
+hand, before `slurm-people.yml` and `slurm-jobs.yml` where these count on one (a license,
+a partition's `AllowQos`, slurmdbd's `DefaultQOS`). It edits the files that run, and only
+where a setting is safe on the release that runs:
+
+- that release reads the key (`later` in `plugins/filter/slurm_parameters.json`);
+- a reconfigure takes it, slurmdbd's its restart, and it costs no job or state (the keys
+  `slurm.yml` refuses too);
+- it names no program, plugin, file, host, port or account, which Slurm's own deploy
+  brings, and deletes no records (slurmdbd's purges).
+
+The preview (`--check --diff`) lists each setting it changes and each it leaves, with why.
+`-e '{"slurm_settings_only": [Licenses, AllowQos]}'` takes those alone. The run compares
+the nodes, partitions and jobs slurmctld holds before and after, and puts the files back
+where they differ or a daemon does not run on them. The files before it stay beside the
+new ones as `*.before-settings`.
+
+None of `slurm-jobs.yml` restarts anything: `slurmd` starts the scripts anew for each job, and `slurmctld`
 reads a newer `job_submit.lua` at the next submission. It refuses a Slurm older than
 the scripts and the policy are written for (`_slurm_jobs_oldest`, `roles/slurm/vars/main.yml`), and
 it reads the `slurm.conf` that runs on the primary controller, which may be older than the
