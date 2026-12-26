@@ -130,6 +130,7 @@ impl Run<'_> {
             )));
         }
         self.open()?;
+        self.take_back()?;
         let begun = self.state.is_under_way();
         let title = &self.config.title;
         let line = if begun {
@@ -140,8 +141,11 @@ impl Run<'_> {
         self.say(&line)?;
         self.step(&format!("called off by {who}"))?;
         let (start, stands) = (&self.config.start, self.stands());
+        let notes = self.state.notes().join("; ");
+        let notes = Some(notes).filter(|notes| !notes.is_empty());
+        let notes = notes.map_or_else(String::new, |notes| format!(" Notes: {notes}."));
         self.call(&format!(
-            "Maintenance window {start} was called off by {who}: the cluster is open. {stands}"
+            "Maintenance window {start} was called off by {who}: the cluster is open. {stands}{notes}"
         ))?;
         let phase = if begun {
             Phase::Skipped

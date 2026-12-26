@@ -44,10 +44,12 @@ use std::time::Duration;
 use ct_cli::run_main;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::{self, Hold};
-use ct_sys::{accounts, output};
+use ct_sys::{accounts, output, signals};
 use ct_text::json::{Style, dumps};
 use ct_text::number;
 use ct_text::text::all_digits;
+use signal_hook::consts::SIGTERM;
+use signal_hook::low_level::emulate_default_handler;
 
 use config::Config;
 use run::Run;
@@ -120,7 +122,18 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
         output::say(USAGE);
         return ExitCode::from(CANNOT_RUN);
     };
-    run_main(NAME, || act(path, command, word))
+    run_main(NAME, || {
+        // A work takes back what it had begun, at a stop and at the end of the unit's time too.
+        signals::catch_terminate().map_err(|error| Failure::File { path: None, error })?;
+        let done = act(path, command, word);
+        if let Err(Failure::Stopped { signal }) = &done
+            && i32::from(*signal) == SIGTERM
+        {
+            // It ends as SIGTERM ends any program; it does not come back.
+            drop(emulate_default_handler(SIGTERM));
+        }
+        done
+    })
 }
 
 fn act(path: &str, command: Command, word: &str) -> Result<u8, Failure> {

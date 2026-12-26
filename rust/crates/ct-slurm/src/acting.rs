@@ -107,15 +107,6 @@ pub fn cancel_takes(slurm: &Slurm, job: &Json) -> Result<Vec<String>, Error> {
         .collect())
 }
 
-/// Writes the `AdminComment` of the job of a record.
-pub fn comment(slurm: &Slurm, job: &Json, text: &str) -> Result<String, Error> {
-    let (id, comment) = (
-        format!("JobId={}", address(job, On::Running)?),
-        format!("AdminComment={text}"),
-    );
-    slurm.run(&["scontrol", "update", &id, &comment])
-}
-
 /// Has Slurm judge anew the job of a record it judged never to run: that left it at priority 0,
 /// which no scheduling pass looks at. Any update of such a job drops the reason and gives its
 /// priority back; this one writes its comment as it is, and releases no hold.

@@ -253,7 +253,7 @@ def _hold(directory, who, held_by):
     """A state file asked for while another has it, and once it is free."""
     path, said = str(Path(directory, "a", "state.json")), []
     if held_by is not None:
-        with files.held(path, held_by), files.held(path, who, 0) as theirs:
+        with files.held(path, held_by, 0), files.held(path, who, 0) as theirs:
             said.append(theirs)
     with files.held(path, who, 0) as theirs:
         said.append(theirs)

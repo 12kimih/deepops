@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use ct_site::config::Kind;
 use ct_site::people::People;
 use ct_storage::private_dirs::{self, Moved, PARENT};
-use ct_sys::exits::Failure;
+use ct_sys::exits::{Failure, reason};
 use ct_text::Json;
 use ct_text::json::Map;
 use ct_text::text::strip;
@@ -169,12 +169,10 @@ impl Private {
                     .to_owned(),
             ));
         }
-        // BUG(port): SIGTERM (a reboot, a stop of the unit) ends the program inside the switch, the
-        // settings on and the entries not moved; Ctrl-C alone is seen between two steps.
         let mut switch = Switch::Untouched;
         let done = self.switch(run, label, &leave, &mut switch);
         if switch == Switch::On {
-            private_dirs::deactivate(self.file())?;
+            self.take_back(run, label)?;
         }
         match done {
             // What the window may not take, or a file refuses, leaves the work undone.
@@ -182,6 +180,32 @@ impl Private {
             Err(Stop::Failed(why)) if !Stop::is_last(&why) => Err(Stop::Skip(ended::words(&why))),
             done => done,
         }
+    }
+
+    /// The settings gone, said when they could not be: never in place of what cut the work short,
+    /// which is what the administrators need first.
+    fn take_back(&self, run: &mut Run<'_>, label: &str) -> Result<(), Failure> {
+        let Err(Failure::File { error, .. }) = private_dirs::deactivate(self.file()) else {
+            return Ok(());
+        };
+        run.note(&format!(
+            "{label}: {} could not be removed ({}): each login opens on its own directories, whose \
+             entries did not all move; remove it by hand",
+            self.settings.file,
+            reason(&error)
+        ))
+    }
+
+    /// A run that was killed, or cut off by a reboot, took nothing back itself: with its mark still
+    /// there and the settings on, every login opened on an instance its entries had not reached.
+    pub(super) fn finish(&self, run: &mut Run<'_>, label: &str) -> Result<(), Failure> {
+        if !run.has_begun(label) || !self.is_done() {
+            return Ok(());
+        }
+        run.note(&format!(
+            "{label}: cut short before every entry had moved: the settings taken back"
+        ))?;
+        self.take_back(run, label)
     }
 
     fn switch(

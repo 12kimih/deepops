@@ -161,6 +161,9 @@ Three parts of the judge are for what a run of one program with its files cannot
   time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
   that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
   then live ten times as fast, each limit still met before or after the same things.
+- **Several asked at once**: which call came first says nothing where a program asks several hosts at a
+  time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
+  answers by whom it is asked for, not by its turn.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
@@ -344,7 +347,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | slurm_backup, ldap_backup: "timed out after 0.99995 seconds" where nothing is captured | what was left when the wait began | "after 1 seconds" | - |
 | slurm_backup: the restore test of a bz2 or xz archive | opens it | "file could not be opened successfully" | the program writes gzip alone |
 | package_mirror: extended attributes of the metadata | copied | not copied | the hosts read the mirror by path and nothing sets any; labels and default ACLs are inherited from the directory. Not tried on a host with SELinux |
-| node_recovery: an address past ASCII | looked up in its IDNA form | the run ends with an error and cycles nothing | no node has one, and the error is the safe side |
+| node_recovery: an address past ASCII, or with a part that is empty or too long | looked up in its IDNA form, or refused in the codec's words | asked for as it is, in the C library's words | no node has one; either way it is left alone |
+| slurm_backup, ldap_backup: a dead run's directory that cannot be removed | a line for each entry that stays | one line, for the first | the run goes on either way |
 | maintenance_window: why a rehearsal cannot read the live config | the Python's words | other words | - |
 | rolling_updates: an answer of Prometheus' of success without a result | a traceback | the updates are unknown | as the first row |
 | status_mail: a mail server's refusal | with the name of Python's exception class (`SMTPDataError: (552, b'too big')`) | without it | as the first row |

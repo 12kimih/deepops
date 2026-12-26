@@ -6,6 +6,7 @@ mod hand;
 mod moving;
 pub(super) mod private;
 
+use ct_sys::exits::Failure;
 use ct_text::Json;
 
 use super::config;
@@ -126,6 +127,14 @@ impl Work {
             Work::Moving(work) => work.refusals(),
             Work::Private(work) => work.refusals(),
             Work::Hand(_) => Vec::new(),
+        }
+    }
+
+    /// Takes back what a run of it that was cut off left on.
+    pub(super) fn finish(&self, run: &mut Run<'_>) -> Result<(), Failure> {
+        match self {
+            Work::Private(work) => work.finish(run, &self.label()),
+            Work::Moving(_) | Work::Hand(_) => Ok(()),
         }
     }
 
