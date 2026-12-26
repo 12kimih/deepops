@@ -73,9 +73,11 @@ kill "$watcher"
             self.assertEqual(self.run_step("echo fine; sleep 1.5", limit), ("ok", "fine\n", True))
 
     def test_a_step_past_its_limit_that_still_works_is_left_to_finish(self):
-        # A loaded host makes a working step slow, not stuck: it uses CPU all along.
-        busy = "end=$((SECONDS + 4)); while [ $SECONDS -lt $end ]; do :; done; echo done"
-        self.assertEqual(self.run_step(busy, 1, stall=2), ("ok", "done\n", True))
+        # A loaded host makes a working step slow, not stuck: it uses CPU all along. One that
+        # used none would be ended before its end (1 s and the stall); a stall of 2 s was
+        # taken for one on a node where the step got no CPU for so long.
+        busy = "end=$((SECONDS + 9)); while [ $SECONDS -lt $end ]; do :; done; echo done"
+        self.assertEqual(self.run_step(busy, 1, stall=6), ("ok", "done\n", True))
 
     def test_a_step_that_works_forever_ends_at_the_hard_limit(self):
         status, log, timed = self.run_step("while :; do :; done", 1, stall=60, hard=3)

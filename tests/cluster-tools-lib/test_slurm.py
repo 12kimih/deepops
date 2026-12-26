@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import time
 import unittest
@@ -15,6 +16,14 @@ from cluster_tools import slurm  # noqa: E402
 
 def value(n):
     return {"set": True, "infinite": False, "number": n}
+
+
+def setUpModule():
+    # A host of a cluster has the share of Slurm's replies, which load() asks first: these
+    # tests are answered by their stand-ins alone.
+    off = mock.patch.dict(os.environ, {slurm.SHARE_ENV: ""})
+    off.start()
+    unittest.addModuleCleanup(off.stop)
 
 
 class HostlistTests(unittest.TestCase):
