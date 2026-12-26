@@ -60,6 +60,13 @@ class Bans(unittest.TestCase):
         with self.assertRaises(bans.Error):
             bans.ban(["192.0.2.0/24"], run)
 
+    def test_an_ipv4_address_written_as_ipv6_is_the_ipv4_one(self):
+        """The cluster's own address so written was in none of the ignored networks, and
+        `set sshd banip` bans the ignored too."""
+        run = fake({("get", "sshd", "ignoreip"): "`- 198.51.100.0/24\n", ("unban", "192.0.2.7"): "1\n"})
+        self.assertEqual(bans.ban(["::ffff:198.51.100.9", "::FFFF:c633:6409"], run), {"banned": []})
+        self.assertEqual(bans.unban("::ffff:192.0.2.7", run), {"ip": "192.0.2.7", "unbanned": 1})
+
     def test_the_bot_key_may_ask_only_for_these(self):
         self.assertEqual(bans.served("unban 192.0.2.7"), ["cluster-bans", "unban", "192.0.2.7"])
         self.assertEqual(bans.served("list"), ["cluster-bans", "list"])
