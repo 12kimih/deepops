@@ -17,7 +17,6 @@ use ct_text::i18n::{Language, say};
 use ct_text::number::{general, truncate};
 use indexmap::IndexMap;
 
-use crate::idle::Unmeasured;
 use crate::rules::{self, Part, Row, State, Unread};
 
 /// Each job's disk time a second there, by node: an estimate.
@@ -360,10 +359,15 @@ fn highest(prometheus: &Prometheus, record: &str) -> Result<Option<f64>, Error> 
 }
 
 impl Judged {
+    /// The share alone, for a reader that says nothing of the nodes; None as for [`Judged::read`].
+    pub fn share(prometheus: &Prometheus) -> Result<Option<f64>, Error> {
+        highest(prometheus, JUDGED)
+    }
+
     /// As Prometheus' rule has it; None where its rules are older than this and say nothing of
     /// who holds a disk. One node where they predate the count.
     pub fn read(prometheus: &Prometheus) -> Result<Option<Self>, Error> {
-        let Some(share) = highest(prometheus, JUDGED)? else {
+        let Some(share) = Judged::share(prometheus)? else {
             return Ok(None);
         };
         let slow_nodes = highest(prometheus, JUDGED_NODES)?.map_or(1, truncate);
@@ -695,7 +699,7 @@ impl Levels<'_> {
 /// they held it within the rule's window. Their logins on the nodes the hourly run names
 /// processes on count toward a cancel as their jobs do: which process it will be is that run's
 /// to say.
-pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unmeasured> {
+pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let rule = asked.part("io").filter(|rule| rule.get("mounts").truthy());
     let Some(rule) = rule else {

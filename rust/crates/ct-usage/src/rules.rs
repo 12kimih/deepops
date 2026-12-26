@@ -4,19 +4,28 @@
 //! The thresholds are the settings the enforcers read, in the rules file of every node. A part
 //! the site does not run is not in it, and its rule is off.
 
+mod jobs;
+mod login;
+mod overview;
 mod row;
+mod told;
 
 use std::io;
 
 use ct_prom::Prometheus;
 use ct_site::Site;
-use ct_site::rules::NEAR;
+use ct_site::rules::{NEAR, by_id};
 use ct_slurm::Slurm;
+use ct_sys::exits::Failure;
 use ct_text::Json;
-use ct_text::i18n::Language;
+use ct_text::i18n::{Language, say};
 use ct_text::json::Map;
 
+pub use jobs::{queued, running};
+pub use login::login;
+pub use overview::{Measured, overview};
 pub use row::{NOTHING, Part, Row, State, document, exit_status, grouped};
+pub use told::{membership, scratch};
 
 /// Who the rules are measured for, by what, and in whose language.
 #[derive(Clone, Copy)]
@@ -41,61 +50,79 @@ impl<'a> Asked<'a> {
     }
 }
 
-/// Why a rule's source gave nothing, as the person who reads it is told: never the error
-/// itself, with its number, path or address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why a rule was not measured.
+///
+/// In a list of rules it is said as a short reason, never the error itself with its number, path
+/// or address. A command about this rule alone ends with its source's own words ([`Failure`]).
+#[derive(Debug)]
 pub enum Unread {
-    Slurm,
-    Prometheus,
+    Slurm(ct_slurm::Error),
+    Prometheus(ct_prom::api::Error),
     /// No Prometheus is named to ask.
     NoPrometheus,
-    /// A file this account may not read.
-    Forbidden,
-    NoFile,
+    /// A file, or what this account may read of it.
+    File(Failure),
+    /// A cleanup that has not run for days.
+    Silent,
     Other,
 }
 
 impl Unread {
-    /// The message, for [`Row::unknown`].
-    pub fn why(self) -> &'static str {
+    /// The reason, a message for [`Row::unknown`].
+    pub fn why(&self) -> &'static str {
+        let kind = match self {
+            Unread::File(Failure::File { error, .. }) => Some(error.kind()),
+            _ => None,
+        };
+        match (self, kind) {
+            (Unread::Slurm(_), _) => "Slurm 응답 없음",
+            (Unread::Prometheus(_), _) => "Prometheus 응답 없음",
+            (Unread::NoPrometheus, _) => "Prometheus 주소 없음",
+            (Unread::Silent, _) => "정리 작업 이틀 넘게 미실행",
+            (_, Some(io::ErrorKind::PermissionDenied)) => "이 계정으로 읽기 불가",
+            (_, Some(io::ErrorKind::NotFound)) => "이 노드에 파일 없음",
+            _ => "확인 실패",
+        }
+    }
+
+    /// The rule as unknown where no source failed: none to ask, or one that says nothing of now.
+    /// Else the failure, which ends a command that stands on this source.
+    pub fn row(self, language: Language, rule: &'static str) -> Result<Row, Failure> {
         match self {
-            Unread::Slurm => "Slurm 응답 없음",
-            Unread::Prometheus => "Prometheus 응답 없음",
-            Unread::NoPrometheus => "Prometheus 주소 없음",
-            Unread::Forbidden => "이 계정으로 읽기 불가",
-            Unread::NoFile => "이 노드에 파일 없음",
-            Unread::Other => "확인 실패",
+            Unread::NoPrometheus | Unread::Silent => Ok(Row::unknown(language, rule, self.why())),
+            failed => Err(failed.into()),
         }
     }
 }
 
 impl From<ct_slurm::Error> for Unread {
-    fn from(_: ct_slurm::Error) -> Self {
-        Unread::Slurm
+    fn from(error: ct_slurm::Error) -> Self {
+        Unread::Slurm(error)
     }
 }
 
 impl From<ct_prom::api::Error> for Unread {
-    fn from(_: ct_prom::api::Error) -> Self {
-        Unread::Prometheus
+    fn from(error: ct_prom::api::Error) -> Self {
+        Unread::Prometheus(error)
     }
 }
 
-impl From<io::Error> for Unread {
-    fn from(error: io::Error) -> Self {
-        match error.kind() {
-            io::ErrorKind::PermissionDenied => Unread::Forbidden,
-            io::ErrorKind::NotFound => Unread::NoFile,
-            _ => Unread::Other,
-        }
+impl From<Failure> for Unread {
+    fn from(failure: Failure) -> Self {
+        Unread::File(failure)
     }
 }
 
-impl From<ct_site::config::Error> for Unread {
-    fn from(error: ct_site::config::Error) -> Self {
-        match error {
-            ct_site::config::Error::Unread { error, .. } => error.into(),
-            ct_site::config::Error::Wrong { .. } => Unread::Other,
+/// The source's own words, for a command that stands on it.
+impl From<Unread> for Failure {
+    fn from(why: Unread) -> Self {
+        match why {
+            Unread::Slurm(error) => error.into(),
+            Unread::Prometheus(error) => error.into(),
+            Unread::File(failure) => failure,
+            Unread::NoPrometheus | Unread::Silent | Unread::Other => {
+                Failure::NoAnswer(why.why().to_owned())
+            }
         }
     }
 }
@@ -119,4 +146,20 @@ pub fn near(rules: &Map) -> f64 {
         .get("warn_fraction")
         .and_then(Json::as_float)
         .unwrap_or(NEAR)
+}
+
+/// So many of what is counted one by one.
+fn pieces(language: Language, n: i64) -> String {
+    say(language, "{n:,}개").replace("{n:,}", &ct_text::number::grouped(n))
+}
+
+/// The page of a rule in the user docs, "" where the site publishes none.
+pub fn doc_link(site: &Site, rule: &str) -> String {
+    let docs = site.get("docs_url").text();
+    match by_id(rule) {
+        Some(rule) if !docs.is_empty() => {
+            format!("{}/{}", docs.trim_end_matches('/'), rule.anchor)
+        }
+        _ => String::new(),
+    }
 }

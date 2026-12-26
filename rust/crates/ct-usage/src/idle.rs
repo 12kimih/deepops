@@ -11,9 +11,8 @@ use ct_site::facts::Site;
 use ct_slurm::gres;
 use ct_slurm::jobs::{label, waiting};
 use ct_slurm::order::gpu_place;
-use ct_slurm::read::{self, Kind, num};
+use ct_slurm::read::{Kind, Reply, num};
 use ct_slurm::states::JobState;
-use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::i18n::{Language, say};
 use ct_text::number::{float, general, parse_int, truncate};
@@ -43,6 +42,10 @@ pub struct Job {
     pub running: bool,
     pub partition: String,
     pub qos: String,
+    /// Which run of its number this is: when it started, None where Slurm does not say, and when
+    /// it was last suspended or resumed, 0 for never.
+    pub start: Option<i64>,
+    pub resumed: i64,
     /// Seconds since it started.
     pub runtime: f64,
     /// Seconds it has been able to compute without a break: since its start, or since it was
@@ -69,7 +72,8 @@ pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>)
     let mut queued: IndexMap<String, Waiting> = IndexMap::new();
     for job in records {
         let text = |field| job.get(field).text().to_owned();
-        let time = |field| num(job.get(field)).filter(|&time| time != 0).map(float);
+        let known = |field| num(job.get(field)).filter(|&time| time != 0);
+        let time = |field| known(field).map(float);
         let flags = job.get("job_state");
         if JobState::of(flags).holds() {
             let held = gres::of_job(job);
@@ -92,6 +96,8 @@ pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>)
                 running: flags.items().iter().any(|flag| flag.text() == "RUNNING"),
                 partition: text("partition"),
                 qos: text("qos"),
+                start: known("start_time"),
+                resumed: known("suspend_time").unwrap_or(0),
                 runtime: (now - start).max(0.0),
                 awake: (now - start.max(resumed)).max(0.0),
                 gpus: held.into_iter().map(gpu).collect(),
@@ -175,16 +181,19 @@ impl Measured {
             "count_over_time((host_gpu:fault:bool == 0)[{window}s:1m])"
         ))?;
         let faulty = get(&format!("max_over_time(host_gpu:fault:bool[{window}s])"))?;
+        let recent = get("100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")?;
         let known =
             |figures: &Figures, gpu: &Gpu| figures.get(gpu).is_some_and(|n| *n >= enough(window));
         highest.retain(|gpu, _| {
             known(&minutes, gpu)
                 && known(&healthy, gpu)
-                && faulty.get(gpu).is_none_or(|fault| *fault == 0.0)
+                && faulty.get(gpu).is_some_and(|fault| *fault == 0.0)
+                // An exporter silent at the window's end hides a job that has begun to use it.
+                && recent.contains_key(gpu)
         });
         Ok(Measured {
             highest,
-            recent: get("100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")?,
+            recent,
             memory_gib: get("DCGM_FI_DEV_FB_USED_BYTES / 2^30")?,
         })
     }
@@ -347,38 +356,11 @@ pub fn words(hours: f64, threshold: f64, language: Language) -> String {
         .replace("{util}", &at_most(threshold, language))
 }
 
-/// A rule nobody could measure: the source that did not answer, in its own words.
-#[derive(Debug, thiserror::Error)]
-pub enum Unmeasured {
-    #[error(transparent)]
-    Prometheus(#[from] Error),
-    #[error(transparent)]
-    Slurm(#[from] read::Error),
-}
-
-impl From<Unmeasured> for Unread {
-    fn from(error: Unmeasured) -> Self {
-        match error {
-            Unmeasured::Prometheus(error) => error.into(),
-            Unmeasured::Slurm(error) => error.into(),
-        }
-    }
-}
-
-impl From<Unmeasured> for Failure {
-    fn from(error: Unmeasured) -> Self {
-        match error {
-            Unmeasured::Prometheus(error) => error.into(),
-            Unmeasured::Slurm(error) => error.into(),
-        }
-    }
-}
-
 const RULE: &str = "gpu-idle";
 
 /// The person's running GPU jobs that the hourly run would call idle, and whether the cancel
-/// takes them.
-pub fn measure(asked: &Asked<'_>) -> Result<Row, Unmeasured> {
+/// takes them; from the jobs a caller has read already, or read here.
+pub fn measure(asked: &Asked<'_>, listed: Option<&Reply>) -> Result<Row, Unread> {
     let language = asked.language;
     let Some(rule) = asked.part("gpu_idle") else {
         return Ok(Row::off(language, RULE));
@@ -399,7 +381,14 @@ pub fn measure(asked: &Asked<'_>) -> Result<Row, Unmeasured> {
         "" => "off",
         cancel => cancel,
     };
-    let (mut mine, _) = jobs(asked.slurm.load(Kind::JobsDetail)?.records(), asked.now);
+    let own;
+    let listed = if let Some(listed) = listed {
+        listed
+    } else {
+        own = asked.slurm.load(Kind::JobsDetail)?;
+        &own
+    };
+    let (mut mine, _) = jobs(listed.records(), asked.now);
     mine.retain(|job| job.user == asked.user && !job.gpus.is_empty());
     let limit = words(hours, threshold, language);
     if mine.is_empty() {

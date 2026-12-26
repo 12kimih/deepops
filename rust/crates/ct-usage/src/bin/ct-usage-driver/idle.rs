@@ -4,6 +4,7 @@ use ct_site::facts::Site;
 use ct_slurm::read::{Kind, Reply, parse};
 use ct_text::Json;
 use ct_text::json::{Style, dumps, object};
+use ct_text::number::float;
 use ct_usage::idle::{
     Figures, Found, Gpu, Job, Measured, Rule, at_most, idle_for, idle_now, jobs, judge, reach,
     words,
@@ -27,7 +28,8 @@ fn figures(figures: &Figures) -> Json {
     Json::Map(named.collect())
 }
 
-fn job(job: &Job, found: Option<&Found>) -> Json {
+fn job(job: &Job, found: Option<&Found>, now: f64) -> Json {
+    let start = job.start.map_or(now, float);
     let mut fields: Vec<(&str, Json)> = vec![
         ("id", job.id.as_str().into()),
         ("label", job.label.as_str().into()),
@@ -37,6 +39,10 @@ fn job(job: &Job, found: Option<&Found>) -> Json {
         ("qos", job.qos.as_str().into()),
         ("runtime", job.runtime.into()),
         ("awake", job.awake.into()),
+        (
+            "run",
+            Json::List(vec![start.into(), float(job.resumed).into()]),
+        ),
         ("gpus", list(&job.gpus, gpu)),
         ("gpu_type", job.gpu_type.as_str().into()),
     ];
@@ -75,7 +81,7 @@ fn listed(call: &Call<'_>) -> Answer {
         (user, object(entry))
     });
     Ok(Json::List(vec![
-        list(&holding, |one| job(one, None)),
+        list(&holding, |one| job(one, None, call.float(1))),
         Json::Map(queued.collect()),
     ]))
 }
@@ -108,7 +114,7 @@ fn hourly(call: &Call<'_>) -> Answer {
     let idle: Vec<(&Job, &Found)> = idle.map(|(job, found)| (*job, found)).collect();
     let held = idle_for(&idle, &prometheus, rule, call.whole(5)).map_err(|why| why.0)?;
     Ok(Json::List(vec![
-        list(&judged, |(one, found)| job(one, Some(found))),
+        list(&judged, |(one, found)| job(one, Some(found), call.float(1))),
         Json::Map(
             held.into_iter()
                 .map(|(id, seconds)| (id, seconds.into()))

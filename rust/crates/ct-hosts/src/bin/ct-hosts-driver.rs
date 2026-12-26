@@ -5,24 +5,19 @@
 //! same names.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::process::ExitCode;
 
 use ct_hosts::login_procs::{
-    Before, Named, Process, Sampled, describe, devices, end, named, remember, sample, slice_bytes,
+    Before, Named, Process, Sampled, describe, device_of, devices, end, named, remember, sample,
+    slice_bytes,
 };
 use ct_sys::output;
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
 
 const PROC: &str = "/proc";
-
-fn device_of(mount: &str) -> Option<u64> {
-    fs::metadata(mount).ok().map(|own| own.dev())
-}
 
 fn number(value: Option<i64>) -> Json {
     value.into()
@@ -107,7 +102,7 @@ fn answer(name: &str, arguments: &[Json]) -> Json {
             describe(proc_root, pid).map_or(Json::Null, described)
         }
         "sample" => {
-            let device = at(1).as_str().and_then(device_of);
+            let device = at(1).as_str().and_then(|mount| device_of(Path::new(mount)));
             let found = sample(whole(0), proc_root, device);
             Json::Map(
                 found
@@ -139,7 +134,10 @@ fn answer(name: &str, arguments: &[Json]) -> Json {
             let mount = at(0).text();
             let found = devices(Path::new(mount), Path::new(at(1).text()));
             found.map_or(Json::Null, |(device, disk)| {
-                Json::List(vec![(device_of(mount) == Some(device)).into(), disk.into()])
+                Json::List(vec![
+                    (device_of(Path::new(mount)) == Some(device)).into(),
+                    disk.into(),
+                ])
             })
         }
         "end" => match end(at(0).text(), whole(1), proc_root) {

@@ -27,5 +27,6 @@ pub const PROGRAMS: &[Program] = &[
     Program { name: "banner", main: banner::main },
     Program { name: "qos", main: qos::main },
     Program { name: "ssh_rate", main: ssh_rate::main },
+    Program { name: "submit_holds", main: submit_holds::main },
     Program { name: "usage", main: usage::main },
 ];

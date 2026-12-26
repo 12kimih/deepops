@@ -14,6 +14,7 @@
   tags:
     - docker-socket-group
   roles:
+    - role: deploy_defaults
     - role: proxy_defaults
     - role: directory_defaults  # docker_socket_group
     - role: docker_socket_group

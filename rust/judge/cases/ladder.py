@@ -46,10 +46,11 @@ def cases():
     ):
         out.append(driven(f"due: {name}", "due", {"since": since}, NOW, after))
 
-    def cancel(name, before, after=None, job_id="100", label=None, user=None, **files):
+    def cancel(
+        name, before, after=None, job_id="100", label=None, user=None, waiting=False, same=None, **files
+    ):
         whole = {
             "slurm/scontrol.jobs": before if isinstance(before, str) else reply(before),
-            "slurm/scontrol.update": "",
             "slurm/scontrol.config": "SelectType = x\n",
             **files,
         }
@@ -63,6 +64,8 @@ def cases():
                 "gpu-idle",
                 label,
                 user,
+                waiting,
+                same,
                 fakes="reports",
                 files={k: v for k, v in whole.items() if v is not None},
             )
@@ -106,8 +109,39 @@ def cases():
     cancel("the person's own", [record(100, "RUNNING", user_name="alice")], [gone], user="alice")
     cancel("another person's", [record(100, "RUNNING", user_name="bob")], user="alice")
     cancel("nobody's", [record(100, "RUNNING", user_name="")], user="alice")
-    cancel("no mark", [plain], [gone], **{"slurm/scontrol.update": None})
-    cancel("no cancel", [plain], **{"slurm/scancel": "scancel: error: Access/permission denied\n"})
+    # What the caller judged, told by the record: the same run, or no longer.
+    cancel("one still as judged", [plain], [gone], same=True)
+    cancel("one not as judged", [plain], [gone], same=False)
+    cancel("one that ended, as judged", [record(100, "COMPLETED")], [gone], same=True)
+    # A rule on what waits.
+    waits = record(100, "PENDING")
+    never = record(100, "PENDING", array=100, tasks="5-9%2")
+    cancel("one that waits, for a rule on those", [waits], [gone], waiting=True)
+    cancel("one that waits and is not as judged", [waits], [gone], waiting=True, same=False)
+    cancel("one that runs, for a rule on what waits", [plain], [gone], waiting=True)
+    cancel("one that waits and goes on", [waits], [waits], waiting=True)
+    cancel("one that waits and began meanwhile", [waits], [plain], waiting=True)
+    ended = record(100, "CANCELLED", array=100, tasks="")
+    for name, job_id, job in (
+        ("by the array's number", "100", never), ("by their list", "100_[5-9%2]", never), ("whose list is cut short", "100", record(100, "PENDING", array=100, tasks="5-9,...")), ("of a step", "100", record(100, "PENDING", array=100, tasks="1-9:2")),
+        ("without a list", "100", record(100, "PENDING", array=100, tasks="")),
+    ):  # fmt: skip
+        cancel(f"tasks not started, {name}", [job], [ended], job_id=job_id, waiting=True)
+    # By the name every series has for it.
+    cancel(
+        "a task by its name alone",
+        [task, record(103, "RUNNING", array=100, task=4)],
+        [record(103, "CANCELLED", array=100, task=4)],
+        job_id="100_4",
+    )
+    cancel("a name nobody has", [task], job_id="100_9")
+    cancel("a name of no number", [task], job_id="x")
+    refused = {"slurm/scancel": "scancel: error: Access/permission denied\n"}
+    cancel("no cancel", [plain], **refused)
+    cancel("no cancel, and nobody can tell", [plain], "not json", **refused)
+    cancel("a refusal, and gone all the same", [plain], [gone], **refused)
+    cancel("a refusal, and ended by itself", [plain], [record(100, "COMPLETED")], **refused)
+    cancel("no client to cancel with", [waits], **refused, waiting=True)
     cancel("no answer", "", **{"slurm/scontrol.jobs": None})
     cancel("no answer afterwards", [plain], "not json")
     return out
@@ -124,9 +158,21 @@ BREAKS = [
     (L, "now - record[\"since\"] >= after", "now - record[\"since\"] > after"),
     (L, "if label is not None and slurm.job_label(job) != label:", "if False:"),
     (L, "if user is not None and job.get(\"user_name\") != user:", "if False:"),
-    (L, "        slurm.address(job)  # refuses the record of tasks not started\n", ""),
-    (L, "        if more:\n", "        if False:\n"),
-    (L, "{\"RUNNING\", \"SUSPENDED\"} & set", "{\"RUNNING\"} & set"),
-    (L, "    if job_holds(state):\n", "    if False:\n"),
+    (L, "    slurm.address(job, waiting)  # refuses the record of tasks not started\n", ""),
+    (L, "    if more:\n", "    if False:\n"),
+    (L, "else {\"RUNNING\", \"SUSPENDED\"}", "else {\"RUNNING\"}"),
+    (L, "judged = {\"PENDING\"} if waiting", "judged = {\"PENDING\", \"RUNNING\"} if waiting"),
+    (L, " or (same and not same(job))", ""),
+    (L, "slurm.job_records(job_id, run, \"jobs_detail\" if same else \"jobs\")", "slurm.job_records(job_id, run)"),
+    (L, "job = slurm.named(job_id,", "job = slurm.with_id(job_id,"),
+    (L, "slurm.with_id(job[\"job_id\"], slurm.job_records(job_id, run))", "slurm.with_id(job_id, slurm.job_records(job_id, run))"),
+    (L, "failures += [refused] if refused else []", "pass"),
+    (L, "        return None\n", "        return False\n"),
+    (L, "    if job_holds(state) or \"PENDING\" in state:\n", "    if job_holds(state):\n"),
+    (L, "    if job_holds(state) or \"PENDING\" in state:\n", "    if \"PENDING\" in state:\n"),
+    (L, "failures.append(refused or f\"scancel", "failures.append(f\"scancel"),
     (L, "    if \"CANCELLED\" in state:\n        return True\n", "    return True\n"),
+    ("slurm", "f\"--admin-comment={text}\", ", ""),
+    ("slurm", "re.fullmatch(r\"[0-9,:-]+\", tasks)", "tasks"),
+    ("slurm", "number = re.match(r\"\\d*\", str(job_id))[0] or str(job_id)", "number = str(job_id)"),
 ]  # fmt: skip

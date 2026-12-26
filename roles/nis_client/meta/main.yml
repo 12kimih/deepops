@@ -3,6 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: nis_client}
   - role: directory_defaults  # nis_domain, nis_server, directory_remove_caches
+  - role: deploy_defaults  # what directory_defaults, people_defaults and shared_space_defaults read of it
 
 galaxy_info:
   namespace: deepops

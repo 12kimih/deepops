@@ -6,6 +6,7 @@ dependencies:
   - role: system_accounts  # system_accounts: the IDs a person may not take
   - role: prometheus_paths  # node_exporter_prom_keep_dir: the due files' textfile
   - role: deepops_paths  # deepops_selinux
+  - role: deploy_defaults  # what people_defaults and prometheus_paths read of it
 
 galaxy_info:
   namespace: deepops

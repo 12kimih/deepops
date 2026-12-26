@@ -260,6 +260,26 @@ facts are kept with the run. Test playbooks (`scripts/check.sh`,
 `scripts/deepops/molecule.py`) leave no record: they point `ANSIBLE_CALLBACK_PLUGINS`
 at an empty directory.
 
+### What a task costs the controller
+
+A task that does nothing on a host still costs the controller its variables, and over
+many hosts that is most of what a deploy that changes little waits for. Two things made
+it dear, and each has a guard:
+
+- **A setting is worked out again at every mention.** Ansible keeps no answer between
+  two mentions of a variable, nor between tasks. A setting whose expression walks every
+  host is paid for each time something that contains it is named. Have the filter answer
+  in one pass over the hosts (`component_hosts` in `plugins/filter/components.py`), or
+  settle the value once in a task. `tests/setting-cost` counts what one mention of each
+  role setting of the Slurm deploy reads and refuses a dear one;
+  `SETTING_COST_SAY=1` prints the dearest.
+- **A role's settings are put together for each host of each task**, once for every way
+  its dependencies lead to a role. A role of settings that names another one is paid for
+  many times by every role above both, so the largest, `deploy_defaults`, is not named by
+  a role that only holds settings: what uses such a role names it, a role in its
+  `meta/main.yml`, a play in its `roles:`. `tests/role-dependencies` holds both sides of
+  that, and refuses a role whose dependencies lead to its settings by too many ways.
+
 ## Ansible Usage
 
 _Create server inventory_

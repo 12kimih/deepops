@@ -111,12 +111,13 @@ from . import (
     rules,
     scratch_space,
     site_usage,
+    slurm,
     ssh_rate,
     usage_bill,
     vocab,
 )
 from .config import ConfigError
-from .files import write_atomic, write_textfile
+from .files import count_in_textfile, write_atomic, write_textfile
 from .prom import key as prom_key
 from .prom import render as prom_render
 from .prometheus import Prometheus
@@ -232,6 +233,7 @@ def parse_jobs(data, now):
                     "qos": job.get("qos", ""),
                     "runtime": max(0, now - start),
                     "awake": max(0, now - max(start, resumed)),
+                    "run": [start, resumed],  # which run of the id this is (as_judged)
                     "gpus": gpus,
                     "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
                 }
@@ -302,7 +304,9 @@ def collect_gpus(prom, window):
     judge: seen through the window, and known to have had no fault in it
     (host_gpu:fault:bool, rules/gpu.yml: the alerts on a GPU's own hardware). Nobody is
     held to using a GPU that overheats or failed; one whose health is unknown is not
-    judged either. A GPU repaired is judged again by itself, a window later."""
+    judged either, nor one with no figure of the last ten minutes: SEEN leaves out as much
+    as a tenth of the window, and an exporter silent at its end hides a job that has begun
+    to use its GPU. A GPU repaired is judged again by itself, a window later."""
     # max_over_time takes whatever samples there are: after an exporter's outage the last
     # minutes stood for the whole window. A GPU seen too little has no data, never idle.
     minutes = per_gpu(
@@ -315,13 +319,16 @@ def collect_gpus(prom, window):
     # GPU would read as healthy meanwhile.
     healthy = per_gpu(prom, f"count_over_time((host_gpu:fault:bool == 0)[{window}s:1m])")
     fault = per_gpu(prom, f"max_over_time(host_gpu:fault:bool[{window}s])")
+    recent = per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")
     return {
         "util_max": {
             g: v
             for g, v in peaks.items()
-            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * max(window // 60, 1) and not fault.get(g)
+            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * max(window // 60, 1)
+            and fault.get(g) == 0
+            and g in recent
         },
-        "util": per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])"),
+        "util": recent,
         "mem_gib": per_gpu(prom, "DCGM_FI_DEV_FB_USED_BYTES / 2^30"),
     }
 
@@ -819,6 +826,22 @@ def gpus_text(gpus):
     return "; ".join(f"{escape(h)} GPU {', '.join(i)}" for h, i in hosts.items())
 
 
+def as_judged(j):
+    """What a cancel of J asks of the job's record right before it (ladder.cancel SAME): that
+    this is still the run the rule judged (its start, and its last resume), computing, and
+    holding the GPUs it left idle. A job requeued, suspended or resized since then keeps its
+    id, and nobody measured what it is now: it is left for the next run to judge."""
+
+    def same(record):
+        for found in parse_jobs({"jobs": [record]}, 0)[0]:
+            if found["running"] and found["run"] == j["run"] and set(j["idle_on"]) <= set(found["gpus"]):
+                return True
+        journal(f"left {j['label']} of {j['user']} alone (gpu-idle): it is not the run or the GPUs judged")
+        return False
+
+    return same
+
+
 def idle_measured(j, cfg, now):
     """What was measured of J, a job cancelled for leaving its GPUs idle, a level under
     its line: how many of its GPUs were idle and how long by the rule's own clock (its
@@ -1187,6 +1210,7 @@ CONFIG_KEYS = {
 # No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
 # No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
+# No rejudged_textfile: the jobs Slurm took back into its queue are not counted (judged_again).
 # No bill: no usage bill is mailed (--bill refuses).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
@@ -1196,7 +1220,7 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "idle_cancel": "report", "scratch_removed": {}, "bill": {},
                    "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
                    "sources": [], "disk_mounts": "/", "posts_with": "",
-                   "actions_file": "", "actions_textfile": "", "actions_days": 7}  # fmt: skip
+                   "actions_file": "", "actions_textfile": "", "actions_days": 7, "rejudged_textfile": ""}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
@@ -1204,7 +1228,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "unrunnable": str, "idle_cancel": str,
                    "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
                    "sources": list, "disk_mounts": str, "posts_with": str,
-                   "actions_file": str, "actions_textfile": str, "actions_days": int}  # fmt: skip
+                   "actions_file": str, "actions_textfile": str, "actions_days": int, "rejudged_textfile": str}  # fmt: skip
 # No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
 # With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
 # storage message are the site's, each source in their thread; disk_mounts, a regex of
@@ -1308,7 +1332,8 @@ def stands_by(cfg, args):
 
 def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, seen}}, "users": {...}, "day":
-    the day message's (record_day: date, samples, kept), "site_day": the site's
+    the day message's (record_day: date, samples, kept), "idle_cancels": the cancels begun
+    and not told yet (begun), "site_day": the site's
     (record_site_day: date, kept), "site_past": {date: samples} of the days whose summary
     lacked a server (complete)}. A missing or damaged file, or
     a damaged entry, is a fresh start for what it held; a file written before 2026-12-14
@@ -1331,10 +1356,11 @@ def load_state(path):
     site_whole = (isinstance(site_day, dict) and isinstance(site_day.get("date"), str)
                   and isinstance(site_day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
-        "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
+        "day": {k: day.get(k) for k in ("date", "samples", "kept")} if whole else {},
         "site_day": {
-            **{k: site_day[k] for k in ("date", "kept")},
+            "date": site_day["date"],
             "samples": site_day["samples"] if isinstance(site_day.get("samples"), list) else [],
+            "kept": site_day.get("kept"),
         }
         if site_whole
         else {},
@@ -1342,6 +1368,11 @@ def load_state(path):
             k: v
             for k, v in (state["site_past"].items() if isinstance(state.get("site_past"), dict) else ())
             if isinstance(v, list)
+        },
+        "idle_cancels": {
+            k: v
+            for k, v in (state["idle_cancels"].items() if isinstance(state.get("idle_cancels"), dict) else ())
+            if isinstance(v, dict) and set(v) == set(BEGUN)
         },
         "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
@@ -1358,7 +1389,7 @@ def load_state(path):
 
 
 def report_once():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog=SENDER, description=__doc__.splitlines()[0])
     ap.add_argument("--config", default=CONFIG)
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting")
     ap.add_argument(
@@ -1378,12 +1409,12 @@ def report_once():
     other.add_argument(
         "--bill", action="store_true", help="mail the usage bill of the last period that ended instead"
     )
-    ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
     other.add_argument(
         "--alerts",
         action="store_true",
         help="tell the people the firing alerts name as the ones to act instead",
     )
+    ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
     ap.add_argument(
         "--at",
         type=local_time,
@@ -1489,8 +1520,12 @@ def report_once():
     # From here the state is saved whatever fails: when each job turned idle, so a
     # failure does not restart its clock.
     failures = []
+
+    def save():
+        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
+
     try:
-        cancelled = act(report, cfg, slack, state["users"], now, failures)
+        cancelled = act(report, cfg, slack, state["users"], now, failures, state["idle_cancels"], save)
         cancelled += rule_cancelled(cfg, state["io_recorded"])
         if posts and site:
             try:
@@ -1501,7 +1536,7 @@ def report_once():
         elif posts:
             record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
-        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
+        save()
     if failures:
         raise RuntimeError("; ".join(failures))
     if slack.counts is not None:  # the hourly run came through: SlackDmSenderStale reads it
@@ -1533,7 +1568,7 @@ def remember_week(weeks, rows, now):
     GPU jobs this week get a zero week, so a streak needs consecutive weeks. A run within
     six days of the last (run again by hand) replaces that week instead of adding one."""
     seen = {r["user"]: r for r in rows}
-    for user in set(weeks) | set(seen):
+    for user in sorted(set(weeks) | set(seen)):
         r = seen.get(user, {"held": 0.0, "idle": 0.0})
         entry = {"end": int(now), "held": r["held"], "idle": r["idle"]}
         past = weeks.get(user, [])
@@ -1639,7 +1674,8 @@ def weekly(cfg, args):
     heavy = repeaters(weeks, cfg)
     if heavy and (cfg["admin_channel"] or args.to):
         text, blocks = mentioning(
-            cfg["admin_mention"], *render_repeaters(heavy, weeks, collect_slurm(now)["jobs"], cfg)
+            cfg["admin_mention"],
+            *render_repeaters(heavy, weeks, parse_jobs(load("jobs_detail"), now)[0], cfg),
         )
         week = dates.week(now)
         to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
@@ -2097,7 +2133,7 @@ def io(cfg, args):
                 failures.append(f"posting the day's list of cancels on report only: {e}")
                 today = said_day  # the next run tries again
         if today != said_day:
-            would = {k: v for k, v in would.items() if io_day(v) >= today}
+            would = {k: v for k, v in would.items() if isinstance(v, dict) and io_day(v) >= today}
     if not preview:
         write_atomic(path, json.dumps({"users": cache, "recent": recent, "holders": holders,
                                        "cancelled": cancelled, "procs": procs, "would": would,
@@ -2242,34 +2278,139 @@ def ssh(cfg, args):
 JOB_CANCELS = {"gpu-per-node": "gpu_per_node", "unrunnable-job": "unrunnable"}
 
 
-def cancel_jobs(items, cfg, cancelled, now, failures):
-    """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
-    CFG: each job its alert names is cancelled (cluster_tools.ladder, marked first) and
-    recorded in CANCELLED ({job: {t, user, label, rule}}). ITEMS as they are told: a cancelled
-    job's with that outcome and its rule's level, and without the ones of jobs that had
-    ended (their alert stands for a while) or were cancelled by an earlier run."""
-    out, levels = [], {}
-    for item in items:
-        job = item["labels"].get("job_id")
-        key = JOB_CANCELS.get(item["rule"])
-        if key is None or not job or not enforcement.acts(cfg[key]):
-            out.append(item)
+# A job Slurm judged never to run is judged anew before it is cancelled (slurm.judge_again):
+# a slurm.conf wrong for a moment leaves a good job so for good, since Slurm looks at none of
+# them again. The run ASKED_FOR seconds or more after it asked cancels the job if Slurm
+# found the same again; past ASKED_UNTIL (the runs between were held back) it asks once more.
+ASKED_FOR, ASKED_UNTIL = 600, 7200
+# How long after slurmctld started no job is cancelled by what an alert says of it.
+STARTED = 3600
+REJUDGED = "slurm_usage_report_jobs_rejudged_total"
+
+
+def held_back(now):
+    """Why no job is cancelled now by what an alert says of it, or "": slurmctld started less
+    than STARTED seconds ago, or a reservation of every node, or one of maintenance over more
+    than one (the diagnosis of idle nodes holds them one by one), is on. What cannot be read
+    holds back too."""
+    try:
+        start = re.search(r"^BOOT_TIME\s*=\s*(\S+)", run("scontrol", "show", "config"), re.M)
+        booted = datetime.fromisoformat(start[1]).timestamp() if start else None
+        reserved = load("reservations")["reservations"]
+        nodes = {n["name"] for n in load("nodes")["nodes"]} if reserved else set()
+    except (slurm.Error, ValueError) as e:
+        return f"Slurm was not read: {e}"
+    if booted is None or now - booted < STARTED:
+        return "slurmctld started less than an hour ago" if booted else "nobody knows when slurmctld started"
+    for r in reserved:
+        held = set(slurm.hostnames(r["node_list"]))
+        maintenance = "MAINT" in (r.get("flags") or []) and len(held) > 1
+        if (num(r["start_time"]) or 0) <= now < (num(r["end_time"]) or now + 1) and (
+            maintenance or held >= nodes
+        ):
+            return f"the reservation {r['name']} is on"
+    return ""
+
+
+def judged_again(asked, cfg, cancelled, now, failures):
+    """What became of the jobs ASKED ({job: {t, user, host}}, updated) Slurm to judge anew:
+    the items (person_alerts.collect) of those it found never to run again, cancelled now. One
+    it put back in its queue is told nobody and counted (REJUDGED): many at once mean a
+    slurm.conf that was wrong for a while."""
+    out, back = [], 0
+    for job, a in sorted(asked.items()):
+        if now - a["t"] < ASKED_FOR:
             continue
-        before = len(failures)
-        if job not in cancelled and ladder.cancel(job, item["rule"], failures, run, user=item["user"]):
-            cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": item["rule"]}
-            journal(f"cancelled job {job} of {item['user']} ({item['rule']}) on {item['host']}")
-            if item["rule"] not in levels:
-                levels[item["rule"]] = person_alerts.limit(item["rule"], Prometheus(cfg["prometheus_url"]))
-            out.append(
-                dict(
-                    item,
-                    labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED},
-                    limit=levels[item["rule"]],
-                )
-            )
-        elif len(failures) > before:
-            out.append(item)  # it could not be cancelled: it still waits or runs, the administrators' record
+        try:
+            record = slurm.named(job, slurm.job_records(job, run))
+        except slurm.Error as e:
+            failures.append(f"asking what Slurm judged of {job}: {e}")
+            if now - a["t"] > ASKED_UNTIL:
+                del asked[job]
+            continue
+        del asked[job]
+        if record is None or now - a["t"] > ASKED_UNTIL:
+            continue
+        if not slurm.job_unrunnable(record):
+            back += "CANCELLED" not in record["job_state"]
+            continue
+        item = {"rule": "unrunnable-job", "user": a["user"], "host": a["host"], "labels": {"job_id": job}}
+        # Right before the scancel it is read again: Slurm's reason still the same.
+        gone = ladder.cancel(job, item["rule"], failures, run, user=a["user"], same=slurm.job_unrunnable, waiting=True)  # fmt: skip
+        out += [cancelled_item(item, cfg, cancelled, now)] if gone else []
+    if cfg.get("rejudged_textfile") and (back or not os.path.exists(cfg["rejudged_textfile"])):
+        try:
+            count_in_textfile(cfg["rejudged_textfile"], {prom_key(REJUDGED): back})
+        except OSError as e:
+            failures.append(f"counting the jobs back in the queue: {e}")
+    return out
+
+
+def cancelled_item(item, cfg, cancelled, now):
+    """ITEM, whose job was cancelled, as it is told, with that outcome and its rule's level;
+    recorded in CANCELLED."""
+    job, rule = item["labels"]["job_id"], item["rule"]
+    cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": rule}
+    journal(f"cancelled job {job} of {item['user']} ({rule}) on {item['host']}")
+    level = person_alerts.limit(rule, Prometheus(cfg["prometheus_url"]))
+    return dict(item, labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED}, limit=level)
+
+
+def cancel_jobs(items, cfg, state, now, failures):
+    """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
+    CFG: each job its alert names is cancelled (cluster_tools.ladder) and recorded in
+    STATE's "cancelled" ({job: {t, user, label, rule}}); one Slurm judged never to run once
+    Slurm, asked to judge it anew (STATE's "asked"), found the same (judged_again). ITEMS as
+    they are told: a cancelled job's with that outcome and its rule's level, and without the
+    ones of jobs that had ended (their alert stands for a while), were cancelled by an
+    earlier run or are being judged anew.
+
+    Nothing is cancelled while held_back() says why. The run that first finds a rule on
+    enforce (STATE's "enforced": {config key: since}) says in the journal what it would
+    cancel, and the next one cancels."""
+    cancelled, asked, enforced = (state.setdefault(k, {}) for k in ("cancelled", "asked", "enforced"))
+    on = {key for key in JOB_CANCELS.values() if enforcement.acts(cfg[key])}
+    for key in set(enforced) - on:
+        del enforced[key]
+    begins = on - set(enforced)
+    enforced.update(dict.fromkeys(sorted(begins), int(now)))
+    if JOB_CANCELS["unrunnable-job"] not in on:
+        asked.clear()
+
+    def ours(item):
+        return JOB_CANCELS.get(item["rule"]) in on and item["labels"].get("job_id")
+
+    why = held_back(now) if asked or any(map(ours, items)) else ""
+    if why:
+        journal(f"no job is cancelled for an alert now: {why}")
+    out = [] if why else judged_again(asked, cfg, cancelled, now, failures)
+    for item in items:
+        job, rule = item["labels"].get("job_id"), item["rule"]
+        if not ours(item):
+            out.append(item)
+        elif job in cancelled or job in asked:
+            pass
+        elif why or JOB_CANCELS[rule] in begins:
+            if not why:
+                journal(f"would cancel job {job} of {item['user']} ({rule}) on {item['host']}: "
+                        "the rule is on enforce since this run, the next one cancels")  # fmt: skip
+            out.append(item)
+        elif rule == "unrunnable-job":
+            try:
+                record = slurm.named(job, slurm.job_records(job, run))
+                if record and record.get("user_name") == item["user"] and slurm.job_unrunnable(record):
+                    slurm.judge_again(record, run)
+                    asked[job] = {"t": int(now), "user": item["user"], "host": item["host"]}
+                    journal(f"asked Slurm to judge job {job} of {item['user']} anew ({rule})")
+            except slurm.Error as e:
+                failures.append(f"asking Slurm to judge {job} anew: {e}")
+                out.append(item)
+        else:
+            before = len(failures)
+            if ladder.cancel(job, rule, failures, run, user=item["user"]):
+                out.append(cancelled_item(item, cfg, cancelled, now))
+            elif len(failures) > before:
+                out.append(item)  # it could not be cancelled: it still runs, the administrators' record
     return out
 
 
@@ -2295,11 +2436,11 @@ def alerts(cfg, args):
     # A kind no rule has any more: its notices are dropped here.
     cache = state.get("users", {})
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
-    cancelled = {k: v for k, v in state.get("cancelled", {}).items()
-                 if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
+    state["cancelled"] = {k: v for k, v in state.get("cancelled", {}).items()
+                          if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     failures = []
     if not args.dry_run:
-        items = cancel_jobs(items, cfg, cancelled, now, failures)
+        items = cancel_jobs(items, cfg, state, now, failures)
     # What else the run tells, each with a record of its own: [(path, record, {login:
     # [(rule, key, text)]})].
     others = []
@@ -2353,7 +2494,8 @@ def alerts(cfg, args):
     for record_path, record, _ in others:
         write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
     if not args.dry_run:
-        write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
+        kept = {k: state.get(k, {}) for k in ("cancelled", "asked", "enforced")}
+        write_atomic(path, json.dumps({"users": cache, "told": told, **kept}), mode=0o600)
     if failures:
         raise RuntimeError("; ".join(failures))
 
@@ -2698,28 +2840,105 @@ def idle_of(j):
     return f"{len(j['idle_on'])} of its {len(j['gpus'])} GPUs ({gpus_text(j['idle_on'])})"
 
 
-def act(report, cfg, slack, cache, now, failures):
+# What a cancel begun is remembered by, enough to name it in its DM and in the hour's
+# record: when, and the job's fields those take.
+BEGUN = ("t", "id", "label", "user", "run", "runtime", "gpus", "idle_on", "util_peak", "since")
+# How long a cancel nobody could tell the outcome of is asked about.
+BEGUN_DAYS = 2
+
+
+def begun(j, now):
+    """The record of the cancel of J begun NOW: written before the scancel, so that a run
+    that ends between the cancel and its DM (killed at its unit's time, its host gone)
+    leaves it to the next one (unfinished)."""
+    known = {"t": int(now), "since": j["state"]["since"], "util_peak": j.get("util_peak")}
+    return {k: known[k] if k in known else j[k] for k in BEGUN}
+
+
+def went(record):
+    """Whether the run of a job that RECORD (begun) names was cancelled by the rule, whose
+    mark it carries then (ladder.cancel): by Slurm's own record of it, or its accounting's
+    once Slurm forgot it."""
+
+    def by_the_rule(state, start, comment):
+        return (
+            "CANCELLED" in (state or []) and num(start) == record["run"][0] and vocab.rule_cancelled(comment)
+        )
+
+    job = slurm.with_id(record["id"], slurm.job_records(record["id"], run))
+    if job is not None:
+        return by_the_rule(job["job_state"], job["start_time"], job["admin_comment"])
+    jobs = slurm.parse("accounting", run(*slurm.QUERIES["accounting"][0], record["id"]))["jobs"]
+    return any(
+        by_the_rule(
+            (r["state"] or {}).get("current"),
+            (r["time"] or {}).get("start"),
+            (r.get("comment") or {}).get("administrator"),
+        )
+        for r in jobs
+        if str(r["job_id"]) == record["id"]
+    )
+
+
+def unfinished(cancels, now, failures):
+    """The jobs of CANCELS ({job: begun}), those an earlier run began and did not come to
+    tell, that did go: as act()'s jobs, to be told now as they were then. One that was not
+    cancelled leaves CANCELS; one Slurm does not answer for stays, BEGUN_DAYS at most."""
+    out = []
+    for key, r in sorted(cancels.items()):
+        try:
+            if went(r):
+                # The clock as it stood at the cancel, for a DM of a later hour.
+                state = {"since": r["since"] + now - r["t"]}
+                out.append({**{k: r[k] for k in BEGUN if k not in ("t", "since")}, "state": state})
+                journal(
+                    f"cancelled {r['label']} of {r['user']} (gpu-idle) at {dates.minute(r['t'])}: told now"
+                )
+                continue
+        except slurm.Error as e:
+            failures.append(f"asking whether {r['label']} was cancelled: {e}")
+            if now - r["t"] < BEGUN_DAYS * 86400:
+                continue
+        del cancels[key]
+    return out
+
+
+def act(report, cfg, slack, cache, now, failures, cancels=None, save=lambda: None):
     """Cancel the jobs idle idle_hours (idle_cancel on enforce), then tell each owner by
     one DM what went. No DM comes before. The cancels come first: a
     Slack that hangs (bounded by the client's budget, SLACK_BUDGET) cannot keep a run
     that ends at its unit's time from them. On report the journal says once per job what
     it would have cancelled, and nobody is told. One failed DM or cancellation does not
-    stop the rest (FAILURES collects them). The jobs cancelled."""
+    stop the rest (FAILURES collects them). The jobs cancelled.
+
+    CANCELS ({job: begun}), written by SAVE before each scancel and again before the DMs,
+    is what an earlier run cancelled and did not tell: told with this run's (unfinished).
+    A job is out of it before its DM is tried, so none is told twice, whatever ends a run."""
+    cancels = {} if cancels is None else cancels
     ends = [j for j in report["idle"] if idle_cancel_due(j, cfg, now)]
-    cancelled = []
+    cancelled = unfinished(cancels, now, failures)
     if not enforcement.acts(cfg["idle_cancel"]):
         for j in ends:
             if not j["state"].get("reported"):
                 j["state"]["reported"] = int(now)
                 journal(f"would have cancelled {j['label']} of {j['user']} (gpu-idle, report): {idle_of(j)} idle "
                         f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
-        return cancelled
+        ends = []
     for j in ends:
-        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]):
+        cancels[j["id"]] = begun(j, now)
+        save()
+        same = as_judged(j)
+        gone = ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"], same=same)
+        if gone is False:
+            del cancels[j["id"]]
+        if gone:
             cancelled.append(j)
             journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): {idle_of(j)} idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
 
+    for j in cancelled:
+        del cancels[j["id"]]
+    save()
     if made(cfg) and slack.token:
         for user, jobs in by_owner(cancelled).items():
             try:

@@ -487,7 +487,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         now: asked.now,
     };
     let reports: Vec<Report> = held.into_iter().map(|job| reader.report(job)).collect();
-    let rows = [idle::measure(&asked)?];
+    let rows = [idle::measure(&asked, None)?];
     let mut figures = Map::new();
     figures.insert(
         "jobs",

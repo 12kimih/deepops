@@ -4,6 +4,7 @@
 //! The model is built from Slurm's replies once; the table draws it and --json prints it, so a
 //! script reads the figures a person sees.
 
+mod caps;
 mod draw;
 mod limits;
 mod model;

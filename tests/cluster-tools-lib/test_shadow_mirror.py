@@ -82,6 +82,29 @@ class Mirror(unittest.TestCase):
         self.assertEqual(out.getvalue(), "alice: the password set in the directory\n"
                                          "bob: no password in the directory\n")  # fmt: skip
 
+    def test_a_failure_names_what_failed(self):
+        """A client that is not there was told as /etc/shadow: FileNotFoundError."""
+
+        def runs(missing):
+            def run(argv, **_kw):
+                if argv[0] == missing:
+                    raise FileNotFoundError(2, "No such file or directory", argv[0])
+                return subprocess.CompletedProcess(argv, 0, stdout=FOUND)
+
+            return run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            conf, shadow, gone = Path(tmp) / "c.json", Path(tmp) / "shadow", Path(tmp) / "gone"
+            conf.write_text(json.dumps({"uri": "ldapi:///", "suffix": SUFFIX, "logins": ["alice"]}))
+            shadow.write_text(SHADOW)
+            for missing, source, named in (("ldapsearch", shadow, "ldapsearch"), ("ldapmodify", shadow, "ldapmodify"),
+                                           ("", gone, str(gone))):  # fmt: skip
+                err = io.StringIO()
+                with (self.subTest(named=named), unittest.mock.patch.object(sm.proc, "run", runs(missing)),
+                      unittest.mock.patch.object(sm, "SHADOW", source), contextlib.redirect_stderr(err)):  # fmt: skip
+                    self.assertEqual(sm.main([str(conf)]), 1)
+                    self.assertEqual(err.getvalue(), f"directory-shadow-mirror: {named}: FileNotFoundError\n")
+
     def test_a_config_it_could_not_run_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             conf = Path(tmp) / "c.json"

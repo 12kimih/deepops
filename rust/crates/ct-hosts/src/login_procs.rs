@@ -15,7 +15,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -23,11 +22,13 @@ use ct_slurm::cgroup::{Place, classify};
 use ct_sys::{accounts, blockdev, procfs};
 use ct_text::number::{float, parse_int};
 use ct_text::text::{all_digits, glob_matches, lines, words};
+use ct_walk::Mounts;
+use nix::sys::stat::major;
 use regex::Regex;
 
 use crate::fixed;
 use crate::forbidden::{self, Judged, Refusal, Stat};
-use crate::host::{self, base};
+use crate::host::{self, base, home_of};
 
 static USER_SLICE: LazyLock<Regex> =
     LazyLock::new(|| fixed(r"/user\.slice/user-(\d+)\.slice(?:/|$)"));
@@ -104,47 +105,45 @@ pub fn describe(proc_root: &Path, pid: u32) -> Option<Process> {
     })
 }
 
-/// Whether a process is an editor's server. One whose program or home cannot be read is judged
-/// as any other.
+/// Whether a process is an editor's server. One whose program cannot be read is judged as any
+/// other.
 fn is_editor(process: &Path, uid: i64) -> bool {
     let exe = procfs::link(&process.join("exe")).unwrap_or_default();
     let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
-    if base(exe) != EDITOR {
-        return false;
-    }
-    let home = u32::try_from(uid)
-        .ok()
-        .and_then(accounts::by_uid)
-        .map(|user| user.dir);
-    let Some(home) = home.filter(|home| !home.as_os_str().is_empty()) else {
-        return false;
-    };
-    let real = fs::canonicalize(&home).ok();
-    let mut homes = [Some(home), real].into_iter().flatten();
-    homes.any(|home| {
-        let roots = EDITORS.map(|editor| format!("{}/", home.join(editor).display()));
-        roots.iter().any(|root| exe.starts_with(root.as_str()))
-    })
+    base(exe) == EDITOR && home_of(uid).is_some_and(|home| accounts::in_home(exe, &home, &EDITORS))
 }
 
-/// The device of a mount's filesystem as a file's metadata names it, and the whole disk under
-/// it as a cgroup's io.stat does ("MAJ:MIN"); None for a mount on no block device of this host.
+/// The device of the filesystem a path is on, by this process's mount table: a stat would wait
+/// for a server that does not answer.
+pub fn device_of(path: &Path) -> Option<u64> {
+    let path = host::normal(path.to_str()?);
+    Mounts::of(Path::new("/proc"), "self").above(&path)
+}
+
+/// The device of a mount's filesystem as [`device_of`] names it, and the whole disk under it as
+/// a cgroup's io.stat does ("MAJ:MIN"); None for a mount on no block device of this host.
 pub fn devices(mount: &Path, sys: &Path) -> Option<(u64, String)> {
-    let disk = blockdev::whole_disk_of(mount, sys)?;
-    Some((fs::metadata(mount).ok()?.dev(), disk))
+    let device = device_of(mount).filter(|device| major(*device) != 0)?;
+    Some((device, blockdev::whole_disk_of(mount, sys)?))
 }
 
 /// Whether a process works in a directory on a device or has a file of it open now. False when
-/// its files cannot be read.
+/// its files cannot be read. None is followed, as one may be on a filesystem that never answers.
 pub fn has_file_on(proc_root: &Path, pid: u32, device: u64) -> bool {
-    let own = proc_root.join(pid.to_string());
-    let Ok(open) = fs::read_dir(own.join("fd")) else {
+    let pid = pid.to_string();
+    let own = proc_root.join(&pid);
+    let (Ok(open), Some(cwd)) = (fs::read_dir(own.join("fd")), procfs::link(&own.join("cwd")))
+    else {
         return false;
     };
-    let open = open.filter_map(Result::ok).map(|entry| entry.path());
-    // One closed meanwhile, or that is no file, is on no device.
-    let on = |link: &Path| fs::metadata(link).is_ok_and(|file| file.dev() == device);
-    on(&own.join("cwd")) || open.into_iter().any(|link| on(&link))
+    let table = Mounts::of(proc_root, &pid);
+    let on = |entry: fs::DirEntry| {
+        // None for one closed meanwhile.
+        let opened = procfs::opened(proc_root, &pid, entry.file_name().to_str()?)?;
+        table.device(opened.mount)
+    };
+    let mut open = open.filter_map(Result::ok).filter_map(on);
+    table.above(&cwd) == Some(device) || open.any(|own| own == device)
 }
 
 /// A login process at a sample.

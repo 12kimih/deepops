@@ -269,6 +269,7 @@ name = "ct-reports"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-hosts",
  "ct-notify",
  "ct-prom",
  "ct-site",
@@ -379,6 +380,7 @@ dependencies = [
  "ct-term",
  "ct-text",
  "indexmap",
+ "jiff",
  "nix",
  "thiserror",
 ]
@@ -388,6 +390,7 @@ name = "ct-walk"
 version = "0.0.0"
 dependencies = [
  "ct-prom",
+ "ct-sys",
  "ct-text",
  "nix",
 ]

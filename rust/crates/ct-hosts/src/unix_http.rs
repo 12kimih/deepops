@@ -2,7 +2,10 @@
 //! API, tailscaled's `LocalAPI`).
 //!
 //! The socket may be a person's (their own tailscaled's), so nothing behind it may hold a run
-//! or fill its memory: there is one time for the whole call, and a bound on the answer.
+//! or fill its memory: there is one time for the whole call, and a bound on the answer. Even the
+//! way to the socket may: on a filesystem that never answers the opening waits in the kernel past
+//! every timeout and every signal. Where a person chose the place a child asks ([`ask`]), which
+//! can be left behind.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read as _, Write as _};
@@ -10,9 +13,13 @@ use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use ct_text::number::{general, parse_int};
+use ct_sys::exits::{CANNOT_RUN, UNKNOWN};
+use ct_sys::output;
+use ct_sys::proc::{self, Call};
+use ct_text::number::{general, parse_float, parse_int};
 use ct_text::text::{repr, strip, words};
 use nix::fcntl::OFlag;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
@@ -25,6 +32,11 @@ const MOST: usize = 64 << 20;
 /// How much used of an answer is kept before it is let go.
 const USED: usize = 1 << 20;
 
+/// Before the last word of a child of [`ask`]: what it was asked for. Who finds a child still in
+/// the kernel in /proc knows it by this, a later run too, with no record kept of it.
+pub(crate) const FOR: &str = "--for";
+/// This program in the one binary.
+pub(crate) const NAME: &str = "unix_http";
 /// Why there is no answer.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -76,13 +88,81 @@ pub(crate) fn call(path: &Path, request: Request<'_>) -> Result<Reply, Error> {
         .map_err(Broken::from)
         .and_then(|()| wire.reply())
         .map_err(|broken| match broken {
-            Broken::Socket(error) if is_late(&error) => answer(format!(
-                "no whole answer within {} s",
-                general(request.timeout.as_secs_f64(), 6)
-            )),
+            Broken::Socket(error) if is_late(&error) => answer(late(request.timeout)),
             Broken::Socket(error) => Error::Socket(error),
             Broken::Answer(what) => answer(what),
         })
+}
+
+/// [`call`] by a child process: no answer where there is no whole one in the request's time from
+/// the child's start, the opening of the path in it. A child that waits in the kernel is killed
+/// and left ([`Call`]): it ends once the filesystem answers or goes.
+pub(crate) fn ask(path: &Path, request: Request<'_>, whose: &str) -> Result<Reply, Error> {
+    let own = path.display().to_string();
+    let seconds = general(request.timeout.as_secs_f64(), 6);
+    let words = [
+        "/proc/self/exe",
+        NAME,
+        &own,
+        request.method,
+        request.url,
+        request.host,
+        &seconds,
+        FOR,
+        whose,
+    ];
+    let done = Call::new(words, request.timeout)
+        .input(Vec::new())
+        .run_raw();
+    let answer = |what: String| Error::Answer {
+        path: own.clone(),
+        what,
+    };
+    let done = done.map_err(|error| match error {
+        proc::Error::Timeout(limit) => answer(late(limit)),
+        error => answer(error.to_string()),
+    })?;
+    let end = done.stdout.iter().position(|&b| b == b'\n');
+    let read = end.filter(|_| done.status == 0).and_then(|end| {
+        let (status, body) = done.stdout.split_at_checked(end)?;
+        Some(Reply {
+            status: parse_int(std::str::from_utf8(status).ok()?)?,
+            body: body.get(1..)?.to_vec(),
+        })
+    });
+    read.ok_or_else(|| answer("no answer".to_owned()))
+}
+
+fn late(time: Duration) -> String {
+    let time = general(time.as_secs_f64(), 6);
+    format!("no whole answer within {time} s")
+}
+
+/// A child of [`ask`]: PATH METHOD URL HOST SECONDS --for WHOSE; the status on a line, then the
+/// body as it came.
+pub(crate) fn main(arguments: &[String]) -> ExitCode {
+    let [path, method, url, host, seconds, ..] = arguments else {
+        output::say("usage: unix-http PATH METHOD URL HOST SECONDS --for WHOSE");
+        return ExitCode::from(CANNOT_RUN);
+    };
+    let seconds = parse_float(seconds).and_then(|own| Duration::try_from_secs_f64(own).ok());
+    let request = Request {
+        method,
+        url,
+        host,
+        timeout: seconds.unwrap_or_default(),
+    };
+    match call(Path::new(path), request) {
+        Ok(reply) => {
+            let mut said = format!("{}\n", reply.status).into_bytes();
+            said.extend(reply.body);
+            output::write_bytes(&said).map_or(ExitCode::from(UNKNOWN), |()| ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            output::say(&format!("unix-http: {error}"));
+            ExitCode::from(UNKNOWN)
+        }
+    }
 }
 
 fn is_late(error: &io::Error) -> bool {

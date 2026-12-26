@@ -9,6 +9,8 @@ use ct_text::Json;
 use ct_text::json::Map;
 use indexmap::IndexMap;
 
+use crate::strict::Entry;
+
 const KEYS: Keys<'static> = Keys {
     needed: &[
         ("prometheus", Kind::Text),
@@ -95,7 +97,9 @@ fn rating(given: &Json) -> Option<Rating> {
     let number = |key: &str| {
         let value = given.get(key);
         let counts = matches!(value, Json::Int(_) | Json::Float(_));
-        value.as_float().filter(|value| counts && *value >= 0.0)
+        value
+            .as_float()
+            .filter(|value| counts && *value >= 0.0 && value.is_finite())
     };
     let whole = |key: &str| number(key).map(ct_text::number::truncate);
     Some(Rating {
@@ -115,10 +119,6 @@ fn member(given: &Json) -> Option<Member> {
         group: given.get("group").as_str()?.to_owned(),
         ends: ends.to_owned(),
     })
-}
-
-fn texts(list: &Json) -> impl Iterator<Item = String> + '_ {
-    list.items().iter().map(|item| item.text().to_owned())
 }
 
 impl Config {
@@ -169,18 +169,23 @@ impl Config {
                 "maintenance needs admin_groups and reservations, lists".to_owned(),
             ));
         }
+        let row = Entry::new(&given, path)?;
+        let compute_nodes = row.texts("compute_nodes")?;
+        let row = row.row("maintenance")?;
+        let groups = row.texts("admin_groups")?;
+        let reservations = row.texts("reservations")?;
         Ok(Config {
             prometheus: text("prometheus"),
             directory: text("dir").into(),
-            compute_nodes: texts(given.get("compute_nodes")).collect(),
+            compute_nodes: compute_nodes.into_iter().collect(),
             ratings,
             members,
             pool_split,
             bill_figure,
             max_gap: usize::try_from(number("max_gap_minutes")).unwrap_or(0),
             catch_up_days: number("catch_up_days"),
-            admin_groups: texts(groups).collect(),
-            maintenance_reservations: texts(reservations).collect(),
+            admin_groups: groups.into_iter().collect(),
+            maintenance_reservations: reservations,
             textfile: PathBuf::from(text("textfile_dir")).join(text("textfile")),
             metrics_file: text("metrics_file").into(),
         })

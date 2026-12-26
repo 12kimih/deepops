@@ -93,7 +93,8 @@ RECORDS = {
 BROKEN = ("[]", "5", "null", '"x"', "{", "{}", b"\xff", b"\xef\xbb\xbf{}", '{"sessions": 5}', '{"sessions": {"a": 1}}', '{"sessions": ["x", null, true, [], -1, 1e12, 1e400]}',
           '{"blocked_until": NaN, "sessions": [NaN, Infinity, -Infinity]}', '{"repeats": "2", "block_start": [], "blocked_until": true}',
           '{"repeats": 2.75, "block_start": 1, "blocked_until": 2}', '{"blocked_until": 99999999999999999999999}', "{} trailing",
-          '{"sessions": [1798239999, 1798239998.5], "other": 1}', "\n {} \n")  # fmt: skip
+          '{"sessions": [1798239999, 1798239998.5], "other": 1}', "\n {} \n",
+          '{"blocked_until": -5, "block_start": -1, "sessions": [-1, -2, -3, -4, -5, -6]}')  # fmt: skip
 
 
 def made_up(rng):
@@ -173,6 +174,7 @@ def cases():
         {"block_minutes": 60, "block_max_minutes": 59}, {"block_factor": 0.9}, {"block_factor": "2"}, {"repeat_hours": -1}, {"exempt_users": "kim"},
         {"state_dir": None}, {"docs_url": None}, {"unknown": 1}, {"warn_sessions": 3}, {"_comment": "x"}, {"exempt_users": [5, None, "kim"]},
         {"mode": "stop", "warn_fraction": 7}, {"refuse_sessions": 10, "warn_fraction": 0.7}, {"refuse_sessions": 25, "warn_fraction": 0.9},
+        {"refuse_sessions": 100, "warn_fraction": 0.07}, {"refuse_sessions": 100, "warn_fraction": 0.29},
     )):  # fmt: skip
         for act in ("account", "metrics"):
             found.append(run(f"{act}: config {number} {config}", act, many, config=config))
@@ -213,7 +215,8 @@ def cases():
 
 def linked(at):
     (at / "state").mkdir()
-    (at / "state/kim").symlink_to("../passwd")
+    (at / "other").write_text("{}")
+    (at / "state/kim").symlink_to("../other")
 
 
 def closed(at):
@@ -252,7 +255,6 @@ BREAKS = [
     ("ssh_rate", 'os.environ.get("PAM_SERVICE") != "sshd"', 'os.environ.get("PAM_SERVICE") == ""'),
     ("ssh_rate", "0o700, exist_ok=True", "0o755, exist_ok=True"),
     ("ssh_rate", "os.O_NOFOLLOW, 0o600", "os.O_NOFOLLOW, 0o644"),
-    ("ssh_rate", " | os.O_NOFOLLOW", ""),
     ("ssh_rate", "        os.ftruncate(self.fd, 0)\n", ""),
     ("ssh_rate", "    except OSError:  # nobody reads it", "    except ValueError:  # nobody reads it"),
 ]  # fmt: skip

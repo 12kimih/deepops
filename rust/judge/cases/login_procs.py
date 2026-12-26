@@ -4,7 +4,7 @@ names and whom it ends, asked through the crate's driver."""
 import json
 import random
 
-from hosts import JOB, SERVICE, WAITING, Host, login, manager
+from hosts import JOB, MOUNTS, SERVICE, WAITING, Host, login, manager, mountinfo
 from judge import Case
 
 G = 2**30
@@ -55,18 +55,30 @@ def cases():
     h = Host()
     h.put("run/disk/file", "")
     h.process(100, comm="works there", cwd="/run/disk", io=1)
-    h.process(101, comm="holds a file", cwd="/proc/self", fds=("/dev/null", "/run/disk/file"), io=1)
+    h.process(101, comm="holds a file", cwd="/proc/self", fds=("/dev/null", ("/run/disk/file", "file")), io=1)
     h.process(102, comm="holds one closed", cwd="/proc/self", fds=("/run/disk/none", "socket:[5]"), io=1)
     h.process(103, comm="holds nothing there", cwd="/dev", fds=("/dev/null",), io=1)
     h.process(104, comm="hides", cwd="/run/disk", io=1)
     h.spec["dirs"].remove("proc/104/fd")
-    out.ask("who has a file on a disk", h, ["sample", 2001, "/run/disk"], ["sample", 2001, "/dev"], ["sample", 2001, None])
+    h.process(105, comm="holds one unmounted since", cwd="/dev", fds=("/run/disk/x",), io=1, mounts={20: ("8:1", "/"), 21: ("0:5", "/dev")})
+    h.process(106, comm="sees another disk there", cwd="/run/disk", io=1, mounts={**MOUNTS, 24: ("8:32", "/run/disk")})
+    h.process(107, comm="no mount table", cwd="/run/disk", fds=("/run/disk/x",), io=1, mounts={})
+    h.process(108, comm="no directory of its own", fds=("/run/disk/x",), io=1)
+    h.put("proc/self/mountinfo", mountinfo(MOUNTS))
+    out.ask("who has a file on a disk", h, ["sample", 2001, "/run/disk"], ["sample", 2001, "/dev"], ["sample", 2001, "/run/disk/../disk/"], ["sample", 2001, "/run/diskette"], ["sample", 2001, None])
     h = Host()
     h.put("sys/fs/cgroup/user.slice/user-2001.slice/io.stat", "8:0 rbytes=10 wbytes=5 rios=1 wios=1\n8:16 rbytes=1 wbytes=2 rbytes=7\n\n9:1\n9:2 rbytes=x wbytes=-1 x=5 wbytes\n253:0 rbytes=1 wbytes=1\n")
     out.ask("the slice's bytes", h, *(["slice_bytes", uid, disk] for uid in (2001, 2002) for disk in (None, "8:16", "8:0", "9:0", "9:1", "9:2", "")))
     out.ask("a mount on no disk", h, ["devices", "/run", "/sys"], ["devices", "/none", "/sys"])
     out.ask("names", Host(), *named_calls())
     ends(out)
+    # A home on a filesystem that does not answer is known by its name.
+    h = Host()
+    h.dead("/run/dead")
+    h.put("etc/passwd", h.files["etc/passwd"] + "away:x:2009:2009::/run/dead/away:/bin/bash\n")
+    for pid, exe in ((100, "/run/dead/away/.vscode-server/node"), (101, "/run/dead/other/.vscode-server/node"), (102, "/run/dead/away/node")):
+        h.process(pid, uid=2009, comm="node", cgroup=login(2009), exe=exe, cwd="/run/dead", fds=("/run/dead/x",), io=1)
+    out.ask("a home and its files on a dead filesystem", h, *(["describe", pid] for pid in (100, 101, 102)), ["sample", 2009, "/run/dead"], ["devices", "/run/dead", "/sys"])
     return out
 
 
@@ -126,8 +138,10 @@ BREAKS = [
     ("login_procs", "row[\"uid\"] == uid == row[\"slice_uid\"]", "row[\"slice_uid\"] == uid"),
     ("login_procs", "and not row[\"ended\"]", ""),
     ("login_procs", ".removesuffix(\" (deleted)\")  # replaced", "  # replaced"),
-    ("login_procs", "for h in (home, os.path.realpath(home))", "for h in (home,)"),
-    ("login_procs", "exe.startswith(root + \"/\")", "exe.startswith(root)"),
+    ("accounts", "f\"/{name}/{directory}/\" in path", "f\"/{directory}/\" in path"),
+    ("accounts", "f\"/{name}/{directory}/\" in path", "f\"/{name}/{directory}\" in path"),
+    ("procfs", "len(point) >= len(best[1])", "len(point) > len(best[1])"),
+    ("procfs", "path.startswith(point.rstrip(\"/\") + \"/\")", "path.startswith(point)"),
     ("login_procs", "        if moved <= 0:", "        if moved <= 100:"),
     ("login_procs", "min(d, moved)", "d"),
     ("login_procs", "if p.get(\"on\", True)}", "if True}"),
@@ -137,6 +151,7 @@ BREAKS = [
     ("login_procs", "or row[\"keep\"]:", ":"),
     ("login_procs", "or row[\"slice_uid\"] != uid", ""),
     ("login_procs", "if values.get(k, \"\").isdigit()", "if k in values and values[k] != \"x\""),
-    ("login_procs", "[os.path.join(base, \"cwd\")] + ", ""),
+    ("login_procs", "if procfs.mount_above(table, cwd) == device:", "if False:"),
+    ("login_procs", "return any(table.get(one[1], (None,))[0] == device for one in found if one)", "return False"),
 ]
 # fmt: on

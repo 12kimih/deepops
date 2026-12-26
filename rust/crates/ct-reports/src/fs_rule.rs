@@ -7,6 +7,8 @@
 //! walks a tree weighs by the reads it does: an estimate, said as one. By its mode each kind acts,
 //! only says what it would do, or does nothing.
 
+mod host;
+
 use std::cmp::Ordering;
 
 use ct_prom::Prometheus;
@@ -17,7 +19,9 @@ use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::truncate;
 
-use crate::ladder::{self, Target};
+use crate::ladder::{self, Outcome, Target};
+
+pub use host::Host;
 
 const RULE: &str = "fs-heavy";
 /// How long the record of an end, or of one it would make, is kept: a source acted on is not acted
@@ -290,12 +294,8 @@ impl<L: Logins> Run<'_, L> {
     fn end(&mut self, end: &End<'_>, what: &str, failures: &mut Vec<String>) -> bool {
         match end {
             End::Job(holder) => {
-                let target = Target {
-                    id: &holder.job_id,
-                    label: None,
-                    user: Some(&holder.user),
-                };
-                ladder::cancel(self.slurm, target, RULE, failures)
+                let target = Target::of(&holder.job_id, &holder.user);
+                ladder::cancel(self.slurm, target, RULE, failures) == Outcome::Cancelled
             }
             End::Login(process, uid) => match self.logins.end(&process.key, *uid) {
                 Ok(true) => true,

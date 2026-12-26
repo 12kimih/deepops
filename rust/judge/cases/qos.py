@@ -4,9 +4,7 @@ replies cut short."""
 import json
 import random
 
-import scenario
 from cases import sq
-from common import FIXTURES
 from judge import Case
 
 RULES = {"prometheus_url": ""}
@@ -138,8 +136,7 @@ def ordered(seed):
 
 
 def cases():
-    busy = sq.scene("busy", scenario.write)
-    drained, recorded = FIXTURES, sq.REPLIES / "slurm-26.05"
+    busy, drained, recorded = sq.busy_cluster(), sq.drained_cluster(), sq.REPLIES / "slurm-26.05"
     out = []
 
     def add(name, args, replies=busy, rules=None, **kw):
@@ -197,7 +194,12 @@ def cases():
             place = sq.scene(f"qos-{file}-{what}", sq.edited(busy, **{file: content}))
             add(f"{file}: {what}", (), place)
             add(f"{file}: {what}, as JSON", ("--json",), place)
-        add(f"{file}: gone", (), sq.scene(f"qos-{file}-gone", sq.edited(busy, **{file: None})))
+        add(
+            f"{file}: gone",
+            (),
+            sq.scene(f"qos-{file}-gone", sq.edited(busy, **{file: None})),
+            abrupt="the stand-in fails as Slurm would",
+        )
     add("no Slurm here", (), fakes="")
     add("no Slurm here, no usage", ("--no-usage",), fakes="")
     add("a database that does not answer", (), env={"FAKE_DBD_SLEEP": "30", "CLUSTER_TOOLS_TIMEOUT": "1"})

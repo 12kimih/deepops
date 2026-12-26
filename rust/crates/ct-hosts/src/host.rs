@@ -23,6 +23,13 @@ pub(crate) fn name_of(uid: i64) -> String {
         .map_or_else(|| uid.to_string(), |user| user.name)
 }
 
+/// The home directory of an account, None where it is not known or has none.
+pub(crate) fn home_of(uid: i64) -> Option<String> {
+    let user = u32::try_from(uid).ok().and_then(ct_sys::accounts::by_uid)?;
+    let home = user.dir.to_string_lossy().into_owned();
+    (!home.is_empty()).then_some(home)
+}
+
 /// The lines of a text that are not blank.
 pub(crate) fn filled(text: &str) -> Vec<&str> {
     lines(text)

@@ -13,6 +13,7 @@ use std::path::Path;
 
 use ct_text::number::parse_int;
 use ct_text::text::{all_digits, strip, words};
+use nix::fcntl::OFlag;
 
 /// A file's text, a byte that is no UTF-8 replaced; None where it cannot be read (a process or
 /// cgroup gone meanwhile, or not ours to read).
@@ -56,6 +57,31 @@ pub fn comm(proc_root: &Path, pid: u32) -> String {
 pub fn link(path: &Path) -> Option<String> {
     let target = fs::read_link(path).ok()?;
     Some(String::from_utf8_lossy(target.as_os_str().as_bytes()).into_owned())
+}
+
+/// What the kernel says of an open file: how it was opened, open(2)'s flags, and on which mount
+/// of the process's table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened {
+    pub flags: i32,
+    pub mount: i64,
+}
+
+impl Opened {
+    pub fn is_directory(self) -> bool {
+        OFlag::from_bits_retain(self.flags).contains(OFlag::O_DIRECTORY)
+    }
+}
+
+/// A descriptor of a process, None once it is closed. What a stat of it would say, without
+/// following it to a filesystem that may never answer.
+pub fn opened(proc_root: &Path, pid: &str, descriptor: &str) -> Option<Opened> {
+    let said = read(&proc_root.join(pid).join("fdinfo").join(descriptor))?;
+    let flags = field(&said, "flags").filter(|flags| all_digits(flags))?;
+    Some(Opened {
+        flags: i32::from_str_radix(flags, 8).ok()?,
+        mount: field(&said, "mnt_id").and_then(parse_int)?,
+    })
 }
 
 /// The numbers of the processes there are now, in the order /proc lists them.

@@ -8,11 +8,13 @@ use ct_prom::Prometheus;
 use ct_slurm::accounting::window;
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::accounting_label;
-use ct_slurm::{Error, Kind, Slurm};
+use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::number::{float, parse_float, round};
 use indexmap::IndexMap;
+
+use crate::strict::{Entry, Wrong};
 
 pub const MINUTE: i64 = 60;
 /// How long Prometheus may take for an answer.
@@ -52,7 +54,7 @@ pub struct Run {
     /// Its label (`100_5`), by which Prometheus knows it too.
     pub job_id: String,
     /// Slurm's own number, by which the controller has it.
-    pub number: Option<i64>,
+    pub number: i64,
     /// To the end of what is read for a run still going.
     pub time: Span,
     /// Whether accounting has no end for it.
@@ -66,59 +68,117 @@ pub struct Run {
     pub gpus: i64,
 }
 
-/// The allocated count of one kind of resource in a record of sacct's.
-pub fn allocated(record: &Json, kind: &str, name: &str) -> i64 {
-    let mut items = record.dig(&["tres", "allocated"]).items().iter();
-    let found =
-        items.find(|item| item.get("type").text() == kind && item.get("name").text() == name);
-    found.map_or(0, |item| item.get("count").as_int().unwrap_or(0).max(0))
+/// A record of sacct's. What Slurm leaves out or empty is nothing or 0; what is of another kind is
+/// refused, for a run read as less than it is would be billed so.
+pub struct Record<'a>(Entry<'a>);
+
+impl<'a> Record<'a> {
+    pub fn new(record: &'a Json) -> Result<Self, Wrong> {
+        let row = Entry::new(record, "a job of Slurm's accounting")?;
+        let number = row.whole("job_id")?;
+        Ok(Record(row.named(&number.to_string())))
+    }
+
+    pub fn number(&self) -> Result<i64, Wrong> {
+        self.0.whole("job_id")
+    }
+
+    pub fn text(&self, key: &str) -> Result<String, Wrong> {
+        self.0.text_or_none(key).map(str::to_owned)
+    }
+
+    fn part(&self, key: &str) -> Result<Option<Entry<'a>>, Wrong> {
+        let given = self.0.given(key);
+        given.map(|_| self.0.row(key)).transpose()
+    }
+
+    pub fn reservation(&self) -> Result<String, Wrong> {
+        let part = self.part("reservation")?;
+        let name = part.map_or(Ok(""), |part| part.text_or_none("name"))?;
+        Ok(name.to_owned())
+    }
+
+    /// The allocated count of one kind of resource.
+    pub fn allocated(&self, kind: &str, name: &str) -> Result<i64, Wrong> {
+        let Some(part) = self.part("tres")? else {
+            return Ok(0);
+        };
+        if part.given("allocated").is_none() {
+            return Ok(0);
+        }
+        for item in part.rows("allocated")? {
+            if item.text_or_none("type")? == kind && item.text_or_none("name")? == name {
+                return Ok(item.whole_or_none("count")?.max(0));
+            }
+        }
+        Ok(0)
+    }
+
+    pub fn elapsed(&self) -> Result<i64, Wrong> {
+        let part = self.part("time")?;
+        let elapsed = part.map_or(Ok(0), |time| time.whole_or_none("elapsed"))?;
+        Ok(elapsed.max(0))
+    }
+
+    /// The start and the end of a run; None for one that never started. No end where it has none.
+    pub fn times(&self) -> Result<Option<(i64, Option<i64>)>, Wrong> {
+        let Some(time) = self.part("time")? else {
+            return Ok(None);
+        };
+        let at = |key: &str| {
+            let at = time.whole_or_none(key)?;
+            Ok((!UNSET.contains(&at)).then_some(at))
+        };
+        let end = at("end")?;
+        Ok(at("start")?.map(|start| (start, end)))
+    }
 }
 
-/// The start and the end of a run in a record of sacct's; None for one that never started. No
-/// end where it has none.
-pub fn times(record: &Json) -> Option<(i64, Option<i64>)> {
-    let at = |key: &str| record.dig(&["time", key]).as_int().unwrap_or(0);
-    let known = |time: i64| (!UNSET.contains(&time)).then_some(time);
-    Some((known(at("start"))?, known(at("end"))))
+/// The failure a reply of Slurm's is that nobody can read.
+#[expect(clippy::needless_pass_by_value, reason = "it is given to map_err")]
+pub fn unreadable(why: Wrong) -> Failure {
+    Failure::NoAnswer(why.to_string())
 }
 
-fn run(record: &Json, until: i64) -> Option<Run> {
-    let (start, end) = times(record)?;
-    let text = |key: &str| record.get(key).text().to_owned();
-    Some(Run {
+fn run(record: &Json, until: i64) -> Result<Option<Run>, Wrong> {
+    let read = Record::new(record)?;
+    let Some((start, end)) = read.times()? else {
+        return Ok(None);
+    };
+    Ok(Some(Run {
         job_id: accounting_label(record),
-        number: record.get("job_id").as_int(),
+        number: read.number()?,
         time: Span {
             start,
             end: end.map_or(until, |end| end.min(until)),
         },
         open: end.is_none(),
-        user: text("user"),
-        account: text("account"),
-        partition: text("partition"),
-        reservation: record.dig(&["reservation", "name"]).text().to_owned(),
-        nodes: hostnames(record.get("nodes").text()),
-        cpus: allocated(record, "cpu", ""),
-        gpus: allocated(record, "gres", "gpu"),
-    })
+        user: read.text("user")?,
+        account: read.text("account")?,
+        partition: read.text("partition")?,
+        reservation: read.reservation()?,
+        nodes: hostnames(&read.text("nodes")?),
+        cpus: read.allocated("cpu", "")?,
+        gpus: read.allocated("gres", "gpu")?,
+    }))
 }
 
 /// Every run of every job within a span.
-pub fn runs(slurm: &Slurm, span: Span) -> Result<Vec<Run>, Error> {
+pub fn runs(slurm: &Slurm, span: Span) -> Result<Vec<Run>, Failure> {
     let reply = slurm.load_some(Kind::Usage, &window(span.start, span.end))?;
-    let runs = reply
-        .into_records()
-        .filter_map(|record| run(&record, span.end));
-    Ok(runs.collect())
+    let mut runs = Vec::new();
+    for record in reply.into_records() {
+        runs.extend(run(&record, span.end).map_err(unreadable)?);
+    }
+    Ok(runs)
 }
 
 /// The numbers of the jobs the controller has.
-pub fn known_jobs(slurm: &Slurm) -> Result<BTreeSet<i64>, Error> {
+pub fn known_jobs(slurm: &Slurm) -> Result<BTreeSet<i64>, Failure> {
     let reply = slurm.load_some::<&str>(Kind::Jobs, &[])?;
-    let numbers = reply
-        .into_records()
-        .filter_map(|job| job.get("job_id").as_int());
-    Ok(numbers.collect())
+    let number = |job: Json| Entry::new(&job, "a job of the controller's")?.whole("job_id");
+    let numbers = reply.into_records().map(number);
+    numbers.collect::<Result<_, _>>().map_err(unreadable)
 }
 
 /// The value of each minute; None where there is none.
@@ -138,10 +198,15 @@ fn minutes_of(series: &[Json], start: i64, count: usize, by: &[&str]) -> Result<
             .entry(key.collect())
             .or_insert_with(|| vec![None; count]);
         for sample in one.get("values").items() {
-            let [at, value] = sample.items() else {
-                continue;
+            let read = match sample.items() {
+                [at, value] => at.as_float().zip(value.as_str()),
+                _ => None,
             };
-            let (at, value) = (at.as_float().unwrap_or(0.0), value.text());
+            let Some((at, value)) = read else {
+                let shown = sample.repr();
+                let why = format!("Prometheus gave {shown} for a sample, no time and value");
+                return Err(Failure::NoAnswer(why));
+            };
             let minute = round((at - float(start)) / float(MINUTE)) - 1;
             let Some(place) = usize::try_from(minute).ok().and_then(|i| row.get_mut(i)) else {
                 continue;
@@ -348,5 +413,62 @@ mod tests {
         assert_eq!(within(row, 2, 1), Some(vec![Some(1.0), Some(1.0)]));
         let row = vec![Some(1.0), None, None, Some(4.0)];
         assert_eq!(within(row, 1, 2), None, "nothing of the day itself");
+    }
+
+    #[test]
+    fn a_record_of_another_kind_is_refused_and_an_empty_one_is_nothing() {
+        const RUN: &str = r#"{"job_id": 7, "user": "alice", "account": "a", "partition": "gpu", "nodes": "g1", "reservation": {"name": ""},
+            "time": {"start": 60, "end": 120, "elapsed": 60}, "tres": {"allocated": [{"type": "cpu", "name": "", "count": 4}]}}"#;
+        let read = |text: &str| run(&ct_text::json::parse(text).unwrap(), 200);
+        let billed = |text: &str| {
+            let record = ct_text::json::parse(text).unwrap();
+            Record::new(&record).and_then(|record| record.elapsed())
+        };
+        assert_eq!(read(RUN).unwrap().unwrap().cpus, 4);
+        for (from, to, key) in [
+            (r#""count": 4"#, r#""count": "4""#, "count"),
+            (r#""count": 4"#, r#""count": 4.5"#, "count"),
+            (
+                r#""allocated": ["#,
+                r#""other": 1, "allocated": [5, "#,
+                "allocated[0]",
+            ),
+            (r#""start": 60"#, r#""start": "60""#, "start"),
+            (r#""end": 120"#, r#""end": true"#, "end"),
+            (r#""user": "alice""#, r#""user": 5"#, "user"),
+            (r#""account": "a""#, r#""account": ["a"]"#, "account"),
+            (r#""nodes": "g1""#, r#""nodes": ["g1"]"#, "nodes"),
+            (r#""name": ""}"#, r#""name": 5}"#, "name"),
+            (r#""job_id": 7"#, r#""job_id": "7""#, "job_id"),
+        ] {
+            let why = read(&RUN.replacen(from, to, 1))
+                .map(drop)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                why.starts_with("a job of Slurm's accounting") && why.contains(key),
+                "{why}"
+            );
+        }
+        let elapsed =
+            |to: &str| billed(&RUN.replace(r#""elapsed": 60"#, &format!(r#""elapsed": {to}"#)));
+        assert_eq!(
+            (
+                elapsed("60").unwrap(),
+                elapsed("null").unwrap(),
+                elapsed("-5").unwrap()
+            ),
+            (60, 0, 0)
+        );
+        assert!(
+            elapsed(r#""60""#)
+                .unwrap_err()
+                .to_string()
+                .contains("(7): time: elapsed is a text")
+        );
+        let empty = read(&RUN.replace(r#""tres": {"allocated""#, r#""tres": {"other""#))
+            .unwrap()
+            .unwrap();
+        assert_eq!((empty.cpus, empty.gpus), (0, 0));
     }
 }

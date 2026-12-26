@@ -108,7 +108,7 @@ def cases():
         "no samples": {"minutes": None}, "just enough samples": {"minutes": "324"}, "one sample short": {"minutes": "323"}, "no use known": {"highest": None},
         "no health known": {"healthy": None}, "just enough health": {"healthy": "324"}, "health known too late": {"healthy": "323"}, "a fault in the window": {"fault": "1"}, "a fault nobody records": {"fault": None},
         "a fault of no number": {"fault": "NaN"}, "a use of no number": {"highest": "NaN"}, "a use without end": {"highest": "+Inf"}, "a use of minus nothing": {"highest": "-0"}, "a little use": {"highest": "0.4"}, "a use in powers": {"highest": "4e-1"},
-        "no figure of now": {"recent": None, "memory": None}, "used only now": {"highest": "0", "recent": "97.25"},
+        "no figure of now": {"recent": None, "memory": None}, "no use of now": {"recent": None}, "used only now": {"highest": "0", "recent": "97.25"},
         "a minute known less": {"known": "378"}, "too little known before": {"known": "377"}, "nothing known before": {"known": None},
         "busy an hour before": {"busy": "25000"}, "busy within the window": {"busy": "300"}, "busy a part of a second ago": {"busy": "21700.75"}, "busy after now": {"busy": "-5"}, "a last use of no number": {"busy": "NaN"},
     }.items():  # fmt: skip
@@ -249,11 +249,15 @@ def made_up(add, seed, r):
 
 BREAKS = [
     ("usage_report", "SEEN = 0.9", "SEEN = 0.89"),
-    ("usage_report", ">= SEEN * max(window // 60, 1) and", "> SEEN * max(window // 60, 1) and"),
-    ("usage_report", ">= SEEN * max(window // 60, 1) and", ">= SEEN * (window // 60) and"),
+    ("usage_report", ">= SEEN * max(window // 60, 1)\n", "> SEEN * max(window // 60, 1)\n"),
+    ("usage_report", ">= SEEN * max(window // 60, 1)\n", ">= SEEN * (window // 60)\n"),
     ("usage_report", "min(minutes.get(g, 0), healthy.get(g, 0))", "minutes.get(g, 0)"),
     ("usage_report", "min(minutes.get(g, 0), healthy.get(g, 0))", "healthy.get(g, 0)"),
-    ("usage_report", " and not fault.get(g)", ""),
+    ("usage_report", "            and fault.get(g) == 0\n", ""),
+    ("usage_report", "and fault.get(g) == 0\n", "and not fault.get(g)\n"),
+    ("usage_report", "            and g in recent\n", ""),
+    ("usage_report", '"run": [start, resumed]', '"run": [start, 0]'),
+    ("usage_report", '"run": [start, resumed]', '"run": [now, resumed]'),
     ("usage_report", "and awake(j) >= window and", "and awake(j) > window and"),
     ("usage_report", "and awake(j) >= window and", 'and j["runtime"] >= window and'),
     ("usage_report", 'j["idle"] = j["running"] and', 'j["idle"] ='),

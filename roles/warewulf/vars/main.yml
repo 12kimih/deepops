@@ -41,14 +41,20 @@ _warewulf_image_chroot: "{{ role_path }}/files/image-chroot"
 # kernel settings read-only (they are the server's: image plays had raised seven of them
 # there), and with Slurm the server's Slurm package repository read-only, which the
 # image's .repo file names (roles/slurm) and no node image holds, and the site's package
-# mirror read-only where the hosts read it (package_mirror_reads), as the nodes do.
+# mirror read-only where the hosts read it (package_mirror_reads), as the nodes do; and a
+# dnf cache of the server's own.
 _warewulf_image_mounts: >-
   {{ warewulf_image_mounts
      + [{'fstype': 'none', 'src': '/proc/sys', 'dest': '/proc/sys', 'opts': 'bind,ro'}]
      + ([{'fstype': 'none', 'src': slurm_repo_dir, 'dest': slurm_repo_dir, 'opts': 'bind,ro'}]
         if warewulf_slurm | bool else [])
      + ([{'fstype': 'none', 'src': package_mirror_root, 'dest': package_mirror_root, 'opts': 'bind,ro'}]
-        if package_mirror_read | length > 0 else []) }}
+        if package_mirror_read | length > 0 else [])
+     + [{'fstype': 'none', 'src': _warewulf_image_dnf_cache, 'dest': '/var/cache/dnf', 'opts': 'bind'}] }}
+# Each image's dnf cache, on the server: the image's exit script cleans the image's own, so
+# every build fetched each repository's lists again, the unchanging ones of an old minor
+# release too (20 minutes on a busy line, 2026-12-26). dnf asks whether they changed.
+_warewulf_image_dnf_cache: "{{ deepops_cache_dir }}/image-dnf/{{ _warewulf_set_image_name }}"
 # The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before
 # it switches to it. The packaged default, the initramfs itself (a ramfs), cannot hold a
 # container: "Container runtimes such as Podman require filesystem features ... that are

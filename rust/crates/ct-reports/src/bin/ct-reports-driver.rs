@@ -11,8 +11,8 @@ use ct_notify::mail::{Attachment, Mail, Refusal, Reply, SendError, Smtp};
 use ct_prom::Prometheus;
 use ct_prom::api::At;
 use ct_reports::energy_ledger::config::Split;
-use ct_reports::fs_rule::{self, Logins, Measure, Process, Rule};
-use ct_reports::ladder::{self, Clock, Memory, Target};
+use ct_reports::fs_rule::{self, Host, Logins, Measure, Process, Rule};
+use ct_reports::ladder::{self, Clock, Memory, Outcome, Target};
 use ct_reports::site_usage::{self, Disk, Source};
 use ct_reports::status_mail;
 use ct_reports::usage_bill::{
@@ -23,6 +23,7 @@ use ct_reports::{days, words};
 use ct_site::Site;
 use ct_site::enforcement::{Allowed, Mode};
 use ct_slurm::Slurm;
+use ct_slurm::acting::On;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, Failure, OK};
 use ct_sys::files::write_atomic;
 use ct_sys::output;
@@ -200,15 +201,27 @@ fn track(at: impl Fn(usize) -> Json) -> Json {
 
 fn cancel(at: impl Fn(usize) -> Json) -> Json {
     let (id, label, user) = (at(0), at(2), at(3));
+    let same = at(5).as_bool().map(|same| move |_: &Json| same);
     let target = Target {
         id: id.text(),
         label: label.as_str(),
         user: user.as_str(),
+        same: same.as_ref().map(|same| same as &dyn Fn(&Json) -> bool),
+        on: if at(4).truthy() {
+            On::Waiting
+        } else {
+            On::Running
+        },
     };
     let mut failures = Vec::new();
     let slurm = Slurm::from_env();
     let done = ladder::cancel(&slurm, target, at(1).text(), &mut failures);
-    Json::List(vec![done.into(), failures.into()])
+    let done = match done {
+        Outcome::Cancelled => true.into(),
+        Outcome::Left => false.into(),
+        Outcome::Unknown => Json::Null,
+    };
+    Json::List(vec![done, failures.into()])
 }
 
 /// The people and processes a case has, and what was asked of them.
@@ -438,6 +451,19 @@ fn called(function: (&str, &str), given: &[Json]) -> Result<Json, Failure> {
         }
         ("ladder", "cancel") => Ok(cancel(at)),
         ("fs_rule", "act") => act(at),
+        ("fs_rule", "busiest") => {
+            let measure = match at(2).text() {
+                "bytes" => Measure::Bytes,
+                _ => Measure::Metadata,
+            };
+            let mut host = Host {
+                proc_root: Path::new("/proc"),
+            };
+            let found = host.busiest(at(0).as_int().unwrap_or(0), at(1).text(), measure);
+            Ok(found.map_or(Json::Null, |found| {
+                Json::List(vec![found.key.into(), found.pid.into(), found.comm.into()])
+            }))
+        }
         ("status_mail", "sizes") => Ok(each(given, |of| status_mail::size(number(of)).into())),
         ("site_usage", "read") => site(at),
         ("site_usage", "disks") => Ok(each(given, |of| site_usage::disk_of(of.text()).into())),

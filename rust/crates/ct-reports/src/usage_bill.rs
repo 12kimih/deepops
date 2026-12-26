@@ -30,6 +30,7 @@ use ct_text::json::{Map, Style, dumps, object, parse};
 use ct_text::text;
 
 use crate::accounting::Maintenance;
+use crate::energy_ledger::Unusable;
 use crate::{days, energy_ledger, words, xlsx};
 
 pub use book::sheets;
@@ -155,7 +156,7 @@ fn energy(
     config: Option<&energy_ledger::config::Config>,
     exclude: &BTreeSet<String>,
     period: Period,
-) -> Result<Option<Power>, energy_ledger::Incomplete> {
+) -> Result<Option<Power>, Unusable> {
     let Some(config) = config else {
         return Ok(None);
     };
@@ -164,6 +165,14 @@ fn energy(
     Ok(Some(Power::of(&energy_ledger::report::report(
         &days, how, exclude,
     ))))
+}
+
+fn unusable(why: &Unusable) -> Failure {
+    let said = format!("{why}; nothing sent");
+    match why {
+        Unusable::Missing(_) => Failure::NoAnswer(said),
+        Unusable::Damaged(_) => Failure::CannotRun(said),
+    }
 }
 
 /// Bills the last period that ended. `host` signs the page.
@@ -212,10 +221,12 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
         "" => None,
         path => Some(energy_ledger::config::Config::load(path)?),
     };
-    let power = energy(ledger.as_ref(), &bill.exclude, period)
-        .map_err(|why| Failure::NoAnswer(format!("{why}; nothing sent")))?;
+    let power = energy(ledger.as_ref(), &bill.exclude, period).map_err(|why| unusable(&why))?;
     // Where the ledger began within the period before there is no change to show.
-    let power_before = energy(ledger.as_ref(), &bill.exclude, period.before()).unwrap_or_default();
+    let power_before = match energy(ledger.as_ref(), &bill.exclude, period.before()) {
+        Err(Unusable::Missing(_)) => None,
+        read => read.map_err(|why| unusable(&why))?,
+    };
     let model = model(
         bill,
         period,

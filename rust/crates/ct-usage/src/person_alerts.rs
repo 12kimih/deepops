@@ -15,9 +15,9 @@ use ct_slurm::states::UNRUNNABLE_KO;
 use ct_term::measure::size;
 use ct_text::Json;
 use ct_text::i18n::{Language, say};
+use ct_text::json::object;
 use ct_text::number::{general, truncate};
 
-use crate::idle::Unmeasured;
 use crate::io_report::quoted;
 use crate::rules::{self, NOTHING, Part, Row, State, Unread};
 
@@ -25,6 +25,8 @@ use crate::rules::{self, NOTHING, Part, Row, State, Unread};
 const OUTCOME: &str = "outcome";
 const RUNS: &str = "실행 중";
 const WAITING: &str = "대기 중";
+/// The outcome of a job a rule cancelled.
+const CANCELLED: &str = "cancelled";
 /// Containers of a person nobody's job started, that run past the grace period.
 const CONTAINERS: &str =
     "sum by (host, user) (host_evidence_docker_unmanaged_stale{state=\"running\", user!=\"\"})";
@@ -325,7 +327,7 @@ impl Item {
         let words = match self.outcome.as_str() {
             "ended" => "자동 종료",
             "refused" => "차단",
-            "cancelled" => "자동 취소",
+            CANCELLED => "자동 취소",
             _ => RUNS,
         };
         say(language, words)
@@ -447,6 +449,34 @@ impl Item {
         }
     }
 
+    /// The job an alert names, "" for one of something else.
+    pub fn job_id(&self) -> &str {
+        self.labels.get("job_id").text()
+    }
+
+    /// The item of a job Slurm judged never to run.
+    pub fn unrunnable(user: &str, host: &str, job: &str) -> Self {
+        Item {
+            kind: Kind::UnrunnableJob,
+            user: user.to_owned(),
+            host: host.to_owned(),
+            labels: object([("job_id", job.into())]),
+            outcome: String::new(),
+            figure: Figure::None,
+            limit: None,
+        }
+    }
+
+    /// The item once its job was cancelled, with the limit it was over.
+    #[must_use]
+    pub fn cancelled(self, limit: String) -> Self {
+        Item {
+            outcome: CANCELLED.to_owned(),
+            limit: Some(limit),
+            ..self
+        }
+    }
+
     /// What the person has to do: one that still runs though it is forbidden has to stop.
     pub fn follows(&self, language: Language) -> &'static str {
         if self.kind.forbids() && self.outcome.is_empty() {
@@ -552,7 +582,7 @@ fn connections_level(prometheus: Option<&Prometheus>, language: Language) -> Res
 
 /// A person under one of the rules an alert enforces by naming them: the alerts firing for them
 /// now, a part for each host, read as the messages are.
-pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unmeasured> {
+pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unread> {
     let (language, rule) = (asked.language, kind.id());
     let run = asked
         .part("person_alerts")

@@ -215,7 +215,9 @@ def cases():
         {**WHOLE, "ledger/days/2026-12-25.json": day_file("2026-12-25", labs_active=[], groups={})},
         usual,
     )
-    for text in ("{", "", "[]", '{"nodes": {}}'):
+    # One that is JSON but no day the Rust leaves as it is, where the Python computes over it
+    # (rust/PORTING.md, Known differences; the crate's own tests).
+    for text in ("{", "", "[]"):
         if text != "[]":
             add(
                 f"a day whose file is broken: {text!r}",

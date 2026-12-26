@@ -195,16 +195,7 @@ def first_hosts(members, first, clusters, where, groups=None):
     return [h for c in groups for h in [m for m in members if m in c][:1]]
 
 
-def components_desired(registry, groups, host, removals=(), facts=None, pending=(), clusters=None):
-    """component -> present, absent or kept for HOST; REMOVALS names the explicit-removal
-    components the site wants absent; FACTS is the host's ansible_local, which a
-    component's hardware: is read from. Without FACTS (a reader that has none,
-    scripts/deepops/component_expected.py) hardware is not read: such a reader must not
-    take the state of a component that names it. PENDING names the roles not yet ported
-    to the host's platform, or is 'all' (platform_pending_roles): such a role never ran
-    there (roles/platforms stops it), so it has nothing there to remove, and a component
-    of it the host should not have is kept rather than absent. One it should have stays
-    present, and the role's platform check stops the play."""
+def _refuse_problems(registry, removals):
     problems = check(registry)
     # The list is cluster-wide: a named component goes where no rule wants it and stays
     # where one does. Naming one that is not removal: explicit would mean nothing.
@@ -217,9 +208,15 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
         from ansible.errors import AnsibleFilterError
 
         raise AnsibleFilterError("invalid component registry:\n  " + "\n  ".join(problems))
-    present = set()
-    for name, c in registry.items():
-        for rule in (c or {}).get("rules") or []:
+
+
+def _wanted(registry, names, groups, clusters):
+    """{name: the set of hosts some rule of it whose switch is on names} for NAMES. A switch
+    is a template: read once here, whatever number of hosts is asked about."""
+    out = {}
+    for name in names:
+        out[name] = set()
+        for rule in (registry[name] or {}).get("rules") or []:
             # A node image is a member as its nodes are; never a group's first machine.
             members = (
                 first_hosts(
@@ -232,8 +229,14 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
                 if rule.get("first")
                 else list(groups.get(rule["group"]) or [])
             )
-            if _on(rule["switch"], f"{name}.rules switch") and host in members:
-                present.add(name)
+            if _on(rule["switch"], f"{name}.rules switch"):
+                out[name].update(members)
+    return out
+
+
+def _present(registry, wanted, host, facts):
+    """The components present on HOST, of those WANTED (_wanted) speaks for."""
+    present = {name for name, hosts in wanted.items() if host in hosts}
     if facts is not None:
         present = {
             n
@@ -247,24 +250,39 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
             if need not in present:
                 present.add(need)
                 todo.append(need)
+    return present
 
-    def never_ran(name):
+
+def _state(registry, name, present, removals, pending):
+    def never_ran():
         return pending == "all" or (registry[name] or {}).get("role", name) in (pending or ())
 
-    def state(name):
-        if not _on((registry[name] or {}).get("managed", True), f"{name}.managed"):
-            return "unmanaged"
-        if "retired" in (registry[name] or {}):
-            return "kept" if never_ran(name) else "absent"
-        if name in present:
-            return "present"
-        if (registry[name] or {}).get("removal") == "explicit" and name not in removals:
-            return "kept"
-        if never_ran(name):
-            return "kept"
-        return "absent"
+    if not _on((registry[name] or {}).get("managed", True), f"{name}.managed"):
+        return "unmanaged"
+    if "retired" in (registry[name] or {}):
+        return "kept" if never_ran() else "absent"
+    if name in present:
+        return "present"
+    if (registry[name] or {}).get("removal") == "explicit" and name not in removals:
+        return "kept"
+    if never_ran():
+        return "kept"
+    return "absent"
 
-    return {name: state(name) for name in registry}
+
+def components_desired(registry, groups, host, removals=(), facts=None, pending=(), clusters=None):
+    """component -> present, absent or kept for HOST; REMOVALS names the explicit-removal
+    components the site wants absent; FACTS is the host's ansible_local, which a
+    component's hardware: is read from. Without FACTS (a reader that has none,
+    scripts/deepops/component_expected.py) hardware is not read: such a reader must not
+    take the state of a component that names it. PENDING names the roles not yet ported
+    to the host's platform, or is 'all' (platform_pending_roles): such a role never ran
+    there (roles/platforms stops it), so it has nothing there to remove, and a component
+    of it the host should not have is kept rather than absent. One it should have stays
+    present, and the role's platform check stops the play."""
+    _refuse_problems(registry, removals)
+    present = _present(registry, _wanted(registry, registry, groups, clusters), host, facts)
+    return {name: _state(registry, name, present, removals, pending) for name in registry}
 
 
 def component_role_acts(components, registry, role):
@@ -323,6 +341,22 @@ def components_order(registry):
     return order
 
 
+def _bearing_on(registry, component):
+    """The components whose rules can make COMPONENT present or keep it away: itself, those
+    that need it, to any depth, and what each of them is not_with."""
+    needed_by = {}
+    for name, c in registry.items():
+        for need in (c or {}).get("needs") or []:
+            needed_by.setdefault(need, []).append(name)
+    found, todo = set(), [component]
+    while todo:
+        name = todo.pop()
+        if name not in found:
+            found.add(name)
+            todo += needed_by.get(name, ())
+    return found | {other for name in found for other in (registry[name] or {}).get("not_with") or []}
+
+
 def component_hosts(registry, groups, component, removals=(), facts=None, unknown="absent", clusters=None):
     """The machines where COMPONENT is installed (present, or kept: an explicit-removal
     component a rule stopped wanting stays installed), in inventory order: never a node
@@ -333,7 +367,13 @@ def component_hosts(registry, groups, component, removals=(), facts=None, unknow
     what a run limited with -l, or the fact cache, happened to keep). A host whose
     hardware is unknown (not read, or read without every hardware fact: hardware_known)
     counts as without it, or with UNKNOWN "present" as with every kind: the hosts it
-    would be on if it had the hardware, for a caller that keeps what it knew of them."""
+    would be on if it had the hardware, for a caller that keeps what it knew of them.
+
+    The same answer as components_desired of each host, worked out once: only the rules
+    that bear on COMPONENT, for every host together. Ansible works a variable out again
+    at each mention, some settings name this one five times, and the whole map for each
+    of 31 hosts took 0.3 s a mention: a task that named Alertmanager's service took 14 s,
+    whatever it did (2026-12-26)."""
     hosts = machines(groups, *groups)
     installed = ("present", "kept")
     hardware = "hardware" in (registry.get(component) or {})
@@ -357,11 +397,14 @@ def component_hosts(registry, groups, component, removals=(), facts=None, unknow
             return own
         return every_kind if unknown == "present" else {}
 
+    _refuse_problems(registry, removals)
+    if component not in registry:
+        return []
+    wanted = _wanted(registry, _bearing_on(registry, component), groups, clusters)
     return [
         h
         for h in hosts
-        if components_desired(registry, groups, h, removals, local(h), clusters=clusters).get(component)
-        in installed
+        if _state(registry, component, _present(registry, wanted, h, local(h)), removals, ()) in installed
     ]
 
 
