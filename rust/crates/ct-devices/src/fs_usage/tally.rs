@@ -229,6 +229,7 @@ impl Tally {
     ) -> Result<(), Failure> {
         self.current = counts;
         self.mounts = mounts;
+        self.logins.look_again();
         let look = Look::new(host, cgroups);
         for &[cgroup, ..] in self.current.keys() {
             if !self.keys.contains_key(&cgroup) {
