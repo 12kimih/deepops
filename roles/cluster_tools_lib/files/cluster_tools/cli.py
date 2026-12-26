@@ -479,10 +479,14 @@ def line_output(stream=None):
     stop (SIGTERM ends Python without flushing) or a timeout kill dropped them. Every
     program of ours calls this first: the cluster command launcher and the cluster_bot
     package. PYTHONUNBUFFERED cannot do it: the launcher runs python -I, which ignores
-    it. stderr is line-buffered already."""
+    it. stderr is line-buffered already.
+
+    A file's name need not be text: one that is not UTF-8 is written as its own bytes, as
+    `ls` pipes it. Without that, printing it ended the program in most locales, so one
+    person's file could stop a cleanup half done."""
     stream = sys.stdout if stream is None else stream
     if hasattr(stream, "reconfigure"):
-        stream.reconfigure(line_buffering=True)
+        stream.reconfigure(line_buffering=True, errors="surrogateescape")
 
 
 def me():
