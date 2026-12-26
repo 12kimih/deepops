@@ -183,6 +183,93 @@ class Revise(unittest.TestCase):
         self.assertEqual(ch.at(ts)["text"], "second")
 
 
+class PinNewest(unittest.TestCase):
+    KINDS = {"gpu-day": True, "gpu-week": True, "gpu-month": True}
+
+    def setUp(self):
+        self.ch, self.said = FakeChannel(), []
+
+    def post(self, key, pinned=False, **more):
+        ts = self.ch.add(key, metadata=slack.marked(key), **more)
+        self.ch.pins |= {ts} if pinned else set()
+        return ts
+
+    def pin(self, kinds=KINDS, titles=None):
+        slack.pin_newest(self.ch, "CADMIN", kinds, 0, titles, self.said.append)
+
+    def test_the_newest_of_each_kind_is_pinned_and_no_other_of_it(self):
+        self.post("gpu-day 2026-11-28", pinned=True)
+        self.post("gpu-week 2026-11-23")
+        foreign = self.post("gpu-day 2026-11-28", pinned=True, bot=("B9", "A9"))
+        other = self.post("disk-day 2026-11-29", pinned=True)
+        week = self.post("gpu-week 2026-11-30")
+        day = self.post("gpu-day 2026-11-30")
+        self.pin()
+        self.assertEqual(
+            self.ch.pins, {day, week, foreign, other}, "no monthly one yet, and none is no fault"
+        )
+        self.assertEqual([ts for _, ts in self.ch.did("pins.add")], [week, day], "the day's on top")
+        done = len(self.ch.log)
+        self.pin()
+        self.assertEqual(len(self.ch.log), done, "again: nothing changes")
+
+    def test_a_day_drawn_again_later_takes_no_pin(self):
+        today = self.post("gpu-day 2026-11-30", pinned=True)
+        self.post("gpu-day 2026-11-20")
+        self.pin()
+        self.assertEqual(self.ch.pins, {today})
+
+    def test_a_report_posted_before_its_kind_was_kept_is_taken_for_it_once(self):
+        """Last Monday's weekly report had no key: its pin would have waited a week."""
+        head = [
+            {"type": "header", "text": {"type": "plain_text", "text": ":bar_chart: Weekly use  2026-11-23"}}
+        ]
+        self.ch.add("older", blocks=head)
+        week = self.ch.add("Weekly use", blocks=[*head, *rich.blocks("figures")])
+        titles = {"gpu-week": ("Weekly GPU use", "Weekly use"), "gpu-month": ("Monthly use",)}
+        self.pin()
+        self.assertEqual(self.ch.pins, set(), "no title, nothing taken")
+        self.pin(titles=titles)
+        self.assertEqual(self.ch.pins, {week})
+        held = self.ch.at(week)
+        self.assertEqual(slack.family(slack.key_of(held)), "gpu-week")
+        self.assertEqual((held["text"], rich.read(held["blocks"])),
+                         ("Weekly use", ":bar_chart: Weekly use  2026-11-23\nfigures"))  # fmt: skip
+        done = len(self.ch.log)
+        self.pin(titles=titles)
+        self.assertEqual(len(self.ch.log), done, "known by its key from then on")
+
+    def test_a_channel_that_cannot_be_read_fails_no_report(self):
+        self.ch.no_history = True
+        self.pin()
+        self.assertIn("missing_scope", self.said[0])
+
+    def test_a_pin_taken_off_comes_back_and_a_kind_that_is_off_has_none(self):
+        day, week = self.post("gpu-day 2026-11-30"), self.post("gpu-week 2026-11-30", pinned=True)
+        self.pin()
+        self.ch.pins.discard(day)
+        self.pin({**self.KINDS, "gpu-week": False})
+        self.assertEqual(self.ch.pins, {day})
+        self.assertNotIn(week, self.ch.pins)
+
+    def test_a_persons_pin_stays_and_a_failed_one_stops_no_other(self):
+        theirs = self.post("gpu-day 2026-11-29", pinned=True, pinned_info={"pinned_by": "UALICE"})
+        ours = self.post("gpu-day 2026-11-28", pinned=True, pinned_info={"pinned_by": self.ch.USER})
+        day, month = self.post("gpu-day 2026-11-30"), self.post("gpu-month 2026-11")
+        call = self.ch.call
+
+        def failing(method, **p):
+            if p.get("timestamp") == month:
+                raise slack.Error("Slack pins.add failed: ratelimited")
+            return call(method, **p)
+
+        with mock.patch.object(self.ch, "call", failing):
+            self.pin()
+        self.assertEqual(self.ch.pins, {theirs, day})
+        self.assertNotIn(ours, self.ch.pins)
+        self.assertEqual(self.said, ["gpu-month: its pin was not moved: Slack pins.add failed: ratelimited"])
+
+
 class PinOnly(unittest.TestCase):
     def test_todays_report_pinned_the_earlier_ones_of_its_family_not(self):
         """The status channel's pins show today's GPU and disk reports."""
