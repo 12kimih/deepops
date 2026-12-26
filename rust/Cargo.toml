@@ -30,6 +30,7 @@ ct-walk = { path = "crates/ct-walk" }
 ct-web = { path = "crates/ct-web" }
 # Every crate from outside the workspace, each with what it is for. A new one is a decision
 # (PORTING.md, Decisions); these programs run as root.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }     # digests, from the cryptography rustls brings already
 indexmap = "2.15"                                                                         # maps in the order of insertion, as Python's dict
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }  # local time, by the host's own zone files
 nix = { version = "0.32", default-features = false, features = ["dir", "fs", "poll", "process", "signal", "user"] }  # accounts through NSS, signals, pipes

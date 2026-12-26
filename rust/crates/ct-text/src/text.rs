@@ -1,8 +1,43 @@
 //! Strings as Python cuts, matches, quotes and sorts them.
 
 use std::fmt::Write as _;
+use std::str::Utf8Error;
 
 use crate::chars::{decimal, is_printable, is_space};
+
+/// Bytes that are no UTF-8; its text says where, in Python's words.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct NotUtf8(String);
+
+/// The text of a file's bytes as `Path.read_text` gives it: every line end a newline.
+pub fn of_file(bytes: Vec<u8>) -> Result<String, NotUtf8> {
+    let text = String::from_utf8(bytes)
+        .map_err(|error| NotUtf8(why_not_utf8(error.as_bytes(), error.utf8_error())))?;
+    Ok(if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text
+    })
+}
+
+fn why_not_utf8(bytes: &[u8], error: Utf8Error) -> String {
+    let start = error.valid_up_to();
+    let wrong = bytes.get(start).copied().unwrap_or_default();
+    let (end, why) = match error.error_len() {
+        None => (bytes.len(), "unexpected end of data"),
+        Some(length) if (0xc2..0xf5).contains(&wrong) => {
+            (start + length, "invalid continuation byte")
+        }
+        Some(length) => (start + length, "invalid start byte"),
+    };
+    let place = if end == start + 1 {
+        format!("byte 0x{wrong:02x} in position {start}")
+    } else {
+        format!("bytes in position {start}-{}", end.saturating_sub(1))
+    };
+    format!("'utf-8' codec can't decode {place}: {why}")
+}
 
 /// `text.strip()`.
 pub fn strip(text: &str) -> &str {

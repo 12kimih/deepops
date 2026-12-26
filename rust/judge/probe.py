@@ -8,6 +8,7 @@ Python's: run at each check (scripts/check.sh), this is what says that they stil
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import math
@@ -161,6 +162,15 @@ def _folders(bases, files, stale, top):
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
 
+def _failed(argv, how, number):
+    """The words of a program that failed, as cluster_tools.proc raises it."""
+    if how == "ended":
+        return str(subprocess.CalledProcessError(number, argv))
+    if how == "timeout":
+        return str(subprocess.TimeoutExpired(argv, number))
+    return str(OSError(number, os.strerror(number), argv[0]))
+
+
 def _count(path, text, add, n, put, first, drop):
     Path(path).write_text(text)
     dropped = files.count_in_textfile(
@@ -258,6 +268,7 @@ def _rename(directory, other, missing):
 
 
 FUNCTIONS = {
+    "failed": _failed,
     "people": _people,
     "disk": _disk,
     "device_name": blockdev.device_name,
@@ -288,6 +299,9 @@ FUNCTIONS = {
         v, indent=indent, ensure_ascii=not unicode, sort_keys=keys
     ),
     "printable": render.printable,
+    "of_file": lambda codes: io.TextIOWrapper(io.BytesIO(bytes(codes)), encoding="utf-8").read(),
+    "digest": lambda name, text: hashlib.new(name, text.encode()).hexdigest(),
+    "digest_read": lambda name, text: hashlib.new(name, text.encode()).hexdigest(),
     "repr": repr,
     "float_repr": lambda x: repr(float(x)).replace("nan", "nan"),
     "general": lambda x, n: f"{float(x):.{n}g}",
@@ -354,7 +368,7 @@ FUNCTIONS = {
     "label_value": prom.label_value,
 }
 # Functions whose refusal is a fact without words of its own: only that both refuse counts.
-WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges", "config"}
+WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges"}
 
 LETTERS = "abcxyz019 _-./,:=%[](){}\\\"'\t\n가나다한글日本🙂é́​\x1b\x07 　٣½"
 WORDS = (
@@ -831,6 +845,12 @@ class MadeUp:
         # A second "--" differs, and is written down (rust/PORTING.md, Known differences).
         return [word for i, word in enumerate(said) if word != "--" or "--" not in said[:i]]
 
+    def codes(self):
+        """The bytes of a text, most often with some that are no UTF-8: cut, overlong, half a
+        surrogate pair, past the last character."""
+        odd = (b"\xff", b"\x80", b"\xc0\xaf", b"\xe0\x80\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xf0\x9f\x99", b"\xea\xb0", b"\xc3", b"\xf5", b"\r\n", b"\r", b"")  # fmt: skip
+        return list(self.text(6).encode() + self.r.choice(odd) + self.text(3).encode() * self.r.randint(0, 1))
+
     def file(self):
         r = self.r
         good = {"url": "http://x", "days": 3}
@@ -852,6 +872,7 @@ class MadeUp:
     def calls(self):
         """{function: a maker of its arguments}."""
         r, language = self.r, lambda: self.r.choice(("en", "ko"))
+        hashes = ("sha1", "sha224", "sha256", "sha384", "sha512")
         kinds = (
             "a10",
             "a30",
@@ -902,7 +923,17 @@ class MadeUp:
         def moment():
             return r.choice((0, 1798240000, 1798240000 + r.randint(-(10**5), 10**5), r.randint(0, 2 * 10**9)))
 
+        def failed():
+            how = r.choice(("ended", "ended", "timeout", "not started"))
+            number = {"ended": r.randint(-70, 255) or 1, "timeout": r.choice((1, 5, 3600, 21600))}
+            return [
+                [self.text() for _ in range(r.randint(1, 4))],
+                how,
+                number.get(how, r.choice((2, 13, 8))),
+            ]
+
         return {
+            "failed": failed,
             "plain": lambda: [self.parser(), self.words()],
             "cgroup": lambda: [self.cgroup()], "job_path": lambda: [self.cgroup()], "job_owner": lambda: [[r.choice((0, 0, 7, 9, 12)) for _ in range(r.randint(0, 6))]],
             "gres_files": lambda: [r.choice(("/dev/nvidia0", "/dev/nvidia[0-3]", "/dev/nvidia[0,2-3],/dev/x", "a,b", "", " /dev/a , ", "/dev/n[x]", "/dev/n[0-1]b", "/dev/n[]", "/dev/n[3-1]"))],
@@ -912,6 +943,7 @@ class MadeUp:
             "folders": lambda: [r.choice((["/home"], ["/home/", "/home/projects"], ["/home/a"], [])), self.some_files(), r.choice((0, 30, 365)), r.choice((0, 1, 2, 50))],
             "project_values": lambda: [{n: r.choice((0, 1.5e9, 1.9e9 + 0.7)) for n in sample(("v", "김", "a b"))}, r.randint(0, 400)], "hexed": lambda: [self.text()],
             "json": lambda: [self.broken()], "dumps": lambda: [self.value(), r.choice((None, 0, 1, 2)), r.random() < 0.5, False],
+            "of_file": lambda: [self.codes()], "digest": lambda: [r.choice(hashes), self.text()], "digest_read": lambda: [r.choice(hashes), self.text(3) * r.choice((0, 1, 40, 30000))],
             "printable": lambda: [self.value()], "repr": lambda: [self.value()], "float_repr": lambda: [self.fraction()],
             "general": lambda: [self.fraction(), r.randint(1, 8)], "round": lambda: [r.uniform(-1e6, 1e6) if r.random() < 0.5 else r.randint(-99, 99) + 0.5],
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],

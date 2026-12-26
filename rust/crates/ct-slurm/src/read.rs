@@ -86,7 +86,7 @@ impl Kind {
     /// named in either is passed over as the reply is read.
     fn optional(self) -> &'static [&'static str] {
         match self {
-            Kind::Nodes => &["gres_used"],
+            Kind::Nodes => &["gres_used", "address", "boot_time", "reservation"],
             Kind::Jobs => &["gres_detail"],
             Kind::Partitions => &["flags", "groups"],
             Kind::Associations => &["partition", "max"],

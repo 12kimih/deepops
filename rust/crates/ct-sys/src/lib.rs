@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod blockdev;
+pub mod digest;
 pub mod exits;
 pub mod files;
 pub mod output;
