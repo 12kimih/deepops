@@ -1,7 +1,7 @@
 /* A host of the case's own, for programs that act on files: preloaded beside clock.c where a
    case has HOST, whose settings $JUDGE_HOST names, one a line, its words apart by a tab:
 
-     path FROM TO            what is opened, started or removed at FROM, or below it, is at TO instead
+     path FROM TO            what is looked at, opened, started or removed at FROM, or below it, is at TO
                              (/proc/self/mounts, /etc/login.defs, a command by its whole path)
      owner INODE UID         who owns an inode
      device INODE            the inode is on another filesystem; with MAJ:MIN after it, on
@@ -10,6 +10,8 @@
      space SIZE BLOCKS FREE AVAILABLE    what statvfs says; `space ERRNO`: it fails so
      passwd FILE, group FILE the accounts and groups, and no others
      euid UID                who the program runs as
+     quota UID BYTES FILES MOST_BYTES MOST_FILES    what an account holds of every filesystem and
+                             its hard limits, however it is asked; `quota UID errno N`: it fails so
      at ACT NAME NTH errno N        the NTH time ACT is done to an entry whose name matches NAME
                                     (fnmatch) it fails
      at ACT NAME NTH run COMMAND    COMMAND is run just before it: a person who is as fast
@@ -36,6 +38,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/quota.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
@@ -43,6 +46,7 @@
 #include <unistd.h>
 
 #define RULES 4096
+#define QUOTACTL_FD 443 /* newer than the headers of the oldest system */
 #define WORDS 7
 static struct rule {
     char *word[WORDS];
@@ -171,11 +175,13 @@ static int changed(struct stat *st, int done) {
 
 int stat(const char *path, struct stat *st) {
     OWN(stat);
-    return event("stat", path) ? -1 : changed(st, own(path, st));
+    char into[PATH_MAX];
+    return event("stat", path) ? -1 : changed(st, own(read_at(path, into), st));
 }
 int lstat(const char *path, struct stat *st) {
     OWN(lstat);
-    return event("stat", path) ? -1 : changed(st, own(path, st));
+    char into[PATH_MAX];
+    return event("stat", path) ? -1 : changed(st, own(read_at(path, into), st));
 }
 int fstat(int fd, struct stat *st) {
     OWN(fstat);
@@ -183,7 +189,8 @@ int fstat(int fd, struct stat *st) {
 }
 int fstatat(int fd, const char *path, struct stat *st, int flags) {
     OWN(fstatat);
-    return *path && event("stat", path) ? -1 : changed(st, own(fd, path, st, flags));
+    char into[PATH_MAX];
+    return *path && event("stat", path) ? -1 : changed(st, own(fd, read_at(path, into), st, flags));
 }
 /* The same structures on a 64 bit system. */
 int stat64(const char *path, struct stat64 *st) { return stat(path, (struct stat *)st); }
@@ -195,7 +202,8 @@ int fstatat64(int fd, const char *path, struct stat64 *st, int flags) {
 int statx(int fd, const char *restrict path, int flags, unsigned mask, struct statx *restrict x) {
     OWN(statx);
     if (*path && event("stat", path)) return -1;
-    int done = own(fd, path, flags, mask, x);
+    char into[PATH_MAX];
+    int done = own(fd, read_at(path, into), flags, mask, x);
     if (done || !count) return done;
     struct rule *r = of_inode("owner", x->stx_ino);
     if (r) x->stx_uid = (unsigned)strtoul(r->word[2], NULL, 10);
@@ -349,6 +357,44 @@ int fchownat(int fd, const char *path, uid_t uid, gid_t gid, int flags) {
 uid_t geteuid(void) {
     struct rule *r = rule("euid", NULL);
     return r ? (uid_t)strtoul(r->word[1], NULL, 10) : (uid_t)syscall(SYS_geteuid);
+}
+
+/* What an account holds, for either way to ask it; 1 where no setting says. */
+static int quota_of(int command, int uid, void *into) {
+    char number[16];
+    snprintf(number, sizeof number, "%d", uid);
+    struct rule *r = command == QCMD(Q_GETQUOTA, USRQUOTA) ? rule("quota", number) : NULL;
+    if (!r) return 1;
+    if (!strcmp(r->word[2], "errno")) {
+        errno = atoi(r->word[3]);
+        return -1;
+    }
+    struct dqblk own = {.dqb_curspace = strtoull(r->word[2], NULL, 10),
+                        .dqb_curinodes = strtoull(r->word[3], NULL, 10),
+                        .dqb_bhardlimit = strtoull(r->word[4], NULL, 10) / 1024,
+                        .dqb_ihardlimit = strtoull(r->word[5], NULL, 10),
+                        .dqb_valid = QIF_ALL};
+    memcpy(into, &own, sizeof own);
+    return 0;
+}
+int quotactl(int command, const char *special, int id, caddr_t into) {
+    OWN(quotactl);
+    int said = quota_of(command, id, into);
+    return said > 0 ? own(command, special, id, into) : said;
+}
+/* quotactl_fd has no function of its own in the C library: who asks it comes by here. */
+long syscall(long number, ...) {
+    OWN(syscall);
+    long word[6];
+    va_list rest;
+    va_start(rest, number);
+    for (int i = 0; i < 6; i++) word[i] = va_arg(rest, long);
+    va_end(rest);
+    if (number == QUOTACTL_FD) {
+        int said = quota_of((int)word[1], (int)word[2], (void *)word[3]);
+        if (said <= 0) return said;
+    }
+    return own(number, word[0], word[1], word[2], word[3], word[4], word[5]);
 }
 
 int statvfs(const char *path, struct statvfs *st) {

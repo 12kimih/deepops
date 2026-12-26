@@ -330,7 +330,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | 1 | storage | 6,041 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 5,924 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,747 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
-| 2 | usage | 5,550 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
+| 2 | usage | 5,560 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
 | 2 | operations | 5,148 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
 | 3 | reports | 5,411 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
 
@@ -429,7 +429,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | render | 834 | base | i18n | `blocks.py` | ported |
 | rich | 618 | notify | - | `notices.py` | Python |
 | rolling_updates | 526 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | Python |
-| rules | 1,206 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | Python |
+| rules | 1,216 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | Python |
 | scratch_space | 1,341 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | ported |
 | service_budget | 135 | devices | cli, exits, proc | - | ported |
 | shadow_mirror | 123 | operations | config, proc | `directory.py` | Python |

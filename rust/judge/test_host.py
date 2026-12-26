@@ -93,6 +93,23 @@ say([here, int(child)])
         self.assertEqual((self.dir / "calls").read_bytes().split(b"\0\n")[:-1], [
             b"chown\0" + here + b"/a\x007\x008", b"chown\0b\x009\0-1", b"chown\0" + here + b"/c\0-1\x005"])  # fmt: skip
 
+    def test_a_quota_however_it_is_asked(self):
+        code = """
+import ctypes, struct
+libc, own = ctypes.CDLL(None, use_errno=True), ctypes.create_string_buffer(72)
+def ask(call, *args):
+    failed = call(*args, own)
+    return ctypes.get_errno() if failed else struct.unpack("=8QI4x", own.raw)[:6]
+get = 0x800007 << 8
+say([ask(libc.syscall, 443, 3, get, 7), ask(libc.quotactl, get, b"/dev/none", 7),
+     ask(libc.syscall, 443, 3, get, 8), ask(libc.quotactl, get, b"/dev/none", 8), libc.syscall(39) == os.getpid()])
+"""
+        held = [10, 0, 5000, 20, 0, 3]  # the hard limit in blocks of 1024 bytes
+        self.assertEqual(
+            self.python(code, "quota\t7\t5000\t3\t10240\t20", "quota\t8\terrno\t1"), [held, held, 1, 1, True]
+        )
+        self.assertEqual(self.used, [0, 1])
+
     def test_paths_read_from_elsewhere(self):
         (self.dir / "mounts").write_text("made up")
         (self.dir / "sys").mkdir()
@@ -100,11 +117,11 @@ say([here, int(child)])
         code = """
 def read(path):
     with open(path) as f: return f.read()
-say([read("/proc/self/mounts"), read("/sys/x"), os.path.exists("/system"), os.listdir("/sys")])
+say([read("/proc/self/mounts"), read("/sys/x"), os.path.exists("/system"), os.listdir("/sys"), os.path.isdir("/sys/x"), os.lstat("/sys/x").st_size])
 """
         self.assertEqual(
             self.python(code, f"path\t/proc/self/mounts\t{self.dir}/mounts", f"path\t/sys\t{self.dir}/sys"),
-            ["made up", "below", False, ["x"]],
+            ["made up", "below", False, ["x"], False, 5],
         )
 
     def test_a_command_started_from_elsewhere(self):
