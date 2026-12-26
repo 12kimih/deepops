@@ -4,13 +4,17 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import bounds  # noqa: E402
 from cluster_tools import slurm  # noqa: E402
 
 
@@ -166,6 +170,17 @@ class JobTests(unittest.TestCase):
         asked.clear()
         slurm.accounting_runs({("7", "a", "x")}, start, start + 86400, read)
         self.assertEqual(len(asked), 1, "all in the window: one read")
+
+        # The kernel starts no program with an argument past 128 KiB: the ids left out are
+        # read in as many calls as that takes, every id once.
+        asked.clear()
+        many = [str(10_000_000 + n) for n in range(30_000)]
+        slurm.accounting_runs({(job, "a", "x") for job in many}, start, start + 86400, read)
+        lists = [a[len("--jobs=") :] for cmd in asked for a in cmd if a.startswith("--jobs=")]
+        self.assertEqual(",".join(lists).split(","), many)
+        self.assertEqual(len(asked), 1 + len(lists))
+        for ids in lists:
+            subprocess.run(["true", f"--jobs={ids}"], check=True, timeout=bounds.CHILD)
 
         def down(*cmd):
             raise slurm.Failed("sacct: no answer in 20 s")
