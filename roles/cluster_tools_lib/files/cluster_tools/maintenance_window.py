@@ -1363,7 +1363,7 @@ class Run:
         for 4 h): once their processes are gone, that failure is cleared, and said.
 
         Whether every session it was to end ended: False when loginctl did not list who
-        is logged in, an end was refused, or processes outlived the kill (each noted)."""
+        is logged in, the site facts do not say who is a service, an end was refused, or processes outlived the kill (each noted)."""
         if self.rehearsal:
             return True
         users = self.host.logged_in()
@@ -1371,7 +1371,12 @@ class Run:
             self.note("loginctl did not list who is logged in: no login session was ended")
             return False
         ended, failed, groups = [], [], {}
-        for uid, login in self.to_end(users, keep):
+        try:
+            ending = self.to_end(users, keep)
+        except config.ConfigError as e:  # who is a service is not known (cluster_tools.accounts)
+            self.note(f"{e}: no login session was ended")
+            return False
+        for uid, login in ending:
             groups[login] = self.host.session_groups(uid)
             self.take(f"end the login sessions of {login}", by="loginctl")
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
@@ -1522,7 +1527,11 @@ class Run:
             if users is None:
                 seen.append("loginctl did not list who is logged in")
             else:
-                logins = sorted(login for _, login in self.to_end(users, keep))
+                try:
+                    logins = sorted(login for _, login in self.to_end(users, keep))
+                except config.ConfigError as e:
+                    logins = []
+                    seen.append(f"{e}: no login session would end")
                 if logins:
                     seen.append(f"the login sessions of {', '.join(logins)} would end")
         try:

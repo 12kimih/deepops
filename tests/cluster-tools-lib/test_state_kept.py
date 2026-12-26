@@ -226,7 +226,6 @@ class Written(unittest.TestCase):
             "job_notice.py:muted": "a person's choice, which another program writes",
             "shared_data.py:unused": "a figure of the last listing",
             "shared_data_adopt.py:verify": "what was checked already, checked again",
-            "site.py:_read": "the site's facts, which the deploy writes",
             "state.py:configure": "a file not moved into the database, which stays",
         }
         found = set()

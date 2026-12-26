@@ -1,5 +1,7 @@
 """Tests for cluster_tools.site and its agreement with the role that writes the file."""
 
+import contextlib
+import io
 import json
 import re
 import sys
@@ -13,6 +15,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import brought, load  # noqa: E402
 from cluster_tools import site  # noqa: E402
+from cluster_tools.config import ConfigError  # noqa: E402
 
 
 class SiteTests(unittest.TestCase):
@@ -22,12 +25,33 @@ class SiteTests(unittest.TestCase):
             path.write_text(json.dumps({"docs_url": "https://docs.example/", "ssh_port": 2222}))
             self.assertEqual(site.info(str(path)), {"docs_url": "https://docs.example/", "ssh_port": 2222})
 
-    def test_absent_or_broken_is_empty(self):
-        with tempfile.TemporaryDirectory() as d:
+    def test_a_command_goes_on_without_facts_and_says_when_they_are_broken(self):
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(site.info(str(Path(d) / "none.json")), {})
+            self.assertEqual(said.getvalue(), "", "no file: a copy run elsewhere")
             broken = Path(d) / "broken.json"
             broken.write_text("{not json")
             self.assertEqual(site.info(str(broken)), {})
+            self.assertEqual(site.info(str(broken)), {})
+            self.assertEqual(said.getvalue().count(f"site facts: {broken}: not JSON"), 1, "once")
+
+    def test_a_program_that_acts_by_a_fact_refuses_without_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            for text, why in (
+                (None, "cannot be read"),
+                ("{", "not JSON"),
+                ("[]", "not a JSON object"),
+                ('{"name": "x"}', "service_uids is missing"),
+            ):
+                site._read.cache_clear()
+                if text is not None:
+                    path.write_text(text)
+                with self.subTest(text), self.assertRaisesRegex(ConfigError, why):
+                    site.fact("service_uids", str(path))
+            site._read.cache_clear()
+            path.write_text('{"service_uids": []}')
+            self.assertEqual(site.fact("service_uids", str(path)), [])
 
     def test_callers_cannot_change_the_cache(self):
         with tempfile.TemporaryDirectory() as d:

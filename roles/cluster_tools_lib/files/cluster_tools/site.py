@@ -1,31 +1,60 @@
 """site: what Slurm cannot know about this cluster (docs URL, dashboard URL, login host,
 SSH port, system name), from the one file the cluster_tools_lib role renders from the
-cluster_info setting. Every reader goes through info(), so each fact is written once.
+cluster_info setting. Every reader goes through info() or fact(), so each fact is written once.
+
+    info(path)       what a command shows: {} where there is no file; one that is damaged or
+                     cannot be read is said once on stderr, and the command goes on without it
+    fact(key, path)  what a program decides by: a ConfigError where the fact is not known,
+                     whatever the reason, never taken for a site that has none
+
 Python 3.9 or newer, standard library only.
 """
 
-import json
 import re
+import sys
 from functools import lru_cache
+
+from .config import ConfigError, read
 
 PATH = "/etc/cluster-tools/cluster.json"  # cluster_tools_lib_info_file
 
 
 @lru_cache(maxsize=None)
 def _read(path):
+    """(the facts in PATH, None), or (None, the ConfigError that says why there are none)."""
     try:
-        with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        return read(path), None
+    except ConfigError as e:
+        return None, e
+
+
+@lru_cache(maxsize=None)
+def _say(why):
+    print(f"site facts: {why}; going on without them", file=sys.stderr)
 
 
 def info(path=None):
-    """The site facts as a dict; {} when the file is absent or unreadable. Keys with no
-    value are absent, so `info().get("docs_url")` is the whole test. Without PATH, the
-    module's PATH as it is at the call, so a test can point every reader elsewhere."""
-    return dict(_read(path or PATH))
+    """The site facts as a dict; {} when the file is absent, and when it is damaged or cannot
+    be read, which is said. Keys with no value are absent, so `info().get("docs_url")` is
+    the whole test. Without PATH, the module's PATH as it is at the call, so a test can
+    point every reader elsewhere."""
+    facts, why = _read(path or PATH)
+    if why is not None and not isinstance(why.__cause__, FileNotFoundError):
+        _say(str(why))
+    return dict(facts or {})
+
+
+def fact(key, path=None):
+    """The site fact KEY, for a program that acts by it. A file that is absent, damaged or not
+    to be read, and one without KEY (an older role's), raise a ConfigError: the role writes
+    every fact it derives, an empty list too."""
+    path = path or PATH
+    facts, why = _read(path)
+    if why is not None:
+        raise ConfigError(str(why))
+    if key not in facts:
+        raise ConfigError(f"{path}: {key} is missing; rerun playbooks/slurm-cluster/cluster-tools.yml")
+    return facts[key]
 
 
 # The names a cluster goes by, one scheme for every cluster, all from
