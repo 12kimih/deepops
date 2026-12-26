@@ -38,8 +38,8 @@ class HomeModes(unittest.TestCase):
                 self.assertFalse(self.taken(mode, False))
 
     def test_a_new_home_takes_the_mode_either_way(self):
-        made = task("roles/people/tasks/person_dirs.yml", "Create the directories")
-        self.assertEqual(made["file"]["mode"], "{{ people_dirs_mode }}")
+        made = task("roles/people/tasks/person_dirs.yml", "Hand each new directory to its person")
+        self.assertEqual(made["change_command"]["argv"][-1], "{{ people_dirs_mode }}")
         self.assertNotIn("people_dirs_hold", str(made.get("when", "")))
 
     def test_homes_follow_the_setting_and_scratch_is_held(self):
