@@ -118,7 +118,9 @@ def build(root):
     for err in broken:
         print(err, file=sys.stderr)
     print(f"{count} pages checked, {len(broken)} broken links")
-    if broken:
+    if not count:  # no page, no broken link: an empty build must not be published
+        print(f"{site}: holds no page: the build made none", file=sys.stderr)
+    if broken or not count:
         return 1
     data = json.loads(urls.data_file(root).read_text())
     write(site / "agents" / "AGENTS.md", agent_rules.export(root, agent_rules.revision(root)))

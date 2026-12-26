@@ -24,6 +24,10 @@ description: Prepare mirrors and transfer artifacts, configure DeepOps, deploy S
   charts, the initialized DeepOps checkout, and two copies during transfer.
 - Confirm that every target is fully manageable and has no active users or
   workloads. Driver installation can reboot hosts.
+- Run each shell block below in a shell that stops at the first failure
+  (`bash -euo pipefail`): the `test` lines, loops and copies in them say nothing
+  in a shell that goes on, and an artifact missing from the transfer is then
+  found by the deploy.
 - Run DeepOps commands from the repository root. Keep secrets out of archives
   and store site configuration in `config/`, never `config.example/`.
 
