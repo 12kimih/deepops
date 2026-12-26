@@ -284,10 +284,16 @@
         line: "ENABLED={{ 1 if cluster_tools_motd_news else 0 }}"
       when: cluster_tools_motd_news_stat.stat.exists
 
-    - name: Stop and mask the motd-news units
+    # Apart: a timer masked while it is active is left failed (host_baseline masked.yml).
+    - name: Stop the motd-news units
       systemd_unit:
         name: "{{ item }}"
         state: stopped
+      loop: "{{ _cluster_tools_motd_news_units }}"
+
+    - name: Mask the motd-news units
+      systemd_unit:
+        name: "{{ item }}"
         enabled: false
         masked: true
       loop: "{{ _cluster_tools_motd_news_units }}"

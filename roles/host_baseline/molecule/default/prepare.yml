@@ -17,6 +17,23 @@
         group: root
         mode: "0644"
 
+    - name: Install a timer that runs, and what it starts
+      ansible.builtin.copy:
+        dest: "/usr/lib/systemd/system/deepops-ticks.{{ item.kind }}"
+        content: "{{ item.text }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - {kind: service, text: "[Service]\nType=oneshot\nExecStart=/bin/true\n"}
+        - {kind: timer, text: "[Timer]\nOnCalendar=2099-01-01\n"}
+
+    - name: Start the timer
+      ansible.builtin.systemd_service:
+        name: deepops-ticks.timer
+        state: started
+        daemon_reload: true
+
     - name: Mask a unit by hand, which no owner listed
       ansible.builtin.command:
         argv: [systemctl, mask, "{{ masked_test.hand }}"]
