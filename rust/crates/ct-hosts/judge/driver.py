@@ -8,7 +8,6 @@ arguments are those src/bin/ct-hosts-driver.rs has under the same names. Standar
 """
 
 import json
-import os
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -17,12 +16,12 @@ from cluster_tools import login_procs  # noqa: E402
 
 def sample(uid, mount):
     """The login processes; with MOUNT, whether each holds a file on its filesystem."""
-    return login_procs.sample(uid, device=os.stat(mount).st_dev if mount else None)
+    return login_procs.sample(uid, device=login_procs.device_of(mount) if mount else None)
 
 
 def devices(mount, sys_root):
     found = login_procs.devices(mount, sys_root)
-    return [found[0] == os.stat(mount).st_dev, found[1]] if found else None
+    return [found[0] == login_procs.device_of(mount), found[1]] if found else None
 
 
 def end(key, uid):

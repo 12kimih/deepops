@@ -60,6 +60,7 @@ class FakeDiagnosis:
 
     def __init__(self, results=None, refused=""):
         self.results, self.refused, self.calls = results or {}, refused, []
+        self.freed = lambda name: None
 
     def hold(self, name, end, now):
         self.calls.append(("hold", name, end))
@@ -71,6 +72,7 @@ class FakeDiagnosis:
 
     def release(self, name):
         self.calls.append(("release", name))
+        self.freed(name)
 
 
 def measured(pending=0, reboot=0, apt_ok=1, at=NOW - HOUR, lists=NOW - 6 * HOUR, lists_max_age=3 * DAY):
@@ -143,6 +145,49 @@ class Round(unittest.TestCase):
         self.move(NOW + 1200)
         self.assertEqual((self.state["done"], self.taken()), (["g1"], ["g2"]))
 
+    def test_a_node_whose_reboot_was_not_taken_is_freed_of_its_hold(self):
+        """Refused by Slurm, or the step killed between the hold and the request: the node
+        stayed in its MAINT reservation, until its jobs' end and more (30 days for a job
+        without one), was passed over for it, and another was asked for beside it."""
+        self.diagnosis = FakeDiagnosis()
+        for killed in ("the hold", "the request"):
+            with self.subTest(killed=killed):
+                self.setUp()
+                self.diagnosis, kept = FakeDiagnosis(), []
+                fails = mock.Mock(side_effect=slurm.Failed("scontrol: Requested nodes are busy"))
+                holds = self.diagnosis.hold
+
+                def cut(name, end, now, holds=holds):
+                    holds(name, end, now)
+                    raise slurm.Failed("cut short")
+
+                where = (
+                    (self.diagnosis, "hold", cut) if killed == "the hold" else (self.slurm, "reboot", fails)
+                )
+                with mock.patch.object(*where), self.assertRaises(slurm.Failed):
+                    ru.step(self.state, self.slurm, REASON, NOW, lambda: (None, "no answer"), ARMED,
+                            lambda state, kept=kept: kept.append(json.dumps(state)), self.diagnosis)  # fmt: skip
+                self.state = json.loads(kept[-1])
+                self.slurm.table["g1"]["state"] = ["MIXED", "MAINTENANCE", "RESERVED"]
+                self.diagnosis.freed = lambda name: self.slurm.table[name].update(state=["MIXED"])
+                self.assertIn("g1: its reboot was not taken", self.move(NOW + HOUR))
+                self.assertEqual(
+                    self.diagnosis.calls, [("hold", "g1", 0), ("release", "g1"), ("hold", "g1", 0)]
+                )
+                self.assertEqual(self.taken(), ["g1"], "the same node, and no other beside it")
+
+    def test_a_node_done_is_kept_before_the_next_is_looked_for(self):
+        self.diagnosis, kept = FakeDiagnosis(), []
+        self.move()
+        self.back("g1", NOW + 600)
+        with mock.patch.object(self.slurm, "settings", side_effect=slurm.Failed("no answer")), self.assertRaises(slurm.Failed):  # fmt: skip
+            ru.step(self.state, self.slurm, REASON, NOW + HOUR, lambda: (None, ""), ARMED,
+                    lambda state: kept.append(json.dumps(state)), self.diagnosis)  # fmt: skip
+        self.state = json.loads(kept[-1])
+        self.assertEqual((self.state["done"], self.state["current"]), (["g1"], None))
+        self.move(NOW + 2 * HOUR)
+        self.assertEqual([c for c in self.diagnosis.calls if c[0] == "run"], [("run", "g1")], "once")
+
     def test_a_node_that_does_not_come_back_stops_the_round(self):
         self.move()
         self.back("g1", NOW + 600, state=["IDLE", "DRAIN"], reason="NHC: check_nv_gpu_count: 7 of 8 GPUs")
@@ -198,6 +243,21 @@ class Round(unittest.TestCase):
         self.back("g1", NOW + 600, state=["DOWN"], reason="Not responding")
         self.move(NOW + 3600)
         self.assertEqual(self.diagnosis.calls[1:], [("release", "g1")])
+
+    def test_a_diagnosis_that_went_in_the_middle_of_a_round_ends_no_step(self):
+        """The state says the node is held: without the config each step ended in a traceback."""
+        self.diagnosis = ru.Diagnosis("")
+        for left in ("asking", "current"):
+            with self.subTest(left=left):
+                self.setUp()
+                self.diagnosis = ru.Diagnosis("")
+                node = {"node": "g1", "issued": NOW, "why": "x", "held": True}
+                self.state[left] = node
+                if left == "current":
+                    self.state["pending"].remove("g1")
+                    self.back("g1", NOW + 600)
+                said = self.move(NOW + HOUR)
+                self.assertIn("no diagnosis is deployed here" if left == "current" else "not taken", said[0])
 
     def test_no_diagnosis_where_its_component_is_not_deployed(self):
         for path in ("", "/nonexistent/gpu-diag-idle.json"):
@@ -598,6 +658,28 @@ class Main(unittest.TestCase):
             )
             self.assertEqual(shown["passed_over"], {"g2": "out of service (bad fan)"}, "and why one was not")
             self.assertEqual(ru.main(["x", cfg, "bogus"]), 2)
+
+    def test_a_damaged_state_file_is_no_round_and_a_start_begins_one(self):
+        """Cut short by a full disk or a power cut (it was not synced), it ended every step and
+        every start in a traceback."""
+        for text in ("", '{"round": "2027-', "[]", "null", "\x00" * 40):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                cfg, path = self.config(d), Path(d, "state.json")
+                path.write_text(text)
+                cluster, err = (
+                    FakeSlurm({"g1": {"state": ["IDLE"]}, "g2": {"state": ["IDLE"]}}),
+                    io.StringIO(),
+                )
+                with mock.patch("sys.stderr", err), redirect_stdout(io.StringIO()):
+                    for command in ("status", "check"):
+                        self.assertEqual(ru.main(["x", cfg, command], cluster, NOW), 0)
+                    self.assertEqual((path.read_text(), list(Path(d).glob("*.bad.*"))), (text, []))
+                    self.assertEqual(ru.main(["x", cfg, "step"], cluster, NOW, lambda: (None, "")), 0)
+                    self.assertEqual(cluster.reboots, [], "which node was in progress is not known")
+                    self.assertEqual(ru.main(["x", cfg, "start"], cluster, NOW), 0)
+                self.assertIn("no round is under way", err.getvalue())
+                self.assertEqual(json.loads(path.read_text())["pending"], ["g1", "g2"])
+                self.assertEqual([p.read_text() for p in Path(d).glob("state.json.bad.*")], [text])
 
     def test_check_and_start_refuse_another_reboot_program(self):
         with tempfile.TemporaryDirectory() as d:

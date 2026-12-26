@@ -202,6 +202,15 @@ class Mirror(unittest.TestCase):
         self.assertEqual([a for a in every if a.startswith("--arch")], ["--arch=x86_64", "--arch=noarch"])
         self.assertFalse([a for a in every if a.startswith("--setopt=throttle")])
 
+    def test_a_name_or_a_date_with_a_line_end_is_refused(self):
+        """A pattern's $ takes one before the end: a pin so written matched no snapshot, and
+        the snapshot it named was removed."""
+        path = self.dir / "config.json"
+        for over in ({"pinned": ["2026-12-01\n"]}, {"arches": ["x86_64\n"]}, {"repos": [dict(REPO, name="epel\n")]}):  # fmt: skip
+            path.write_text(json.dumps({**self.cfg, **over}))
+            with self.subTest(over=over), self.assertRaises(config.ConfigError):
+                pm.load_config(str(path))
+
     def test_a_missing_storage_is_refused(self):
         self.cfg["root"] = str(self.dir / "unmounted/repos")
         with self.assertRaises(pm.CannotRun):

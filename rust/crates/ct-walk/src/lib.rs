@@ -9,5 +9,5 @@ mod tables;
 mod walk;
 
 pub use folders::{Candidate, Folders, Rest, SIZED_TOP, Sized, candidate_values, project_values};
-pub use mounts::{MOUNTINFO, Mount, is_network, is_parallel, mount_of, table, unescaped};
+pub use mounts::{MOUNTINFO, Mount, Mounts, is_network, is_parallel, mount_of, table, unescaped};
 pub use walk::{Clock, Known, clock_known, directory_use, last_use, names, open_directory, walk};

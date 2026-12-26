@@ -3,6 +3,9 @@
 
     call(path, method, url, timeout, host="localhost")
                                 (status, body) of the answer, OSError when there is none
+    ask(path, method, url, timeout, host="localhost", whose="")
+                                the same by a child process that can be left behind, for a
+                                socket where a person put it
 
 PATH may be any path to the socket, a long one too: it is opened (O_PATH) and the
 socket reached through the descriptor's /proc/self/fd name, so a socket in another
@@ -15,6 +18,7 @@ Python 3.9 or newer, standard library only.
 import http.client
 import os
 import socket
+import sys
 import threading
 
 # The largest answer taken, in bytes: the list of a daemon's every container is some MiB.
@@ -86,3 +90,45 @@ def call(path, method, url, timeout, host="localhost"):
     if len(body) > MOST:
         raise OSError(f"{path}: an answer of more than {MOST >> 20} MiB")
     return status, body
+
+
+# Before the last word of a child of ask(): what it was asked for. Who finds a child still
+# in the kernel in /proc knows it by this, a later run too, with no record kept of it.
+FOR = "--for"
+
+
+def ask(path, method, url, timeout, host="localhost", whose=""):
+    """call() by a child process, for a socket in a place a person chose: OSError where
+    there is no whole answer TIMEOUT seconds after the child was started, the opening of PATH
+    in it. PATH may lead to a filesystem that does not answer, a person's own or a server's
+    that is gone: who opens it there waits in the kernel, past every timeout and every signal. Such
+    a child is killed and left (cluster_tools.proc): it ends once the filesystem answers or goes."""
+    from . import proc  # not at the top: a child is this file alone
+
+    words = [path, method, url, host, f"{timeout:g}", FOR, whose]
+    try:
+        done = proc.run([sys.executable, "-I", "-B", os.path.abspath(__file__), *words], timeout=timeout,
+                        check=False, stdin=proc.DEVNULL, capture_output=True)  # fmt: skip
+    except proc.TimeoutExpired:
+        raise TimeoutError(f"{path}: no whole answer within {timeout:g} s") from None
+    status, newline, body = done.stdout.partition(b"\n")
+    if done.returncode or not newline:
+        raise OSError(f"{path}: no answer")
+    return int(status), body
+
+
+def main(argv=None):
+    """A child of ask(): PATH METHOD URL HOST SECONDS --for WHOSE; the status on a line, then
+    the body as it came."""
+    path, method, url, host, seconds = (sys.argv[1:] if argv is None else argv)[:5]
+    try:
+        status, body = call(path, method, url, float(seconds), host)
+    except OSError as e:
+        print(f"unix-http: {e}", file=sys.stderr)
+        return 3
+    sys.stdout.buffer.write(b"%d\n" % status + body)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

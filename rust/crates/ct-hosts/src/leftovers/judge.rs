@@ -7,10 +7,11 @@ use ct_text::Json;
 use ct_text::json::Map;
 use ct_text::number;
 
-use super::editors::{editor_roots, is_editor};
+use super::editors::is_editor;
 use super::processes::{Process, Processes, tree};
 use super::state::{Look, Moment, State};
 use super::{Config, Kind};
+use crate::host::home_of;
 
 /// The programs a terminal multiplexer's server and clients run.
 const MULTIPLEXERS: [&str; 6] = ["tmux", "screen", "zellij", "abduco", "dtach", "mosh-server"];
@@ -309,14 +310,11 @@ impl<'a> Judge<'a> {
 
     /// The tops of the editors' and notebooks' servers.
     fn editors(&self, uids: &BTreeSet<i64>) -> Vec<&'a Process> {
-        let roots: HashMap<i64, Vec<String>> =
-            uids.iter().map(|&uid| (uid, editor_roots(uid))).collect();
-        let of = |process: &Process| {
-            roots
-                .get(&process.uid)
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-        };
+        let homes: HashMap<i64, String> = uids
+            .iter()
+            .filter_map(|&uid| Some((uid, home_of(uid)?)))
+            .collect();
+        let of = |process: &Process| homes.get(&process.uid).map(String::as_str);
         let editors: BTreeMap<u32, &Process> = self
             .people
             .iter()

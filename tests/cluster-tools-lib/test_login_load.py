@@ -137,9 +137,15 @@ class Rule(unittest.TestCase):
             self.h.process(40 + i, 1, "du")
             (self.h.d / f"proc/{40 + i}/fd").mkdir()
             os.symlink(d / "x", self.h.d / f"proc/{40 + i}/fd/3")
+            (self.h.d / f"proc/{40 + i}/fdinfo").mkdir()
+            (self.h.d / f"proc/{40 + i}/fdinfo/3").write_text(
+                f"pos:\t0\nflags:\t0{os.O_DIRECTORY:o}\nmnt_id:\t1\n"
+            )
         self.h.process(42, 1, "du")
         (self.h.d / "proc/42/fd").mkdir()
         os.symlink(shared / "f", self.h.d / "proc/42/fd/3")
+        (self.h.d / "proc/42/fdinfo").mkdir()
+        (self.h.d / "proc/42/fdinfo/3").write_text("pos:\t0\nflags:\t0100000\nmnt_id:\t1\n")
         read = [load.reads_shared(pid, [str(shared)], self.h.proc) for pid in (40, 41, 42, 99)]
         self.assertEqual(read, [True, False, False, False], "a file of it open is no walk")
         mounts = self.h.d / "mounts"

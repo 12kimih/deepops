@@ -7,6 +7,11 @@ Slice={{ deepops_services_slice }}
 Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 TimeoutStartSec=50
+# A child that asked a person's tailscaled may wait in the kernel for a filesystem that
+# never answers, past every signal (cluster_tools.unix_http.ask). It is left there: a stop
+# that waited for it would keep the timer from the next run.
+KillMode=process
+TimeoutStopSec=5
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _egress_policy_metrics_command }} {{ _egress_policy_metrics_config }} {{ node_exporter_prom_dir }}/{{ _egress_policy_textfile }}

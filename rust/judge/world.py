@@ -22,6 +22,9 @@ the host is; it is taken away before the program starts. Its keys, all optional:
                 SIGTERM: "die" (default), "ignore", "exit"; "end": what then becomes of its
                 proc/PID in the run's directory: "gone" (default), "stay", "zombie", or
                 {path: text}, written there while proc/PID stays}
+    dead        [path]: a filesystem at each, as the program sees it, that takes every question
+                and answers none (tests/lib/dead_mount.py): who opens anything there waits in
+                the kernel for as long as the run lasts
     locked      [path]: SQLite databases another program is writing for as long as the run
     series      {path: [text, ...]}: a file that says something else at each reading, the
                 last text from then on
@@ -396,6 +399,20 @@ class World:
             if not os.path.lexists(self.at(f"{ours}/self")):
                 os.symlink(os.path.join(real, "self"), self.at(f"{ours}/self"))
             mount(self.at(ours), "/proc", BIND)
+        if self.spec.get("dead"):
+            sys.path.append(os.path.join(SOURCES, "tests/lib"))
+            import dead_mount
+
+            for path in self.spec["dead"]:
+                threading.Thread(
+                    target=self.sleeps, args=(dead_mount, dead_mount.mount(path)), daemon=True
+                ).start()
+
+    def sleeps(self, dead_mount, device):
+        """The program of a dead filesystem: it says that it is there, and no more."""
+        dead_mount.answer(device)
+        while os.read(device, 1 << 17):
+            pass
 
     def new_root(self, argv):
         """The run's own root, entered for good: the host's is let go of. The words that start

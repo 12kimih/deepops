@@ -59,7 +59,7 @@ import pwd
 import re
 import time
 
-from . import blockdev, forbidden, job_cgroup, procfs
+from . import accounts, blockdev, forbidden, job_cgroup, procfs
 from .procfs import read as _read
 
 USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
@@ -130,38 +130,44 @@ def editor_server(base, uid):
     except OSError:
         return False
     home = home_of(uid) if os.path.basename(exe) == EDITOR_PROGRAM else None
-    if not home:
-        return False
-    roots = {os.path.join(h, d) for h in (home, os.path.realpath(home)) for d in EDITOR_DIRS}
-    return any(exe.startswith(root + "/") for root in roots)
+    return bool(home) and accounts.in_home(exe, home, EDITOR_DIRS)
+
+
+def device_of(path):
+    """The device number (st_dev) of the filesystem PATH is on, or None: by this process's
+    mount table, as a stat would wait for a server that does not answer."""
+    return procfs.mount_above(procfs.mounts("/proc", "self"), os.path.normpath(path))
 
 
 def devices(mount, sys_root="/sys"):
     """(the device of MOUNT's filesystem as a file's st_dev names it, the whole disk
     under it as a cgroup's io.stat does, "MAJ:MIN"), or None where MOUNT is on no block
     device of this host (an NFS mount: its I/O is no one process's here)."""
+    device = device_of(mount)
+    if device is None or not os.major(device):  # a network's, or in memory
+        return None
     try:
         disk = blockdev.whole_disk_of(mount, sys_root)
-        return (os.stat(mount).st_dev, disk) if disk else None
+        return (device, disk) if disk else None
     except OSError:
         return None
 
 
 def has_file_on(proc_root, pid, device):
-    """Whether PID works in a directory on DEVICE (st_dev) or has a file of it open now:
-    where it can be reading and writing. False when its files cannot be read."""
+    """Whether PID works in a directory on DEVICE (device_of) or has a file of it open now:
+    where it can be reading and writing. False when its files cannot be read. By what the
+    kernel says of them (procfs.opened): none is followed, as one may be on a filesystem
+    that never answers."""
     base = os.path.join(proc_root, str(pid))
     try:
-        links = [os.path.join(base, "cwd")] + [os.path.join(base, "fd", n) for n in os.listdir(f"{base}/fd")]
+        numbers, cwd = os.listdir(f"{base}/fd"), os.readlink(f"{base}/cwd")
     except OSError:
         return False
-    for link in links:
-        try:
-            if os.stat(link).st_dev == device:
-                return True
-        except OSError:  # closed meanwhile, or not a file
-            continue
-    return False
+    table = procfs.mounts(proc_root, pid)
+    if procfs.mount_above(table, cwd) == device:
+        return True
+    found = (procfs.opened(proc_root, pid, n) for n in numbers)  # None: closed meanwhile
+    return any(table.get(one[1], (None,))[0] == device for one in found if one)
 
 
 def sample(uid, proc_root="/proc", device=None):
