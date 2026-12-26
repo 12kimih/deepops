@@ -948,6 +948,23 @@ class TaskRules(unittest.TestCase):
         )
         scan.check(self)
 
+    def test_a_touch_changes_a_file_once(self):
+        """`state: touch` moves the times of a file that is there, a change in every run
+        (cloud-init's switch on each host of each deploy, 2026-12-26), unless it keeps them or
+        runs only after a change."""
+        seen, offenders = 0, []
+        for path in ansible_files():
+            for task, conds in conditioned_tasks(path):
+                name, args = module(task)
+                if name != "file" or not isinstance(args, dict) or args.get("state") != "touch":
+                    continue
+                seen += 1
+                keeps = args.get("modification_time") == args.get("access_time") == "preserve"
+                if not keeps and not any("is changed" in c for c in conds) and "molecule" not in path.parts:
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertGreater(seen, 2)
+        self.assertEqual(offenders, [], "access_time and modification_time: preserve")
+
     def test_a_read_never_runs_a_changing_command(self):
         scan, offenders = Scan(PLAIN_CHANGE_OK, MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
