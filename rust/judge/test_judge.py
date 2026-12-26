@@ -54,6 +54,12 @@ class ShowsNothing(unittest.TestCase):
         self.assertEqual(self.judged("raise SystemExit(226)", abrupt="its child's own status"), [])
         self.assertEqual(self.judged("import nothing", abrupt="any reason")[0][0], NOTHING)
 
+    def test_a_case_of_a_traceback_that_has_none_tells_both(self):
+        """In another zone nothing was due, so no traceback came, and what the two said was not looked at."""
+        self.assertEqual([kind for kind, _ in self.judged("print(1)", uncaught="x")], ["status"])
+        found = self.judged("print(1)", "print(2)", uncaught="x")
+        self.assertEqual([kind for kind, _ in found], ["status", "stdout"])
+
     def test_a_stand_in_that_fails_of_itself_is_not(self):
         for script in ("touch_nothing x\n", "cat gone.json\n", "exec cat gone.json\n", '. "./gone"\n'):
             with self.subTest(script):

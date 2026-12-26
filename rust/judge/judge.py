@@ -625,7 +625,9 @@ def judge(runner, case, place, ours, theirs, quiet=None):
     if empty:
         return [(NOTHING, f"the {who} run: {why}") for who, why in empty]
     if case.uncaught and (old.status != 1 or not old.folded):
-        return [("status", f"no traceback, or the status {old.status}: Case.uncaught is not for this one")]
+        # What they left is told too: whether the two are equal is another question.
+        unfit = f"no traceback, or the status {old.status}: Case.uncaught is not for this one"
+        return [("status", unfit), *differences(old, new)]
     if quiet is not None and old.quiet and new.quiet:
         quiet.append(case)
     if b"Traceback (most recent" in new.stderr and b"Traceback (most recent" not in old.stderr:
