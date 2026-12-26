@@ -127,6 +127,21 @@
   failed_when: not mariadb_running.stdout.startswith(mariadb_branch ~ '.')
   when: not ansible_check_mode
 
+# The unit's own upgrade of them ends without a word when it fails ("-", so that the server
+# starts all the same): asked here, once the server has started (mariadb-upgrade
+# --check-if-upgrade-is-needed "Exits with status 0 if an upgrade is required, 1 otherwise",
+# and with 1 where it could not ask, which it says on stderr).
+- name: Require the system tables to be of the server's version (RHEL family)
+  ansible.builtin.command:
+    argv: [mariadb-upgrade, --check-if-upgrade-is-needed]
+  register: mariadb_tables
+  until: mariadb_tables.rc == 1 and mariadb_tables.stderr | length == 0
+  retries: 6
+  delay: 5
+  changed_when: false
+  failed_when: mariadb_tables.rc != 1 or mariadb_tables.stderr | length > 0
+  when: not ansible_check_mode and mariadb_items | length > 0
+
 - name: Read which databases it holds after the upgrade
   ansible.builtin.command:
     argv: [mariadb, -N, -B, -e, SHOW DATABASES]
