@@ -429,7 +429,14 @@ From the repository root, after `scripts/setup.sh` (Docker, `.venv`, Galaxy cont
 uv run scripts/deepops/molecule.py test                  # every scenario
 uv run scripts/deepops/molecule.py test sshd nhc/absent  # a role's, or one
 uv run scripts/deepops/molecule.py test -j 8 sshd@rocky-9 sshd@rocky-10  # 8 at once
+uv run scripts/deepops/molecule.py reached               # those that stand on this branch's change
+uv run scripts/deepops/molecule.py test -j 4 --from origin/main  # run them
 ```
+
+A change to a role other roles build on (`component_record`, `host_baseline`, an action
+plugin) is shown by their scenarios. `reached` works out which ones from the roles' own
+dependencies and includes (`scripts/deepops/scenarios_reached.py`), each with the changed
+file it stands on, and the full `scripts/check.sh` ends with their number and the command.
 
 Each run has a container named after its role and platform and a working directory of
 its own, so any runs can go at once on one Docker host, of one scenario on several

@@ -3,9 +3,14 @@
 
 Usage:
   molecule.py list                      the runs CI makes, ROLE/SCENARIO@PLATFORM, as JSON
-  molecule.py test [-j N] [NAME..]      `molecule test` of each run NAME selects (default:
-                                        every one); NAME is ROLE, ROLE/SCENARIO, ROLE@PLATFORM
-                                        or ROLE/SCENARIO@PLATFORM; -j: N runs at once
+  molecule.py reached [--from REV]      the scenarios that stand on what changed since REV
+                                        (default: where this branch left origin/main), each
+                                        with a changed file it runs or reads
+  molecule.py test [-j N] [--from REV] [NAME..]
+                                        `molecule test` of each run NAME selects (default:
+                                        every one, or with --from those reached names); NAME is
+                                        ROLE, ROLE/SCENARIO, ROLE@PLATFORM or
+                                        ROLE/SCENARIO@PLATFORM; -j: N runs at once
 
 Every scenario lives in roles/<role>/molecule/<scenario>/ and starts from
 .config/molecule/config.yml (the driver and Ansible paths, and one platform whose image
@@ -154,6 +159,37 @@ def select(names):
     return chosen, None
 
 
+def left_main():
+    """The commit this branch left origin/main at; HEAD where there is none."""
+    for argv in (["merge-base", "HEAD", "origin/main"], ["rev-parse", "HEAD"]):
+        done = subprocess.run(
+            ["git", "-C", str(ROOT), *argv], capture_output=True, text=True, errors="replace"
+        )
+        if done.returncode == 0:
+            return done.stdout.strip()
+    raise SystemExit("molecule.py: no git repository to read the change from")
+
+
+def reached(rev=None):
+    """{ROLE/SCENARIO: a changed file it stands on} (scenarios_reached.py), of those CI runs."""
+    import scenarios_reached
+
+    return scenarios_reached.reached([s for s in scenarios() if s not in EXCLUDED], rev or left_main())
+
+
+def say_reached(found, rev):
+    """FOUND for a person, and as check.sh repeats it (summary:)."""
+    if not found:
+        return "no molecule scenario stands on this change"
+    width = max(map(len, found))
+    since = f" --from {rev}" if rev else " --from $(git merge-base HEAD origin/main)"
+    return "\n".join(
+        [f"{name:<{width}}  {why}" for name, why in sorted(found.items())]
+        + [f"summary: {len(found)} molecule scenarios stand on this change: CI runs them on every "
+           f"platform; before a push, on a machine of their own: molecule.py test -j 4{since}"]
+    )  # fmt: skip
+
+
 def names_of(run):
     """Every NAME that selects RUN (ROLE/SCENARIO@PLATFORM)."""
     scenario, _, platform = run.partition("@")
@@ -294,17 +330,28 @@ def test(names, jobs=1):
 
 def main(argv):
     parser = cli.parser(__doc__)
-    parser.add_argument("command", choices=["list", "test"])
+    parser.add_argument("command", choices=["list", "reached", "test"])
+    parser.add_argument("--from", dest="rev", metavar="REV", help="reached, test: the change since REV")
     parser.add_argument("-j", "--jobs", type=int, default=1, help="test: how many runs at once (default 1)")
     parser.add_argument(
         "names", nargs="*", metavar="ROLE[/SCENARIO]", help="test: what to run (default: every one)"
     )
     args = parser.parse_args(argv)
+    if args.names and args.command != "test":
+        parser.error(f"{args.command} takes no ROLE")
     if args.command == "list":
-        if args.names:
-            parser.error("list takes no ROLE")
         print(json.dumps(listed()))
         return 0
+    if args.command == "reached":
+        print(say_reached(reached(args.rev), args.rev))
+        return 0
+    if args.rev:
+        if args.names:
+            parser.error("--from chooses the scenarios: name none")
+        args.names = sorted(reached(args.rev))
+        if not args.names:
+            print(say_reached({}, args.rev))
+            return 0
     if args.jobs < 1:
         parser.error("--jobs takes a positive number")
     return test(args.names, args.jobs)
