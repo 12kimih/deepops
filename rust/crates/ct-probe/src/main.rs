@@ -7,6 +7,7 @@
 use std::io::stdin;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::Value;
 use ct_cli::plain::{Arg, Ended, Parser};
@@ -22,6 +23,7 @@ use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, cgroup, gres, gres_conf, sizes};
+use ct_sys::proc::{Failed, How, Raw};
 use ct_sys::{output, time};
 use ct_term::measure::{self, Clock};
 use ct_term::palette::Role;
@@ -147,6 +149,22 @@ fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             );
         }
         "natural" => in_order(call.texts(0), |name| natural(name)),
+        "failed" => {
+            let number = call.int(2);
+            let how = match call.text(1) {
+                "ended" => How::Ended(Raw {
+                    status: i32::try_from(number).unwrap_or_default(),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                }),
+                "timeout" => How::Timeout(Duration::from_secs(number.unsigned_abs())),
+                _ => How::NotStarted(std::io::Error::from_raw_os_error(
+                    i32::try_from(number).unwrap_or_default(),
+                )),
+            };
+            let argv = call.texts(0);
+            Failed { argv, how }.to_string().into()
+        }
         _ => return None,
     }))
 }

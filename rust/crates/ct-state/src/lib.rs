@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
-use ct_sys::proc::{Call, Error as ProcError};
+use ct_sys::proc::{Call, How};
 use ct_sys::{files, output, time};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
@@ -62,25 +62,20 @@ impl Database {
             &socket,
             &self.name,
         ];
-        let failed = |why: &str| format!("{}: {}", self.name, strip(why));
         let done = Call::new(argv, TIMEOUT)
             .input(format!("{statement};\n"))
-            .run();
-        match done {
-            Ok(done) if done.status == 0 => Ok(lines(&done.stdout)
-                .into_iter()
-                .map(|line| line.split('\t').map(str::to_owned).collect())
-                .collect()),
-            Ok(done) if !done.stderr.is_empty() => Err(failed(&done.stderr)),
-            Ok(done) => Err(failed(&format!(
-                "mariadb exited with status {}",
-                done.status
-            ))),
-            Err(ProcError::Timeout(_)) => {
-                Err(failed(&format!("no answer in {} s", TIMEOUT.as_secs())))
+            .check();
+        let why = match done {
+            Ok(raw) => {
+                let row = |line: &str| line.split('\t').map(str::to_owned).collect();
+                return Ok(lines(&raw.text().stdout).into_iter().map(row).collect());
             }
-            Err(error) => Err(failed(&error.to_string())),
-        }
+            Err(failed) => match failed.how {
+                How::Ended(raw) if !raw.stderr.is_empty() => raw.text().stderr,
+                _ => failed.to_string(),
+            },
+        };
+        Err(format!("{}: {}", self.name, strip(&why)))
     }
 }
 

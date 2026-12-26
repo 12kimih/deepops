@@ -6,6 +6,8 @@
 //! one answers in one locale, whatever the host's or the person's is, since its words are read.
 
 use std::collections::VecDeque;
+use std::fmt;
+use std::fs::File;
 use std::io::{self, Read, Write as _};
 use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
@@ -19,6 +21,8 @@ use nix::sys::signal::{Signal, killpg};
 use nix::sys::wait::{Id as WaitId, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::Pid;
 
+use ct_text::text::repr;
+
 use crate::signals;
 
 /// How long the pipes of a killed group are drained before they are given up.
@@ -27,12 +31,54 @@ const REAP: Duration = Duration::from_secs(5);
 const LOCALE: &str = "C.UTF-8";
 
 /// A program to run, with its arguments and its time.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Call {
     argv: Vec<String>,
     timeout: Duration,
-    input: Option<Vec<u8>>,
+    input: Input,
+    output: Output,
     environment: Vec<(String, String)>,
+    without: Vec<String>,
+}
+
+/// Where a program's standard input comes from.
+#[derive(Debug)]
+enum Input {
+    /// This process's own.
+    Inherited,
+    Bytes(Vec<u8>),
+    File(File),
+}
+
+/// Where what a program says goes.
+#[derive(Debug)]
+enum Output {
+    /// To the caller, both kinds.
+    Captured,
+    /// Where this process's own goes: the terminal, the journal.
+    Inherited,
+    /// Standard output into a file, standard error where this process's own goes.
+    File(File),
+}
+
+/// The same with its output as it came: a dump, an archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raw {
+    /// Its exit status; minus the signal that ended it.
+    pub status: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+impl Raw {
+    /// The same as text, as `subprocess` gives it.
+    pub fn text(self) -> Done {
+        Done {
+            status: self.status,
+            stdout: decoded(&self.stdout),
+            stderr: decoded(&self.stderr),
+        }
+    }
 }
 
 /// What a program that ended left.
@@ -57,20 +103,107 @@ pub enum Error {
     Stopped,
 }
 
+/// A program that did not do its work ([`Call::check`]). Its text is the Python's of the same
+/// failure, which names the whole command: a secret goes to a program by its input or its
+/// environment, never as an argument.
+#[derive(Debug)]
+pub struct Failed {
+    pub argv: Vec<String>,
+    pub how: How,
+}
+
+/// How it failed.
+#[derive(Debug)]
+pub enum How {
+    /// It ended with a status other than 0, or minus the signal that ended it.
+    Ended(Raw),
+    Timeout(Duration),
+    NotStarted(io::Error),
+    /// A signal this process caught ended the wait.
+    Stopped,
+}
+
+impl std::error::Error for Failed {}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let words: Vec<String> = self.argv.iter().map(|word| repr(word)).collect();
+        let command = format!("Command '[{}]'", words.join(", "));
+        match &self.how {
+            How::Ended(Raw { status, .. }) if *status >= 0 => {
+                write!(f, "{command} returned non-zero exit status {status}.")
+            }
+            How::Ended(Raw { status, .. }) => {
+                let number = status.unsigned_abs();
+                match signal_name(number) {
+                    Some(name) => write!(f, "{command} died with <Signals.{name}: {number}>."),
+                    None => write!(f, "{command} died with unknown signal {number}."),
+                }
+            }
+            How::Timeout(limit) => {
+                write!(
+                    f,
+                    "{command} timed out after {} seconds",
+                    limit.as_secs_f64()
+                )
+            }
+            How::NotStarted(error) => {
+                let program = self.argv.first().map(String::as_str).unwrap_or_default();
+                write!(f, "{}: {}", crate::exits::numbered(error), repr(program))
+            }
+            How::Stopped => f.write_str("interrupted"),
+        }
+    }
+}
+
+/// The name Python's `signal.Signals` has for a number.
+fn signal_name(number: u32) -> Option<&'static str> {
+    match number {
+        34 => Some("SIGRTMIN"),
+        64 => Some("SIGRTMAX"),
+        _ => Signal::try_from(i32::try_from(number).ok()?)
+            .ok()
+            .map(Signal::as_str),
+    }
+}
+
 impl Call {
     pub fn new<S: Into<String>>(argv: impl IntoIterator<Item = S>, timeout: Duration) -> Self {
         Call {
             argv: argv.into_iter().map(Into::into).collect(),
             timeout,
-            input: None,
+            input: Input::Inherited,
+            output: Output::Captured,
             environment: Vec::new(),
+            without: Vec::new(),
         }
     }
 
     /// Bytes for the program's standard input.
     #[must_use]
     pub fn input(mut self, bytes: impl Into<Vec<u8>>) -> Self {
-        self.input = Some(bytes.into());
+        self.input = Input::Bytes(bytes.into());
+        self
+    }
+
+    /// A file as the program's standard input.
+    #[must_use]
+    pub fn input_file(mut self, file: File) -> Self {
+        self.input = Input::File(file);
+        self
+    }
+
+    /// What it says goes where this process's own words go, and the result holds none of it.
+    #[must_use]
+    pub fn inherit(mut self) -> Self {
+        self.output = Output::Inherited;
+        self
+    }
+
+    /// Its standard output goes into a file, its standard error where this process's own goes.
+    #[must_use]
+    pub fn output_file(mut self, file: File) -> Self {
+        self.output = Output::File(file);
         self
     }
 
@@ -81,8 +214,34 @@ impl Call {
         self
     }
 
+    /// Without a variable this process has.
+    #[must_use]
+    pub fn without_env(mut self, name: &str) -> Self {
+        self.without.push(name.to_owned());
+        self
+    }
+
     /// Runs it to its end, whatever its status is.
     pub fn run(self) -> Result<Done, Error> {
+        self.run_raw().map(Raw::text)
+    }
+
+    /// Runs it to its end; any status but 0 is a failure, as every other end is.
+    pub fn check(self) -> Result<Raw, Failed> {
+        let argv = self.argv.clone();
+        let how = match self.run_raw() {
+            Ok(raw) if raw.status == 0 => return Ok(raw),
+            Ok(raw) => How::Ended(raw),
+            Err(Error::Timeout(limit)) => How::Timeout(limit),
+            Err(Error::NotFound(_)) => How::NotStarted(Errno::ENOENT.into()),
+            Err(Error::NotStarted { error, .. }) => How::NotStarted(error),
+            Err(Error::Stopped) => How::Stopped,
+        };
+        Err(Failed { argv, how })
+    }
+
+    /// [`Call::run`], its output as the bytes it wrote.
+    pub fn run_raw(mut self) -> Result<Raw, Error> {
         let program = self.argv.first().cloned().unwrap_or_default();
         let deadline = Instant::now() + self.timeout;
         let mut child = self.start().map_err(|error| match error.kind() {
@@ -96,20 +255,20 @@ impl Call {
             leader: leader(&child),
             ended: false,
         };
-        match communicate(
-            &mut child,
-            self.input.as_deref().unwrap_or_default(),
-            deadline,
-        ) {
+        let input = match &self.input {
+            Input::Bytes(bytes) => bytes.as_slice(),
+            Input::Inherited | Input::File(_) => &[],
+        };
+        match communicate(&mut child, input, deadline) {
             Ok((status, stdout, stderr)) => {
                 group.ended = true;
                 let status = status
                     .code()
                     .unwrap_or_else(|| -status.signal().unwrap_or(0));
-                Ok(Done {
+                Ok(Raw {
                     status,
-                    stdout: decoded(&stdout),
-                    stderr: decoded(&stderr),
+                    stdout,
+                    stderr,
                 })
             }
             Err(why) => {
@@ -125,11 +284,12 @@ impl Call {
         }
     }
 
-    fn start(&self) -> io::Result<Child> {
+    fn start(&mut self) -> io::Result<Child> {
         self.command()?.spawn()
     }
 
-    fn command(&self) -> io::Result<Command> {
+    /// The command as it is spawned; it takes the files with it.
+    fn command(&mut self) -> io::Result<Command> {
         let (program, arguments) = self.argv.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         #[expect(
             clippy::disallowed_methods,
@@ -141,11 +301,23 @@ impl Call {
             .env_remove("LANGUAGE")
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .env("LC_ALL", LOCALE)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .process_group(0);
-        if self.input.is_some() {
-            command.stdin(Stdio::piped());
+        for name in &self.without {
+            command.env_remove(name);
+        }
+        match std::mem::replace(&mut self.output, Output::Inherited) {
+            Output::Captured => command.stdout(Stdio::piped()).stderr(Stdio::piped()),
+            Output::Inherited => command.stdout(Stdio::inherit()).stderr(Stdio::inherit()),
+            Output::File(file) => command.stdout(file).stderr(Stdio::inherit()),
+        };
+        match &self.input {
+            Input::Inherited => {}
+            Input::Bytes(_) => {
+                command.stdin(Stdio::piped());
+            }
+            Input::File(file) => {
+                command.stdin(file.try_clone()?);
+            }
         }
         Ok(command)
     }
@@ -488,6 +660,45 @@ mod tests {
             began.elapsed() < Duration::from_secs(4),
             "the pipe was held by a process that lived on"
         );
+    }
+
+    #[test]
+    fn files_and_inherited_outputs_are_bounded_and_ended_alike() {
+        let place = std::env::temp_dir().join(format!("ct-sys-proc-{}", std::process::id()));
+        std::fs::create_dir_all(&place).unwrap();
+        let (from, into) = (place.join("from"), place.join("into"));
+        File::create(&from)
+            .unwrap()
+            .write_all(b"a\xff\r\n")
+            .unwrap();
+        let copy = Call::new(["cat"], Duration::from_secs(20))
+            .input_file(File::open(&from).unwrap())
+            .output_file(File::create(&into).unwrap());
+        assert_eq!(copy.check().unwrap().stdout, b"");
+        assert_eq!(std::fs::read(&into).unwrap(), b"a\xff\r\n");
+        // What it started writes on for as long as it lives: it must not outlive the timeout.
+        let began = Instant::now();
+        let late =
+            shell("(sleep 1; echo late) & sleep 30", 200).output_file(File::create(&into).unwrap());
+        assert!(matches!(late.check().unwrap_err().how, How::Timeout(_)));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(std::fs::read(&into).unwrap(), b"");
+        assert!(matches!(
+            shell("sleep 30", 200).inherit().run(),
+            Err(Error::Timeout(_))
+        ));
+        assert!(began.elapsed() < Duration::from_secs(10));
+        std::fs::remove_dir_all(&place).unwrap();
+    }
+
+    #[test]
+    fn a_variable_taken_out_is_not_the_programs() {
+        // HOME is one every test has.
+        let left = shell("printf %s \"${HOME-none}\"", 20_000)
+            .without_env("HOME")
+            .run()
+            .unwrap();
+        assert_eq!(left.stdout, "none");
     }
 
     #[test]

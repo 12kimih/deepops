@@ -155,7 +155,17 @@ def _folders(bases, files, stale, top):
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
 
+def _failed(argv, how, number):
+    """The words of a program that failed, as cluster_tools.proc raises it."""
+    if how == "ended":
+        return str(subprocess.CalledProcessError(number, argv))
+    if how == "timeout":
+        return str(subprocess.TimeoutExpired(argv, number))
+    return str(OSError(number, os.strerror(number), argv[0]))
+
+
 FUNCTIONS = {
+    "failed": _failed,
     "plain": _plain,
     "cgroup": lambda text: list(job_cgroup.classify(text)),
     "job_path": job_cgroup.job_path,
@@ -662,7 +672,17 @@ class MadeUp:
         def moment():
             return r.choice((0, 1798240000, 1798240000 + r.randint(-(10**5), 10**5), r.randint(0, 2 * 10**9)))
 
+        def failed():
+            how = r.choice(("ended", "ended", "timeout", "not started"))
+            number = {"ended": r.randint(-70, 255) or 1, "timeout": r.choice((1, 5, 3600, 21600))}
+            return [
+                [self.text() for _ in range(r.randint(1, 4))],
+                how,
+                number.get(how, r.choice((2, 13, 8))),
+            ]
+
         return {
+            "failed": failed,
             "plain": lambda: [self.parser(), self.words()],
             "cgroup": lambda: [self.cgroup()], "job_path": lambda: [self.cgroup()], "job_owner": lambda: [[r.choice((0, 0, 7, 9, 12)) for _ in range(r.randint(0, 6))]],
             "gres_files": lambda: [r.choice(("/dev/nvidia0", "/dev/nvidia[0-3]", "/dev/nvidia[0,2-3],/dev/x", "a,b", "", " /dev/a , ", "/dev/n[x]", "/dev/n[0-1]b", "/dev/n[]", "/dev/n[3-1]"))],
