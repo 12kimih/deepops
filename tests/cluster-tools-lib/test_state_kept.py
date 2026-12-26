@@ -78,7 +78,7 @@ KEEPERS = {
     "bot projects": projects,
     "bot scopes": scopes,
     "energy ledger": lambda p: tool("energy_ledger").read_day({"dir": p}, DAY),
-    "fs usage": lambda p: tool("fs_usage").run({"state_file": p}),
+    "fs usage": lambda p: tool("fs_usage").run({"state_file": p, "textfile": f"{p}.prom"}),
     "host drift": lambda p: tool("host_drift").run({"state": p}),
     "io usage": lambda p: tool("io_usage").run({"state_file": p}),
     "node recovery": recovery,
