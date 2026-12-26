@@ -167,6 +167,7 @@ def power(seed, split="users"):
     }
 
 
+PID = (r"PID \d+", "PID N", "a process's own number")
 REFUSED = (
     r"(?<=usage_bill: ).*",
     "refused",
@@ -189,7 +190,7 @@ def cases():
 
     def add(name, files, changes=None, *options, now=NOW, env=None, **more):
         bill = {**BILL, **(changes or {})}
-        out.append(Case(name, "usage_bill", ("run", json.dumps([bill, *options])), fakes="reports", files={"bills/readme": "", **files}, env={**now, **(env or {})}, driver="ct-reports", **more))  # fmt: skip
+        out.append(Case(name, "usage_bill", ("run", json.dumps([bill, *options])), fakes="reports", files={"bills/readme": "", **files}, env={**now, **(env or {})}, driver="ct-reports", **{"masks": (PID,), **more}))  # fmt: skip
 
     def shown(
         name,
@@ -283,7 +284,7 @@ def cases():
     add("sent already, again", {**slurm(*EDGES), **sent}, None, False, True)
     # A day or a job that is not what it should be: no bill, no letter, no record that one was sent.
     # The Python ends with a traceback; what the Rust says is in its own tests (energy_ledger).
-    refused = {"uncaught": "usage_bill", "masks": (REFUSED,)}
+    refused = {"uncaught": "usage_bill", "masks": (REFUSED, PID)}
     for day in ("2026-12-20", "2026-11-20"):
         for path, kind in (
             (("jobs", 0, "allocated_kwh"), "5"), (("jobs", 0, "allocated_kwh"), None), (("jobs", 5, "rated_kwh"), {}),
@@ -316,6 +317,30 @@ def cases():
     add("a broken record, a look", {**slurm(*EDGES), "bills/state.json": "{"}, None, True)
     add("a look", slurm(*EDGES), None, True)
     add("a refused recipient", slurm(*EDGES), None, False, False, ["office@example.org"])
+    # A mail whose end nobody saw: nothing goes again by itself, and a person ends it.
+    add("a server that refuses the connection", slurm(*EDGES), None, False, False, "no")
+    add("a server silent over the mail", slurm(*EDGES), None, False, False, "silent")
+    now, before = "20261210_20270109", "20261110_20261209"
+    for name, record in {
+        "this period": {"sending": {now: "2027-01-10T09:00:00"}, "sent": {before: "x"}},
+        "this period, at no text": {"sending": {now: 5}, "sent": {}},
+        "the period before": {"sending": {before: "2026-12-10T09:00:00"}, "sent": {}},
+        "the period before, this one sent": {"sending": {before: "a"}, "sent": {now: "b"}},
+        "both": {"sending": {now: "b", before: "a"}, "sent": {}},
+        "sending in a list": {"sending": [], "sent": {}},
+        "sending is nothing": {"sending": None, "sent": {}},
+    }.items():
+        held = {**slurm(*EDGES), "bills/state.json": json.dumps(record)}
+        add(f"being sent, {name}", held)
+        add(f"being sent, {name}, a look", held, None, True)
+        add(f"being sent, {name}, sent all the same", held, None, False, True)
+        add(f"being sent, {name}, sent all the same and refused", held, None, False, True, "no")
+        add(f"being sent, {name}, sent all the same to silence", held, None, False, True, "silent")
+        for key in (now, before, "2026"):
+            out.append(Case(f"being sent, {name}, settled {key}", "usage_bill", ("settle", json.dumps([BILL, key])), fakes="reports",
+                            files={"bills/state.json": json.dumps(record)}, env=NOW, masks=(PID,), driver="ct-reports"))  # fmt: skip
+    for name, files in {"nothing": {}, "a broken record": {"bills/state.json": "{"}}.items():
+        out.append(Case(f"settled, {name}", "usage_bill", ("settle", json.dumps([BILL, now])), fakes="reports", files=files, env=NOW, masks=(PID,), driver="ct-reports"))  # fmt: skip
     add("a directory to be made", slurm(*EDGES), {"dir": "{dir}/a/b"})
     add("a directory nobody can make", {**slurm(*EDGES), "blocked": ""}, {"dir": "{dir}/blocked/x"})
     add("a sender", slurm(*EDGES), {"sender": "Bills <b@example.org>"})
@@ -427,8 +452,18 @@ BREAKS = [
     (B, "if group not in earlier or before_total[kind] <= 0:", "if before_total[kind] <= 0:"),
     (B, 'for r in now["labs"] if r["total_kwh"] > 0', 'for r in now["labs"]'),
     (B, "power = energy(bill, span)\n", "power = energy({**bill, \"exclude\": []}, span)\n"),
-    (B, "if key(span) in state[\"sent\"] and not force and not dry_run:", "if key(span) in state[\"sent\"] and not dry_run:"),
-    (B, "        if not force and not dry_run:\n            raise\n", ""),
+    (B, "    if not force and not dry_run:\n        if key(span) in state[\"sending\"]:", "    if not dry_run:\n        if key(span) in state[\"sending\"]:"),
+    (B, "if key(span) in state[\"sending\"]:", "if False:"),
+    (B, "    state[\"sending\"][key(span)] = _moment(now)\n    _write_state(state_path, state)\n", ""),
+    (B, "    except mail.Unknown as e:", "    except ZeroDivisionError as e:"),
+    (B, "        if earlier_try is None:\n            del state[\"sending\"][key(span)]\n        else:", "        if True:"),
+    (B, "            state[\"sending\"][key(span)] = earlier_try\n", "            del state[\"sending\"][key(span)]\n"),
+    (B, "    del state[\"sending\"][key(span)]\n    state[\"sent\"]", "    state[\"sent\"]"),
+    (B, "    if state[\"sending\"]:\n        raise", "    if False:\n        raise"),
+    (B, "render_html(model)))", "\"\"))"),
+    (B, "{set_aside(state_path)}", "{state_path}"),
+    (B, "if period_key not in state[\"sending\"]:", "if period_key not in state[\"sending\"] and state[\"sending\"]:"),
+    (B, "        if not force and not dry_run:\n            raise\n        broken", "        broken"),
     (B, "    if dry_run:\n        log", "    if False:\n        log"),
     (B, "round(v[1], 4)", "round(v[1], 2)"),
     (B, "key=lambda x: (-x[1][2], -x[1][0], x[0])", "key=lambda x: (-x[1][0], -x[1][2], x[0])"),

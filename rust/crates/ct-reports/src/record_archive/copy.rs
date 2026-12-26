@@ -1,8 +1,8 @@
 //! One item copied: packed beside its final name, read back whole, compared, then renamed.
 
-use std::fs::{self, DirBuilder, File, FileTimes, Permissions};
+use std::fs::{self, DirBuilder, File, FileTimes, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -61,9 +61,19 @@ fn pack(path: &Path) -> io::Result<Packed> {
     if let Some(name) = latin.filter(|name| !name.is_empty()) {
         header = header.filename(name);
     }
-    // BUG(port): readable to everyone until it is whole, where its directory lets them in: the mode
-    // is set at the end (`keep`), not as it is made.
-    let file = BufWriter::with_capacity(CHUNK, File::create(path)?);
+    // Its owner's alone from the first byte, and new: a run that was killed may have left one, with
+    // whatever mode.
+    if let Err(error) = fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    let file = BufWriter::with_capacity(CHUNK, file);
     Ok(Hashed::new(header.write(file, Compression::best())))
 }
 
@@ -107,8 +117,8 @@ fn keep(
         }
         let at = UNIX_EPOCH + Duration::from_secs(u64::try_from(written).unwrap_or(0));
         let times = FileTimes::new().set_accessed(at).set_modified(at);
-        fs::set_permissions(&beside, Permissions::from_mode(0o600))
-            .and_then(|()| File::open(&beside)?.set_times(times))
+        File::open(&beside)
+            .and_then(|copy| copy.set_times(times))
             .map_err(|error| failed(&beside, error))?;
         fs::rename(&beside, target).map_err(|error| failed(&beside, error))
     })();

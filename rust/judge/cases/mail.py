@@ -69,8 +69,9 @@ def build(
     text="Hello.\n",
     page="",
     files=(),
+    message_id="",
 ):
-    return ["mail_build", subject, sender, list(recipients), text, page, list(files)]
+    return ["mail_build", subject, sender, list(recipients), text, page, list(files), message_id]
 
 
 def written():
@@ -78,6 +79,8 @@ def written():
         build(),
         build(text=""),
         build(page="<p>x</p>"),
+        build(message_id="<usage-bill.20261210_20270109.0123456789abcdef@example.org>"),
+        build(page="<p>x</p>", files=[FILE], message_id=f"<x@{'a-long-name.' * 7}example.org>"),
         build(files=[FILE]),
         build(page="<p>x</p>", files=[FILE, ["빈.txt", "text", "plain", ""]]),
     ]
@@ -227,7 +230,9 @@ def cases():
         "the sender refused": {"mail": [b"550 5.7.1 'not' yours"]}, "the sender refused, closing": {"mail": [b"421 later"]}, "one recipient refused": {"rcpt": [b"250 ok", b"550 no such user", b"251 forwarded"]},
         "two refused, one unreadable": {"rcpt": [b"550 z \xff\xc3", b"250 ok", b"551-moved\r\n551 away"]}, "all refused": {"rcpt": [b"550 no \"such' user \xc3\xa9"]},
         "a recipient refused, closing": {"rcpt": [b"250 ok", b"421 busy"]}, "data refused": {"data": [b"451 later"]}, "the mail refused": {".": [b"552-too\r\n552 big"]}, "the mail refused, closing": {".": [b"421 bye"]}, "gone at the mail": {".": [None]}, "gone at a recipient": {"rcpt": [None]},
-        "an end refused": {"quit": [b"500 what"]}, "no end": {"quit": [None]}, "an answer of a long line": {"mail": [b"250 " + b"x" * 9000]}, "an answer within the bound": {"ehlo": [b"250-more\r\n" * 6550 + b"250 end"]}, "an answer without an end": {"ehlo": [b"250-more\r\n" * 7000 + b"250 end"]}, "a refusal without an end": {"mail": [b"550-no\r\n" * 9000 + b"550 no"]},
+        "an end refused": {"quit": [b"500 what"]}, "no end": {"quit": [None]}, "an end that closes": {"quit": [b"421 bye"]}, "an answer of a long line": {"mail": [b"250 " + b"x" * 9000]},
+        "a long line over the mail": {".": [b"250 " + b"x" * 9000]}, "nothing said of the mail": {".": [b"what"]}, "nothing said of the sender": {"mail": [b"what"]}, "gone at ehlo": {"ehlo": [None]}, "gone at the data": {"data": [None]},
+        "an answer within the bound": {"ehlo": [b"250-more\r\n" * 6550 + b"250 end"]}, "an answer without an end": {"ehlo": [b"250-more\r\n" * 7000 + b"250 end"]}, "a refusal without an end": {"mail": [b"550-no\r\n" * 9000 + b"550 no"]},
     }  # fmt: skip
     for name, says in refusals.items():
         send(name, MailServer("none", says=says))
@@ -262,7 +267,11 @@ def cases():
 BREAKS = [
     ("mail", "if len(groups) < 2:", "if len(groups) < 99:"),
     ("mail", "str(group)", "str(value)"),
-    ("mail", "return server.send_message(msg)", "server.send_message(msg)"),
+    ("mail", "refused = server.send_message(msg)", "server.send_message(msg)"),
+    ("mail", "        raise Unknown(silent) from silent", "        raise silent"),
+    ("mail", "if refused is None and silent is None:", "if True:"),
+    ("mail", 'getattr(error, "smtp_code", 0) >= 0', "True"),
+    ("mail", 'msg["Message-ID"] = message_id', "pass"),
     ("mail", "in sorted(refused.items())", "in refused.items()"),
     ("mail", 'msg.set_content(text)', 'msg.set_content(text.strip())'),
     ("mail", 'if page:', "if page and not attachments:"),

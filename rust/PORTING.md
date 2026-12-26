@@ -243,7 +243,7 @@ judged by `judge/probe.py`, which calls each pair with the same values at every 
 
 **Each program is judged by itself.** What a judgement proves holds for three things as they were: the
 program's Python with every module of the package it can load, its crate with those it stands on (and
-`Cargo.lock` and the toolchain), and its cases. `tools/judged.py` makes one word of the three, the mark,
+the toolchain, and what of `Cargo.lock` the hosts' binary is built from), and its cases. `tools/judged.py` makes one word of the three, the mark,
 and keeps the marks of a run that differed nowhere under the commit it judged (`refs/rust-judged/`, in
 this clone alone). A program is judged as long as its mark is there, and that of each module it can load
 that has cases of its own. So:
@@ -251,8 +251,11 @@ that has cases of its own. So:
 - A change of the Python puts behind exactly the programs that can load what it changed. They run in
   Python on every host until the port follows and is judged; no check of anybody's fails for it.
   `tools/judged.py programs` says of each what put it behind.
-- A change of a shared crate, of `Cargo.lock` or of the toolchain puts every program behind, one of a
-  package's crate that package and those that stand on it.
+- A change of a shared crate, of the toolchain or of a dependency the binary uses puts every program
+  behind, one of a package's crate that package and those that stand on it. A crate of another binary of
+  the workspace puts none behind.
+- A shared function that the probe finds to differ keeps back the programs that load the module it is
+  in; the others of that run are recorded.
 - `tools/check.sh ready`, a step of the full check, says which programs a push puts behind, and warns of
   one the site runs in Rust, which the next deploy puts back on the Python. It refuses nothing: Python is
   what such a program runs in, and the job a push starts judges what is open.
@@ -350,7 +353,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | status_mail: a mail server's refusal | with the name of Python's exception class (`SMTPDataError: (552, b'too big')`) | without it | as the first row |
 | record_archive: a full disk | no file is named, or both names of a rename | the copy that found no room is named | the name helps |
 | energy_ledger, usage_bill: a kept day, an accounting record or a setting with a value of another kind | a traceback, status 1; a few are taken (a figure below 0 or NaN, a user that is a number) | refused in words that name the file, the row and the key, status 2 (a reply of Slurm or Prometheus: 3); nothing is written or sent | a figure of the wrong kind bills a lab wrongly |
-| energy_ledger `day`: a kept day that is JSON but damaged | computed over, where it does not come by the damage | not computed over | the labs it kept would be lost |
+| energy_ledger `day`: a kept day that is a JSON object but no whole day | computed over, where it does not come by the damage | not computed over | the labs it kept would be lost |
 | usage_bill: the workbook | deflated by zlib | other bytes; its members, their order, time, mode and content are the same | two libraries |
 | the User-Agent of a request | `Python-urllib/3.x` | `deepops` | - |
 

@@ -215,16 +215,13 @@ def cases():
         {**WHOLE, "ledger/days/2026-12-25.json": day_file("2026-12-25", labs_active=[], groups={})},
         usual,
     )
-    # One that is JSON but no day the Rust leaves as it is, where the Python computes over it
+    # One that is an object but no day the Rust leaves as it is, where the Python computes over it
     # (rust/PORTING.md, Known differences; the crate's own tests).
-    for text in ("{", "", "[]"):
-        if text != "[]":
-            add(
-                f"a day whose file is broken: {text!r}",
-                day,
-                {**WHOLE, "ledger/days/2026-12-25.json": text},
-                usual,
-            )
+    for text in ("{", "", "[]", "5"):
+        broken = {**WHOLE, "ledger/days/2026-12-25.json": text}
+        add(f"a day whose file is broken: {text!r}", day, broken, usual)
+        broken = {**WHOLE, "ledger/days/2026-12-24.json": text}
+        add(f"a day caught up whose file is broken: {text!r}", day, broken, {**usual, "catch_up_days": 2})
     add("a date", (*day, "--date", "2026-12-25"), WHOLE, usual)
     add("today", (*day, "--date", "2026-12-26"), WHOLE, usual)
     add("days from and to", (*day, "--from", "2026-12-23", "--to", "2026-12-25"), WHOLE, usual)
@@ -246,6 +243,14 @@ def cases():
         usual,
         env={"JUDGE_NOW": str(at("2026-12-01 00:20"))},
     )
+    for began in ("2026-10-31", "2026-11-02"):
+        add(
+            f"a month with days it lacks, the ledger begun on {began}",
+            day,
+            {**slurm(), f"ledger/days/{began}.json": day_file(began), "ledger/days/readme.json": ""},
+            usual,
+            env={"JUDGE_NOW": str(at("2026-12-01 00:20"))},
+        )
     add(
         "the end of February in a leap year",
         ("day", "{dir}/c.json"),
@@ -285,6 +290,20 @@ def cases():
     }.items():  # fmt: skip
         add(name, day, WHOLE, {"prometheus": power(name.replace(" ", "-"), ALL, **series)})
     add("two meters of one host", day, slurm(run(1, "alice", 0, 60)), {"prometheus": power("meters", {("g1", "hwmon"): steady(100, [(5, 9)]), ("g1", "dcmi"): steady(90), ("", ""): steady(5)})})  # fmt: skip
+    # Hosts go by the site's order, the others by their numbers.
+    lacking = steady(100, [(5, 40)])
+    many = {(h, "x"): lacking for h in ("g2", "g10", "g1", "nas2", "nas10", "login")}
+    ordered = {"files": {"site.json": '{"service_uids": [], "hosts": ["g10", "nas10"]}'}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}  # fmt: skip
+    parts = partitions([{"name": n, "nodes": {"configured": c}, "groups": {"allowed": ""}, "flags": []} for n, c in (("p10", "g1"), ("p2", "g2"), ("p1", "g10"))])  # fmt: skip
+    for name, facts in {"by their numbers": {}, "by the site's order": ordered}.items():
+        given = {
+            "prometheus": power("many-hosts", many),
+            "compute_nodes": ["g2", "g10", "g1"],
+            "ratings": dict.fromkeys(("g2", "g10", "g1"), GPUS),
+        }
+        add(f"many hosts {name}", day, {**slurm(run(1, "alice", 0, 60, "g[1-2],g10", 4, 0), parts=parts), **facts.get("files", {})}, given, env=facts.get("env", {}))  # fmt: skip
+        kept = {"ledger/days/2026-11-30.json": day_file("2026-11-30", nodes={n: node(5, 5, 9, p) for n, p in (("g1", "p10"), ("g2", "p2"), ("g10", "p1"))}, shared={h: {"wall_kwh": 2} for h in ("nas2", "nas10", "login")})}  # fmt: skip
+        add(f"report of many hosts {name}", ("report", "{dir}/c.json", "--from", "2026-11-30", "--to", "2026-11-30"), {**kept, **facts.get("files", {})}, env=facts.get("env", {}))  # fmt: skip
     add("no host at all", day, WHOLE, {"prometheus": power("none")})
     add("ratings of nothing", day, WHOLE, {**usual, "ratings": {"g1": {"gpu_watts": 0, "cpu_watts": 0, "gpus": 0, "cpus": 0}, "g2": {**GPUS, "gpus": 2.7, "cpus": 63.9}, "more": 1} if False else {"g1": {"gpu_watts": 0, "cpu_watts": 0, "gpus": 0, "cpus": 0}, "g2": {**GPUS, "gpus": 2.7, "cpus": 63.9}}})  # fmt: skip
     add(
@@ -368,6 +387,15 @@ BREAKS = [
     (F, 'if r["open"] and r["job"]["job_id"] not in known', 'if r["open"]'),
     (F, "if today.day == 1 and not (args.date or args.first):", "if today.day == 1 and args.date:"),
     (F, "return 1 if failed else 0", "return 0"),
+    (F, "        key=_of_host,\n", ""),
+    (F, "sorted(measured, key=_of_host)", "sorted(measured)"),
+    (F, "key=lambda r: natural(r[0])", "key=lambda r: r[0]"),
+    (F, "key=lambda r: host_key(r[0])", "key=lambda r: r[0]"),
+    (F, "failed += [first] if _began(cfg) <= first else []", "pass"),
+    (F, "failed += [first] if _began(cfg) <= first else []", "failed += [first]"),
+    (F, "_began(cfg) <= first", "_began(cfg) < first"),
+    (F, "\"energy-ledger\", refuse=True)", "\"energy-ledger\")"),
+    (F, "    except OSError:\n        return True\n", "    except OSError:\n        return False\n"),
     (F, "return round(joules / J_PER_KWH, 6)", "return round(joules / J_PER_KWH, 5)"),
     ("accounting", "allowed and allowed <= admins", "allowed <= admins"),
     ("accounting", "ROOT_ONLY_FLAG in (p.get(\"flags\") or []) or", ""),

@@ -25,7 +25,7 @@ use indexmap::IndexMap;
 
 use super::begun;
 use super::kept::Kept;
-use super::{Reports, Seen, journal, label, went_on};
+use super::{Reports, Seen, journal, label, reached, went_on};
 use crate::ladder::{self, Clock, Memory, Outcome, Target};
 
 const RULE: &str = "gpu-idle";
@@ -391,24 +391,19 @@ impl Reports<'_> {
                 Outcome::Unknown => {}
             }
         }
-        edit(kept, "idle_cancels", |cancels| {
-            for one in &gone {
-                cancels.remove(&one.id);
+        if !self.config.sends_notices() {
+            telling(kept, &gone.iter().collect::<Vec<_>>());
+            kept.save()?;
+            return Ok(gone);
+        }
+        for (user, jobs) in by_owner(&gone) {
+            let told = self.tell(slack, kept, user, &jobs, now);
+            went_on(told, failures, |why| {
+                format!("telling {user} of the cancel: {why}")
+            })?;
+            if telling(kept, &jobs) {
+                kept.save()?;
             }
-        });
-        kept.save()?;
-        if self.config.sends_notices() {
-            let mut users = kept.map("users");
-            let told = by_owner(&gone).into_iter().try_for_each(|(user, jobs)| {
-                let told = self.tell(slack, &mut users, user, &jobs, now);
-                went_on(told, failures, |why| {
-                    format!("telling {user} of the cancel: {why}")
-                })
-                .map(drop)
-            });
-            // The members looked up so far are kept where a stop ends the telling.
-            kept.put("users", users);
-            told?;
         }
         Ok(gone)
     }
@@ -416,24 +411,29 @@ impl Reports<'_> {
     fn tell(
         &self,
         slack: &mut Slack,
-        users: &mut Map,
+        kept: &mut Kept,
         user: &str,
         jobs: &[&Gone],
         now: f64,
     ) -> Result<(), Failure> {
+        let mut users = kept.map("users");
+        let member = self.member(slack, &mut users, user);
+        // The members looked up are kept, whatever comes of this one.
+        kept.put("users", users);
+        let Some(member) = reached(member)? else {
+            return Ok(());
+        };
         let text = self.idle_text(jobs, now)?;
         let events: Vec<(String, String)> = jobs
             .iter()
             .map(|job| (RULE.to_owned(), job.id.clone()))
             .collect();
-        self.dm(
-            slack,
-            users,
-            user,
-            "idle-cancelled",
-            &[(RULE, &text)],
-            &events,
-        )
+        if telling(kept, jobs) {
+            kept.save()?;
+        }
+        let parts = [(RULE, text.as_str())];
+        let sent = Self::send_to(slack, (user, &member), "idle-cancelled", &parts, &events);
+        reached(sent).map(drop)
     }
 
     /// The message after a cancel: how many jobs, each with what was measured of it, then the rule
@@ -460,6 +460,14 @@ impl Reports<'_> {
         let criteria = cards::sub("기준", &criteria).map_err(label)?;
         Ok(format!("{}\n\n{criteria}", lines.join("\n")))
     }
+}
+
+/// Takes the jobs one person is told of now out of the cancels begun ([`begun::telling`]).
+fn telling(kept: &mut Kept, jobs: &[&Gone]) -> bool {
+    let mut cancels = kept.map("idle_cancels");
+    let any = begun::telling(&mut cancels, jobs.iter().map(|job| job.id.as_str()));
+    kept.put("idle_cancels", cancels);
+    any
 }
 
 /// Says once, on report, what the rule would have cancelled.

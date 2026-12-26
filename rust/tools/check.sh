@@ -100,7 +100,8 @@ judge | whole)
         "${python}" judge/test_shadow.py
         # What differs is left out of the record below; the rest stands.
         "${python}" judge/judge.py run "${names[@]}" --told "${run}/cases.json" || [ -s "${run}/cases.json" ]
-        for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}"; done
+        # A shared function that differs (3) keeps back who loads its module, nobody else.
+        for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}" || [ $? = 3 ]; done
         # The Python tests that call a program from outside, for those the binary has.
         for program in $("${CLUSTER_TOOLS_BINARY}" --list); do
             if [ -e "${root}/tests/cluster-tools/test_${program}.py" ] && [[ "${#names[@]}" = 0 || " ${names[*]} " = *" ${program} "* ]]; then

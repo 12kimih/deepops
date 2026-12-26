@@ -179,6 +179,7 @@ fn a_mail(call: &Call<'_>, from: usize) -> mail::Mail {
         text: call.text(from + 3).to_owned(),
         page: call.text(from + 4).to_owned(),
         attachments: call.items(from + 5).iter().map(file).collect(),
+        message_id: call.text(from + 6).to_owned(),
     }
 }
 

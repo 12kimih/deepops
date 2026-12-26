@@ -32,7 +32,7 @@ use indexmap::IndexMap;
 use super::begun::{self, Begun};
 use super::disk::Due;
 use super::kept::Kept;
-use super::{RECENT, Reports, STANDING, joined, journal, told_one, went_on};
+use super::{RECENT, Reports, STANDING, joined, journal, reached, went_on};
 use crate::ladder::{self, Outcome, Target};
 use crate::words;
 
@@ -73,6 +73,15 @@ impl State {
     fn is_known(&self, job: &str) -> bool {
         let of = [&self.cancelled, &self.asked, &self.begun];
         of.iter().any(|jobs| jobs.contains_key(job))
+    }
+
+    /// Takes the cancels of a message out of those begun ([`begun::telling`]).
+    fn telling(&mut self, parts: &[Part]) -> Result<(), Failure> {
+        let jobs = parts.iter().filter_map(|part| part.job.as_deref());
+        if begun::telling(&mut self.begun, jobs) {
+            self.save()?;
+        }
+        Ok(())
     }
 
     fn save(&self) -> Result<(), Failure> {
@@ -352,7 +361,7 @@ impl Reports<'_> {
             }
             return Ok(());
         }
-        let mut state = State::read(Kept::beside(self, "alerts.json"));
+        let mut state = State::read(Kept::beside(self, "alerts.json")?);
         // A kind no rule has any more: its notices are dropped here.
         state.told.retain(|key, _| kind(rule_of(key)).is_some());
         state.cancelled.retain(|_, one| {
@@ -372,8 +381,6 @@ impl Reports<'_> {
                 state.cancelled.insert(job.as_str(), Json::Map(one));
             }
             items = self.cancel_jobs(items, &mut state, now, &mut failures)?;
-            begun::told(&mut state.begun);
-            state.save()?;
         }
         if sends {
             others = self.others(now, &mut failures)?;
@@ -396,6 +403,7 @@ impl Reports<'_> {
                     key: key.clone(),
                     text: item.message(),
                     of: None,
+                    job: Some(item.job_id().to_owned()).filter(|job| !job.is_empty()),
                 };
                 (item.user.as_str(), item.is_told(), part)
             })
@@ -409,25 +417,29 @@ impl Reports<'_> {
                 key: key.unwrap_or(job).to_owned(),
                 text: text("said").to_owned(),
                 of: None,
+                job: Some(job.clone()),
             };
             Some((text("user"), kind != Alert::UnrunnableJob, part))
         }));
+        if !sends {
+            parts.clear();
+        }
+        if !self.asked.dry_run {
+            // A cancel nobody is to be told of (any more) is done with.
+            let left = parts.iter().filter_map(|(_, _, part)| part.job.as_deref());
+            begun::told_but(&mut state.begun, &left.collect());
+            state.save()?;
+        }
         let mut people: IndexMap<String, Vec<Part>> = IndexMap::new();
         for (user, is_told, part) in parts {
-            if !sends {
-                continue;
-            }
             if is_told {
                 people.entry(user.to_owned()).or_default().push(part);
                 continue;
             }
-            let done = record(&mut slack, user, &part);
-            let done = told_one(done, &mut failures, |why| {
+            let done = note(&mut slack, &mut state, user, &part, now);
+            went_on(done, &mut failures, |why| {
                 format!("recording {user}: {why}")
             })?;
-            if done {
-                state.told.insert(part.key.as_str(), truncate(now).into());
-            }
         }
         for (at, other) in others.iter().enumerate() {
             for (user, parts) in &other.people {
@@ -437,6 +449,7 @@ impl Reports<'_> {
                     key: key.clone(),
                     text: text.clone(),
                     of: Some(at),
+                    job: None,
                 }));
             }
         }
@@ -454,10 +467,16 @@ impl Reports<'_> {
                 .iter()
                 .map(|part| (part.rule.to_owned(), part.key.clone()))
                 .collect();
-            let sent = self.send(&mut slack, &mut state.users, user, kind, &texts, &events);
-            if told_one(sent, &mut failures, |why| {
-                format!("notifying {user}: {why}")
-            })? {
+            let mut tell = || {
+                let member = self.member(&mut slack, &mut state.users, user);
+                let Some(member) = reached(member)? else {
+                    return Ok(());
+                };
+                state.telling(parts)?;
+                let sent = Self::send_to(&mut slack, (user, &member), kind, &texts, &events);
+                if reached(sent)?.is_none() {
+                    return Ok(());
+                }
                 for part in parts {
                     let record = match part.of.and_then(|at| others.get_mut(at)) {
                         Some(other) => &mut other.told,
@@ -465,12 +484,17 @@ impl Reports<'_> {
                     };
                     record.insert(part.key.as_str(), truncate(now).into());
                 }
-            }
-        }
-        for other in others {
-            other.save()?;
+                // As each is told, so that a run that ends here tells nobody again.
+                state.save()?;
+                others.iter().try_for_each(Due::save)
+            };
+            went_on(tell(), &mut failures, |why| {
+                format!("notifying {user}: {why}")
+            })?;
+            state.telling(parts)?;
         }
         if !self.asked.dry_run {
+            others.iter().try_for_each(Due::save)?;
             state.save()?;
         }
         joined(&failures)
@@ -484,13 +508,27 @@ struct Part {
     text: String,
     /// Which of the other records it is noted in; None for the alerts' own.
     of: Option<usize>,
+    /// The job whose cancel it tells of.
+    job: Option<String>,
 }
 
-/// Writes what still runs into the administrators' record alone.
-fn record(slack: &mut Slack, user: &str, part: &Part) -> Result<(), ct_notify::slack::Error> {
+/// Writes what still runs, or what nobody is told of, into the administrators' record alone, and
+/// notes it.
+fn note(
+    slack: &mut Slack,
+    state: &mut State,
+    user: &str,
+    part: &Part,
+    now: f64,
+) -> Result<(), Failure> {
+    state.telling(std::slice::from_ref(part))?;
     let (text, blocks) = match by_id(part.rule) {
         Some(rule) => ct_notify::cards::notice(rule, &part.text),
         None => (part.text.clone(), Vec::new()),
     };
-    slack.record(part.rule, user, &text, &blocks).map(drop)
+    if reached(slack.record(part.rule, user, &text, &blocks))?.is_some() {
+        state.told.insert(part.key.as_str(), truncate(now).into());
+        state.save()?;
+    }
+    Ok(())
 }

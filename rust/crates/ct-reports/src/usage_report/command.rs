@@ -74,6 +74,10 @@ fn parser() -> Parser {
             "tell the people the firing alerts name as the ones to act instead",
         ),
         flag("--force", "with --bill: mail it even if that period was sent"),
+        Arg::option(&["--settle"]).metavar("PERIOD").help(
+            "with --bill: note the bill of PERIOD (YYYYMMDD_YYYYMMDD), whose sending no run saw to its \
+             end, as sent, a recipient having it; nothing is mailed",
+        ),
         Arg::option(&["--at"]).metavar("'YYYY-MM-DD HH:MM'").help(
             "with --disk: that day's report as of that local time, from what Prometheus held then \
              (a report deleted, posted again as its day's own message); no DM, no pin, nothing recorded",
@@ -165,6 +169,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
             })?),
         },
         force: given.on("force"),
+        settle: given.text("settle").map(str::to_owned),
     };
     let others = Which::OTHERS.iter();
     let which = others.clone().find(|(name, _)| given.on(name));
@@ -176,8 +181,11 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
     if asked.force && which != Which::Bill {
         return Err(parser.refuse("--force goes with --bill"));
     }
+    if asked.settle.is_some() && (which != Which::Bill || asked.force || asked.dry_run) {
+        return Err(parser.refuse("--settle goes with --bill alone"));
+    }
     if which == Which::Bill && (asked.to.is_some() || asked.at.is_some()) {
-        return Err(parser.refuse("--bill takes --dry-run and --force alone"));
+        return Err(parser.refuse("--bill takes --dry-run, --force and --settle alone"));
     }
     if which == Which::Bill && config.bill.is_none() {
         return Err(parser.refuse(

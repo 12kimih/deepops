@@ -2,6 +2,7 @@
 //! (judge/driver.py): `ct-reports-driver MODULE FUNCTION ARGUMENTS`, the arguments a JSON list.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use ct_reports::ladder::{self, Clock, Memory, Outcome, Target};
 use ct_reports::site_usage::{self, Disk, Source};
 use ct_reports::status_mail;
 use ct_reports::usage_bill::{
-    Asked, Bill, Figures, Lab, Period, Power, Used, body, model, page, run, sheets,
+    Asked, Bill, Figures, Lab, Period, Power, Used, body, model, page, run, settle, sheets,
 };
 use ct_reports::xlsx::{self, Cell, Sheet};
 use ct_reports::{days, words};
@@ -50,6 +51,8 @@ fn number(value: &Json) -> f64 {
 
 /// Keeps a mail as a file, its parts apart, and refuses these recipients. How long a packed
 /// workbook is, is the compressor's own.
+/// Keeps a letter as a file, with the bills' record as it stands then; REFUSED: the recipients the
+/// server refuses, or how it fails, "no" before the mail and "silent" over it.
 fn keep(smtp: &Smtp, mail: &Mail, refused: &Json) -> Result<Vec<Refusal>, SendError> {
     let part = |part: &Attachment| {
         let shown = if part.kind.starts_with("application") {
@@ -75,6 +78,13 @@ fn keep(smtp: &Smtp, mail: &Mail, refused: &Json) -> Result<Vec<Refusal>, SendEr
             "attachments",
             Json::List(mail.attachments.iter().map(part).collect()),
         ),
+        ("id", mail.message_id.as_str().into()),
+        (
+            "record",
+            fs::read_to_string("bills/state.json")
+                .unwrap_or_default()
+                .into(),
+        ),
     ]);
     let style = Style {
         unicode: true,
@@ -83,6 +93,11 @@ fn keep(smtp: &Smtp, mail: &Mail, refused: &Json) -> Result<Vec<Refusal>, SendEr
     let path = Path::new("letter.json");
     write_atomic(path, &dumps(&said, style), 0o644)
         .map_err(|error| SendError::Lost(error.to_string()))?;
+    match refused.text() {
+        "no" => return Err(SendError::Lost("[Errno 111] Connection refused".to_owned())),
+        "silent" => return Err(SendError::Unknown("TimeoutError: timed out".to_owned())),
+        _ => {}
+    }
     let refuse = |address: &Json| Refusal {
         address: address.text().to_owned(),
         reply: Reply::new(550, b"no such user"),
@@ -422,6 +437,10 @@ fn called(function: (&str, &str), given: &[Json]) -> Result<Json, Failure> {
             let refused = at(3);
             let mut post = |smtp: &Smtp, mail: &Mail| keep(smtp, mail, &refused);
             run(&bill(&at(0))?, asked, "hub", &mut post)?;
+            Ok(0.into())
+        }
+        ("usage_bill", "settle") => {
+            settle(&bill(&at(0))?, at(1).text())?;
             Ok(0.into())
         }
         ("usage_bill", "model") => shown(at),

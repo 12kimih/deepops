@@ -1,10 +1,10 @@
 //! A day as the ledger keeps it, read back for a report.
 
-use std::fs;
 use std::path::Path;
 
+use ct_sys::exits::Failure;
+use ct_sys::kept::read_whole;
 use ct_text::Json;
-use ct_text::json::parse;
 use indexmap::IndexMap;
 
 use crate::strict::{Entry, Wrong};
@@ -168,18 +168,16 @@ impl Day {
     }
 }
 
-/// The file of a day as it stands; None where there is none, or none that can be read.
-pub(super) fn read(path: &Path) -> Option<Json> {
-    // BUG(port): a file that is there and cannot be read, or was cut short, counts as none, so `day`
-    // computes over it and the labs it kept are those of today.
-    let text = fs::read_to_string(path).ok()?;
-    parse(&text).ok()
+/// The file of a day as it stands; None where there is none. One that is there and cannot be read or
+/// is damaged is a failure: computed over, it would lose whose labs were charged.
+pub(super) fn read(path: &Path) -> Result<Option<Json>, Failure> {
+    Ok(read_whole(path)?.map(Json::Map))
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use ct_text::json::{Map, dumps};
+    use ct_text::json::{Map, dumps, parse};
 
     pub(in super::super) const WHOLE: &str = r#"{"start": 0, "end": 86400, "incomplete": [], "measured_incomplete": [],
         "nodes": {"g1": {"partition": "gpu", "idle_allocated_kwh": 1, "idle_measured_kwh": 0.5, "wall_kwh": 9.5, "wall_missing_minutes": 0}},

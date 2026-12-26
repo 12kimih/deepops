@@ -1120,8 +1120,34 @@ def _alike(name, ours, theirs):
     return ours == theirs
 
 
+def modules_of(name):
+    """The modules of the package the Python that answers for NAME is in, by its code and that of the
+    functions of the probe it calls; none where Python itself answers, which every program stands on."""
+    found, left, done = set(), [FUNCTIONS[name]], set()
+    while left:
+        one = left.pop()
+        home = getattr(one, "__module__", None) or ""
+        if home.startswith("cluster_tools."):
+            found.add(home.split(".")[1])
+        code = getattr(one, "__code__", None)
+        if not (home == __name__ or home.startswith("probe")) or code is None or code in done:
+            continue
+        codes = [code]
+        for inside in codes:  # what it holds in itself: a lambda, a comprehension
+            done.add(inside)
+            codes += [const for const in inside.co_consts if hasattr(const, "co_names")]
+            for used in (one.__globals__.get(word) for word in inside.co_names):
+                if getattr(used, "__name__", "").startswith("cluster_tools."):
+                    found.add(used.__name__.split(".")[1])
+                elif callable(used):
+                    left.append(used)
+    return sorted(found)
+
+
 def main(python, binary, seed):
-    """Runs under the reference PYTHON, whose words and tables the answers are; the exit status."""
+    """Runs under the reference PYTHON, whose words and tables the answers are; the exit status: 3
+    where every call was answered and some differ, which keeps back the programs that load the modules
+    named (rust/tools/judged.py)."""
     if os.path.realpath(sys.executable) != os.path.realpath(python):
         return subprocess.run([python, str(Path(__file__)), str(binary), str(seed)], check=False).returncode
     os.environ["TZ"] = "Asia/Seoul"
@@ -1150,7 +1176,7 @@ def main(python, binary, seed):
         if ours != theirs and not _alike(name, json.loads(ours), json.loads(theirs)):
             wrong.setdefault(name, []).append((arguments, ours, theirs))
     for name, found in wrong.items():
-        print(f"DIFFERS {name}: {len(found)} of {ROUNDS}")
+        print(f"DIFFERS {name}: {len(found)} of {ROUNDS}, of {' '.join(modules_of(name)) or '?'}")
         for arguments, ours, theirs in found[:4]:
             print(
                 f"  {json.dumps(arguments, ensure_ascii=False)[:300]}\n    python {ours[:300]}\n    rust   {theirs[:300]}"
@@ -1158,7 +1184,7 @@ def main(python, binary, seed):
     print(
         f"summary: {len(FUNCTIONS)} functions, {len(said)} of {len(calls)} calls answered, {sum(map(len, wrong.values()))} differ"
     )
-    return 1 if wrong or len(said) != len(calls) else 0
+    return 1 if len(said) != len(calls) or done.returncode or unasked else 3 if wrong else 0
 
 
 if __name__ == "__main__":

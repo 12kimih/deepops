@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ct_prom::Prometheus;
 use ct_prom::api::{At, Error, value};
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::number::truncate;
 use indexmap::IndexMap;
@@ -60,7 +61,8 @@ fn by_two(
 pub(super) struct Alerts {
     /// The worst first, those of one name together.
     pub(super) said: Vec<Said>,
-    /// How many ask for nothing.
+    /// How many are only counted: those that ask for nothing, and those of a person's own state,
+    /// which the mail, that may go to people outside, does not name.
     pub(super) info: usize,
 }
 
@@ -69,12 +71,13 @@ pub(super) fn alerts(api: &Prometheus) -> Result<Alerts, Error> {
     let mut found: BTreeMap<(bool, String), BTreeSet<String>> = BTreeMap::new();
     let mut info = 0;
     for alert in reply.dig(&["data", "alerts"]).items() {
-        if alert.get("state").text() != "firing" {
-            continue;
-        }
         let label = |name: &str| alert.dig(&["labels", name]).text();
         let severity = label("severity");
-        if !matches!(severity, "warning" | "critical") {
+        // The heartbeat, of no severity, is no alert.
+        if alert.get("state").text() != "firing" || severity == "none" {
+            continue;
+        }
+        if !matches!(severity, "warning" | "critical") || label("class") == "user" {
             info += 1;
             continue;
         }
@@ -162,7 +165,8 @@ pub(super) fn storage(api: &Prometheus, mounts: &[String]) -> Result<Vec<Vec<Str
     let expression = format!("1 - {} / {}", of("files_free"), of("files"));
     let files = by_two(api, &expression, labels)?;
     let mut places: Vec<_> = total.iter().collect();
-    places.sort_by_key(|(place, _)| *place);
+    let site = Site::load();
+    places.sort_by_cached_key(|([host, mount], _)| (site.host_key(host), mount.as_str()));
     for (key, total) in places {
         if let Some(free) = free.get(key).filter(|_| *total > 0.0) {
             let place = key.join(":");
@@ -232,11 +236,11 @@ pub(super) fn machines(
             or_none(days.map(|days| format!("{days:.1}일"))),
         ]
     };
-    Ok(up
-        .iter()
-        .filter(|(host, _)| !nodes.contains(host))
-        .map(row)
-        .collect())
+    let others = up.iter().filter(|(host, _)| !nodes.contains(host));
+    let mut others: Vec<_> = others.collect();
+    let site = Site::load();
+    others.sort_by_cached_key(|(host, _)| site.host_key(host));
+    Ok(others.into_iter().map(row).collect())
 }
 
 /// Each node Slurm knows GPUs of: the GPUs read, their heat and use, its links and its power.
@@ -275,5 +279,8 @@ pub(super) fn gpu_nodes(api: &Prometheus) -> Result<Vec<Vec<String>>, Error> {
             ),
         ]
     };
+    let mut hosts: Vec<&String> = hosts.into_iter().collect();
+    let site = Site::load();
+    hosts.sort_by_cached_key(|host| site.host_key(host));
     Ok(hosts.into_iter().map(row).collect())
 }

@@ -41,11 +41,24 @@ modules = ["far"]
 [ported]
 modules = ["alone", "asks", "asked"]
 """
+LOCK = """[[package]]
+name = "cluster-tools"
+version = "0.0.0"
+dependencies = ["used 1.0"]
+
+[[package]]
+name = "used"
+version = "1.0"
+
+[[package]]
+name = "used"
+version = "2.0"
+"""
 FILES = {
     f"{PYTHON}/__init__.py": "", f"{PYTHON}/cli.py": "", f"{PYTHON}/shared.py": "", f"{PYTHON}/alone.py": "from . import shared\n",
     f"{PYTHON}/asks.py": "def main():\n    from .asked import x\n", f"{PYTHON}/asked.py": "from . import shared\n", f"{PYTHON}/far.py": "from . import alone\n", f"{PYTHON}/unported.py": "",
     "roles/cluster_tools_lib/vars/main.yml": "_cluster_tools_lib_shared_modules: []\n", "rust/port.toml": MAP,
-    "rust/Cargo.toml": "", "rust/Cargo.lock": "", "rust/rust-toolchain.toml": "", "rust/PAGE.md": "",
+    "rust/Cargo.toml": "", "rust/Cargo.lock": LOCK, "rust/rust-toolchain.toml": "", "rust/PAGE.md": "",
     "rust/crates/ct-text/Cargo.toml": "", "rust/crates/ct-one/Cargo.toml": "[dependencies]\nct-text = {}\n", "rust/crates/ct-one/src.rs": "",
     "rust/crates/ct-text/src.rs": "", "rust/crates/ct-two/Cargo.toml": "", "rust/crates/cluster-tools/Cargo.toml": "",
     **{f"rust/judge/cases/{name}.py": f'BREAKS = [\n    ("{name}", "a", "b"),\n    ("{name}", "c", "d"),\n]\n' for name in ("alone", "asks", "asked", "far")},
@@ -127,10 +140,30 @@ class Judged(unittest.TestCase):
         self.assertEqual(self.behind(), [])
         self.commit({"rust/judge/cases/alone.py": FILES["rust/judge/cases/alone.py"] + "\n"})
         self.assertEqual(self.behind(), ["alone"])
-        for name in ("rust/crates/ct-text/src.rs", "rust/Cargo.lock", "rust/crates/ct-one/src.rs"):
+        for name, text in (
+            ("rust/crates/ct-text/src.rs", "1"),
+            ("rust/Cargo.lock", LOCK.replace('version = "1.0"', 'version = "1.0"\nchecksum = "x"')),
+            ("rust/Cargo.toml", "[profile.release]\nlto = true\n"),
+            ("rust/crates/ct-one/src.rs", "1"),
+        ):
             self.judge(alone=0, asks=0, asked=0)
-            self.commit({name: "1"})
+            self.commit({name: text})
             self.assertEqual(self.behind(), ["alone", "asked", "asks"], name)
+
+    def test_a_crate_of_another_binary_puts_none_behind(self):
+        other = '\n[[package]]\nname = "other"\nversion = "0.0.0"\ndependencies = ["used 2.0"]\n'
+        self.commit({"rust/Cargo.toml": "[workspace.dependencies]\n"})
+        self.judge(alone=0, asks=0, asked=0)
+        self.commit(
+            {
+                "rust/Cargo.lock": LOCK + other,
+                "rust/Cargo.toml": '[workspace.dependencies]\nother = { path = "crates/other" }\n',
+                "rust/crates/other/Cargo.toml": "",
+            }
+        )
+        self.assertEqual(self.behind(), [])
+        self.commit({"rust/Cargo.lock": LOCK.replace('["used 1.0"]', '["used 1.0", "other"]') + other})
+        self.assertEqual(self.behind(), ["alone", "asked", "asks"])
 
     def test_a_push_is_told_what_it_leaves_to_the_python_and_never_refused(self):
         self.judge(alone=0, asks=0, asked=0)
@@ -179,7 +212,8 @@ class Judged(unittest.TestCase):
         self.assertEqual(port_map.problems(plan, files)[0], ["alone is in one and in two"])
 
     def test_a_run_that_proves_nothing_is_not_recorded(self):
-        for told in ("", TOLD.replace("0 differ", "1 differ"), TOLD.replace("9 of 9", "8 of 9")):
+        unsaid = "DIFFERS f: 1 of 3, of ?\n" + TOLD.replace("0 differ", "1 differ")
+        for told in ("", TOLD.replace("0 differ", "1 differ"), TOLD.replace("9 of 9", "8 of 9"), unsaid):
             with self.assertRaisesRegex(ValueError, "functions all programs share"):
                 self.judge(told, alone=0)
         with self.assertRaisesRegex(ValueError, "no program"):
@@ -194,6 +228,11 @@ class Judged(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "the tree has changes"):
             judged.begin([])
         self.assertEqual(judged.records(), {})
+
+    def test_a_shared_function_that_differs_keeps_back_who_loads_its_module(self):
+        told = "DIFFERS f: 2 of 3, of asked far\n  [1]\n" + TOLD.replace("0 differ", "2 differ")
+        self.assertEqual(self.judge(told, alone=0, asks=0, asked=0), ["asked", "asks"])
+        self.assertEqual(self.behind(), ["asked", "asks"])
 
     def test_a_lost_break_is_refused_until_it_is_said(self):
         self.judge(alone=0)

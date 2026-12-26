@@ -276,7 +276,7 @@ impl Reports<'_> {
         let mut slack = self.client();
         let now = time::now();
         let rows = self.week_message(&mut slack, now)?;
-        let kept = Kept::beside(self, "weekly.json");
+        let kept = Kept::beside(self, "weekly.json")?;
         let mut weeks = kept.map("weeks");
         remember(&mut weeks, &rows, now);
         let heavy = self.repeaters(&weeks);
