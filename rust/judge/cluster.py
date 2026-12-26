@@ -5,10 +5,12 @@ answers at the same port, and a Slurm whose jobs change (fakes/cluster).
     Case(..., server=here, env=here.env, fakes="cluster")
 
 What Prometheus was asked is told with the rest, in an order of its own: a query that both
-programs get wrong alike, each to be told nothing, would agree otherwise."""
+programs get wrong alike, each to be told nothing, would agree otherwise. So is what the
+program's state held at each message it sent: a run killed there leaves that to the next."""
 
 import json
 import urllib.parse
+from pathlib import Path
 
 from judge import NOW
 from slack_stub import REASONS, World
@@ -24,13 +26,16 @@ class Cluster(World):
 
     def begin(self, directory):
         super().begin(directory)
-        self.queries = []
+        self.queries, self.state = [], Path(directory, "state")
 
     def prometheus(self, name=""):
         return f"{self.url}/prometheus{'/' + name if name else ''}"
 
     def reply(self, connection, host, method, target, headers, body):
         path, _, query = target.partition("?")
+        if path.endswith("/chat.postMessage"):
+            for kept in sorted(self.state.glob("*.json")):
+                self.queries.append(f"{kept.name} at a message: {kept.read_text()}".encode())
         if not path.startswith("/prometheus"):
             return super().reply(connection, host, method, target, headers, body)
         name = path.removeprefix("/prometheus").split("/api/")[0].strip("/")

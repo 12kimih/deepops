@@ -12,9 +12,7 @@ use ct_notify::slack::Slack;
 use ct_notify::slack::text::escape;
 use ct_prom::Prometheus;
 use ct_site::enforcement::Mode;
-use ct_slurm::acting::{self, On};
-use ct_slurm::read::{Kind, num};
-use ct_slurm::states::{JobState, rule_cancelled};
+use ct_slurm::acting::On;
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_term::measure::span;
@@ -25,6 +23,7 @@ use ct_text::number::{float, general, truncate};
 use ct_usage::idle::{self, Found, Gpu, Job, Measured, judge};
 use indexmap::IndexMap;
 
+use super::begun;
 use super::kept::Kept;
 use super::{Reports, Seen, journal, label, went_on};
 use crate::ladder::{self, Clock, Memory, Outcome, Target};
@@ -44,8 +43,6 @@ const BEGUN: [&str; 10] = [
     "util_peak",
     "since",
 ];
-/// How many days a cancel nobody could tell the outcome of is asked about.
-const BEGUN_DAYS: f64 = 2.0;
 const DAY: f64 = 86400.0;
 const HOUR: f64 = 3600.0;
 
@@ -308,36 +305,6 @@ impl Reports<'_> {
             && ladder::is_due(seen.since, now, after)
     }
 
-    /// Whether the rule cancelled the run of a job that a record of a cancel begun names, whose
-    /// mark it carries then: by Slurm's own record, or its accounting's once Slurm forgot it.
-    fn went(&self, begun: &Json) -> Result<bool, ct_slurm::Error> {
-        let id = begun.get("id").text();
-        let start = begun.get("run").items().first().and_then(Json::as_float);
-        let by_the_rule = |state: &Json, at: &Json, comment: &Json| {
-            JobState::of(state).has("CANCELLED")
-                && num(at).map(float) == start
-                && rule_cancelled(comment.text())
-        };
-        let jobs = acting::records(self.slurm, id)?;
-        if let Some(job) = acting::with_id(id, &jobs) {
-            let get = |key: &str| job.get(key);
-            let (state, at) = (get("job_state"), get("start_time"));
-            return Ok(by_the_rule(state, at, get("admin_comment")));
-        }
-        let kept = self.slurm.load_some(Kind::Accounting, &[id])?;
-        let mut own = kept
-            .records()
-            .iter()
-            .filter(|run| run.get("job_id").repr() == id);
-        Ok(own.any(|run| {
-            by_the_rule(
-                run.dig(&["state", "current"]),
-                run.dig(&["time", "start"]),
-                run.dig(&["comment", "administrator"]),
-            )
-        }))
-    }
-
     /// The jobs an earlier run cancelled and did not come to tell of. One that was not cancelled
     /// leaves the record; one Slurm does not answer for stays for some days.
     fn unfinished(&self, cancels: &mut Map, now: f64, failures: &mut Vec<String>) -> Vec<Gone> {
@@ -350,7 +317,8 @@ impl Reports<'_> {
         for (key, record) in begun {
             let at = record.get("t").as_float().unwrap_or(0.0);
             let gone = Gone::earlier(&record, now);
-            match self.went(&record) {
+            let start = record.get("run").items().first().and_then(Json::as_float);
+            match self.went(&gone.id, RULE, start) {
                 Ok(true) => {
                     let when = time::minute(time::local(truncate(at)));
                     journal(&format!(
@@ -364,7 +332,7 @@ impl Reports<'_> {
                 Err(why) => {
                     let label = &gone.label;
                     failures.push(format!("asking whether {label} was cancelled: {why}"));
-                    if now - at < BEGUN_DAYS * DAY {
+                    if now - at < begun::DAYS * DAY {
                         continue;
                     }
                 }

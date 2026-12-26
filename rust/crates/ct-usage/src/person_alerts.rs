@@ -467,12 +467,12 @@ impl Item {
         }
     }
 
-    /// The item once its job was cancelled, with the limit it was over.
+    /// The item once its job was cancelled, with the limit it was over where that is known.
     #[must_use]
-    pub fn cancelled(self, limit: String) -> Self {
+    pub fn cancelled(self, limit: Option<String>) -> Self {
         Item {
             outcome: CANCELLED.to_owned(),
-            limit: Some(limit),
+            limit,
             ..self
         }
     }

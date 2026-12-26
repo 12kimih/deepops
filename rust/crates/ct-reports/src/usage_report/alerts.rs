@@ -23,12 +23,14 @@ use ct_slurm::states::JobState;
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::Json;
+use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, truncate};
 use ct_text::text::repr;
 use ct_usage::person_alerts::{Item, Kind as Alert, collect, rule_of};
 use indexmap::IndexMap;
 
+use super::begun::{self, Begun};
 use super::disk::Due;
 use super::kept::Kept;
 use super::{RECENT, Reports, STANDING, joined, journal, told_one, unix, went_on};
@@ -43,12 +45,50 @@ const ASKED_UNTIL: f64 = 7200.0;
 const STARTED: f64 = 3600.0;
 const REJUDGED: &str = "slurm_usage_report_jobs_rejudged_total";
 
-/// The jobs of the rules: those cancelled, those Slurm judges anew, and since when each rule is on
-/// enforce.
-struct Jobs {
+/// What the runs keep between them.
+struct State {
+    file: Kept,
+    /// The member IDs looked up.
+    users: Map,
+    told: Map,
     cancelled: Map,
+    /// The jobs Slurm judges anew.
     asked: Map,
+    /// Since when each rule is on enforce.
     enforced: Map,
+    begun: Map,
+}
+
+impl State {
+    fn read(mut file: Kept) -> Self {
+        State {
+            users: file.take("users"),
+            told: file.take("told"),
+            cancelled: file.take("cancelled"),
+            asked: file.take("asked"),
+            enforced: file.take("enforced"),
+            begun: begun::of(&mut file),
+            file,
+        }
+    }
+
+    /// Whether a job needs nothing more of a run: cancelled, or on its way there.
+    fn is_known(&self, job: &str) -> bool {
+        let of = [&self.cancelled, &self.asked, &self.begun];
+        of.iter().any(|jobs| jobs.contains_key(job))
+    }
+
+    fn save(&self) -> Result<(), Failure> {
+        let map = |map: &Map| Json::Map(map.clone());
+        self.file.save_as([
+            ("users", map(&self.users)),
+            ("told", map(&self.told)),
+            ("cancelled", map(&self.cancelled)),
+            ("asked", map(&self.asked)),
+            ("enforced", map(&self.enforced)),
+            ("begun", map(&self.begun)),
+        ])
+    }
 }
 
 /// Whether a reservation holds back what an alert would cancel: one of every node, or one of
@@ -136,23 +176,53 @@ impl Reports<'_> {
         Some(format!("the reservation {} is on", on.get("name").text()))
     }
 
-    /// An item whose job was cancelled, as it is told: with that outcome and its rule's level.
-    fn cancelled(&self, item: Item, jobs: &mut Jobs, now: f64) -> Result<Item, Failure> {
-        let (rule, job) = (item.kind.id(), item.job_id().to_owned());
-        journal(&format!(
-            "cancelled job {job} of {} ({rule}) on {}",
-            item.user, item.host
-        ));
-        let record = object([
-            ("t", truncate(now).into()),
-            ("user", item.user.as_str().into()),
-            ("label", job.as_str().into()),
-            ("rule", rule.into()),
-        ]);
-        jobs.cancelled.insert(job, record);
-        let language = ct_text::i18n::Language::Korean;
-        let limit = item.kind.limit(Some(&self.prometheus()), language)?;
-        Ok(item.cancelled(limit))
+    /// Cancels the job of an item; the item as it is told, cancelled and with its rule's level,
+    /// when it went. What it says is in the state before the cancel, so a run that ends from here
+    /// on leaves it to the next. A level Prometheus does not give is left out: it holds no cancel
+    /// back and ends no run after one.
+    fn cancel_item(
+        &self,
+        item: Item,
+        target: Target<'_>,
+        state: &mut State,
+        now: f64,
+        failures: &mut Vec<String>,
+    ) -> Result<Option<Item>, Failure> {
+        let (rule, job) = (item.kind.id(), target.id);
+        let level = item.kind.limit(Some(&self.prometheus()), Language::Korean);
+        let level = went_on(level.map_err(Failure::from), failures, |why| {
+            format!("the level of {rule}: {why}")
+        })?;
+        let item = item.cancelled(level);
+        let begun = Begun {
+            user: &item.user,
+            rule,
+            label: job,
+            said: item.message(),
+            key: Some(item.key()),
+            is_process: false,
+        };
+        state.begun.insert(job, begun.record(now));
+        state.save()?;
+        let done = ladder::cancel(self.slurm, target, rule, failures);
+        match done {
+            Outcome::Cancelled => {
+                begun::went(&mut state.begun, job);
+                let record = object([
+                    ("t", truncate(now).into()),
+                    ("user", item.user.as_str().into()),
+                    ("label", job.into()),
+                    ("rule", rule.into()),
+                ]);
+                state.cancelled.insert(job, record);
+                let (user, host) = (&item.user, &item.host);
+                journal(&format!("cancelled job {job} of {user} ({rule}) on {host}"));
+            }
+            Outcome::Left => drop(state.begun.remove(job)),
+            Outcome::Unknown => {}
+        }
+        state.save()?;
+        Ok((done == Outcome::Cancelled).then_some(item))
     }
 
     /// What became of the jobs Slurm was asked to judge anew: those it found never to run again are
@@ -160,11 +230,11 @@ impl Reports<'_> {
     /// once mean a `slurm.conf` that was wrong for a while.
     fn judged_again(
         &self,
-        jobs: &mut Jobs,
+        state: &mut State,
         now: f64,
         failures: &mut Vec<String>,
     ) -> Result<Vec<Item>, Failure> {
-        let mut asked: Vec<(String, Json)> = jobs
+        let mut asked: Vec<(String, Json)> = state
             .asked
             .iter()
             .map(|(job, record)| (job.to_string(), record.clone()))
@@ -181,12 +251,12 @@ impl Reports<'_> {
                 Err(why) => {
                     failures.push(format!("asking what Slurm judged of {job}: {why}"));
                     if waited > ASKED_UNTIL {
-                        jobs.asked.remove(&job);
+                        state.asked.remove(&job);
                     }
                     continue;
                 }
             };
-            jobs.asked.remove(&job);
+            state.asked.remove(&job);
             let Some(now_is) = acting::named(&job, &found).filter(|_| waited <= ASKED_UNTIL) else {
                 continue;
             };
@@ -196,17 +266,15 @@ impl Reports<'_> {
                 continue;
             }
             let of = |key: &str| record.get(key).text().to_owned();
-            let item = Item::unrunnable(&of("user"), &of("host"), &job);
+            let user = of("user");
+            let item = Item::unrunnable(&user, &of("host"), &job);
             let target = Target {
                 on: On::Waiting,
                 same: Some(&unrunnable),
-                ..Target::of(&job, &item.user)
+                ..Target::of(&job, &user)
             };
             // Right before the scancel it is read again: Slurm's reason still the same.
-            let done = ladder::cancel(self.slurm, target, item.kind.id(), failures);
-            if done == Outcome::Cancelled {
-                out.push(self.cancelled(item, jobs, now)?);
-            }
+            out.extend(self.cancel_item(item, target, state, now, failures)?);
         }
         let path = Path::new(&self.config.rejudged_textfile);
         if !self.config.rejudged_textfile.is_empty() && (back > 0 || !path.exists()) {
@@ -227,7 +295,7 @@ impl Reports<'_> {
     fn ask_again(
         &self,
         item: &Item,
-        jobs: &mut Jobs,
+        state: &mut State,
         now: f64,
         failures: &mut Vec<String>,
     ) -> bool {
@@ -246,7 +314,7 @@ impl Reports<'_> {
                     ("user", user.into()),
                     ("host", item.host.as_str().into()),
                 ]);
-                jobs.asked.insert(job, record);
+                state.asked.insert(job, record);
                 let rule = item.kind.id();
                 journal(&format!(
                     "asked Slurm to judge job {job} of {user} anew ({rule})"
@@ -268,7 +336,7 @@ impl Reports<'_> {
     fn cancel_jobs(
         &self,
         items: Vec<Item>,
-        jobs: &mut Jobs,
+        state: &mut State,
         now: f64,
         failures: &mut Vec<String>,
     ) -> Result<Vec<Item>, Failure> {
@@ -278,31 +346,31 @@ impl Reports<'_> {
             (Alert::UnrunnableJob, "unrunnable"),
         ] {
             if self.mode_of(kind) != Mode::Enforce {
-                jobs.enforced.remove(key);
-            } else if !jobs.enforced.contains_key(key) {
-                jobs.enforced.insert(key, truncate(now).into());
+                state.enforced.remove(key);
+            } else if !state.enforced.contains_key(key) {
+                state.enforced.insert(key, truncate(now).into());
                 begins.push(kind);
             }
         }
         if self.mode_of(Alert::UnrunnableJob) != Mode::Enforce {
-            jobs.asked = Map::new();
+            state.asked = Map::new();
         }
         let is_ours =
             |item: &Item| job_of(item).is_some() && self.mode_of(item.kind) == Mode::Enforce;
-        let any = !jobs.asked.is_empty() || items.iter().any(is_ours);
+        let any = !state.asked.is_empty() || items.iter().any(is_ours);
         let why = if any { self.held_back(now) } else { None };
         let mut out = match &why {
             Some(why) => {
                 journal(&format!("no job is cancelled for an alert now: {why}"));
                 Vec::new()
             }
-            None => self.judged_again(jobs, now, failures)?,
+            None => self.judged_again(state, now, failures)?,
         };
         for item in items {
             let job = item.job_id().to_owned();
             if !is_ours(&item) {
                 out.push(item);
-            } else if jobs.cancelled.contains_key(&job) || jobs.asked.contains_key(&job) {
+            } else if state.is_known(&job) {
             } else if why.is_some() || begins.contains(&item.kind) {
                 if why.is_none() {
                     journal(&format!(
@@ -315,18 +383,18 @@ impl Reports<'_> {
                 }
                 out.push(item);
             } else if item.kind == Alert::UnrunnableJob {
-                if !self.ask_again(&item, jobs, now, failures) {
+                if !self.ask_again(&item, state, now, failures) {
                     out.push(item);
                 }
             } else {
-                let before = failures.len();
-                let target = Target::of(&job, &item.user);
-                let done = ladder::cancel(self.slurm, target, item.kind.id(), failures);
-                if done == Outcome::Cancelled {
-                    out.push(self.cancelled(item, jobs, now)?);
-                } else if failures.len() > before {
+                let (before, user) = (failures.len(), item.user.clone());
+                let target = Target::of(&job, &user);
+                let done = self.cancel_item(item.clone(), target, state, now, failures)?;
+                match done {
+                    Some(done) => out.push(done),
                     // It still runs: the administrators' record.
-                    out.push(item);
+                    None if failures.len() > before => out.push(item),
+                    None => {}
                 }
             }
         }
@@ -357,24 +425,28 @@ impl Reports<'_> {
             }
             return Ok(());
         }
-        let mut kept = Kept::beside(self, "alerts.json");
-        let (mut users, mut told) = (kept.take("users"), kept.take("told"));
+        let mut state = State::read(Kept::beside(self, "alerts.json"));
         // A kind no rule has any more: its notices are dropped here.
-        told.retain(|key, _| kind(rule_of(key)).is_some());
-        let mut jobs = Jobs {
-            cancelled: kept.take("cancelled"),
-            asked: kept.take("asked"),
-            enforced: kept.take("enforced"),
-        };
-        jobs.cancelled.retain(|_, one| {
+        state.told.retain(|key, _| kind(rule_of(key)).is_some());
+        state.cancelled.retain(|_, one| {
             let at = one.get("t").as_float().unwrap_or(0.0);
             matches!(one, Json::Map(_)) && now - at < RECENT
         });
         let mut failures = Vec::new();
         let sends = !self.asked.dry_run && self.config.sends_notices();
-        let mut others = Vec::new();
+        let (mut others, mut late) = (Vec::new(), Vec::new());
         if !self.asked.dry_run {
-            items = self.cancel_jobs(items, &mut jobs, now, &mut failures)?;
+            // What a run that was killed cancelled is told with this one's.
+            late = self.left_over(&mut state.begun, now, &mut failures);
+            for (job, record) in &late {
+                let mut one = begun::as_cancelled(record);
+                one.insert("label", job.as_str().into());
+                one.insert("rule", record.get("rule").clone());
+                state.cancelled.insert(job.as_str(), Json::Map(one));
+            }
+            items = self.cancel_jobs(items, &mut state, now, &mut failures)?;
+            begun::told(&mut state.begun);
+            state.save()?;
         }
         if sends {
             others = self.others(now, &mut failures)?;
@@ -386,28 +458,48 @@ impl Reports<'_> {
             clear: Some(0.0),
             ..STANDING
         };
-        let new = due(&current, &mut told, &now.into(), memory);
+        let new = due(&current, &mut state.told, &now.into(), memory);
         let new: BTreeSet<String> = new.into_iter().map(str::to_owned).collect();
-        let mut people: IndexMap<String, Vec<Part>> = IndexMap::new();
-        for (item, key) in items.iter().zip(&keys) {
-            if !new.contains(key) || !sends {
-                continue;
-            }
+        let found = items.iter().zip(&keys);
+        let found = found.filter(|(_, key)| new.contains(*key));
+        let mut parts: Vec<(&str, bool, Part)> = found
+            .map(|(item, key)| {
+                let part = Part {
+                    rule: item.kind.id(),
+                    key: key.clone(),
+                    text: item.message(),
+                    of: None,
+                };
+                (item.user.as_str(), item.is_told(), part)
+            })
+            .collect();
+        parts.extend(late.iter().filter_map(|(job, record)| {
+            let text = |key: &str| record.get(key).text();
+            let kind = Alert::of(text("rule"))?;
+            let key = Some(text("key")).filter(|key| !key.is_empty());
             let part = Part {
-                rule: item.kind.id(),
-                key: key.clone(),
-                text: item.message(),
+                rule: kind.id(),
+                key: key.unwrap_or(job).to_owned(),
+                text: text("said").to_owned(),
                 of: None,
             };
-            if item.is_told() {
-                people.entry(item.user.clone()).or_default().push(part);
+            Some((text("user"), kind != Alert::UnrunnableJob, part))
+        }));
+        let mut people: IndexMap<String, Vec<Part>> = IndexMap::new();
+        for (user, is_told, part) in parts {
+            if !sends {
                 continue;
             }
-            let done = record(&mut slack, item, &part.text);
-            if told_one(done, &mut failures, |why| {
-                format!("recording {}: {why}", item.user)
-            })? {
-                told.insert(key.as_str(), truncate(now).into());
+            if is_told {
+                people.entry(user.to_owned()).or_default().push(part);
+                continue;
+            }
+            let done = record(&mut slack, user, &part);
+            let done = told_one(done, &mut failures, |why| {
+                format!("recording {user}: {why}")
+            })?;
+            if done {
+                state.told.insert(part.key.as_str(), truncate(now).into());
             }
         }
         for (at, other) in others.iter().enumerate() {
@@ -435,14 +527,14 @@ impl Reports<'_> {
                 .iter()
                 .map(|part| (part.rule.to_owned(), part.key.clone()))
                 .collect();
-            let sent = self.send(&mut slack, &mut users, user, kind, &texts, &events);
+            let sent = self.send(&mut slack, &mut state.users, user, kind, &texts, &events);
             if told_one(sent, &mut failures, |why| {
                 format!("notifying {user}: {why}")
             })? {
                 for part in parts {
                     let record = match part.of.and_then(|at| others.get_mut(at)) {
                         Some(other) => &mut other.told,
-                        None => &mut told,
+                        None => &mut state.told,
                     };
                     record.insert(part.key.as_str(), truncate(now).into());
                 }
@@ -452,13 +544,7 @@ impl Reports<'_> {
             other.save()?;
         }
         if !self.asked.dry_run {
-            kept.save_as([
-                ("users", Json::Map(users)),
-                ("told", Json::Map(told)),
-                ("cancelled", Json::Map(jobs.cancelled)),
-                ("asked", Json::Map(jobs.asked)),
-                ("enforced", Json::Map(jobs.enforced)),
-            ])?;
+            state.save()?;
         }
         joined(&failures)
     }
@@ -474,11 +560,10 @@ struct Part {
 }
 
 /// Writes what still runs into the administrators' record alone.
-fn record(slack: &mut Slack, item: &Item, text: &str) -> Result<(), ct_notify::slack::Error> {
-    let rule = item.kind.id();
-    let (text, blocks) = match by_id(rule) {
-        Some(rule) => ct_notify::cards::notice(rule, text),
-        None => (text.to_owned(), Vec::new()),
+fn record(slack: &mut Slack, user: &str, part: &Part) -> Result<(), ct_notify::slack::Error> {
+    let (text, blocks) = match by_id(part.rule) {
+        Some(rule) => ct_notify::cards::notice(rule, &part.text),
+        None => (part.text.clone(), Vec::new()),
     };
-    slack.record(rule, &item.user, &text, &blocks).map(drop)
+    slack.record(part.rule, user, &text, &blocks).map(drop)
 }
