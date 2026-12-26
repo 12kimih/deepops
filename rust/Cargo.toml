@@ -26,6 +26,7 @@ ct-storage = { path = "crates/ct-storage" }
 ct-sys = { path = "crates/ct-sys" }
 ct-term = { path = "crates/ct-term" }
 ct-text = { path = "crates/ct-text" }
+ct-usage = { path = "crates/ct-usage" }
 ct-walk = { path = "crates/ct-walk" }
 ct-web = { path = "crates/ct-web" }
 # Every crate from outside the workspace, each with what it is for. A new one is a decision

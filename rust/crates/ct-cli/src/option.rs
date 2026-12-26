@@ -31,6 +31,13 @@ impl Said {
         self
     }
 
+    /// Another text after this one, its own pieces kept.
+    #[must_use]
+    pub fn then(mut self, other: Said) -> Self {
+        self.0.extend(other.0);
+        self
+    }
+
     /// A piece for a cluster that runs a feature (`FEATURES` of the Python's cli).
     #[must_use]
     pub fn and_where(mut self, feature: &'static str, text: &str) -> Self {
