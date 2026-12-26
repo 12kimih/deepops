@@ -169,6 +169,8 @@ impl Private {
                     .to_owned(),
             ));
         }
+        // BUG(port): SIGTERM (a reboot, a stop of the unit) ends the program inside the switch, the
+        // settings on and the entries not moved; Ctrl-C alone is seen between two steps.
         let mut switch = Switch::Untouched;
         let done = self.switch(run, label, &leave, &mut switch);
         if switch == Switch::On {

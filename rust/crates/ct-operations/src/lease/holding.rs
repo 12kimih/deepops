@@ -38,6 +38,8 @@ impl Lease {
             .filter(|left| !left.is_zero())
             .map_or(TIMEOUT, |left| left.max(SOON).min(TIMEOUT));
         let statement = sql::step(&self.config);
+        // BUG(port): why the database gave no answer is said to nobody, so the journal of a host
+        // whose services stopped with the lease does not say why.
         if let Ok(rows) = self.config.sql(&statement, patience)
             && let Ok(held) = sql::read(&rows)
         {

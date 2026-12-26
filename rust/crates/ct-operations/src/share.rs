@@ -187,6 +187,8 @@ fn reply(mut client: &UnixStream, reply: &[u8]) -> io::Result<()> {
 /// The first line of what a client sends, or as much of it as counts. More is taken in with it
 /// and let go: a socket closed on bytes nobody read takes the answer back from the client.
 fn request(client: &UnixStream) -> io::Result<String> {
+    // BUG(port): the time is for each read, not for all: a client that sends a byte every few
+    // seconds is waited for five minutes, and at the end nobody of the host is answered meanwhile.
     client.set_read_timeout(Some(CLIENT))?;
     let mut line = Vec::new();
     BufReader::new(client)

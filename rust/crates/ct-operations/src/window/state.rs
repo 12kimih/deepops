@@ -59,6 +59,9 @@ impl State {
     /// The state on file. A damaged one is a window that has just been stated: without its
     /// go-ahead, which was in it, it takes nothing.
     pub(super) fn load(config: &Config) -> Self {
+        // BUG(port): a file that is there and cannot be read is taken for none too. Of a window under
+        // way that is one never confirmed: the next look opens the cluster and says that nothing
+        // was done.
         let text = fs::read(&config.state_file).unwrap_or_default();
         let read = json::parse(&String::from_utf8_lossy(&text));
         let mut state = match read {

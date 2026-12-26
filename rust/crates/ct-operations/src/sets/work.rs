@@ -80,6 +80,8 @@ fn made_up() -> String {
         .collect()
 }
 
+// BUG(port): a run that a signal other than Ctrl-C ends, or a reboot, leaves its directory, whole
+// dumps in it, and no later run removes it, though the lock says that nobody works there.
 impl Drop for Temporary {
     fn drop(&mut self) {
         // What stays behind is private, under a name of its own and in no other run's way.

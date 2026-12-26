@@ -319,6 +319,8 @@ impl Run<'_> {
 
     /// The end moved a hold's length from now; whether it moved.
     fn keep_closed(&mut self) -> Result<bool, Failure> {
+        // BUG(port): a rehearsal may not extend, which is refused here, so one that is held ends on
+        // that refusal, its phase still running and why it was held in the journal alone.
         let until = Moment::now().plus(self.config.hold);
         self.extend(until).map_err(Stop::failure)
     }

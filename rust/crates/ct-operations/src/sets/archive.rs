@@ -151,6 +151,9 @@ impl Archive {
     /// file was cut short while it was read.
     fn add(&mut self, path: &Path, name: &[u8]) -> Result<(), Error> {
         let failed = |error| Error::file(path, error);
+        // BUG(port): looked at by its path, then opened by it. slurmctld renames a new file over it
+        // between the two now and then: the header has the old one's size, so a shorter one fails
+        // the backup and a longer one is archived cut short, with nothing said.
         let found = fs::symlink_metadata(path).map_err(failed)?;
         let Some(mut entry) = self.entry(path, name, &found).map_err(failed)? else {
             return Ok(());
