@@ -44,6 +44,14 @@ pub fn check() -> Result<(), Failure> {
     }
 }
 
+/// The signal that asked this process to end, and from here on none: what must still be undone
+/// (a reservation, a scratch database) is done by programs that would else not even start.
+pub fn take() -> Option<Failure> {
+    let stopped = check().err();
+    STOP.store(0, Ordering::Relaxed);
+    stopped
+}
+
 /// Whether Ctrl-Z was pressed since the last call.
 pub fn paused() -> bool {
     PAUSE.swap(false, Ordering::Relaxed)

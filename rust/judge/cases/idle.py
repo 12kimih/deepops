@@ -95,9 +95,9 @@ def cases():
         out.append(Case(name, "idle", stdin=lines, driver="ct-usage", files={"site.json": SITE},
                         env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"}, **kw))  # fmt: skip
 
-    def hourly(name, jobs, gpus, now=NOW, window=WINDOW, threshold=0, reach=REACH, over="0", **kw):
+    def hourly(name, jobs, gpus, now=NOW, window=WINDOW, threshold=0, reach=REACH, over="0", abrupt="", **kw):
         url = prometheus(gpus, window=window, reach=reach, threshold=over, **kw)
-        add(f"judged: {name}", ["idle", {"jobs": jobs}, now, url, window, threshold, reach])
+        add(f"judged: {name}", ["idle", {"jobs": jobs}, now, url, window, threshold, reach], abrupt=abrupt)
 
     one = {"n1 0": gpu()}
     hourly("a job leaving its GPU idle", [job(1)], one)
@@ -123,7 +123,8 @@ def cases():
     for ago in (0, 1, 60, WINDOW - 1, WINDOW, WINDOW + 1, REACH - 1, 20 * H, 30 * H, -60):
         resumed = {"suspend_time": value(NOW - ago), "pre_sus_time": value(H)}
         hourly(f"a job resumed {ago} s ago", [job(1, **resumed)], one)
-    hourly("a job Slurm says nothing of a resume of", [{k: v for k, v in job(1).items() if k not in ("suspend_time", "pre_sus_time")}], one)  # fmt: skip
+    hourly("a job Slurm says nothing of a resume of", [{k: v for k, v in job(1).items() if k not in ("suspend_time", "pre_sus_time")}], one,
+           abrupt="a job without its fields")  # fmt: skip
     hourly("a job with an unset resume", [job(1, suspend_time=value(None))], one)
     hourly("a clock between two seconds", [job(1, ran=WINDOW), job(2, ran=WINDOW - 1)], one, now=NOW + 0.75)
     hourly("a clock just before the hour is full", [job(1, ran=WINDOW)], one, now=NOW - 0.25)

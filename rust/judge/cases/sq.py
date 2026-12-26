@@ -186,7 +186,7 @@ def made_up(seed):
                 "tres": f"cpu={cpus},mem=500G" + (f",gres/gpu={gpus},gres/gpu:{kind}={gpus}" if kind else ""),
                 "tres_used": f"cpu={used},mem=1G" + (f",gres/gpu={used_gpus},gres/gpu:{kind}={used_gpus}" if kind and used_gpus else ""),
                 "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0),
-                "address": "", "boot_time": value(0), "reservation": "",
+                "address": host, "boot_time": value(NOW - 86400), "reservation": "",
             })  # fmt: skip
         r.shuffle(nodes)
         jobs, now = [], NOW
@@ -215,10 +215,7 @@ def made_up(seed):
                 "priority": value(r.choice((0, 1, 500, 500, 4294901760))), "tasks": value(r.choice((1, 1, 3))), "cpus_per_task": value(r.choice((1, 2, 5))),
                 "cpus_per_tres": r.choice(("", "", "gpu:3", "gres/gpu:12", "gpu:x")), "licenses": "",
                 "job_resources": r.choice((None, {"nodes": {"allocation": [{"name": n["name"], "cpus": {"count": cpu}} for n in on]}})),
-                "gres_detail": [],
-                "end_time": value(0),
-                "suspend_time": value(0),
-                "admin_comment": "",
+                "gres_detail": [], "end_time": value(0), "suspend_time": value(0), "admin_comment": "",
             })  # fmt: skip
         parts = [{
             "name": g, "partition": {"state": r.choice((["UP"], ["UP"], ["UP"], ["INACTIVE"], ["DRAIN"], ["DOWN"]))}, "nodes": {"configured": ""},
@@ -431,6 +428,15 @@ def broken_replies(add):
         replies = scene(f"broken-{name.replace(' ', '-').replace(chr(39), '')}", edited(busy, **edit))
         for args in ((), ("--json",), ("-a", "-W", "-G", "-p", "a10*,debug")):
             gone = "a reply that is not there" if None in edit.values() else ""
+            if name in (
+                "a missing field",
+                "missing fields",
+                "a partition's missing field",
+                "a node no object",
+                "nodes an object",
+                "nodes null",
+            ):
+                gone = "a reply without its fields"
             if name == "no meta":
                 gone = "a cluster that says no name is taken for another of its list"
             add(f"{name}: {' '.join(args)}", args, replies, abrupt=gone)

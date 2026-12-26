@@ -131,7 +131,13 @@ pub struct Slurm {
 /// Fields of a job a tool reads that a reply need not have, kept beside those of the table. One
 /// that is in neither is passed over, and a program that asks for it ends with its name: whoever
 /// needs another names it here.
-const JOB_EXTRAS: &[&str] = &["gres_detail"];
+const JOB_EXTRAS: &[&str] = &[
+    "command",
+    "current_working_directory",
+    "gres_detail",
+    "standard_error",
+    "standard_output",
+];
 
 /// One reply, its records checked for their fields.
 #[derive(Debug, Clone, Default)]

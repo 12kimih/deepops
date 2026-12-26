@@ -219,6 +219,22 @@ name = "ct-operations"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-notify",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-state",
+ "ct-storage",
+ "ct-sys",
+ "ct-text",
+ "ct-walk",
+ "flate2",
+ "indexmap",
+ "jiff",
+ "nix",
+ "rustix",
+ "signal-hook",
+ "thiserror",
 ]
 
 [[package]]

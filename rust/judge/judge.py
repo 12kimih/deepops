@@ -107,6 +107,8 @@ status=$?
 [ $status != 1 ] || [ /proc/$$/fd/2 -ef /dev/null ] || echo "cat: $*: not shown" >>"$JUDGE_BROKEN"
 exit $status
 """
+# What slurm.parse says of a reply without a list or a field that every reader asks for.
+LACKS = re.compile(rb"(QUERIES|FIELDS)\s+needs\s+updating")
 # How a Python ends that never came to the program's own work.
 NOT_STARTED = re.compile(rb"^(?:ModuleNotFound|Import|Syntax|Indentation|Name)Error\b", re.M)
 
@@ -371,6 +373,8 @@ def shows_nothing(case, run):
     sent = case.signal or "JUDGE_END" in case.env or any(isinstance(k, int) or "\x03" in k for k in typed)
     if not sent and (run.status < 0 or run.status >= 126):
         return f"it ended with {run.status}: not started, or killed"
+    if LACKS.search(run.stdout + run.stderr):
+        return "a reply of Slurm's that the case made up lacks what every reader asks for"
     if run.broken:
         return "a stand-in failed of itself: " + "; ".join(sorted(set(run.broken))[:5])
     return None

@@ -1,0 +1,217 @@
+//! What a window remembers from one look to the next.
+
+use std::fs;
+
+use ct_sys::exits::Failure;
+use ct_sys::files::write_atomic;
+use ct_text::Json;
+use ct_text::json::{self, Map, Style, dumps, object};
+
+use super::config::Config;
+use super::moment::Moment;
+use crate::folders;
+
+/// How far the window came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Phase {
+    /// Its start has not come, or was not run.
+    Idle,
+    Running,
+    /// For the administrators' own work.
+    Waiting,
+    Done,
+    /// Over with a work not done.
+    Skipped,
+    Held,
+    /// Called off, never confirmed.
+    Unconfirmed,
+}
+
+impl Phase {
+    pub(super) const ALL: [Phase; 7] = [
+        Phase::Idle,
+        Phase::Running,
+        Phase::Waiting,
+        Phase::Done,
+        Phase::Skipped,
+        Phase::Held,
+        Phase::Unconfirmed,
+    ];
+
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Phase::Idle => "idle",
+            Phase::Running => "running",
+            Phase::Waiting => "waiting",
+            Phase::Done => "done",
+            Phase::Skipped => "skipped",
+            Phase::Held => "held",
+            Phase::Unconfirmed => "unconfirmed",
+        }
+    }
+}
+
+/// The state, written back with whatever another version of this program put in it.
+#[derive(Debug, Clone)]
+pub(super) struct State(Map);
+
+impl State {
+    /// The state on file. A damaged one is a window that has just been stated: without its
+    /// go-ahead, which was in it, it takes nothing.
+    pub(super) fn load(config: &Config) -> Self {
+        let text = fs::read(&config.state_file).unwrap_or_default();
+        let read = json::parse(&String::from_utf8_lossy(&text));
+        let mut state = match read {
+            Ok(Json::Map(state)) => state,
+            _ => Map::new(),
+        };
+        let or = |state: &Map, key: &str, empty: Json| state.get(key).cloned().unwrap_or(empty);
+        let nothing = || Json::Map(Map::new());
+        if state.get("window").and_then(Json::as_str) != Some(&config.start) {
+            // Who was told, and a work cut short, are remembered from one window to the next.
+            let kept = [
+                ("window", config.start.as_str().into()),
+                ("phase", Phase::Idle.word().into()),
+                ("told", or(&state, "told", nothing())),
+                ("work", or(&state, "work", nothing())),
+            ];
+            state = kept.into_iter().collect();
+        }
+        let mut state = State(state);
+        if state.is(Phase::Idle) && !state.flag("prepared") {
+            // One changed before the start is the end now.
+            state.set("end", config.end.as_str());
+        }
+        for (key, empty) in [
+            ("steps", Json::List(Vec::new())),
+            ("marks", nothing()),
+            ("told", nothing()),
+            ("work", nothing()),
+            ("notes", Json::List(Vec::new())),
+            ("skipped", Json::List(Vec::new())),
+            ("end", config.end.as_str().into()),
+        ] {
+            if state.0.get(key).is_none() {
+                state.set(key, empty);
+            }
+        }
+        state
+    }
+
+    pub(super) fn save(&self, config: &Config) -> Result<(), Failure> {
+        let path = &config.state_file;
+        if let Some(directory) = path.parent() {
+            folders::make(directory, 0o777)?;
+        }
+        let style = Style {
+            indent: Some(1),
+            sort_keys: true,
+            ..Style::default()
+        };
+        let text = dumps(&Json::Map(self.0.clone()), style) + "\n";
+        write_atomic(path, &text, 0o600)
+    }
+
+    pub(super) fn get(&self, key: &str) -> &Json {
+        self.0.get(key).unwrap_or(&Json::Null)
+    }
+
+    pub(super) fn set(&mut self, key: &str, value: impl Into<Json>) {
+        self.0.insert(key, value.into());
+    }
+
+    /// Changes the map under a key; what the change gives.
+    pub(super) fn change<T>(&mut self, key: &str, change: impl FnOnce(&mut Map) -> T) -> T {
+        let mut map = match self.0.remove(key) {
+            Some(Json::Map(map)) => map,
+            _ => Map::new(),
+        };
+        let done = change(&mut map);
+        self.set(key, Json::Map(map));
+        done
+    }
+
+    pub(super) fn push(&mut self, key: &str, value: impl Into<Json>) {
+        let mut list = self.get(key).items().to_vec();
+        list.push(value.into());
+        self.set(key, Json::List(list));
+    }
+
+    pub(super) fn flag(&self, key: &str) -> bool {
+        self.get(key).truthy()
+    }
+
+    /// The phase as it is written: a word another version wrote is shown, and is none of ours.
+    pub(super) fn phase(&self) -> &str {
+        self.get("phase").text()
+    }
+
+    pub(super) fn is(&self, phase: Phase) -> bool {
+        self.phase() == phase.word()
+    }
+
+    pub(super) fn is_over(&self) -> bool {
+        [Phase::Done, Phase::Skipped, Phase::Unconfirmed]
+            .into_iter()
+            .any(|phase| self.is(phase))
+    }
+
+    /// Whether the window's start ran and it is not over: something may be stopped, and a work
+    /// half done.
+    pub(super) fn is_under_way(&self) -> bool {
+        !self.is_over() && (!self.is(Phase::Idle) || self.flag("prepared"))
+    }
+
+    /// The end that holds: the one confirmed, moved by an extension or a hold.
+    pub(super) fn end(&self) -> &str {
+        self.get("end").text()
+    }
+
+    /// The window the go-ahead on record is for.
+    pub(super) fn go_ahead(&self) -> &[Json] {
+        self.get("confirmed").get("window").items()
+    }
+
+    pub(super) fn confirm(&mut self, window: Json, who: &str, now: Moment) {
+        let given = object([
+            ("window", window),
+            ("by", who.into()),
+            ("at", now.minute().into()),
+        ]);
+        self.set("confirmed", given);
+    }
+
+    pub(super) fn notes(&self) -> Vec<&str> {
+        self.get("notes").items().iter().map(Json::text).collect()
+    }
+
+    /// Something an administrator should read that does not stop the window.
+    pub(super) fn note(&mut self, text: &str) {
+        if !self.notes().contains(&text) {
+            self.push("notes", text);
+        }
+    }
+
+    /// Each work that was not carried, with why.
+    pub(super) fn skipped(&self) -> Vec<(String, String)> {
+        let skipped = self.get("skipped").items().iter();
+        let text = |pair: &Json, n: usize| {
+            let part = pair.items().get(n);
+            part.map(Json::text).unwrap_or_default().to_owned()
+        };
+        skipped.map(|pair| (text(pair, 0), text(pair, 1))).collect()
+    }
+
+    pub(super) fn skip(&mut self, work: &str, why: &str) {
+        let pair = (work.to_owned(), why.to_owned());
+        if !self.skipped().contains(&pair) {
+            self.push("skipped", vec![pair.0, pair.1]);
+        }
+    }
+
+    /// Whether a work's own mark says it was seen to end.
+    pub(super) fn has_ended(&self, work: &str) -> bool {
+        let mark = self.get("marks").get(work);
+        mark.find("end").is_some()
+    }
+}

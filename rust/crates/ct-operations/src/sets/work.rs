@@ -1,0 +1,88 @@
+//! The one run at a time, and the directory it works in.
+
+use std::env;
+use std::fs::{self, File};
+use std::hash::{BuildHasher as _, RandomState};
+use std::io;
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{Path, PathBuf};
+
+use ct_sys::exits::Failure;
+
+use super::Error;
+use crate::folders;
+
+/// Holds the one lock the backup and the restore test share, waiting for the other, until the
+/// file is dropped. The directory it is in is made, private.
+pub(crate) fn locked(work: &Path) -> Result<File, Error> {
+    folders::make(work, 0o700)?;
+    let path = work.join("lock");
+    let failed = |error| Error::file(&path, error);
+    let lock = File::create(&path).map_err(failed)?;
+    lock.lock().map_err(failed)?;
+    Ok(lock)
+}
+
+/// A private directory of a name nobody can guess, removed with all in it when this goes.
+#[derive(Debug)]
+pub(crate) struct Temporary {
+    pub(crate) path: PathBuf,
+}
+
+/// The letters of the made-up part of a name, and how many of them.
+const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
+const LENGTH: usize = 8;
+
+impl Temporary {
+    /// One in the first of the usual places for such, those the environment names before the
+    /// others, that takes it.
+    pub(crate) fn anywhere(prefix: &str) -> Result<Self, Failure> {
+        let named = ["TMPDIR", "TEMP", "TMP"]
+            .into_iter()
+            .filter_map(env::var_os);
+        let places = named
+            .filter(|place| !place.is_empty())
+            .map(PathBuf::from)
+            .chain(["/tmp", "/var/tmp"].map(PathBuf::from));
+        let mut last = Failure::CannotRun("no directory for temporary files".to_owned());
+        for place in places {
+            match Temporary::make(&place, prefix) {
+                Ok(made) => return Ok(made),
+                Err(failure) => last = failure,
+            }
+        }
+        Err(last)
+    }
+
+    pub(crate) fn make(directory: &Path, prefix: &str) -> Result<Self, Failure> {
+        loop {
+            let path = directory.join(format!("{prefix}{}", made_up()));
+            match fs::DirBuilder::new().mode(0o700).create(&path) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(Failure::file(path, error)),
+                Ok(()) => return Ok(Temporary { path }),
+            }
+        }
+    }
+}
+
+/// Letters by chance: each state of the standard library's hasher is begun from the system's own
+/// randomness.
+fn made_up() -> String {
+    let mut left = RandomState::new().hash_one(LENGTH);
+    let letters = u64::try_from(LETTERS.len()).unwrap_or(1);
+    (0..LENGTH)
+        .filter_map(|_| {
+            let at = usize::try_from(left % letters).ok()?;
+            left = left.div_euclid(letters);
+            LETTERS.get(at).map(|&letter| char::from(letter))
+        })
+        .collect()
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        // What stays behind is private, under a name of its own and in no other run's way.
+        drop(fs::remove_dir_all(&self.path));
+    }
+}

@@ -192,8 +192,9 @@ def cases():
         for what, content in broken.items():
             content = json.dumps({"meta": {}, key: [{"name": "x"}]}) if content is None else content
             place = sq.scene(f"qos-{file}-{what}", sq.edited(busy, **{file: content}))
-            add(f"{file}: {what}", (), place)
-            add(f"{file}: {what}, as JSON", ("--json",), place)
+            lacks = "a reply without its fields" if what in ("no list", "a record without its fields") else ""
+            add(f"{file}: {what}", (), place, abrupt=lacks)
+            add(f"{file}: {what}, as JSON", ("--json",), place, abrupt=lacks)
         add(
             f"{file}: gone",
             (),

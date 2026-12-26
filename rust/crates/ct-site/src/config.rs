@@ -32,7 +32,7 @@ pub enum Kind {
 
 impl Kind {
     /// The Python's name of the kind, which its messages have.
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Kind::Text => "str",
             Kind::Flag => "bool",
@@ -46,7 +46,7 @@ impl Kind {
         }
     }
 
-    fn fits(self, value: &Json) -> bool {
+    pub fn fits(self, value: &Json) -> bool {
         match self {
             Kind::Text => matches!(value, Json::Str(_)),
             Kind::Flag => matches!(value, Json::Bool(_)),

@@ -41,12 +41,12 @@ def job(
     return {"job_id": number, "name": "run", "user_name": "user1", "account": "lab", "partition": partition, "qos": "high", "job_state": [state], "state_reason": "None", "state_description": "", "nodes": "n1" if state == "RUNNING" else "",
             "node_count": value(1), "cpus": value(4), "tres_req_str": tres, "tres_alloc_str": tres if state == "RUNNING" else "", "tres_per_node": "", "array_job_id": value(0), "array_task_id": UNSET, "array_task_string": "", "het_job_id": value(0),
             "het_job_offset": value(0), "time_limit": value(60), "start_time": value(NOW - 5), "submit_time": value(NOW - 60), "priority": value(5), "tasks": value(1), "cpus_per_task": value(1), "cpus_per_tres": "", "licenses": "", "job_resources": None,
-            "gres_detail": ["gpu:x:4(IDX:0-3)"] if state == "RUNNING" else [], "end_time": value(0), "suspend_time": value(0), "admin_comment": "", **more}  # fmt: skip
+            "gres_detail": ["gpu:x:4(IDX:0-3)"] if state == "RUNNING" else [], "end_time": value(NOW + 3595), "suspend_time": value(0), "admin_comment": "", **more}  # fmt: skip
 
 
 def node(name, partition, gres="gpu:x:8", state=("MIXED",), threads=2, **more):
     return {"name": name, "state": list(state), "partitions": [partition], "cpus": 192, "effective_cpus": 192, "alloc_cpus": 0, "real_memory": 64000, "alloc_memory": 0, "specialized_memory": 0, "threads": threads, "res_cores_per_gpu": 0, "gpu_spec": "",
-            "gres": gres, "gres_used": "", "tres": "", "tres_used": "", "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0), "address": name, "boot_time": value(0), "reservation": "", **more}  # fmt: skip
+            "gres": gres, "gres_used": "", "tres": "", "tres_used": "", "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0), "address": name, "boot_time": value(NOW - 86400), "reservation": "", **more}  # fmt: skip
 
 
 NODES = [node("n1", "big"), node("n2", "small"), node("n3", "cpu", ""), node("n4", "whole", "gpu:y:8")]
@@ -167,7 +167,12 @@ def failures(add, busy):
         "an error": {"jobs": lambda d: d.update(errors=[{"description": "down"}])},
     }
     for name, edit in broken.items():
-        add(f"replies with {name}", scene(f"metrics-{name.replace(' ', '-')}", edited(busy, **edit)))
+        why = "a node without its fields" if name == "a missing field" else ""
+        add(
+            f"replies with {name}",
+            scene(f"metrics-{name.replace(' ', '-')}", edited(busy, **edit)),
+            abrupt=why,
+        )
     sites = {
         "no policy": {},
         "a policy of null": {"submit_policy": None},
