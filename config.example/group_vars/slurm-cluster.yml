@@ -252,7 +252,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Routes GPU jobs by type, stamps the type on every GPU request (typed QoS limits see
 # it), sizes GPU jobs (and optionally CPU-only jobs' memory) from the partition
 # defaults and keeps interactive GPU sessions on a team QoS: roles/slurm's template,
-# rendered from slurm_job_submit_policy (its [1] block explains each key).
+# rendered from slurm_job_submit_policy (its [1] block explains each key), which names
+# only what differs from slurm_job_submit_policy_defaults (roles/slurm_paths).
 # https://slurm.schedmd.com/job_submit_plugins.html
 #slurm_job_submit_plugins: "lua"  # example
 #slurm_job_submit_policy:  # example

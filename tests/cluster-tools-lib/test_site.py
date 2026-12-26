@@ -100,7 +100,6 @@ class SiteTests(unittest.TestCase):
         values = role_variables("cluster_tools_lib")
         values.update(role_variables("slurm_paths"))
         values["slurm_job_submit_policy"] = {
-            **values["slurm_job_submit_policy"],
             "gpus_per_node_by_partition": {"x4": [4]},
             "partition_access": {"own": [{"user": "someone", "ends": "2027-01-01"}]},
         }

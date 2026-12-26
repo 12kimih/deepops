@@ -29,6 +29,10 @@ def site(tmp, all_yml="", host_vars=None, token=True):
     return config
 
 
+# The submit policy of a site that names none of its keys.
+POLICY = sf.settings(None)["slurm_submit_policy"]
+
+
 class Facts(unittest.TestCase):
     def test_every_cluster_command_has_its_korean_summary(self):
         """The user docs and the Slack channel guides list the commands in Korean."""
@@ -288,7 +292,7 @@ class Slurm(unittest.TestCase):
                 "qos_licenses": {"fast": "fast", "lab": "fast"},
                 "time_qos": [{"qos": "fast", "max": "1-00:00:00"}, {"qos": "slow"}],
             }
-            got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), policy)}
+            got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})}
         self.assertEqual(list(got), ["fast", "lab", "slow"], "the first to be served first")
         self.assertEqual(
             {n: (q["partitions"], q["tier"], q["preempt"], q["max_wall_seconds"], q["max_cpus_per_person"], q["own"])
@@ -328,13 +332,13 @@ class Slurm(unittest.TestCase):
             self.assertEqual(sf.admins_qos(config), {"urgent"})
             parts = sf.partitions(config)
             self.assertEqual([p["qos"] for p in parts], [["slow"]])
-            table = sf.qos_table(config, parts, {})
+            table = sf.qos_table(config, parts, POLICY)
             self.assertEqual([(q["name"], q["tier"]) for q in table], [("slow", 1)])
             # One other person in that account, and it is people's.
             (config / "people.yml").write_text(roster(amy, ("bob", 1002, "admin", "")))
             self.assertEqual([p["qos"] for p in sf.partitions(config)], [["urgent", "slow"]])
             self.assertEqual(
-                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), {})], [["slow"], []]
+                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), POLICY)], [["slow"], []]
             )
 
     def test_the_partitions_time_limits_where_every_one_agrees(self):

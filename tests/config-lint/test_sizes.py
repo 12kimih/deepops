@@ -23,7 +23,7 @@ NOT_SIZES = {
     "rsyslog_client_queue_size": "a count of log lines",
     "log_search_queue_size": "a count of log lines",
     "slurm_fix_shm": "a switch",
-    "slurm_job_submit_policy.cpu_jobs_use_default_memory": "a switch",
+    "slurm_job_submit_policy_defaults.cpu_jobs_use_default_memory": "a switch",
     "container_service_keys.memory": "the key list of a container service (container_service.*.memory is the size)",
     "disk_quota_inodes_per_tib": "a count of files per TiB",
 }

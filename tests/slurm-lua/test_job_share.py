@@ -102,10 +102,11 @@ def site(threads, per_gpu, memory, whole_cores=True, other=None):
             {"PartitionName": "cpu", "Nodes": "c1", "DefMemPerCPU": 4320},
         ],
         "slurm_job_submit_policy": {
-            **DEFAULTS["slurm_job_submit_policy"], "cpu_partitions": "cpu", "gpu_partitions": {"h100": ["gpu", "gpu2"] if other else ["gpu"]},
+            "cpu_partitions": "cpu", "gpu_partitions": {"h100": ["gpu", "gpu2"] if other else ["gpu"]},
             "default_gpu_type": "h100", "gpu_jobs_use_defaults": True, "cpu_jobs_use_default_memory": True,
         },
         "job_submit_holds_max_age": 1800,
+        "job_submit_holds_file": "",
     }  # fmt: skip
 
 
@@ -122,12 +123,13 @@ def server(per_gpu, gpus):
         "slurm_conf": {"SelectTypeParameters": "CR_Core_Memory,CR_ONE_TASK_PER_CORE"},
         "slurm_partitions": [{"PartitionName": "batch", "Nodes": "s1", "Default": True, "DefCpuPerGPU": per_gpu}],
         "slurm_job_submit_policy": {
-            **DEFAULTS["slurm_job_submit_policy"], "cpu_partitions": "batch",
+            "cpu_partitions": "batch",
             "gpu_partitions": {gtype: ["batch"] for gtype in gpus},
             "default_gpu_type": next(iter(gpus)) if len(gpus) == 1 else "",
             "gpu_jobs_use_defaults": True, "cpu_jobs_use_default_memory": True,
         },
         "job_submit_holds_max_age": 1800,
+        "job_submit_holds_file": "",
     }  # fmt: skip
 
 

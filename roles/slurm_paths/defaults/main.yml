@@ -219,8 +219,11 @@ slurm_accounting_file: ""
 # a GPU partition naming none runs on, "" = its account's default), qos_licenses (QoS -> license: one
 # of it on each job of that QoS, for a per-person limit that counts several QoS
 # together), and gpus_per_node_by_qos (a QoS's own counts per node, over its
-# partition's). The default routes nothing and refuses nothing.
-slurm_job_submit_policy:
+# partition's). The site's keys go over the defaults, which route nothing and refuse
+# nothing, so it names only what differs; every reader takes slurm_submit_policy, the two
+# together.
+slurm_job_submit_policy: {}
+slurm_job_submit_policy_defaults:
   cpu_partitions: ""
   gpu_partitions: {}
   default_gpu_type: ""
@@ -237,11 +240,12 @@ slurm_job_submit_policy:
   named_partitions: []
   partition_access: {}
   interactive_gpu_qos: []
-  accounts: {}
+  accounts: {cpu: "", gpu: "", kept: []}
   time_qos: []
   gpu_partition_qos: ""
   qos_licenses: {}
   gpus_per_node_by_qos: {}
+slurm_submit_policy: "{{ slurm_job_submit_policy_defaults | combine(slurm_job_submit_policy, recursive=True) }}"
 
 # How long the accounting database keeps its records, in months, every kind alike (jobs,
 # their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges

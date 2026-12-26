@@ -58,7 +58,7 @@ cluster_tools_lib_derived_info:
   # partition (only the partitions): the user-path validator's rules, on a login that has
   # no job_submit.lua (configless).
   submit_policy: >-
-    {{ slurm_job_submit_policy | combine({'partition_access': slurm_job_submit_policy.partition_access | default({}) | list}) }}
+    {{ slurm_submit_policy | combine({'partition_access': slurm_submit_policy.partition_access | list}) }}
   # Where the shared space is on (roles/shared_space): set or empty, what the commands' help
   # may name of it (cluster_tools.cli FEATURES).
   shared_root: "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}"

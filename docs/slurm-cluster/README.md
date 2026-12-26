@@ -163,7 +163,8 @@ differs from the settings. The controller refuses a `slurm.conf` without
 
 Optional submit-time routing (e.g. GPU jobs to per-GPU-type partitions) is available
 by setting `slurm_job_submit_plugins: "lua"` and the site's `slurm_job_submit_policy`
-(see `config.example/group_vars/slurm-cluster.yml`). The role renders
+(see `config.example/group_vars/slurm-cluster.yml`), which names only what differs from
+`slurm_job_submit_policy_defaults` (`roles/slurm_paths`). The role renders
 `roles/slurm/templates/etc/slurm/job_submit.lua.j2` from it: it routes by GPU type and
 sends CPU-only jobs to a CPU partition; optionally it also pins GPU jobs to every
 partition of their type (`force_gpu_partition`), sizes them by the partition defaults

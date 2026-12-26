@@ -1,7 +1,7 @@
 ---
 # The submit policy, also run alone by playbooks/slurm-cluster/job-submit.yml:
 # job_submit.lua when the lua plugin is enabled, the role's template rendered from
-# slurm_job_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own
+# slurm_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own
 # file installed as it is. Only slurmctld reads it, anew at the next submission once the
 # file is newer (src/lua/slurm_lua.c slurm_lua_loadscript), so nothing is restarted; a
 # script it cannot load it logs, and goes on with the one before. So a script is
@@ -20,22 +20,22 @@
     # partitions a type is routed to must bring its GPUs the same.
     - name: Check the submit policy against the partitions
       vars:
-        _policy: "{{ slurm_job_submit_policy }}"
+        _policy: "{{ slurm_submit_policy }}"
         _defined: "{{ slurm_partitions | map(attribute='PartitionName') | list }}"
-        _cpu: "{{ (_policy.cpu_partitions | default('') | string).split(',') | map('trim') | select | list }}"
+        _cpu: "{{ (_policy.cpu_partitions | string).split(',') | map('trim') | select | list }}"
         _gpu: >-
           {%- set out = [] -%}
-          {%- for gtype, parts in (_policy.gpu_partitions | default({})).items() -%}
+          {%- for gtype, parts in _policy.gpu_partitions.items() -%}
           {%- for part in ([parts] if parts is string else parts) -%}{%- set _ = out.append(part) -%}{%- endfor -%}
           {%- endfor -%}
           {{ out }}
         _named: >-
-          {{ (_policy.named_partitions | default([])) + (_policy.partition_access | default({}) | list)
-             + (_policy.gpus_per_node_by_partition | default({}) | list) }}
+          {{ _policy.named_partitions + (_policy.partition_access | list)
+             + (_policy.gpus_per_node_by_partition | list) }}
         # A day YAML reads as a date or as text alike.
         _bad_ends: >-
           {%- set out = [] -%}
-          {%- for one in (_policy.partition_access | default({})).values() | flatten -%}
+          {%- for one in _policy.partition_access.values() | flatten -%}
           {%- if one.ends is defined and (one.ends | string) is not match('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') -%}
           {%- set _ = out.append(one.user) -%}
           {%- endif -%}
@@ -44,22 +44,22 @@
         _unknown: "{{ (_cpu + _gpu + _named) | reject('in', _defined) | unique | list }}"
         _unequal: >-
           {%- set out = [] -%}
-          {%- if _policy.gpu_jobs_use_defaults | default(false) and _slurm_core_cpus | default(1) | int > 1 -%}
-          {%- set alone = (_policy.named_partitions | default([])) + (_policy.partition_access | default({}) | list) -%}
-          {%- for gtype, parts in (_policy.gpu_partitions | default({})).items() -%}
+          {%- if _policy.gpu_jobs_use_defaults and _slurm_core_cpus | default(1) | int > 1 -%}
+          {%- set alone = _policy.named_partitions + (_policy.partition_access | list) -%}
+          {%- for gtype, parts in _policy.gpu_partitions.items() -%}
           {%- set shares = ([parts] if parts is string else parts) | reject('in', alone)
                            | map('extract', _slurm_gpu_defaults) | select('defined') | unique | list -%}
           {%- if shares | length > 1 -%}{%- set _ = out.append(gtype) -%}{%- endif -%}
           {%- endfor -%}
           {%- endif -%}
           {{ out }}
-        _default: "{{ _policy.default_gpu_type | default('') }}"
+        _default: "{{ _policy.default_gpu_type }}"
         _declared_licenses: >-
           {{ (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
                else slurm_conf.Licenses | join(',')).split(',')) | map('trim') | select
              | map('regex_replace', '[:=].*$', '') | list }}
-        _undeclared: "{{ (_policy.qos_licenses | default({})).values() | reject('in', _declared_licenses) | unique | list }}"
-        _tiers: "{{ _policy.time_qos | default([]) }}"
+        _undeclared: "{{ _policy.qos_licenses.values() | reject('in', _declared_licenses) | unique | list }}"
+        _tiers: "{{ _policy.time_qos }}"
         _bad_tiers: >-
           {{ _tiers | length > 0 and (
                (_tiers | rejectattr('qos', 'defined') | list | length > 0)
@@ -68,7 +68,7 @@
       ansible.builtin.assert:
         that:
           - _unknown | length == 0
-          - _default | length == 0 or _default in (_policy.gpu_partitions | default({}))
+          - _default | length == 0 or _default in _policy.gpu_partitions
           - _unequal | length == 0
           - _bad_ends | length == 0
           - _undeclared | length == 0
@@ -76,7 +76,7 @@
         fail_msg: >-
           slurm_job_submit_policy does not match the partitions:
           {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
-          {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in (_policy.gpu_partitions | default({})) else '' }}
+          {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in _policy.gpu_partitions else '' }}
           {{- ('the partitions of a GPU type bring its GPUs different CPUs or memory (DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU), which a job offered to them all cannot follow where a core has several threads; give them the same, or list one in named_partitions: ' ~ _unequal | join(', ') ~ '. ') if _unequal else '' }}
           {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
           {{- ('qos_licenses names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}

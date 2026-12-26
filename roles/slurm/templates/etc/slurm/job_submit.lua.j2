@@ -1,6 +1,6 @@
 {% raw %}-- job_submit.lua -- Slurm submit-time site policy (partition routing by GPU type, GPU-type
 -- stamping on every GPU request, default-only sizing of GPU jobs, interactive GPU
--- sessions on a team QoS). Rendered by roles/slurm from slurm_job_submit_policy: the
+-- sessions on a team QoS). Rendered by roles/slurm from slurm_submit_policy: the
 -- [1] block is the site's settings, the rest is the same for every cluster. Edit the
 -- setting, never this file on a host. It runs inside slurmctld holding locks -- keep it
 -- pure string parsing, no I/O. The one exception is [2d]: a small local file of
@@ -153,7 +153,7 @@
 --                          who may not submit for now, each with the reason they are
 --                          shown. Set by the role, not here; "" = no holds.
 {% endraw %}
-{%- set p = slurm_job_submit_policy -%}
+{%- set p = slurm_submit_policy -%}
 {%- macro lua_str(s) -%}"{{ s | string | replace('\\', '\\\\') | replace('"', '\\"') }}"{%- endmacro -%}
 {%- macro lua_bool(b) -%}{{ 'true' if b else 'false' }}{%- endmacro %}
 local CPU_PARTITIONS        = {{ lua_str(p.cpu_partitions) }}
@@ -166,63 +166,63 @@ local DEFAULT_GPU_TYPE      = {{ lua_str(p.default_gpu_type) }}
 local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
-local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory | default(false)) }}
+local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPUS_PER_NODE_BY_PARTITION = {
-{% for part, counts in p.gpus_per_node_by_partition | default({}) | dictsort %}
+{% for part, counts in p.gpus_per_node_by_partition | dictsort %}
     [{{ lua_str(part) }}] = { {{ counts | map('int') | join(', ') }} },
 {% endfor %}
 }
 local GPU_NODES_SHARED      = {{ lua_bool(p.gpu_nodes_shared) }}
-local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only | default(false)) }}
+local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only) }}
 local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
-local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
-local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
-local CORE_CPUS             = {{ _slurm_core_cpus | default(1) | int }}
+local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs) }}
+local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | int }}
+local CORE_CPUS             = {{ _slurm_core_cpus | int }}
 local DEF_CPUS_PER_GPU      = {
-{% for part, gpu in _slurm_gpu_defaults | default({}) | dictsort %}
+{% for part, gpu in _slurm_gpu_defaults | dictsort %}
     [{{ lua_str(part) }}] = {{ gpu.cpus | int }},
 {% endfor %}
 }
 local DEF_MEM_PER_GPU       = {
-{% for part, gpu in _slurm_gpu_defaults | default({}) | dictsort %}
+{% for part, gpu in _slurm_gpu_defaults | dictsort %}
     [{{ lua_str(part) }}] = {{ gpu.memory | int }},
 {% endfor %}
 }
 local PARTITION_CORES       = {
-{% for part, cores in _slurm_partition_cores | default({}) | dictsort %}
+{% for part, cores in _slurm_partition_cores | dictsort %}
     [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }} },
 {% endfor %}
 }
-local NAMED_PARTITIONS      = { {% for part in p.named_partitions | default([]) %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
+local NAMED_PARTITIONS      = { {% for part in p.named_partitions %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
 local PARTITION_ACCESS      = {
-{% for part, approved in p.partition_access | default({}) | dictsort %}
-    [{{ lua_str(part) }}] = { {% for one in approved %}[{{ lua_str(one.user) }}] = {{ lua_str(one.ends | default('')) }}{{ ", " if not loop.last }}{% endfor %} },
+{% for part, approved in p.partition_access | dictsort %}
+    [{{ lua_str(part) }}] = { {% for one in approved %}[{{ lua_str(one.user) }}] = {{ lua_str(one.get('ends', '')) }}{{ ", " if not loop.last }}{% endfor %} },
 {% endfor %}
 }
 local ACCOUNTS              = {
-{% for kind, account in p.accounts | default({}) | dictsort if kind in ['cpu', 'gpu'] and account %}
+{% for kind, account in p.accounts | dictsort if kind in ['cpu', 'gpu'] and account %}
     [{{ lua_str(kind) }}] = {{ lua_str(account) }},
 {% endfor %}
 }
-local ACCOUNTS_KEPT         = { {% for account in (p.accounts | default({})).kept | default([]) %}{{ lua_str(account) }}{{ ", " if not loop.last }}{% endfor %} }
+local ACCOUNTS_KEPT         = { {% for account in p.accounts.kept %}{{ lua_str(account) }}{{ ", " if not loop.last }}{% endfor %} }
 local TIME_QOS              = {
-{% for tier in p.time_qos | default([]) %}
-    { {{ lua_str(tier.qos) }}, {{ lua_str(tier.max | default('')) }} },
+{% for tier in p.time_qos %}
+    { {{ lua_str(tier.qos) }}, {{ lua_str(tier.get('max', '')) }} },
 {% endfor %}
 }
-local GPU_PARTITION_QOS     = {{ lua_str(p.gpu_partition_qos | default('')) }}
+local GPU_PARTITION_QOS     = {{ lua_str(p.gpu_partition_qos) }}
 local QOS_LICENSES          = {
-{% for qos, license in p.qos_licenses | default({}) | dictsort %}
+{% for qos, license in p.qos_licenses | dictsort %}
     [{{ lua_str(qos) }}] = {{ lua_str(license) }},
 {% endfor %}
 }
 local GPUS_PER_NODE_BY_QOS  = {
-{% for qos, counts in p.gpus_per_node_by_qos | default({}) | dictsort %}
+{% for qos, counts in p.gpus_per_node_by_qos | dictsort %}
     [{{ lua_str(qos) }}] = { {{ counts | map('int') | join(', ') }} },
 {% endfor %}
 }
-local SUBMIT_HOLDS_FILE     = {{ lua_str(job_submit_holds_file | default('')) }}
+local SUBMIT_HOLDS_FILE     = {{ lua_str(job_submit_holds_file) }}
 local SUBMIT_HOLDS_MAX_AGE  = {{ job_submit_holds_max_age | int }}
 {% raw %}
 -- Derived once at load, from the [1] block above.
