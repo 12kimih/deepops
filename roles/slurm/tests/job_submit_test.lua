@@ -1462,6 +1462,19 @@ local GPU_JOBS_USE_DEFAULTS = true]], default, types))
                 check(at .. form .. " told the types",
                       logged("^Partition 'batch' holds different GPU types %(a100, a40%): name the type with %-%-gres=gpu:<type>:2%.$"), true)
             end
+            -- The GPU diagnostics as srun sends them over both models (gpu_diag_idle
+            -- diag_args): root, exclusive, every GPU with its type (2026-12-26: refused).
+            local function diagnosis(gres)
+                return {gres = gres, partition = partition, min_nodes = 1, num_tasks = 1, shared = 0,
+                        reservation = "gpu-diag-n1", name = "gpu-diag"}
+            end
+            local d = diagnosis("gpu:a40:4,gpu:a100:4")
+            check(at .. "root's diagnosis of both", submit_there(d, 0), slurm.SUCCESS)
+            check(at .. "each type's count kept", d.tres_per_node, "gres/gpu:a40:4,gres/gpu:a100:4")
+            check(at .. "no CPUs of its own", d.cpus_per_task, nil)
+            check(at .. "a type the partition lacks", submit_there(diagnosis("gpu:a40:4,gpu:h9:4"), 0), slurm.ERROR)
+            check(at .. "one type twice", submit_there(diagnosis("gpu:a40:2,gpu:a40:2"), 0), slurm.ERROR)
+            check(at .. "a user's", submit_there(diagnosis("gpu:a40:4,gpu:a100:4")), slurm.ERROR)
             for _, gtype in ipairs({"a40", "a100"}) do
                 for form, d in pairs(forms("gpu:" .. gtype .. ":3", partition)) do
                     check(at .. form .. " " .. gtype, submit_there(d), slurm.SUCCESS)

@@ -543,6 +543,28 @@ local function reject_request(req)
     return slurm.ERROR
 end
 
+-- Whether one partition holds every GPU type the job names on each node, two or more, each
+-- once and with its count: a node of several models taken whole, as the GPU diagnostics
+-- take it (srun --exclusive --gres=gpu:v100:4,gpu:2080_ti:4). Slurm keeps a count for each
+-- type there. PARTITION: the one named, or nil: any.
+local function names_a_mixed_node(job, partition)
+    local types, n = {}, 0
+    for token in string.gmatch(job.tres_per_node or "", "[^,]+") do
+        local kind, gtype, count = parse_gpu_token(token)
+        if kind ~= "gpu" or gtype == nil or count == 0 or types[gtype] then return false end
+        types[gtype], n = true, n + 1
+    end
+    if n < 2 then return false end
+    for name, held in pairs(PARTITION_GPU_TYPES) do
+        if partition == nil or partition == name then
+            local all = true
+            for gtype in pairs(types) do all = all and held[gtype] ~= nil end
+            if all then return true end
+        end
+    end
+    return false
+end
+
 local function refused(req)
     return req.problem ~= nil or req.multi or req.implicit
 end
@@ -1549,6 +1571,12 @@ local function job_submit(job_desc, part_list, submit_uid)
 
     local has_partition = is_nonempty(job_desc.partition)
     local req = gpu_request(job_desc)
+
+    -- An administrator's job over every model of a node: each GPU has its type already, and
+    -- the node is taken whole, so nothing is left to stamp, to route or to size.
+    if admin and names_a_mixed_node(job_desc, has_partition and job_desc.partition or nil) then
+        return slurm.SUCCESS
+    end
 
     -- A request read otherwise than Slurm reads it, two GPU types, or --ntasks-per-gpu
     -- alone: refused, for root too.
