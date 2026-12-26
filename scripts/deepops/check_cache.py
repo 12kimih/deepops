@@ -113,6 +113,7 @@ Python 3.9 or newer, standard library only.
 import collections
 import concurrent.futures
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -134,7 +135,7 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
-FORMAT = 6
+FORMAT = 7
 # Each format's packs are in a directory of their own: another version of this file, in some
 # other worktree, neither reads them whole to be told that it cannot, nor, as those before
 # did, removes them with its own once there are many (2026-12-26: a check of the same commit
@@ -350,14 +351,19 @@ class Trace:
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
         self.cwd = {}  # pid -> the directory that program started in
-        # A git index's or HEAD's path -> each program that read it: (arguments, directory).
+        # A path in a git directory -> each program that asked for it: (arguments, directory).
         self.readers = {}
+        self.links = {}  # a link the step made -> where it leads
+        self.imports = set()  # (pid, descriptor) of a directory Python's import lists (by_name)
+        self.imported = set()  # those directories
 
-    def look(self, path, ok, read=False):
+    def look(self, path, ok, read=False, through=0):
         if path not in self.first:
             self.first[path] = "ok" if ok else "absent"
         if read and ok and path not in self.written:
             self.read.add(path)
+        if path in self.links and through < 8:  # a link of its own, no input, to what may be one
+            self.look(self.links[path], ok, read, through + 1)
 
     def write(self, path, ok, errno):
         if ok:
@@ -423,14 +429,14 @@ def parse(lines):
             t.problems.append(f"an unread trace line: {text[:120]}")
             continue
         name, args, result = text[:open_paren], text[open_paren + 1 : close - 1], text[result_at + 3 :]
-        # Not a program started (its arguments are kept for its process) nor an index or a
-        # HEAD read (who read it decides what of it counts: index_kinds, head_kind).
+        # Not a program started (its arguments are kept for its process) nor what is git's (who
+        # asked decides what of it counts: git_questions, index_kinds, head_kind).
         if (
             name not in MOVES
             and name != "execve"
-            and '/index"' not in args
-            and '/HEAD"' not in args
+            and "/.git" not in args
             and "O_PATH" not in args
+            and '/."' not in args
             and (args.startswith(('"/', "AT_FDCWD<")) or (args[:1].isdigit() and "<" in args[:12]))
         ):
             seen.add(text)
@@ -476,7 +482,7 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
             if name == "fchdir":
                 cwd[pid] = path
             else:
-                t.listed.add(path)
+                (t.imported if (pid, fd.group(1)) in t.imports else t.listed).add(path)
                 t.look(path, True)
         return
     if name == "socket":
@@ -527,7 +533,7 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
                 t.argv[pid] = strings[1:] + (["..."] if ELIDED.search(args) else [])
                 t.cwd[pid] = _base(pid, cwd, parent)
                 for path in told(strings[1:]):
-                    t.look(path, True)
+                    t.look(path, True, read=True)
             strings = strings[:1]
         elif name == "symlink":
             strings = strings[1:2]
@@ -552,11 +558,18 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
         else:
             t.look(paths[0], False)
         return
+    for path in paths:
+        if "/.git" in path:
+            t.readers.setdefault(path, set()).add((tuple(t.argv.get(pid) or ()), t.cwd.get(pid)))
+    if name in ("symlink", "symlinkat") and ok:
+        leads = unescape(STRING.search(args).group(1))
+        t.links[paths[0]] = _join(paths[0].rpartition("/")[0], leads)
     if name in ("open", "openat", "openat2", "creat"):
+        t.imports.discard((pid, ret))
         write = name == "creat" or any(f in args for f in OPEN_WRITE)
-        if ok and paths[0].endswith(("/index", "/HEAD")):
-            t.readers.setdefault(paths[0], set()).add((tuple(t.argv.get(pid) or ()), t.cwd.get(pid)))
         if not write:
+            if ok and named[0][1].endswith("/.") and "O_DIRECTORY" in args:
+                t.imports.add((pid, ret))
             t.look(paths[0], ok or errno not in ("ENOENT", "ENOTDIR"), read=True)
             if ok and ret_path and "O_PATH" in args:
                 t.handles[pid, ret] = clean(ret_path)
@@ -580,7 +593,7 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
         if TWO[name] == "w":
             t.write(source, ok, errno)
         else:
-            t.look(source, ok or errno not in ("ENOENT", "ENOTDIR"))
+            t.look(source, ok or errno not in ("ENOENT", "ENOTDIR"), read=True)  # by another name
         t.write(target, ok, errno)
         return
     if name in WRITES:
@@ -918,6 +931,10 @@ class Places:
         return self.memo[key]
 
     def _state(self, label, rest, kind):
+        if kind == "a":
+            return self._answer(*json.loads(rest))
+        if kind == "e":
+            return self._there(label, rest)
         if label == "T":
             return self._tree(rest, kind)
         if label in self.configs:
@@ -952,7 +969,54 @@ class Places:
             return _content(rest, kind)
         return _meta(rest)
 
+    def _answer(self, where, words):
+        """What git says now to WORDS, asked in the directory WHERE of the tree."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
+        if self.index_copy:
+            env["GIT_INDEX_FILE"] = self.index_copy
+        words = [w.replace(TREE, self.tree) for w in words]
+        done = subprocess.run(
+            ["git", "--no-optional-locks", *words], cwd=os.path.join(self.tree, where), env=env,
+            stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        )  # fmt: skip
+        said = done.stdout.replace(os.fsencode(self.tree), TREE.encode())
+        return f"a:{done.returncode}:{_sha(said)}"
+
+    def _there(self, label, rest):
+        """What a look at a path says: nothing there, what kind of thing and its mode."""
+        if label == "T" and not self._outside_index(rest):
+            entry = self.index.get(rest)
+            if entry and entry[:6] in ("100644", "100755"):
+                return "e:" + entry[:6]
+            return self._tree(rest, "s")  # a link by where it leads
+        if _under(rest, OWN):
+            rest = OWN_CGROUP + rest[len(OWN) :]
+        full = {"T": self.tree, "O": "", "P": ""}.get(label, self.configs.get(label, ""))
+        full = os.path.join(full, rest) if full else rest
+        if label == "T" and self._tree(rest, "s").startswith(("m:", "L:", "-")):
+            return self._tree(rest, "s")
+        try:
+            st = os.lstat(full)
+        except OSError:
+            return "-"
+        if stat.S_ISLNK(st.st_mode):
+            return "L:" + _leads(full) + ("" if os.path.exists(full) else "|-")
+        if stat.S_ISDIR(st.st_mode):
+            return "d"
+        return f"e:{st.st_mode:o}:{st.st_uid}:{st.st_gid}:{'some' if st.st_size else 'empty'}"
+
+    def modules(self, where, name):
+        """What of the tree's directory WHERE Python could import as NAME."""
+        return sorted(
+            n
+            for n in self.children.get(where, ())
+            if n == name or n.partition(".")[0] == name and n.endswith(MODULES)
+        )
+
     def _tree(self, rel, kind):
+        if kind == "m":
+            where, _, name = rel.rpartition("/")
+            return "i:" + "/".join(self.modules(where, name[len(IMPORT) :]))
         full = os.path.join(self.tree, rel)
         for top, commit in self.commits.items():
             if _under(rel, top):
@@ -1269,6 +1333,15 @@ def digests():
     return DIGESTS
 
 
+def _leads(link):
+    """Where LINK leads; what the kernel says where that is not this account's to know
+    (/proc/1/root)."""
+    try:
+        return os.readlink(link)
+    except OSError as e:
+        return errno.errorcode.get(e.errno, "?")
+
+
 def _meta(path):
     try:
         st = os.lstat(path)
@@ -1279,7 +1352,7 @@ def _meta(path):
             target = os.stat(path)
             link = os.readlink(path)
         except OSError:
-            return "L:" + os.readlink(path) + "|-"
+            return "L:" + _leads(path) + "|-"
         if os.path.realpath(path).startswith(("/proc/", "/sys/")):  # /etc/mtab: the host's, by content
             return "L:" + link + "|" + _read(path)
         return "L:" + link + "|" + _meta_of(path, target)
@@ -1440,13 +1513,13 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
         return False
 
     asked = set()  # what services of the host were asked, as inputs
-    for family, address, port, ok, errno, argv in trace.reached:
+    for family, address, port, ok, why, argv in trace.reached:
         if family == "unix":
             if address.startswith("/") and (
                 _under(clean(address), places.logs) or NAME_SERVICES.match(address)
             ):
                 continue
-            if address.startswith("/") and not ok and errno in ("ENOENT", "ENOTDIR"):
+            if address.startswith("/") and not ok and why in ("ENOENT", "ENOTDIR"):
                 trace.look(clean(address), False)  # a socket that is not there: a path that is not
                 continue
             questions = service_questions(argv, places, lambda path: path in made or own(path))
@@ -1466,6 +1539,8 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
         else:
             problems.append(f"it reached a {family} socket")
     asked.update(("P", ROUTES[f], "r") for f in trace.routed)
+    questions, answered = git_questions(trace, places)
+    asked.update(questions)
     found = {question: places.state(*question) for question in asked}
     problems += [f"no answer again to: {rest}" for (_, rest, _), state in found.items() if state == "?"]
     for path, first in trace.first.items():
@@ -1485,13 +1560,19 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             # else only looked up, then written: its output, no input
             continue
         kinds = ["s"]
-        if label in ("GT", "GTC") and rest == "index":
+        if label in ("GT", "GTC") and path in answered:
+            continue  # by the answers of git (git_questions)
+        if rest.rpartition("/")[2].startswith(IMPORT) and label == "T":
+            kinds = ["m"]
+        elif path not in trace.read and only_looked(label, rest):
+            kinds = ["e"]
+        elif label in ("GT", "GTC") and rest == "index":
             kinds = index_kinds(trace, path, places)
         elif label.startswith("G") and rest == "HEAD":
             kinds = [head_kind(trace, path)]
         for kind in kinds:
             state = places.state(label, rest, kind)
-            if first == "absent" and not _absent(state):
+            if first == "absent" and kind != "m" and not _absent(state):
                 problems.append(f"{path} appeared while it ran")
             if kind.startswith("q") and state == "?":
                 problems.append("git does not answer again what it listed")
@@ -1500,16 +1581,18 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             # Named through a link in the tree: the link too (where it leads is an input).
             for link in _links_above(places, rest):
                 found[("T", link, "s")] = places.state("T", link, "s")
-    for path in trace.listed:
+    for path in trace.listed | trace.imported:
         p = places.place(path)
         if p is None or path in made or own(path):
             continue
         label, rest = p
+        if path not in trace.listed and label == "T" and rest in places.dirs | {""}:
+            continue  # by the names asked for (IMPORT)
         found[(label, rest, "l")] = places.state(label, rest, "l")
     for (label, rest, kind), state in found.items():
         if label in ("O", "V"):
             full = rest if label == "O" else os.path.join(places.venv, rest)
-            if state == "d" or _absent(state) or (_changed_at(full) or 0) < started_ns:
+            if kind == "e" or state == "d" or _absent(state) or (_changed_at(full) or 0) < started_ns:
                 continue
             # As it was when the run began: a file written anew with what it held, or a
             # directory with such a file, renamed onto the old one.
@@ -1552,6 +1635,71 @@ def _names_only(argv):
     return all(a in LS_FILES_NAMES or not a.startswith("-") for a in flags) and not any(
         a.endswith("...") for a in argv
     )
+
+
+# Commands of git whose whole answer is what they print and how they end: a step that ran one
+# hangs on that, not on the commit or the index it is worked out from.
+ANSWERS = {"check-ignore", "diff", "diff-files", "ls-files", "ls-tree", "merge-base", "rev-parse", "show", "status",
+           "archive", "rev-list"}  # fmt: skip
+
+
+def git_questions(trace, places):
+    """(questions, paths): what a step asked git of the tree, as inputs to be asked again, and
+    the paths in its git directories that nobody but those programs read."""
+    asked = {}  # (arguments, directory) -> its questions, or None where they are not known
+    paths, questions = set(), set()
+    for path, askers in trace.readers.items():
+        place = places.place(path)
+        if place is None or place[0] not in ("GT", "GTC") or path in trace.written:
+            continue
+        for asker in askers - asked.keys():
+            asked[asker] = _questions(*asker, places)
+        if all(asked[a] is not None for a in askers):
+            paths.add(path)
+            questions.update(*(asked[a] for a in askers))
+    return questions, paths
+
+
+def _questions(argv, cwd, places):
+    """What ARGV, started in CWD, asked git of the tree, as inputs: a listing of names by its
+    pathspecs (_listing), nothing where it only found the repository, and else its answer;
+    None where it is no such command."""
+    if _names_only(argv):
+        return {("GT", "index", _listing(argv, cwd, places) or "n")}
+    if _finds_repository(argv):
+        return set()
+    rest = _subcommand(argv)
+    if not rest or rest[0] not in ANSWERS or argv[-1] == "..." or cwd is None:
+        return None
+    if "--batch" in rest or "--stdin" in rest:
+        return None
+    where, words = os.path.realpath(cwd), [a.replace(places.tree, TREE) for a in argv[1:]]
+    if not _under(where, places.tree):
+        if words[:1] != ["-C"] or not words[1].startswith(TREE):
+            return None
+        where = places.tree
+    if any(a.startswith("/") for a in words):
+        return None  # another place's
+    return {("GT", json.dumps([where[len(places.tree) + 1 :], words]), "a")}
+
+
+# In a question to git, where the tree is.
+TREE = "<TREE>"
+
+
+# A file only looked at, not opened, is an input by its being there, its kind and its mode:
+# what a look says of it, but its size and times, which no step asks the checkout or the host
+# for (of the site config the sources' digest does ask the size: its files count whole). Not one whose reader keeps what it made of it by its times (Python's bytecode, Go's,
+# Rust's and ruff's caches, which are no inputs): that look is its reading.
+KEPT_BY_TIME = (".py", ".pyi", ".pyc", ".so", ".go", ".mod", ".sum", ".rs", ".toml", ".lock", ".c", ".h")
+# How the name of a module's file ends, which Python looks for.
+MODULES = (".py", ".pyc", ".so")
+# Before a module's name, in the look by_name's finder makes for it.
+IMPORT = "import:"
+
+
+def only_looked(label, rest):
+    return label in ("T", "O", "P") and not rest.endswith(KEPT_BY_TIME)
 
 
 def index_kinds(trace, path, places):
@@ -2046,6 +2194,11 @@ class Why:
             return "its pass is of another day"
         return self.input(name, entry)
 
+    def called(self, label, rest, kind):
+        if kind == "a":
+            return "git's answer to: git " + " ".join(json.loads(rest)[1])
+        return self.WHERE.get(label, "") + (rest or "itself")
+
     def input(self, name, entry):
         """The inputs that hold something else now, by name: the first, and how many more."""
         found = []
@@ -2060,7 +2213,7 @@ class Why:
             if self.judged.group(chunk) == WHICH_HOST:
                 found.append((1, WHICH_HOST))
             elif differ:
-                found += [(0, self.WHERE.get(label, "") + (rest or "itself")) for label, rest, _ in differ]
+                found += [(0, self.called(*path)) for path in differ]
             else:
                 found.append((2, f"something in {self.judged.group(chunk)}"))
         found = [said for _, said in sorted(set(found))]
@@ -2248,6 +2401,8 @@ def _reads(store, name):
                 reads.append([rest, kind, state])
             elif label in ("GT", "GTC") and rest == "index":
                 reads.append([INDEX, kind, state])
+            elif kind == "a":
+                reads.append([rest, kind, state])
     return reads, entry["names"]
 
 
@@ -2332,7 +2487,9 @@ def _reach(names, changed, base, tree, unknown, scratch):
         hit = False
         reads, same_names = record
         for rest, kind, state in reads:
-            if rest == INDEX:
+            if kind in ("a", "e", "m"):  # an answer, a look, a name asked for: as it was, or not
+                hit = places.state("GT" if kind == "a" else "T", rest, kind) != state
+            elif rest == INDEX:
                 # A name of those it listed, added or gone; or any change, for every entry read.
                 if kind.startswith("q"):
                     if names_moved or not same_names:

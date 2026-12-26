@@ -166,14 +166,23 @@ they are: a tracked file by its blob in the index (a hook's copy of the tree is 
 hashed), an untracked one by what stood there when the run began, a listed directory by
 its names, the site config by content, git's index by its entries (read only by a `git ls-files`
 of names: by what git answers to it, so a new file runs again the steps whose pathspecs name
-it) and its refs by
-content, `HEAD` too unless it was read only to find the repository (`git ls-files`: the
-branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
+it) and its refs and `HEAD` by
+content where something else than such a question read them (what only found the repository has
+read neither: a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by mode, owner and content, a
 directory by its names; a file on shared storage, one file on every host, by size,
-modification time and inode. The kernel's release counts for every step, the host's name
+modification time and inode. Three things count for less than the file they name, since the
+step learned less. A file it only looked at, never opened, counts by its being there, its
+kind, its mode and owner and whether it is empty: Ansible's search for the distribution
+looks at every name in `/etc`, and a deploy that wrote one ran two hundred tests again (the
+files whose tools compare times, `.py` and `.go` among them, and the site config's count whole). A directory
+Python lists to find a module counts by the names asked for, not by all it holds: a finder
+of our own ([`sitecustomize.py`](../../scripts/deepops/by_name/sitecustomize.py)) says to the trace which
+module was looked for where. And a question to git (`ANSWERS`: a diff, a status, a file at a
+revision) counts by git's answer, asked again, not by `HEAD` and the index it is worked out from, so a
+commit runs again only the steps it gives another answer. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
 a family for one that looks a name up. What only names a host (its name, addresses, board)
 counts until the step has passed on two hosts; from then on a pass of any host is good where

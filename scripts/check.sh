@@ -113,6 +113,8 @@ done
 [ -z "${left_out}" ] || echo "Left out of the steps' PATH (DEEPOPS_CHECK_PATH=DIR:... keeps those it names): ${left_out//:/ }"
 export DEEPOPS_CHECK_WRAPPERS="${wrappers}"
 export PATH="${wrappers:+${wrappers}:}${DEEPOPS_CHECK_PATH:+${DEEPOPS_CHECK_PATH}:}${steps_path}:${system_path}"
+# Each Python of a step asks the checkout for a module by its name (scripts/deepops/by_name).
+export PYTHONPATH="${PWD}/scripts/deepops/by_name"
 # Of a shell's variables they get those that name the account and its language, the check
 # and its tools, and no other: what a step is given is what its pass is kept under, so a
 # batch job's shell, a login's and a commit hook's give the same steps.

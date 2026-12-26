@@ -135,7 +135,7 @@ class Tree:
         return (
             not self.rev
             and not self.tracked_only
-            and self._git("check-ignore", "-q", ".", check=False).returncode != 1
+            and self._git("check-ignore", "--no-index", "-q", ".", check=False).returncode != 1
         )
 
     def files(self, prefix=""):

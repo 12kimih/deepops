@@ -140,6 +140,8 @@ ROSTER = "roster"  # the role whose digest counts them all (playbooks/roster.yml
 HOLDERS = re.compile(
     r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|holders|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
 )
+# The checkout's directories no component is installed from, so no digest reads them.
+UNREAD = ("docs", "tests", "conformance", "skills", ".github")
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
 # Modules that change nothing on a host (a role of only these is inert).
 INERT_MODULES = {
@@ -250,7 +252,7 @@ class Closure:
 
     def __init__(self, tree):
         self.tree = tree
-        self.files = tree.files()
+        self.files = [p for p in tree.files() if p.split("/")[0] not in UNREAD]
         self.blobs = tree.blob_ids()
         self._texts, self._parsed, self._refs, self._direct_refs = {}, {}, {}, {}
         self._playbook_roles, self._people_tagged = None, {}
@@ -1084,29 +1086,34 @@ def sources(config_dir, rev=None, config_rev=None, hosts=None, names=None):
 
 
 def _state_key(config_dir):
-    """A key for the trees as they are: both HEADs and their uncommitted changes, a config
-    in no repository of its own (settings.Tree.unversioned) by every file's content; None
-    when a repository cannot be read (then nothing is cached)."""
+    """A key for the trees as they are, by what a digest may read of them: each file's blob in
+    the index, what the working tree changes and adds, a config in no repository of its own
+    (settings.Tree.unversioned) by every file's content; None when a repository cannot be read
+    (then nothing is cached). By HEAD a commit to the docs worked every digest out again."""
     h = hashlib.sha256()
     config = settings.site_tree(config_dir)
     if config.unversioned:
         h.update(json.dumps(config.blob_ids(), sort_keys=True).encode())
-    for repo in (ROOT,) if config.unversioned else (ROOT, Path(config_dir)):
+    read = {ROOT: ["--", ".", *(f":(exclude){d}" for d in UNREAD)]}
+    if not config.unversioned:
+        read[Path(config_dir)] = ["--", "."]
+    for repo, where in read.items():
         for args in (
-            ["rev-parse", "HEAD"],
-            ["diff", "HEAD", "--binary"],
-            ["status", "--porcelain", "-z", "--untracked-files=all"],
+            ["ls-files", "-s", "-z"],
+            ["diff", "--binary"],
+            ["ls-files", "-z", "--others", "--exclude-standard"],
         ):
-            out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=settings.CLEAN_ENV)
+            out = subprocess.run(
+                ["git", "-C", str(repo), *args, *where], capture_output=True, env=settings.CLEAN_ENV
+            )
             if out.returncode != 0:
                 return None
-            h.update(out.stdout)
-        # untracked config files (vaulted secrets are often kept so): their content
+            h.update(out.stdout + b"\1")
+        # untracked files (vaulted secrets are often kept so): their content
         for rel in filter(None, out.stdout.split(b"\0")):
-            if rel.startswith(b"?? "):
-                path = repo / os.fsdecode(rel[3:])
-                if path.is_file():
-                    h.update(hashlib.sha256(path.read_bytes()).digest())
+            path = repo / os.fsdecode(rel)
+            if path.is_file():
+                h.update(hashlib.sha256(path.read_bytes()).digest())
     # the config's ignored files, which a digest counts by their size (Sources.config_blobs)
     for rel in config.ignored():
         h.update(f"{rel} {(Path(config_dir) / rel).stat().st_size}\0".encode())

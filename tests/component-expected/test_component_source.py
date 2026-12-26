@@ -710,6 +710,42 @@ class StateKey(unittest.TestCase):
             self.assertIsNotNone(before)
             self.assertNotEqual(component_source._state_key(config), before)
 
+    def test_what_no_digest_reads_moves_nothing(self):
+        """A commit to the docs worked out every digest again, and every test beside one."""
+        base = local_scratch.directory("component-state-key")
+        self.addCleanup(local_scratch.remove, base)
+        repo, config = base / "repo", base / "config"
+        for root in (repo, config):
+            git(base, "init", "-q", str(root))
+            for name in ("roles/a", "docs/a"):
+                (root / name).parent.mkdir()
+                (root / name).write_text("a\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "start")
+        with unittest.mock.patch.object(component_source, "ROOT", repo):
+            before = component_source._state_key(config)
+            (repo / "docs/a").write_text("b\n")
+            git(repo, "commit", "-qam", "docs")
+            (repo / "docs/new").write_text("b\n")
+            self.assertEqual(component_source._state_key(config), before)
+            for path in (repo / "roles/a", config / "docs/a"):
+                path.write_text("b\n")
+                moved = component_source._state_key(config)
+                self.assertNotEqual(moved, before)
+                before = moved
+                git(path.parents[1], "commit", "-qam", "roles")
+                self.assertNotEqual(component_source._state_key(config), "", "still read")
+                before = component_source._state_key(config)
+
+    def test_no_role_installs_from_what_no_digest_reads(self):
+        named = {
+            m
+            for p in repo_files.tracked("roles/*/tasks/*.yml", "roles/*/defaults/*.yml", "roles/*/vars/*.yml")
+            for m in component_source.REPO_DIRECTORY.findall(p.read_text())
+        }
+        self.assertTrue(named)
+        self.assertEqual([d for d in named if d.split("/")[0] in component_source.UNREAD], [])
+
     def test_a_config_deepops_ignores_counts_by_its_content(self):
         # config/ as setup.sh leaves it, no repository of its own: git said nothing of its
         # files, so the digests of the state before an edit answered for the one after.
