@@ -1075,7 +1075,7 @@ def space(host, cfg, now):
 def increase_round(host, cfg, now):
     """The increases' round of the metrics run."""
     settings = cfg["increase"]
-    with state.locked(settings["state"], disk_increase.empty()) as doc:
+    with state.locked(settings["state"], disk_increase.empty(), who="disk-quota") as doc:
         disk_increase.advance(doc, now, settings["rule"], space(host, cfg, now))
 
 

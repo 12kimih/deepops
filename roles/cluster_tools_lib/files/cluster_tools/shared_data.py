@@ -397,7 +397,9 @@ def one_listing(cfg):
     before = signal.signal(signal.SIGALRM, stop)
     signal.alarm(LIST_LIMIT)
     try:
-        with held_alone(cfg["ledger"] + ".list", "shared-data list"):
+        with held_alone(cfg["ledger"] + ".list", "shared-data list", LIST_LIMIT) as holder:
+            if holder:  # both limits end together: never on without it
+                stop()
             yield
     finally:
         signal.alarm(0)

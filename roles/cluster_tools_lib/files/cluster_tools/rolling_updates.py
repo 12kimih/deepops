@@ -84,7 +84,7 @@ from . import config, gpu_diag_idle, slurm, vocab
 from .cli import run_main
 from .disk_report import host_of
 from .exits import CANNOT_RUN
-from .files import held, read_state, write_atomic, write_textfile
+from .files import alone, read_state, write_atomic, write_textfile
 from .prom import series
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
@@ -118,6 +118,9 @@ FRESH = 2 * 86400
 # How long a node is held for its diagnosis past the end of its jobs and its reboot: a
 # step comes each hour. A job without an end is waited for this long at most.
 HELD_MARGIN = 3 * 3600
+# How long a start or a step waits for the other: the start's unit gives it five minutes, and a
+# step may be diagnosing a node for longer.
+STATE_WAIT = 240
 HELD_NO_END = 30 * 86400
 
 
@@ -497,7 +500,7 @@ def main(argv=None, cluster=None, now=None, facts=None):
         # it from its load to its save (cluster_tools.files.held), or a step saving what it
         # read before a start would lose the month's round, and a start saving what it read
         # before a step would drop the node just asked to reboot, so two drain at once.
-        with held(cfg["state"], argv[2]):
+        with alone(cfg["state"], argv[2], STATE_WAIT):
             return act(cfg)
 
     def act(cfg):
