@@ -85,6 +85,24 @@ class Namespace(unittest.TestCase):
         self.assertFalse(is_free(0, "NodeName=n1 State=ALLOCATED+DRAIN"))
         self.assertFalse(is_free(0, "NodeName=n1 State=COMPLETING+DRAIN"))
         self.assertFalse(is_free(1, ""), "slurmctld did not say")
+
+    def test_a_slurmd_that_does_not_run_starts_with_it(self):
+        """A new node's: said to run jobs, its record was not written, and the next deploy
+        restarted slurmd for the file it had started with (2026-12-26)."""
+        block = task("Apply a changed namespace.yaml")
+
+        def says(slurmd, free):
+            starts = condition(block["vars"]["_starts"], {"slurm_namespace_slurmd": {"stdout": slurmd}})
+            values = {"_free": free, "_starts": starts}
+            restart, note, keeps = block["block"]
+            noted = condition(note["set_fact"]["slurm_namespace_restarting"], values)
+            return condition(restart["when"], values), noted, condition(keeps["when"], values)
+
+        self.assertEqual(says("inactive", False), (False, True, False))
+        self.assertEqual(says("unknown", False), (False, True, False))
+        self.assertEqual(says("active", False), (False, False, True))
+        self.assertEqual(says("active", True), (True, True, False))
+        self.assertEqual(says("activating", False), (False, False, True))
         record = task("Record the namespace.yaml slurmd started with")
         self.assertIn("slurm_namespace_restarting", record["when"])
 

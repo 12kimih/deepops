@@ -116,6 +116,19 @@
   tags:
     - config
 
+# A slurmd that does not run (a new node's) starts below, with this file: nothing to restart. It
+# was told to drain, and its next deploy restarted it for a file it had started with (2026-12-26).
+- name: Read whether slurmd runs
+  ansible.builtin.command:
+    argv: [systemctl, is-active, slurmd.service]
+  register: slurm_namespace_slurmd
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: slurm_namespace_pending | bool
+  tags:
+    - config
+
 - name: Read whether the node runs a job
   ansible.builtin.command:
     argv: ["{{ slurm_install_prefix }}/bin/scontrol", -o, show, node, "{{ inventory_hostname }}"]
@@ -129,6 +142,7 @@
 
 - name: Apply a changed namespace.yaml
   vars:
+    _starts: "{{ slurm_namespace_slurmd.stdout | default('') | trim in ['inactive', 'failed', 'unknown'] }}"
     _free: >-
       {{ slurm_namespace_node.rc | default(1) == 0
          and slurm_namespace_node.stdout | default('') is search('State=')
@@ -145,11 +159,11 @@
           (scontrol update nodename={{ inventory_hostname }} state=resume).
       changed_when: true
       notify: Restart slurmd
-      when: _free | bool
+      when: _free | bool and not _starts | bool
 
-    - name: Note the restart that applies it
+    - name: Note the start that applies it
       ansible.builtin.set_fact:
-        slurm_namespace_restarting: "{{ _free | bool }}"
+        slurm_namespace_restarting: "{{ _free | bool or _starts | bool }}"
 
     - name: Say the node keeps the namespace.yaml it has
       ansible.builtin.debug:
@@ -158,7 +172,7 @@
           and the node runs jobs (or slurmctld did not say): slurmd is not restarted under them.
           Drain the node and run this again; until then its jobs get the old private
           directories.
-      when: not _free | bool
+      when: not (_free | bool or _starts | bool)
 
 # state: started (not restarted) keeps re-runs idempotent; the "Restart slurmd"
 # handlers (configuration, binaries, unit files) restart it only when something
@@ -173,7 +187,7 @@
     enabled: true
     daemon_reload: true
 
-# After the restart that applied it, or where there is nothing to apply.
+# After the start that applied it, or where there is nothing to apply.
 - name: Record the namespace.yaml slurmd started with
   when: >-
     slurm_namespace_restarting | default(false) | bool
