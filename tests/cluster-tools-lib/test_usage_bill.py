@@ -13,6 +13,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -225,6 +226,19 @@ class Report(unittest.TestCase):
         self.assertEqual(m["sections"][-1]["title"], "연구실별 청구 금액")
         self.assertEqual(m["sections"][-1]["unit"], "금액(KRW)")
 
+    def test_a_rate_is_stated_to_its_last_digit(self):
+        for rate, said in (
+            (170, "170"),
+            (0.5, "0.5"),
+            (1234567.0, "1234567"),
+            (12345.67, "12345.67"),
+            (0.1, "0.1"),
+        ):
+            self.assertIn(
+                f"GPU-hour x {said} (KRW)",
+                self.model(currency="KRW", rates={"cpu": 1.0, "gpu": rate})["note"],
+            )
+
     def test_by_energy_the_last_figure_is_the_ledgers(self):
         """Each lab pays what its runs reserved, at the power their nodes drew, and an even
         share of what no run held."""
@@ -298,6 +312,24 @@ class Running(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
             ub.run(bill(dir=d), read=lambda day: [], maint=accounting.Maintenance(), **kw)
 
+    def test_a_record_that_does_not_say_what_was_sent_sends_nothing(self):
+        """It read as no bill sent yet: a disk that was full had everybody billed again."""
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
+        for damaged in ("", "{", "[]", '{"sent": []}', "{}"):
+            with self.subTest(damaged=damaged), tempfile.TemporaryDirectory() as d:
+                sent, state = [], Path(d, "state.json")
+                state.write_text(damaged)
+                kw = dict(today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9), sender=lambda b, m: sent.append(m),
+                          log=lambda *_: None, read=lambda day: [r], maint=accounting.Maintenance())  # fmt: skip
+                with self.assertRaisesRegex(RuntimeError, "does not say which bills were sent"):
+                    ub.run(bill(dir=d), **kw)
+                self.assertEqual((sent, state.read_text()), ([], damaged))
+                ub.run(bill(dir=d), dry_run=True, **kw)
+                ub.run(bill(dir=d), force=True, **kw)
+                self.assertEqual(
+                    (len(sent), list(json.loads(state.read_text())["sent"])), (1, ["20261110_20261209"])
+                )
+
     def test_a_day_the_ledger_lacks_refuses_a_bill_by_energy(self):
         sent, r = [], job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
         missing = mock.patch.object(ub, "energy", side_effect=ub.energy_ledger.Incomplete("no 2026-11-30"))
@@ -334,6 +366,17 @@ class Workbook(unittest.TestCase):
                 self.assertIn("a &amp; &lt;b&gt;", sheet)
                 self.assertIn('<c r="B2"><v>1.5</v></c>', sheet)
                 self.assertIn('name="요약"', z.read("xl/workbook.xml").decode())
+
+    def test_a_sheet_of_any_title_opens(self):
+        """A quote in the group's title ended the attribute, and no program opened the file."""
+        for title in ('그룹 "A"별 <사용량> & 비율', "'quoted'", "'", "a" * 40):
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "w.xlsx")
+                xlsx.write(path, [(title, [["a"]], [])])
+                with zipfile.ZipFile(path) as z:
+                    book = ElementTree.fromstring(z.read("xl/workbook.xml"))
+            name = book[0][0].get("name")
+            self.assertEqual(name, title.strip("'")[:31] or "Sheet")
 
 
 if __name__ == "__main__":

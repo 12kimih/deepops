@@ -238,6 +238,11 @@ def titles():
     return names.get("title_ko", "클러스터"), org
 
 
+def _rate(value):
+    """A rate as it is written: every digit of it, no zeros behind."""
+    return f"{value:.15g}"
+
+
 def _share(value, total):
     return value / total * 100 if total > 0 else 0.0
 
@@ -321,7 +326,7 @@ def report(bill, span, people, groups, earlier, maintenance=None, power=None, po
         "rows": [(g, "", v, _share(v, total["combined"]), before_share(g, "combined"))
                  for g, v in ranked(groups, "combined", lambda v, _: combined(v, rates))],
     })  # fmt: skip
-    rate_text = f"CPU core-hour x {rates['cpu']:g} + GPU-hour x {rates['gpu']:g}"
+    rate_text = f"CPU core-hour x {_rate(rates['cpu'])} + GPU-hour x {_rate(rates['gpu'])}"
     note = (f"{rate_text} ({bill['currency']})" if money
             else f"{rate_text} 기준 가중 사용량(금액 아님), 비율은 전체 대비 {gt}별 비중")  # fmt: skip
     if power:
@@ -462,13 +467,19 @@ def message(bill, model, page, book_path):
 
 
 def read_state(path):
+    """The record of the bills sent; none yet where there is no file. RuntimeError where the
+    file does not say: a bill that went out would be mailed again."""
     try:
         with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    sent = data.get("sent") if isinstance(data, dict) else None
-    return {"sent": sent if isinstance(sent, dict) else {}}
+            sent = json.load(f)["sent"]
+        if not isinstance(sent, dict):
+            raise TypeError("its sent is no object")
+    except FileNotFoundError:
+        return {"sent": {}}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise RuntimeError(f"{path} does not say which bills were sent ({type(e).__name__}: {e}); "
+                           "nothing sent (--force sends this one and begins the record anew)") from e  # fmt: skip
+    return {"sent": sent}
 
 
 def run(
@@ -489,7 +500,12 @@ def run(
     now = time.time() if now is None else now
     span = period(today or datetime.date.today(), bill["start_day"])
     state_path = os.path.join(bill["dir"], "state.json")
-    state = read_state(state_path)
+    try:
+        state = read_state(state_path)
+    except RuntimeError:
+        if not force and not dry_run:
+            raise
+        state = {"sent": {}}
     if key(span) in state["sent"] and not force and not dry_run:
         log(f"usage bill: {_fmt_span(span)} was sent at {state['sent'][key(span)]}; --force sends it again")
         return 0
