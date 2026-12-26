@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "roles/cluster_tools_lib/files/cluster_tools"
 sys.path[:0] = [str(PACKAGE.parent), str(ROOT / "tests/lib")]
 from cluster_tools import (accounts, blockdev, cleanup, container_gc, disk_quota, disk_usage, home_links, move_to_owners, package_mirror, people_renumber,  # noqa: E402
-                           path_placement, record_archive, scratch_space, shared_data, shares, slurm_backup)  # fmt: skip
+                           path_placement, record_archive, scratch_space, shared_data, shares, slurm_backup, tmpfiles_age)  # fmt: skip
 from cluster_tools.exits import CannotRun, NoAnswer  # noqa: E402
 import dead_mount  # noqa: E402
 
@@ -102,6 +102,79 @@ class Dead(unittest.TestCase):
             self.assertIn("no answer within 1 s", said)
             self.assertTrue(bounded, said)
 
+    def test_a_link_into_it_is_answered_for_where_it_leads(self):
+        def look(directory):
+            with tempfile.TemporaryDirectory(dir="/tmp") as here:
+                os.symlink(f"{directory}/x", f"{here}/link")
+                os.symlink(here, f"{here}/near")
+                seen, began = shares.Look(SECONDS), time.monotonic()
+                told = [
+                    refusal(lambda f=f: f(f"{here}/link/y"))[0]
+                    for f in (seen.is_dir, seen.is_file, seen.exists)
+                ]
+                once = time.monotonic() - began < 2 * SECONDS + 1  # the share is asked once
+                there = [
+                    seen.is_dir(f"{here}/near"),
+                    seen.is_file(f"{here}/near"),
+                    seen.exists(f"{here}/none"),
+                ]
+                return [["no answer" in t for t in told], once, seen.silent(f"{here}/link"), there]
+
+        told, once, silent, there = self.on_dead(look)
+        self.assertEqual([told, once, there], [[True] * 3, True, [True, False, False]])
+        self.assertTrue(silent)
+
+    def test_what_is_on_a_live_share_is_told_by_a_child(self):
+        with tempfile.TemporaryDirectory() as here:
+            Path(here, "f").touch()
+            table = f"20 1 8:1 / / rw - xfs /dev/a rw\n40 20 0:50 / {here} rw - nfs4 s:/x rw\n"
+            seen = shares.Look(text=table)
+            self.assertEqual(
+                [
+                    seen.is_dir(here),
+                    seen.is_file(f"{here}/f"),
+                    seen.is_dir(f"{here}/f"),
+                    seen.exists(f"{here}/no"),
+                ],
+                [True, True, False, False],
+            )
+
+    def test_a_walk_passes_over_it_unasked(self):
+        def look(directory):
+            top, name = os.path.split(directory)
+
+            class Here(cleanup.Disk):
+                """TOP with the share's mount point as its one entry."""
+
+                @staticmethod
+                def scandir(path):
+                    with cleanup.scandir(path) as entries:
+                        return iter([e for e in entries if e.name == name])
+
+            rule = tmpfiles_age.Rule(top, 1, False, "m", "m")
+            renumbered = people_renumber.Walk("8:1", top, {}.get, {}.get, 1)
+            with mock.patch.object(cleanup, "names", return_value=[name]):
+                renumbered.directory(top)
+                return [
+                    list(cleanup.walk(Here, top, os.lstat(top).st_dev, (), [100])),
+                    tmpfiles_age.oldest(rule),
+                    renumbered.counts["seen"],
+                ]
+
+        self.assertEqual(self.on_dead(look), [[], None, 0])
+
+    def test_a_scan_passes_over_links_into_it(self):
+        def look(directory):
+            with tempfile.TemporaryDirectory(dir="/tmp") as here:
+                os.mkdir(f"{here}/u-2000")
+                os.symlink(directory, f"{here}/u-2001")
+                return [
+                    [os.path.basename(p) for p in disk_quota.Host().glob(f"{here}/*")],
+                    container_gc.stores_found(here, re.compile(r"u-(\d+)"), 3000),
+                ]
+
+        self.assertEqual(self.on_dead(look), [["u-2000"], []])
+
     @staticmethod
     def people_with(home, root, call):
         """CALL with one account whose home is HOME, and homes looked for in ROOT."""
@@ -159,6 +232,24 @@ class Dead(unittest.TestCase):
             return out
 
         self.assertEqual(self.on_dead(look), [True, True])
+
+    def test_a_backup_whose_source_is_gone_says_so(self):
+        """Asked after the first lstat of the state directory, it was not asked at all."""
+        for source in ("state_dir", "dirs", "munge_key"):
+
+            def look(directory, source=source):
+                there = f"{directory}/home/user1"
+                with tempfile.TemporaryDirectory() as tmp:
+                    (Path(tmp) / "state").mkdir()
+                    cfg = {"database": "", "state_dir": f"{tmp}/state"}
+                    cfg[source] = [there] if source == "dirs" else there
+                    return refusal(lambda: slurm_backup.build(cfg, Path(tmp), 60)) + [directory]
+
+            with self.subTest(source):
+                self.assertNotEqual(got := self.on_dead(look), dead_mount.HUNG)
+                said, bounded, directory = got
+                self.assertIn(f"{directory}: no answer within", said)
+                self.assertTrue(bounded, said)
 
     def test_the_backups_other_destination_gets_its_copy(self):
         def look(directory):
@@ -228,6 +319,7 @@ LOOKS = {
     "blockdev": "sysfs",
     "maintenance_window": "a rehearsal's own directory, made for it on this host's disk",
     "power_policy": "sysfs",
+    "slurm_backup": "a source that has been asked for its answer (build)",
 }
 
 
@@ -253,6 +345,29 @@ OWN_PLACES = {
     "io_usage": "by the mount table (blockdev)",
 }
 
+# The looks a program given a place makes by itself, with why none can wait.
+BARE = {
+    "package_mirror": (
+        "below its root, asked first; nobody but root and the mirror's tools writes there",
+        ["final.exists()", "where.is_dir()", "p.is_dir()", "tmp.exists()", "os.path.isdir(tree)", "base.is_dir()", "target.stat()",
+         "os.path.isfile(os.path.join(dest, METADATA, 'repomd.xml'))"],
+    ),
+    "people_renumber": ("/etc/passwd and its like", ["os.path.exists(path)", "os.path.exists(src)", "os.stat(path)"]),
+    "record_archive": (
+        "below the root and the record's path, each asked first; the walk gives regular files alone",
+        ["copy.exists()", "copy.stat()", "file.stat()", "meta.exists()", "source.exists()", "source.stat()"],
+    ),
+    "shared_data": (
+        "below its root, asked first; of an entry, no link (islink before)",
+        ["os.path.isdir(where)", "os.path.exists(kept)", "os.path.exists(manifest_of(cfg, e['kind'], e['name']))"],
+    ),
+    "slurm_backup": (
+        "its own workspace and textfile; the sources and the munge key are asked for first",
+        ["kept.exists()", "left.is_dir()", "(files / name).exists()", "(staging / f).stat()", "Path(d).is_dir()",
+         "Path(cfg['munge_key']).exists()"],
+    ),
+}  # fmt: skip
+
 
 class OneWay(unittest.TestCase):
     def test_homes_are_listed_in_one_place(self):
@@ -267,15 +382,7 @@ class OneWay(unittest.TestCase):
     def test_a_program_given_a_place_asks_before_it_looks(self):
         given, unasked = set(), []
         for path in sorted(PACKAGE.glob("*.py")):
-            text = path.read_text()
-            keys = set()
-            for node in ast.parse(text).body:
-                if (
-                    isinstance(node, ast.Assign)
-                    and isinstance(node.value, ast.Dict)
-                    and "CONFIG_" in ast.unparse(node.targets[0])
-                ):
-                    keys |= {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
+            text, keys = path.read_text(), self.keys(path)
             if not keys & PLACES:
                 continue
             given.add(path.stem)
@@ -286,12 +393,44 @@ class OneWay(unittest.TestCase):
             sorted(set(unasked) ^ set(OWN_PLACES)), [], "shares.require(place) first, or why in OWN_PLACES"
         )
 
+    def test_a_given_place_is_looked_at_through_the_question(self):
+        """isdir, isfile, exists and stat follow a link, also one into a share that is gone;
+        shares.is_dir, exists and Look answer for where it leads."""
+        found = {}
+        for path in sorted(PACKAGE.glob("*.py")):
+            if path.stem in OWN_PLACES or not self.keys(path) & PLACES:
+                continue
+            for _, node in self.calls_in(path):
+                said = ast.unparse(node)
+                if (
+                    node.func.attr
+                    in ("isdir", "isfile", "exists", "is_dir", "is_file", "stat", "getsize", "getmtime")
+                    and "follow_symlinks=False" not in said
+                    and not re.match(r"(shares|look|host|self|at|staged)\.", said)
+                ):
+                    found.setdefault(path.stem, set()).add(said)
+        new = {m: sorted(said - set(BARE.get(m, ("", []))[1])) for m, said in found.items()}
+        self.assertEqual({m: said for m, said in new.items() if said}, {}, "shares.is_dir, or why in BARE")
+
     @staticmethod
-    def calls(*directories):
+    def keys(path):
+        """The settings the program PATH declares (CONFIG_KEYS, CONFIG_OPTIONAL)."""
+        out = set()
+        for node in ast.parse(path.read_text()).body:
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+                if "CONFIG_" in ast.unparse(node.targets[0]):
+                    out |= {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
+        return out
+
+    @staticmethod
+    def calls_in(path):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                yield path, node
+
+    def calls(self, *directories):
         for path in sorted(p for d in directories for p in d.rglob("*.py")):
-            for node in ast.walk(ast.parse(path.read_text())):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                    yield path, node
+            yield from self.calls_in(path)
 
     def test_no_module_resolves_a_path_by_looking_at_it(self):
         found = {}

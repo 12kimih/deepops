@@ -95,6 +95,7 @@ SCENES = {
     # A file server that is gone (world.py, dead): what is on it is not looked at, and where that
     # is what homes stand in, the run ends with its name.
     "a home on a file server that is gone": ([HOME, *CACHE], {}, {"dead": ["/net/far"]}, ()),
+    "a share that is gone in what moves": ([HOME, *CACHE], {}, {"dead": ["/home/alice/.cache/m"], "setpriv": ""}, ()),
     "the homes' file server is gone": ([HOME, *CACHE], {}, {"dead": ["/net"]}, ()),
     "links to a file server that is gone": ([HOME, *PLACE, mine("/home/alice/.cache", "link", to="/gone/x/.cache"), mine("/home/alice/.local", "link", to="../../way/.local"), ["/way", "link", {"to": "/gone"}]], {}, {"dead": ["/gone"]}, ()),
     "the root on a file server that is gone": ([HOME, *CACHE], {"root": "/gone/disk"}, {"dead": ["/gone"]}, ()),

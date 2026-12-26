@@ -526,7 +526,7 @@ class Host:
         return Path(path).read_bytes().decode("utf-8", "surrogateescape")
 
     def exists(self, path):
-        return os.path.exists(path)
+        return shares.exists(path)
 
     def space(self, mount):
         """(size, used) in bytes of the filesystem at MOUNT."""
@@ -559,7 +559,12 @@ class Host:
         return cleanup.scandir(path)
 
     def glob(self, pattern):
-        return [p for p in matching(pattern) if os.path.isdir(p) and not os.path.islink(p)]
+        """The directories PATTERN names, no link; one that is a share of its own and silent
+        is none of the filesystem scanned."""
+        look = shares.Look()
+        return [
+            p for p in matching(pattern) if not look.silent(p) and not os.path.islink(p) and look.is_dir(p)
+        ]
 
     def owner(self, uid):
         try:

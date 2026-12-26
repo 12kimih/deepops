@@ -27,7 +27,7 @@ import re
 import stat
 from collections import namedtuple
 
-from . import cleanup
+from . import cleanup, shares
 from .files import matching
 from .prom import key
 
@@ -98,6 +98,8 @@ def oldest(rule, budget=BUDGET):
             if seen[0] >= budget:
                 return True
             seen[0] += 1
+            if child in there:  # a share, unasked: another filesystem too
+                continue
             try:
                 st = os.lstat(child)
             except OSError:
@@ -124,6 +126,7 @@ def oldest(rule, budget=BUDGET):
         except OSError:
             continue
         if os.path.isdir(top):
+            there = shares.below(top)
             walk(top, dev, 0)
     return min(found) if found else None
 

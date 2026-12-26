@@ -194,6 +194,14 @@ def gone():
             whole = config(textfile="/run/quota/q.prom", scan_textfile="/run/quota/scan.prom", **settings)
             files = world.files(spec, **{"c.json": json.dumps(whole)})
             found.append(Case(f"{name} whose server is gone: {action}", "disk_quota", ("{dir}/c.json", action), files=files, fakes="", through=world.THROUGH, env={"PATH": "/usr/sbin:/usr/bin", "JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
+    # A share below what is scanned, and a link into one, are passed over.
+    tree = [["/run/quota", "dir", {}], ["/home/alice/x", "file", {"uid": 1001, "text": "x" * 9000}], ["/home/link", "link", {"to": "/dead/home"}]]  # fmt: skip
+    spec = {"ids": "range", "root": True, "dead": ["/dead", "/home/alice/m", "/home/own"], "tree": tree}
+    whole = config(
+        textfile="/run/quota/q.prom", scan_textfile="/run/quota/scan.prom", scan={"/": ["/home/*"]}
+    )
+    files = world.files(spec, **{"c.json": json.dumps(whole)})
+    found.append(Case("shares that are gone below the scan", "disk_quota", ("{dir}/c.json", "scan"), files=files, fakes="", through=world.THROUGH, env={"PATH": "/usr/sbin:/usr/bin", "JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
     return found
 
 

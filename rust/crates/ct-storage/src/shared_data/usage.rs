@@ -15,7 +15,7 @@ use ct_sys::mounts::{MOUNTINFO, Table};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
 use ct_text::number::{float, truncate};
-use ct_walk::{Clock, clock_known, last_use, walk};
+use ct_walk::{Clock, clock_known, last_use, on_disk, walk};
 
 use super::config::{Config, Watch};
 use super::ledger::{Ledger, is, time_of, whole};
@@ -27,8 +27,6 @@ const WORKERS: usize = 8;
 /// The files looked at per entry when reading its last use: an entry is a download kept as
 /// published, so a few files; the bound keeps an odd one cheap.
 const WALK_BUDGET: u64 = 100_000;
-/// What `st_blocks` counts in, whatever the filesystem's own blocks are.
-const BLOCK: u64 = 512;
 /// How long a host's open watch may go unheard: ten of its saves, past a restart and a missed
 /// scrape.
 const WATCH_FRESH: f64 = 600.0;
@@ -56,7 +54,8 @@ pub(super) fn sizes(config: &Config) -> Sizes {
             walk(&top, own.dev(), &[], &mut unbounded, |path, entry| {
                 let below = path.strip_prefix(&top).unwrap_or(path);
                 let name = below.iter().next().map(names::text).unwrap_or_default();
-                *found.entry(name).or_insert(0) += signed(entry.blocks() * BLOCK);
+                let sum: &mut i64 = found.entry(name).or_insert(0);
+                *sum = sum.saturating_add(signed(on_disk(entry)));
                 ControlFlow::Continue(())
             });
         }
@@ -66,8 +65,12 @@ pub(super) fn sizes(config: &Config) -> Sizes {
 }
 
 pub(super) fn by_kind(sizes: &Sizes) -> Vec<(String, i64)> {
-    let summed =
-        |(kind, names): &(String, BTreeMap<String, i64>)| (kind.clone(), names.values().sum());
+    let summed = |(kind, names): &(String, BTreeMap<String, i64>)| {
+        (
+            kind.clone(),
+            names.values().copied().fold(0, i64::saturating_add),
+        )
+    };
     sizes.iter().map(summed).collect()
 }
 

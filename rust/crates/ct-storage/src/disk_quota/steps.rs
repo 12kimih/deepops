@@ -188,7 +188,7 @@ fn remove_from(mount: &str, people: &People, config: &Config) -> Result<Vec<Step
         steps.push(Step::run(argv(&["quotaoff", "-u", mount])));
     }
     let file = joined(mount, QUOTA_FILE);
-    if exists(&file) {
+    if exists(&file)? {
         steps.push(Step {
             text: format!("remove {file}"),
             action: Action::RemoveFile(file),

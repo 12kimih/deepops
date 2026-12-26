@@ -507,6 +507,7 @@ def cases():
         "a check": ("verify", "datasets", "set"),
     }.items():
         add(f"{name}, the data's file server gone", args, [], None, {"dead": ["/shared"]}, env={**tools, "SSH_ORIGINAL_COMMAND": "list", "JUDGE_PACE": "10"})  # fmt: skip
+    add("a share that is gone in the data", ("metrics",), [place("/shared/datasets/set/x", "file", text="x" * 9000)], None, {"dead": ["/shared/datasets/set/m"]}, env=tools)  # fmt: skip
     another = "22 1 259:2 / / rw - ext4 /dev/a rw\n90 22 0:51 / /shared rw - nfs4 server:/shared rw\n"
     for name, script in {"answers": "", "knows the mount no more": "exit 1"}.items():
         add(f"the data's file server {name}", ("metrics",), [["/etc/mounts", "file", {"text": another}]], None, {"programs": {**PROGRAMS, "stat": script}}, ["path /proc/self/mountinfo /etc/mounts"])  # fmt: skip

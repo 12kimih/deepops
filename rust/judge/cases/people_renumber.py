@@ -79,6 +79,7 @@ APPLIED = {
     "with one worker": (TREE, {"workers": 1}, {}, {}, (), ()),
     # The directories by number on a file server that is gone (world.py, dead).
     "directories on a server that is gone": ([*TREE[:6], *DIRS], {"uid_dirs": ["/var/lib/x/user-{uid}", "/dead/{uid}"]}, {}, {"dead": ["/dead"], "mounts_of": MOUNTS + "90 22 0:51 / /dead rw - nfs4 server:/ rw\n"}, (), ()),
+    "a share that is gone in the tree": (TREE, {}, {}, {"dead": ["/srv/gone"], "mounts_of": MOUNTS + "90 22 0:51 / /srv/gone rw - nfs4 server:/ rw\n"}, (), ()),
     "directories by number": ([*TREE[:6], *DIRS], {"uid_dirs": ["/var/lib/x/user-{uid}", "/nowhere/{uid}"]}, {}, {}, (), ()),
     "a directory kept from an earlier time": ([*DIRS, ["/var/lib/x/user-1500.before-renumber/x", "file", {}]], {"uid_dirs": ["/var/lib/x/user-{uid}"]}, {}, {}, (), ()),
     "a shared group moves too": ([one("/srv/x", 0, gid=3000), one("/srv/y", 0, gid=1002)], {"groups": {"lab": 3500, "absent": 9}}, {}, {}, (), ()),

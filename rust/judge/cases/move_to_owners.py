@@ -178,7 +178,7 @@ BREAKS = [
     ("move_to_owners", 'r"/.*[^/]"', 'r"/.*"'),
     ("move_to_owners", 'r"0[0-7]{3}"', 'r"[0-7]{3,4}"'),
     ("move_to_owners", "if len(argv) != 2 or argv[0] not in commands:", "if len(argv) < 2 or argv[0] not in commands:"),
-    ("move_to_owners", "if os.stat(source).st_dev != os.stat(home_root).st_dev:", "if False:"),
+    ("move_to_owners", "if blockdev.device_number(source) != blockdev.device_number(home_root):", "if False:"),
     ("move_to_owners", "        if login is None:\n            out[\"kept\"]", "        if login is None:\n            out[\"blocked\"]"),
     ("move_to_owners", "if not _own_dir(home, uid) or", "if"),
     ("move_to_owners", "or _own_dir(sub, uid) is False or", "or"),

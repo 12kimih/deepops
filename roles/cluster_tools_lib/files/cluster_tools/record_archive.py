@@ -211,7 +211,7 @@ def archive(root, name, record, now, log=print):
     path, kept, before = Path(record["path"]), 0, now - record["min_age_days"] * DAY
     failed = []
     shares.require(str(path))
-    if not path.is_dir():
+    if not shares.is_dir(path):
         raise OSError(f"{name}: {path} is no directory")
     if record["kind"] == "blocks":
         for block, target, last in due_blocks(path, before, failed):
@@ -230,7 +230,7 @@ def run(cfg, now=None, log=print):
     """Every record in turn; one that fails stops no other, and fails the run."""
     now, root, failed = time.time() if now is None else now, Path(cfg["dir"]), []
     shares.require(str(root))
-    if not root.is_dir():
+    if not shares.is_dir(root):
         raise OSError(f"{root} is no directory: is its filesystem mounted?")
     for name, record in cfg["records"].items():
         try:

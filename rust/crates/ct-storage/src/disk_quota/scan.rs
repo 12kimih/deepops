@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use ct_prom::textfile::Series;
 use ct_sys::exits::Failure;
+use ct_sys::shares::Look;
 use ct_sys::{output, signals};
 use ct_walk::{
     Clock, Folders, SIZED_TOP, candidate_values, last_use, matching, project_values, walk,
@@ -226,11 +227,16 @@ pub(super) fn scan(config: &Config, now: f64) -> Result<Values, Error> {
     Ok(values)
 }
 
-/// The directories a pattern names, no links, in order.
+/// The directories a pattern names, no links, in order; one that is a share of its own and silent
+/// is none of the filesystem scanned.
 fn directories(pattern: &str) -> Result<Vec<String>, Failure> {
-    let mut found = matching(pattern)?;
-    found.retain(|path| path.is_dir() && !path.is_symlink());
-    let mut found: Vec<String> = found.iter().map(|p| names::text(p.as_os_str())).collect();
+    let mut look = Look::new()?;
+    let mut found = Vec::new();
+    for path in matching(pattern)? {
+        if look.silent(&path)?.is_none() && !path.is_symlink() && look.is_dir(&path)? {
+            found.push(names::text(path.as_os_str()));
+        }
+    }
     found.sort_unstable();
     Ok(found)
 }
