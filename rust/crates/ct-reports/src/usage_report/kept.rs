@@ -1,15 +1,16 @@
 //! What the runs keep between them: a file of each run beside the hourly one's, so that runs on
-//! different timers never race over one. A missing or damaged one, or a damaged entry, is a fresh
-//! start for what it held.
+//! different timers never race over one. A missing one, or a damaged entry, is a fresh start for
+//! what it held. One that is there and cannot be read or is no state ends the run and stays as it
+//! is: without it people are told again, and what is due them is lost.
 
-use std::fs;
 use std::path::PathBuf;
 
 use ct_notify::notices::told_at;
 use ct_sys::exits::Failure;
 use ct_sys::files::write_atomic;
+use ct_sys::kept::read_whole;
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 
 use super::idle::is_begun;
 use super::{Reports, stored};
@@ -18,16 +19,6 @@ use super::{Reports, stored};
 pub(super) struct Kept {
     path: PathBuf,
     pub state: Map,
-}
-
-fn read(path: &PathBuf) -> Map {
-    // BUG(port): one that is there and cannot be read (no permission, a disk's error) is a fresh start
-    // too, without a word, and the save at the end writes over what it held.
-    let text = fs::read_to_string(path).unwrap_or_default();
-    match json::parse(&text) {
-        Ok(Json::Map(state)) => state,
-        _ => Map::new(),
-    }
 }
 
 /// The entries of a map that hold for a test; none of what is no map.
@@ -58,20 +49,20 @@ fn is_day(day: &Json) -> bool {
 
 impl Kept {
     /// The state of a run of its own: only what are maps in it.
-    pub(super) fn beside(reports: &Reports<'_>, name: &str) -> Self {
+    pub(super) fn beside(reports: &Reports<'_>, name: &str) -> Result<Self, Failure> {
         let path = reports.config.state_file.with_file_name(name);
-        let mut state = read(&path);
+        let mut state = read_whole(&path)?.unwrap_or_default();
         state.retain(|_, value| matches!(value, Json::Map(_)));
-        Kept { path, state }
+        Ok(Kept { path, state })
     }
 
     /// The hourly run's: `idle`, when each job turned idle; `users`, the member IDs looked up;
     /// `day` and `site_day`, the day messages'; `site_past`, the samples of days whose summary
     /// lacked a server; `idle_cancels`, the cancels begun and not told yet; `io_recorded`, those of
     /// other rules an hour's record named.
-    pub(super) fn hourly(reports: &Reports<'_>) -> Self {
+    pub(super) fn hourly(reports: &Reports<'_>) -> Result<Self, Failure> {
         let path = reports.config.state_file.clone();
-        let state = read(&path);
+        let state = read_whole(&path)?.unwrap_or_default();
         let get = |key: &str| state.get(key).unwrap_or(&Json::Null);
         let of = |day: &Json, samples: Json| {
             object([
@@ -128,7 +119,7 @@ impl Kept {
                 }),
             ),
         ]);
-        Kept { path, state: own }
+        Ok(Kept { path, state: own })
     }
 
     /// A copy of a map of the state, for its caller to change and [`Kept::put`] back. The state
@@ -194,6 +185,10 @@ impl Day {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use ct_text::json;
+
     use super::*;
 
     #[test]

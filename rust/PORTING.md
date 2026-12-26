@@ -343,7 +343,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | status_mail: a mail server's refusal | with the name of Python's exception class (`SMTPDataError: (552, b'too big')`) | without it | as the first row |
 | record_archive: a full disk | no file is named, or both names of a rename | the copy that found no room is named | the name helps |
 | energy_ledger, usage_bill: a kept day, an accounting record or a setting with a value of another kind | a traceback, status 1; a few are taken (a figure below 0 or NaN, a user that is a number) | refused in words that name the file, the row and the key, status 2 (a reply of Slurm or Prometheus: 3); nothing is written or sent | a figure of the wrong kind bills a lab wrongly |
-| energy_ledger `day`: a kept day that is JSON but damaged | computed over, where it does not come by the damage | not computed over | the labs it kept would be lost |
+| energy_ledger `day`: a kept day that is a JSON object but no whole day | computed over, where it does not come by the damage | not computed over | the labs it kept would be lost |
 | usage_bill: the workbook | deflated by zlib | other bytes; its members, their order, time, mode and content are the same | two libraries |
 | the User-Agent of a request | `Python-urllib/3.x` | `deepops` | - |
 

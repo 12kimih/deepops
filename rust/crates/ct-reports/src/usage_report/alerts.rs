@@ -361,7 +361,7 @@ impl Reports<'_> {
             }
             return Ok(());
         }
-        let mut state = State::read(Kept::beside(self, "alerts.json"));
+        let mut state = State::read(Kept::beside(self, "alerts.json")?);
         // A kind no rule has any more: its notices are dropped here.
         state.told.retain(|key, _| kind(rule_of(key)).is_some());
         state.cancelled.retain(|_, one| {

@@ -73,7 +73,7 @@ impl Reports<'_> {
         let now = time::now();
         let refused = self.refused(now)?;
         let mut slack = self.client();
-        let kept = Kept::beside(self, "ssh.json");
+        let kept = Kept::beside(self, "ssh.json")?;
         let (mut users, mut told) = (kept.map("users"), kept.map("told"));
         // A warning has no notice any more.
         told.retain(|key, _| !key.starts_with("ssh warn "));

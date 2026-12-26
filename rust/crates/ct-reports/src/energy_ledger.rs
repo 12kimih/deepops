@@ -127,8 +127,14 @@ impl Ledger {
     /// A day as it is kept, None where there is none.
     fn read(&self, day: Date) -> Result<Option<Day>, Failure> {
         let path = self.path(day);
-        let kept = kept::read(&path).map(|kept| Day::of(&kept, &path));
+        let kept = kept::read(&path)?.map(|kept| Day::of(&kept, &path));
         Ok(kept.transpose()?)
+    }
+
+    /// Whether a day is still to compute: it has no ledger, or one that cannot be read, which
+    /// [`Ledger::make_day`] says and leaves as it is.
+    fn lacks(&self, day: Date) -> bool {
+        !matches!(kept::read(&self.path(day)), Ok(Some(_)))
     }
 
     /// The labs with an active member on a day; a member's end is their last.
@@ -150,7 +156,7 @@ impl Ledger {
             return Err(Failure::CannotRun(format!("{day} has not ended")));
         }
         let path = self.path(day);
-        let before = match kept::read(&path).filter(Json::truthy) {
+        let before = match kept::read(&path)?.filter(Json::truthy) {
             // Computing over it would lose the labs it kept: they are not known again.
             Some(kept) => Some(Day::of(&kept, &path).map_err(|why| {
                 Failure::CannotRun(format!("{why}; move it away to compute the day anew"))
@@ -259,6 +265,13 @@ impl Ledger {
         let mut set = |name: &str, labels: &[(&str, &str)], value: String| {
             values.insert(Series::new(name, labels), value);
         };
+        let month = days::span(today.first_of_month(), days::before(today));
+        let mut kept = BTreeMap::new();
+        for date in month {
+            if let Some(day) = self.read(date)? {
+                kept.insert(date, day);
+            }
+        }
         let newest = match self.newest() {
             Some(day) => self.read(day)?,
             None => None,
@@ -277,13 +290,6 @@ impl Ledger {
                 set("energy_ledger_unknown_runs", &[], unknown.len().to_string());
                 let hours = float_repr(round_to(float(held) / 3600.0, 1));
                 set("energy_ledger_unknown_run_hours", &[], hours);
-            }
-        }
-        let month = days::span(today.first_of_month(), days::before(today));
-        let mut kept = BTreeMap::new();
-        for date in month {
-            if let Some(day) = self.read(date)? {
-                kept.insert(date, day);
             }
         }
         if !kept.is_empty() {
@@ -340,7 +346,7 @@ impl Ledger {
 }
 
 /// Why there is no report of a period.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum Unusable {
     /// The ledger does not have these days.
     #[error("the ledger has no {}: run energy-ledger day --date for each", listed(.0))]
@@ -348,6 +354,9 @@ pub enum Unusable {
     /// What it has of one is no day's ledger.
     #[error("{0}")]
     Damaged(#[from] Wrong),
+    /// It has one that cannot be read or is no JSON object.
+    #[error(transparent)]
+    Unread(#[from] Failure),
 }
 
 fn listed(days: &[Date]) -> String {
@@ -362,7 +371,7 @@ pub fn period(config: &Config, first: Date, last: Date) -> Result<BTreeMap<Date,
     let (mut found, mut missing) = (BTreeMap::new(), Vec::new());
     for day in days::span(first, last) {
         let path = config.directory.join("days").join(format!("{day}.json"));
-        match kept::read(&path) {
+        match kept::read(&path)? {
             Some(kept) => drop(found.insert(day, Day::of(&kept, &path)?)),
             None => missing.push(day),
         }
@@ -441,7 +450,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
         let back = jiff::Span::new().try_days(ledger.config.catch_up_days);
         let first = back.ok().and_then(|back| yesterday.checked_sub(back).ok());
         days::span(first.unwrap_or(yesterday), yesterday)
-            .filter(|day| *day == yesterday || kept::read(&ledger.path(*day)).is_none())
+            .filter(|day| *day == yesterday || ledger.lacks(*day))
             .collect()
     };
     let all = ledger.make_days(&todo)?;
@@ -451,6 +460,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
         match ledger.report(first, yesterday) {
             Ok(report) => ledger.keep(&report)?,
             Err(Unusable::Damaged(why)) => return Err(why.into()),
+            Err(Unusable::Unread(why)) => return Err(why),
             Err(why @ Unusable::Missing(_)) => {
                 let month = first.strftime("%Y-%m");
                 output::say(&format!("{PROGRAM}: no report of {month}: {why}"));
@@ -475,6 +485,7 @@ fn report_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8,
     let report = match ledger.report(first, last) {
         Ok(report) => report,
         Err(Unusable::Damaged(why)) => return Err(why.into()),
+        Err(Unusable::Unread(why)) => return Err(why),
         Err(why @ Unusable::Missing(_)) => {
             output::say(&format!("{PROGRAM}: {why}"));
             return Ok(FAILED);

@@ -215,16 +215,13 @@ def cases():
         {**WHOLE, "ledger/days/2026-12-25.json": day_file("2026-12-25", labs_active=[], groups={})},
         usual,
     )
-    # One that is JSON but no day the Rust leaves as it is, where the Python computes over it
+    # One that is an object but no day the Rust leaves as it is, where the Python computes over it
     # (rust/PORTING.md, Known differences; the crate's own tests).
-    for text in ("{", "", "[]"):
-        if text != "[]":
-            add(
-                f"a day whose file is broken: {text!r}",
-                day,
-                {**WHOLE, "ledger/days/2026-12-25.json": text},
-                usual,
-            )
+    for text in ("{", "", "[]", "5"):
+        broken = {**WHOLE, "ledger/days/2026-12-25.json": text}
+        add(f"a day whose file is broken: {text!r}", day, broken, usual)
+        broken = {**WHOLE, "ledger/days/2026-12-24.json": text}
+        add(f"a day caught up whose file is broken: {text!r}", day, broken, {**usual, "catch_up_days": 2})
     add("a date", (*day, "--date", "2026-12-25"), WHOLE, usual)
     add("today", (*day, "--date", "2026-12-26"), WHOLE, usual)
     add("days from and to", (*day, "--from", "2026-12-23", "--to", "2026-12-25"), WHOLE, usual)
@@ -368,6 +365,8 @@ BREAKS = [
     (F, 'if r["open"] and r["job"]["job_id"] not in known', 'if r["open"]'),
     (F, "if today.day == 1 and not (args.date or args.first):", "if today.day == 1 and args.date:"),
     (F, "return 1 if failed else 0", "return 0"),
+    (F, "\"energy-ledger\", refuse=True)", "\"energy-ledger\")"),
+    (F, "    except OSError:\n        return True\n", "    except OSError:\n        return False\n"),
     (F, "return round(joules / J_PER_KWH, 6)", "return round(joules / J_PER_KWH, 5)"),
     ("accounting", "allowed and allowed <= admins", "allowed <= admins"),
     ("accounting", "ROOT_ONLY_FLAG in (p.get(\"flags\") or []) or", ""),

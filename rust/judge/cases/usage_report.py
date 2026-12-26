@@ -42,6 +42,10 @@ NODES = [node("n1"), node("n2"), node("n9", 8), node("n10", 0)]
 ONE = {"n1 0": idle.gpu(), "n1 1": idle.gpu(highest="93.5", recent="80")}
 
 
+# What a file of the state is after a full disk or a power cut.
+BROKEN = ("", "{", "[1]")
+
+
 class Cases:
     def __init__(self):
         self.found = []
@@ -1081,6 +1085,9 @@ def ssh(add):
         refused(f"three people, stopped at {nth}", some, stopped=("ssh.json", nth))
     refused("no DM opens", some, faults=[Fault("conversations.open", 0, error="cannot_dm_bot")])
     refused("a cluster that tells nobody", some, config={"notify_medium": "none", "dm_log_channel": "#log"})
+    for text in BROKEN:
+        for args in ((), ("--dry-run",), ("--to", "#admin")):
+            refused(f"a damaged state {text!r} {args}", some, args, state={"ssh": text})
 
 
 def disks(add):
@@ -1133,6 +1140,9 @@ def disks(add):
             series={**quiet, **two},
             stopped=("disk.json", nth),
         )
+    for text in BROKEN:
+        for args in ((), ("--dry-run",), ("--at", "2026-12-20 09:00")):
+            add(f"disk: a damaged state {text!r} {args}", ("--disk", *args), series={**quiet, **purge("ann")}, state={"disk": text})  # fmt: skip
     add("disk: Prometheus away", ("--disk",), broken={"": (503, "x")})
     date = "2026-12-29"
     for name, more, state, slack in (
@@ -1687,8 +1697,11 @@ BREAKS = [
     (U, '            save()  # as each is told, so a run that ends here tells nobody again\n        except', '        except'),
     (U, '            save()  # as each is told, so a run that ends here tells nobody again\n            save_others()\n', '            save_others()\n'),
     (U, '        save()\n        if error is not None and not isinstance', '        if error is not None and not isinstance'),
+    (U, 'read_state(path, SENDER, refuse=True) or {}\n    idle', 'read_state(path, SENDER) or {}\n    idle'),
+    (U, 'read_state(path, SENDER, refuse=True) or {}\n    return', 'read_state(path, SENDER) or {}\n    return'),
     (U, 'not in {n[5] for n in new}]', ']'),
     (U, 'if args.settle is not None and (not args.bill or args.force or args.dry_run):', 'if args.settle is not None and not args.bill:'),
+    (U, '            failures.append(f"what the other rules cancelled: {e}")\n', '            pass\n'),
     (U, '        and all(isinstance(v.get(n), str) for n in texts)\n', ''),
     (U, '        and isinstance(v.get("t"), (int, float))\n', ''),
     (U, 'late = {} if preview else left_over(begun, now, failures)', 'late = left_over(begun, now, failures)'),

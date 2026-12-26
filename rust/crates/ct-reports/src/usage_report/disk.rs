@@ -54,7 +54,7 @@ impl Reports<'_> {
         let now = self.asked.at.unwrap_or_else(time::now);
         let report = Report::collect(&self.prometheus(), now, true, self.site)?;
         let mut slack = self.client();
-        let kept = Kept::beside(self, "disk.json");
+        let kept = Kept::beside(self, "disk.json")?;
         let mut users = kept.map("users");
         let (mut purge_told, mut missed) = (kept.map("purge_told"), kept.map("purge_missed"));
         let makes = self.config.makes_notices();
@@ -223,12 +223,12 @@ impl Reports<'_> {
         let Some(report) = Report::collect(&self.prometheus(), now, false, self.site)? else {
             return Ok(None);
         };
-        let kept = Kept::beside(self, "disk-notices.json");
+        let kept = Kept::beside(self, "disk-notices.json")?;
         let mut told = if kept.state.contains_key("told") {
             kept.map("told")
         } else {
             // The daily run's record of before, so that nobody is told again for the move.
-            Kept::beside(self, "disk.json").map("told")
+            Kept::beside(self, "disk.json")?.map("told")
         };
         let rows = over_warn(&report).into_iter().filter(Row::is_told);
         let owned = projects_owned(&report, None)
@@ -263,7 +263,7 @@ impl Reports<'_> {
     /// files, once, with the units it removed where the host's own record of that run is read.
     pub(super) fn purged_due(&self, now: f64) -> Result<Due, Failure> {
         let done = Removed::collect(&self.prometheus())?;
-        let kept = Kept::beside(self, "purged.json");
+        let kept = Kept::beside(self, "purged.json")?;
         let mut told = kept.map("told");
         let entries: BTreeMap<String, (&(String, String), &Removed)> = done
             .iter()

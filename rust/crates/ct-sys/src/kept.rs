@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 use ct_text::Json;
 use ct_text::json::{self, Map};
 use ct_text::text::of_file;
+use nix::errno::Errno;
 
-use crate::exits::{Failure, reason};
+use crate::exits::{Failure, Worded, reason};
 use crate::{files, output};
 
 /// Who asks for a state.
@@ -49,6 +50,27 @@ pub fn read(path: &Path, who: &str, then: &str, reader: Reader) -> Result<Option
     };
     damaged(path, who, &why, then, reader)?;
     Ok(None)
+}
+
+/// The object in a state file without which people would be told or billed again; None where there
+/// is no file. A damaged one is a failure too: it stays as it is, and is refused until a person
+/// puts it back or, with nothing to put back, moves it away.
+pub fn read_whole(path: &Path) -> Result<Option<Map>, Failure> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(Failure::file(path, error)),
+    };
+    let refused = |why| {
+        let file = path.display();
+        let words = format!(
+            "{why}; left as it is, and refused until it is put back or, to begin without it, \
+             moved: mv {file} {file}.bad"
+        );
+        let code = Errno::EBADMSG as i32;
+        Failure::file(path, io::Error::other(Worded { code, words }))
+    };
+    object(bytes).map(Some).map_err(refused)
 }
 
 /// The object in the bytes of a state file, or why it is damaged.
@@ -137,8 +159,11 @@ mod tests {
         assert!(matches!(unread, Failure::File { .. }));
         let (state, leave) = take(&directory.join("unread.json"), "x", "afresh").unwrap();
         assert!(state.is_empty() && leave == Leave::Keep);
+        assert!(read_whole(&directory.join("none.json")).unwrap().is_none());
         for damaged in ["{", "[1]", "\u{0}"] {
             files::write_atomic(&directory.join("s.json"), damaged, 0o600).unwrap();
+            let refused = read_whole(&directory.join("s.json")).unwrap_err();
+            assert!(refused.to_string().contains("s.json.bad"), "{refused}");
             assert!(read("s.json", Reader::Passing).unwrap().is_none());
             assert_eq!(
                 fs::read(directory.join("s.json")).unwrap(),

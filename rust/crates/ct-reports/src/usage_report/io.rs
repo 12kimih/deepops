@@ -236,7 +236,7 @@ impl Reports<'_> {
             None,
         )?;
         let mut slack = self.client();
-        let mut state = State::read(Kept::beside(self, "io.json"));
+        let mut state = State::read(Kept::beside(self, "io.json")?);
         let recent = |record: &Json| now - record.get("t").as_float().unwrap_or(0.0) < RECENT;
         state.cancelled.retain(|_, record| recent(record));
         let is_preview = self.asked.is_preview();

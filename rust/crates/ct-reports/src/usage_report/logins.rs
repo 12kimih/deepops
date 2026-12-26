@@ -105,7 +105,7 @@ impl Reports<'_> {
             return Ok(());
         }
         let preview = self.asked.is_preview();
-        let mut kept = Kept::beside(self, "fs.json");
+        let mut kept = Kept::beside(self, "fs.json")?;
         let mut here = Host {
             proc_root: Path::new(PROC),
         };

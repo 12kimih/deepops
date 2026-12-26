@@ -81,9 +81,18 @@ pub fn reason(error: &io::Error) -> String {
     ours.map_or_else(|| said.clone(), str::to_owned)
 }
 
+/// An error of a program's own words that has a number of the system's.
+#[derive(Debug, thiserror::Error)]
+#[error("{words}")]
+pub struct Worded {
+    pub code: i32,
+    pub words: String,
+}
+
 /// `str(error)` of an `OSError` without a file: "[Errno 111] Connection refused".
 pub fn numbered(error: &io::Error) -> String {
-    match error.raw_os_error() {
+    let worded = error.get_ref().and_then(|own| own.downcast_ref::<Worded>());
+    match error.raw_os_error().or(worded.map(|worded| worded.code)) {
         Some(code) => format!("[Errno {code}] {}", reason(error)),
         None => error.to_string(),
     }

@@ -276,10 +276,10 @@ impl Reports<'_> {
 
     /// The jobs the other runs' rules cancelled that no hour's record has named yet. One that never
     /// ran is in the administrators' record alone.
-    fn cancelled_elsewhere(&self, recorded: &mut Map) -> Vec<Named> {
+    fn cancelled_elsewhere(&self, recorded: &mut Map) -> Result<Vec<Named>, Failure> {
         let mut cancelled = Map::new();
         for name in ["io.json", "alerts.json"] {
-            for (job, item) in &Kept::beside(self, name).map("cancelled") {
+            for (job, item) in &Kept::beside(self, name)?.map("cancelled") {
                 cancelled.insert(job, item.clone());
             }
         }
@@ -302,13 +302,13 @@ impl Reports<'_> {
                 gpus: Vec::new(),
             });
         }
-        out
+        Ok(out)
     }
 
     /// The disks whose load was heavy in the last hour, as the I/O rule recorded them.
-    fn hot(&self, since: f64) -> Vec<Hot> {
+    fn hot(&self, since: f64) -> Result<Vec<Hot>, Failure> {
         let mut mounts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for (_, item) in &Kept::beside(self, "io.json").map("recent") {
+        for (_, item) in &Kept::beside(self, "io.json")?.map("recent") {
             let text = |key: &str| item.get(key).text().to_owned();
             let (mount, said) = (text("mount"), text("said"));
             let at = item.get("t").as_float().unwrap_or(0.0);
@@ -317,14 +317,14 @@ impl Reports<'_> {
             }
         }
         let each = mounts.into_iter();
-        each.map(|(mount, said)| (mount, said.into_iter().collect()))
-            .collect()
+        let each = each.map(|(mount, said)| (mount, said.into_iter().collect()));
+        Ok(each.collect())
     }
 
     /// The hourly run: the jobs that leave their GPUs idle are cancelled and their owners told, then
     /// the day's message is brought up to date.
     fn hourly(&self) -> Result<(), Failure> {
-        let mut kept = Kept::hourly(self);
+        let mut kept = Kept::hourly(self)?;
         let now = time::now();
         let mut slack = self.client();
         let (jobs, pending) = self.jobs(now)?;
@@ -347,12 +347,18 @@ impl Reports<'_> {
         } else {
             None
         };
-        let hot = self.hot(now - 3600.0);
+        let mut failures = Vec::new();
+        // The states of other runs: one refused or unread fails this run at its end, and holds no
+        // cancel back.
+        let hot = went_on(self.hot(now - 3600.0), &mut failures, |why| {
+            format!("the hour's heavy disks: {why}")
+        })?;
+        let hot = hot.unwrap_or_default();
         if self.asked.is_preview() {
-            return self.preview(&mut slack, &state, hours.as_deref(), &hot);
+            self.preview(&mut slack, &state, hours.as_deref(), &hot)?;
+            return joined(&failures);
         }
         // From here the state is saved whatever fails, so that no clock begins again.
-        let mut failures = Vec::new();
         let done = self.acted(
             &mut slack,
             &mut kept,
@@ -382,7 +388,10 @@ impl Reports<'_> {
         let gone = self.act(&state.jobs, slack, kept, state.now, failures)?;
         let mut gone: Vec<Named> = gone.into_iter().map(Named::from).collect();
         let mut recorded = kept.map("io_recorded");
-        gone.extend(self.cancelled_elsewhere(&mut recorded));
+        let elsewhere = went_on(self.cancelled_elsewhere(&mut recorded), failures, |why| {
+            format!("what the other rules cancelled: {why}")
+        })?;
+        gone.extend(elsewhere.unwrap_or_default());
         kept.put("io_recorded", recorded);
         if self.channel().is_empty() {
             return Ok(());

@@ -273,9 +273,10 @@ fn energy(
     ))))
 }
 
-fn unusable(why: &Unusable) -> Failure {
+fn unusable(why: Unusable) -> Failure {
     let said = format!("{why}; nothing sent");
     match why {
+        Unusable::Unread(failure) => failure,
         Unusable::Missing(_) => Failure::NoAnswer(said),
         Unusable::Damaged(_) => Failure::CannotRun(said),
     }
@@ -329,11 +330,11 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
         "" => None,
         path => Some(energy_ledger::config::Config::load(path)?),
     };
-    let power = energy(ledger.as_ref(), &bill.exclude, period).map_err(|why| unusable(&why))?;
+    let power = energy(ledger.as_ref(), &bill.exclude, period).map_err(unusable)?;
     // Where the ledger began within the period before there is no change to show.
     let power_before = match energy(ledger.as_ref(), &bill.exclude, period.before()) {
         Err(Unusable::Missing(_)) => None,
-        read => read.map_err(|why| unusable(&why))?,
+        read => read.map_err(unusable)?,
     };
     let model = model(
         bill,
