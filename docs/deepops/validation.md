@@ -193,8 +193,11 @@ Every hour `cluster_tools.user_path_check` compares the host with the one of the
 its boot, its installed packages and deepops' record. It runs the suite once a change has
 settled, again an hour after a run that failed, and after `user_path_check_period_days`
 (7) without a change. `UserPathFailed` speaks when a step fails twice in a row, and says what
-people cannot use for it, in the few words the suite has for each step (`what`); `journalctl -u user-path-check` says why each failed. The steps that judge a login
-are skipped there (`--service-account`): run the suite as a person for those.
+people cannot use for it, in the few words the suite has for each step (`what`);
+`journalctl -u user-path-check` says why each failed. It stays silent about what another
+alert explains: Slurm's controller or accounting down, or the dashboards' host, web server or
+certificate. The steps that judge a login are skipped there (`--service-account`): run the
+suite as a person for those.
 
 ### Proving what changed, and the coverage gate
 

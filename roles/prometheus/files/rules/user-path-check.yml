@@ -4,10 +4,42 @@
 groups:
   - name: user-paths
     rules:
+      # What lies under several steps and has an alert of its own: while that alert fires,
+      # and until the next look (an hour, and the time one takes), it speaks alone. By the
+      # alerts, never by the state they watch: a cause nobody is told of hides nothing.
+      # An image import has none here: it asks a public registry, and neither Docker nor a
+      # registry of the cluster's.
+      - record: deepops:user_path_cause:firing
+        expr: |
+          label_replace(max(max_over_time(
+            ALERTS{alertstate="firing", alertname="SlurmControllerDown"}[90m]
+          )), "cause", "controller", "", "")
+          or label_replace(max(
+            max_over_time(ALERTS{alertstate="firing", alertname="SlurmAccountingDatabaseDown"}[90m])
+            or max_over_time(ALERTS{alertstate="firing", alertname=~"HostSystemdUnitFailed|HostServiceStopped", name="slurmdbd.service"}[90m])
+            or max_over_time(ALERTS{alertstate="firing", alertname="HostDown"}[90m])
+              and on (host) last_over_time(node_systemd_unit_state{name="slurmdbd.service", state="active"}[7d]) == 1
+          ), "cause", "accounting", "", "")
+          or label_replace(max(
+            max_over_time(ALERTS{alertstate="firing", alertname="TlsCertificateExpired", service="web_gateway"}[90m])
+            or max_over_time(ALERTS{alertstate="firing", alertname=~"HostSystemdUnitFailed|HostServiceStopped", name=~"(nginx|docker|docker[.]grafana)[.]service"}[90m])
+              and on (host) last_over_time(node_systemd_unit_state{name="docker.grafana.service"}[7d])
+            or max_over_time(ALERTS{alertstate="firing", alertname="HostDown"}[90m])
+              and on (host) last_over_time(node_systemd_unit_state{name="docker.grafana.service", state="active"}[7d]) == 1
+          ), "cause", "dashboards", "", "")
       # A step that failed is tried again an hour later: one lost answer is no alert. One
       # alert for each thing people cannot use, in the suite's own words (`what`).
       - alert: UserPathFailed
-        expr: max by (instance, host, what) (deepops_user_path_failed) >= 2
+        expr: |
+          max by (instance, host, what) (
+            deepops_user_path_failed
+            unless (deepops_user_path_failed{step=~"(slurm|tool)_.+"}
+              and on () deepops:user_path_cause:firing{cause="controller"})
+            unless (deepops_user_path_failed{step=~"tool_.+|slurm_(assoc|qos|sacct_mine|sreport)"}
+              and on () deepops:user_path_cause:firing{cause="accounting"})
+            unless (deepops_user_path_failed{step=~"web|docs_links"}
+              and on () deepops:user_path_cause:firing{cause="dashboards"})
+          ) >= 2
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
