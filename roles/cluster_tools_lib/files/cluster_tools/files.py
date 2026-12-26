@@ -210,10 +210,29 @@ def count_in_textfile(path, add=None, put=None, first=None, drop=()):
         return dropped
 
 
+def _lock_file(path):
+    """The lock file PATH open, made where missing: its directory's owner's, mode 0600. Whoever
+    can open a file can hold its lock, reading being enough, so one that others may read is
+    closed to them; and one root made is the account's whose state it guards, or that
+    account's own runs could not open it."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        st, me = os.fstat(fd), os.geteuid()
+        owner = os.stat(os.path.dirname(os.path.abspath(path)))
+        if me == 0 and st.st_uid != owner.st_uid:
+            os.fchown(fd, owner.st_uid, owner.st_gid)
+        if me in (0, st.st_uid) and stat.S_IMODE(st.st_mode) != 0o600:
+            os.fchmod(fd, 0o600)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 @contextmanager
 def held(path, who, wait=None):
     """PATH (a state file) held by this process alone while the block runs: an exclusive
-    flock on PATH.lock, made beside it (mode 0600, with its directory). Yields "" once
+    flock on PATH.lock, made beside it (_lock_file, with its directory). Yields "" once
     held, or the holder's own words when another process still has it after WAIT
     seconds (None: as long as it takes). The holder's words (WHO, the PID, since when) are
     written into the lock file. The lock goes with the process, however it ends. A
@@ -221,7 +240,7 @@ def held(path, who, wait=None):
     change: every writer of a state file takes it around its load, act and save."""
     lock_path = path + ".lock"
     os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
-    with open(os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as lock:
+    with open(_lock_file(lock_path), "r+") as lock:
         if wait is None:
             fcntl.flock(lock, fcntl.LOCK_EX)
         else:

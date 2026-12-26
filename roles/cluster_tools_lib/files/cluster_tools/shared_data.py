@@ -102,7 +102,6 @@ read is no round that removed what was due (roles/prometheus rules cluster-bot.y
 Python 3.9 or newer, standard library only.
 """
 
-import fcntl
 import hashlib
 import http.client
 import ipaddress
@@ -122,6 +121,7 @@ from contextlib import contextmanager
 from . import bot_serve, cleanup, config, enforcement, logins, proc, prometheus, shared_data_adopt
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
+from .files import held as held_alone
 from .files import write_atomic, write_textfile
 from .prom import key, render
 
@@ -137,6 +137,9 @@ STARTED_BY = 2 * START_TIMEOUT
 # The bot gives up on a listing after 120 s, and the command it started would go on
 # reading a disk that is already behind: it ends itself before that.
 LIST_LIMIT = 100
+# The longest wait for the ledger, which an adoption or a removal holds while it goes through
+# its files: a request of the bot's waits no longer than a listing does.
+LEDGER_WAIT = 3600
 # The clock of the hosts' open watch (roles/shared_data_watch), and how long a host may go
 # unheard: ten of its saves, past a restart and a missed scrape.
 WATCH = "watch"
@@ -274,13 +277,15 @@ def path_of(cfg, kind, name):
 
 
 @contextmanager
-def ledger(cfg):
+def ledger(cfg, wait=None):
     """The ledger ({"kind/name": entry}), changed in place and written at the end, under
-    one lock for the whole read, change and write; nothing is written on an error."""
+    one lock for the whole read, change and write; nothing is written on an error. The lock is
+    the service's alone, and Unanswered after WAIT seconds (LEDGER_WAIT) without it."""
     path = cfg["ledger"]
-    fd = os.open(path + ".lock", os.O_RDONLY | os.O_CREAT, 0o644)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    wait = LEDGER_WAIT if wait is None else wait
+    with held_alone(path, "shared-data", wait) as holder:
+        if holder:
+            raise Unanswered(f"the ledger of the shared data was in use for {wait} s: {holder}")
         try:
             with open(path) as f:
                 doc = json.load(f)
@@ -288,8 +293,6 @@ def ledger(cfg):
             doc = {}
         yield doc
         write_atomic(path, json.dumps(doc, indent=1, sort_keys=True) + "\n")
-    finally:
-        os.close(fd)
 
 
 def read_ledger(cfg):
@@ -394,8 +397,7 @@ def one_listing(cfg):
     before = signal.signal(signal.SIGALRM, stop)
     signal.alarm(LIST_LIMIT)
     try:
-        with open(cfg["ledger"] + ".list.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with held_alone(cfg["ledger"] + ".list", "shared-data list"):
             yield
     finally:
         signal.alarm(0)
@@ -524,7 +526,7 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
         raise Error("the size is 1 byte or more")
     settle(cfg, now)
     used = sum(measured(cfg, read_ledger(cfg), now - MEASURED_WITHIN).values())
-    with ledger(cfg) as doc:
+    with ledger(cfg, LIST_LIMIT) as doc:
         # Downloads still running count with what they may grow to.
         coming = sum(e.get("max_bytes", 0) for e in doc.values() if e.get("state") == "fetching")
         if used + coming + limit > cfg["budget"]:

@@ -56,6 +56,19 @@
     group: "{{ shared_space_writer }}"
     mode: "0755"
 
+# Whoever may read a lock may hold it, and every change to the ledger waits for these two. The
+# command makes them so too (cluster_tools.files.held).
+- name: Keep the ledger's locks the writer's alone
+  ansible.builtin.file:
+    path: "{{ _shared_space_data_ledger_dir }}/{{ item }}"
+    state: touch
+    owner: "{{ shared_space_writer }}"
+    group: "{{ shared_space_writer }}"
+    mode: "0600"
+    access_time: preserve
+    modification_time: preserve
+  loop: [ledger.json.lock, ledger.json.list.lock]
+
 # Each listing's stamp, which said the bot's cleanup ran even when it failed after the
 # listing: the bot's round records its own success now (cluster_bot.rounds).
 - name: Remove the stamp of the bot's listings

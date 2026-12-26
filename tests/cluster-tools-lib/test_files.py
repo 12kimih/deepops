@@ -183,6 +183,25 @@ class Made(unittest.TestCase):
         self.assertEqual(os.stat(self.elsewhere / "x").st_ctime_ns, before)
 
 
+class Held(unittest.TestCase):
+    def test_a_lock_root_makes_is_the_state_directorys_owners(self):
+        """Or the runs of the account whose state it is could not open it."""
+        with tempfile.TemporaryDirectory() as d, swaps.given() as given:
+            owner = os.stat(d)
+            with mock.patch.object(os, "geteuid", return_value=0), files.held(f"{d}/state", "x") as holder:
+                self.assertEqual(holder, "")
+            self.assertEqual(given, [], "the same owner already")
+            other = os.stat_result([*owner[:4], owner.st_uid + 1, *owner[5:10]])
+            real = os.stat
+            with (
+                mock.patch.object(os, "geteuid", return_value=0),
+                mock.patch.object(os, "stat", lambda p, **k: other if p == d else real(p, **k)),
+                files.held(f"{d}/state", "x"),
+            ):
+                pass
+            self.assertEqual(given, [real(f"{d}/state.lock").st_ino])
+
+
 class TextfileTests(unittest.TestCase):
     """write_textfile writes the live textfile and its kept copy; read_textfile falls back
     to the copy when the live one is gone (after a boot, before roles/textfile_keep's
