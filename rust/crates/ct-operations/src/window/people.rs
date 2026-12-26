@@ -235,18 +235,12 @@ impl Run<'_> {
         let Some(jobs) = self.jobs()? else {
             return Ok(());
         };
-        self.state.set(Key::Looked, now.0);
+        // Slurm may have taken its time: from here on the clock is asked again.
+        self.state.set(Key::Looked, Moment::now().0);
         self.know_members();
-        let point = if now.0 >= self.start.0 - self.config.told_again {
-            "day"
-        } else {
-            "set"
-        };
-        let mut messages: IndexMap<String, (String, &About, String)> = IndexMap::new();
+        let mut made: Vec<(String, &About, String)> = Vec::new();
         let mut add = |login: &str, about: &'static About, text: String| {
-            let (start, kind) = (&self.config.start, about.kind);
-            let key = format!("{start}|{point}|{kind}|{login}");
-            messages.insert(key, (login.to_owned(), about, text));
+            made.push((login.to_owned(), about, text));
         };
         // What a work tells of its own jobs says their cancel too: one fact, told once.
         let mut spoken: HashSet<String> = HashSet::new();
@@ -267,6 +261,18 @@ impl Run<'_> {
                 add(login, &CANCEL, text);
             }
         }
+        let now = Moment::now();
+        let point = if now.0 >= self.start.0 - self.config.told_again {
+            "day"
+        } else {
+            "set"
+        };
+        let keyed = made.into_iter().map(|message| {
+            let (login, about, _) = &message;
+            let (start, kind) = (&self.config.start, about.kind);
+            (format!("{start}|{point}|{kind}|{login}"), message)
+        });
+        let messages: IndexMap<String, (String, &About, String)> = keyed.collect();
         // Each is an event with a date: told once at each point, and for good.
         let memory = Memory {
             clear: None,
