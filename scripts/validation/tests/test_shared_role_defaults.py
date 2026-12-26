@@ -96,6 +96,9 @@ DEFINED_TEST = re.compile(r"\b([a-z_][a-z0-9_]*)\s+is\s+(?:not\s+)?(?:defined|un
 ROLE_READS_OK = {
     # runai finds a GPU Operator release some other play installed (FALLBACK_OK).
     ("runai", "gpu_operator_release_name"),
+    # The order of the site's QoS goes by the partitions the site names; where it names
+    # none, the role's one partition takes every QoS and says nothing of their order.
+    ("cluster_tools", "slurm_partitions"),
 }
 # Plays that read a role default without its role, where the fallback they write is
 # that default.

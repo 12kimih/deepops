@@ -386,6 +386,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Who is in which account, with a member's own limits, comes from the people roster
 # (slurm_accounting_users below, merged into the file's users).
 #slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"  # example
+# The order every list shows its QoS in: priority, or partitions (those of the first
+# partition first, by priority among them).
+#slurm_qos_order: priority
 #slurm_accounting_users: "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"  # example
 
 # --- Keeping server-specific settings out of git -----------------------------
@@ -839,7 +842,7 @@ hpcsdk_install_in_path: false
 # This cluster's own defaults for the commands' options, {command: {option: value}}; the
 # command line still has the last word, -a shows what they hide.
 #cluster_tools_command_defaults:  # example
-#  sq: {users: false, view: gpus}
+#  sq: {users: false, view: gpus, pool_order: nodes}
 # One read of Slurm's nodes, partitions and jobs for everyone on a host, reused for this
 # many seconds (a socket-started service, cluster_tools.slurm_share), so people watching
 # `sq` together cost slurmctld what one does; 0 none.

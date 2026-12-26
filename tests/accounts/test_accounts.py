@@ -42,7 +42,30 @@ OTHER_ACCOUNT_TASKS = {
 class QosOrder(unittest.TestCase):
     def test_the_first_served_first_and_ties_as_the_file_lists_them(self):
         qos = {"low": {"priority": 10}, "high_b": {"priority": 90}, "none": None, "high_a": {"priority": 90}}
-        self.assertEqual(accounts.qos_by_priority(qos), ["high_b", "high_a", "low", "none"])
+        self.assertEqual(accounts.qos_in_order(qos), ["high_b", "high_a", "low", "none"])
+
+    def test_by_partition_each_stands_by_the_first_that_takes_it(self):
+        from ansible.errors import AnsibleFilterError
+
+        qos = {name: {"priority": n} for name, n in (("low", 10), ("high", 20), ("lab", 30), ("long", 10), ("medium", 20),
+                                                     ("short", 30), ("urgent", 40), ("unused", 90))}  # fmt: skip
+        partitions = [
+            {"PartitionName": "cpu", "AllowQos": "short,medium,long,urgent"},
+            {"PartitionName": "gpu", "AllowQos": ["high", "low", "urgent"]},
+            {"PartitionName": "new", "allowqos": "lab, high,low,urgent"},
+        ]
+        self.assertEqual(
+            accounts.qos_in_order(qos, partitions, "partitions"),
+            ["urgent", "short", "medium", "long", "high", "low", "lab", "unused"],
+        )
+        self.assertEqual(accounts.qos_in_order(qos, partitions)[:2], ["unused", "urgent"], "by priority")
+        # Without AllowQos, or with ALL, a partition takes every one: priority alone then.
+        for all_of_them in ({}, {"AllowQos": "ALL"}):
+            self.assertEqual(
+                accounts.qos_in_order(qos, [all_of_them], "partitions"), accounts.qos_in_order(qos)
+            )
+        with self.assertRaisesRegex(AnsibleFilterError, "slurm_qos_order"):
+            accounts.qos_in_order(qos, [], "name")
 
 
 class SiteNumbers(unittest.TestCase):
