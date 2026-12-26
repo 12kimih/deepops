@@ -206,15 +206,19 @@ CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")
 # read 2026-12-26); until then a client that tells nobody refuses it. Not here, for they
 # reach a person: conversations.open and .invite, views.*, chat.postEphemeral and
 # .scheduleMessage, files.*, reminders.add, and more with each year. The posts and edits
-# (POSTS) go by their place and what they say.
+# (POSTS) and the canvases (CANVASES) go by their place and what they say.
 REACHES_NOBODY = frozenset({
     "apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add",
-    "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit",
-    "chat.delete", "chat.getPermalink", "conversations.canvases.create", "conversations.history",
+    "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "chat.delete",
+    "chat.getPermalink", "conversations.history",
     "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose",
     "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail",
 })  # fmt: skip
 POSTS = {"chat.postMessage", "chat.update"}
+CANVASES = {"canvases.create", "canvases.edit", "conversations.canvases.create"}
+# A mention in a canvas's Markdown of whom it is not a channel of (![](@U...); a channel is
+# ![](#C...)), as the call's JSON holds it.
+CANVAS_MENTION = re.compile(r"!\[[^\]]*\]\(@")
 # What the client itself gives a post or an edit. Another parameter may make a name in the
 # text a mention (link_names, parse) or carry a text of its own (markdown_text).
 POST_PARAMS = {
@@ -262,7 +266,7 @@ def reaches_person(method, params, spared=frozenset()):
     """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel:
     every one that is not known not to. A post or an edit reaches one unless its place is a
     channel and it mentions nobody but SPARED (a mention rings wherever it stands, a group's
-    and everyone's as a person's; mentioned()); a canvas's access, where it is given to
+    and everyone's as a person's; mentioned()); a canvas alike, and its access, where it is given to
     members by ID; any other, unless it is one of REACHES_NOBODY."""
     if method in POSTS:
         if not CHANNEL.fullmatch(params.get("channel") or "") or not POST_PARAMS.issuperset(params):
@@ -272,6 +276,10 @@ def reaches_person(method, params, spared=frozenset()):
         except ValueError:
             return True
         return not mentioned({"text": params.get("text") or "", **said}) <= spared
+    if method in CANVASES:
+        written = f"{params.get('document_content') or ''}{params.get('changes') or ''}"
+        placed = method == "canvases.edit" or CHANNEL.fullmatch(params.get("channel_id") or "")
+        return not placed or bool(CANVAS_MENTION.search(written))
     if method == "canvases.access.set":
         return bool(params.get("user_ids"))
     return method not in REACHES_NOBODY
@@ -1194,6 +1202,7 @@ def own(slack):
         me = slack.call("auth.test")
         bot_id = me.get("bot_id") or ""
         slack._own_user = me.get("user_id") or ""  # the bot's user (own_user())
+        slack._workspace = (me.get("url") or "", me.get("team_id") or "")  # canvas_link()
         app_id = (slack.call("bots.info", bot=bot_id).get("bot") or {}).get("app_id", "") if bot_id else ""
         ids = slack._own = (bot_id, app_id)
     return ids
@@ -1204,6 +1213,14 @@ def own_user(slack):
     bot did (a bookmark's last_updated_by_user_id)."""
     own(slack)
     return slack._own_user
+
+
+def canvas_link(slack, canvas_id):
+    """The address a canvas opens under in Slack, for a link in a message; "" where Slack
+    did not say the workspace's."""
+    own(slack)
+    url, team = slack._workspace
+    return f"{url.rstrip('/')}/docs/{team}/{canvas_id}" if url and team else ""
 
 
 def is_own(message, ids):

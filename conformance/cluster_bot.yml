@@ -16,6 +16,9 @@ upstreams:
       - {url: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/, title: "Bolt for Python: Acknowledging requests", read: 2026-12-15}
       - {url: https://docs.slack.dev/apis/events-api/using-socket-mode/, title: Using Socket Mode, read: 2026-12-15}
       - {url: https://docs.slack.dev/reference/methods/conversations.canvases.create, title: "conversations.canvases.create: scopes, errors", read: 2026-12-26}
+      - {url: https://docs.slack.dev/reference/methods/canvases.create, title: "canvases.create: a canvas in a channel's tabs, warnings", read: 2026-12-26}
+      - {url: https://docs.slack.dev/surfaces/canvases, title: "Canvases: Markdown, the limits of a table and of a change", read: 2026-12-26}
+      - {url: https://docs.slack.dev/reference/block-kit/blocks/table-block, title: "Table block: its limits in a message", read: 2026-12-26}
       - {url: https://docs.slack.dev/reference/methods/conversations.open, title: "conversations.open: scopes", read: 2026-12-26}
       - {url: https://slack.com/help/articles/205239997, title: "Slack Help: tabs in channels (who may add, remove and reorder them)", read: 2026-12-26}
       - {url: https://github.com/slackapi/bolt-python/releases/tag/v1.31.1, title: "slack-bolt 1.31.1 release notes (token rotation with OAuth settings: not used here)", read: 2026-12-15}
@@ -35,7 +38,12 @@ upstreams:
         kind: other
         text: 'A channel''s canvas needs the canvases:write scope and, in a private channel, the app invited; "restricted_action" is "User does not have permission to perform this action". A channel whose managers "restrict editing to only Channel Managers" (its Settings, "Choose who can add, remove, and reorder tabs"; everyone by default) answers it to the bot, while canvases.delete still works there (observed 2026-12-26, conversations.info properties.who_can_manage_tabs "managers"): a canvas is never deleted to be made again in one.'
         source: https://docs.slack.dev/reference/methods/conversations.canvases.create
-        code: [roles/cluster_bot/files/cluster_bot/channels.py#restricted_action, roles/cluster_bot/files/cluster_bot/channels.py#who_can_manage_tabs, tests/cluster-bot/test_channels.py]
+        code: [roles/cluster_bot/files/cluster_bot/canvases.py#restricted_action, roles/cluster_bot/files/cluster_bot/canvases.py#who_can_manage_tabs, tests/cluster-bot/test_channels.py]
+      - id: a-list-in-a-canvas
+        kind: other
+        text: 'A canvas beside the channel''s own is canvases.create with channel_id, which adds it to that channel''s tabs with write permissions (then made read-only, canvases.access.set); a canvas made and not shown answers ok with the warning failed_adding_canvas_to_tab. "Canvas tables have a limit of 300 cells per table", the markdown 1 MiB a change, headings h1 to h3. A message holds a table of at most 100 rows and 10,000 characters.'
+        source: https://docs.slack.dev/surfaces/canvases
+        code: ['roles/cluster_bot/files/cluster_bot/canvases.py#MAX_CELLS = 300', 'roles/cluster_bot/files/cluster_bot/canvases.py#failed_adding_canvas_to_tab', tests/cluster-bot/test_canvases.py]
       - id: a-dm-needs-its-scope
         kind: other
         text: 'conversations.open, the one way to a DM channel the tools use, takes channels:manage, groups:write, im:write or mpim:write for a bot token, none of which the app of a cluster that tells nobody is given; the client refuses the call, a message to a DM or a member or with a mention of one, and every method not known to reach no person, before Slack is asked.'
