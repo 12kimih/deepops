@@ -77,15 +77,17 @@ def name_of(uid):
 
 
 def unnamed(user):
-    """Whether USER (name_of's answer) is a number that stands for a login nobody gave: whose
-    it is is not known, so no rule may act on it (an exempt login is known by its name).
+    """Whether USER (name_of's answer, or Slurm's) stands for a login nobody gave: whose it is
+    is not known, so no rule may act on it (an exempt login is known by its name). A number,
+    as Slurm writes one too that it has no name for (uid_to_string of its
+    src/common/uid.c), or nothing.
 
     Why there is none cannot be told here. Python's KeyError, the errno of getpwuid_r and
     nss_sss itself say "no such account" for one the directory has never heard of and for
     one it holds while sssd is out of reach alike (2026-12-26, sssd's directory hidden
     from a process: NSS_STATUS_NOTFOUND, errno 0), and sssd does so for one it has not
     cached while its server is away. A login of digits alone is none useradd(8) makes."""
-    return user.isdigit()
+    return not user or user.isdigit()
 
 
 def home_owner(path, first=None, last=None, services=None):

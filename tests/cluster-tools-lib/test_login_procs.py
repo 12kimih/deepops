@@ -99,7 +99,12 @@ class Sample(unittest.TestCase):
             with mock.patch.object(login_procs, "home_of", lambda uid: str(home) if uid == 1003 else None):
                 got = login_procs.sample(1003, d)
             with mock.patch.object(login_procs, "home_of", lambda uid: None):
-                self.assertFalse(login_procs.editor_server(str(Path(d, "32")), 1003), "no home known")
+                self.assertTrue(
+                    login_procs.editor_server(str(Path(d, "32")), 1003), "no home known: it may be"
+                )
+                self.assertFalse(
+                    login_procs.editor_server(str(Path(d, "37")), 1003), "never an editor's program"
+                )
         kept = {p["pid"] for p in got.values() if p["keep"]}
         self.assertEqual(kept, {30, 31, 32, 33})
         self.assertEqual({p["pid"] for p in got.values() if not p["keep"]}, {34, 35, 36, 37, 38, 39, 40, 41})

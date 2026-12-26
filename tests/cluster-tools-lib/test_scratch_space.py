@@ -267,6 +267,12 @@ class Cleanup(Base):
                          {"user_name": "bob", "job_state": ["PENDING"]}]}  # fmt: skip
         with mock.patch.object(ss.slurm, "load", return_value=jobs):
             self.assertEqual(ss.Host().running_users(), {"alice"})
+        # What Slurm writes for a user the directory did not answer it: anybody's job.
+        for unnamed in ("", "1001"):
+            jobs["jobs"].append({"user_name": unnamed, "job_state": ["RUNNING"]})
+            with mock.patch.object(ss.slurm, "load", return_value=jobs):
+                self.assertIsNone(ss.Host().running_users(), unnamed)
+            jobs["jobs"].pop()
 
     def test_a_collaboration_folders_file_waits_for_any_members_job(self):
         old = self.file("projects/vision/shared.bin", 70)

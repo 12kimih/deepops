@@ -123,14 +123,17 @@ def home_of(uid):
 def editor_server(base, uid):
     """Whether the process at BASE (/proc/<pid>) of UID is an editor's server: its
     executable, by the path its exe link gives, is an EDITOR_PROGRAM inside one of
-    EDITOR_DIRS in UID's home. False where the link or the home cannot be read: judged
-    as any other."""
+    EDITOR_DIRS in UID's home. False where the link cannot be read: judged as any other.
+    True for an EDITOR_PROGRAM of an account whose home the host cannot tell (the directory
+    does not answer): it may be one, and a server that is ended takes its person's work."""
     try:
         exe = os.readlink(os.path.join(base, "exe")).removesuffix(" (deleted)")  # replaced since it started
     except OSError:
         return False
-    home = home_of(uid) if os.path.basename(exe) == EDITOR_PROGRAM else None
-    return bool(home) and accounts.in_home(exe, home, EDITOR_DIRS)
+    if os.path.basename(exe) != EDITOR_PROGRAM:
+        return False
+    home = home_of(uid)
+    return home is None or accounts.in_home(exe, home, EDITOR_DIRS)
 
 
 def device_of(path):

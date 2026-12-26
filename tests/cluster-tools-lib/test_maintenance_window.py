@@ -1505,8 +1505,9 @@ class Works(Base):
             with self.subTest(seconds=seconds, stuck=stuck):
                 self.w.told, self.w.stuck = [], {2001} if stuck else set()
                 self.w.sessions, self.w.dying = (
-                    [(2001, "alice"), (2003, "admin1")],
-                    {2001: seconds, 2003: 999},
+                    # 2004: no name, as the directory does not answer: it may be admin1's own
+                    [(2001, "alice"), (2003, "admin1"), (2004, "2004")],
+                    {2001: seconds, 2003: 999, 2004: 999},
                 )
                 run, _ = self.started([self.private()])
                 began = self.w.t

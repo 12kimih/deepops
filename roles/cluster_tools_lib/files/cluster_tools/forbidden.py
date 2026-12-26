@@ -149,7 +149,7 @@ def act(mode, rule, found, end_one, log):
     if news:
         said |= news
         log(
-            f"{rule}: nothing ended of UID {', '.join(sorted(news, key=int))}: no name here"
+            f"{rule}: nothing ended of UID {', '.join(sorted(news))}: no name here"
             " (the directory does not answer, or the account is gone)"
         )
 
