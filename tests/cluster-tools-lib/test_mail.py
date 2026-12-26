@@ -60,6 +60,27 @@ class Mail(unittest.TestCase):
         kinds = [p.get_content_type() for p in msg.walk() if not p.is_multipart()]
         self.assertEqual(kinds, ["text/plain", "text/html", "application/octet-stream"])
 
+    def test_every_recipient_is_read_back_whatever_its_name_and_however_long_the_list(self):
+        """As the mail leaves: smtplib writes it with its own line ends. A name in Hangul and one
+        whose comma ends a line, at every length around it."""
+        import email
+        from email import policy
+
+        for length in range(1, 70):
+            people = [("김 철수", "a@example.org"), ("n" * length, "b@example.org"),
+                      ("Lee, Ann", "c@example.org"), ("", "d@example.org"), ("박" * 10, "e@example.org")]  # fmt: skip
+            to = [f'"{name}" <{address}>' if name else address for name, address in people]
+            msg = mail.build("s", "보낸이 <x@example.org>", to, "t")
+            for ends in ("\n", "\r\n"):
+                raw = msg.as_bytes(policy=msg.policy.clone(linesep=ends))
+                with self.subTest(length=length, ends=ends):
+                    read = email.message_from_bytes(raw, policy=policy.default)
+                    self.assertEqual([(a.display_name, a.addr_spec) for a in read["To"].addresses], people)
+                    self.assertEqual(read["From"].addresses[0].display_name, "보낸이")
+                    head = raw.split(2 * ends.encode())[0].split(ends.encode())
+                    self.assertLessEqual(max(map(len, head)), 79, "a line's 78 and its comma")
+                    self.assertEqual([line for line in head if not line.strip()], [])
+
     def test_the_login_goes_only_after_the_encryption(self):
         msg = mail.build("s", "a@example.org", ["b@example.org"], "t")
         for security, steps in (

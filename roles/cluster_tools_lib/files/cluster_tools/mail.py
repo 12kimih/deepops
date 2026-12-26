@@ -17,6 +17,7 @@ encrypted. Python 3.9 or newer, standard library only.
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.policy import EmailPolicy
 
 from .config import ConfigError
 
@@ -32,6 +33,23 @@ class Refused(OSError):
             f"{who} ({code} {text.decode(errors='replace')})" for who, (code, text) in sorted(refused.items())
         )
         super().__init__(f"the mail server refused {', '.join(said)}; the others have the mail")
+
+
+class _EachAddress(EmailPolicy):
+    """The standard policy, but a header of several addresses is written with each on a line of
+    its own. Python before 3.11.9 folds such a list as one text (CVE-2025-1795): beside a name
+    that is not ASCII, a comma that ends a line became an encoded word, which parts no
+    addresses, so two recipients read as one."""
+
+    def fold_binary(self, name, value):
+        fold = super().fold_binary
+        groups = getattr(value, "groups", ())  # each address is one, of itself alone
+        if len(groups) < 2:
+            return fold(name, value)
+        each = [fold(name, self.header_factory(name, str(group))) for group in groups]
+        end = self.linesep.encode()
+        addresses = (one[len(name) + 1 :].strip() for one in each)
+        return name.encode() + b": " + (b"," + end + b" ").join(addresses) + end
 
 
 def check(smtp, where):
@@ -52,7 +70,7 @@ def sender(cfg):
 
 def build(subject, sender, recipients, text, page="", attachments=()):
     """The message; ATTACHMENTS: (file name, maintype, subtype, bytes) each."""
-    msg = EmailMessage()
+    msg = EmailMessage(policy=_EachAddress())
     msg["Subject"], msg["From"], msg["To"] = subject, sender, ", ".join(recipients)
     msg.set_content(text)
     if page:
