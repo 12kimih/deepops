@@ -332,6 +332,11 @@ upstreams:
         source: https://slurm.schedmd.com/prolog_epilog.html
         code: [roles/slurm/tasks/jobs.yml, roles/slurm/vars/main.yml#_slurm_jobs_oldest, plugins/filter/slurm_conf.py#slurm_jobs_unmet, plugins/filter/slurm_conf.py#slurm_conf_policy]
         verdict: conforms
+      - id: cpu-job-license
+        text: 'A QoS limit on cpu counts every job of the QoS. A license counts as a TRES (license/NAME) once AccountingStorageTRES lists it, and MaxTRESPerUser holds it, so jobs without GPUs carry one license a CPU where GPU jobs run on their QoS too. One job over the limit is refused at submission under DenyOnLimit, the next waits (QOSMaxLicensePerUser), and a GPU job of any CPUs counts nothing. No shape of job tried got more CPUs than its licenses (26.05.6 and 26.11.1). A waiting job''s QoS and licenses may be changed; a running one''s QoS may not ("Job is no longer pending execution", 26.05.6 and 26.11.1).'
+        source: https://slurm.schedmd.com/accounting.html
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#cpus_held, roles/slurm/templates/etc/slurm/job_submit.lua.j2#counts_cpus]
+        verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5

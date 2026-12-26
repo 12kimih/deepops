@@ -24,6 +24,26 @@ def running(job_id, user, nodes, gres_detail, state="RUNNING", **extra):
             "array_task_id": {"set": False}, "array_task_string": "", **extra}  # fmt: skip
 
 
+class Undeclared(unittest.TestCase):
+    def test_what_no_file_of_the_site_declares_is_named(self):
+        """Slurm's own QoS came back at a restart and people were shown it (2026-12-26)."""
+        have = {"qos": "normal\nlow\nhigh\n", "account": "root\ncpu\ncpu\nold\n", "cluster": "c\n"}
+        declared = {"qos": ["low", "high"], "accounts": ["root", "cpu"], "clusters": ["c", "d"]}
+        text = metrics.undeclared(declared, run=lambda *cmd: have[cmd[3]])
+        self.assertEqual(
+            [line for line in text.splitlines() if line[0] != "#"],
+            ['slurm_accounting_undeclared{kind="qos",name="normal"} 1',
+             'slurm_accounting_undeclared{kind="account",name="old"} 1'],
+        )  # fmt: skip
+
+    def test_a_database_that_does_not_answer_costs_no_other_metric(self):
+        def down(*_cmd):
+            raise metrics.slurm.Failed("sacctmgr: no")
+
+        self.assertEqual(metrics.undeclared({"qos": ["low"]}, run=down), "")
+        self.assertEqual(metrics.undeclared({}), "", "no file declares any")
+
+
 class TextfileTests(unittest.TestCase):
     def test_one_series_per_allocated_gpu_and_per_node_type(self):
         jobs = {"jobs": [

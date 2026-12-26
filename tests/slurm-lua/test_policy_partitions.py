@@ -223,6 +223,8 @@ class PolicyPartitions(unittest.TestCase):
         code, out = check(qos_licenses={"high": "high"})
         self.assertNotEqual(code, 0, out)
         self.assertIn("slurm_conf.Licenses does not declare: high", out)
+        self.assertEqual(check({"Licenses": "cpu:100000"}, cpu_job_license="cpu")[0], 0)
+        self.assertIn("does not declare: cpu", check(cpu_job_license="cpu")[1])
 
     def test_time_tiers_end_open(self):
         good = [{"qos": "short", "max": "1-00:00:00"}, {"qos": "long"}]

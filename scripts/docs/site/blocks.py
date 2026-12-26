@@ -346,14 +346,19 @@ def partitions_hardware(data):
 def _qos_how(q, longest):
     """How a job gets QoS Q: by its time limit (LONGEST: the longest one the other steps
     take, in seconds), as the GPU partitions' default, or named with --qos (by the people
-    it is granted to alone)."""
+    it is granted to alone); both ways where GPU jobs run on a QoS of the CPU jobs' too."""
     step = q["by_time"]
     if step and step["max_seconds"] is None:
-        return f"`--time`이 {_span(longest)}보다 긴 CPU 잡" if longest else "CPU 잡"
-    if step:
-        return f"`--time`이 {_span(step['max_seconds'])} 이하인 CPU 잡" + (
+        said = f"`--time`이 {_span(longest)}보다 긴 CPU 잡" if longest else "CPU 잡"
+    elif step:
+        said = f"`--time`이 {_span(step['max_seconds'])} 이하인 CPU 잡" + (
             " (`--time`을 지정하지 않은 잡 포함)" if step["first"] else ""
         )
+    if step:
+        if q.get("max_gpu_seconds"):
+            named = f"`--qos={q['name']}` 옵션을 지정한 GPU 잡"
+            said += ", " + (_qos_how({**q, "by_time": None}, longest) if q["gpu_default"] else named)
+        return said
     if q["gpu_default"]:
         return "GPU 파티션에서 `--qos`를 지정하지 않은 잡"
     return f"`--qos={q['name']}` 옵션을 지정한 잡" + (" (승인받은 사용자만)" if q["own"] else "")
@@ -382,8 +387,14 @@ def qos_table(data):
             ", ".join(f"`{p}`" for p in r["preempt"]) or "없음",
             _span(r["max_wall_seconds"]) if r["max_wall_seconds"] else "파티션 한도",
         ]
+        shared = r.get("max_gpu_seconds")  # jobs with and without GPUs both run on it
+        if shared and shared != r["max_wall_seconds"]:
+            cells[-1] = f"CPU 잡 {cells[-1]}, GPU 잡 {_span(shared)}"
         if cpus:
-            cells.append(f"{r['max_cpus_per_person']:,}개" if r["max_cpus_per_person"] is not None else "-")
+            only = " (CPU 잡만 집계)" if shared and r.get("cpus_of_cpu_jobs") else ""
+            cells.append(
+                f"{r['max_cpus_per_person']:,}개{only}" if r["max_cpus_per_person"] is not None else "-"
+            )
         if once:
             n, group = r["running_per_person"], r["shares_license"]
             cells.append(
@@ -394,6 +405,7 @@ def qos_table(data):
                     if len(group) < 2
                     else f"{', '.join(f'`{g}`' for g in group)} 합산 {n}개"
                 )
+                + (" (GPU 잡만 집계)" if n and shared else "")
             )
         cells.append(_qos_how(r, longest))
         lines.append("| " + " | ".join(cells) + " |")

@@ -84,6 +84,27 @@ def gpu_limits(qos):
     return {_gpu_type(k): v for k, v in total.items() if _gpu_type(k)}
 
 
+def current(qos_data, jobs_data, renamed):
+    """(QOS_DATA, JOBS_DATA) with each QoS the site RENAMED ({old: new}, the rules file's
+    qos_renamed) under its new name: an old one stays in Slurm until its last job has
+    ended, and is no QoS a person may use or need know. Neither is changed itself."""
+    if not renamed:
+        return qos_data, jobs_data
+    if qos_data:
+        kept = []
+        for q in qos_data.get("qos") or []:
+            if q["name"] in renamed:
+                continue
+            preempt = q.get("preempt") or {}
+            left = [n for n in preempt.get("list") or [] if n not in renamed]
+            kept.append({**q, "preempt": {**preempt, "list": left}} if preempt else q)
+        qos_data = {**qos_data, "qos": kept}
+    if jobs_data:
+        jobs = [{**j, "qos": renamed[j["qos"]]} if j.get("qos") in renamed else j for j in jobs_data["jobs"]]
+        jobs_data = {**jobs_data, "jobs": jobs}
+    return qos_data, jobs_data
+
+
 def classes(qos_data):
     """{QoS: {"priority", "high", "limits", "team"}} from sacctmgr's JSON, or {} without
     it. A QoS is high when its priority is above the lowest any QoS has (the tier that may
@@ -210,8 +231,9 @@ def person_limits(who, jobs_data, load, cfg):
     the partitions' own QoS's and each account's MaxJobs. A license the submit filter puts on
     a QoS's jobs (CFG's qos_licenses) is a count of those QoS's jobs together. LOAD reads
     Slurm (slurm.load), JOBS_DATA its jobs."""
+    qos_data, jobs_data = current(load("qos"), jobs_data, cfg.get("qos_renamed"))
     model = build(
-        load("qos"), load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
+        qos_data, load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
     )
     held = [j for j in (jobs_data or {}).get("jobs", [])
             if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
@@ -227,7 +249,9 @@ def person_limits(who, jobs_data, load, cfg):
     def tres(where, limits, jobs):
         for key, limit in _in_order(limits):
             used = sum(_tres_count(key, slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
-            if key.startswith("license/"):
+            if key == _cpu_key(cfg):  # the CPUs of the jobs without GPUs alone
+                add(where, WHAT["cpu"], used, limit)
+            elif key.startswith("license/"):
                 group = [n for n in licensed.get(key, []) if n in names]
                 if group:
                     add(f"QoS {', '.join(group)}", JOBS, used, limit)
@@ -260,6 +284,12 @@ def person_limits(who, jobs_data, load, cfg):
         if a["running_limit"] is not None:
             add(a["account"], JOBS, a["running"], a["running_limit"])
     return out
+
+
+def _cpu_key(cfg):
+    """The TRES that counts the CPUs of the jobs without GPUs, where the submit policy puts a
+    license on each (CFG's cpu_job_license): a QoS that GPU jobs run on too caps those so."""
+    return f"license/{cfg['cpu_job_license']}" if cfg.get("cpu_job_license") else None
 
 
 def _partition_qos(parts_data, show_all=False):
@@ -326,6 +356,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     WHO's caps in its accounts. A partition's own QoS is no
     row: it is not submitted against, and its limits are listed with its partitions."""
     cfg = cfg or {}
+    qos_data, jobs_data = current(qos_data, jobs_data, cfg.get("qos_renamed"))
     mine, granted, defaults = set(), set(), {}
     for a in assoc_data.get("associations", []):
         names = set(a.get("qos") or [])
@@ -414,6 +445,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         "qos": rows,
         "partitions_shown": bool(parts_data) and restricted,
         "partition_qos": partition_qos,
+        "cpu_key": _cpu_key(cfg),
     }
 
 
@@ -486,10 +518,11 @@ def show(t, model, only_mine=False):
     return "\n".join(out).rstrip() + "\n\n"
 
 
-def _per_person(tres):
+def _per_person(tres, cpu_key=None):
     """TRES limits a person reads: a license is how the site holds a QoS to some jobs at a
-    time, not something a job asks for."""
-    return {k: v for k, v in tres.items() if not k.startswith("license/")}
+    time, not something a job asks for; but CPU_KEY (_cpu_key) is so many CPUs."""
+    out = {k: v for k, v in tres.items() if not k.startswith("license/")}
+    return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out
 
 
 def facts(model):
@@ -502,8 +535,10 @@ def facts(model):
                           (f"at most {tres_words(limits)} per person.", "sub")])  # fmt: skip
     for r in model["qos"]:
         pu, parts = r["per_user"], []
-        if tres := _per_person(pu["tres"]):
-            parts.append(f"at most {tres_words(tres, r.get('threads', 1))} per person")
+        cpu_key = model.get("cpu_key")
+        if tres := _per_person(pu["tres"], cpu_key):
+            alone = " in jobs without GPUs" if cpu_key in pu["tres"] else ""
+            parts.append(f"at most {tres_words(tres, r.get('threads', 1))}{alone} per person")
         if pu["running_jobs"] is not None:  # 0 is a limit too: none may run
             parts.append(_jobs(pu["running_jobs"], "running"))
         if pu["submitted_jobs"] is not None:
@@ -528,7 +563,7 @@ def facts(model):
 
 def site_config():
     """What the cluster_tools role renders for qos (the rules file): job_accounts, those the
-    site's jobs are charged to; {} where the file is not there or cannot be read (every
+    site's jobs are charged to, and qos_renamed, the old names of QoS still in Slurm; {} where the file is not there or cannot be read (every
     account then)."""
     try:
         return rules.load_config()

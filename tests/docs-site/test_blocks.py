@@ -1002,6 +1002,26 @@ class FromTheData(unittest.TestCase):
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), qos=[]), "qos:table")
 
+    def test_the_qos_table_says_what_a_qos_of_both_kinds_of_jobs_gives_each(self):
+        base = {"preempt": [], "own": False, "cpus_of_cpu_jobs": True, "partitions": ["p", "g"]}
+        rows = [
+            {**base, "name": "low", "tier": 1, "max_wall_seconds": 30 * 86400, "max_gpu_seconds": 86400,
+             "max_cpus_per_person": 1024, "shares_license": [], "running_per_person": None,
+             "by_time": {"max_seconds": None, "first": False}, "gpu_default": True},
+            {**base, "name": "high", "tier": 2, "max_wall_seconds": 86400, "max_gpu_seconds": 86400,
+             "max_cpus_per_person": 256, "shares_license": ["high"], "running_per_person": 1,
+             "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
+        ]  # fmt: skip
+        self.assertEqual(
+            blocks.body(dict(self.data(), qos=rows), "qos:table").splitlines()[2:],
+            [
+                "| `low` | `p`, `g` | 1 | 없음 | CPU 잡 30일, GPU 잡 하루 | 1,024개 (CPU 잡만 집계) | - | "
+                "`--time`이 하루보다 긴 CPU 잡, GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
+                "| `high` | `p`, `g` | 2 | 없음 | 하루 | 256개 (CPU 잡만 집계) | 1개 (GPU 잡만 집계) | "
+                "`--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함), `--qos=high` 옵션을 지정한 GPU 잡 |",
+            ],
+        )
+
     def test_the_qos_by_time_is_said_in_one_line_shortest_first(self):
         """2026-12-20: two pages typed the time limits that pick a CPU job's QoS."""
 

@@ -191,7 +191,13 @@ Slurm has no other way to say: a partition QoS the GPU partitions share
 those QoS at a time, across the partitions; declare the license in `slurm_conf.Licenses`
 (the role tracks every declared license in `AccountingStorageTRES`). Slurm counts a job's
 usage in its own QoS and in its partition's (`acct_policy.c`), so other QoS on those
-partitions are not limited by it. `gpus_per_node_by_qos` gives a QoS its own GPU counts
+partitions are not limited by it. Only a GPU job carries it, so CPU-only jobs may run on
+a QoS of the same name. `cpu_job_license` lets both kinds of jobs share one ladder of QoS
+with a cap on CPUs for CPU-only jobs alone: each of those in `cpu_partitions` carries that
+license, one for each CPU it will hold, and `MaxTRESPerUser=license/<name>=256` on a QoS
+counts them (`qos` and `usage` say it as CPUs). Declare it with more licenses than the
+cluster has CPUs. The CPUs, tasks and nodes of a waiting CPU-only job then do not change
+in an update; one moved to GPU nodes takes `gpu_partition_qos`. `gpus_per_node_by_qos` gives a QoS its own GPU counts
 per node, over its partition's. `qos` says under its table only the limits per person: each
 QoS's, and the caps on queued jobs of the accounts jobs are charged to (`accounts` `cpu`
 and `gpu`); the rest of the policy is for the user pages to explain.

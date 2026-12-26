@@ -10,6 +10,8 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
                                        policy: submitted under the current one or an earlier
   slurm_waiting_jobs, slurm_waiting_gpus   the jobs waiting (each task of an array) and the
                                        GPUs they ask for (slurm.job_waiting)
+  slurm_accounting_undeclared{kind,name}   1 for a QoS, account or cluster of the accounting
+                                       database that the site's files do not declare
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
   slurm_gpu_nvml_order{node}           1 when Slurm's GPU indexes there are NVML's (nvml_order)
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
@@ -241,12 +243,39 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf="", par
 USAGE = "usage: metrics [--max-age SECONDS] PATH  (a node_exporter textfile, e.g. .../slurm-gpu.prom)"
 
 
+# What of the accounting database the site declares: its word there, and sacctmgr's for it.
+DECLARED = (("qos", "qos", "Name"), ("accounts", "account", "Account"), ("clusters", "cluster", "Cluster"))
+
+
+def undeclared(declared, run=slurm.run):
+    """slurm_accounting_undeclared{kind,name}: each QoS, account and cluster of the
+    accounting database that the site's files do not declare (DECLARED, the site's facts):
+    Slurm's own QoS come back, one made by hand, or one a deploy keeps while a job uses it.
+    Nothing where the database does not answer, which has an alert of its own, or where no
+    file declares them."""
+    if not declared:
+        return ""
+    lines = [
+        "# HELP slurm_accounting_undeclared 1 for a QoS, account or cluster in Slurm's accounting that no file declares.",
+        "# TYPE slurm_accounting_undeclared gauge",
+    ]
+    try:
+        for key, kind, column in DECLARED:
+            names = run("sacctmgr", "-nP", "show", kind, f"format={column}").split()
+            for name in sorted(set(names) - set(declared.get(key) or names)):
+                lines.append(series("slurm_accounting_undeclared", {"kind": kind, "name": name}, 1))
+    except slurm.Error:
+        return ""
+    return "\n".join(lines) + "\n"
+
+
 def measured(max_age):
     """The whole file, from what Slurm says now."""
     jobs, nodes = slurm.load("jobs_detail"), slurm.load("nodes")
     over = any(job.get("state_reason") in vocab.OVER_CPU_LIMIT for job in jobs["jobs"])
     limits = slurm.load("partitions")["partitions"] if over else ()
     text = textfile(jobs, nodes, max_age=max_age, gres_conf=read_gres_conf(), partitions=limits)
+    text += undeclared(site.info().get("accounting"))
     policy = site.info().get("submit_policy") or {}
     if not (policy.get("gpu_jobs_use_defaults") or policy.get("cpu_jobs_use_default_memory")):
         return text  # people size their jobs themselves

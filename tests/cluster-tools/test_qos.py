@@ -48,6 +48,13 @@ class BuildTests(unittest.TestCase):
         self.assertEqual((gpu["a10"]["used"], gpu["a30"]["used"]), (4, 1))
         self.assertEqual(gpu["a10"]["limit"], 14)
 
+    def test_a_cap_on_jobs_without_gpus_is_told_as_cpus(self):
+        per = {"tres": {"license/cpu": 256, "license/high": 1}, "running_jobs": None, "submitted_jobs": None}
+        shown = {"qos": [{"name": "high", "threads": 2, "per_user": per}], "cpu_key": "license/cpu"}
+        said = "".join(text for line in qos.facts(shown) for text, _ in line)
+        self.assertEqual(said, "high: at most 256 CPUs (128 cores) in jobs without GPUs per person.")
+        self.assertEqual(qos.facts({**shown, "cpu_key": None}), [])
+
     def test_each_accounts_job_caps_inherited_as_slurm_applies_them(self):
         """2026-12-14: an account allowed one running job a person, and nothing showed it
         but a pending reason. MaxJobs and MaxSubmitJobs are the user's association's, else
@@ -87,6 +94,22 @@ class BuildTests(unittest.TestCase):
             rows = model(show_all=True)["qos"]
         self.assertEqual([r["name"] for r in rows if r["name"] in declared], declared)
         self.assertEqual({r["name"] for r in rows}, set(names))
+
+    def test_a_renamed_qos_is_shown_under_its_new_name_alone(self):
+        """Its running jobs keep the old QoS until they end; nobody learns two names."""
+        data = {
+            "qos": [{"name": "long"}, {"name": "low"}, {"name": "high", "preempt": {"list": ["long", "low"]}}]
+        }
+        jobs = {"jobs": [running(1, "long", "gres/gpu:a10=2"), running(2, "low", "gres/gpu:a10=1")]}
+        cfg = {"qos_renamed": {"long": "low"}}
+        rows = qos.build(data, {"associations": []}, jobs, "kim", cfg=cfg)["qos"]
+        self.assertEqual({r["name"]: r["preempts"] for r in rows}, {"low": [], "high": ["low"]})
+        now, then = qos.current(data, jobs, cfg["qos_renamed"])
+        self.assertEqual(qos.gpu_used(then), {("low", "a10"): 3})
+        self.assertEqual(
+            (len(data["qos"]), jobs["jobs"][0]["qos"]), (3, "long"), "what was read is left as it was"
+        )
+        self.assertEqual(qos.current(None, None, cfg["qos_renamed"]), (None, None))
 
     def test_by_their_tier_where_the_rules_file_cannot_be_read(self):
         with mock.patch.object(rules, "config_path", lambda: "/no/such/usage.json"):

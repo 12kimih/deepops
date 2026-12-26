@@ -243,6 +243,24 @@ deploy made) is reported. `slurm_accounting_retired_clusters: [old-name]` delete
 its associations and the accounts and users that only it had, unless a controller of it is
 registered. The jobs it ran stay: `sacct -M old-name`.
 
+### Renaming a QoS
+
+Slurm changes the QoS of a waiting job and never a running one's, so an old name stays
+until its last job has ended:
+
+1. Declare the new QoS beside the old one, in the accounts and the partitions' `AllowQos`
+   too; every QoS that preempts the new one preempts the old one as well.
+2. Name the old one in `slurm_qos_renamed` (`{long: low}`) and take it out of
+   `slurm_job_submit_policy`, so new jobs get the new name alone. `qos`, `sq`, `usage` and
+   the user pages show the new name only.
+3. Move the waiting jobs: `scontrol update jobid=<ids> qos=low`, as root with the licenses
+   the submit policy would have put on them (`licenses=cpu:<CPUs>`), as root's changes pass it.
+4. When `sacct` and `squeue` have no unfinished job on the old name, take it out of the
+   accounting file, `AllowQos` and `slurm_qos_renamed`. A deploy that finds a job still on
+   it keeps it and says so.
+
+Past jobs keep the old name in `sacct`.
+
 ## The database server
 
 slurmdbd keeps all of this in MariaDB, which `roles/mariadb` installs on the hosts of the
