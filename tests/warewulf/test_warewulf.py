@@ -3,6 +3,7 @@
 import json
 import re
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -129,6 +130,7 @@ class Accounts(unittest.TestCase):
             return subprocess.run(["go", "run", ROOT / "tests/warewulf/account_template.go", *(f"{tmp}/{f}" for f in texts)],
                                   capture_output=True, text=True, check=True, timeout=bounds.CHILD).stdout  # fmt: skip
 
+    @unittest.skipUnless(shutil.which("go"), "needs go")
     def test_a_shared_service_group_keeps_the_members_only_the_image_has(self):
         # 2026-12-26: a login node's user-path-check was out of cluster-metrics a minute after
         # each deploy, as the server's line has the server's accounts alone.
@@ -151,6 +153,7 @@ class Accounts(unittest.TestCase):
             "cluster-metrics:x:22083:slurm,user-path-check",
         )
 
+    @unittest.skipUnless(shutil.which("go"), "needs go")
     def test_the_other_account_files_are_the_servers_then_the_images(self):
         server = "root:x:0:0::/root:/bin/bash\n"
         image = "root:x:0:0::/root:/bin/sh\nchrony:x:990:990::/:/sbin/nologin\n"
