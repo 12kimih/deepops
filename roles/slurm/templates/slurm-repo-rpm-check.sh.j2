@@ -8,7 +8,8 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cat > "$work/key.asc"
-rpmdb --dbpath "$work/db" --initdb
+# The import makes the database: rpmdb --initdb runs confined under SELinux and may write none
+# outside /var/lib/rpm.
 rpmkeys --dbpath "$work/db" --import "$work/key.asc"
 cd {{ slurm_repo_dir | quote }}
 [ -z "$(find . -maxdepth 1 -name '*.rpm' -newer repodata/repomd.xml)" ] || { echo stale; exit 0; }
