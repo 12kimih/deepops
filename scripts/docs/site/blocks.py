@@ -109,7 +109,7 @@ Generators:
                   read by naming it; each person's own HF_HUB_CACHE stays theirs), or
                   that there is none
   chat:channels   the Slack channels people use, as a table: each name (the cluster's)
-                  and its line (slack/<role>.md table:, channels.py)
+                  and its line (guides/<role>.md table:, channels.py)
   service:dashboards
                   the dashboards Grafana shows, each as Folder > Title with what it is
                   for, or that there is no web dashboard
@@ -1788,7 +1788,7 @@ def dated_outside_news(root=None):
     guides, the snippets the agent rules include and the Slack channel guides state the rule
     as it is; when it changes is a notice's."""
     root = urls.site_root(root)
-    pages = [p for d in ("docs", "snippets", "slack") for p in sorted((root / d).rglob("*.md"))]
+    pages = [p for d in ("docs", "snippets") for p in sorted((root / d).rglob("*.md"))]
     return [p.relative_to(root) for p in pages
             if not p.relative_to(root).as_posix().startswith(NEWS) and dated(p.read_text())]  # fmt: skip
 

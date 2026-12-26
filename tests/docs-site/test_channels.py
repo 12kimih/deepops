@@ -1,11 +1,14 @@
-"""scripts/docs/site/channels.py: the Slack channels' guides from slack/<role>.md, every fact from
-data/site.json, every link to a page that exists, within Slack's limits."""
+"""scripts/docs/site/channels.py: the Slack channels' guides, one text a kind of channel for every
+cluster (guides/<role>.md), every fact from data/site.json, every link to a page that exists,
+within Slack's limits."""
 
 import json
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sitekit  # noqa: E402
@@ -34,7 +37,8 @@ class Guides(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        (self.root / "slack").mkdir()
+        (self.root / "guides").mkdir()
+        self.enterContext(mock.patch.object(channels, "GUIDES", self.root / "guides"))
         (self.root / "docs/guide").mkdir(parents=True)
         (self.root / "docs/index.md").write_text("# x\n")
         (self.root / "docs/guide/storage.md").write_text("# x\n")
@@ -42,12 +46,13 @@ class Guides(unittest.TestCase):
         self.data = dict(
             DATA, chat={"channels": {"announce": "#news", "help": "#ask"}, "admin_group": "@ops"}
         )
+        (self.root / "guides/help.md").write_text(GUIDE)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def guide(self, text=GUIDE, role="announce"):
-        (self.root / "slack" / f"{role}.md").write_text(text)
+        (self.root / "guides" / f"{role}.md").write_text(text)
         return channels.document(self.data, self.root)["channels"][role]
 
     def test_facts_filled_links_absolute_and_channels_left_for_the_bot(self):
@@ -75,48 +80,42 @@ class Guides(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "251 characters"):
             self.guide(GUIDE.replace("Ask in [[#help]]", "y" + long))
 
-    def test_no_bot_no_command_and_no_slack_no_guides(self):
-        """A guide names the bot only where it runs; a cluster whose people are not in its
-        Slack (services.slack false) keeps no channel guides at all."""
-        self.data = dict(self.data, services=dict(DATA["services"], bot=False), bot={})
+    def test_a_guide_says_only_what_is_so_of_the_cluster(self):
+        text = GUIDE.replace("Ask [[admins]] with [[/cluster]]; ", "[[if:requests]]Ask with [[/cluster]].[[end]]\n\n"
+                             "- one[[if:!requests]] and [[if:news]]two[[end]] more[[end]]\n[[if:told]]- told[[end]]\n")  # fmt: skip
+        self.data["services"] = dict(self.data["services"], notify="slack")
+        self.assertIn("Ask with /lab-cluster.\n\n- one\n- told\n", self.guide(text)["canvas"]["markdown"])
+        self.data.update(services=dict(DATA["services"], bot=False, notify="none"), bot={},
+                         chat={"channels": {"announce": "#news"}})  # fmt: skip
+        text = text.replace("[[#help]]", "[[#announce]]")
+        self.assertIn("# News\n\n- one and  more\nsee [", self.guide(text)["canvas"]["markdown"])
+        for bad, said in (("[[if:rich]]x[[end]]", "no such fact"), ("[[if:told]]x", "stand on one line"),
+                          ("x[[end]]", "stand on one line")):  # fmt: skip
+            with self.subTest(bad), self.assertRaisesRegex(ValueError, said):
+                self.guide(GUIDE + bad)
         with self.assertRaisesRegex(ValueError, "runs no bot"):
-            self.guide()
-        self.data = dict(self.data, services=dict(DATA["services"], slack=False))
-        with self.assertRaisesRegex(ValueError, "people do not use"):
-            self.guide(GUIDE.replace(" with [[/cluster]]", "").replace("[[#help]]", "[[#announce]]"))
+            self.guide(GUIDE.replace("#help", "#announce"))
 
     def test_channels_people_do_not_read_have_guides_and_no_page_tells_of_them(self):
         """A cluster that tells nobody has its administrators' channels kept by its bot: the
-        site holds their guides, by purpose alone, a guide for each and no other."""
+        site publishes their guides, by purpose alone, and those of no other."""
         self.data = dict(self.data, services=dict(DATA["services"], bot=False, slack=False), bot={},
-                         chat={"kept": ["admin", "status"]})  # fmt: skip
-        text = (
-            GUIDE.replace(" with [[/cluster]]", "")
-            .replace("table: notices\n", "")
-            .replace("#help", "#status")
-        )
-        with self.assertRaisesRegex(ValueError, "no guide here .status;"):
-            self.guide(text, role="admin")
-        (self.root / "slack/status.md").write_text(text)
-        guide = self.guide(text, role="admin")
-        self.assertEqual(guide["topic"], "Ask in [[#status]]")
+                         chat={"kept": ["announce"]})  # fmt: skip
+        text = GUIDE.replace(" with [[/cluster]]", "").replace("#help", "#announce")
+        guide = self.guide(text)
+        self.assertEqual(guide["topic"], "Ask in [[#announce]]")
         self.assertIn("Ask 관리자", guide["canvas"]["markdown"], "no handle in the public data")
+        self.assertEqual(list(channels.document(self.data, self.root)["channels"]), ["announce"])
         with self.assertRaisesRegex(ValueError, "no such channel"):
-            self.guide(text.replace("[[#status]]", "[[#help]]"), role="admin")
+            self.guide(text.replace("[[#announce]]", "[[#help]]"))
         with self.assertRaisesRegex(ValueError, "characters; Slack keeps"):  # any name Slack allows fits
-            self.guide(text.replace("Ask in", "x" * 170), role="admin")
-        with self.assertRaisesRegex(ValueError, "people are told of no channel"):
-            self.guide(text.replace("title: About", "title: About\ntable: alerts"), role="admin")
-        self.guide(text, role="admin")
-        with self.assertRaisesRegex(ValueError, "no bot keeps .help;"):
-            self.guide(text, role="help")
+            self.guide(text.replace("Ask in", "x" * 170))
 
     def test_a_malformed_source_is_refused(self):
         with self.assertRaisesRegex(ValueError, "bookmark is"):
             self.guide(GUIDE.replace(":books: | Docs | index.md", "Docs | index.md"))
-        (self.root / "slack/announce.md").unlink()
-        with self.assertRaisesRegex(ValueError, "named after one of"):
-            self.guide(GUIDE, role="lobby")
+        with self.assertRaisesRegex(ValueError, "needs title"):
+            self.guide(GUIDE.replace("title: About\n", ""))
 
     def test_schedules_as_korean_reads_them(self):
         self.assertEqual(channels.when("hourly"), "매시간")
@@ -126,13 +125,73 @@ class Guides(unittest.TestCase):
             channels.when("*:0/5")
 
 
-class ASitesGuides(unittest.TestCase):
-    def test_a_guide_builds_with_nothing_left_unfilled(self):
-        with sitekit.site() as root:
-            doc = channels.document(DATA, root)["channels"]
-        self.assertEqual(set(doc), {"help"})
-        self.assertNotRegex(json.dumps(doc, ensure_ascii=False), r"\[\[(?!#)")
+# What each cluster is, as far as the guides go: one that serves people, one that has no
+# channel to ask in, one that tells nobody.
+CLUSTERS = {
+    "serves": ({"bot": True, "slack": True, "notify": "slack", "shared_space": True},
+               {"channels": {r: f"#{r}" for r in channels.ROLES}, "admin_group": "@ops"}),
+    "asks": ({"bot": True, "slack": True, "notify": "slack", "shared_space": False},
+             {"channels": {"admin": "#a", "status": "#s"}, "admin_group": "@ops"}),
+    "tells nobody": ({"bot": False, "slack": False, "notify": "none", "shared_space": False},
+                     {"kept": ["admin", "status"]}),
+}  # fmt: skip
 
+
+def guides(cluster):
+    """channels.json's channels for CLUSTERS[CLUSTER]."""
+    services, chat = CLUSTERS[cluster]
+    data = dict(DATA, chat=chat, services=dict(DATA["services"], **services))
+    data["bot"] = DATA["bot"] if services["bot"] else {}
+    with sitekit.site() as root:
+        return channels.document(data, root)["channels"]
+
+
+class TheGuides(unittest.TestCase):
+    def test_every_cluster_has_a_guide_for_each_of_its_channels_and_no_other(self):
+        for cluster, (_, chat) in CLUSTERS.items():
+            with self.subTest(cluster):
+                doc = guides(cluster)
+                self.assertEqual(set(doc), set(chat.get("channels") or chat.get("kept")))
+                self.assertNotRegex(json.dumps(doc, ensure_ascii=False), r"\[\[(?!#)")
+
+    def test_the_guides_of_one_kind_of_channel_are_alike_in_every_cluster(self):
+        """2026-12-26: the administrators' channels of three clusters named two pinned
+        messages, one or none, and logs of three names, each from its own site's text."""
+        seen = {cluster: guides(cluster) for cluster in CLUSTERS}
+        for role in ("admin", "status"):
+            of_role = [doc[role] for doc in seen.values()]
+            self.assertEqual(len({g["canvas"]["title"] for g in of_role}), 1)
+            heads = {tuple(re.findall(r"(?m)^#+ .*", g["canvas"]["markdown"])) for g in of_role}
+            self.assertEqual(len(heads), 1, "the same sections in the same order")
+            self.assertEqual(len({g["topic"].split(" | ")[0] for g in of_role}), 1)
+
+    def test_a_cluster_that_tells_nobody_promises_no_message_and_no_command(self):
+        said = json.dumps(guides("tells nobody"), ensure_ascii=False)
+        self.assertNotRegex(said, r"(?<![A-Za-z])DM(?![A-Za-z])|신청|/lab-cluster unban|알려 주세요")
+        self.assertIn("sudo cluster-bot unban", said)
+        self.assertIn("/lab-cluster unban", json.dumps(guides("asks"), ensure_ascii=False))
+
+    def test_the_administrators_guide_names_the_posts_as_they_are_titled(self):
+        for path in ("roles/cluster_bot/files", "roles/cluster_tools_lib/files"):
+            sys.path.insert(0, str(sitekit.ROOT / path))
+        from cluster_bot import bans_blocks, blocks
+        from cluster_tools import cards
+
+        said = guides("serves")["admin"]["canvas"]["markdown"]
+        for title in (cards.TITLES["open_alerts"], cards.DAY_LOGS["dm-log"][0], bans_blocks.LIST_TITLE,
+                      bans_blocks.INITIAL, blocks.held_admin("a", "b", "k")[0].split(":")[0]):  # fmt: skip
+            self.assertIn(f"`{title}`", said)
+
+    def test_the_status_guide_names_the_reports_that_stay_pinned(self):
+        sys.path.insert(0, str(sitekit.ROOT / "roles/cluster_tools_lib/files"))
+        from cluster_tools import cards
+
+        said = guides("serves")["status"]["canvas"]["markdown"]
+        pinned = re.findall(r"(?m)^- (.*)$", said.split("## 고정 메시지")[1].split("\n## ")[0])
+        self.assertEqual(pinned, [DATA["report_titles"][k] for k in cards.PINNED_REPORTS])
+
+
+class ASitesGuides(unittest.TestCase):
     def test_the_help_pages_table_names_the_clusters_channels(self):
         with sitekit.site() as root:
             table = channels.help_table(DATA, root)

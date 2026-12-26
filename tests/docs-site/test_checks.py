@@ -56,7 +56,7 @@ class TheFixture(unittest.TestCase):
                 self.assertTrue(text.startswith("# lab-cluster-docs\n"), text[:40])
                 self.assertNotIn("lab-cluster-config", text)
             self.assertIn("the Lab cluster", (root / "README.md").read_text())
-            self.assertIn("`slack/`", (root / "README.md").read_text(), "the fixture has slack/")
+            self.assertIn("`snippets/`", (root / "README.md").read_text(), "the fixture has snippets/")
             self.assertEqual(readmes.check(root), [], "the two languages agree")
             with self.assertRaises(ValueError):
                 readme.texts(root, {**sitekit.data(), "names": {}})
@@ -140,7 +140,9 @@ class EachCheck(unittest.TestCase):
     def test_an_export_that_cannot_be_made_is_a_problem(self):
         """2026-12-22: a channel guide's link to a page the site lacks raised out of the
         exports check, every later check unrun."""
-        found = self.problems(checks.exports, "slack/status.md", "\n[x](news/none.md)\n")
+        with sitekit.site() as root:
+            (root / "docs/guide/monitoring.md").unlink()
+            found = checks.exports(root, sitekit.data())
         self.assertTrue(any(p.startswith("channels.json: cannot be made: ") for p in found), found)
 
     def test_a_mark_the_writing_rules_refuse(self):
@@ -369,23 +371,12 @@ class EachCheck(unittest.TestCase):
             news.write_text(news.read_text() + "\n봇이 생겼습니다.\n")
             self.assertEqual(checks.features_off(root, data), [], "a notice tells of its day")
 
-    def test_a_guide_of_the_administrators_channel_names_slack_and_a_page_does_not(self):
-        data = sitekit.data()
-        data["services"].update(slack=False, bot=False)
-        data["chat"] = {"kept": ["help"]}
+    def test_a_site_keeps_no_guides_of_its_own(self):
+        """Three sites' copies of one text differed in every channel (2026-12-26)."""
         with sitekit.site() as root:
-            page, guide = root / "docs/guide/index.md", root / "slack/help.md"
-            guide.write_text("Slack 앱(봇)이 이 채널을 갱신합니다.\n")
-            before = checks.features_off(root, data)
-            self.assertEqual([line for line in before if line.startswith("slack/")], [])
-            guide.write_text("봇이 DM으로 알립니다: `/lab-cluster unban`\n")
-            page.write_text(page.read_text() + "\nSlack 채널\n")
-            found = {tuple(line.split(": ")[:2]) for line in checks.features_off(root, data)}
-            self.assertLessEqual({("slack/help.md", "DM"), ("slack/help.md", "/lab-cluster"),
-                                  ("docs/guide/index.md", "Slack")}, found)  # fmt: skip
-            self.assertNotIn(("slack/help.md", "봇"), found)
-            shutil.rmtree(root / "slack")
-            self.assertIn("no guide here", " ".join(checks.channel_guides(root, data)))
+            self.assertEqual(checks.channel_guides(root, sitekit.data()), [])
+            (root / "slack").mkdir()
+            self.assertIn("remove it", " ".join(checks.channel_guides(root, sitekit.data())))
 
     def test_a_date_no_page_announces(self):
         data = dict(sitekit.data(), dates={"limits_from": "2026-12-09"})
@@ -513,11 +504,10 @@ class EachCheck(unittest.TestCase):
         text = (sitekit.FIXTURE / page).read_text().replace("대상: 모든 사용자", "대상: *모든* 사용자")
         self.assertNames(checks.exports, page, text, "notices.json", append=False)
 
-    def test_a_broken_notice_and_a_broken_channel_guide(self):
+    def test_a_broken_notice(self):
         self.assertNames(
             checks.notice_format, "docs/news/posts/2026-01-06-bad.md", "no front matter\n", "front matter"
         )
-        self.assertNames(checks.channel_guides, "slack/help.md", "\n[[nobody]]\n", "unknown placeholder")
 
 
 class ASiteWithoutAChat(unittest.TestCase):
@@ -534,8 +524,6 @@ class ASiteWithoutAChat(unittest.TestCase):
             data["chat"]["channels"] = {}
             data["services"]["notify"] = "email"
             (root / "data/site.json").write_text(json.dumps(data, ensure_ascii=False))
-            (root / "slack/help.md").unlink()
-            (root / "slack").rmdir()
             quiet(docs_site.check, root, fix=True)
             self.assertEqual(checks.run(root), [])
             self.assertEqual(blocks.told(data), "메일로")

@@ -358,16 +358,18 @@ The shortcut is in the app manifest the deploy writes; import it once (and reins
 app) for the shortcut.
 
 The channels' guides: each channel `slack_channels` names gets its purpose, topic, a
-canvas (the channel's README tab) and bookmarks from `<docs_url>/channels.json` (the docs
-site's build writes it, keyed by the channel's purpose, the keys of `slack_channels`),
-read every 15 minutes (its `channel-guides` round). A channel nobody but the
-administrators reads has a guide like any other
-([docs-site.md](../deepops/docs-site.md#channels-people-do-not-read)). The purpose and topic are set
-only when they differ. The canvas
-is created once and replaced in full when its text changes and once a day, so a hand
-edit lasts a day at most; it is kept read-only for the channel's members (a refusal is
-logged in the bot's journal). Only the bookmarks the bot added are kept in step; one a
-person added stays. Invite the bot to every channel it guides: setting a topic needs a
+canvas (the channel's README tab) and bookmarks from `<docs_url>/channels.json`, keyed by
+the channel's purpose (the keys of `slack_channels`), read every 15 minutes (its
+`channel-guides` round). The text is one for each kind of channel in every cluster
+(`scripts/docs/site/guides`, [docs-site.md](../deepops/docs-site.md#the-slack-channels-guides)):
+the docs site's build fills in what the cluster has. The purpose and topic are set only when they
+differ. The canvas is created once and replaced in full when its text changes and once a day,
+so a hand edit lasts a day at most; it is kept read-only for the channel's members (a refusal
+is logged in the bot's journal). Its tab carries the guide's title: Slack names a tab when its
+canvas is made, so a canvas whose tab says something else, an earlier title or Slack's own
+word for a canvas, is made again, once. Only the bookmarks the bot added are kept in step; one a
+person added stays, and so does a canvas or a pin. Invite the bot to every channel it guides:
+setting a topic needs a
 member, and a private channel's canvas too. The public site holds no service address: a
 guide writes `[[url:dashboard]]`, and the bot fills it from
 `cluster_bot_connect` (`dashboard_url`: `grafana_root_url`, the same address

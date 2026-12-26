@@ -116,7 +116,7 @@ Facts:
             administrators' group handle (slack_admin_group): names people see in Slack
             anyway; the group's ID stays private. Only where people use the cluster's
             Slack (services.slack). Elsewhere kept alone: the purposes of the channels the
-            cluster bot keeps for the administrators, for the site's slack/ guides, never
+            cluster bot keeps for the administrators, for their guides (scripts/docs/site/guides), never
             a name. reports, report_titles and events are given in both cases (a page may
             use them in the first alone, blocks.off)
   bot       the cluster bot's slash command (cluster_bot_command) and the subcommands it

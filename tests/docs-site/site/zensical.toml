@@ -8,6 +8,11 @@ docs_dir = "docs"
 site_dir = "site"
 nav = [
   { "홈" = "index.md" },
+  { "시작하기" = [
+    "start/index.md",
+    "start/connect.md",
+    "start/first-job.md",
+  ] },
   { "규정" = [
     "policy/index.md",
     "policy/rules.md",
@@ -15,6 +20,11 @@ nav = [
   ] },
   { "가이드" = [
     "guide/index.md",
+    "guide/job-recipes.md",
+    "guide/storage.md",
+    "guide/monitoring.md",
+    "guide/troubleshooting.md",
   ] },
   { "공지" = "news/index.md" },
+  { "도움 받기" = "help.md" },
 ]
