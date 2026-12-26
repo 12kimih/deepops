@@ -82,7 +82,7 @@ upstreams:
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification at boot
-          - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification after every package change (Debian family)
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification after every package change
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Generate the CDI specification
         expect: {nvidia_container_toolkit_cdi: true}
         verdict: conforms
@@ -139,7 +139,7 @@ upstreams:
       - id: rpm-exact-versions
         text: The RPMs require each other at the exact version (nvidia-container-toolkit requires nvidia-container-toolkit-base = and libnvidia-container-tools = 1.20.2-1, which requires libnvidia-container1 = 1.20.2-1), so dnf moves the set together. A later dnf upgrade would move it past the pin (Ubuntu's apt pin holds it), so dnf sees the set at that version alone in its repository (includepkgs) and none of it in the CUDA repository, which publishes every version too (observed, repoquery of rhel9/x86_64).
         source: "observed: rpm -qpR of the 1.20.2-1 x86_64 packages"
-        code: [roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo]
+        code: [roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo, "roles/package_repos/tasks/cuda.yml#Add the CUDA repository (RHEL family)"]
       - id: rocky-platforms
         text: 'Platform Support lists RHEL 9.x, RHEL 10.x and Rocky Linux 9.7 ("Releases can work on more platforms than indicated"); Rocky Linux 10 is taken as RHEL 10.x, and every RPM-based distribution gets the same stable/rpm/$basearch packages.'
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html
