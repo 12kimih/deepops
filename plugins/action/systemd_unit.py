@@ -28,7 +28,9 @@ systemd_service reported one on every run.
 
 A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
-run (2026-12-24).
+run (2026-12-24), a state asked beside it or not (a mount unit another unit starts,
+2026-12-27). So the disabling is a step of its own, after the rest, and one that
+the unit's own account (UnitFileState) says is needed.
 
 daemon_reload: due has systemd read its units again before the task acts, where that is due
 by systemd's own account (plugins/module_utils/systemd_reload.py, one read of 0.1 s): a unit
@@ -166,6 +168,8 @@ STATES = {
 }
 # What a unit's links can be set to in an image, systemd_service's order: mask, then enable.
 OFFLINE = (("masked", "mask", "unmask"), ("enabled", "enable", "disable"))
+# UnitFileState of a unit that has no link to remove.
+DISABLED = {"disabled", "static", "transient"}
 # systemctl is-enabled: states whose links enable leaves as they are (no [Install], or
 # enabled through another unit or a generator).
 NOT_LINKED = {"static", "indirect", "generated", "transient", "alias"}
@@ -264,19 +268,6 @@ def no_next_run(shown):
         "SubState=elapsed" in lines
         and any(line.startswith("TimersMonotonic=") and any(r in line for r in REPEATS) for line in lines)
         and any(line in ("UnitState=inactive", "UnitState=failed") for line in lines)
-    )
-
-
-def disabled_nothing(args, result):
-    """Whether the change reported is only the disabling of a unit that has no links of its
-    own (systemd_service's status, read before it acted)."""
-    return (
-        args.get("enabled") is False
-        and args.get("state") is None
-        and args.get("masked") is None
-        and bool(result.get("changed"))
-        and not result.get("failed")
-        and (result.get("status") or {}).get("UnitFileState") in NOT_LINKED
     )
 
 
@@ -379,16 +370,21 @@ class ActionModule(ActionBase):
                 if reloaded:
                     self.check_cycles(result, task_vars)
                 return result
+        asked = dict(args)
+        disable = args.get("enabled") is False
+        if disable:  # on its own, below; without anything else asked the module only looks
+            del asked["enabled"]
+            asked.setdefault("daemon_reload", False)
         result.update(
             self._execute_module(
-                module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
+                module_name="ansible.legacy.systemd_service", module_args=asked, task_vars=task_vars
             )
         )
         if whys and not result.get("failed"):
             verb = STATES[args["state"]]
             result[f"{args['state']}_for"] = whys
             result["diff"] = {"prepared": "".join(f"{verb} {args['name']}: {why}\n" for why in whys)}
-        if disabled_nothing(args, result) or self.started_nothing(args, result, task_vars):
+        if self.started_nothing(args, result, task_vars):
             result["changed"] = False
         if joins_a_start(args, result) and not self._task.check_mode:
             # systemctl start joins the start job running and returns when it ends: a
@@ -460,7 +456,31 @@ class ActionModule(ActionBase):
                     f"{args['name']} did not stay up after the {args['state'][:-2]}: {failure['state']}. "
                     "Its journal: " + " | ".join(failure["journal"][-8:])
                 )
+        if disable and not result.get("failed"):
+            self.disable(args, result, task_vars)
         return self.missing_in_check(args, result)
+
+    def disable(self, args, result, task_vars):
+        """Disable the task's unit where it has a link to remove (RESULT's status, read before
+        the task acted), and say so in RESULT."""
+        state = (result.get("status") or {}).get("UnitFileState")
+        if state in DISABLED or (state == "generated" and self.is_enabled(args["name"], task_vars) == state):
+            return  # an init script's unit is generated too, and is-enabled speaks for the script
+        module_args = {"enabled": False, **{k: args[k] for k in ("name", "scope", "force") if k in args}}
+        said = self._execute_module(
+            module_name="ansible.legacy.systemd_service", module_args=module_args, task_vars=task_vars
+        )
+        result["changed"] = bool(result.get("changed") or said.get("changed"))
+        result.update({k: said[k] for k in ("enabled", "failed", "msg") if k in said})
+
+    def is_enabled(self, name, task_vars):
+        """The first line of systemctl is-enabled, which a preview reads too."""
+        self._reading = True
+        try:
+            said = self.command(["systemctl", "is-enabled", name], task_vars)
+        finally:
+            self._reading = False
+        return ((said.get("stdout") or "").splitlines() or ["not-found"])[0].strip() or "not-found"
 
     def started_nothing(self, args, result, task_vars):
         """Whether all the task did was a start that the unit's conditions refused, as they had
@@ -556,12 +576,7 @@ class ActionModule(ActionBase):
         result.update(changed=False, links=[])
         for command in offline_commands(args):
             if self._task.check_mode:
-                self._reading = True
-                try:
-                    state = self.command(["systemctl", "is-enabled", command[1]], task_vars)
-                finally:
-                    self._reading = False
-                state = ((state.get("stdout") or "").splitlines() or ["not-found"])[0].strip() or "not-found"
+                state = self.is_enabled(command[1], task_vars)
                 if state == "not-found":
                     result["changed"] = True
                     result.setdefault("diff", {"prepared": ""})["prepared"] += (

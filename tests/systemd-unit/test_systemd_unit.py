@@ -115,6 +115,51 @@ class LinkChanges(unittest.TestCase):
             self.assertEqual(bool(result.get("changed")), bool(reloads))
 
 
+class Disabled(unittest.TestCase):
+    """A unit is disabled where it has a link to remove, whatever else the task asks for: a mount
+    unit that another unit starts was disabled, as a change, at every run (2026-12-27)."""
+
+    def run_on(self, file_state, active="active", says=None, check=False, **args):
+        """(changed, [what was asked of systemd_service]) of a task on a unit in that state."""
+        asked = []
+
+        def execute(module_name, module_args, task_vars):
+            if module_name == "ansible.legacy.command":
+                return {"rc": 0, "stdout": f"{says or file_state}\n"}
+            asked.append(module_args)
+            starts = module_args.get("state") == "started" and active != "active"
+            disables = module_args.get("enabled") is False  # as is-enabled's exit status 0 has it
+            return {
+                "changed": starts or disables,
+                "status": {"UnitFileState": file_state, "ActiveState": active},
+            }
+
+        action = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
+        action._task = mock.Mock(
+            args={"name": "x.mount", "enabled": False, "settle": 0, **args}, check_mode=check
+        )
+        action._connection = mock.Mock(transport="ssh")
+        action._execute_module = execute
+        with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
+            result = action.run(task_vars={})
+        return bool(result["changed"]), [a.get("enabled") for a in asked]
+
+    def test_a_unit_without_a_link_is_left_alone(self):
+        for check in (False, True):
+            for state in ({}, {"state": "started"}):
+                for file_state in ("static", "disabled", "transient", "generated"):
+                    with self.subTest(check=check, state=state, file_state=file_state):
+                        self.assertEqual(self.run_on(file_state, check=check, **state), (False, [None]))
+
+    def test_a_start_beside_it_is_a_change(self):
+        self.assertEqual(self.run_on("static", active="inactive", state="started"), (True, [None]))
+
+    def test_an_enabled_unit_is_disabled(self):
+        for state in ({}, {"state": "started"}):
+            self.assertEqual(self.run_on("enabled", **state), (True, [None, False]))
+        self.assertEqual(self.run_on("generated", says="enabled"), (True, [None, False]), "an init script")
+
+
 class Offline(unittest.TestCase):
     """In a node image a unit's links are set with systemctl; nothing is started."""
 
@@ -277,19 +322,6 @@ class Settle(unittest.TestCase):
         )
         self.assertEqual(verb({"status": {"ActiveState": "activating", "SubState": "start"}}), "start")
         self.assertEqual(verb({}), "start")
-
-    def test_a_unit_with_nothing_to_disable_is_no_change(self):
-        """A target that only a program starts has no [Install]: "static" is not enabled."""
-        said = {"changed": True, "status": {"UnitFileState": "static"}}
-        off = {"name": "x.target", "enabled": False, "daemon_reload": True}
-        self.assertTrue(systemd_unit.disabled_nothing(off, said))
-        for args, result in (
-            (off, {"changed": True, "status": {"UnitFileState": "enabled"}}),
-            ({**off, "state": "stopped"}, said),
-            ({**off, "enabled": True}, said),
-            (off, {**said, "failed": True}),
-        ):
-            self.assertFalse(systemd_unit.disabled_nothing(args, result))
 
     def test_only_a_started_service_is_watched(self):
         watched = self.su.watched
