@@ -149,6 +149,27 @@ would start fail2ban
 changed: [node1]
 ```
 
+A role that restarts a unit it writes asks for `state: current`, never for a restart
+where this run changed a file: a run that stopped between the write and the restart leaves
+the file right, and the next one would restart nothing. `current` starts the unit and
+restarts it where the host holds something newer than it runs with: its own files, those
+the task names (`reads`), or the program, when a package replaced it.
+
+```yaml
+- name: Run the watch
+  systemd_unit:
+    name: example-watch.service
+    enabled: true
+    state: current
+    reads: [/etc/example/watch.json]                     # beside the unit's own files
+    written: "{{ watch_unit is changed or watch_config is changed }}"   # for a preview
+    daemon_reload: true
+```
+
+`start: false` leaves a unit that is off as it is (a distribution's service a role takes
+its settings away from). A restart through a handler is looked for by
+`roles/restart_due` instead.
+
 A unit's drop-in (`/etc/systemd/system/<unit>.d/<name>.conf`) is written or removed
 through `systemd_dropin` (`plugins/action`, rule 30): it makes the directory no package
 ships, writes the file as `copy` does (previewed and diffed under `--check --diff`),
