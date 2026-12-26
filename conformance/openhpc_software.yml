@@ -3,7 +3,8 @@
 # OpenHPC's install guide installs it on the head node: section 8 (Development Tools,
 # Compilers, MPI Stacks, Performance Tools, the default environment, 3rd Party
 # Libraries) and Appendix B (Upgrading OpenHPC Packages). The packages are the
-# repository's own (roles/openhpc_repos), the newest of the line its pin names.
+# repository's own (roles/openhpc_repos), the newest of the line its pin names: 3.x on
+# Rocky Linux 9, 4.x on 10. OpenHPC publishes neither line for Ubuntu.
 upstreams:
   - name: OpenHPC 3.x development components (Rocky Linux 9)
     pin: roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases
@@ -20,7 +21,8 @@ upstreams:
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
         code: ["roles/openhpc_software/tasks/present.yml#Install the packages"]
         verdict: conforms
-      - id: shared-tree
+      - &shared-tree
+        id: shared-tree
         text: '"OpenHPC-provided 3rd party builds are configured to be installed into a common top-level repository so that they can be easily exported to desired hosts within the cluster. This common top-level path (/opt/ohpc/pub) was previously configured to be mounted on compute nodes ... the packages will be immediately available for use on the cluster after installation on the head node" (section 8.6, Tip).'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
         code: [roles/deploy_defaults/vars/main.yml#openhpc_software]
@@ -30,7 +32,8 @@ upstreams:
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
         code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults, "roles/openhpc_software/tasks/present.yml#Install the default environment"]
         verdict: conforms
-      - id: upgrade
+      - &upgrade
+        id: upgrade
         text: 'Appendix B, Upgrading OpenHPC Packages: "package builds available from the OpenHPC repositories have -ohpc appended to their names so that wild cards can be used as a simple way to obtain updates": on the head node "dnf -y upgrade \"*-ohpc\"", then "Upgrade packages in compute image" ("dnf -y --installroot=\"$CHROOT\" upgrade \"*-ohpc\""), rebuild the image, and "reboot the compute nodes when convenient to enable the changes".'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
         code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages", "roles/openhpc_software/tasks/line.yml#Upgrade the installed OpenHPC packages to the newest of the line", "roles/openhpc_software/tasks/main.yml#Keep the image's OpenHPC packages at the line's release", roles/openhpc_software/defaults/main.yml#openhpc_software_upgrade]
@@ -47,7 +50,8 @@ upstreams:
           this component only as the dependency every OpenHPC package declares, its own
           files off disk.
     assumptions:
-      - id: site-chooses
+      - &site-chooses
+        id: site-chooses
         kind: other
         text: 'The guide installs one set as an example ("a starting set of MPI families", "To install all available package offerings"): which packages a site installs, retires and holds back from the upgrade is its own, so the defaults name none.'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
@@ -57,8 +61,54 @@ upstreams:
         text: Every lmod-defaults-*-ohpc package ships /opt/ohpc/pub/modulefiles/ohpc and none declares a conflict with another, so one replaces another only after the other is removed.
         source: "observed: rpm -ql of lmod-defaults-gnu12-openmpi4-ohpc 2.0-300 and lmod-defaults-gnu16-openmpi5-ohpc 2.0-370, dnf repoquery --conflicts, 2026-12-15"
         code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults]
+      - &pmix
+        id: pmix
+        kind: other
+        text: 'openmpi4-pmix-* and openmpi5-pmix-* require libpmix.so.2()(64bit)(ohpc), not pmix-ohpc, and every openmpi5-<family>-ohpc provides that library too: where pmix-ohpc is not named, dnf may take one of them. In the guide OpenHPC''s Slurm packages have brought pmix-ohpc before section 8; here they are kept out.'
+        source: "observed: the primary metadata of OpenHPC/3/EL_9 and OpenHPC/4/EL_10; on Rocky Linux 10.3 openmpi5-gnu15-ohpc came with openmpi5-pmix-gnu16-ohpc and mpicc failed on libpmix.so.2, and with pmix-ohpc named an MPI program ran on two ranks, 2026-12-26"
+        code: [roles/openhpc_software/vars/main.yml#_openhpc_software_pmix, "roles/openhpc_software/tasks/present.yml#Install the packages", tests/openhpc-software/test_line.py]
       - id: retired-stack
         kind: other
         text: A compiler family's stack (its compilers, MPI builds, libraries and meta-packages, all named for it) is required by nothing outside it, so its shell patterns remove it alone.
         source: "observed: rpm -q --whatrequires over the 104 installed gnu12 packages, gnu13-compilers-ohpc and EasyBuild-ohpc of a 3.4-era head node, 2026-12-15"
         code: [roles/openhpc_software/defaults/main.yml#openhpc_software_absent, "roles/openhpc_software/tasks/present.yml#Remove the retired packages"]
+
+  - name: OpenHPC 4.x development components (Rocky Linux 10)
+    pin: roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases
+    version_from: 'release: "(4\.[\d.]+)"'
+    scheme: semver
+    version: "4.2.1"
+    roles: [openhpc_software]
+    release_notes: https://github.com/openhpc/ohpc/releases/tag/v4.2.1.GA
+    documents:
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (section 3.2, section 8, Appendix B)", read: 2026-12-26}
+      - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/lmod/SPECS/lmod.spec, title: "lmod-ohpc spec at v4.2.1.GA (the modules.sh alternative at priority 50)", read: 2026-12-26}
+      - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/modules-defaults/SPECS/modules-defaults.spec, title: "modules-defaults-*-ohpc spec at v4.2.1.GA (provides and obsoletes lmod-defaults-*)", read: 2026-12-26}
+    requirements:
+      - id: development-components
+        text: 'Section 8: the same tools, compiler family (gnu16-compilers-ohpc) and performance tools as the 3.x line, the MPI stacks "dnf -y install openmpi5-pmix-gnu16-ohpc mpich-ofi-gnu16-ohpc" and the 3rd party meta-packages, installed with dnf on the head node; which of them is the site''s choice.'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: ["roles/openhpc_software/tasks/present.yml#Install the packages"]
+        verdict: conforms
+      - <<: *shared-tree
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - id: default-environment
+        text: '"The following package install provides a default environment that enables autotools, the GNU compiler toolchain, and the OpenMPI stack": "dnf -y install modules-defaults-gnu16-openmpi5-ohpc" (section 8.5); since 4.2 the package is modules-defaults-*, which provides and obsoletes the lmod-defaults-* of the same families. Either name is installed after the retired packages went.'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults, "roles/openhpc_software/tasks/present.yml#Install the default environment", tests/openhpc-software/test_line.py]
+        verdict: conforms
+      - <<: *upgrade
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - id: module-tool
+        text: '"The ohpc-base meta-package requires a module tool ..., and OpenHPC provides two of them: Lmod in the lmod-ohpc package and Environment Modules in the environment-modules-ohpc package"; "the startup scripts /etc/profile.d/modules.sh and modules.csh ... and /usr/bin/modulecmd are links managed with alternatives" (section 3.2).'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [roles/lmod/vars/main.yml#lmod_profile_alternative, roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths]
+        verdict: deviates
+        reason: >-
+          deepops' Lmod (roles/lmod) serves the modules on every host, selected as the
+          modules.sh alternative over OpenHPC's (priority 100 to lmod-ohpc's 50); the
+          package stays only as the environment(modules)-ohpc others require.
+    assumptions:
+      - <<: *site-chooses
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - *pmix

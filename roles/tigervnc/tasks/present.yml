@@ -5,23 +5,33 @@
   vars:
     component_record_name: tigervnc
     component_record_action: begin
-    component_record_version: "{{ tigervnc_version }}"
+    component_record_version: "{{ _tigervnc_record_version }}"
     component_record_items: "{{ tigervnc_items }}"
 
 # First: an instance nobody declared must not outlive a failure further down.
 - name: Close the desktops not declared
   ansible.builtin.include_tasks: undeclared.yml
 
-- name: Read the installed TigerVNC version
+- name: Install the distribution's TigerVNC (RHEL family)
+  repo_package:
+    use: dnf
+    name: "{{ tigervnc_packages }}"
+    state: present
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Read the installed TigerVNC version (Ubuntu)
   ansible.builtin.command:
     argv: [dpkg-query, -W, "-f=${db:Status-Status} ${Version}", tigervncserver]
   register: tigervnc_installed
   failed_when: false
   changed_when: false
   check_mode: false  # read-only; --check needs the result
+  when: ansible_facts.os_family == 'Debian'
 
-- name: Install TigerVNC
-  when: tigervnc_installed.stdout | trim != 'installed ' ~ tigervnc_package_version
+- name: Install the project's TigerVNC (Ubuntu)
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - tigervnc_installed.stdout | trim != 'installed ' ~ tigervnc_package_version
   vars:
     tigervnc_file: "{{ deepops_cache_dir }}/{{ tigervnc_package_file }}"
   block:
@@ -108,5 +118,5 @@
   vars:
     component_record_name: tigervnc
     component_record_action: present
-    component_record_version: "{{ tigervnc_version }}"
+    component_record_version: "{{ _tigervnc_record_version }}"
     component_record_items: "{{ tigervnc_items }}"

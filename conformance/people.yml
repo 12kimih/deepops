@@ -8,10 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The role's Ubuntu path (passwd 4.13) came before the records and was not read for
-      this one, which was written in the Rocky Linux port.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: Ubuntu's package of the same tools is the next record.
     roles: [people]
     release_notes: https://github.com/shadow-maint/shadow/releases
     documents:
@@ -86,3 +84,38 @@ upstreams:
     commands: []
     own_settings:
       people_local_accounts_enabled: deepops' switch between local accounts and a directory that holds them (only the homes are kept here then)
+  - name: shadow (Ubuntu's passwd package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: Rocky Linux's shadow-utils is the record above.
+    roles: [people]
+    release_notes: https://github.com/shadow-maint/shadow/releases
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/login.defs.5.html, title: "login.defs(5), passwd 4.17.4 (Ubuntu 26.04; 24.04's 4.13 the same on HOME_MODE)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/useradd.8.html, title: "useradd(8), passwd 4.17.4 (Ubuntu 26.04), compared with 4.13's (24.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/usermod.8.html, title: "usermod(8), passwd 4.17.4 (Ubuntu 26.04; 24.04's 4.13 the same on -e, -L, -U and -m)", read: 2026-12-26}
+    requirements:
+      - id: ubuntu-home-mode
+        text: 'HOME_MODE is "The mode for new home directories", which useradd uses; the package ships 0750 on both releases, people_home_mode''s default, so the line the role writes changes a host only where a site sets another.'
+        source: https://manpages.ubuntu.com/manpages/resolute/en/man5/login.defs.5.html
+        code: [roles/people/tasks/main.yml#Make useradd create homes with the people's mode, roles/people_defaults/defaults/main.yml#people_home_mode]
+        verdict: conforms
+      - id: ubuntu-lock-and-expire
+        text: '-L "puts a ''!'' in front of the encrypted password"; "if you wish to lock the account (not only access with a password), you should also set the EXPIRE_DATE to 1". -e takes "An input of -1 or an empty string" for no expiry.'
+        source: https://manpages.ubuntu.com/manpages/resolute/en/man8/usermod.8.html
+        code: [roles/people/tasks/main.yml#Lock the accounts of people who have left, roles/people/tasks/main.yml#Set when each active person's login ends]
+        verdict: conforms
+    assumptions:
+      - id: ubuntu-marker
+        kind: other
+        text: A new account's password field is "!", and stays so through -L and -U ("unlocking the user's password would result in a passwordless account"), so a person back from left who never had a password still has none.
+        source: "observed: /etc/shadow after useradd, usermod -L -e 1 and usermod -U -e '', passwd 4.13 (Ubuntu 24.04) and 4.17.4 (26.04), 2026-12-26"
+        code: [roles/people/tasks/main.yml#Read the local accounts' expiry]
+      - id: ubuntu-nologin
+        kind: path
+        text: nologin(8) is /usr/sbin/nologin, the login package's, on both releases.
+        source: "observed: dpkg -S /usr/sbin/nologin, Ubuntu 24.04 and 26.04, 2026-12-26"
+        code: [roles/people/vars/main.yml#_people_nologin]
+    commands: []

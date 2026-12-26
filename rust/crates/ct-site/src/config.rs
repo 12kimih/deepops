@@ -20,8 +20,14 @@ pub enum Kind {
     Whole,
     /// A whole number or one with a fraction.
     Number,
+    /// One with a fraction, be it 0: a whole number is refused.
+    Fraction,
     List,
     Map,
+    /// A number, or null for none.
+    NumberOrNull,
+    /// A list, or null for the tool's own.
+    ListOrNull,
 }
 
 impl Kind {
@@ -31,7 +37,9 @@ impl Kind {
             Kind::Text => "str",
             Kind::Flag => "bool",
             Kind::Whole => "int",
-            Kind::Number => "number",
+            // BUG(port): a list that may be null is called a number too.
+            Kind::Number | Kind::NumberOrNull | Kind::ListOrNull => "number",
+            Kind::Fraction => "float",
             Kind::List => "list",
             Kind::Map => "dict",
         }
@@ -43,8 +51,11 @@ impl Kind {
             Kind::Flag => matches!(value, Json::Bool(_)),
             Kind::Whole => matches!(value, Json::Int(_) | Json::Big(_)),
             Kind::Number => matches!(value, Json::Int(_) | Json::Big(_) | Json::Float(_)),
+            Kind::Fraction => matches!(value, Json::Float(_)),
             Kind::List => matches!(value, Json::List(_)),
             Kind::Map => matches!(value, Json::Map(_)),
+            Kind::NumberOrNull => matches!(value, Json::Null) || Kind::Number.fits(value),
+            Kind::ListOrNull => matches!(value, Json::Null | Json::List(_)),
         }
     }
 }

@@ -1,3 +1,9 @@
+{% if _kerberos_client_reads_snippets | bool %}
+# Before everything else, as the distribution's file has it: the first definition of a
+# relation wins (krb5.conf(5)).
+includedir /etc/krb5.conf.d/
+
+{% endif %}
 [logging]
  default = FILE:/var/log/krb5libs.log
  kdc = FILE:/var/log/krb5kdc.log

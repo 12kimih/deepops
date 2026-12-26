@@ -87,7 +87,7 @@ impl Kind {
     fn optional(self) -> &'static [&'static str] {
         match self {
             Kind::Nodes => &["gres_used", "address", "boot_time", "reservation"],
-            Kind::Jobs => &["end_time", "gres_detail"],
+            Kind::Jobs => &["admin_comment", "end_time", "gres_detail"],
             Kind::Partitions => &["flags", "groups"],
             Kind::Associations => &["partition", "max"],
             _ => &[],

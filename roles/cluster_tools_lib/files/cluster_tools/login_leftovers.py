@@ -83,8 +83,9 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from . import dates, enforcement, files, forbidden, job_cgroup, proc, prom
+from . import dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
 from .config import ConfigError
+from .procfs import read as _read
 
 RULE = "login-leftovers"
 KINDS = ("former", "stopped", "ide", "multiplexer", "idle", "zombie")
@@ -149,14 +150,6 @@ class Found:
     count: int = 1
 
 
-def _read(path):
-    try:
-        with open(path, "rb") as f:
-            return f.read().decode("utf-8", "replace")
-    except OSError:  # gone meanwhile
-        return None
-
-
 def read(proc_root="/proc"):
     """{pid: Proc} of every process now, with its children; root's to read in full (exe)."""
     tick = os.sysconf("SC_CLK_TCK")
@@ -169,7 +162,7 @@ def read(proc_root="/proc"):
         if stat is None or status is None:
             continue
         rest = forbidden.stat_fields(stat)
-        uid = next((int(line.split()[1]) for line in status.splitlines() if line.startswith("Uid:")), None)
+        uid = procfs.uid(status)
         if uid is None:
             continue
         try:
@@ -237,10 +230,14 @@ def program(p):
 
 
 def tree(p):
-    """P and every descendant."""
-    out, todo = [], [p]
+    """P and every descendant, each once: /proc is read one process at a time, so a pid
+    used again meanwhile could make parents that form a circle, and a walk without end."""
+    out, todo, seen = [], [p], set()
     while todo:
         q = todo.pop()
+        if id(q) in seen:
+            continue
+        seen.add(id(q))
         out.append(q)
         todo.extend(q.children)
     return out
@@ -555,10 +552,11 @@ def end_login(rule, f, user, proc_root, log, **how):
         def judge():
             cgroup = _read(os.path.join(proc_root, str(p.pid), "cgroup")) or ""
             status = _read(os.path.join(proc_root, str(p.pid), "status")) or ""
-            uid = next(
-                (int(line.split()[1]) for line in status.splitlines() if line.startswith("Uid:")), None
-            )
-            if uid != p.uid or not USER_SLICE.search(cgroup) or job_cgroup.classify(cgroup)[0] != "none":
+            if (
+                procfs.uid(status) != p.uid
+                or not USER_SLICE.search(cgroup)
+                or job_cgroup.classify(cgroup)[0] != "none"
+            ):
                 raise PermissionError(f"process {p.pid} is no longer {user}'s login process")
 
         return forbidden.end(p.pid, p.start, judge, proc_root, **how)

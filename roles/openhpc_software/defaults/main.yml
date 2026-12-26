@@ -14,10 +14,11 @@ openhpc_software_state: present
 # The packages, each the newest the repository's line holds: names, or OpenHPC's
 # meta-packages (ohpc-gnu16-serial-libs, ohpc-gnu16-openmpi5-parallel-libs). With
 # openhpc_software_upgrade, every other installed *-ohpc package is upgraded with them.
-# A default environment package (lmod-defaults-*: each
-# ships the same `ohpc` module and none declares a conflict) installs after the retired
-# packages went, so the one it replaces is among them. Example: section 8's set for the
-# line's default compiler family.
+# A default environment package (lmod-defaults-* on the 3.x line, modules-defaults-* on
+# the 4.x line: each ships the same `ohpc` module and none declares a conflict) installs
+# after the retired packages went, so the one it replaces is among them. An Open MPI
+# built against OpenHPC's PMIx (openmpi5-pmix-*) brings pmix-ohpc. Example: section
+# 8's set for the 3.x line's default compiler family.
 #   openhpc_software_packages: [ohpc-autotools, EasyBuild-ohpc, hwloc-ohpc, spack-ohpc,
 #     valgrind-ohpc, gnu16-compilers-ohpc, openmpi5-pmix-gnu16-ohpc, mpich-ofi-gnu16-ohpc,
 #     ohpc-gnu16-perf-tools, lmod-defaults-gnu16-openmpi5-ohpc]

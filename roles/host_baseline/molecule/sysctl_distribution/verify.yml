@@ -3,7 +3,7 @@
   hosts: all
   become: true
   tasks:
-    - name: Read the package's verdict on /etc/sysctl.conf
+    - name: Read the package's verdict on the kernel settings file
       ansible.builtin.command:
         argv: "{{ sysctl_test_verify[ansible_facts.os_family] }}"
       register: sysctl_test_verified
@@ -12,5 +12,5 @@
 
     - name: Check it is as the package ships it
       ansible.builtin.assert:
-        that: sysctl_test_verified.stdout is not search('(?m)^..5.* /etc/sysctl[.]conf$')
+        that: sysctl_test_verified.stdout is not search('(?m)^..5.* ' ~ (sysctl_test_file | regex_escape) ~ '$')
         fail_msg: "{{ sysctl_test_verified.stdout }}"

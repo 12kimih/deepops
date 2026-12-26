@@ -1,7 +1,4 @@
 ---
-- name: Load OS-specific NIS server variables
-  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}.yml"
-
 # The netgroup source is removed only where this role wrote it.
 - name: Check whether /etc/netgroup was written by this role
   ansible.builtin.command:

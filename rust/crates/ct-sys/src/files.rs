@@ -21,15 +21,20 @@ pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), Failure> {
     let whole = std::path::absolute(path).map_err(failed)?;
     let directory = whole.parent().unwrap_or(Path::new("/"));
     let (temporary, mut file) = create_beside(&whole, directory).map_err(failed)?;
+    // BUG(port): a failure to write names no file, one to put it in its place the temporary one.
+    let unnamed = |error| Failure::File { path: None, error };
     let written = file
         .write_all(text.as_bytes())
         .and_then(|()| file.set_permissions(Permissions::from_mode(mode)))
         .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&temporary, &whole));
-    if let Err(error) = written {
+        .map_err(unnamed)
+        .and_then(|()| {
+            fs::rename(&temporary, &whole).map_err(|error| Failure::file(&temporary, error))
+        });
+    if let Err(failure) = written {
         // The write's own failure is what counts; a leftover is a dot file nothing reads.
         drop(fs::remove_file(&temporary));
-        return Err(failed(error));
+        return Err(failure);
     }
     File::open(directory)
         .and_then(|directory| directory.sync_all())

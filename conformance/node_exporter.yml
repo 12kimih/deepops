@@ -83,7 +83,7 @@ upstreams:
   - name: node_exporter's container on the host (AppArmor, SELinux, host firewall)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [prometheus-node-exporter]
     release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
     documents:
@@ -91,7 +91,8 @@ upstreams:
       - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Options for --mount; Recursive mounts; Configure the SELinux label)", read: 2026-12-10}
       - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-10}
       - {url: https://docs.docker.com/engine/security/, title: "Docker Engine security (Other kernel security features: Red Hat's SELinux policies for Docker)", read: 2026-12-10}
-      - {url: https://docs.docker.com/engine/security/apparmor/, title: "AppArmor security profiles for Docker (docker-default, --security-opt apparmor=)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/security/apparmor/, title: "AppArmor security profiles for Docker (docker-default, --security-opt apparmor=)", read: 2026-12-26}
+      - {url: https://docs.docker.com/engine/install/ubuntu/, title: "Install Docker Engine on Ubuntu (OS requirements: Resolute 26.04, Noble 24.04)", read: 2026-12-26}
       - {url: https://docs.docker.com/engine/install/rhel/, title: Install Docker Engine on RHEL (the prerequisite roles/docker installs), read: 2026-12-10}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking; Integration with firewalld)", read: 2026-12-10}
       - {url: https://docs.docker.com/engine/network/drivers/host/, title: Host network driver, read: 2026-12-10}
@@ -109,7 +110,7 @@ upstreams:
       - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/config/services/prometheus-node-exporter.xml, title: "firewalld's prometheus-node-exporter service, 9100/tcp (the same in 1.3.4)", read: 2026-12-10}
     requirements:
       - id: psi-on
-        text: 'PSI_DEFAULT_DISABLED: "If set, pressure stall information tracking will be disabled per default but can be enabled through passing psi=1 on the kernel commandline during boot." The RHEL family''s kernels are built with it (CONFIG_PSI_DEFAULT_DISABLED=y in /boot/config-*), so the pressure collector reads nothing there: the role boots its hosts with psi=1.'
+        text: 'PSI_DEFAULT_DISABLED: "If set, pressure stall information tracking will be disabled per default but can be enabled through passing psi=1 on the kernel commandline during boot." The RHEL family''s kernels are built with it (CONFIG_PSI_DEFAULT_DISABLED=y in /boot/config-*), so the pressure collector reads nothing there: the role boots its hosts with psi=1. Ubuntu''s have CONFIG_PSI=y with it unset (linux-buildinfo of 6.8.0-163-generic, 24.04, and 7.0.0-56-generic, 26.04, 2026-12-26) and need no argument.'
         source: https://github.com/torvalds/linux/blob/v5.14/init/Kconfig
         code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_kernel_args, "roles/prometheus-node-exporter/tasks/present.yml#Boot with pressure stall information"]
         verdict: conforms
@@ -162,5 +163,5 @@ upstreams:
       - id: dbus-socket-path
         kind: path
         text: The system bus listens on /run/dbus/system_bus_socket on Rocky Linux 9 and 10 (dbus-broker) as on Ubuntu, the path the systemd collector's mount binds.
-        source: "observed: dbus.socket ListenStream in rockylinux/rockylinux:9 (9.9) and :10 (10.3)"
+        source: "observed: dbus.socket ListenStream in rockylinux/rockylinux:9 (9.9) and :10 (10.3), and in ubuntu:26.04 (dbus 1.16.2-2ubuntu4.1, 2026-12-26)"
         code: ["roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter"]

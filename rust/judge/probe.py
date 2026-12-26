@@ -14,9 +14,9 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
-import re
 import tempfile
 import time
 from collections import Counter
@@ -39,6 +39,7 @@ from cluster_tools import (
     job_cgroup,
     live,
     mariadb,
+    procfs,
     prom,
     render,
     site,
@@ -47,6 +48,8 @@ from cluster_tools import (
     state,
     vocab,
 )  # noqa: E402, F401
+
+import probe_storage  # noqa: E402
 
 ROUNDS = 400  # calls of each function with made-up values, beside those written down
 
@@ -74,6 +77,11 @@ def _host_order(names, hosts):
         return sorted(names, key=lambda n: site.host_key(n, f.name))
 
 
+def _midnight(t):
+    day = time.localtime(t)
+    return int(time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 0, 0, 0, 0, 0, -1)))
+
+
 def _mode(value, any_):
     return enforcement.mode(value, "mode", "x.json", enforcement.SETTINGS if any_ else enforcement.MODES)
 
@@ -82,7 +90,14 @@ def _config(path):
     return config.require(
         path,
         {"url": str, "days": int},
-        {"share": (int, float), "on": bool, "names": list},
+        {
+            "share": (int, float),
+            "part": float,
+            "level": (int, float, type(None)),
+            "marks": (list, type(None)),
+            "on": bool,
+            "names": list,
+        },
         {"old": "2026-12-01"},
     )
 
@@ -118,9 +133,10 @@ def _parser(spec, parser):
     if spec.get("subs"):
         subs = parser.add_subparsers(dest="command", required=True)
         for sub in spec["subs"]:
+            helped = {"help": sub["help"]} if sub["help"] else {}  # "": it has none
             _parser(
                 sub,
-                _grouped(sub, subs.add_parser(sub["name"], help=sub["help"], description=sub["description"])),
+                _grouped(sub, subs.add_parser(sub["name"], description=sub["description"], **helped)),
             )
     return parser
 
@@ -157,7 +173,7 @@ def _plain(spec, words):
 def _folders(bases, files, stale, top):
     folders = cleanup.Folders(bases)
     for path, owner, size, used in files:
-        folders.touch(path, used) if owner is None else folders.add(path, owner, size, used)
+        folders.touch(path, used) if size is None else folders.add(path, owner, size, used)
     values = cleanup.values("home", folders.ranked(2e9, stale, top), 2e9, folders.sized(top))
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
@@ -186,6 +202,24 @@ def _people(text, services, uids):
         facts.write_text(json.dumps({"service_uids": services}))
         first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
         return [[uid < first or uid in own, accounts.is_person(uid, first, last, own)] for uid in uids]
+
+
+def _process(directory, content):
+    """What procfs reads in a file of a process, and of its status, whatever its bytes."""
+    own = Path(directory, "7")
+    own.mkdir(parents=True)
+    (own / "comm").write_bytes(content.encode("latin-1"))
+    text = procfs.read(str(own / "comm"))
+    said = procfs.fields(text)
+    return [
+        text,
+        procfs.lines(text),
+        said.get("Name"),
+        said.get("Uid"),
+        procfs.uid(text),
+        procfs.comm(directory, 7),
+        procfs.comm(directory, 8),
+    ]
 
 
 def _disk(mount, sys_root):
@@ -270,6 +304,11 @@ def _rename(directory, other, missing):
 FUNCTIONS = {
     "failed": _failed,
     "people": _people,
+    "between": lambda first, last, services, uids: [
+        accounts.is_person(uid, first, last, set(services)) for uid in uids
+    ],
+    "process": _process,
+    "strerror": os.strerror,
     "disk": _disk,
     "device_name": blockdev.device_name,
     "partition_defaults": _defaults,
@@ -312,10 +351,12 @@ FUNCTIONS = {
     "parse_int": int,
     "parse_float": float,
     "strip": str.strip,
+    "word_characters": lambda text: "".join(re.findall(r"\w", text)),
     "words": str.split,
     "lines": str.splitlines,
     "glob": fnmatchcase,
     "shell_words": lambda s: __import__("shlex").split(s),
+    "reason": os.strerror,
     "natural": lambda names: sorted(names, key=site.natural),
     "width": render.width,
     "truncated": render.trunc,
@@ -332,6 +373,7 @@ FUNCTIONS = {
     "keys": lambda text: live.keys_in(text.encode()),
     "moved": live.moved,
     "minute": dates.minute,
+    "midnight": _midnight,
     "week": dates.week,
     "weekday_minute": lambda t, lang: _said(lang, lambda: dates.weekday_minute(t)),
     "moment": dates.moment,
@@ -367,6 +409,7 @@ FUNCTIONS = {
     "prom_render": lambda text: prom.render(prom.parse(text)),
     "label_value": prom.label_value,
 }
+FUNCTIONS.update(probe_storage.FUNCTIONS)
 # Functions whose refusal is a fact without words of its own: only that both refuse counts.
 WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges"}
 
@@ -720,10 +763,16 @@ class MadeUp:
             some(),
         ]
 
+    def status(self):
+        """A status file's text, a byte for each letter; a name in it holds what a person likes."""
+        r = self.r
+        words = ("Name:", "Uid:", "State:", "\t", "\t", "\n", "\n", "\n", "0", "1001", " ", "\x0b", "\x1c", "\x85", "\r", "\xed\x95", "\xed\x95\x99", "\xff", "\xc2\x85", "x", "-5", "\xd9\xa3")  # fmt: skip
+        return "".join(r.choice(words) for _ in range(r.randint(0, 14)))
+
     def cgroup(self):
         r = self.r
         parts = ("system.slice", "slurmstepd.scope", "n1_slurmstepd.scope", "slurmstepd_x.scope", "job_7", "system", "slurm", "slurm_n1", "uid_10", "uid_x",
-                 "step_0", "user.slice", "xslurmstepd.scope", "_slurmstepd.scope")  # fmt: skip
+                 "step_0", "user.slice", "xslurmstepd.scope", "_slurmstepd.scope", "system.slice", "x\x0b0::", ".slice", "x\x850")  # fmt: skip
 
         def line():
             return (
@@ -769,7 +818,7 @@ class MadeUp:
             "/home/7",
             "/home/ab/q/8",
         )
-        return [[r.choice(names) + r.choice(("", "b")), r.choice(("a", "b", "김", None)), r.choice((0, 10, 5000, 10**12)), r.choice((0, 1e9, 1.99e9, 1.9e9 + 0.5, 2.1e9))]
+        return [[r.choice(names) + r.choice(("", "b")), r.choice(("a", "b", "김", None)), r.choice((0, 10, 5000, 10**12, None)), r.choice((0, 1e9, 1.99e9, 1.9e9 + 0.5, 2.1e9))]
                 for _ in range(r.randint(0, 14))]  # fmt: skip
 
     def parser(self, subs=True):
@@ -856,6 +905,9 @@ class MadeUp:
         good = {"url": "http://x", "days": 3}
         extra = {
             "share": r.choice((0.5, 1, True, "1")),
+            "part": r.choice((0.5, 1, 0.0)),
+            "level": r.choice((None, 1, 0.5, False)),
+            "marks": r.choice((None, [], "x")),
             "on": r.choice((True, 0)),
             "names": r.choice(([], {})),
             "old": 1,
@@ -949,8 +1001,10 @@ class MadeUp:
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],
             "parse_int": lambda: [r.choice((str(self.number()), f" {self.number()}\n", "1_000", "1__0", "_1", "+5", "- 5", "٣٤", "", "0x1", "1.0", self.text(3)))],
             "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
+            "word_characters": lambda: ["".join(chr(n) for n in (r.randint(1, 0x3000) if r.random() < 0.8 else r.randint(0xE000, 0x1FFFF) for _ in range(40)))], "midnight": lambda: [moment()],
             "strip": lambda: [self.text()], "words": lambda: [self.text()], "lines": lambda: [self.text().replace("x", r.choice(("\r\n", "\r", "\x0b", "\x85", " ")))],
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
+            "reason": lambda: [r.randint(1, 140)],
             "shell_words": lambda: [self.text().replace("#", "")], "natural": lambda: [self.hosts() + sample(kinds)],
             "width": lambda: [self.text()], "truncated": lambda: [self.text(), r.randint(0, 20)],
             "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(1, 40)], "balanced": lambda: [self.line(), r.randint(1, 40)],
@@ -975,6 +1029,8 @@ class MadeUp:
             "order_key": lambda: [self.hosts(), self.hosts()], "host_key": lambda: [self.hosts(), self.hosts()],
             "names": lambda: [r.choice(("", "lab-cluster", "x")), r.choice(("", "Lab cluster", "Lab", " cluster", "A-1 cluster", "김 cluster", "it's cluster"))],
             "mode": lambda: [r.choice((True, False, "enforce", "report", "off", "on", None, 1, "it's", ["x"])), r.random() < 0.5], "config": lambda: [self.file()],
+            "between": lambda: [r.choice((0, 1000, 1500)), r.choice((999, 1501, 60000)), sample((997, 1500, 1501, 70000)), [r.choice((0, 999, 1000, 1500, 1501, 1502, 60000, 60001, 70000)) for _ in range(6)]],
+            "process": lambda: [self.own(), self.status()], "strerror": lambda: [r.randint(1, 140)],
             "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
             "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
             "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET"))}}, r.random() < 0.9, r.random() < 0.9],
@@ -983,6 +1039,7 @@ class MadeUp:
             "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],
             "prom_parse": lambda: [self.metrics()], "count_series": self.counting,
             "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
+            **probe_storage.calls(self),
         }  # fmt: skip
 
 

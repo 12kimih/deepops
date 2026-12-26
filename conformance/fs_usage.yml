@@ -1,16 +1,18 @@
 ---
-# The per-cgroup filesystem measure (roles/fs_usage): Rocky Linux 9's bpftrace 0.23.5
-# runs deepops' program on the VFS functions of Rocky Linux 9.7's kernel (5.14.0-611, as
-# CentOS Stream 9 tags it). The requirements come from bpftrace 0.23.5's manual and the
-# kernel's source of that tag, read for this record; nothing of it has run on a host yet
-# (playbooks/slurm-cluster/fs-usage-probe.yml is its first run).
+# The per-cgroup filesystem measure (roles/fs_usage): the distribution's bpftrace runs
+# deepops' one program on the VFS functions of each platform's kernel. Written on
+# 2026-12-15 from bpftrace 0.23.5's manual and Rocky Linux 9.7's kernel (5.14.0-611, as
+# CentOS Stream 9 tags it); read again on 2026-12-26 for Rocky Linux 9 and 10 (bpftrace
+# 0.26.1, Linux 5.14 and 6.12) and Ubuntu 24.04 and 26.04 (0.20.2 and 0.25.0, Linux 6.8
+# and 7.0), with each kernel's own type information (BTF). Nothing of it has run on a host
+# yet (playbooks/slurm-cluster/fs-usage-probe.yml is its first run, on each platform).
 upstreams:
   - name: bpftrace
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9]
+    version: [rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04]
     roles: [fs_usage]
-    packages: {rocky-9: bpftrace}
+    packages: {rocky-9: bpftrace, rocky-10: bpftrace, ubuntu-24.04: bpftrace, ubuntu-26.04: bpftrace}
     upstream: 'git https://github.com/bpftrace/bpftrace v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.23.5
     documents:
@@ -28,11 +30,21 @@ upstreams:
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/kernfs.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/linux/kernfs.h (kernfs_ino)", read: 2026-12-15}
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/uapi/linux/magic.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/uapi/linux/magic.h", read: 2026-12-15}
       - {url: "https://github.com/lustre/lustre-release/blob/b2_15/lustre/include/uapi/linux/lustre/lustre_user.h", title: "Lustre b2_15 lustre_user.h (LL_SUPER_MAGIC)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes, 0.21 to 0.26 (a probe that cannot attach ends the program from 0.24 on)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/open.c", title: "Linux 6.8 fs/open.c, namei.c, file.c and stat.c, include/linux/fs.h (Ubuntu 24.04)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/open.c", title: "Linux 7.0, the same files (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/fs/open.c", title: "CentOS Stream 10's kernel (6.12), the same files (Rocky Linux 10)", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/open.c", title: "CentOS Stream 9's kernel (5.14), the same files (Rocky Linux 9)", read: 2026-12-26}
     requirements:
       - id: btf
         text: '"fentry/fexit probes make use of BTF type information to derive the type of function arguments at compile time" (requires Kernel features: BTF): the kernel must publish /sys/kernel/btf/vmlinux.'
         source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
         code: ["roles/fs_usage/tasks/present.yml#Refuse a kernel without BTF", "playbooks/slurm-cluster/fs-usage-probe.yml#Refuse a kernel without BTF"]
+        verdict: conforms
+      - id: every-kernel
+        text: 'A name one kernel lacks ends the program there ("if there are any attachment failures, the program will exit with an error", from 0.24 on), so it reads what every platform''s kernel has: do_dentry_open has no inode argument from 6.12 on and vfs_create no dir in 7.0, renamedata no old_dir and kernfs_node no parent (__parent) in 7.0. The program reads the superblock through the file''s or the dentry''s own and climbs the cgroups by their css. bpftrace compiled it for the kernels of Rocky Linux 9 and 10 and Ubuntu 26.04, and refused the program before it for the last two.'
+        source: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md"
+        code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_it_reads_only_what_every_platform_s_kernel_has"]
         verdict: conforms
       - id: map-keys
         text: 'max_map_keys "is the maximum number of keys that can be stored in a map", default 4096, set in the program''s config block ("can only be placed at the top of the script"). The program sets 8192; the collector starts it again past three quarters of that in any map, since the keys of ended jobs stay until then.'
@@ -72,9 +84,14 @@ upstreams:
         code: [roles/fs_usage/files/fs-usage.bt]
       - id: close-path
         kind: other
-        text: 'close(2) and the closing of a process''s files at exit (close_files) call filp_close, which calls the file''s flush (NFS writes back there) and then drops the reference.'
-        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/file.c"
-        code: [roles/fs_usage/files/fs-usage.bt]
+        text: 'close(2) calls filp_flush, which calls the file''s flush (NFS writes back there), and drops the reference itself; a process''s files at exit, dup2 and close_range go through filp_close, which calls filp_flush. So in every platform''s kernel (in Rocky Linux 9''s from 9.6 on): counted at filp_close alone, no file its program closed was seen.'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/open.c"
+        code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_a_close_is_counted_where_close_2_goes"]
+      - id: mkdir-returns
+        kind: other
+        text: 'vfs_mkdir returns 0 or an error, in 7.0 the new directory''s dentry or an error pointer (-4095 to -1).'
+        source: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/open.c"
+        code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_a_directory_made_counts_whatever_vfs_mkdir_returns"]
       - id: metadata-path
         kind: other
         text: 'stat(2), fstat(2) and statx(2) call vfs_getattr; getdents iterate_dir; a path walk''s dentry cache miss __lookup_slow (the last component of an open is looked up in lookup_open, not there); mknod vfs_create or vfs_mknod, mkdir vfs_mkdir, symlink vfs_symlink, link vfs_link, unlink vfs_unlink, rmdir vfs_rmdir, rename vfs_rename (struct renamedata); chmod, chown, utimes and truncate notify_change; fsync, fdatasync and an O_SYNC write vfs_fsync_range.'
@@ -87,6 +104,6 @@ upstreams:
         code: ["roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#MAGIC"]
       - id: shipped-package
         kind: other
-        text: Rocky Linux 9 AppStream ships bpftrace 0.23.5 (with bcc, llvm-libs and clang-libs); the role makes sure it is there and never removes it.
-        source: "observed: dnf info bpftrace, Rocky Linux 9.7 AppStream (2026-12-15)"
+        text: Every platform's own repositories carry bpftrace (0.26.1 in Rocky Linux 9 and 10's AppStream, 0.20.2 and 0.25.0 in Ubuntu 24.04 and 26.04's main); the role makes sure it is there and never removes it.
+        source: "observed: dnf repoquery and apt-cache policy bpftrace on the four platforms, 2026-12-26"
         code: ["roles/fs_usage/vars/main.yml#_fs_usage_package"]

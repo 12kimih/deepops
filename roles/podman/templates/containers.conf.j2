@@ -11,3 +11,9 @@ events_logger = "file"
 # The OCI runtime: named, so a missing one fails plainly instead of podman taking
 # another it finds (podman_runtime).
 runtime = {{ podman_runtime | to_json }}
+{% if _podman_rootless_network_cmd %}
+
+[network]
+# Not pasta, podman's default (podman_rootless_network_cmd says why).
+default_rootless_network_cmd = {{ _podman_rootless_network_cmd | to_json }}
+{% endif %}

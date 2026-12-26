@@ -7,3 +7,17 @@ upstreams:
     release_notes: https://github.com/NVIDIA/mig-parted/releases
     audit: pending
     reason: "Not deployed on any audited site; no conformance audit written yet."
+  - name: 'MIG Manager package on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [nvidia-mig-manager]
+    release_notes: https://github.com/NVIDIA/mig-parted/releases
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/README.md, title: 'MIG Partition Editor (Installing nvidia-mig-parted; the systemd service)', read: 2026-12-26}
+    requirements:
+      - id: package
+        text: 'The releases .deb and .rpm install on every platform with the distributions own libraries, enable nvidia-mig-manager.service and run nvidia-mig-parted v0.15.2. Neither is signed, so the role installs the file by its checksum.'
+        source: "observed: the packages installed by the role in the containers of Ubuntu 24.04 and 26.04 and Rocky Linux 9.9 and 10.3, 2026-12-26"
+        code: ["roles/nvidia-mig-manager/defaults/main.yml#mig_manager_checksums", "roles/nvidia-mig-manager/tasks/main.yml#Install MIG Manager from the release file"]
+        verdict: conforms

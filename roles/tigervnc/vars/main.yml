@@ -1,4 +1,7 @@
 ---
+# The packages that bring Xvnc and vncserver@.service: the project's on Ubuntu, the
+# distribution's on the RHEL family.
+tigervnc_packages: "{{ {'Debian': ['tigervncserver'], 'RedHat': ['tigervnc-server']}[ansible_facts.os_family] }}"
 tigervnc_arch: "{{ ansible_facts.architecture | deb_architecture }}"
 tigervnc_package_version: "{{ tigervnc_version }}-1ubuntu1"
 tigervnc_package_file: "tigervncserver_{{ tigervnc_package_version }}_{{ tigervnc_arch }}.deb"
@@ -24,8 +27,8 @@ tigervnc_session_gone: |
 
 # What this component installs, for its record (roles/component_record).
 tigervnc_items: >-
-  {{ ['package:tigervncserver', 'edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file,
-      'edit:' ~ tigervnc_defaults_file]
+  {{ tigervnc_packages | map('regex_replace', '^', 'package:') | list
+     + ['edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file, 'edit:' ~ tigervnc_defaults_file]
      + tigervnc_units | map('regex_replace', '^', 'unit:') | list
      + (tigervnc_desktop_packages + tigervnc_desktop_apps | map(attribute='packages') | flatten
         + (['snapd'] if tigervnc_desktop_snaps | length > 0 else []))
@@ -33,15 +36,23 @@ tigervnc_items: >-
      + tigervnc_desktop_apps | map(attribute='files', default={}) | map('dict2items') | flatten
        | map(attribute='key') | map('regex_replace', '^', 'file:') | list
      + _tigervnc_repo_files | map('regex_replace', '^', 'file:') | list }}
-# The files of the applications' repositories, as roles/package_repos names them (a key
-# is .asc armored, .gpg not).
+# The version of TigerVNC the record holds: the pin where the role installs it, none for
+# the distribution's own.
+_tigervnc_record_version: "{{ tigervnc_version if ansible_facts.os_family == 'Debian' else '' }}"
+# The files of the applications' repositories, as roles/package_repos names them (on
+# Ubuntu a key is .asc armored, .gpg not).
 _tigervnc_repo_files: >-
   {%- set out = [] -%}
   {%- for app in tigervnc_desktop_apps -%}
   {%-   set n = app.repo.name -%}
+  {%-   if ansible_facts.os_family == 'RedHat' -%}
+  {%-     set _ = out.extend(['/etc/yum.repos.d/' ~ n ~ '.repo', '/etc/pki/rpm-gpg/RPM-GPG-KEY-' ~ n,
+                              deepops_cache_dir ~ '/package-repos/' ~ n ~ '.key']) -%}
+  {%-   else -%}
   {%-   set _ = out.extend(['/etc/apt/sources.list.d/' ~ n ~ '.sources', '/etc/apt/keyrings/' ~ n ~ '.asc',
                             '/etc/apt/keyrings/' ~ n ~ '.gpg', deepops_cache_dir ~ '/package-repos/' ~ n ~ '.key']
                            + (['/etc/apt/preferences.d/' ~ n ~ '.pref'] if app.repo.pin is defined else [])) -%}
+  {%-   endif -%}
   {%- endfor -%}
   {{ out }}
 # The snaps a desktop's snaps need: each one's base and the default providers of its

@@ -6,11 +6,13 @@
 //! one answers in one locale, whatever the host's or the person's is, since its words are read.
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write as _};
 use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -38,6 +40,7 @@ pub struct Call {
     input: Input,
     output: Output,
     environment: Vec<(String, String)>,
+    directory: Option<PathBuf>,
     without: Vec<String>,
 }
 
@@ -177,6 +180,7 @@ impl Call {
             input: Input::Inherited,
             output: Output::Captured,
             environment: Vec::new(),
+            directory: None,
             without: Vec::new(),
         }
     }
@@ -213,6 +217,13 @@ impl Call {
     #[must_use]
     pub fn env(mut self, name: &str, value: &str) -> Self {
         self.environment.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Where it runs, for a program that writes where it stands.
+    #[must_use]
+    pub fn directory(mut self, path: &Path) -> Self {
+        self.directory = Some(path.to_owned());
         self
     }
 
@@ -264,11 +275,8 @@ impl Call {
         match communicate(&mut child, input, deadline) {
             Ok((status, stdout, stderr)) => {
                 group.ended = true;
-                let status = status
-                    .code()
-                    .unwrap_or_else(|| -status.signal().unwrap_or(0));
                 Ok(Raw {
-                    status,
+                    status: number(status),
                     stdout,
                     stderr,
                 })
@@ -304,6 +312,9 @@ impl Call {
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .env("LC_ALL", LOCALE)
             .process_group(0);
+        if let Some(directory) = &self.directory {
+            command.current_dir(directory);
+        }
         for name in &self.without {
             command.env_remove(name);
         }
@@ -343,6 +354,13 @@ pub fn outcome(call: Call) -> Done {
         Err(error @ Error::NotFound(_)) => failed(127, error.to_string()),
         Err(error @ Error::NotStarted { .. }) => failed(126, error.to_string()),
     }
+}
+
+/// An exit status as Python has it: minus the signal that ended the program.
+fn number(status: ExitStatus) -> i32 {
+    status
+        .code()
+        .unwrap_or_else(|| -status.signal().unwrap_or(0))
 }
 
 /// The child's process group, killed when this goes unless it ended by itself.
@@ -583,6 +601,11 @@ impl Stream {
         }
     }
 
+    /// The program's exit status, once it closed its output and is about to end.
+    pub fn status(&mut self) -> io::Result<i32> {
+        self.child.wait().map(number)
+    }
+
     pub fn id(&self) -> u32 {
         self.child.id()
     }
@@ -616,7 +639,7 @@ fn still_runs(child: Pid) -> bool {
 }
 
 /// Becomes the program, in exactly this environment; returns only where it cannot.
-pub fn become_program(argv: &[String], environment: &[(&str, &str)]) -> io::Error {
+pub fn become_program(argv: &[String], environment: &[(&str, &OsStr)]) -> io::Error {
     let Some((program, arguments)) = argv.split_first() else {
         return io::ErrorKind::InvalidInput.into();
     };

@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Include deepops_chrony
+      ansible.builtin.include_role:
+        name: deepops_chrony

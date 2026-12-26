@@ -1,7 +1,6 @@
 ---
-# The NIS client daemon is ypbind.service on BOTH families: ypbind-mt on Debian/
-# Ubuntu (there is no nis.service since Debian bullseye / Ubuntu 20.04) and ypbind on
-# the RHEL family. https://wiki.debian.org/BullseyeNis
+# The NIS client daemon is ypbind.service, of ypbind-mt (there is no nis.service since
+# Debian bullseye). https://wiki.debian.org/BullseyeNis
 - name: Restart nis
   systemd_unit:
     name: ypbind

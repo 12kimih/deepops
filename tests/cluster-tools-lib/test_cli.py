@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import slurm  # noqa: E402
-from cluster_tools.cli import COMPLETERS, Command, Opt, run_main  # noqa: E402
+from cluster_tools.cli import COMPLETERS, Command, Opt, line_output, run_main  # noqa: E402
 
 CMD = Command(
     "demo",
@@ -139,6 +139,15 @@ class CliTests(unittest.TestCase):
         code, out, _, _ = run(["--themes"])
         self.assertEqual(code, 0)
         self.assertIn("macchiato", out)
+
+
+class LineOutput(unittest.TestCase):
+    def test_a_name_that_is_no_text_is_written_as_its_bytes(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="utf-8")
+        line_output(stream)
+        stream.write(b"remove /scratch/\xb0\xa1".decode("utf-8", "surrogateescape") + "\n")
+        self.assertEqual(raw.getvalue(), b"remove /scratch/\xb0\xa1\n")
 
 
 class Vocabulary(unittest.TestCase):

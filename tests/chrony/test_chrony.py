@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import controller_platform  # noqa: E402
 from ansible_yaml import ROOT, condition, load, render, role_variables  # noqa: E402
 
 ROLE = ROOT / "roles/deepops_chrony"
@@ -24,6 +25,7 @@ FACTS = {
 # Each platform the role is written for: the family whose vars file it reads, its facts.
 PLATFORMS = {
     "ubuntu-24.04": ("debian", {"os_family": "Debian", "distribution": "Ubuntu", "distribution_version": "24.04"}),
+    "ubuntu-26.04": ("debian", {"os_family": "Debian", "distribution": "Ubuntu", "distribution_version": "26.04"}),
     "rocky-9": ("redhat", {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "9"}),
     "rocky-10": ("redhat", {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "10"}),
 }  # fmt: skip
@@ -52,8 +54,8 @@ def directives(lines, name):
     return [line.split(None, 1)[1] for line in lines if line.split()[0] == name]
 
 
-def task(name):
-    tasks = yaml.safe_load((ROLE / "tasks/present.yml").read_text())
+def task(name, file="present"):
+    tasks = yaml.safe_load((ROLE / f"tasks/{file}.yml").read_text())
     return next(t for t in tasks if t["name"] == name)
 
 
@@ -88,6 +90,44 @@ class Upstream(unittest.TestCase):
         self.assertEqual(directives(ten, "keyfile") + directives(ten, "leapsectz"), [])
         self.assertEqual(directives(ten, "leapseclist"), ["/usr/share/zoneinfo/leap-seconds.list"])
 
+    def test_ubuntu_2604_takes_leap_seconds_from_the_list_its_tzdata_ships(self):
+        # right/UTC is in tzdata-legacy there, which nothing installs.
+        lines = conf(platform="ubuntu-26.04")
+        self.assertEqual(directives(lines, "leapsectz"), [])
+        self.assertEqual(directives(lines, "leapseclist"), ["/usr/share/zoneinfo/leap-seconds.list"])
+        self.assertEqual(directives(lines, "keyfile"), ["/etc/chrony/chrony.keys"])
+
+    def test_the_packages_own_pools_go_where_it_ships_them(self):
+        # Ubuntu 26.04's package writes its NTS pools, preferred ones, into sources.d, which
+        # the role's chrony.conf reads: beside a cluster's own servers they would win.
+        steps = (
+            "Leave the package's own time sources out",
+            "Remove the time sources the package wrote before",
+        )
+        for platform in PLATFORMS:
+            for name in steps:
+                with self.subTest(platform=platform, step=name):
+                    values = variables(platform=platform)
+                    self.assertEqual(condition(task(name)["when"], values), platform == "ubuntu-26.04")
+        values = variables(platform="ubuntu-26.04")
+        gone = render(task(steps[1])["ansible.builtin.file"]["path"], values)
+        self.assertIn(str(Path(gone).parent), directives(conf(platform="ubuntu-26.04"), "sourcedir"))
+        names = [t["name"] for t in load("roles/deepops_chrony/tasks/present.yml")]
+        self.assertLess(
+            names.index(steps[0]), names.index("Install chrony"), "the answer comes before the package"
+        )
+
+    def test_the_systems_own_time_service_is_never_removed(self):
+        refuse = task("Refuse to remove the OS's own time service", "absent")["ansible.builtin.assert"][
+            "that"
+        ]
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                values = variables(platform=platform)
+                ours = platform == "ubuntu-24.04"
+                self.assertEqual(condition(refuse, values), ours)
+                self.assertEqual("package:chrony" in render("{{ chrony_items }}", values), ours)
+
     def test_every_platform_the_role_runs_on_has_its_settings(self):
         table = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
         ported = {
@@ -103,6 +143,9 @@ class Upstream(unittest.TestCase):
             self.assertEqual(directives(conf(), gone), [], gone)
 
 
+HERE = controller_platform.platforms.platform(
+    controller_platform.facts(), load("roles/platforms/vars/main.yml")["deepops_platforms"]
+)
 CHRONYD = shutil.which("chronyd", path="/usr/sbin:/sbin:/usr/bin")
 
 
@@ -122,13 +165,15 @@ class Validate(unittest.TestCase):
         write = next(t for t in tasks if t.get("name") == "Copy the chrony.conf template file")
         self.assertEqual(write["template"]["validate"], "{{ chrony_validate }}")
 
-    @unittest.skipUnless(CHRONYD, "chronyd is not installed here")
+    # This host's own platform alone: 24.04's chronyd (4.5) has no leapseclist, which the
+    # others are given.
+    @unittest.skipUnless(CHRONYD and HERE in PLATFORMS, "no chronyd of a platform of the role here")
     def test_chronyd_takes_what_the_role_renders_and_refuses_a_broken_one(self):
-        for os_name in ("debian", "redhat"):
+        for host in FACTS:
             for settings in ({}, Serving.SERVED):
-                with self.subTest(os=os_name, served=bool(settings)), tempfile.TemporaryDirectory() as d:
+                with self.subTest(host=host, served=bool(settings)), tempfile.TemporaryDirectory() as d:
                     path = Path(d, "chrony.conf")
-                    path.write_text("\n".join(conf(os=os_name, **settings)) + "\n")
+                    path.write_text("\n".join(conf(host, HERE, **settings)) + "\n")
                     done = validate(path)
                     self.assertEqual(done.returncode, 0, done.stderr)
         with tempfile.TemporaryDirectory() as d:

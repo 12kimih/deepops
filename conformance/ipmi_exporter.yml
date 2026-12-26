@@ -29,7 +29,7 @@ upstreams:
         finding: monitoring IPMI exporter DEVIATION (multi-target endpoint open)
         until: 2027-01-05
       - id: in-band
-        text: The in-band collectors through /dev/ipmi0 with the kernel modules ipmi_devintf and ipmi_si; the exporter goes only where the firmware declares a BMC (the bmc fact, roles/facts), and such a host without /dev/ipmi0 stops the run.
+        text: The in-band collectors through /dev/ipmi0 with the kernel modules ipmi_devintf and ipmi_si, each platform's kernel package having both (Ubuntu 26.04's linux-modules-7.0.0-14-generic, read 2026-12-26); the exporter goes only where the firmware declares a BMC (the bmc fact, roles/facts), and such a host without /dev/ipmi0 stops the run.
         source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md
         code: [roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_kernel_modules, roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_collectors, roles/prometheus-ipmi-exporter/tasks/present.yml#Require the IPMI device the component map expects]
         expect: {ipmi_exporter_kernel_modules: {contains: [ipmi_devintf, ipmi_si]}}

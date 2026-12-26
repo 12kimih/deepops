@@ -27,6 +27,7 @@
           - "'sss' not in nsswitch"
           - "'ypbind-mt' in ansible_facts.packages"
           - "'yp-tools' in ansible_facts.packages"
+          - "'libnss-nis' in ansible_facts.packages"
           - "'ypserv' not in ansible_facts.packages"
       vars:
         yp_conf: "{{ nis_files.results[0].content | b64decode }}"

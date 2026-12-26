@@ -10,9 +10,13 @@ netplan_rollback_dir: /var/backups/netplan/rollback
 netplan_stage_dir: /var/backups/netplan/stage
 netplan_set_aside_dir: /var/backups/netplan/set-aside
 netplan_rollback_unit: deepops-netplan-rollback
-# netplan's generator, run on the staged root alone (`netplan generate` would also reload
-# udev and systemd, netplan_cli generate.py).
-netplan_generator: /usr/libexec/netplan/generate
+# netplan's own programs that parse a whole configuration and exit non-zero on an error,
+# run on the staged root alone (`netplan generate` would also reload udev and systemd,
+# netplan_cli generate.py), the first one there taken: netplan 1.2 (Ubuntu 26.04) moved
+# the writing of the back ends' files into configure and left generate the systemd
+# generator, which aborts on a valid configuration when it is given a root and no
+# generator directories; before it generate did both.
+netplan_checkers: [/usr/libexec/netplan/configure, /usr/libexec/netplan/generate]
 # The manager this role masked, so a changed netplan_conflicting_manager unmasks it.
 netplan_masked_record: "{{ deepops_state_dir }}/netplan-masked"
 

@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ct_text::i18n::Language;
 use jiff::Timestamp;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 
 use crate::tables::{WEEKDAYS, WEEKDAYS_EN};
@@ -25,6 +25,13 @@ pub fn seconds_now() -> i64 {
 /// The local date and clock at a Unix time; the first of 1970 for one no calendar holds.
 pub fn local(seconds: i64) -> DateTime {
     TimeZone::system().to_datetime(Timestamp::from_second(seconds).unwrap_or(Timestamp::UNIX_EPOCH))
+}
+
+/// The Unix time a local day starts at; 1970 for one no calendar holds.
+pub fn midnight(day: Date) -> i64 {
+    TimeZone::system()
+        .to_timestamp(day.at(0, 0, 0, 0))
+        .map_or(0, Timestamp::as_second)
 }
 
 /// "2026-12-07"

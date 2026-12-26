@@ -16,6 +16,17 @@
     component_record_action: begin
     component_record_items: "{{ chrony_items }}"
 
+# The package's own way to leave its pools out (chrony.postinst): with this answer it
+# writes no file of them, now and at every upgrade. A file an earlier install wrote goes
+# here, once.
+- name: Leave the package's own time sources out
+  ansible.builtin.debconf:
+    name: chrony
+    question: "{{ chrony_platform.pools.question }}"
+    vtype: boolean
+    value: "false"
+  when: chrony_platform.pools is defined
+
 # The OS's own time daemon goes as chrony comes: they conflict, and roles/os_updates holds
 # systemd's packages back.
 - name: Install chrony
@@ -25,6 +36,14 @@
     replaces: [systemd-timesyncd]
     update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
     cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+
+- name: Remove the time sources the package wrote before
+  ansible.builtin.file:
+    path: "{{ chrony_platform.pools.file }}"
+    state: absent
+  when: chrony_platform.pools is defined
+  notify:
+    - Restart chrony
 
 # chronyd reads the candidate before it is installed (chronyd(8), -p: "verify the syntax
 # of the configuration", its confdir included): one it refuses is never restarted on.

@@ -32,8 +32,9 @@ miniforge_modroot: "{{ sm_module_path }}/miniforge"
 miniforge_keep_days: 365
 
 # The base installation's own conda settings (<prefix>/.condarc, conda's system file,
-# read before a user's ~/.condarc), as conda's configuration keys: channels a site adds
-# to conda-forge (bioconda), for one. Empty: Miniforge's own (conda-forge only).
+# read before a user's ~/.condarc), as conda's configuration keys over the installer's
+# (_miniforge_condarc_shipped, conda-forge the only channel): the channels with those a
+# site adds (bioconda), for one.
 #   miniforge_condarc: {channels: [conda-forge, bioconda], channel_priority: strict}
 miniforge_condarc: {}
 

@@ -122,6 +122,15 @@ class OverTheSocket(unittest.TestCase):
         thread.join(5)
         self.assertFalse(thread.is_alive())
 
+    def test_a_client_that_says_nothing_holds_nobody_up(self):
+        with mock.patch.object(slurm_share._Handler, "timeout", 0.3):
+            thread = self.serve(Reads(), idle=0.2)
+            silent = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(silent.close)
+            silent.connect(self.path)
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+
     def test_a_failed_read_fails_the_tool(self):
         self.serve(Reads(fail=True))
         with self.assertRaisesRegex(slurm.Failed, "^scontrol: Unable to contact"):

@@ -16,12 +16,14 @@
 # come from its own entry in nodes.conf (roles/warewulf), its image carries the tools.
 #
 # The cleanup is the host's own: systemd-tmpfiles-clean.timer, daily, removes what was
-# not used for the age the distribution's rule gives each directory (Rocky Linux: 10
-# days in /tmp, 30 in /var/tmp; Ubuntu: /tmp emptied at boot too, /var/tmp never), and
+# not used for the age the distribution's rule gives each directory (Rocky Linux and
+# Ubuntu 26.04: 10 days in /tmp, 30 in /var/tmp; Ubuntu 24.04: /tmp emptied at boot too,
+# /var/tmp never), and
 # roles/login_private_dirs keeps each person's instances by the same rule. On a disk
 # what is there survives a reboot until that age.
 #
-# A host whose local_disk_devices names no disk keeps its directories where they are.
+# A host whose local_disk_devices names no disk keeps its directories where they are
+# (Ubuntu 26.04's /tmp in memory, a tmpfs its systemd mounts).
 # absent removes the entries; the directories go back to the root filesystem at the
 # next boot, the files on the disk stay there.
 local_tmp_state: present

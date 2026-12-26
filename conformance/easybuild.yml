@@ -2,6 +2,8 @@
 # EasyBuild in a hash-pinned venv (roles/easy-build). From the upstream conformance audit
 # of 2026-12-06 (user environment group, section 2). Off by default (slurm_install_easybuild).
 # The two docs pages were read through a fetch summary; the 5.4.2 source where they lag.
+# Installing EasyBuild read whole on 2026-12-26 for the port to every platform, with the
+# four sdists and their source.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
@@ -14,12 +16,14 @@ upstreams:
     roles: [easy-build]
     release_notes: https://docs.easybuild.io/release-notes/
     documents:
-      - {url: https://docs.easybuild.io/installation/, title: Installing EasyBuild, read: 2026-12-06}
+      - {url: https://docs.easybuild.io/installation/, title: Installing EasyBuild, read: 2026-12-26}
       - {url: https://docs.easybuild.io/configuration/, title: Configuring EasyBuild, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py, title: easybuild-framework 5.4.2 easybuild/tools/options.py, read: 2026-12-06}
+      - {url: https://pypi.org/project/easybuild/5.4.2/, title: "easybuild 5.4.2 on PyPI (classifiers: Python 3.6 to 3.14) and the sdists of its four packages", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/framework/easyblock.py, title: "easybuild-framework 5.4.2 easybuild/framework/easyblock.py (build_and_install_one)", read: 2026-12-26}
     requirements:
       - id: python
-        text: '"Python >= 3.6 is required for EasyBuild 5.0"; the role asks 3.9 or newer for setuptools 82.'
+        text: '"Python >= 3.6 is required for EasyBuild 5.0"; the role asks 3.9 or newer for setuptools 82. 5.4.2 names 3.9 to 3.14 among its classifiers, which covers each platform''s python3: 3.9 (Rocky Linux 9), 3.12 (Ubuntu 24.04, Rocky Linux 10) and 3.14 (Ubuntu 26.04). The role ran whole there in a container, zlib-1.3.1.eb built by the build account, and changed nothing on a second run (Ubuntu 26.04, 2026-12-26).'
         source: https://docs.easybuild.io/installation/
         code: [roles/easy-build/defaults/main.yml#easybuild_python]
         verdict: conforms
@@ -64,19 +68,15 @@ upstreams:
         code: [roles/easy-build/tasks/present.yml#Check EasyBuild runs as the build account]
         verdict: conforms
       - id: sdist-claim
-        text: '"The sdists build with setuptools (setup.py only)": the sdists were not opened.'
-        source: "observed: roles/easy-build/defaults/main.yml comment"
-        code: [roles/easy-build/defaults/main.yml#easybuild_setuptools_version]
-        verdict: open
-        finding: user-env E1 unverified claim (sdists use setup.py)
-        until: 2027-01-05
+        text: The sdists of the four packages hold setup.py and setup.cfg and no pyproject.toml, so pip builds them with setuptools, which the role pins and installs first.
+        source: https://pypi.org/project/easybuild/5.4.2/
+        code: [roles/easy-build/defaults/main.yml#easybuild_setuptools_version, "roles/easy-build/tasks/present.yml#Note EasyBuild's pinned requirements"]
+        verdict: conforms
       - id: completed-claim
-        text: 'eb prints "COMPLETED: Installation ended successfully" once per installation: the source string was not checked.'
-        source: "observed: roles/easy-build/tasks/packages.yml comment"
+        text: 'build_and_install_one prints "%s: Installation %s %s (took %s)" once for each easyconfig it builds: COMPLETED, ended (STOPPED when a step was asked to stop) and successfully where it worked, FAILED and unsuccessfully where not; an easyconfig already installed is skipped before it.'
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/framework/easyblock.py
         code: [roles/easy-build/tasks/packages.yml#Build the easyconfigs and their dependencies]
-        verdict: open
-        finding: user-env E1 unverified claim (eb COMPLETED line)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: refuses-root
         kind: other

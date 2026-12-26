@@ -1,0 +1,10 @@
+---
+# chrony's unit does not start in a container (Ubuntu's has ConditionVirtualization=
+# !container), whose clock is its host's: the service is left stopped, and chronyd itself
+# reads the configuration in verify.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        chrony_service_state: stopped
+        chrony_upstream: [server 192.0.2.123 iburst]

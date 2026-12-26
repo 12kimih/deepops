@@ -20,7 +20,8 @@ sssd_client_domain: cluster
 sssd_client_cache_timeout: 600
 
 # The databases SSSD answers on the Debian family (roles/nsswitch adds the sss source to
-# each and takes nis away): the ones libnss-sss itself adds, so a package upgrade and a
-# deploy never undo each other. On the RHEL family authselect's sssd profile names them
-# (passwd, group, netgroup, services, automount; shadow stays files).
+# each and takes nis away): those libnss-sss adds at its first install, but for automount
+# (no autofs responder runs here), so the package and a deploy never undo each other. On
+# the RHEL family authselect's sssd profile names them (passwd, group, netgroup,
+# services, automount; shadow stays files).
 sssd_client_databases: [passwd, group, shadow, services, netgroup]

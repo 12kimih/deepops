@@ -4,6 +4,8 @@
 # the upstream conformance audit (storage group, section 4, and section 11 for the scan)
 # for Ubuntu 24.04, read again on 2026-12-15 for Rocky Linux 9 (quota 4.09, xfsprogs
 # 6.4, systemd 252, nfs-utils 2.5.4, kernel 5.14): the quoted texts are the same there.
+# Read on 2026-12-26 for Ubuntu 26.04 (quota 4.09, xfsprogs 6.18, systemd 259, kernel
+# 7.0) and Rocky Linux 10 (quota 4.09, xfsprogs 6.16, systemd 257, kernel 6.12).
 # Man pages are the installed ones of the audited packages. The same role sets the
 # limits of IBM Storage Scale file systems with IBM's commands: their record is
 # conformance/storage_scale_client.yml.
@@ -11,7 +13,7 @@ upstreams:
   - name: quota tools (quota)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [disk_quota]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -31,6 +33,10 @@ upstreams:
       - {url: "man:xfs_quota(8)", title: "xfs_quota(8), xfsprogs 6.4.0-7.el9 (Rocky Linux 9): accounting on at mount time, quotacheck has no effect", read: 2026-12-15}
       - {url: "man:systemd-quotacheck.service(8)", title: "systemd-quotacheck.service(8) and systemd.resource-control(5), systemd 252 (Rocky Linux 9)", read: 2026-12-15}
       - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 2.5.4-38.el9 (Rocky Linux 9): write errors at close, atime", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/ext4.rst", title: "Linux v7.0 (Ubuntu 26.04) and v6.12 (Rocky Linux 10), ext4 General Information: the quota options as in v6.8", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/xfs.rst", title: "Linux v7.0, The SGI XFS Filesystem: usrquota and prjquota", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/systemd/systemd/v259/man/systemd-quotacheck@.service.xml", title: "systemd-quotacheck@.service(8), systemd 259 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/systemd/systemd/v259/src/shared/generator.c", title: "systemd 259, the quota units each fstab mount pulls in (generator_hook_up_quotacheck, generator_hook_up_quotaon)", read: 2026-12-26}
     requirements:
       - id: ext4-options
         text: 'On ext4 the quota and usrquota options "are ignored by the filesystem ... used only by quota tools"; jqfmt and usrjquota "tell filesystem details about quota so that quota information can be properly updated during journal replay".'
@@ -65,7 +71,7 @@ upstreams:
         source: "man:quotacheck(8)"
         verdict: conforms
       - id: quotaon-boot
-        text: Quotas are turned on at boot by systemd's quotaon.service, pulled in by the quota mount options.
+        text: Quotas are turned on at boot by systemd, pulled in by the quota mount options; by quotaon.service (quotaon -aug) up to systemd 256, and from 257 on (Rocky Linux 10, Ubuntu 26.04) by quotaon@<mount>.service, or quotaon-root.service for /, for each filesystem. The role names none of them.
         source: "man:systemd-quotacheck.service(8)"
         code: [roles/disk_quota/defaults/main.yml#disk_quota_state]
         verdict: conforms
@@ -76,7 +82,7 @@ upstreams:
         verdict: conforms
       - id: setquota
         text: setquota -u USER bsoft bhard isoft ihard MOUNT sets a user's limits (soft 0 avoids grace periods); repquota -O csv reports them.
-        source: "observed: setquota(8) and repquota(8), quota 4.06-1build6, Ubuntu 24.04"
+        source: "observed: setquota(8) and repquota(8), quota 4.06-1build6, Ubuntu 24.04; the usage of 4.09-1build1 (26.04) and 4.09-10.el10 the same, 2026-12-26"
         code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#argv = ["setquota", "-u", user]', 'roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#"repquota", "-u", "-v", "-n", "-O", "csv"']
         verdict: conforms
       - id: read-iops-path
@@ -112,9 +118,14 @@ upstreams:
         code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#QUOTA_FILE]
       - id: boot-units
         kind: service
-        text: systemd-fstab-generator pulls quotaon.service and systemd-quotacheck.service in through the mounts with quota options; Debian's quota.service and quotarpc.service stay disabled.
+        text: systemd-fstab-generator pulls quotaon.service and systemd-quotacheck.service (from systemd 257 on their instances of each mount) in through the mounts with quota options; Debian's quota.service and quotarpc.service stay disabled.
         source: "observed: systemctl status of quotaon, systemd-quotacheck, quota and quotarpc, systemd 255.4-1ubuntu8.19, Ubuntu 24.04"
         code: [roles/disk_quota/defaults/main.yml#disk_quota_state]
+      - id: kernel-support
+        kind: other
+        text: 'Every platform''s kernel has the quota formats and XFS''s quotas (CONFIG_QFMT_V2, CONFIG_XFS_QUOTA). On Ubuntu the ext4 format is a module: 24.04''s generic kernel brings it with linux-modules-extra, a dependency of linux-image-generic, and 26.04''s has one linux-modules package with all of them.'
+        source: "observed: the config of kernel-core 6.12.0-264.29.1.el10_3, Ubuntu resolute's debian.master/config/annotations, and apt-cache depends linux-image-generic on 24.04 and 26.04, 2026-12-26"
+        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#JOURNALED = ["usrjquota=aquota.user", "jqfmt=vfsv1"]']
       - id: rquotad
         kind: service
         text: quota -v on an NFS client shows the export's usage only with rpc.rquotad on the server (quotarpc.service), which is off; people read usage storage instead.

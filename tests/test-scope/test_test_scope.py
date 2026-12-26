@@ -123,6 +123,25 @@ class Scope(Tree):
         check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
         self.assertEqual(self.scope("roles/a/files/new.py", names=(SCANNER,)), {SCANNER: "run"})
 
+    def test_git_is_asked_for_a_listing_only_once_a_name_came_or_went(self):
+        places = check_cache.Places.of(str(self.tree), str(self.tmp))
+        kind = 'q["", ["roles/a"]]'
+        items = [("GT", "index", kind, places.state("GT", "index", kind))]
+        names = places.state("GT", "index", "n")
+        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items, names)
+        asked = check_cache.Places.listed
+        with unittest.mock.patch.object(
+            check_cache.Places, "listed", autospec=True, side_effect=asked
+        ) as git_asked:
+            self.assertEqual(
+                self.scope(self.change("roles/a/tasks/main.yml"), names=(SCANNER,)), {SCANNER: "skip"}
+            )
+            git_asked.assert_not_called()
+            self.assertEqual(
+                self.scope(self.change("roles/a/files/new.py"), names=(SCANNER,)), {SCANNER: "run"}
+            )
+            git_asked.assert_called()
+
     def test_a_path_it_found_absent_that_the_change_adds_reaches_it(self):
         self.record(READER, [("docs/missing.md", "s"), ("docs/page.md", "s")])
         self.assertEqual(self.scope(self.change("docs/missing.md"), names=(READER,)), {READER: "run"})

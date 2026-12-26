@@ -32,7 +32,7 @@ leaves its timer out). Python 3.9 or newer, standard library only.
 import os
 import time
 
-from . import enforcement, ladder, login_procs
+from . import enforcement, ladder, login_procs, procfs
 
 RULE_ID = "fs-heavy"
 # The seconds between the two samples of a person's login processes.
@@ -77,10 +77,9 @@ def measure_of(prom, holder):
 def _counts(proc_root, pid):
     """(rchar + wchar, syscr + syscw) of PID, or None where /proc/<pid>/io cannot be read."""
     try:
-        with open(os.path.join(proc_root, str(pid), "io")) as f:
-            fields = dict(line.split(":", 1) for line in f if ":" in line)
+        fields = procfs.fields(procfs.read(os.path.join(proc_root, str(pid), "io")))
         return (int(fields["rchar"]) + int(fields["wchar"]), int(fields["syscr"]) + int(fields["syscw"]))
-    except (OSError, KeyError, ValueError):
+    except (KeyError, ValueError):
         return None
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The judge of the Rust port: the Python program and the Rust one on the same inputs.
 
-    judge.py run [--binary PATH] [--jobs N] [PROGRAM ...]   each case of judge/cases, both programs
+    judge.py run [PROGRAM ...] [--binary PATH] [--jobs N]   each case of judge/cases, both programs
     judge.py self [PROGRAM ...]      the Python against itself: a case that differs is no case
     judge.py prove [PROGRAM ...]     copies of the Python, each broken in one place (BREAKS of
                                      a case file): each must be caught by a case
@@ -125,6 +125,7 @@ class Case:
     tty: tuple = ()
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
+    unread: bool = False  # nobody reads its standard output: a pipe closed from the start
     masks: tuple = ()
     prepare: object = None
     host: object = None
@@ -298,7 +299,30 @@ def cleared(place):
     shutil.rmtree(place, ignore_errors=True)
 
 
+def unread(argv, env, cwd):
+    ours, theirs = os.pipe()
+    os.close(ours)
+    try:
+        done = subprocess.run(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=theirs, stderr=subprocess.PIPE,
+                              start_new_session=True, timeout=LIMIT, check=False)  # fmt: skip
+    except subprocess.TimeoutExpired as e:
+        return b"", e.stderr or b"", "hung"
+    finally:
+        os.close(theirs)
+    return b"", done.stderr, done.returncode
+
+
+def readable(source, seconds):
+    """Whether SOURCE has something to read within SECONDS. By poll: the stand-in servers of all
+    the cases hold more descriptors than select can name."""
+    watched = select.poll()
+    watched.register(source, select.POLLIN)
+    return bool(watched.poll(seconds * 1000))
+
+
 def plainly(argv, env, cwd, case):
+    if case.unread:
+        return unread(argv, env, cwd)
     with subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as child:  # fmt: skip
         if not case.signal:
@@ -313,7 +337,7 @@ def plainly(argv, env, cwd, case):
         pattern, number = case.signal
         seen, until = b"", time.monotonic() + LIMIT
         while not re.search(pattern.encode(), seen) and time.monotonic() < until:
-            if select.select([child.stdout], [], [], 0.2)[0]:
+            if readable(child.stdout, 0.2):
                 more = os.read(child.stdout.fileno(), 65536)
                 if not more:
                     break
@@ -337,7 +361,7 @@ def on_terminal(argv, env, cwd, case):
     seen, keys, until, status = b"", list(case.keys), time.monotonic() + LIMIT, None
     from_here = 0
     while time.monotonic() < until:
-        if select.select([ours], [], [], 0.05)[0]:
+        if readable(ours, 0.05):
             seen += os.read(ours, 65536)
         elif child.poll() is not None:
             status = child.returncode

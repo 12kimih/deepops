@@ -1,6 +1,7 @@
 """roles/host_baseline/tasks/sysctl.yml: the boot-order reading, and that each role's
 kernel settings go to its own file, which boot applies after everyone else's."""
 
+import base64
 import importlib.util
 import sys
 import unittest
@@ -205,6 +206,49 @@ class CoredumpAbsent(unittest.TestCase):
                         names.index("Give the core pattern back as boot sets it"))  # fmt: skip
         self.assertLess(names.index("Remove what this component installed"),
                         names.index("Read the kernel settings boot applies"))  # fmt: skip
+
+
+class CoredumpPresent(unittest.TestCase):
+    """The core pattern is the installed package's own with %c, the crashing process's core
+    size limit, where Ubuntu 24.04's passes the largest number there is, so a user's
+    ulimit -c decides on every platform."""
+
+    HANDLER = "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t"
+    PACKAGES = {
+        "ubuntu-24.04": (f"{HANDLER} 9223372036854775808 %h %d", f"{HANDLER} %c %h %d"),
+        "ubuntu-26.04": (f"{HANDLER} %c %h %d %F", f"{HANDLER} %c %h %d %F"),
+        "rocky-9.4": (f"{HANDLER} %c %h", f"{HANDLER} %c %h"),
+        "rocky-10": (f"{HANDLER} %c %h %d %F", f"{HANDLER} %c %h %d %F"),
+    }
+
+    def rendered(self, template, **variables):
+        from ansible_yaml import role_variables
+
+        table = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
+        return render(template, {**role_variables("coredump"), "deepops_platforms": table,
+                                 "deepops_sysctl_prefix": "/etc/sysctl.d/zz-deepops-", **variables})  # fmt: skip
+
+    def test_the_packages_pattern_with_the_core_size_limit(self):
+        for release, (shipped, wanted) in self.PACKAGES.items():
+            with self.subTest(release=release):
+                text = f"# See core(5).\nkernel.core_pattern={shipped}\nkernel.core_pipe_limit=16\n"
+                content = base64.b64encode(text.encode()).decode()
+                pattern = self.rendered(
+                    "{{ coredump_core_pattern }}", coredump_package_sysctl={"content": content}
+                )
+                self.assertEqual(pattern, wanted)
+
+    def test_no_pattern_without_the_package(self):
+        self.assertEqual(self.rendered("{{ coredump_core_pattern }}", coredump_package_sysctl={}), "")
+
+    def test_the_limit_is_held_only_where_the_package_raises_it(self):
+        ubuntu = {"os_family": "Debian", "distribution": "Ubuntu"}
+        for release, raised in (("24.04", False), ("26.04", True)):
+            with self.subTest(release=release):
+                facts = {**ubuntu, "distribution_version": release}
+                items = self.rendered("{{ coredump_items }}", ansible_facts=facts)
+                self.assertEqual("file:/etc/security/limits.d/zz-deepops-coredump.conf" in items, raised)
+                self.assertEqual("file:/etc/systemd/system.conf.d/20-coredump-debian.conf" in items, raised)
 
 
 class RoleFiles(unittest.TestCase):

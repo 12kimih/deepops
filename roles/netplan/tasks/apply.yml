@@ -97,9 +97,21 @@
       loop: "{{ netplan_apply_set_aside | default([]) }}"
       changed_when: false
 
+    - name: Find netplan's program that checks a configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+      loop: "{{ netplan_checkers }}"
+      register: netplan_checkers_found
+
     - name: Check netplan accepts the staged configuration
       ansible.builtin.command:
-        argv: ["{{ netplan_generator }}", --root-dir, "{{ _new }}"]
+        argv: ["{{ _checker }}", --root-dir, "{{ _new }}"]
+      vars:
+        # The last one where none is there: a host without netplan fails naming it.
+        _checker: >-
+          {{ (netplan_checkers_found.results | selectattr('stat.exists') | map(attribute='item') | list
+              + [netplan_checkers | last]) | first }}
       changed_when: false
       check_mode: false  # writes only the private stage; --check needs the result
 

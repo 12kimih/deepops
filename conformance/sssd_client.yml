@@ -1,17 +1,17 @@
 ---
 # Accounts and passwords from the cluster's directory (roles/sssd_client): Ubuntu's SSSD
-# 2.9, unpinned; Rocky Linux's SSSD (2.9 on 9, 2.13 on 10) with authselect's sssd profile,
+# (2.9 on 24.04, 2.12 on 26.04), unpinned; Rocky Linux's SSSD (2.9 on 9, 2.13 on 10) with authselect's sssd profile,
 # the second record. From the upstream conformance audit (identity group, sections 2 and
 # 5). Man pages are the installed ones of the audited packages.
 upstreams:
   - name: SSSD
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: Rocky Linux's SSSD and authselect are the record below.
     roles: [sssd_client]
-    packages: {ubuntu-24.04: sssd}
+    packages: {ubuntu-24.04: sssd, ubuntu-26.04: sssd}
     upstream: 'git https://github.com/SSSD/sssd (\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/SSSD/sssd/releases
     documents:
@@ -23,6 +23,12 @@ upstreams:
       - {url: "man:apparmor_parser(8)", title: "apparmor_parser(8) (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.4/src/tools/sssctl/sssctl_config.c", title: "SSSD 2.9.4, sssctl config-check (sssctl_config.c)", read: 2026-12-10}
       - {url: "https://raw.githubusercontent.com/SSSD/ding-libs/master/ini/ini_augment.c", title: "ding-libs, the snippet directory merge (ini_augment.c)", read: 2026-12-10}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/", title: "Ubuntu 26.04 LTS release notes, SSSD 2.12 and Breaking changes in SSSD", read: 2026-12-26}
+      - {url: "https://sssd.io/release-notes/sssd-2.10.0.html", title: "SSSD 2.10.0 release notes (the sssd user, ldap_id_use_start_tls, config_file_version)", read: 2026-12-26}
+      - {url: "https://sssd.io/release-notes/sssd-2.11.0.html", title: "SSSD 2.11.0 release notes", read: 2026-12-26}
+      - {url: "https://sssd.io/release-notes/sssd-2.12.0.html", title: "SSSD 2.12.0 release notes", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/util/sss_ini.c", title: "SSSD 2.12.0 (Ubuntu 26.04), sssd.conf's access check (sss_ini.c, access_check_file)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/man/sssd-ldap.5.xml", title: "sssd-ldap(5), SSSD 2.12.0: the options the role sets", read: 2026-12-26}
     requirements:
       - id: access-filter
         text: 'ldap_access_filter "specifies an LDAP search filter criteria that must be met for the user to be granted access on this host", with filter in ldap_access_order; applied on the user entry, and offline the last online answer holds.'
@@ -30,9 +36,14 @@ upstreams:
         code: [roles/sssd_client/templates/sssd.conf.j2#ldap_access_filter, roles/sssd_client/vars/main.yml#sssd_client_limited]
         verdict: conforms
       - id: conf-mode
-        text: sssd.conf is root:root, mode 0600 (step 2).
+        text: sssd.conf is root:root, mode 0600 (step 2), on 24.04, whose sssd runs as root.
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
         code: [roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: conf-own-user
+        text: '26.04: "SSSD now runs under user sssd (instead of root). Make sure that sssd can still access secrets or integrations from its new user." The guide still says root:root 0600; the package''s sssd.service (User=sssd) makes /etc/sssd root:sssd and group-readable at each start, and access_check_file takes the owner and group root or sssd and nothing for others. The role writes sssd.conf and its snippet root:sssd 0640 there, so a deploy and a start never undo each other.'
+        source: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/"
+        code: [roles/sssd_client/vars/main.yml#_sssd_client_own_user_since, roles/sssd_client/vars/main.yml#_sssd_client_conf_group, roles/sssd_client/vars/main.yml#_sssd_client_conf_mode, tests/sssd-client/test_validate.py]
         verdict: conforms
       - id: conf-snippet
         text: '"The configuration snippets from conf.d have higher priority than sssd.conf" and "require the same owner and permissions as sssd.conf" (CONFIGURATION SNIPPETS FROM INCLUDE DIRECTORY; the same in 2.9.7 on Rocky Linux 9, whose sss_ini_add_snippets checks root:root and the owner''s read alone, while 2.13.1 on Rocky Linux 10 checks none). The read-only account''s password is a snippet of its own, with sssd.conf''s owner and mode, so that a Warewulf image holds sssd.conf without it (roles/warewulf hands the snippet to the nodes in the runtime overlay).'
@@ -101,18 +112,21 @@ upstreams:
         finding: identity SSSD-2 unverified claim
         until: 2027-01-05
       - id: nss-databases
-        text: The role says the databases it gives the sss source are the ones libnss-sss's own postinst adds; the deployed nsswitch shows them, the package script was not read.
-        source: "observed: /etc/nsswitch.conf as deployed, libnss-sss 2.9.4-1.1ubuntu6.9, Ubuntu 24.04"
+        text: 'libnss-sss''s postinst adds sss to passwd, group, shadow, netgroup, services and automount, at its first install alone and only where no database names it yet. The role keeps the first five so; automount stays as the package left it, since the role runs no autofs responder.'
+        source: "observed: /var/lib/dpkg/info/libnss-sss:amd64.postinst and /etc/nsswitch.conf after an install, 2.9.4-1.1ubuntu6.12 (Ubuntu 24.04) and 2.12.0-1ubuntu5.8 (26.04), 2026-12-26"
         code: [roles/sssd_client/defaults/main.yml#sssd_client_databases]
-        verdict: open
-        finding: identity section 5 (nsswitch) unverified claim
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: apparmor-complain
         kind: config-path
         text: Ubuntu loads sssd's AppArmor profile in complain mode through /etc/apparmor.d/force-complain/usr.sbin.sssd, and apparmor_parser --replace keeps it so ("found %s in %s/force-complain, forcing complain mode"); site rules go in /etc/apparmor.d/local/usr.sbin.sssd.
         source: "man:apparmor_parser(8)"
         code: [roles/sssd_client/vars/main.yml#_sssd_client_apparmor_local, roles/sssd_client/tasks/present.yml#Load sssd's AppArmor profile with it]
+      - id: apparmor-26
+        kind: config-path
+        text: Ubuntu 26.04 ships the same sssd profile, byte for byte, and the same force-complain link; it names no interface's type either, so the role's local rule stands there too.
+        source: "observed: diff of /etc/apparmor.d/usr.sbin.sssd, sssd-common 2.9.4-1.1ubuntu6.12 and 2.12.0-1ubuntu5.8, 2026-12-26"
+        code: [roles/sssd_client/vars/main.yml#_sssd_client_apparmor_rules]
       - id: config-path
         kind: config-path
         text: SSSD reads /etc/sssd/sssd.conf.

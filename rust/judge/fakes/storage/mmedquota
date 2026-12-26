@@ -1,0 +1,3 @@
+#!/bin/bash
+# shellcheck source=rust/judge/fakes/storage/answers
+. "${0%/*}/answers"

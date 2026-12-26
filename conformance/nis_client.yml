@@ -1,0 +1,59 @@
+---
+# The NIS client (roles/nis_client): Ubuntu's ypbind-mt, yp-tools and libnss-nis,
+# unpinned. Written on 2026-12-26 for Ubuntu 24.04 and 26.04, whose packages are the
+# same releases rebuilt. The RHEL family has no NIS since its release 9, so the role
+# stays pending there (docs/deepops/platforms.md).
+upstreams:
+  - name: ypbind-mt
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: >-
+      Rocky Linux 9 and 10 have no ypbind, yp-tools or nss_nis, in their own repositories
+      or in EPEL (dnf list, 2026-12-26): Red Hat ended NIS with RHEL 8. A host there reads
+      its accounts from LDAP (roles/sssd_client).
+    roles: [nis_client]
+    packages: {ubuntu-24.04: ypbind-mt, ubuntu-26.04: ypbind-mt}
+    upstream: 'git https://github.com/thkukuk/ypbind-mt v(\d+)\.(\d+)\.?(\d+)?'
+    release_notes: https://github.com/thkukuk/ypbind-mt/releases
+    documents:
+      - {url: https://wiki.debian.org/BullseyeNis, title: "Debian's NIS HOWTO since bullseye (the nis package's nis.debian.howto)", read: 2026-12-26}
+      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypbind.8.html, title: "ypbind(8), ypbind-mt 2.7.2-3build2 (Ubuntu 26.04)", read: 2026-12-26}
+    requirements:
+      - id: client-packages
+        text: '"Install the rpcbind and ypbind-mt packages"; the nis meta-package brings the server too. The role installs the client''s alone.'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_client/vars/main.yml#nis_client_packages, roles/nis_client/tasks/present.yml#Install the NIS client packages without starting their daemons yet]
+        verdict: conforms
+      - id: nss-module
+        text: '"Ensure to have libnss-nis package installed. It is currently only recommended by both libc and ypbind-mt": without it the nis source of nsswitch.conf answers nothing. The role names it, so a host whose apt leaves recommendations out has it too.'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_client/vars/main.yml#nis_client_packages, roles/nis_client/molecule/default/verify.yml]
+        expect: {nis_client_packages: {contains: [ypbind-mt, libnss-nis]}}
+        verdict: conforms
+      - id: domain-file
+        text: '"The domainname must be stored in the config file /etc/defaultdomain"; ypbind.service sets the kernel''s from it at each start (ExecStartPre domainname -F).'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_client/tasks/present.yml#Configure the NIS domain name]
+        verdict: conforms
+      - id: server-named
+        text: 'A server is named in /etc/yp.conf; "The broadcast configuration is definitively not recommended in most cases".'
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_client/tasks/present.yml#Set server]
+        verdict: conforms
+      - id: nsswitch
+        text: The HOWTO writes passwd, group and shadow as compat with "+" lines, netgroup as nis. The role adds the nis source after files instead and edits no account file.
+        source: https://wiki.debian.org/BullseyeNis
+        code: [roles/nis_client/tasks/present.yml#Read accounts from NIS, roles/nis_client/defaults/main.yml#nis_client_databases]
+        verdict: deviates
+        reason: The same lookups, with local accounts first; the compat form exists to include or exclude single users, which the roster does here.
+    assumptions:
+      - id: unit
+        kind: service
+        text: 'ypbind-mt ships ypbind.service (Type=forking, Requires=rpcbind.service, before systemd-user-sessions.service), beside an init script nothing needs: 26.04, the last release whose systemd reads such scripts, uses the unit too.'
+        source: "observed: /usr/lib/systemd/system/ypbind.service, ypbind-mt 2.7.2-3build1 (Ubuntu 24.04) and 2.7.2-3build2 (26.04), 2026-12-26"
+        code: [roles/nis_client/handlers/main.yml#Restart nis]
+    commands:
+      - {command: "ypwhich; getent passwd USER", needs: [nss-module, domain-file, server-named]}

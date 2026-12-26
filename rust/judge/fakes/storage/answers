@@ -1,0 +1,7 @@
+#!/bin/bash
+# What every command the storage programs start does here: it answers as the case's
+# answers/NAME says, a shell text that has its arguments, and says nothing without one.
+if [ -e "answers/${0##*/}" ]; then
+    # shellcheck source=/dev/null
+    . "answers/${0##*/}"
+fi

@@ -36,7 +36,6 @@
 
 - name: Install the desktop and its applications
   repo_package:
-    use: apt
     name: >-
       {{ tigervnc_desktop_packages + tigervnc_desktop_apps | map(attribute='packages') | flatten
          + (['snapd'] if tigervnc_desktop_snaps | length > 0 else []) }}

@@ -31,6 +31,11 @@ pub fn catch_all() -> std::io::Result<()> {
     signal_hook::flag::register(SIGTSTP, Arc::clone(&PAUSE)).map(|_| ())
 }
 
+/// SIGTERM alone as such a fact: a daemon that a service manager stops leaves nothing half done.
+pub fn catch_terminate() -> std::io::Result<()> {
+    catch(SIGTERM)
+}
+
 /// Ends the work where a caught signal asked for it.
 pub fn check() -> Result<(), Failure> {
     match u8::try_from(STOP.load(Ordering::Relaxed)) {

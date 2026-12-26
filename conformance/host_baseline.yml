@@ -3,12 +3,13 @@
 # (roles/host_baseline): apt's pins and package removal, dnf's excludes and removal, and
 # sysctl.d. From the upstream conformance audit of 2026-12-06 (os-base group, "Host
 # baseline" and "Kernel modules and sysctl"), and the Rocky Linux port of 2026-12-11. The
-# sysctl man pages were read installed; their noble pages are the same text.
+# sysctl man pages were read installed; their noble pages are the same text. Read on
+# 2026-12-26 for Ubuntu 26.04 (apt 3.2, dpkg 1.23.7, systemd 259, procps 4.0.4).
 upstreams:
   - name: apt (absent pins and package removal)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: >-
       The Debian family's pin and removal; on Rocky Linux they are dnf's (the record below).
@@ -19,6 +20,10 @@ upstreams:
       - {url: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm, title: Debian slurmctld.postrm (master branch), read: 2026-12-06}
       - {url: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates", title: Ubuntu noble mysql-server-8.0.postrm, read: 2026-12-06}
       - {url: https://ubuntu.com/security/CVE-2024-47176, title: "Ubuntu security: CVE-2024-47176 (cups-browsed)", read: 2026-12-13}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt_preferences.5.html, title: "apt_preferences(5), apt 3.2 (Ubuntu 26.04; the same text)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/apt-get.8.html, title: "apt-get(8), apt 3.2 (--simulate, autoremove)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/apt-mark.8.html, title: "apt-mark(8), apt 3.2", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (sudo-rs, rust-coreutils, APT 3, Dracut)", read: 2026-12-26}
     requirements:
       - id: absent-pin
         text: '"P < 0 prevents the version from being installed"; "By default, only packages of the native architecture are matched. To match binary packages of any architecture, add the :any suffix"; a regex in Package matches native only.'
@@ -106,6 +111,16 @@ upstreams:
         text: Packages built per kernel (tools, headers) are named for the running kernel and its flavour; the documents read do not speak to them.
         source: "observed: apt 2.8.4ubuntu0.1, Ubuntu 24.04 (no document read covers kernel_packages)"
         code: [roles/host_baseline/defaults/main.yml#host_baseline_kernel_packages, roles/host_baseline/tasks/kernel_packages.yml]
+      - id: default-sudo
+        kind: other
+        text: '"The sudo-rs tool is now the default sudo provider. The sudo tool ... has been renamed to sudo.ws" (from Ubuntu 25.10 on): both packages are ubuntu-minimal''s, and neither may go with a removal.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_protected_packages]
+      - id: simulation-output
+        kind: other
+        text: 'apt-get 3.2 -s prints a planned removal as "Remv NAME [VERSION]" and an install as "Inst NAME ...", as 2.8 does, apt-mark, dpkg-query and dpkg --verify print what they did, and the removal''s and purge''s plans read them so; rust-coreutils'' cut, sort, md5sum, mktemp and install, Ubuntu 26.04''s default, do what the scripts ask.'
+        source: "observed: tests/host-baseline, tests/kernel-packages and tests/dpkg-status in ubuntu:26.04; the plays of roles/host_baseline/molecule/default and sysctl_distribution in the image of roles/platforms (apt 3.2.1ubuntu0.1, dpkg 1.23.7ubuntu1, 2026-12-26)"
+        code: ["roles/host_baseline/tasks/absent.yml#Work out what removing them would take with them (Debian)", roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed]
     own_settings:
       host_baseline_manual_packages_remove: deepops' own switch between reporting and removing what it marked automatic; no apt capability.
       host_baseline_purge_removed: deepops' own cleanup switch for packages left in dpkg state rc; the purge itself is judged in purge-postrm.
@@ -116,7 +131,7 @@ upstreams:
     # Read for Rocky Linux 9 (dnf 4.14.0, rpm 4.16.1.3) and 10 (dnf 4.20.0, rpm 4.19.1.1):
     # the removal (tasks_from absent) and the absent pin (dnf.conf's excludepkgs).
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: >-
       The RHEL family's half of the removal and the pin; on Ubuntu they are apt's (the record above).
     roles: [host_baseline]
@@ -215,7 +230,7 @@ upstreams:
     # Rocky Linux 9 ships systemd 252 and procps-ng 3.3.17, 10 systemd 257 and procps-ng
     # 4.0.4: the same sysctl.d(5) text (its precedence from standard-conf.xml), and
     # 3.3.17's sysctl --system reads a file name once, the first directory's.
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [host_baseline]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
     documents:
@@ -224,6 +239,8 @@ upstreams:
       - {url: https://github.com/systemd/systemd/blob/v252/man/sysctl.d.xml, title: "sysctl.d(5), systemd 252 (Rocky Linux 9; read installed, systemd-252-32.el9_4)", read: 2026-12-11}
       - {url: https://github.com/systemd/systemd/blob/v257/man/sysctl.d.xml, title: "sysctl.d(5), systemd 257 (Rocky Linux 10)", read: 2026-12-11}
       - {url: https://gitlab.com/procps-ng/procps/-/blob/v3.3.17/sysctl.8, title: "sysctl(8), procps-ng 3.3.17 (Rocky Linux 9; read installed, --system)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/sysctl.d.html, title: "sysctl.d(5), systemd 259 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/sysctl.8.html, title: "sysctl(8), procps 4.0.4 (Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: precedence
         text: '"All configuration files are sorted by their filename in lexicographic order, regardless of which of the directories they reside in ... the lexicographically latest name will take precedence"; deepops files sort last (zz-deepops-).'
@@ -247,6 +264,11 @@ upstreams:
         verdict: open
         finding: os-base sysctl key normalisation
         until: 2027-01-05
+      - id: shipped-under-usr
+        text: Ubuntu 26.04's procps ships its settings in /usr/lib/sysctl.d (55-*.conf), no /etc/sysctl.conf, and in /etc/sysctl.d a README alone, so what is left there to put back is that and any package's own file; a role's zz-deepops- file in /etc sorts after them all.
+        source: "observed: dpkg-query -S and the files of procps 2:4.0.4-9ubuntu1, Ubuntu 26.04 (2026-12-26)"
+        code: [roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed, roles/host_baseline/molecule/sysctl_distribution/molecule.yml#sysctl_test_file]
+        verdict: conforms
       - id: coredump-postinst
         text: systemd-coredump's postinst runs systemd-sysctl on 50-coredump.conf at every upgrade, setting kernel.core_pattern back to the package's value at runtime until the next boot or deploy.
         source: "observed: /var/lib/dpkg/info/systemd-coredump.postinst, Ubuntu 24.04 (systemd 255.4-1ubuntu8.19)"

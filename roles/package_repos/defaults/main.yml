@@ -76,10 +76,12 @@ package_repos_cuda_files:
   Debian: ["{{ package_repos_cuda_keyring_file }}", "{{ package_repos_cuda_source_file }}"]
   RedHat: [/etc/yum.repos.d/cuda.repo]
 # The keyring is the trust anchor for every NVIDIA package, and each directory has
-# its own build of it: sha256 per directory (developer.download.nvidia.com, 2026-11).
+# its own build of it: sha256 per directory (developer.download.nvidia.com, 2026-12).
 package_repos_cuda_keyring_checksums:
   ubuntu2404/x86_64: "sha256:d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba"
   ubuntu2404/sbsa: "sha256:6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249"
+  ubuntu2604/x86_64: "sha256:f7f474b5f6a4adf987aa587920df00e713285958ef6a913dda1945a544a3099e"
+  ubuntu2604/sbsa: "sha256:bf74da243be6737d338a8e6f03469eb983825bba7b6dbd0b6d6a6f60229cbb6e"
 # RHEL family: the key each release's repository is signed with, as NVIDIA's own .repo
 # file for that release names it (cuda-rhel9.repo: D42D0685.pub, cuda-rhel10.repo:
 # CDF6BA43.pub, x86_64 and sbsa alike; developer.download.nvidia.com, 2026-12). Keyed by

@@ -13,6 +13,9 @@ pub const OK: u8 = 0;
 pub const AT_RISK: u8 = 1;
 pub const CANNOT_RUN: u8 = 2;
 pub const UNKNOWN: u8 = 3;
+/// The reader of the output went before all was said. No success: a program that says each step
+/// as it takes it stops there, its work half done.
+const UNREAD: u8 = 120;
 /// What a shell adds to the number of the signal that ended a command.
 const SIGNALLED: u8 = 128;
 
@@ -49,7 +52,7 @@ impl Failure {
             Failure::CannotRun(_) => (CANNOT_RUN, true),
             Failure::NoAnswer(_) | Failure::File { .. } => (UNKNOWN, true),
             Failure::Stopped { signal } => (SIGNALLED.saturating_add(*signal), false),
-            Failure::Closed => (OK, false),
+            Failure::Closed => (UNREAD, false),
             Failure::Exit(status) => (*status, false),
         }
     }
@@ -71,10 +74,11 @@ fn file_words(path: Option<&PathBuf>, error: &io::Error) -> String {
 
 /// `error.strerror`: the system's words for an error, without Rust's "(os error N)".
 pub fn reason(error: &io::Error) -> String {
-    match error.raw_os_error() {
-        Some(code) => nix::errno::Errno::from_raw(code).desc().to_owned(),
-        None => error.to_string(),
-    }
+    let said = error.to_string();
+    let ours = error
+        .raw_os_error()
+        .and_then(|code| said.strip_suffix(&format!(" (os error {code})")));
+    ours.map_or_else(|| said.clone(), str::to_owned)
 }
 
 /// `str(error)` of an `OSError` without a file: "[Errno 111] Connection refused".

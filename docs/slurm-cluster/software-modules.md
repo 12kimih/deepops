@@ -234,9 +234,10 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
 - `openhpc_software_absent`: shell patterns of the installed packages the site retires
   (an older compiler family's stack). They go once the list is installed, through
   `roles/host_baseline`, which names everything it removes; programs built against them
-  stop running. A default environment package (`lmod-defaults-*`) installs after them:
-  each ships the same `ohpc` module.
-- Every OpenHPC package requires `lmod-ohpc`. On that host it stays installed as their
+  stop running. A default environment package (`lmod-defaults-*` on Rocky Linux 9,
+  `modules-defaults-*` on 10) installs after them: each ships the same `ohpc` module.
+- Every OpenHPC package requires `lmod-ohpc` (on Rocky Linux 10 the module tool it
+  provides, `environment(modules)-ohpc`). On that host it stays installed as their
   dependency, but `roles/lmod` keeps its own files off disk (rpm's `%_netsharedpath`,
   `lmod_packaged_kept_paths`), so deepops' Lmod is the host's `module` as on the nodes.
 
@@ -256,7 +257,7 @@ plan for a for-profit organization of more than 200 people, and is free to an ac
 institution only for each person who signed Anaconda's Academic EULA (renewed yearly) and
 for non-commercial, educational use: a cluster that offered Anaconda to everyone leaves
 that to each user. `miniforge_condarc` sets the base installation's own conda settings
-(more channels, such as bioconda). `miniforge_replaces` names a site's earlier conda
+over the installer's (more channels, such as bioconda). `miniforge_replaces` names a site's earlier conda
 trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
 one of them.
 

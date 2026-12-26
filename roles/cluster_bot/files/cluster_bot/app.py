@@ -643,7 +643,8 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if isinstance(error, BoltUnhandledRequestError):
             unanswered.record(unanswered_metrics, body, "unhandled")
             return
-        traceback.print_exception(error)
+        # All three: the exception alone is taken from Python 3.10 on, and Rocky Linux 9 has 3.9.
+        traceback.print_exception(type(error), error, error.__traceback__)
         unanswered.record(unanswered_metrics, body, "failed")
 
     return app

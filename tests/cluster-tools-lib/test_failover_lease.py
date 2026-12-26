@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import failover_lease as lease, mariadb  # noqa: E402
@@ -20,10 +21,11 @@ class Answers:
     """The database: each round's answer in turn, an exception raised as it is."""
 
     def __init__(self, *answers):
-        self.answers, self.sent = list(answers), []
+        self.answers, self.sent, self.seconds = list(answers), [], []
 
-    def __call__(self, statement):
+    def __call__(self, statement, seconds):
         self.sent.append(statement)
+        self.seconds.append(seconds)
         answer = self.answers.pop(0) if self.answers else []
         if isinstance(answer, Exception):
             raise answer
@@ -67,6 +69,17 @@ class Holding(unittest.TestCase):
         clock.now += 6
         self.assertFalse(lease_.step())
 
+    def test_a_database_is_waited_for_no_longer_than_the_services_may_run(self):
+        clock = Clock()
+        sql = Answers(
+            held("b", 30000), mariadb.Error("hangs"), mariadb.Error("hangs"), mariadb.Error("hangs")
+        )
+        lease_ = lease.Lease(CFG, sql, clock)
+        for later in (0, 5, 14.5, 10):
+            clock.now += later
+            lease_.step()
+        self.assertEqual(sql.seconds, [mariadb.TIMEOUT, 15, 1, mariadb.TIMEOUT])
+
     def test_each_round_says_alive_gives_up_takes_and_reads(self):
         sent = lease.step_sql("b", 1, 30)
         me = mariadb.hexed("b")
@@ -92,6 +105,37 @@ class Daemon(unittest.TestCase):
         lease.run(CFG, sql, apply=lambda *a: applied.append(a), sleep=lambda s: None, rounds=1)
         self.assertEqual(applied[-1], ("stop", CFG["target"]))
         self.assertIn("SET holder = '', until = NOW(3) WHERE id = 1 AND holder =", sql.sent[-1])
+
+    def test_a_start_that_fails_is_stopped_and_the_lease_given_up(self):
+        applied, sql = [], Answers(held("b", 30000))
+
+        def apply(verb, target):
+            applied.append(verb)
+            if verb == "start":
+                raise OSError("no")
+
+        with self.assertRaises(OSError):
+            lease.run(CFG, sql, apply=apply, sleep=lambda s: None, rounds=1)
+        self.assertEqual(applied, ["start", "stop"])
+        self.assertIn("SET holder = '', until = NOW(3) WHERE id = 1 AND holder =", sql.sent[-1])
+
+    def test_what_a_killed_daemon_left_running_is_stopped_first(self):
+        said = []
+        with (
+            mock.patch.object(lease, "load", return_value={**CFG, "database": "d", "socket": "s"}),
+            mock.patch.object(lease, "systemctl", lambda *a: said.append(a)),
+            mock.patch.object(lease.mariadb, "run", side_effect=mariadb.Error("gone")),
+            self.assertRaises(mariadb.Error),
+        ):
+            lease.main(["run", "c"])
+        self.assertEqual(said, [("stop", CFG["target"])])
+
+    def test_only_the_stop_is_waited_for(self):
+        with mock.patch.object(lease.proc, "run") as run:
+            lease.systemctl("start", "t")
+            lease.systemctl("stop", "t")
+        self.assertEqual([c.args[0] for c in run.call_args_list],
+                         [["systemctl", "--no-block", "start", "t"], ["systemctl", "stop", "t"]])  # fmt: skip
 
     def test_a_lease_shorter_than_its_margin_is_refused(self):
         tmp = tempfile.TemporaryDirectory()

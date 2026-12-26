@@ -1,0 +1,51 @@
+---
+# The filesystem of a node's job directories (roles/job_scratch, roles/local_disk):
+# xfsprogs and mdadm, the distributions' own, unpinned. Written on 2026-12-26 for all four
+# platforms, from the manuals at the versions they ship: xfsprogs 6.4 (Rocky Linux 9), 6.6
+# (Ubuntu 24.04), 6.16 (Rocky Linux 10), 6.18 (Ubuntu 26.04); mdadm 4.4 (Rocky Linux 9 and
+# 10), 4.3 (24.04), 4.5 (26.04). The mounts of a host's own disks are judged in
+# local_tmp.yml, the per-job limit's quota options in disk_quota.yml.
+upstreams:
+  - name: xfsprogs and mdadm
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [job_scratch, local_disk]
+    release_notes: https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/tree/doc/CHANGES
+    documents:
+      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/mkfs.xfs.8.in?h=v6.18.0", title: "mkfs.xfs(8), xfsprogs 6.18.0 (6.4.0, 6.6.0 and 6.16.0 the same on -L and the least size)", read: 2026-12-26}
+      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/xfs_growfs.8?h=v6.18.0", title: "xfs_growfs(8), xfsprogs 6.18.0", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in", title: "mdadm(8), mdadm 4.5 (4.3 and 4.4 the same on --create, --name and --run)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/xfs.rst", title: "Linux v7.0, The SGI XFS Filesystem (the prjquota mount option)", read: 2026-12-26}
+    requirements:
+      - id: least-size
+        text: '"The data section must be at least 300MB in size." The image is whole GiB, and a host without room for one is refused before anything is made.'
+        source: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/mkfs.xfs.8.in?h=v6.18.0"
+        code: [roles/job_scratch/tasks/present-image.yml#Check the filesystem has room for an image, roles/job_scratch/tasks/present-image.yml#Create the image]
+        verdict: conforms
+      - id: grow-mounted
+        text: '"The filesystem must be mounted to be grown", and "The existing contents of the filesystem are undisturbed": the image is extended, the loop device reads its new size, and xfs_growfs runs on the mount point.'
+        source: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/xfs_growfs.8?h=v6.18.0"
+        code: [roles/job_scratch/tasks/present-image.yml#Grow the image and its filesystem]
+        verdict: conforms
+      - id: array-name
+        text: 'An array''s name "cannot be longer than 32 chars" and "can only consist of characters A-Za-z0-9.-_", not starting with "-"; the role names it after the use''s label.'
+        source: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in"
+        code: [roles/local_disk/tasks/make.yml#Stripe the disks into one, roles/local_disk/vars/main.yml#local_disk_uses]
+        verdict: conforms
+      - id: array-run
+        text: '--run has mdadm make the array without the confirmation it asks "before including such components", which no deploy could answer; the role has checked by then that every disk is empty and in use by nothing.'
+        source: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in"
+        code: [roles/local_disk/tasks/make.yml#Check every disk is empty or may be cleared, roles/local_disk/tasks/make.yml#Stripe the disks into one]
+        verdict: conforms
+    assumptions:
+      - id: assembly
+        kind: other
+        text: mdadm's udev rules (64-md-raid-assembly.rules) assemble the array at boot from the disks' own metadata, on every platform.
+        source: "observed: /usr/lib/udev/rules.d, mdadm 4.3-1ubuntu2.1 (Ubuntu 24.04), 4.5-5ubuntu1.1 (26.04), 4.4-4.el9_9.2 and 4.4-4.el10_3.2, 2026-12-26"
+        code: [roles/local_disk/tasks/make.yml#Stripe the disks into one, roles/local_disk/tasks/tools.yml]
+      - id: label
+        kind: other
+        text: mkfs.xfs -q -L job-scratch makes the filesystem in a preallocated file, and blkid names it by that label.
+        source: "observed: fallocate, mkfs.xfs and blkid on a 400 MiB file on the four platforms, 2026-12-26"
+        code: [roles/job_scratch/tasks/present-image.yml#Create the image, roles/local_disk/tasks/make.yml#Make the filesystem]

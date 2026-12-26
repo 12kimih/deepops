@@ -54,13 +54,27 @@ impl People {
         }
     }
 
+    /// The people of a config that names their first and last number.
+    pub fn between(first: i64, last: i64, site: &Site) -> Self {
+        People {
+            first,
+            last,
+            ..People::new("", site)
+        }
+    }
+
+    /// Whether the number lies where people's do, a service's there too.
+    pub fn spans(&self, uid: i64) -> bool {
+        (self.first..=self.last).contains(&uid)
+    }
+
     /// Whether the number is root's, a system account's or a service's of deepops.
     pub fn is_service(&self, uid: i64) -> bool {
         uid < self.first || self.services.contains(&uid)
     }
 
     pub fn is_person(&self, uid: i64) -> bool {
-        (self.first..=self.last).contains(&uid) && !self.services.contains(&uid)
+        self.spans(uid) && !self.services.contains(&uid)
     }
 
     /// The account whose home directory a path is, asked for by the path's last part: nothing
