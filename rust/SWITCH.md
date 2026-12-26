@@ -208,6 +208,24 @@ a host of the kind it starts on. Later shadows are added as rows, with the relea
 the commit of the binary; a verdict stands for its release alone, and for a later one as far as the
 program's Python and Rust are the same. No name of a host stands here.
 
+**Release `0178856523700863`, binary `2b2de6223`, 2026-12-26 at 16:37**, the same cluster, each program as
+a unit, up to 5 rounds, by an administrator. The numbers are lines compared; nothing was refused and
+nothing left on a host:
+
+| Program | Compute node with jobs | Second login node | Controller |
+|---|---|---|---|
+| `egress_metrics` | same, 131 | same, 35 | same, 35 |
+| `io_usage` | same, 79 | same, 99 | same, 79 |
+| `host_drift` | same, 426 | same, 393 | same, 765 |
+| `host_evidence` | same, 31, 3 rounds | same, 51, 3 rounds, no lean | same, 20 |
+| `container_gc` | same, 33 | same, 23 | same, 23 |
+| `power_policy` | same, 2 | no card: nothing compared | - |
+| `journald` | - | - | same, 9 |
+| `metrics` | - | - | same, 201 |
+| `disk_quota`, its metrics | - | - | same, 3,512 |
+| `raid_metrics` | - | - | same, 65 |
+| `raid_policy` | - | - | same, 7 |
+
 **Release `e1ff7c4c4a45d2c8`, binary `8d61b01b2`, 2026-12-26**, one cluster, each host once, by an
 administrator:
 
@@ -312,4 +330,7 @@ condition, above). Its plays have, with a stand-in for systemctl, in a mount nam
 the program went over, an empty list took everything away again, and a second run of that changed
 nothing.
 
-The job after a push has not run yet as it is now, with the one record.
+The job after a push has run once as a push would start it, on 05e2eaca6: in 21 minutes on 48 CPUs it
+judged the commit whole (19,994 cases and 110 functions, no difference), built the binary with 61
+programs, put it where a deploy takes it from and left its record in the clone it came from. Asked
+again for the same commit it starts nothing. No deploy has taken a binary from there yet.
