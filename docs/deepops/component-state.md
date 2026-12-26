@@ -291,7 +291,7 @@ The record is one step, the last post_task of every play that applies an entry
 the roles the play's tasks include whole). It flushes the handlers first, so it runs
 after the play's roles, tasks and handlers, and records for each host still in the play
 the digest of every entry the play applied. The play's own `roles:` count
-(`plugins/action/play_roles.py`), never `ansible_play_role_names`: ansible-core adds
+(`plugins/action/play_sources.py`), never `ansible_play_role_names`: ansible-core adds
 every role a task includes to that, one included in part too. A host that failed a task or a handler, or
 was unreachable, left the play and records nothing; `--limit` records the hosts it ran;
 `--tags`, `--skip-tags` and `--check` record nothing, keeping what was recorded before. A

@@ -280,6 +280,11 @@ it dear, and each has a guard:
   `meta/main.yml`, a play in its `roles:`. `tests/role-dependencies` holds both sides of
   that, and refuses a role whose dependencies lead to its settings by too many ways.
 
+What every play pays is kept as cheap: a host's platform is judged once in a run
+([Platforms](platforms.md#what-a-deploy-does-on-a-platform)), and how the roles depend on
+one another, which a play's record needs, is read once for a state of the checkouts
+(`role_records` in `scripts/deepops/component_source.py`).
+
 ## Ansible Usage
 
 _Create server inventory_

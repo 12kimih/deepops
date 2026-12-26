@@ -7,7 +7,7 @@
 # (cluster_tools_lib, docker, nvidia_container_toolkit), left here as it was. Each says so
 # itself and takes it back when it applies; the packages it named stay recorded.
 #
-# Whole: the play's roles (plugins/action/play_roles.py: neither their dependencies nor a
+# Whole: the play's roles (plugins/action/play_sources.py: neither their dependencies nor a
 # role a task included, whole or in part), and component_record_sources_also, the roles its
 # tasks include whole (the test reads them from the tree). Only a run that ran all of it
 # records: under --tags, --skip-tags or --check the digests recorded before are kept. A
@@ -17,54 +17,32 @@
 - name: Run the handlers before recording what this play deployed
   ansible.builtin.meta: flush_handlers
 
-- name: Read which roles this play applies
-  play_roles:
-  register: component_record_play_roles
-  run_once: true
-
 - name: Work out what this play deployed on each host
-  ansible.builtin.command:
-    argv:
-      - "{{ ansible_playbook_python }}"
-      - "{{ role_path }}/../../scripts/deepops/component_source.py"
-      - --config
-      - "{{ inventory_dir }}"
-      - digest
-      - --hosts
-      - "{{ ansible_play_hosts_all | join(',') }}"
-      - --images
-      - "{{ dict(_images | zip(_images | map('extract', hostvars, 'deepops_image_hosts'))) | to_json }}"
-      - --roles
-      - "{{ (component_record_play_roles.names + component_record_sources_also) | unique | join(',') }}"
-  register: component_record_sources
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only (and a --check run records nothing: component_record_whole_run)
+  play_sources:
+    also: "{{ component_record_sources_also }}"
+    config: "{{ inventory_dir | default('', true) }}"
+    hosts: "{{ ansible_play_hosts_all }}"
+    images: "{{ dict(_images | zip(_images | map('extract', hostvars, 'deepops_image_hosts'))) }}"
+    # Digests for a host of an inventory read from a config directory: not -i host, and not
+    # the implicit localhost, which has no inventory_dir at all (an undefined name fails a
+    # condition since ansible-core 2.19; ara-server.yml's play stopped on it, 2026-11-29).
+    digests: "{{ component_record_whole_run and inventory_dir | default(none) is string }}"
+  register: component_record_applied
   run_once: true
-  delegate_to: localhost
-  become: false
   vars:
     # The node images of an image build (roles/warewulf image_open): each records what the
     # hosts that boot it would, as none is a host of the inventory.
     _images: >-
       {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('deepops_image_hosts', 'defined')
          | map(attribute='inventory_hostname') | list }}
-  when:
-    - component_record_whole_run
-    # A host of an inventory read from a config directory: not -i host, and not the implicit
-    # localhost, which has no inventory_dir at all (an undefined name fails a condition since
-    # ansible-core 2.19; ara-server.yml's play stopped on it, 2026-11-29).
-    - inventory_dir | default(none) is string
 
 - name: Say why what this play deployed was not worked out
   ansible.builtin.debug:
     msg: >-
-      The source digests were not worked out ({{ component_record_sources.stderr | default('') | trim }});
+      The source digests were not worked out ({{ component_record_applied.why }});
       the ones recorded before are kept.
   run_once: true
-  when:
-    - component_record_sources is not skipped
-    - component_record_sources.rc | default(0) != 0
+  when: component_record_applied.why | length > 0
 
 # The record is root's file, so writing it never takes the play's become: a play that
 # runs as the operator, to make the site's secrets on the controller (become: false),
@@ -79,24 +57,20 @@
 # it would measure. A reader off on this host is left, one not here yet warns.
 - name: Record what this play deployed
   vars:
-    _applied: >-
-      {{ (component_record_sources.stdout | from_json)
-         if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
-         else {'hosts': {}, 'managed': []} }}
     _digests: >-
-      {{ _applied.hosts.get(inventory_hostname, {}) | dict2items
+      {{ component_record_applied.hosts.get(inventory_hostname, {}) | dict2items
          | rejectattr('key', 'in', component_record_left | default([])) | items2dict }}
     _exported: "{{ component_record_path == deepops_component_record and not deepops_image_build | bool }}"
   component_record:
     path: "{{ component_record_path }}"
     action: play
-    sources: "{{ _digests | dict2items | rejectattr('key', 'in', _applied.managed + ['component_record']) | items2dict }}"
-    managed: "{{ _digests | dict2items | selectattr('key', 'in', _applied.managed) | items2dict }}"
+    sources: "{{ _digests | dict2items | rejectattr('key', 'in', component_record_applied.managed + ['component_record']) | items2dict }}"
+    managed: "{{ _digests | dict2items | selectattr('key', 'in', component_record_applied.managed) | items2dict }}"
     record_source: "{{ _digests.get('component_record', '') }}"
     named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
     whole: >-
-      {{ (component_record_play_roles.names + component_record_sources_also) | unique
-         | difference(component_record_left | default([])) if component_record_whole_run else [] }}
+      {{ component_record_applied.names | difference(component_record_left | default([]))
+         if component_record_whole_run else [] }}
     wrote: "{{ component_record_play_wrote | default(false) }}"
     readers: "{{ deepops_component_record_readers | map('textfile_keep_producer') | list if _exported | bool else [] }}"
     textfile_dir: "{{ node_exporter_prom_dir }}"
