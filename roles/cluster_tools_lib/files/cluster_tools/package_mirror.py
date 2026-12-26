@@ -51,8 +51,9 @@ CONFIG_KEYS = {
 }
 CONFIG_OPTIONAL = {"arches": list}
 CONFIG_RETIRED = {}
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+# Matched whole (fullmatch): $ would take a name or a date with a line end after it.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 REPO_KEYS = {"name", "url", "gpgkey", "newest_only"}
 METADATA = "repodata"
 # One repository's fetch at most: a first one of tens of GB at the throttle's rate.
@@ -69,7 +70,7 @@ def load_config(path):
     for repo in cfg["repos"]:
         if not isinstance(repo, dict) or set(repo) - REPO_KEYS:
             raise config.ConfigError(f"{path}: repos: an entry has keys {sorted(REPO_KEYS)} only: {repo!r}")
-        if not NAME.match(str(repo.get("name", ""))) or repo["name"] in names:
+        if not NAME.fullmatch(str(repo.get("name", ""))) or repo["name"] in names:
             raise config.ConfigError(
                 f"{path}: repos: a unique name of letters, digits, . _ - is needed: {repo!r}"
             )
@@ -83,12 +84,12 @@ def load_config(path):
             raise config.ConfigError(f"{path}: repos: {repo['name']}: newest_only is true or false")
         names.add(repo["name"])
     for arch in cfg.get("arches", []):
-        if not NAME.match(str(arch)):
+        if not NAME.fullmatch(str(arch)):
             raise config.ConfigError(f"{path}: arches: an architecture's name, not {arch!r}")
     if cfg["keep"] < 1:
         raise config.ConfigError(f"{path}: keep must be 1 or more")
     for day in cfg["pinned"]:
-        if not (isinstance(day, str) and DATE.match(day)):
+        if not (isinstance(day, str) and DATE.fullmatch(day)):
             raise config.ConfigError(f"{path}: pinned: dates as YYYY-MM-DD, not {day!r}")
     return cfg
 
@@ -170,7 +171,7 @@ def snapshots(root):
     where = Path(root) / "snapshots"
     if not where.is_dir():
         return []
-    return sorted(p.name for p in where.iterdir() if p.is_dir() and DATE.match(p.name))
+    return sorted(p.name for p in where.iterdir() if p.is_dir() and DATE.fullmatch(p.name))
 
 
 def latest(root):
