@@ -41,13 +41,14 @@ def tasks(rel, names):
     return found
 
 
-def run(rel, names, variables, replace=None):
-    """(return code, output) of a localhost play of those tasks with VARIABLES."""
+def run(rel, names, variables, replace=None, more=()):
+    """(return code, output) of a localhost play of those tasks with VARIABLES, then the
+    test's own tasks MORE (one that prints what they registered)."""
     text = yaml.safe_dump(tasks(rel, names))
     for old, new in (replace or {}).items():
         text = text.replace(old, new)
     play = [{"hosts": "localhost", "connection": "local", "gather_facts": False,
-             "vars": variables, "tasks": yaml.safe_load(text)}]  # fmt: skip
+             "vars": variables, "tasks": [*yaml.safe_load(text), *more]}]  # fmt: skip
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "play.yml").write_text(yaml.safe_dump(play))
         env = unrecorded.env(ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false")

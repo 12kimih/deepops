@@ -691,6 +691,25 @@ class StateKey(unittest.TestCase):
             self.assertIsNotNone(before)
             self.assertNotEqual(component_source._state_key(config), before)
 
+    def test_a_config_deepops_ignores_counts_by_its_content(self):
+        # config/ as setup.sh leaves it, no repository of its own: git said nothing of its
+        # files, so the digests of the state before an edit answered for the one after.
+        repo = local_scratch.directory("component-state-key")
+        self.addCleanup(local_scratch.remove, repo)
+        git(repo, "init", "-q")
+        (repo / ".gitignore").write_text("/config/\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "start")
+        settings_file = repo / "config" / "group_vars" / "all.yml"
+        settings_file.parent.mkdir(parents=True)
+        settings_file.write_text("x: 1\n")
+        with unittest.mock.patch.object(component_source, "ROOT", repo):
+            before = component_source._state_key(repo / "config")
+            self.assertEqual(component_source._state_key(repo / "config"), before)
+            settings_file.write_text("x: 2\n")
+            self.assertIsNotNone(before)
+            self.assertNotEqual(component_source._state_key(repo / "config"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

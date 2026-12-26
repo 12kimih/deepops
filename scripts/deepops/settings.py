@@ -73,8 +73,8 @@ class Tree:
     rev=None reads the working tree: tracked files when `tracked_only` (a commit holds
     nothing else), otherwise the files git would commit, tracked or not, but never the
     ignored ones or another repository's below it (a worktree or clone inside the
-    config); every file but .git's where the directory is no git checkout. A revision
-    reads that commit's blobs.
+    config); every file but .git's where no repository answers for the directory
+    (unversioned). A revision reads that commit's blobs.
     """
 
     def __init__(self, root, rev=None, tracked_only=True):
@@ -124,16 +124,31 @@ class Tree:
         text = self._texts[ident].decode("utf-8", "surrogateescape")
         return text.replace("\r\n", "\n").replace("\r", "\n")
 
+    @functools.cached_property
+    def unversioned(self):
+        """Whether git keeps nothing of this directory: it is in no repository, or in one
+        that ignores it, as deepops' does config/ until the site makes that a repository
+        of its own. git lists no file there and calls that success, so every setting of
+        such a config was read as unset (2026-12-26)."""
+        return (
+            not self.rev
+            and not self.tracked_only
+            and self._git("check-ignore", "-q", ".", check=False).returncode != 1
+        )
+
     def files(self, prefix=""):
         """Relative paths of the files under PREFIX."""
         if self.rev:
             return sorted(p for p in self._listing() if _under(p, prefix))
         if not self.root.is_dir():
             return []
+        if self.unversioned:
+            return self._walked(prefix)
         listed = ["--cached"] if self.tracked_only else ["--cached", "--others", "--exclude-standard"]
-        done = self._git("ls-files", "-z", *listed, "--", prefix or ".", check=self.tracked_only)
-        if done.returncode == 0:
-            return sorted(p for p in filter(None, done.stdout.split("\0")) if (self.root / p).is_file())
+        done = self._git("ls-files", "-z", *listed, "--", prefix or ".")
+        return sorted(p for p in filter(None, done.stdout.split("\0")) if (self.root / p).is_file())
+
+    def _walked(self, prefix):
         base = self.root / prefix
         if base.is_file():
             return [prefix]
@@ -147,13 +162,10 @@ class Tree:
 
     def ignored(self, prefix=""):
         """Relative paths of the files under PREFIX the working tree's git ignores (a
-        licensed package kept beside the config); none at a revision or outside git."""
-        if self.rev or not (self.root / prefix).exists():
+        licensed package kept beside the config); none at a revision or unversioned."""
+        if self.rev or not (self.root / prefix).exists() or self.unversioned:
             return []
-        done = self._git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", prefix or ".",
-                         check=False)  # fmt: skip
-        if done.returncode != 0:
-            return []
+        done = self._git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", prefix or ".")
         return sorted(p for p in filter(None, done.stdout.split("\0")) if (self.root / p).is_file())
 
     def blob_ids(self, prefix=""):
@@ -848,6 +860,15 @@ def deployed(config_dir, hosts):
     return found
 
 
+def held(root, rev):
+    """Whether the repository of ROOT has the commit REV; none in a config no repository
+    of its own keeps (Tree.unversioned: git would answer for deepops')."""
+    done = subprocess.run(
+        ["git", "cat-file", "-e", f"{rev}^{{commit}}"], cwd=root, capture_output=True, env=CLEAN_ENV
+    )
+    return done.returncode == 0 and not site_tree(root).unversioned
+
+
 def start(deploy):
     """Where a deploy's diff starts: its last full run (every tag), else its last partial
     one (roles/deploy_record keeps both; a flat record is the earlier layout's full run)."""
@@ -865,15 +886,30 @@ def cmd_diff(args):
         starts[(args.from_rev, args.config_from)] = sorted(new.hosts)
     else:
         records = deployed(config_dir, sorted(new.hosts))
+        known = {}
         for host in sorted(new.hosts):
             if host in records:
                 r = records[host]
-                starts.setdefault((r["deepops"], r["config"]), []).append(host)
+                if not known.setdefault(r["deepops"], held(ROOT, r["deepops"])):
+                    print(
+                        f"{host}: last deployed {r['time']} from deepops {r['deepops'][:8] or '(none)'}, a commit "
+                        "this clone does not have: fetch it, or pass --from REV"
+                    )
+                    continue
+                config_rev = r["config"]
+                if not known.setdefault(config_rev, held(config_dir, config_rev)):
+                    config_rev = ""
+                starts.setdefault((r["deepops"], config_rev), []).append(host)
                 notes = [
                     f"{tree} had uncommitted changes"
                     for tree in ("deepops", "config")
                     if r.get(f"{tree}_dirty")
                 ]
+                if not config_rev:
+                    notes.append(
+                        "the config it was deployed from is no commit of this config's repository, so a "
+                        "change of the config since is not shown"
+                    )
                 if r.get("tags") not in (["all"], None):
                     notes.append(f"no full run recorded, only one of tags {', '.join(r.get('tags') or [])}")
                 if notes:

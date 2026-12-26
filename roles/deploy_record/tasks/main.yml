@@ -17,10 +17,14 @@
   run_once: true
   delegate_to: localhost
 
+# Of its own repository alone (GIT_CEILING_DIRECTORIES: git looks no higher). A config/ the
+# site has not made one yet lies inside deepops', whose commit was recorded as the config's.
 - name: Read the commits this deploy ran from
   ansible.builtin.command:
     argv: [git, -C, "{{ item }}", rev-parse, HEAD]
   loop: ["{{ playbook_dir | dirname }}", "{{ inventory_dir }}"]
+  environment:
+    GIT_CEILING_DIRECTORIES: "{{ item | realpath | dirname }}"
   register: deploy_record_head
   changed_when: false
   failed_when: false
@@ -33,6 +37,8 @@
   ansible.builtin.command:
     argv: [git, -C, "{{ item }}", status, --porcelain, --untracked-files=no]
   loop: ["{{ playbook_dir | dirname }}", "{{ inventory_dir }}"]
+  environment:
+    GIT_CEILING_DIRECTORIES: "{{ item | realpath | dirname }}"
   register: deploy_record_status
   changed_when: false
   failed_when: false
