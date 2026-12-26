@@ -68,6 +68,11 @@ asks for more than presence (PRESENT_ARGS). The module asked dnf three times for
 task, the repositories' metadata with it: ten minutes of a whole deploy to 31 hosts
 (2026-12-17).
 
+`automatic: true` (apt) is for packages that come and go with another (a kernel's headers,
+roles/host_baseline kernel_packages): one that is there stays as it is marked. Without it
+the module marks it manual again in every run, and the mark the caller sets after an install
+was a change each time (2026-12-26).
+
 `files` (in place of `name`) is a list of package files on the host installed in one
 transaction, as `apt install ./a.deb ./b.deb` and `dnf install ./a.rpm ./b.rpm` do: an
 upgrade, a downgrade, or a package that replaces one it conflicts with. The apt module's
@@ -215,11 +220,12 @@ def present_command(use, names):
     return f"{listed} | sed -n 's/ installed$/ manual/p'; {shlex.join(['apt-mark', 'showauto', *names])} | sed 's/$/ auto/'"
 
 
-def all_present(use, names, out):
+def all_present(use, names, out, automatic=False):
     """Whether OUT (present_command's) shows each of NAMES installed, on apt also as asked
-    for by name (the module marks an automatic one manual; _own does it on dnf)."""
+    for by name (the module marks an automatic one manual; _own does it on dnf), unless
+    AUTOMATIC."""
     lines = [line.split() for line in str(out or "").splitlines()]
-    if use == "apt" and any(line[1:] == ["auto"] for line in lines):
+    if use == "apt" and not automatic and any(line[1:] == ["auto"] for line in lines):
         return False
     return {line[0] for line in lines if line} >= set(names)
 
@@ -532,6 +538,9 @@ class ActionModule(ActionBase):
             raise AnsibleActionFail(f"repo_package: use must be one of {', '.join(MODULES)}, not {use!r}")
         refuse, reason = list(args.pop("refuse", None) or []), args.pop("refuse_reason", "")
         replaces = list(args.pop("replaces", None) or [])
+        automatic = bool(args.pop("automatic", False))
+        if automatic and use != "apt":
+            raise AnsibleActionFail("repo_package: automatic is apt's")
         if refuse and not reason:
             raise AnsibleActionFail("repo_package: refuse needs a refuse_reason")
         pending = list(task_var(self._templar, task_vars, "package_repos_unrefreshed", None) or [])
@@ -543,7 +552,7 @@ class ActionModule(ActionBase):
         present = present_names(args)
         if present:
             read = self._low_level_execute_command(present_command(use, present), sudoable=True)
-            if read.get("rc") == 0 and all_present(use, present, read.get("stdout")):
+            if read.get("rc") == 0 and all_present(use, present, read.get("stdout"), automatic):
                 result.update(changed=False, msg="Nothing to do", repo_package_installs=[])
                 if not self._task.delegate_to:
                     self._note(result, args, use, task_vars)

@@ -19,13 +19,10 @@
     name: deepops_paths
     tasks_from: kernel
 
-- name: Install each kind for the kernel flavour and the kernel the host boots
+- name: Install each kind for the kernel flavour
   repo_package:
     use: apt
-    name: >-
-      {{ host_baseline_kernel_packages | map('regex_replace', '^', 'linux-')
-         | product(['-' ~ _flavour ~ _held, '-' ~ deepops_kernel])
-         | map('join') | list }}
+    name: "{{ host_baseline_kernel_packages | map('regex_replace', '^', 'linux-') | map('regex_replace', '$', '-' ~ _flavour ~ _held) | list }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -33,6 +30,13 @@
     _flavour: "{{ host_baseline_kernels.packages | kernel_flavour(deepops_kernel) }}"
     _meta: "{{ host_baseline_kernels.packages['linux-image-' ~ _flavour] | default([]) }}"
     _held: "{{ ('=' ~ _meta[0].version) if _meta | length > 0 else '' }}"
+
+- name: Install each kind for the kernel the host boots
+  repo_package:
+    use: apt
+    name: "{{ host_baseline_kernel_packages | map('regex_replace', '^', 'linux-') | map('regex_replace', '$', '-' ~ deepops_kernel) | list }}"
+    state: present
+    automatic: true
 
 - name: Read the packages installed by name
   ansible.builtin.command:
