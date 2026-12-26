@@ -14,8 +14,14 @@ arguments, all byte for byte. Both run in the same directory made anew, with onl
 environment the case gives, so nothing of the host's is in the comparison.
 
 Both see one clock, which stands still at NOW (judge/clock.c, built at the start with cc):
-the case's files and what the programs say of the time go by it. What cannot be equal is
-masked by the case, with its reason, and every mask used is printed.
+the case's files and what the programs say of the time go by it. A case that names a file as
+JUDGE_NOW lets the programs' sleeps move it, without waiting. What cannot be equal is masked by
+the case, with its reason, and every mask used is printed.
+
+A program that talks to a server has a stand-in for it (Case.server), and what was asked of it
+is compared as the programs started are. No case reaches the internet: HTTPS goes to a proxy
+nobody listens at, unless the case names its own. A library, which has no program of its own,
+is judged through a driver on each side (Case.driver).
 
 The Python runs on the reference version (REFERENCE), as its launcher runs it
 (roles/cluster_tools_lib/templates/command.j2). --binary defaults to $CLUSTER_TOOLS_BINARY.
@@ -79,8 +85,12 @@ exec {target} "$@"
 @dataclasses.dataclass
 class Case:
     """One run: PROGRAM (a module of the package) with ARGS and ENV, in a directory that
-    FILES ({name: text, bytes or Path}) are put in. {dir} in an argument or a value of ENV is
-    that directory. TTY, (columns, lines), gives it a terminal, to which KEYS types:
+    FILES ({name: text, bytes or Path}) are put in. {dir} in an argument, a value of ENV or a
+    file's text is that directory. DRIVER names a crate instead whose library is judged:
+    crates/DRIVER/judge/driver.py calls the Python's functions and the binary DRIVER-driver the
+    Rust's, both told PROGRAM as their first argument. SERVER, a stand-in the program talks to,
+    has begin(directory), called before each run, and asked(), what was asked of it since as
+    [bytes]. TTY, (columns, lines), gives it a terminal, to which KEYS types:
     [(a pattern to wait for, what is typed then)]. MASKS, [(pattern, what stands for it, why)],
     take out what cannot be equal."""
 
@@ -95,10 +105,15 @@ class Case:
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
     masks: tuple = ()
+    driver: str = ""
+    server: object = None
 
 
+DRIVERS = HERE.parent / "crates"
 FAKES = {"slurm": ROOT / "tests/cluster-tools/bin"}
 TOOLS = ("bash", "env", "cat", "sleep")
+# The discard port of this host, where nobody listens.
+NOWHERE = "http://127.0.0.1:9"
 
 
 @dataclasses.dataclass
@@ -148,9 +163,21 @@ class Runner:
             self.paths[name] = f"{recorded}:{self.paths['']}"
 
     def python_argv(self, case, lib=None):
-        return [self.python, "-I", "-B", "-c", LAUNCHER, str(lib or self.lib), case.program]
+        lib = str(lib or self.lib)
+        if case.driver:
+            return [
+                self.python,
+                "-I",
+                "-B",
+                str(DRIVERS / case.driver / "judge/driver.py"),
+                lib,
+                case.program,
+            ]
+        return [self.python, "-I", "-B", "-c", LAUNCHER, lib, case.program]
 
     def binary_argv(self, case):
+        if case.driver:
+            return [str(Path(self.binary).with_name(f"{case.driver}-driver")), case.program]
         return [str(self.binary), case.program]
 
     def run(self, case, argv, place):
@@ -158,29 +185,34 @@ class Runner:
         shutil.rmtree(place, ignore_errors=True)
         inside, calls = place / "run", place / CALLS
         inside.mkdir(parents=True)
+
+        def filled(text):
+            return str(text).replace("{dir}", str(inside))
+
         for name, content in case.files.items():
             path = inside / name
             path.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(content, Path):
                 (shutil.copytree if content.is_dir() else shutil.copy)(content, path)
             else:
-                path.write_bytes(content if isinstance(content, bytes) else content.encode())
-
-        def filled(text):
-            return str(text).replace("{dir}", str(inside))
+                path.write_bytes(content if isinstance(content, bytes) else filled(content).encode())
 
         env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": "Asia/Seoul",
                "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(inside / "no-site.json"),
                "CLUSTER_TOOLS_USAGE_CONFIG": str(inside / "no-rules.json"), "JUDGE_CALLS": str(calls),
-               "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock)}  # fmt: skip
+               "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE}  # fmt: skip
         env.update({k: filled(v) for k, v in case.env.items() if v is not None})
         env = {k: v for k, v in env.items() if case.env.get(k, "") is not None}
         argv = [*argv, *map(filled, case.args)]
+        if case.server:
+            case.server.begin(inside)
         if case.tty:
             out, err, status = on_terminal(argv, env, inside, case)
         else:
             out, err, status = plainly(argv, env, inside, case)
         called = calls.read_bytes().split(b"\0\n")[:-1] if calls.exists() else []
+        if case.server:
+            called += case.server.asked()
         seen = Seen(out, err, status, tree(inside), called)
         for pattern, stands, _ in case.masks:
             seen.stdout = re.sub(pattern.encode(), stands.encode(), seen.stdout)
@@ -274,6 +306,10 @@ def differences(old, new):
             found.append((what, "\n".join(f"{n}: {a.get(n)!r:.300} | {b.get(n)!r:.300}" for n in names)))
         elif isinstance(a, bytes):
             lines = difflib.unified_diff(shown(a), shown(b), "python", "rust", lineterm="", n=1)
+            found.append((what, "\n".join(list(lines)[:40])))
+        elif what == "calls":
+            lines = difflib.unified_diff(*(b"\n".join(x).decode(errors="backslashreplace").split("\n") for x in (a, b)),
+                                         "python", "rust", lineterm="", n=1)  # fmt: skip
             found.append((what, "\n".join(list(lines)[:40])))
         else:
             found.append((what, f"python {a!r}\nrust   {b!r}"))
@@ -396,17 +432,17 @@ def main(argv=None):
     runner = Runner(python, args.binary)
     if args.action == "prove":
         return prove(runner, modules, args.jobs)
+    cases = [case for module in modules.values() for case in module.cases()]
     theirs = runner.python_argv
     if args.action == "run":
         theirs = runner.binary_argv
         has = subprocess.run(
             [args.binary, "--list"], capture_output=True, text=True, errors="replace", check=True
         ).stdout.split()
-        lacking = sorted(set(modules) - set(has))
+        lacking = sorted({case.program for case in cases if not case.driver} - set(has))
         if lacking:
             print(f"judge: the binary has no {', '.join(lacking)}", file=sys.stderr)
             return 1
-    cases = [case for module in modules.values() for case in module.cases()]
     names = [f"{case.program}: {case.name}" for case in cases]
     twice = {name for name in names if names.count(name) > 1}
     if twice:
