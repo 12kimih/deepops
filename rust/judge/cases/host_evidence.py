@@ -439,11 +439,13 @@ def docker(out):
     listing = {"asked": "GET /containers/json?all=1", "body": rows}
     done = [listing, {"asked": "POST", "status": 204}, {"asked": "DELETE", "status": 204}]
 
-    def add(name, answers, mode="enforce", **more):
+    def add(name, answers, mode="enforce", fill=lambda h: None, **more):
+        """FILL(h) puts in the host what else there is: a case holds what stood there as it was made."""
         h = Host()
         h.put("etc/cluster.json", {"service_uids": [22078]})
         if answers is not None:
             h.spec["sockets"]["run/docker.sock"] = answers
+        fill(h)
         config(
             h,
             docker={"socket": "/run/docker.sock", "label": LABEL, "mode": mode},
@@ -451,18 +453,13 @@ def docker(out):
             **more,
         )
         out.add(f"docker: {name}", h)
-        return h
 
     for mode in ("enforce", "report", "off", True):
         add(f"mode {mode}", done, mode)
     add("no dockerd", None)
-    h = add("the person's end of before", done)
-    h.put(
-        PROM,
-        f'rule_ended_timestamp_seconds{{process="old",rule="container-outside-slurm",user="user2"}} {NOW - 60}\n',
-    )
-    h = add("a file for a socket", None)
-    h.put("run/docker.sock", "")
+    before = f'rule_ended_timestamp_seconds{{process="old",rule="container-outside-slurm",user="user2"}} {NOW - 60}\n'
+    add("the person's end of before", done, fill=lambda h: h.put(PROM, before))
+    add("a file for a socket", None, fill=lambda h: h.put("run/docker.sock", ""))
     for name, answer in {
         "status 500": {"status": 500, "body": "down"}, "no JSON": {"body": "nope"}, "null": {"body": "null"}, "nothing listed": {"body": "[]"},
         "hangs": {"hang": True}, "closes": {"raw": ""}, "no HTTP": {"raw": "hello\r\n\r\n"}, "short": {"raw": "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n[]"},
@@ -484,7 +481,18 @@ def docker(out):
         "stop breaks": [{"asked": f"POST /containers/{'a' * 64}", "raw": "x"}, *done[1:]],
     }.items():  # fmt: skip
         add(name, [listing, *answers])
+
     # A container that holds a GPU goes by the rule of GPUs; its processes are root's.
+    def held(h, shape):
+        for pid, comm, container_id in ((900, "python", "a"), (901, "worker", "a"), (902, "owned by two", "f"), (903, "young", "b"), (904, "unknown", "9")):  # fmt: skip
+            h.process(pid, uid=0, comm=comm, cgroup="0::" + shape % (container_id * 64))
+        h.process(905, uid=2001, comm="plain")
+        cards(h, *(f"GPU-aaa, {pid}, 5" for pid in range(900, 906)), "GPU-bbb, 900, 7")
+
+    def one(h):
+        h.process(900, uid=0, comm="python", cgroup="0::/docker/" + "a" * 64)
+        cards(h, "GPU-aaa, 900, 5")
+
     for mode in ("enforce", "report"):
         for shape in (
             "/system.slice/docker-%s.scope",
@@ -492,26 +500,20 @@ def docker(out):
             "/docker/%s/init",
             "/x/docker-%s.scopes",
         ):
-            h = add(f"a GPU held in {shape} on {mode}", done, "report", gpu_outside_mode=mode)
-            h.process(900, uid=0, comm="python", cgroup="0::" + shape % ("a" * 64))
-            h.process(901, uid=0, comm="worker", cgroup="0::" + shape % ("a" * 64))
-            h.process(902, uid=0, comm="owned by two", cgroup="0::" + shape % ("f" * 64))
-            h.process(903, uid=0, comm="young", cgroup="0::" + shape % ("b" * 64))
-            h.process(904, uid=0, comm="unknown", cgroup="0::" + shape % ("9" * 64))
-            h.process(905, uid=2001, comm="plain")
-            cards(h, *(f"GPU-aaa, {pid}, 5" for pid in range(900, 906)), "GPU-bbb, 900, 7")
+            add(f"a GPU held in {shape} on {mode}", done, "report", lambda h, shape=shape: held(h, shape), gpu_outside_mode=mode)  # fmt: skip
     for name, answer in {"fails": {"status": 500}, "is null": {"body": "null"}}.items():
-        h = add(
+        add(
             f"a GPU held and a dockerd that {name}",
             [{"asked": "GET", **answer}],
             "report",
+            one,
             gpu_outside_mode="enforce",
         )
-        h.process(900, uid=0, comm="python", cgroup="0::/docker/" + "a" * 64)
-        cards(h, "GPU-aaa, 900, 5")
+    for name, answers in {"stop fails": [{"asked": "POST", "status": 500}],
+                          "removal fails": [{"asked": "POST", "status": 204}, {"asked": "DELETE", "status": 409}]}.items():  # fmt: skip
+        add(f"a GPU held, {name}", [listing, *answers], "report", one, gpu_outside_mode="enforce")
     h = Host()
-    h.process(900, uid=0, comm="python", cgroup="0::/docker/" + "a" * 64)
-    cards(h, "GPU-aaa, 900, 5")
+    one(h)
     out.add(
         "docker: a GPU held and no docker in the config",
         config(h, gpu_outside_mode="enforce", people_uids=[1000, 60000]),
@@ -877,7 +879,6 @@ def left_behind(out):
         remembered(h, keys, **{"seen_ago": 40 * DAY, "busy_ago": 40 * DAY, **state})
         h.program("loginctl", sessions(*present) if out_ is None else out_)
         out.add(f"left: {name}", config(h, login_leftovers={**leftovers(), **(spec or {})}))
-        return h
 
     def shell(h, **more):
         return [h.process(900, comm="bash", **more), h.process(901, ppid=900, comm="sleep", **more)]
@@ -1003,13 +1004,13 @@ def left_behind(out):
         add(f"an editor's server: {name}", lambda h, exe=exe: [
             h.process(920, comm="sh"), h.process(921, ppid=920, comm="node", exe=exe), h.process(922, ppid=921, comm="rg"),
             h.process(923, ppid=921, comm="node", exe=exe), h.process(924, ppid=920, comm="other")])  # fmt: skip
-    h = add(
-        "an editor's server in a home that is a link",
-        lambda h: [h.process(920, uid=2003, comm="node", exe="/run/real/u3/.windsurf-server/node")],
-        uids=(2003,),
-    )
-    h.link("run/homes/user3", "/run/real/u3")
-    h.put("run/real/u3/x", "")
+
+    def linked(h):
+        h.link("run/homes/user3", "/run/real/u3")
+        h.put("run/real/u3/x", "")
+        return [h.process(920, uid=2003, comm="node", exe="/run/real/u3/.windsurf-server/node")]
+
+    add("an editor's server in a home that is a link", linked, uids=(2003,))
     add(
         "an editor's server of 11 hours",
         lambda h: [h.process(921, comm="node", exe="/home/user1/.vscode-server/x")],
@@ -1089,8 +1090,8 @@ def left_behind(out):
             h.put("run/left.json", state)
         h.program("loginctl", "")
         out.add(f"left: a state of {name}", config(h, login_leftovers=leftovers()))
-    h = add("a state that cannot be written", shell, spec={"state": "/run/none/left.json"})
-    h = add(
+    add("a state that cannot be written", shell, spec={"state": "/run/none/left.json"})
+    add(
         "what was told is not told again",
         shell,
         told={"idle 900:49400025": NOW - 60, "idle 1:1": 5, "former 900:49400025": 1},
@@ -1138,7 +1139,6 @@ def left_behind_ended(out):
         h.program("loginctl", script or sessions(*present))
         config(h, login_leftovers={**leftovers(mode), **(spec or {})})
         out.add(f"left, ended: {name}", h)
-        return h
 
     def tree(h, term="die", end="gone", **more):
         top = h.real(term, end, comm="bash", **more)
@@ -1210,11 +1210,8 @@ def left_behind_ended(out):
     )
     add("each kind on a mode of its own", lambda h: [*tree(h), h.real(comm="vim", state="T"), h.real(comm="node", exe="/home/user1/.vscode-server/node")], mode={"idle": "enforce", "stopped": "off", "ide": "report"},
         st="T", since_ago=80 * HOUR)  # fmt: skip
-    h = add("beside an end of before", tree)
-    h.put(
-        PROM,
-        f'rule_ended_timestamp_seconds{{kind="ide",process="node",rule="login-leftovers",user="user1"}} {NOW - 60}\n',
-    )
+    before = f'rule_ended_timestamp_seconds{{kind="ide",process="node",rule="login-leftovers",user="user1"}} {NOW - 60}\n'
+    add("beside an end of before", lambda h: h.put(PROM, before) or tree(h))
 
 
 MOUNTS = "/dev/sda / ext4 rw 0 0\nfs /data gpfs rw 0 0\nsrv:/h /home/with\\040space nfs4 rw 0 0\nsrv:/r / nfs 0 0\nshort\n"
@@ -1473,6 +1470,9 @@ BREAKS = [
     ("host_evidence", "float(kept.get(key, now))", "float(now)"),
     ("host_evidence", "(left.discard if verb else left.add)", "(left.add)"),
     ("host_evidence", "min(TIMEOUT, left)", "TIMEOUT"),
+    ("host_evidence", 'if c.get("Id") in held]', ']'),
+    ("host_evidence", 'containers, now - OUTSIDE_AFTER, owners, log,', 'containers, now, owners, log,'),
+    ("host_evidence", 'gone = {row["pid"] for c in containers if c["Id"] not in kept', 'gone = {row["pid"] for c in containers if c["Id"] in kept'),
     ("docker_containers", "return found.pop() if len(found) == 1 else \"\"", "return min(found) if found else \"\""),
     ("docker_containers", "container.get(\"Created\", 0) >= made_before:", "container.get(\"Created\", 0) > made_before:"),
     ("docker_containers", "source.startswith(home + \"/\")", "source.startswith(home)"),
