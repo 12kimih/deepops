@@ -44,6 +44,7 @@ password is ever on a command line). Python 3.9 or newer, standard library only.
 import contextlib
 import datetime as dt
 import fcntl
+import gzip
 import hashlib
 import os
 import re
@@ -508,10 +509,21 @@ def required(cfg):
     return (DB_FILE, STATE_FILE) if cfg["database"] else (STATE_FILE,)
 
 
+def read_whole(path):
+    """Read the gzip file at PATH to its end, where its own checksum is: tar stops at the last
+    entry and skips what is in each, so an archive damaged inside listed its names and passed."""
+    with gzip.open(path) as f:
+        while f.read(1 << 20):
+            pass
+
+
 def restore(cfg, files, timeout):
     """Load the dump into a scratch database and compare it with live; the problems. A
     controller without the database has its state archive checked alone."""
     problems = []
+    for name in (STATE_FILE, DIRS_FILE):
+        if (files / name).exists():
+            read_whole(files / name)
     with tarfile.open(files / STATE_FILE) as tar:
         if not tar.getnames():
             problems.append(f"{STATE_FILE}: empty")

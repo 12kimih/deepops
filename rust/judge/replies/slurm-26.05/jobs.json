@@ -2,6 +2,7 @@
  "jobs": [
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358897,
@@ -24,6 +25,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798265379,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -67,6 +73,11 @@
     "number": 1797766148,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -84,6 +95,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358898,
@@ -106,6 +118,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -149,6 +166,11 @@
     "number": 1797660349,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -166,6 +188,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -188,6 +211,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -231,6 +259,11 @@
     "number": 1797660349,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -248,6 +281,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358898,
@@ -270,6 +304,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1797708008,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -324,6 +363,11 @@
     "number": 1797660349,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -341,6 +385,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358975,
@@ -363,6 +408,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798273791,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -406,6 +456,11 @@
     "number": 1797768008,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -423,6 +478,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358975,
@@ -445,6 +501,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798285393,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -488,6 +549,11 @@
     "number": 1797815609,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -505,6 +571,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -527,6 +594,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798317003,
+    "set": true
+   },
    "gres_detail": [
     "gpu:a30:4(IDX:0-3)"
    ],
@@ -583,6 +655,11 @@
     "number": 1798205327,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -600,6 +677,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359433,
@@ -622,6 +700,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798290900,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -665,6 +748,11 @@
     "number": 1797782299,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -682,6 +770,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -704,6 +793,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798495200,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -747,6 +841,11 @@
     "number": 1797814192,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -764,6 +863,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -786,6 +886,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -829,6 +934,11 @@
     "number": 1797857127,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -846,6 +956,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -868,6 +979,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798246016,
+    "set": true
+   },
    "gres_detail": [
     "gpu:a10:8(IDX:0-7)"
    ],
@@ -924,6 +1040,11 @@
     "number": 1798149558,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -941,6 +1062,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -963,6 +1085,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1006,6 +1133,11 @@
     "number": 1798044532,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1023,6 +1155,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1045,6 +1178,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798332416,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1088,6 +1226,11 @@
     "number": 1798235055,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1105,6 +1248,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1127,6 +1271,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798712337,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1181,6 +1330,11 @@
     "number": 1798107536,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1198,6 +1352,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1220,6 +1375,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798250956,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1274,6 +1434,11 @@
     "number": 1798164556,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1291,6 +1456,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 361636,
@@ -1313,6 +1479,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798396492,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1367,6 +1538,11 @@
     "number": 1798172663,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1384,6 +1560,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 360987,
@@ -1406,6 +1583,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1449,6 +1631,11 @@
     "number": 1798076052,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 4,
@@ -1466,6 +1653,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1488,6 +1676,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798236460,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1542,6 +1735,11 @@
     "number": 1798234060,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1559,6 +1757,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1581,6 +1780,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798238085,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1635,6 +1839,11 @@
     "number": 1798234485,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1652,6 +1861,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1674,6 +1884,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1717,6 +1932,11 @@
     "number": 1798235104,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1734,6 +1954,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1756,6 +1977,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798240570,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1810,6 +2036,11 @@
     "number": 1798235170,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1827,6 +2058,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -1849,6 +2081,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 1798236836,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1892,6 +2129,11 @@
     "number": 1798235413,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 0,
@@ -1909,6 +2151,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 362361,
@@ -1931,6 +2174,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1974,6 +2222,11 @@
     "number": 1798235426,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -1991,6 +2244,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358976,
@@ -2013,6 +2267,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2056,6 +2315,11 @@
     "number": 1797681456,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2073,6 +2337,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -2095,6 +2360,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2138,6 +2408,11 @@
     "number": 1797681456,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2155,6 +2430,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358976,
@@ -2177,6 +2453,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2220,6 +2501,11 @@
     "number": 1797681456,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2237,6 +2523,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 358897,
@@ -2259,6 +2546,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1797705320,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2313,6 +2605,11 @@
     "number": 1797660349,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2330,6 +2627,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359017,
@@ -2352,6 +2650,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798286051,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2395,6 +2698,11 @@
     "number": 1797772928,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2412,6 +2720,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -2434,6 +2743,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2477,6 +2791,11 @@
     "number": 1797686139,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2494,6 +2813,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359105,
@@ -2516,6 +2836,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798273839,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2559,6 +2884,11 @@
     "number": 1797817838,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2576,6 +2906,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -2598,6 +2929,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2641,6 +2977,11 @@
     "number": 1797728111,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2658,6 +2999,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -2680,6 +3022,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2723,6 +3070,11 @@
     "number": 1797728111,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2740,6 +3092,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359109,
@@ -2762,6 +3115,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2805,6 +3163,11 @@
     "number": 1797828279,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2822,6 +3185,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359110,
@@ -2844,6 +3208,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2887,6 +3256,11 @@
     "number": 1797728314,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2904,6 +3278,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -2926,6 +3301,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2969,6 +3349,11 @@
     "number": 1797728314,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -2986,6 +3371,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359110,
@@ -3008,6 +3394,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -3051,6 +3442,11 @@
     "number": 1797728314,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -3068,6 +3464,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359017,
@@ -3090,6 +3487,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798302600,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -3133,6 +3535,11 @@
     "number": 1797820628,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -3150,6 +3557,7 @@
   },
   {
    "account": "cpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -3172,6 +3580,11 @@
     "set": true
    },
    "cpus_per_tres": "",
+   "end_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -3215,6 +3628,11 @@
     "number": 1797782299,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -3232,6 +3650,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 359109,
@@ -3254,6 +3673,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798247379,
+    "set": true
+   },
    "gres_detail": [
     "gpu:a10:4(IDX:4-7)"
    ],
@@ -3310,6 +3734,11 @@
     "number": 1797728314,
     "set": true
    },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
    "tasks": {
     "infinite": false,
     "number": 1,
@@ -3327,6 +3756,7 @@
   },
   {
    "account": "gpu",
+   "admin_comment": "",
    "array_job_id": {
     "infinite": false,
     "number": 0,
@@ -3349,6 +3779,11 @@
     "set": true
    },
    "cpus_per_tres": "gpu:12",
+   "end_time": {
+    "infinite": false,
+    "number": 1798279200,
+    "set": true
+   },
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -3390,6 +3825,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1797839169,
+    "set": true
+   },
+   "suspend_time": {
+    "infinite": false,
+    "number": 0,
     "set": true
    },
    "tasks": {

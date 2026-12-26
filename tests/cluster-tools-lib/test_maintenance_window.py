@@ -83,6 +83,7 @@ class World(mw.Host):
         self.dying = {}  # uid: seconds its processes outlive loginctl terminate-user
         self.told, self.stuck = [], set()  # uids told to end; those even a kill leaves
         self.managers_failed = set()  # uids whose manager terminate-user leaves failed
+        self.silent, self.after = None, None  # {two words: what they answer}; called after each
 
     def now(self):
         return self.t
@@ -158,6 +159,10 @@ class World(mw.Host):
     def outcome(self, argv, timeout=120):
         argv = list(argv)
         self.calls.append(argv)
+        if self.after:
+            self.after(argv)
+        if " ".join(argv[:2]) in (self.silent or {}):
+            return self.silent[" ".join(argv[:2])]
         if argv[0] in self.fail:
             return self.fail[argv[0]], "", "refused"
         if argv[0] == "scancel" and not self.lingering:
@@ -170,7 +175,7 @@ class World(mw.Host):
             )
         elif argv[:2] == ["scontrol", "show"]:
             if not self.reserved:
-                return 1, "", "Reservation maintenance not found"
+                return 1, "Reservation maintenance not found", ""
             return 0, f"ReservationName=maintenance StartTime={START}:00 EndTime={END}:00 Users=root", ""
         elif argv[:2] == ["scontrol", "delete"]:
             self.reserved = False
@@ -234,6 +239,10 @@ class Base(unittest.TestCase):
         (d / "tmp").chmod(0o1777)
         mw.WORKS["stop"] = Stop
         self.addCleanup(mw.WORKS.pop, "stop")
+        self.live = d / "live.json"  # never the host's own
+        patch = mock.patch.object(mw, "LIVE", str(self.live))
+        patch.start()
+        self.addCleanup(patch.stop)
         Stop.fate, Stop.is_done, Stop.carried = None, False, 0
 
     def move(self, **more):
@@ -272,6 +281,10 @@ class Base(unittest.TestCase):
             if isinstance(work, mw.PrivateDirs):
                 work.parent = (UID, 0o755)  # a test's instance parent is its own
         return run, chat
+
+    def rehearsal(self):
+        """The settings of a rehearsal: its state file in the directory that holds the rest."""
+        return {"rehearsal": True, "name": "rehearsal", "state_file": str(self.w.dir / "state.json")}
 
     def words(self):
         return [" ".join(c) for c in self.w.calls]
@@ -867,8 +880,13 @@ class TheRun(Base):
             self.assertEqual(host.sshd_addresses(80), [])
 
     def test_a_rehearsal_never_reaches_slurm_logind_or_slack(self):
-        run, _ = self.started([self.move(), self.private()], rehearsal=True, token_file="/nonexistent")
+        run, _ = self.started([self.move(), self.private()], token_file="/nonexistent", **self.rehearsal())
         run._slack = None
+        for by in ("scancel", "scontrol", "loginctl"):  # each of its own calls is left out, too
+            with self.assertRaisesRegex(mw.Refused, f"{by} is the live cluster's"):
+                run.take("take something", by=by)
+        with self.assertRaises(mw.Refused):
+            run.extend(mw.when(END) + 3600)
         self.assertEqual(run.works_now(), 0)
         self.assertEqual([c for c in self.w.calls if c[0] != "prove"], [], "no job, session or reservation")
         self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice").is_dir())
@@ -1006,6 +1024,46 @@ class TheRun(Base):
         run.tick_now()
         self.assertEqual(len([d for d in chat.dms if d[0] == mw.CANCELLED_KIND]), 1, "once")
 
+    def test_a_silent_slurm_at_the_end_is_not_an_open_cluster(self):
+        """No answer was read as no reservation: the status channel said the cluster open, the
+        window was over, and the reservation kept everybody out until its end."""
+        gone = (124, "", "timeout after 60s")
+        for how in ("the end", "the delete", "called off"):
+            with self.subTest(how=how):
+                self.w.reserved, self.w.silent = True, None
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                Stop.is_done, Stop.fate = False, mw.Skip("a fault")
+                run, chat = self.started([{"kind": "stop"}], confirmed=how != "called off")
+                self.w.silent = {"scontrol show": gone} if how != "the delete" else {"scontrol delete": gone}
+                if how == "the delete":  # and nothing more after it
+                    self.w.after = lambda argv: (
+                        argv[1] == "delete" and self.w.silent.update({"scontrol show": gone})
+                    )
+                self.assertEqual(run.tick_now(), 2)
+                self.assertNotIn(
+                    "the cluster is open", " ".join(t for c, _, t in chat.posts if c == "#status")
+                )
+                self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Slurm does not say" in t])
+                self.assertEqual(run.state["end"], END, "nor closed for longer")
+                again, chat = self.started([{"kind": "stop"}], confirmed=False)
+                self.assertEqual(again.tick_now(), 2)
+                self.w.silent = self.w.after = None
+                last, chat = self.started([{"kind": "stop"}], confirmed=False)
+                self.assertEqual(last.tick_now(), 0)
+                self.assertFalse(self.w.reserved)
+                self.assertIn("the cluster is open", " ".join(t for c, _, t in chat.posts if c == "#status"))
+                if how != "called off":
+                    self.assertIn("stop: a fault", " ".join(t for c, _, t in chat.posts if c == "#admin"))
+
+    def test_an_extension_slurm_did_not_take_is_none(self):
+        hand = {"kind": "by_hand", "what": "firmware"}
+        run, chat = self.started([hand])
+        run.tick_now()
+        self.w.silent, posts = {"scontrol update": (1, "", "Invalid EndTime")}, len(chat.posts)
+        with self.assertRaisesRegex(mw.Error, f"still ends {END}.*Invalid EndTime"):
+            run.extend_by(60)
+        self.assertEqual((run.state["end"], len(chat.posts)), (END, posts))
+
     def test_a_scancel_that_fails_is_said(self):
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{self.w.dir}/data/alice/exp")]
         self.w.reserved = False
@@ -1140,7 +1198,7 @@ class TheRun(Base):
         # a rehearsal never cancels, whatever its state says
         calls = len(self.w.calls)
         rehearsal, _ = self.started(
-            [self.move()], rehearsal=True, start="2026-12-16T02:00", end="2026-12-16T10:00"
+            [self.move()], start="2026-12-16T02:00", end="2026-12-16T10:00", **self.rehearsal()
         )
         rehearsal.works_now()
         self.assertEqual([c for c in self.w.calls[calls:] if c[0] != "prove"], [])
@@ -1456,7 +1514,8 @@ class Works(Base):
                 self.assertEqual(self.w.t - began, took)
                 self.assertEqual(self.w.told, [(2001, False)] + [(2001, True)] * (seconds > wait))
                 self.assertEqual(
-                    run.notes, ["processes of ended login sessions were still running: alice"] if said else []
+                    run.state["notes"],
+                    ["processes of ended login sessions were still running: alice"] if said else [],
                 )
 
     def test_private_dirs_move_nothing_unless_every_session_ended(self):
@@ -1494,7 +1553,7 @@ class Works(Base):
             "a manager whose processes still run, or one this run did not stop, stays as it is",
         )  # fmt: skip
         self.assertEqual(
-            run.notes,
+            run.state["notes"],
             ["processes of ended login sessions were still running: alice",
              "the systemd managers of bob failed to stop in time; cleared"],
         )  # fmt: skip
@@ -1625,10 +1684,16 @@ class Taking(Base):
                 asked = False  # since the last step that took
                 for call in sorted(calls, key=lambda c: (c.lineno, c.col_offset)):
                     what = self.takes(call)
+                    if ast.unparse(call.func) in ("self.take", "run.take"):
+                        by = next((k.value.value for k in call.keywords if k.arg == "by"), "")
                     if what:
                         seen.add(what)
+                        programs = {"slurm.cancel": "scancel", "slurm.comment": "scontrol",
+                                    "self.host.end_group": "loginctl"}  # fmt: skip
+                        program = programs.get(what, what.split()[0] if " " in what else "")
                         where = f"{owner.name}.{function.name}, line {call.lineno}"
                         self.assertTrue(asked, f"{where}: {what} without take() right before it")
+                        self.assertEqual(by, program, f"{where}: {what} is taken by {program}")
                     asked = not what and (asked or ast.unparse(call.func) in ("self.take", "run.take"))
         self.assertLessEqual({"slurm.cancel", "loginctl terminate-user", "scontrol update", "work.carry", "self.host.end_group",
                               "move_to_owners.apply", "private_dirs.activate", "private_dirs.migrate", "run.mark"}, seen)  # fmt: skip
@@ -1727,6 +1792,72 @@ class OneRunAtATime(Base):
 
 
 class Config(Base):
+    def test_a_setting_of_another_kind_or_a_day_nobody_has_is_refused_in_words(self):
+        """Each ended in a traceback, on every look of the timer."""
+        for why, change in (
+            ("not '2026-02-30T09:00'", {"start": "2026-02-30T09:00"}),
+            ("logins is missing or not a dict", {"works": [self.move(logins=["alice"])]}),
+            ("source is missing or not a str", {"works": [{"kind": "move_to_owners"}]}),
+            ("conf_text is missing or not a str", {"works": [self.private(conf_text=["x"])]}),
+            ("nested is missing or not a list", {"works": [self.private(nested="/tmp/x")]}),
+            ("what is missing or not a str", {"works": [{"kind": "by_hand", "what": 5}]}),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(mw.config.ConfigError, why):
+                self.config(change.pop("works", [self.move()]), **change)
+
+    def test_a_rehearsal_shares_nothing_with_the_live_window(self):
+        """It asks for no go-ahead: `"rehearsal": true` over the live window's own paths would
+        have moved people's directories with nobody's word for it."""
+        works, own = [self.move(), self.private()], self.rehearsal()
+        self.config(works, **own)
+        d = str(self.w.dir)
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        out = elsewhere.name
+        (self.w.dir / "link").symlink_to(out)
+        for why, change in (
+            ("is not in", {"state_file": f"{out}/state.json"}),
+            ("is not in", {"textfile": f"{out}/mw.prom"}),
+            ("is not in", {"works": [self.move(source=out)]}),
+            ("is not in", {"works": [self.move(source=f"{d}/link")]}),
+            ("is not in", {"works": [self.move(home_root=out)]}),
+            ("is not in", {"works": [self.private(paths=[out])]}),
+            ("would name", {"works": [self.private(conf_text=f"{out} {out}-inst/ user root\n")]}),
+            ("a directory made for it", {"state_file": "/state.json"}),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(mw.config.ConfigError, why):
+                self.config(change.pop("works", works), **{**own, **change})
+        (self.w.dir / "namespace.conf").write_text("/tmp /tmp-inst/ user root\n")
+        with self.assertRaisesRegex(mw.config.ConfigError, "holds other settings"):
+            self.config(works, **own)
+        (self.w.dir / "namespace.conf").unlink()
+        live = {
+            "name": "maintenance",
+            "state_file": f"{out}/state.json",
+            "textfile": f"{out}/mw.prom",
+            "works": [],
+        }
+        for why, change in (
+            ("", {}),
+            ("the name rehearsal is the live window's", {"name": "rehearsal"}),
+            ("the live window's", {"state_file": f"{d}/other.json"}),
+            ("the live window's", {"textfile": f"{d}/other.prom"}),
+            ("the live window's", {"works": [self.move(home_root=out)]}),
+            ("the live window's", {"works": [self.move(source=str(self.w.dir.parent), home_root=out)]}),
+            ("the live window's", {"works": [{"kind": "private_dirs", "conf_file": f"{d}/namespace.conf"}]}),
+        ):
+            self.live.write_text(json.dumps({**live, **change}))
+            with self.subTest(live=change):
+                if not why:
+                    self.config(works, **own)
+                    continue
+                with self.assertRaisesRegex(mw.config.ConfigError, why):
+                    self.config(works, **own)
+        for text in ("{", "[]", "3", '{"works": 3}', '{"works": ["x"]}'):
+            self.live.write_text(text)
+            with self.subTest(live=text), self.assertRaisesRegex(mw.config.ConfigError, "cannot be read"):
+                self.config(works, **own)
+
     def test_a_window_is_whole_and_its_works_known(self):
         for bad in (
             {"start": START, "end": ""},

@@ -227,7 +227,8 @@ def _node(name, partitions, cpus, threads=2, gpus=0, res_cores=0, alloc=0, gpu_u
         "specialized_memory": 0, "threads": threads, "res_cores_per_gpu": res_cores, "gpu_spec": "", "gres": gres,
         "tres": f"cpu={cpus},mem=500G" + (f",gres/gpu={gpus},gres/gpu:b200={gpus}" if gpus else ""),
         "tres_used": f"cpu={alloc},gres/gpu={gpu_used},gres/gpu:b200={gpu_used}" if alloc else "",
-        "reason": "", "reason_set_by_user": "", "reason_changed_at": 0,
+        "reason": "", "reason_set_by_user": "", "reason_changed_at": 0, "address": name, "boot_time": _v(0),
+        "reservation": "",
     }  # fmt: skip
 
 
@@ -241,6 +242,7 @@ def _job(job_id, partition, state, cpus, req, alloc="", nodes="", tasks=1, per_t
         "start_time": _v(0), "submit_time": _v(0), "priority": _v(1), "tasks": _v(tasks),
         "cpus_per_task": _v(per_task), "cpus_per_tres": per_tres, "licenses": "",
         "job_resources": {"nodes": {"allocation": [{"name": h, "cpus": {"count": c}} for h, c in (on or {}).items()]}},
+        "end_time": _v(0), "suspend_time": _v(0), "admin_comment": "",
     }  # fmt: skip
 
 

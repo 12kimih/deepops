@@ -44,6 +44,8 @@ class Flags(unittest.TestCase):
         self.assertEqual(slurm_share.private_flags(CONFIG.format("none")), set())
         self.assertEqual(slurm_share.private_flags(CONFIG.format("jobs,usage")), {"jobs", "usage"})
         self.assertEqual(slurm_share.private_flags("ClusterName = c\n"), set())
+        empty = "PrivateData             = \nProctrackType           = jobs,nodes\n"
+        self.assertEqual(slurm_share.private_flags(empty), set(), "the next line is another setting's")
 
 
 class Answers(unittest.TestCase):
