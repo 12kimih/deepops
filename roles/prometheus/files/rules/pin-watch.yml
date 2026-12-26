@@ -39,4 +39,4 @@ groups:
             (`journalctl -u pin-watch` says why), so a newer published version would go
             unseen. Check the URL and the host's way out.
           # evidence: rows('Last run', 'pinned_download_readable{name=%q}', '{host} {value}', by='name')
-          evidence: "Last run: {{ with printf `pinned_download_readable{name=%q}` $labels.name | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `(pinned_download_readable{name=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((pinned_download_readable{name=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.name $labels.name | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."

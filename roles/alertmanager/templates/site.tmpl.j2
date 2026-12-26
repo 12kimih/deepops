@@ -5,7 +5,9 @@ root: scripts/deepops/alert_evidence.py) from the hour before the alert began un
 or until it ended; site.reference, the alert's entry in the alert reference
 (docs/slurm-cluster/alerts.md, scripts/deepops/alert_reference.py), a line of its own;
 site.title_cluster, the cluster's name in brackets before a title, or nothing where
-alertmanager_slack_title_cluster is off. */}}
+alertmanager_slack_title_cluster is off; site.firing and site.resolved, a notice's alerts, ten
+of each at most, by host as every list has the site's hosts (slurm_hosts_shown), those of
+none and of any other after them: Alertmanager itself sorts them by their labels' text. */}}
 {{ define "site.dashboard" -}}{% endraw %}
 {% if alertmanager_dashboard_url %}
 {% raw %}{{- $alert := . }}{{ with .Annotations.dashboard }} <{% endraw %}{{ alertmanager_dashboard_url | regex_replace('/+$', '') }}/{% raw %}{{ . }}from={{ ($alert.StartsAt.Add -3600000000000).UnixMilli }}&to={{ if eq $alert.Status "resolved" }}{{ $alert.EndsAt.UnixMilli }}{{ else }}now{{ end }}|dashboard>{{ end }}{% endraw %}
@@ -19,6 +21,22 @@ alertmanager_slack_title_cluster is off. */}}
 {% endif %}
 {% raw %}{{- end }}{% endraw %}
 
+{% set hosts = slurm_hosts_shown | map('to_json') | join(' ') %}
+{% set known = '^(' ~ slurm_hosts_shown | map('regex_escape') | join('|') ~ ')$' %}
+{% for state in ['Firing', 'Resolved'] %}
+{% raw %}{{ define "site.{% endraw %}{{ state | lower }}{% raw %}" -}}
+{{ $seen := "" }}{{ range $place := stringSlice {% endraw %}{{ hosts }}{% raw %} "" }}{{ range $alert := $.Alerts.{% endraw %}{{ state }}{% raw %} -}}
+{{ $host := or $alert.Labels.host $alert.Labels.node $alert.Labels.peer "" -}}
+{{ if or (eq $host $place) (and (eq $place "") (not (match {% endraw %}{{ known | to_json }}{% raw %} $host))) -}}
+{{ if lt (len $seen) 10 }}{{ template "slack.{% endraw %}{{ state | lower }}{% raw %}" $alert }}{% endraw %}
+{% if state == 'Firing' %}
+{% raw %}{{ if not $.CommonAnnotations.evidence }}{{ template "slack.evidence" $alert }}{{ end }}{% endraw %}
+{% endif %}
+{% raw %}{{ if not $.CommonAnnotations.description }}{{ template "slack.description" $alert }}{{ end }}{{ end -}}
+{{ $seen = printf "%s." $seen }}{{ end }}{{ end }}{{ end }}
+{{- end }}{% endraw %}
+
+{% endfor %}
 {% raw %}{{ define "site.title_cluster" -}}{% endraw %}
 {% if alertmanager_slack_title_cluster | bool %}
 {% raw %}{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end }}{% endraw %}

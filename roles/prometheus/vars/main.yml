@@ -39,12 +39,15 @@ prometheus_items:
   - "file:{{ node_exporter_prom_dir }}/gpu-types-renamed.prom"
   - "file:{{ node_exporter_prom_dir }}/host-order.prom"
   - "file:{{ node_exporter_prom_dir }}/gpu-type-order.prom"
+  - "file:{{ node_exporter_prom_dir }}/list-order.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/gpu-types-renamed.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/host-order.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/gpu-type-order.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/list-order.prom"
   - "file:/etc/tmpfiles.d/deepops-textfile-gpu-types-renamed.conf"
   - "file:/etc/tmpfiles.d/deepops-textfile-host-order.conf"
   - "file:/etc/tmpfiles.d/deepops-textfile-gpu-type-order.conf"
+  - "file:/etc/tmpfiles.d/deepops-textfile-list-order.conf"
   - "dir:{{ component_expected_dir }}"
 # The alert rule files this run installs.
 prometheus_rule_items: >-

@@ -62,6 +62,8 @@ SITE = {
     "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
     # The cluster label on every alert (roles/prometheus external_labels).
     "cluster_info": {"name": "smoke-cluster"},
+    # The site's order of its hosts, which a notice lists its alerts by.
+    "slurm_hosts_shown": ["n1", "n2", "n10"],
 }
 # The same site with the Slack app's bot token: people are told by DM
 # (cluster_person_notices) and Alertmanager posts as the app, not through the webhook.
@@ -411,6 +413,12 @@ class MonitoringImages(unittest.TestCase):
 
         now, ended = {"to": "now"}, {"to": "1795915200000"}
         cases = {
+            # Handed over as Alertmanager does, by the labels' text: listed as SITE has its hosts,
+            # one it does not name last.
+            "ordered": ("firing", [alert(h, "firing") for h in ("gone", "n1", "n10", "n2")],
+                        ":red_circle: Critical: HostDown (4) || " + "".join(
+                            f"*{h} is down* (since {since}){board.format(host=h, **now)}\n> Last answered: 5m ago ({h}).\n"
+                            for h in ("n1", "n2", "n10", "gone")) + f"No scrape for 5 minutes.{reference}"),
             "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
                        f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since}){board.format(host='n1', **now)}\n"
                        f"> Last answered: 5m ago (n1).\n*n2 is down* (since {since}){board.format(host='n2', **now)}\n"

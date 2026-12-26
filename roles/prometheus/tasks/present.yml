@@ -130,9 +130,9 @@
   vars:
     textfile_keep_name: host-order
     textfile_keep_content: |
-      # HELP deepops_host_order A host's place in the site's order (the failover group's, then the inventory's); place says it with zeros in front, to sort by.
+      # HELP deepops_host_order A host's place in the site's order (slurm_hosts_shown); place says it with zeros in front, to sort by.
       # TYPE deepops_host_order gauge
-      {% for name in groups | machines | failover_order(groups) %}
+      {% for name in slurm_hosts_shown %}
       deepops_host_order{for_host="{{ name }}",place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
       {% endfor %}
 
@@ -147,6 +147,29 @@
       # TYPE deepops_gpu_type_order gauge
       {% for name in slurm_gpu_types_shown %}
       deepops_gpu_type_order{gpu_type={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
+      {% endfor %}
+
+# And the partitions, the QoS and the accounts (cluster_tools.order).
+- name: Publish the partitions', the QoS' and the accounts' order
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: list-order
+    textfile_keep_content: |
+      # HELP deepops_partition_order A partition's place in the site's order (cluster_tools.order); place says it with zeros in front, to sort by.
+      # TYPE deepops_partition_order gauge
+      {% for name in slurm_partitions_in_order | slurm_partition_names %}
+      deepops_partition_order{partition={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
+      {% endfor %}
+      # HELP deepops_qos_order A QoS' place in the site's order (cluster_tools.order); place says it with zeros in front, to sort by.
+      # TYPE deepops_qos_order gauge
+      {% for name in slurm_qos_shown %}
+      deepops_qos_order{qos={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
+      {% endfor %}
+      # HELP deepops_account_order A Slurm account's place in the site's order (cluster_tools.order); place says it with zeros in front, to sort by.
+      # TYPE deepops_account_order gauge
+      {% for name in slurm_accounts_shown %}
+      deepops_account_order{account={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
       {% endfor %}
 
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,

@@ -36,16 +36,29 @@ how many there are, and a value is cut at 700 characters. */}}
 <!date^{{ .Unix }}^{date_short_pretty} {time}|{{ .UTC.Format "2006-01-02 15:04 UTC" }}>
 {{- end }}
 
+{{/* One alert of a notice, as site.firing and site.resolved list them: by host, as every
+list has the site's hosts (site.tmpl, cluster_tools.order). */}}
+{{ define "slack.firing" -}}
+*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
+{{ end }}
+
+{{ define "slack.resolved" -}}
+~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
+{{ end }}
+
+{{ define "slack.evidence" -}}
+{{ with .Annotations.evidence }}> {{ template "slack.escape" . }}
+{{ end }}{{ end }}
+
+{{ define "slack.description" -}}
+{{ with .Annotations.description }}{{ template "slack.escape" . }}
+{{ end }}{{ end }}
+
 {{ define "slack.text" -}}
-{{ range $i, $alert := .Alerts.Firing }}{{ if lt $i 10 }}{{ with $alert }}*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
-{{ if not $.CommonAnnotations.evidence }}{{ with .Annotations.evidence }}> {{ template "slack.escape" . }}
-{{ end }}{{ end }}{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
-{{ end }}{{ end }}{{ end }}{{ end }}{{ end -}}
+{{ template "site.firing" . -}}
 {{ if gt (len .Alerts.Firing) 10 }}_10 of {{ len .Alerts.Firing }} firing are listed._
 {{ end -}}
-{{ range $i, $alert := .Alerts.Resolved }}{{ if lt $i 10 }}{{ with $alert }}~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
-{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
-{{ end }}{{ end }}{{ end }}{{ end }}{{ end -}}
+{{ template "site.resolved" . -}}
 {{ if gt (len .Alerts.Resolved) 10 }}_10 of {{ len .Alerts.Resolved }} resolved are listed._
 {{ end -}}
 {{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ template "slack.escape" . }}

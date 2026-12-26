@@ -127,7 +127,7 @@ groups:
             on the host names each process ended and why.
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-leftovers", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A program that loads the scheduler or the shared storage from a login node
       # (cluster_tools.login_load), still there past its threshold: on report, or not ended.
@@ -162,7 +162,7 @@ groups:
             host names each process ended and why.
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-load", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A person's process in uninterruptible sleep (state D) for
       # login_leftovers_stuck_minutes on a login node: no signal ends it, so the rule
