@@ -49,7 +49,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-from . import config, job_cgroup, proc
+from . import config, job_cgroup, proc, procfs
 from .files import write_atomic, write_textfile
 from .io_usage import listpids
 from .nfsd_usage import kernel_device
@@ -204,14 +204,7 @@ def _pids(root, path):
 
 
 def _uid(proc_root, pid):
-    try:
-        with open(os.path.join(proc_root, pid, "status")) as f:
-            for line in f:
-                if line.startswith("Uid:"):
-                    return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
+    return procfs.uid(procfs.read(os.path.join(proc_root, pid, "status")))
 
 
 def squeue(command, job_ids):

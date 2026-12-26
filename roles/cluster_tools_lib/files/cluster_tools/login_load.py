@@ -51,7 +51,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-from . import enforcement, files, forbidden, job_cgroup, prom, slurm
+from . import enforcement, files, forbidden, job_cgroup, procfs, prom, slurm
 from .config import ConfigError, without
 from .login_leftovers import USER_SLICE, Found, end_login, name_of, program, read, tree
 
@@ -101,10 +101,8 @@ def config(cfg, where=""):
 
 def _stat(proc_root, pid):
     """(comm, parent's pid, start time) of PID, or None once it is gone."""
-    try:
-        with open(os.path.join(proc_root, str(pid), "stat"), encoding="utf-8", errors="replace") as f:
-            text = f.read()
-    except OSError:
+    text = procfs.read(os.path.join(proc_root, str(pid), "stat"))
+    if not text:
         return None
     rest = forbidden.stat_fields(text)
     return text[text.index("(") + 1 : text.rindex(")")], int(rest[1]), rest[19]
@@ -113,11 +111,7 @@ def _stat(proc_root, pid):
 def question(proc_root, pid, comm):
     """What the client PID (COMM) asks Slurm: its name and arguments, a number in them as
     any number; COMM alone once it is gone."""
-    try:
-        with open(os.path.join(proc_root, str(pid), "cmdline"), encoding="utf-8", errors="replace") as f:
-            words = f.read().split("\0")[1:]
-    except OSError:
-        words = []
+    words = (procfs.read(os.path.join(proc_root, str(pid), "cmdline")) or "").split("\0")[1:]
     return " ".join([comm, *(NUMBER.sub(r"\1#", w) for w in words if w)])
 
 

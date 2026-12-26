@@ -59,7 +59,8 @@ import pwd
 import re
 import time
 
-from . import blockdev, forbidden, job_cgroup
+from . import blockdev, forbidden, job_cgroup, procfs
+from .procfs import read as _read
 
 USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
 # The programs a login session stands on, by the kernel's name of the process (comm), a
@@ -73,18 +74,6 @@ NEVER = frozenset(
 # "the folder where the server was installed"); its node is kept by this path.
 EDITOR_DIRS = (".vscode-server", ".vscode-server-insiders")
 EDITOR_PROGRAM = "node"
-
-
-def _read(path):
-    try:
-        with open(path) as f:
-            return f.read()
-    except OSError:  # gone meanwhile, or not ours to read
-        return None
-
-
-def _fields(text):
-    return dict(line.split(":", 1) for line in (text or "").splitlines() if ":" in line)
 
 
 def describe(proc_root, pid):
@@ -102,9 +91,11 @@ def describe(proc_root, pid):
     rest = forbidden.stat_fields(stat)
     session, terminal, start = rest[3], rest[4], rest[19]  # fields 6, 7 and 22
     # Unread is unknown (None), never 0; a process gone meanwhile (its /proc entry too) is None.
-    io = _fields(_read(f"{base}/io"))
+    io = procfs.fields(_read(f"{base}/io"))
     try:
-        uid = int(_fields(status).get("Uid", "").split()[0])
+        uid = procfs.uid(status)
+        if uid is None:
+            return None
         moved_ = int(io["read_bytes"]) + int(io["write_bytes"]) if io else None
     except (ValueError, IndexError, KeyError):
         return None

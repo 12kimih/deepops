@@ -35,7 +35,7 @@ import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import enforcement, prom
+from . import enforcement, procfs, prom
 
 # How long a process has to end after SIGTERM before SIGKILL, and how often it is looked at.
 GRACE = 10.0
@@ -66,12 +66,8 @@ def running_for(stat, uptime):
 def gone(proc_root, pid, start):
     """Whether the process PID that started at START (start_of) has ended: nothing has the
     pid, another process does, or only its exit status is left (a zombie)."""
-    try:
-        with open(os.path.join(proc_root, str(pid), "stat")) as f:
-            stat = f.read()
-    except OSError:
-        return True
-    return start_of(stat) != str(start) or stat_fields(stat)[0] in ("Z", "X")
+    stat = procfs.read(os.path.join(proc_root, str(pid), "stat"))
+    return not stat or start_of(stat) != str(start) or stat_fields(stat)[0] in ("Z", "X")
 
 
 def end(pid, start, judge, proc_root="/proc", grace=GRACE, clock=time.monotonic, sleep=time.sleep):

@@ -58,7 +58,7 @@ import sys
 import threading
 import time
 
-from . import cleanup, config
+from . import cleanup, config, procfs
 from .cli import run_main
 from .exits import CannotRun
 from .files import write_atomic
@@ -394,9 +394,8 @@ def ancestors(pid, proc_root="/proc"):
     while pid > 1 and pid not in out:
         out.add(pid)
         try:
-            with open(f"{proc_root}/{pid}/stat") as f:
-                pid = int(f.read().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
+            pid = int((procfs.read(f"{proc_root}/{pid}/stat") or "").rsplit(")", 1)[1].split()[1])
+        except (ValueError, IndexError):  # gone
             break
     return out
 
@@ -407,15 +406,9 @@ def processes_of(uids, spared, proc_root="/proc"):
     for name in os.listdir(proc_root):
         if not name.isdigit() or int(name) in spared:
             continue
-        try:
-            with open(f"{proc_root}/{name}/status") as f:
-                for line in f:
-                    if line.startswith("Uid:"):
-                        if any(uids(int(u)) is not None for u in line.split()[1:]):
-                            out.append(int(name))
-                        break
-        except OSError:
-            continue
+        said = procfs.fields(procfs.read(f"{proc_root}/{name}/status")).get("Uid", "")
+        if any(uids(int(u)) is not None for u in said.split()):
+            out.append(int(name))
     return out
 
 

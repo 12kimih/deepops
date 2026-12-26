@@ -203,6 +203,8 @@ from . import (accounts, config, dates, docker_containers, enforcement, forbidde
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
+from .procfs import read
+from .procfs import uid as uid_of
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
@@ -309,14 +311,6 @@ def load_config(path):
     return cfg
 
 
-def read(path):
-    try:
-        with open(path) as f:
-            return f.read()
-    except OSError:  # a process or cgroup gone meanwhile
-        return None
-
-
 def name_of(uid):
     import pwd
 
@@ -324,14 +318,6 @@ def name_of(uid):
         return pwd.getpwuid(uid).pw_name
     except KeyError:
         return str(uid)
-
-
-def uid_of(status):
-    """The real uid of /proc/<pid>/status, or None."""
-    for line in (status or "").splitlines():
-        if line.startswith("Uid:"):
-            return int(line.split()[1])
-    return None
 
 
 # {part: whether every command of it answered} of this run (answer()).
