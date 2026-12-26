@@ -614,6 +614,11 @@ if [ "${#failed[@]}" -gt 0 ]; then
     [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
     exit 1
 fi
+# The tests of a filesystem that answers nothing run in a virtual machine alone
+# (tests/lib/dead_mount.py): how many of them this check only skipped.
+dead="$(sed -nE '/^summary: skipped on this host: /{s/.*[ ;]([0-9]+) \(a filesystem that answers nothing.*/\1/p}' "${logs}"/[0-9]* |
+    awk '{n += $1} END {print n + 0}')"
+[ "${dead}" -eq 0 ] || echo "${dead} cases of a filesystem that answers nothing ran nowhere here: scripts/deepops/guest_tests.py runs them, in a virtual machine."
 echo "All checks passed ($((SECONDS - started))s): $((${#names[@]} - cached)) ran, ${cached} cached."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.

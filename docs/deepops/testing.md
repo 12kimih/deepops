@@ -389,11 +389,12 @@ If a change requires GPU-backed validation, document the validation environment 
 What a program does beside a file server that is gone is tried on a filesystem that stops
 answering (`tests/lib/dead_mount.py`). A process that waits there ends at no signal, so these
 tests run in a virtual machine alone and are skipped elsewhere, on a node or a login host of a
-cluster too: a run that is killed there can leave a process no one can end. In a machine that
-can be thrown away (CI's runner is one):
+cluster too: a run that is killed there can leave a process no one can end. The check says at
+its end how many it skipped so. This runs them for real, in a machine that can be thrown away
+(CI's runner is one), and fails when one of them is skipped there:
 
 ```bash
-git grep -l "import dead_mount" tests | xargs -n1 uv run python
+uv run scripts/deepops/guest_tests.py
 ```
 
 ## DeepOps Ansible role testing
