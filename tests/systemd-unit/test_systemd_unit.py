@@ -283,10 +283,13 @@ REPEATING = (
     "TimersMonotonic={ OnBootUSec=5min ; next_elapse=0 }\n"
 )
 ONCE = "TimersMonotonic={ OnBootUSec=5min ; next_elapse=0 }\n"
-# A systemctl whose timer has no next run until it is restarted (recorded in the file done).
+# A systemctl whose timer has no next run until its unit has run (recorded in the file
+# done); a restart of the timer does not help it, as with systemd's own once it triggered.
 TIMER_SYSTEMCTL = """#!/bin/sh
 case "$*" in
-  "restart "*) echo restarted >> "$(dirname "$0")/done"; [ -e "$(dirname "$0")/dead" ] || touch "$(dirname "$0")/runs" ;;
+  "start --no-block x.service") echo started >> "$(dirname "$0")/done"
+    [ -e "$(dirname "$0")/dead" ] || touch "$(dirname "$0")/runs" ;;
+  "start "* | "restart "*) exit 1 ;;
   "show -P Unit "*) echo x.service ;;
   "show -P ActiveState "*) echo inactive ;;
   "show "*) if [ -e "$(dirname "$0")/runs" ]; then echo SubState=waiting; else echo SubState=elapsed; fi
@@ -296,7 +299,7 @@ esac
 
 
 class Timer(unittest.TestCase):
-    """A repeating timer with no next run is started anew by state=started."""
+    """state=started runs the unit of a repeating timer that has no next run."""
 
     def test_which_timer_stands_still(self):
         still = systemd_unit.no_next_run
@@ -340,26 +343,26 @@ class Timer(unittest.TestCase):
         with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
             return module.run(task_vars={})
 
-    def test_it_is_restarted_once(self):
+    def test_its_unit_is_run_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = self.action(tmp)
             self.assertTrue(result["changed"])
             self.assertNotIn("failed", result)
-            self.assertEqual((Path(tmp) / "done").read_text(), "restarted\n")
+            self.assertEqual((Path(tmp) / "done").read_text(), "started\n")
             self.assertFalse(self.action(tmp)["changed"], "it has a next run now")
 
-    def test_a_preview_reports_it_and_restarts_nothing(self):
+    def test_a_preview_reports_it_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = self.action(tmp, check=True)
             self.assertTrue(result["changed"])
-            self.assertIn("would restart x.timer", result["diff"]["prepared"])
+            self.assertIn("would run the unit of x.timer", result["diff"]["prepared"])
             self.assertFalse((Path(tmp) / "done").exists())
 
-    def test_one_that_no_restart_helps_fails(self):
+    def test_one_its_unit_does_not_help_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = self.action(tmp, dead=True)
             self.assertTrue(result["failed"])
-            self.assertIn("would never run", result["msg"])
+            self.assertIn("it would never run", result["msg"])
 
 
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")
