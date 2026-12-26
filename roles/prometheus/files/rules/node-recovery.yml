@@ -78,11 +78,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-recovery cannot tell whether {{ $labels.node }} is alive: its ping could not ask, so it is left alone"
+          summary: "node-recovery cannot tell whether {{ $labels.node }} is alive: it could not be asked, so it is left alone"
           description: >-
-            `journalctl -u node-recovery` on {{ $labels.host }} has ping's words: no ping
-            there, no route to the node, or an address nobody knows (NodeAddr). Until that is
-            right the node is not cycled, dead or not: look at it through its BMC.
+            `journalctl -u node-recovery` on {{ $labels.host }} says on which way and why: no
+            ping there, no route to the node, an address nobody knows (NodeAddr) or a network
+            that filters. Until that is right the node is not cycled, dead or not: look at it
+            through its BMC.
           # dashboard: hosts('node')
           # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')

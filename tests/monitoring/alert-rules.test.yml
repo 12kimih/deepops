@@ -5705,8 +5705,8 @@ tests:
             exp_annotations:
               evidence: "Not responding since: no data. Slurm state: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n8&"
-              summary: "node-recovery cannot tell whether n8 is alive: its ping could not ask, so it is left alone"
-              description: "`journalctl -u node-recovery` on m has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC."
+              summary: "node-recovery cannot tell whether n8 is alive: it could not be asked, so it is left alone"
+              description: "`journalctl -u node-recovery` on m says on which way and why: no ping there, no route to the node, an address nobody knows (NodeAddr) or a network that filters. Until that is right the node is not cycled, dead or not: look at it through its BMC."
       - eval_time: 4m
         alertname: NodeRecoveryBmcFailed
         exp_alerts: []
