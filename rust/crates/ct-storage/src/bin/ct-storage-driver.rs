@@ -5,7 +5,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ct_cli::{own_arguments, run_main};
-use ct_site::Site;
 use ct_site::people::People;
 use ct_storage::logins;
 use ct_storage::private_dirs::{PARENT, activate, active, deactivate, in_login_stack, migrate};
@@ -30,7 +29,7 @@ fn called(function: &str, given: &[Json]) -> Result<String, Failure> {
     let path = Path::new(at(0).text());
     let said = match function {
         "migrate" => {
-            let people = People::of_host(&Site::load());
+            let people = People::of_host()?;
             let (paths, excluded, nested) = (texts(at(0)), texts(at(1)), texts(at(2)));
             return Ok(migrate(&paths, &excluded, &nested, &people, PARENT)?.written());
         }

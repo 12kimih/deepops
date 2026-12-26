@@ -615,14 +615,15 @@ def gen_os_matrix(_arg, _page=None):
     platforms = yaml_load.load((ROOT / "roles/platforms/vars/main.yml").read_text(encoding="utf-8"))[
         "deepops_platforms"
     ]
-    out = ["| Platform | Ported | Roles not yet ported |", "|---|---|---|"]
+    out = ["| Platform | Ported | Roles not yet ported | Not offered there |", "|---|---|---|---|"]
     for entry in platforms.values():
         pending = entry.get("pending") or []
         if pending == "all":
             state, rest = "no", "every role"
         else:
             state, rest = ("yes" if not pending else "in part"), (", ".join(f"`{r}`" for r in pending) or "-")
-        out.append(f"| {entry['name']} | {state} | {rest} |")
+        never = "; ".join(f"`{r}`: {why}" for r, why in (entry.get("not_offered") or {}).items()) or "-"
+        out.append(f"| {entry['name']} | {state} | {rest} | {never} |")
     return "\n".join(out) + "\n"
 
 

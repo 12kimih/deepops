@@ -130,8 +130,20 @@ int clock_nanosleep(clockid_t clock, int flags, const struct timespec *wait, str
     if (!own)
         own = (int (*)(clockid_t, int, const struct timespec *, struct timespec *))dlsym(RTLD_NEXT,
                                                                                         "clock_nanosleep");
-    if ((flags & TIMER_ABSTIME) || pace() == 1) return own(clock, flags, wait, left);
-    struct timespec less = paced(wait), rest;
+    if (pace() == 1 || ((flags & TIMER_ABSTIME) && clock != CLOCK_MONOTONIC))
+        return own(clock, flags, wait, left);
+    struct timespec whole = *wait, rest;
+    if (flags & TIMER_ABSTIME) {
+        /* Until a time of the program's own clock, which is ahead of the host's: Python's sleep. */
+        clock_gettime(clock, &rest);
+        whole.tv_sec -= rest.tv_sec;
+        whole.tv_nsec -= rest.tv_nsec;
+        if (whole.tv_nsec < 0) whole.tv_sec--, whole.tv_nsec += 1000000000L;
+        if (whole.tv_sec < 0) return 0;
+        flags &= ~TIMER_ABSTIME;
+        left = NULL; /* clock_nanosleep(2): it says what is left of a relative wait alone */
+    }
+    struct timespec less = paced(&whole);
     int said = own(clock, flags, &less, &rest);
     if (said == EINTR && left) unpaced(&rest, left);
     return said;

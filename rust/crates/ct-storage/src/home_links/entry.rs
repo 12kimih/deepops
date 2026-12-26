@@ -14,6 +14,7 @@ use ct_text::Json;
 use ct_text::number::float;
 use ct_text::text::repr;
 use ct_walk::walk;
+use nix::errno::Errno;
 use nix::sys::statvfs::statvfs;
 
 use super::links::resolved;
@@ -218,15 +219,15 @@ fn make_personal(root: &Path, login: &str, uid: u32, gid: u32) -> Result<(), Str
     let name = OsStr::new(login);
     let made = || -> io::Result<()> {
         let root = Directory::reach(root)?;
-        if root.make(name, 0o700)? {
-            root.give_name(name, uid, gid)?;
-        }
-        Ok(())
+        root.make_for(name, uid, Some(gid), 0o700).map(drop)
     };
     made().map_err(|error| {
         format!(
             "{}: {}",
-            numbered(&error),
+            match error.raw_os_error() {
+                Some(_) => numbered(&error),
+                None => format!("[Errno {}] {error}", Errno::ESTALE as i32),
+            },
             repr(&root.join(login).to_string_lossy())
         )
     })

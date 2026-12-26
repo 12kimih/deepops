@@ -1,5 +1,7 @@
 ---
+# Only while the exporter is meant to run: a restart would start one set to stopped.
 - name: Restart slurm-exporter
   systemd_unit:
     name: "{{ slurm_exporter_svc_name }}"
     state: restarted
+  when: slurm_exporter_service_state == 'started'

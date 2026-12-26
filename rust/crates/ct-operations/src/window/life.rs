@@ -185,15 +185,17 @@ impl Run<'_> {
         if let Some(keep) = work.keeps().filter(|_| !self.config.rehearsal) {
             match host::logged_in() {
                 None => seen.push("loginctl did not list who is logged in".to_owned()),
-                Some(users) => {
-                    let ends = to_end(users, keep).into_iter();
-                    let mut logins: Vec<String> = ends.map(|(_, login)| login).collect();
-                    logins.sort_unstable();
-                    if !logins.is_empty() {
+                Some(users) => match to_end(users, keep) {
+                    Err(error) => seen.push(format!("{error}: no login session would end")),
+                    Ok(ends) if ends.is_empty() => {}
+                    Ok(ends) => {
+                        let mut logins: Vec<String> =
+                            ends.into_iter().map(|(_, login)| login).collect();
+                        logins.sort_unstable();
                         let logins = logins.join(", ");
                         seen.push(format!("the login sessions of {logins} would end"));
                     }
-                }
+                },
             }
         }
         seen.extend(work.refusals());

@@ -727,7 +727,9 @@ class Closure:
                 # never run it (2026-12-15: a new role in the lists put every component of
                 # every cluster behind)
                 value = {
-                    k: {**v, "pending": platforms.pending(value, k, reached)} if isinstance(v, dict) else v
+                    k: {**v, "pending": platforms.pending(value, k, reached), "not_offered": {}}
+                    if isinstance(v, dict)
+                    else v
                     for k, v in value.items()
                 }
             taken[name] = (rel, value)

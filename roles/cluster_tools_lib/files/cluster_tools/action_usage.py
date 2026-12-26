@@ -3,14 +3,16 @@ within the window its record keeps (cluster_tools.actions, kept by the tool that
 you), how many times and when last, then where the user docs state each.
 
 With --brief, the lines a login prints (roles/cluster_tools): nothing when no rule acted,
-and nothing either, with exit status 0, when Prometheus does not answer within
-BRIEF_TIMEOUT seconds or anything else fails, so a login never waits on it or fails for
-it. Python 3.9 or newer, standard library only.
+and nothing either, with exit status 0, when they are not there BRIEF_LIMIT seconds after
+it began, however many questions that takes, or anything fails, so a login never waits on
+it or fails for it. Python 3.9 or newer, standard library only.
 """
 
 import json
+import signal
 import sys
 import time
+from contextlib import contextmanager
 
 from . import actions, dates, i18n, rules
 from .cli import Command, Opt, opt_json, opt_user, run_main
@@ -19,7 +21,31 @@ from .io_report import quoted
 from .render import Grid
 from .usage import JSON_NOTE
 
-BRIEF_TIMEOUT = 1
+# Seconds for all of --brief. What is stuck in the kernel or the resolver hears no signal: the
+# login's own wait ends that (roles/cluster_tools, _cluster_tools_actions_wait).
+BRIEF_LIMIT = 0.5
+
+
+class Late(Exception):
+    """BRIEF_LIMIT passed. No OSError: the socket module takes one for an address that does
+    not answer, and tries the next."""
+
+
+@contextmanager
+def within(seconds):
+    """What runs in the block raises Late once SECONDS passed, whatever it waits for."""
+
+    def late(*_):
+        raise Late
+
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
 
 COMMAND = Command(
     "usage actions",
@@ -101,10 +127,11 @@ def main(argv=None):
     if args.brief:
         lines = ""
         try:
-            user, _, _, prom = context(args.user, timeout=BRIEF_TIMEOUT)
-            now = time.time()
-            window, got = found(prom, user, now) if prom else (0, [])
-            lines = text(user, window, got, theme, now, brief=True)
+            with within(BRIEF_LIMIT):
+                user, _, _, prom = context(args.user, timeout=BRIEF_LIMIT)
+                now = time.time()
+                window, got = found(prom, user, now) if prom else (0, [])
+                lines = text(user, window, got, theme, now, brief=True)
         except Exception:  # noqa: BLE001 - a login never fails for it, nor shows a trace
             pass
 

@@ -3,6 +3,8 @@
   hosts: all
   become: true
   gather_facts: false
+  # The command's own path: sudo's on the RHEL family has no /usr/local/sbin.
+  vars_files: [../../vars/main.yml]
   vars:
     verify_reader: [-x, -ZZ, -LLL, -H, "ldap://{{ inventory_hostname }}", -D, "cn=sssd,ou=services,dc=example,dc=internal", -w, molecule-only]
     # A PAM service that asks SSSD alone: dave is a local account too, whom the stacks
@@ -75,9 +77,18 @@
       changed_when: false
       failed_when: false
 
+    # Its own, as a container of the RHEL family has no sshd's: PAM's fallback refuses everyone.
+    - name: Write a PAM service that asks SSSD alone
+      ansible.builtin.copy:
+        dest: /etc/pam.d/{{ verify_pam_service }}
+        content: |
+          auth     required pam_sss.so
+          account  required pam_sss.so
+        mode: "0644"
+
     - name: Check the account of someone who left
       ansible.builtin.command:
-        argv: [sssctl, user-checks, carol, -s, sshd, -a, acct]
+        argv: [sssctl, user-checks, carol, -s, "{{ verify_pam_service }}", -a, acct]
       register: verify_left
       changed_when: false
       failed_when: false
@@ -129,23 +140,15 @@
       ansible.builtin.shell:
         cmd: |
           set -eu
-          new=$(directory-password --first bob | sed -n 's/.*shown only here: //p')
-          [ "${#new}" -eq 16 ]
+          new=$({{ ldap_server_password_command }} --first bob | sed -n 's/.*shown only here: //p')
+          [ "$(printf %s "$new" | wc -c)" -eq 16 ]
           ldapwhoami -x -ZZ -H "ldap://{{ inventory_hostname }}" -D "uid=bob,ou=people,dc=example,dc=internal" -w "$new"
-          directory-password --first bob | grep -q 'has a password already'
+          {{ ldap_server_password_command }} --first bob | grep -q 'has a password already'
           ldapwhoami -x -ZZ -H "ldap://{{ inventory_hostname }}" -D "uid=bob,ou=people,dc=example,dc=internal" -w "$new"
-          ! directory-password nobody-here
-          ! directory-password 'bob,ou=x'
+          if {{ ldap_server_password_command }} nobody-here; then exit 1; fi
+          if {{ ldap_server_password_command }} 'bob,ou=x'; then exit 1; fi
       changed_when: false
       no_log: true
-
-    - name: Write a PAM service that asks SSSD alone
-      ansible.builtin.copy:
-        dest: /etc/pam.d/{{ verify_pam_service }}
-        content: |
-          auth     required pam_sss.so
-          account  required pam_sss.so
-        mode: "0644"
 
     - name: Log dave in through SSSD, with his password and with another
       ansible.builtin.command:

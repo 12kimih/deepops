@@ -288,8 +288,11 @@ class Runner:
         for path in (*inside.rglob("*"), inside):
             os.utime(path, (NOW, NOW), follow_symlinks=False)
 
+        # As every host has them; a case that has none, or broken ones, names another file.
+        facts = place / "facts.json"
+        facts.write_text('{"service_uids": []}\n')
         env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": "Asia/Seoul",
-               "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(inside / "no-site.json"),
+               "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(facts),
                "CLUSTER_TOOLS_USAGE_CONFIG": str(inside / "no-rules.json"), "JUDGE_CALLS": str(calls),
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE,
                "BASH_ENV": str(self.watch), "JUDGE_BROKEN": str(place / "broken")}  # fmt: skip
@@ -497,13 +500,19 @@ def entries(top):
             yield from entries(path)
 
 
+def held(path, st):
+    """What the file PATH holds. A sparse file may say any size and hold nothing: one larger than
+    a case ever writes is told by that size."""
+    return path.read_bytes() if st.st_size <= 1 << 30 else f"{st.st_size} bytes in {st.st_blocks} blocks"
+
+
 def tree(top):
     """{name: (mode, content)} of everything under TOP. Of a gzip file the content is what it
     holds: two libraries that deflate the same text give other bytes. A checksum of such a
     file, in a list beside it (sha256sum's), is compared by being right."""
     found, packed = {}, {}
     for path, st in entries(top):
-        content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        content = os.readlink(path) if path.is_symlink() else held(path, st) if path.is_file() else None
         if path.suffix == ".xlsx" and isinstance(content, bytes):
             content = workbook(content)
         if path.suffix == ".gz" and isinstance(content, bytes):

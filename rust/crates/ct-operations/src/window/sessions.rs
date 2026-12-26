@@ -6,6 +6,8 @@ use std::time::Duration;
 use ct_sys::exits::Failure;
 use ct_sys::signals;
 
+use ct_site::config::Error;
+
 use super::host::{self, Group};
 use super::moment::Moment;
 use super::run::Run;
@@ -36,9 +38,17 @@ impl Run<'_> {
             self.note("loginctl did not list who is logged in: no login session was ended")?;
             return Ok(false);
         };
+        let ending = match to_end(users, keep) {
+            Ok(ending) => ending,
+            // Who is a service is not known.
+            Err(error) => {
+                self.note(&format!("{error}: no login session was ended"))?;
+                return Ok(false);
+            }
+        };
         let (mut ended, mut failed): (Vec<User>, Vec<String>) = (Vec::new(), Vec::new());
         let mut groups: BTreeMap<String, Vec<Group>> = BTreeMap::new();
-        for (uid, login) in to_end(users, keep) {
+        for (uid, login) in ending {
             let own = host::sessions(uid);
             let what = format!("end the login sessions of {login}");
             let leave = self.take(&what, Some("loginctl"))?;
@@ -162,11 +172,12 @@ impl Run<'_> {
 }
 
 /// Whose sessions an end of them all ends: nobody's of the system's accounts and the services', of
-/// the logins kept, or of whoever carries this run.
-pub(super) fn to_end(users: Vec<User>, keep: &[String]) -> Vec<User> {
-    let (mine, people) = (host::own_user(), host::people());
+/// the logins kept, or of whoever carries this run. An error where the site facts do not say who
+/// is a service.
+pub(super) fn to_end(users: Vec<User>, keep: &[String]) -> Result<Vec<User>, Error> {
+    let (mine, people) = (host::own_user(), host::people()?);
     let ends = |(uid, login): &User| {
         !people.is_service(i64::from(*uid)) && !keep.contains(login) && Some(*uid) != mine
     };
-    users.into_iter().filter(ends).collect()
+    Ok(users.into_iter().filter(ends).collect())
 }

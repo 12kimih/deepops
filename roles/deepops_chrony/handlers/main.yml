@@ -1,5 +1,7 @@
 ---
+# Only while chrony is meant to run: a restart would start one set to stopped.
 - name: Restart chrony
   systemd_unit:
     name: "{{ chrony_service_name }}"
     state: restarted
+  when: chrony_service_state == 'started'

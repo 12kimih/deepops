@@ -21,6 +21,8 @@ def config(h, **more):
            "nvidia_smi": "nvidia-smi", "systemctl": "systemctl", "site_info": "/etc/cluster.json",
            **more}  # fmt: skip
     h.put("etc/he.json", {k: v for k, v in cfg.items() if v is not None})
+    if "etc/cluster.json" not in h.files:
+        h.put("etc/cluster.json", {"service_uids": []})
     h.spec["programs"].setdefault("systemctl", "")
     return h
 
@@ -198,7 +200,7 @@ def crowd(h):
     h.process(908, uid=65534, comm='q"\\', cgroup="nonsense")
     h.process(909, uid=5555, comm="a\rb")
     h.put("etc/subuid", "user3:200000:65536\n# x\nbad\n2002:265536:65536\nuser1:x:1\n4242:300000:10\n:1:2\n")
-    h.put("etc/cluster.json", {"service_uids": [22078, "77", "x", None, 3.5]})
+    h.put("etc/cluster.json", {"service_uids": [22078, "77"]})
     return ["GPU-aaa, 900, 1024", "GPU-aaa, 901, 512", "GPU-bbb, 900, 10", "GPU-bbb, 902, 2048", "GPU-bbb, 903, [N/A]",
             "GPU-bbb, 904, 1", "GPU-aaa, 905, 2", "GPU-aaa, 906, 3", "GPU-aaa, 907, 4", "GPU-aaa, 908, 5", "GPU-aaa, 909, 6",
             "GPU-bbb, 999, 7", "GPU-zzz, 900, 1", "", "GPU-aaa", "GPU-aaa, x, 1"]  # fmt: skip
@@ -308,11 +310,14 @@ def outside(out):
     out.add("ends of a rule that is no more", config(h))
 
 
+KNOWN = {"service_uids": [22078]}
+
+
 def forbidden_ends(out):
     """Real processes: whom the rules of GPUs and of a jobs-only host end, and whom they spare."""
 
-    def both(name, build):
-        """The host BUILD makes, by the rule of GPUs and by the jobs-only rule."""
+    def both(name, build, facts=KNOWN):
+        """The host BUILD makes, by the rule of GPUs and by the jobs-only rule, with the site's FACTS."""
         for kind in ("gpu", "outside"):
             h = Host()
             pids = build(h)
@@ -325,9 +330,16 @@ def forbidden_ends(out):
                 h.put("etc/deepops/jobs-only.json", RULE)
                 config(h, outside_mode="enforce")
             h.put("etc/subuid", "user3:200000:65536\n")
-            h.put("etc/cluster.json", {"service_uids": [22078]})
+            if facts is None:
+                h.files.pop("etc/cluster.json")
+            else:
+                h.put("etc/cluster.json", facts)
             out.add(f"{kind}: {name}", h)
 
+    for name, facts in {
+        "broken": "{", "no object": "[]", "an older role's": {"name": "x-cluster"}, "of no numbers": {"service_uids": [22078, None]}, "missing": None,
+    }.items():  # fmt: skip
+        both(f"site facts, {name}", lambda h: [h.real(uid=2001, comm="python")], facts=facts)
     both("one that ends at SIGTERM", lambda h: [h.real(uid=2001, comm="python")])
     both("one that ignores SIGTERM", lambda h: [h.real("ignore", uid=2001, comm="python")])
     both("one that ends in its own way", lambda h: [h.real("exit", uid=2001, comm="python")])
@@ -1458,7 +1470,8 @@ BREAKS = [
     ("forbidden", "        judge()\n        for sig", "        for sig"),
     ("forbidden", "for sig in (signal.SIGTERM, signal.SIGKILL):", "for sig in (signal.SIGKILL, signal.SIGTERM):"),
     ("forbidden", "0 <= now - float(at) < KEEP", "0 <= now - float(at) <= KEEP"),
-    ("forbidden", "if not found or not enforcement.acts(mode):", "if not found:"),
+    ("accounts", "        return True\n", "        return False\n"),
+    ("forbidden", "if not everything or not enforcement.acts(mode):", "if not everything:"),
     ("host_evidence", 'if kind in ("job", "bad") or uid is None:', 'if kind == "job" or uid is None:'),
     ("host_evidence", "None if uid in rule.get(\"services\", ()) else name_of(uid)", "name_of(uid)"),
     ("host_evidence", "forbidden.running_for(stat, uptime) >= OUTSIDE_AFTER", "forbidden.running_for(stat, uptime) > 0"),

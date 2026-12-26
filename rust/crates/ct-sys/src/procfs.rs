@@ -14,6 +14,8 @@ use std::path::Path;
 use ct_text::number::parse_int;
 use ct_text::text::{all_digits, strip, words};
 use nix::fcntl::OFlag;
+use rustix::io::Errno;
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
 /// What most of the kernel's files fit in.
 const PAGE: usize = 4096;
@@ -106,6 +108,27 @@ pub fn pids(proc_root: &Path) -> io::Result<Vec<u32>> {
         );
     }
     Ok(found)
+}
+
+/// Sends a signal to a process if `still` says it is one to signal. The kernel gives the number
+/// of a process that ended to a new one: it is held open first (pidfd), `still` reads whose it is
+/// after that, and the signal goes to the one held. If that is there to take it, its number was
+/// nobody else's meanwhile; if not, the signal reaches nobody.
+pub fn signal_held(pid: u32, signal: Signal, still: impl FnOnce() -> bool) -> io::Result<()> {
+    let number = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    let Some(number) = number else {
+        return Ok(());
+    };
+    let sent = pidfd_open(number, PidfdFlags::empty()).and_then(|held| {
+        if still() {
+            pidfd_send_signal(&held, signal)?;
+        }
+        Ok(())
+    });
+    match sent {
+        Err(Errno::SRCH) => Ok(()),
+        sent => Ok(sent?),
+    }
 }
 
 #[cfg(test)]

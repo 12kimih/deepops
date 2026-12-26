@@ -3,8 +3,8 @@
 
     judged.py open                the files of judge/cases whose mark no record has, a line each
     judged.py begin [NAME...]     the first line of a run: the commit it is about to judge; refuses a
-                                  tree with changes, and a program with fewer breaks than the last
-                                  record had
+                                  tree with changes, and one of them with fewer breaks than its cases
+                                  had before in this history
     judged.py record DIRECTORY    records that commit: the marks of what differed nowhere. DIRECTORY
                                   has the run: told (its output) and cases.json (judge.py --told)
     judged.py ready [REVISION]    refuses a program whose Rust or cases differ from REVISION
@@ -19,7 +19,7 @@ judged when its own mark is in a record, and that of each module it can load tha
 Rust it stands on: sq loads the energy ledger's Python and nothing of its Rust.
 
 A break that is right to go is said beside the others, in the program's file of judge/cases, as
-FEWER = (BEFORE, NOW, "why"); it holds for that one step.
+FEWER = (MOST, NOW, "why"): the most there ever were, and how many are left.
 
 A record is a blob under refs/rust-judged/COMMIT of this repository, so it goes nowhere with a push and
 is gone with the clone. Run by the checkout's own Python (tomllib, PyYAML).
@@ -143,27 +143,30 @@ def programs():
 # --- a run
 
 
-def breaks():
-    """{file of cases: (how many breaks it has, the step down it allows or None)}."""
-    out = {}
-    for path in port_map.repo_files.tracked("rust/judge/cases/[a-z]*.py"):
-        said = {}
-        for node in ast.parse(path.read_text()).body:
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                said[node.targets[0].id] = node.value
-        fewer = ast.literal_eval(said["FEWER"])[:2] if "FEWER" in said else None
-        out[path.stem] = (len(said["BREAKS"].elts), fewer)
-    return out
+def count(text):
+    """(how many breaks a file of cases has, FEWER's two numbers or None)."""
+    said = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            said[node.targets[0].id] = node.value
+    fewer = ast.literal_eval(said["FEWER"])[:2] if "FEWER" in said else None
+    return len(said["BREAKS"].elts), fewer
 
 
-def lost(before, now):
-    """What is said of each program that has fewer breaks in NOW (breaks()) than in BEFORE
-    ({program: how many})."""
+def lost(names):
+    """What is said of each of NAMES whose cases have fewer breaks than any version of them before, on
+    every way that led here: what a merge leaves out is no change of a commit's, and nobody sees it."""
     found = []
-    for name, count in sorted(before.items()):
-        left, fewer = now.get(name, (0, None))
-        if left < count and fewer != (count, left):
-            found.append(f"{name}: {count} breaks before, {left} now; bring them back, or say why in FEWER")
+    for name in names:
+        path = f"rust/judge/cases/{name}.py"
+        ways = git("log", "--full-history", "-m", "--raw", "--no-abbrev", "--format=", "HEAD", "--", path)
+        blobs = {word for line in ways.splitlines() for word in line.split()[2:4] if set(word) != {"0"}}
+        most = max((count(git("cat-file", "blob", blob))[0] for blob in blobs), default=0)
+        now, fewer = count((ROOT / path).read_text())
+        if now < most and fewer != (most, now):
+            found.append(
+                f"{name}: it had {most} breaks, {now} are left; bring them back, or say why in FEWER"
+            )
     return found
 
 
@@ -175,8 +178,7 @@ def here():
 
 
 def begin(names):
-    counted = [one["breaks"] for one in records().values() if "breaks" in one]
-    gone = lost(counted[-1], breaks()) if counted else []
+    gone = lost(names or sorted(present()))
     if gone:
         raise ValueError("; ".join(gone))
     return f"{BEGIN}{here()}: {' '.join(names) or 'all'}"
@@ -202,7 +204,6 @@ def record(directory):
         "marks": {**before["marks"], **{name: now[name]["mark"] for name in equal}},
         "cases": {**before["cases"], **{name: cases[name][0] for name in equal}},
         "files": {path: blob for one in now.values() for path, blob in one["ids"].items()},
-        "breaks": {name: count for name, (count, _) in breaks().items()},
         "functions": int(functions[0][0]),
         "calls": sum(int(answered) for _, answered, *_ in functions),
     }

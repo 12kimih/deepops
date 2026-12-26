@@ -4,6 +4,6 @@
   hosts: all
   become: true
   vars:
-    slack_manager_token: not-a-token
+    slack_manager_token: xoxp-molecule  # a user token's form (slack_token_forms), no one's
   roles:
     - role: slack_apps

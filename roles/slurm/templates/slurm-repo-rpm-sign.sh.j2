@@ -10,7 +10,7 @@ mkdir -m 0700 "$work/sign" "$work/check" "$work/index"
 gpg --homedir "$work/sign" --batch --quiet --import
 key=$(gpg --homedir "$work/sign" --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
 gpg --homedir "$work/check" --batch --quiet --import {{ deepops_cache_dir }}/slurm-repo.asc
-rpmdb --dbpath "$work/db" --initdb
+# The import makes the database (slurm-repo-rpm-check.sh.j2 says why not rpmdb).
 rpmkeys --dbpath "$work/db" --import {{ deepops_cache_dir }}/slurm-repo.asc
 cd {{ slurm_repo_dir | quote }}
 for f in *.rpm; do

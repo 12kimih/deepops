@@ -75,12 +75,8 @@ fn empty(seen: &Look, directory: &Directory) -> io::Result<()> {
 
 /// Makes a directory of the entry's owner in another, and opens it.
 fn own_directory(target: &Directory, name: &OsStr, seen: &Look) -> io::Result<Directory> {
-    if !target.make(name, 0o700)? {
-        return Err(Errno::EEXIST.into());
-    }
-    let made = target.below(name)?;
-    made.give(seen.owner(), Some(seen.gid), 0o700)?;
-    Ok(made)
+    let made = target.make_for(name, seen.owner(), Some(seen.gid), 0o700)?;
+    made.ok_or_else(|| Errno::EEXIST.into())
 }
 
 /// Copies an entry into another directory under a name and removes it; whether it was the entry

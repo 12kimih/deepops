@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use ct_site::enforcement::Mode;
 use ct_sys::exits::{Failure, numbered};
+use ct_sys::files::{Entry, Identity, rename_seen};
 use ct_sys::proc::{Call, Failed, How};
 use ct_text::number::float;
 use ct_text::text::repr;
@@ -128,8 +129,7 @@ impl Store {
             }
         };
         let moved = if left {
-            let to = trash.join("store");
-            fs::rename(&self.path, &to).map_err(|error| words(&error, &self.path, Some(&to)))
+            self.take(&trash.join("store"))
         } else {
             self.empty(&trash)
         };
@@ -137,6 +137,20 @@ impl Store {
             log(&format!("could not remove {shown}: {why}"));
         }
         Ok(remove_trash(&trash)? && moved.is_ok())
+    }
+
+    /// Moves the store itself, held open from the look at whose it is until it has moved: whoever
+    /// writes beside it can put another directory in its place at any time.
+    fn take(&self, to: &Path) -> Result<(), String> {
+        let failed = |error: io::Error| words(&error, &self.path, None);
+        let held = Entry::hold(&self.path).map_err(failed)?;
+        let seen = Identity::from(&held.metadata().map_err(failed)?);
+        let moved = i64::from(seen.owner) == self.uid
+            && rename_seen(&self.path, to, seen)
+                .map_err(|error| words(&error, &self.path, Some(to)))?;
+        moved
+            .then_some(())
+            .ok_or_else(|| format!("no longer uid {}'s", self.uid))
     }
 
     /// Moves what the directory holds into the trash. It is held open and never followed as a

@@ -200,7 +200,10 @@ def _people(text, services, uids):
         defs, facts = Path(directory, "login.defs"), Path(directory, "cluster.json")
         defs.write_text(text)
         facts.write_text(json.dumps({"service_uids": services}))
-        first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
+        try:
+            first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
+        except config.ConfigError:
+            return None
         return [[uid < first or uid in own, accounts.is_person(uid, first, last, own)] for uid in uids]
 
 

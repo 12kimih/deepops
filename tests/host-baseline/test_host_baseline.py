@@ -426,7 +426,8 @@ class NeededPackagesStay(unittest.TestCase):
     PLAN = "Work out what removing them would take with them (Debian)"
 
     FREED = {"host_baseline_plan_freed": {"stdout": ""}, "host_baseline_unneeded_bare": {"stdout": ""},
-             "host_baseline_installed": [], "host_baseline_protected_packages": [], "_host_baseline_recorded": []}  # fmt: skip
+             "host_baseline_installed": [], "host_baseline_protected_packages": [], "_host_baseline_recorded": [],
+             "host_baseline_server_kept_packages": []}  # fmt: skip
 
     def facts(self, needed, auto, **more):
         return {"ansible_facts": {"os_family": "Debian"}, **self.FREED, **more,
@@ -447,6 +448,15 @@ class NeededPackagesStay(unittest.TestCase):
                             host_baseline_installed=["linux-signed-generic"],
                             host_baseline_protected_packages=["linux-generic*", "linux-image-*", "zip"])  # fmt: skip
         self.assertEqual(got, ["linux-generic"], "what was unneeded already is not this removal's")
+
+    def test_what_a_kept_server_set_holds_is_marked_as_a_protected_pattern_is(self):
+        """The refusal holds a kept set too: a bare Ubuntu with its desktop set kept could not
+        lose fwupd, which had brought udisks2 (2026-12-26)."""
+        got = self.unmarked([], ["udisks2", "libatasmart4"],
+                            host_baseline_plan_freed={"stdout": "Remv fwupd [2]\nRemv udisks2 [2]\nRemv libatasmart4 [0]\n"},
+                            host_baseline_installed=["fwupd"],
+                            host_baseline_server_kept_packages=["udisks2", "bluez*"])  # fmt: skip
+        self.assertEqual(got, ["udisks2"])
 
     def test_the_mark_comes_before_the_plan(self):
         self.assertLess(

@@ -69,7 +69,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [coredump]
     release_notes: https://git.rockylinux.org/staging/rpms/systemd

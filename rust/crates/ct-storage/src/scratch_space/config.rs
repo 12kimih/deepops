@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::Site;
 use ct_site::config::{Keys, Kind, require};
 use ct_site::enforcement::{Allowed, Mode};
 use ct_site::people::People;
+use ct_sys::exits::Failure;
 use ct_text::json::Map;
 use ct_text::{Json, number};
 use ct_walk::Clock;
@@ -122,7 +122,8 @@ pub(super) struct Config {
     /// The collaboration folders are walked and measured, never listed nor removed.
     pub(super) projects_kept: bool,
     /// Whose numbers are no person's on this host.
-    accounts: People,
+    /// Who is a service here, or why the site facts do not say.
+    accounts: Result<People, String>,
 }
 
 fn uid(value: &Json) -> Option<i64> {
@@ -215,7 +216,7 @@ impl Config {
             keep_marker,
             fill: fill(&map).map_err(|what| wrong(&what))?,
             projects_kept: map.get("projects_kept").is_some_and(Json::truthy),
-            accounts: People::of_host(&Site::load()),
+            accounts: People::of_host().map_err(|error| error.to_string()),
         })
     }
 
@@ -235,10 +236,17 @@ impl Config {
         self.logins.get(&uid).map(String::as_str)
     }
 
+    /// Refuses a run that would judge files where the site facts do not say who is a service.
+    pub(super) fn tells_services(&self) -> Result<(), Failure> {
+        let known = self.accounts.as_ref().map(|_| ());
+        known.map_err(|why| Failure::CannotRun(why.clone()))
+    }
+
     /// Whether a uid is root's, a system account's or a service's: its files are never a
-    /// person's to lose.
+    /// person's to lose. So is anybody's where that is not known.
     pub(super) fn is_service(&self, uid: i64) -> bool {
-        self.accounts.is_service(uid)
+        let accounts = self.accounts.as_ref();
+        accounts.map_or(true, |accounts| accounts.is_service(uid))
     }
 }
 
