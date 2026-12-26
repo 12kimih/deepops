@@ -17,6 +17,7 @@ mod resources;
 mod run;
 mod users;
 
+pub use command::command;
 use ct_cli::Program;
 
 /// The programs of this crate.

@@ -18,6 +18,7 @@ const PROGRAMS: &[&[Program]] = &[
     ct_queue::PROGRAMS,
     ct_reports::PROGRAMS,
     ct_storage::PROGRAMS,
+    ct_usage::PROGRAMS,
 ];
 
 fn main() -> ExitCode {

@@ -190,7 +190,7 @@ fn layout() -> Vec<Opt> {
         .collect()
 }
 
-pub(crate) fn command() -> Command {
+pub fn command() -> Command {
     let json = Opt::json("the model as JSON, for scripts (ignores $SQ_OPTIONS)");
     let options = filters()
         .into_iter()

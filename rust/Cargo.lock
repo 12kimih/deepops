@@ -109,6 +109,7 @@ dependencies = [
  "ct-reports",
  "ct-storage",
  "ct-sys",
+ "ct-usage",
 ]
 
 [[package]]
@@ -360,6 +361,25 @@ dependencies = [
 name = "ct-text"
 version = "0.0.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "ct-usage"
+version = "0.0.0"
+dependencies = [
+ "ct-cli",
+ "ct-notify",
+ "ct-prom",
+ "ct-queue",
+ "ct-site",
+ "ct-slurm",
+ "ct-storage",
+ "ct-sys",
+ "ct-term",
+ "ct-text",
+ "indexmap",
+ "nix",
  "thiserror",
 ]
 

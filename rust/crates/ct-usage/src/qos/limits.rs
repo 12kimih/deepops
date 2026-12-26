@@ -1,0 +1,187 @@
+//! Every limit a person's running jobs are held to, with what those jobs hold of it now.
+
+use ct_queue::quota::ANY;
+use ct_site::rules::Order;
+use ct_slurm::order::gpu_place;
+use ct_slurm::sizes::memory_mib;
+use ct_slurm::states::JobState;
+use ct_slurm::tres::Tres as Held;
+use ct_slurm::{Error, Kind, Reply, Slurm};
+use ct_text::Json;
+use ct_text::json::Map;
+use indexmap::IndexMap;
+
+use super::model::{Asks, Model, Replies, Tres};
+
+/// What a limit counts, as a message says it; a GPU type and any other TRES go by their own
+/// names.
+pub const JOBS: &str = "실행 잡";
+pub const MEMORY: &str = "메모리";
+const GPUS: &str = "GPU";
+const LICENSE: &str = "license/";
+
+/// One limit on what a person's jobs hold at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limit {
+    /// The `QoS`, the partitions or the account that sets it.
+    pub place: String,
+    pub what: String,
+    /// Memory in MiB, anything else counted.
+    pub used: i64,
+    /// For a quota all jobs of a `QoS` share, what they hold; None for a person's own.
+    pub everyone: Option<i64>,
+    pub limit: i64,
+}
+
+fn what(tres: &str) -> &str {
+    match tres {
+        "cpu" => "CPU",
+        "mem" => MEMORY,
+        "node" => "노드",
+        "gres/gpu" => GPUS,
+        _ => tres.strip_prefix("gres/gpu:").unwrap_or(tres),
+    }
+}
+
+/// The limits by kind (cpu, GPUs, memory), GPU types in the one order every table has.
+pub(super) fn in_order(tres: &Tres) -> Vec<(&str, &Json)> {
+    let mut items: Vec<(&str, &Json)> = tres.iter().map(|(key, n)| (key.as_str(), n)).collect();
+    items.sort_by_cached_key(|&(key, _)| {
+        let (kind, name) = key.split_once(':').unwrap_or((key, ""));
+        let named = key.contains(':').then(|| gpu_place(name));
+        (kind.to_owned(), named, key.to_owned())
+    });
+    items
+}
+
+/// What a job holds of a TRES, in the unit a limit counts it in.
+fn held(job: &Json, tres: &str) -> i64 {
+    let own = Held::parse(job.get("tres_alloc_str").text());
+    if tres == "mem" {
+        memory_mib(own.get(tres))
+    } else {
+        own.count(tres)
+    }
+}
+
+/// The limits as they are found: of each place, against the jobs that count toward it.
+struct Found {
+    limits: Vec<Limit>,
+    /// The `QoS` whose jobs the submit filter puts each license on: a count of those jobs.
+    licensed: IndexMap<String, Vec<String>>,
+}
+
+impl Found {
+    fn add(&mut self, place: &str, what: &str, used: i64, limit: i64) {
+        self.limits.push(Limit {
+            place: place.to_owned(),
+            what: what.to_owned(),
+            used,
+            everyone: None,
+            limit,
+        });
+    }
+
+    fn tres(&mut self, place: &str, limits: &Tres, jobs: &[&Json]) {
+        for (key, limit) in in_order(limits) {
+            let Some(limit) = limit.as_int() else {
+                continue;
+            };
+            let used = jobs.iter().map(|job| held(job, key)).sum();
+            if !key.starts_with(LICENSE) {
+                self.add(place, what(key), used, limit);
+            } else if let Some(group) = self.licensed.get(key) {
+                self.add(&format!("QoS {}", group.join(", ")), JOBS, used, limit);
+            }
+        }
+    }
+}
+
+/// Every limit the person's running jobs are held to: each `QoS`'s per person and its shared GPU
+/// quota, those of the partitions' own `QoS`, and each account's cap on running jobs.
+pub fn person_limits(
+    who: &str,
+    jobs: &Reply,
+    slurm: &Slurm,
+    rules: &Map,
+) -> Result<Vec<Limit>, Error> {
+    let (qos, associations) = (slurm.load(Kind::Qos)?, slurm.load(Kind::Associations)?);
+    let partitions = slurm.load(Kind::Partitions)?;
+    let replies = Replies {
+        qos: &qos,
+        associations: &associations,
+        jobs: Some(jobs),
+        partitions: Some(&partitions),
+        nodes: None,
+    };
+    let asks = Asks {
+        who,
+        mine_only: true,
+        show_all: false,
+        order: &Order::of(rules),
+    };
+    Ok(limits(&Model::build(&replies, &asks), who, jobs, rules))
+}
+
+fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
+    let holds = |job: &&Json| {
+        job.get("user_name").text() == who && JobState::of(job.get("job_state")).holds()
+    };
+    let mine: Vec<&Json> = jobs.records().iter().filter(holds).collect();
+    let mut licensed: IndexMap<String, Vec<String>> = IndexMap::new();
+    let listed = rules.get("qos_licenses").and_then(Json::as_map);
+    for (qos, license) in listed.into_iter().flatten() {
+        if model.rows.iter().any(|row| row.name == qos) {
+            let key = format!("{LICENSE}{}", license.text());
+            licensed.entry(key).or_default().push(qos.to_owned());
+        }
+    }
+    let mut found = Found {
+        limits: Vec::new(),
+        licensed,
+    };
+    let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    for row in &model.rows {
+        let place = format!("QoS {}", row.name);
+        let jobs = mine.iter().copied();
+        let jobs: Vec<&Json> = jobs
+            .filter(|job| job.get("qos").text() == row.name)
+            .collect();
+        found.tres(&place, &row.per_user, &jobs);
+        if let Some(limit) = row.running_jobs {
+            found.add(&place, JOBS, count(jobs.len()), limit);
+        }
+        for (kind, quota) in &row.gpu {
+            let Some(limit) = quota.limit else {
+                continue;
+            };
+            let key = if kind == ANY {
+                "gres/gpu".to_owned()
+            } else {
+                format!("gres/gpu:{kind}")
+            };
+            found.limits.push(Limit {
+                place: place.clone(),
+                what: if kind == ANY { GPUS } else { kind }.to_owned(),
+                used: jobs.iter().map(|job| held(job, &key)).sum(),
+                everyone: quota.used,
+                limit,
+            });
+        }
+    }
+    for own in model.partition_qos.values() {
+        let within = |job: &&Json| {
+            own.partitions
+                .iter()
+                .any(|name| name == job.get("partition").text())
+        };
+        let jobs: Vec<&Json> = mine.iter().copied().filter(within).collect();
+        found.tres(&own.partitions.join(", "), &own.per_user, &jobs);
+    }
+    for account in &model.accounts {
+        if let Some(limit) = account.running_limit {
+            found.add(&account.name, JOBS, account.running.unwrap_or(0), limit);
+        }
+    }
+    found.limits
+}
