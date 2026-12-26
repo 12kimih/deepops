@@ -99,13 +99,11 @@
   failed_when: false
 
 - name: Write the cluster's settings
-  ansible.builtin.template:
-    src: zz-deepops-galera.cnf.j2
-    dest: "{{ galera_cnf }}"
-    owner: root
-    group: root
-    mode: "0644"
-  register: galera_cnf_written
+  ansible.builtin.include_tasks: settings.yml
+
+- name: Let a joining host's copy past SELinux
+  ansible.builtin.include_tasks: selinux.yml
+  when: deepops_selinux | bool
 
 # The decision every host makes alike, from what each of them reported. With no host in a
 # running cluster: if they were one before, the last to leave an orderly stop starts it

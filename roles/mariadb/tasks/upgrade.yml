@@ -17,6 +17,18 @@
       operating system (playbooks/utilities/apt-upgrade.yml).
     quiet: true
 
+# Each step of a Galera cluster names its series (roles/galera upgrade.yml), which a
+# mariadb_branch given with -e overrides: the first server then went several series on at
+# once and could not join the others again.
+- name: Refuse a series given on the command line for one step of a cluster
+  ansible.builtin.assert:
+    that: galera_series | default('') | length == 0 or mariadb_branch | string == galera_series | string
+    fail_msg: >-
+      This step takes the cluster to MariaDB {{ galera_series }}, and mariadb_branch is
+      {{ mariadb_branch }}, given with -e: set it in the site's configuration (group_vars)
+      and run without it. Nothing was changed.
+    quiet: true
+
 # Empty where the server does not run: then nothing is compared below.
 - name: Read which databases the server holds
   ansible.builtin.command:
@@ -53,6 +65,15 @@
         public: true
       vars:
         maintenance_upgrade_packages: "{{ mariadb_packages }}"
+
+    # While the server is down and before its packages change: stopped here, a run leaves the
+    # packages old, and the next one comes this way again.
+    - name: Write a cluster's settings for the packages to come
+      ansible.builtin.include_role:
+        name: galera
+        tasks_from: settings
+        public: true  # as every include of it: main.yml's own includes need its variables
+      when: galera_series | default('') | length > 0
 
     # MariaDB's rpm package refuses to take the place of its own of another major version
     # ("A manual upgrade is required ... Remove the existing MariaDB or MySQL packages"). A

@@ -28,6 +28,12 @@
         written: "{{ galera_removed is changed }}"
         enabled: "{{ galera_keep_server | bool }}"
 
+- name: Take back what let its copies past SELinux
+  ansible.builtin.include_tasks: selinux.yml
+  vars:
+    galera_policy_state: absent
+  when: galera_was.stat.exists and deepops_selinux | bool
+
 - name: Record that the cluster's settings are gone
   when: galera_was.stat.exists
   ansible.builtin.include_role:

@@ -21,22 +21,22 @@ upstreams:
       - id: mandatory-options
         text: 'The mandatory options: wsrep_provider, wsrep_cluster_address, binlog_format=ROW, wsrep_on=ON, default_storage_engine=InnoDB, innodb_doublewrite=1; innodb_autoinc_lock_mode=2 "should be used when BINLOG_FORMAT is set to ROW".'
         source: https://mariadb.com/kb/en/configuring-mariadb-galera-cluster/
-        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        code: [roles/galera/tasks/settings.yml#Write the cluster's settings]
         verdict: conforms
       - id: replication-tls
         text: 'TLS for the replication traffic through the wsrep_provider_options socket.ssl_cert, socket.ssl_key and socket.ssl_ca (the server itself listens on the loopback alone, roles/slurm bind_address).'
         source: https://mariadb.com/kb/en/securing-communications-in-galera-cluster/
-        code: [roles/galera/tasks/main.yml#Issue the host's certificate, roles/galera/tasks/main.yml#Write the cluster's settings]
+        code: [roles/galera/tasks/main.yml#Issue the host's certificate, roles/galera/tasks/settings.yml#Write the cluster's settings]
         verdict: conforms
       - id: sst-tls
         text: '"Enabling TLS for replication traffic ... does not encrypt SST traffic"; "set encrypt=3" in [sst] with tca, tcert and tkey.'
         source: https://mariadb.com/kb/en/mariabackup-sst-method/
-        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        code: [roles/galera/tasks/settings.yml#Write the cluster's settings]
         verdict: conforms
       - id: sst-user
         text: 'The SST user needs RELOAD, PROCESS, LOCK TABLES, BINLOG MONITOR and REPLICA MONITOR; with unix_socket "the user account would have to have the same name as the operating system user account that is running the mysqld process", and the password of wsrep_sst_auth left empty.'
         source: https://mariadb.com/kb/en/mariabackup-sst-method/
-        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        code: [roles/galera/tasks/settings.yml#Write the cluster's settings]
         verdict: conforms
       - id: sst-packages
         text: 'mariadb-backup on every node, and socat "needed to stream the backup from the donor node to the joiner node".'
@@ -79,6 +79,16 @@ upstreams:
         text: 'MariaDB''s galera-4 26.4.29 installs the provider at /usr/lib/galera/libgalera_smm.so on Ubuntu 26.04 and /usr/lib64/galera-4/libgalera_smm.so on Rocky Linux 9 and 10. With the role''s settings file three servers of 12.3.4 formed a cluster on each: two joined by an encrypted full copy (mariabackup, encrypt=3), one away for a write came back by IST, and after an orderly stop of all the last was marked safe_to_bootstrap: 1.'
         source: "observed: roles/galera/templates/zz-deepops-galera.cnf.j2 rendered for three servers of one container each, ubuntu:26.04, rockylinux/rockylinux:9 and :10, SELinux not enforced, 2026-12-26"
         code: [roles/galera/vars/main.yml#_galera_provider, roles/galera/vars/main.yml#_galera_packages, roles/galera/templates/zz-deepops-galera.cnf.j2]
+      - id: selinux-copy
+        kind: other
+        text: 'Under an enforcing SELinux mariadb-backup, started by the server for a joining host''s copy, runs as mysqld_t and may not connect to the server''s own socket (mysqld_t self:unix_stream_socket connectto, a dontaudit rule), with the policy of the RHEL family and with the module MariaDB''s packages bring alike: the donor''s backup ends with "Can''t connect to local server through socket (13 Permission denied)" and the joining server aborts. With that one permission it is copied. On Enterprise Linux 10 the policy has no label for MariaDB''s /usr/sbin/mariadbd (bin_t), so the server runs as initrc_t and mariadb-backup needs the permission towards that. semodule -lfull --checksum gives a CIL module''s own sha256.'
+        source: "observed: three bare Rocky Linux 9.9 guests, enforcing, mariadb-server 10.5.29-5.el9 and MariaDB-server 12.3.4, and three of 10.3 with 12.3.4, each with and without the module, 2026-12-26"
+        code: [roles/galera/tasks/selinux.yml#Load the policy module]
+      - id: distribution-packages-rhel
+        kind: path
+        text: 'The RHEL family''s galera installs the provider at /usr/lib64/galera/libgalera_smm.so, and galera_new_cluster is in its mariadb-server-galera. A cluster of three on them goes to MariaDB''s packages by the role''s steps, one server at a time, every row and the table''s checksum the same: 10.5.29 to 10.6, 10.11, 11.4, 11.8 and 12.3.4.'
+        source: "observed: the playbooks on three bare Rocky Linux 9.9 guests, SELinux enforcing, 2026-12-26"
+        code: [roles/galera/vars/main.yml#_galera_provider, roles/galera/vars/main.yml#_galera_packages, roles/galera/tasks/settings.yml#Write the cluster's settings, playbooks/slurm-cluster/mariadb-galera-step.yml]
       - id: rolling-carries-writes
         kind: other
         text: 'A cluster of three taken a node at a time from 10.11.14 to 11.4, 11.8 and 12.3.4 in place, a client writing throughout: each node came back by IST in seconds and held every write; mariadb-upgrade does not write to the binary log unless told to (--write-binlog FALSE).'
