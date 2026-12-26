@@ -1357,11 +1357,11 @@ def load_state(path):
     site_whole = (isinstance(site_day, dict) and isinstance(site_day.get("date"), str)
                   and isinstance(site_day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
-        "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
+        "day": {k: day.get(k) for k in ("date", "samples", "kept")} if whole else {},
         "site_day": {
             "date": site_day["date"],
             "samples": site_day["samples"] if isinstance(site_day.get("samples"), list) else [],
-            "kept": site_day["kept"],
+            "kept": site_day.get("kept"),
         }
         if site_whole
         else {},
@@ -2134,7 +2134,7 @@ def io(cfg, args):
                 failures.append(f"posting the day's list of cancels on report only: {e}")
                 today = said_day  # the next run tries again
         if today != said_day:
-            would = {k: v for k, v in would.items() if io_day(v) >= today}
+            would = {k: v for k, v in would.items() if isinstance(v, dict) and io_day(v) >= today}
     if not preview:
         write_atomic(path, json.dumps({"users": cache, "recent": recent, "holders": holders,
                                        "cancelled": cancelled, "procs": procs, "would": would,

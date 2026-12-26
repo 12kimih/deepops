@@ -596,6 +596,16 @@ class IoCancel(unittest.TestCase):
             posted, _, saved = self.run_io(self.held(0, now=()), d, NOW + day + 300, io_cancel_jobs="report")
             self.assertEqual(([t for c, t in posted if c == "#admins"], saved["would"]), ([], {}))
 
+    def test_a_damaged_entry_of_the_days_list_ends_no_run(self):
+        """The first run of the next day ended on it before it wrote its state, and so did
+        every one after it: the rule cancelled and forgot."""
+        with tempfile.TemporaryDirectory() as d:
+            left = {"would": {"5": 5, "6": {"t": NOW, "user": "bob", "mount": "/home", "share": 0.5, "what": "job 6"}},
+                    "would_day": {"day": "2000-01-01"}}  # fmt: skip
+            Path(d, "io.json").write_text(json.dumps(left))
+            _, _, saved = self.run_io(self.held(0, now=()), d, NOW, io_cancel_jobs="report")
+            self.assertEqual(list(saved["would"]), ["6"])
+
     def test_nothing_is_cancelled_while_slurm_does_not_say_which_jobs_run(self):
         with tempfile.TemporaryDirectory() as d:
             self.run_io(self.held(30), d, NOW)

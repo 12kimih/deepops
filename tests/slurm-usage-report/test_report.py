@@ -873,6 +873,15 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
+    def test_a_day_without_its_message_is_read(self):
+        """It ended the hourly run, the cancels of idle GPUs with it, every hour."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/s").write_text(
+                json.dumps({"day": {"date": "x", "samples": []}, "site_day": {"date": "x"}})
+            )
+            state = report.load_state(f"{d}/s")
+        self.assertEqual((state["day"]["kept"], state["site_day"]["kept"]), (None, None))
+
     def test_a_sites_day_is_read_in_the_order_it_is_written(self):
         """Read back otherwise, the state of an unchanged day was another file."""
         day = {"date": "2026-12-26", "samples": [1], "kept": None}
