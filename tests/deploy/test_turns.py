@@ -158,7 +158,7 @@ class Beside(unittest.TestCase):
         p = self.deploy([["n1", "a", "a.yml", "1"]])
         self.until(p, "in ")
         began = self.start(SYNC, "--wait", "2")
-        self.until(began, "sync: waiting up to 2 s")
+        self.until(began, "sync: waiting up to ")  # what is left, counted down
         second = self.deploy([["n2", "a", "a.yml", "1"]])  # another run starts beside the waiting sync
         self.until(second, "in ")
         self.assertEqual(began.wait(30), deploy.sync.BUSY)
