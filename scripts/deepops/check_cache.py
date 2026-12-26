@@ -353,7 +353,7 @@ def parse(lines):
                 t.problems.append(f"a resumed call never begun: {text[:100]}")
                 continue
             text = head + text.split(" resumed>", 1)[1]
-        if text in seen:
+        if text in seen and t.cwd.get(pid, "") is not None:
             # The same call again, on the same paths: it says nothing new (what a path
             # was first, and whether it was read before written, are both settled).
             continue
@@ -451,6 +451,10 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
             if d.group(1) == "AT_FDCWD":
                 if base is not None:
                     cwd[pid] = clean(base)
+                    # A program whose start is logged before the call that started its
+                    # process returned: the loader's first look says where it began.
+                    if pid in t.cwd and t.cwd[pid] is None:
+                        t.cwd[pid] = cwd[pid]
                 else:
                     base = _base(pid, cwd, parent)
             named.append((base, unescape(m.group(1))))

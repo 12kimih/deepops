@@ -61,6 +61,19 @@ class Parse(unittest.TestCase):
         self.assertEqual(t.first.get("/w/sub/f"), "absent")
         self.assertEqual(t.problems, [])
 
+    def test_where_a_program_began_is_known_though_its_start_is_logged_first(self):
+        """strace may log a child's execve before the clone that made it returns: a git
+        listing was then asked from nowhere known, and counted every name."""
+        trace = parsed(
+            "7 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>\n"
+            '8 execve("/usr/bin/git", ["git", "-C", "/t/d", "rev-parse"], 0x7f /* 9 vars */) = 0\n'
+            "7 <... clone resumed>) = 8\n"
+            '8 openat(AT_FDCWD</t>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>\n'
+            '8 chdir("/t/d") = 0\n'
+            '8 openat(AT_FDCWD</t/d>, "/t/.git/HEAD", O_RDONLY) = 3</t/.git/HEAD>\n'
+        )
+        self.assertEqual(trace.readers["/t/.git/HEAD"], {(("git", "-C", "/t/d", "rev-parse"), "/t")})
+
     def test_a_relative_path_from_nowhere_known_is_a_problem(self):
         t = parsed('12 stat("f", 0x7f) = 0\n')
         self.assertTrue(any("does not show" in p for p in t.problems), t.problems)
