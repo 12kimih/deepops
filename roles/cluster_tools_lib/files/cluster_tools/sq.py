@@ -18,7 +18,7 @@ from fnmatch import fnmatchcase
 
 from . import gpu_live
 from . import qos as quota
-from . import dates, render, site, slurm, vocab
+from . import dates, order, render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
 from .live import Live
@@ -26,7 +26,6 @@ from .pools import ORDERS as POOL_ORDERS
 from .pools import ordered as pools_ordered
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
-from .site import host_key, natural, order_key
 
 MAX_BACKOFF = 60  # the longest wait while Slurm fails or does not answer
 NAME_MAX = 30  # cap for pool and node names
@@ -125,8 +124,8 @@ COMMAND = Command(
         Opt("-d", "--detail", negate=True, default=False, brief=True, section="Sections",
             help="full node states and reasons, and who is behind each pending reason"),
         Opt("--group", negate=True, default=True, section="Sections",
-            help="pending jobs above running ones, each by pool, then by node and GPU or by "
-            "priority (--no-group: job ID order)"),
+            help="pending jobs above running ones, each by pool; then by node and QoS, or the pending "
+            "by priority (--no-group: job ID order)"),
         Opt("--start", brief=True, section="Sections",
             help="only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), "
             "the first to start first"),
@@ -139,8 +138,8 @@ COMMAND = Command(
         Opt("--cpu-nodes", negate=True, fallback=True, section="Layout",
             help="the nodes of pools without GPUs, not only their totals"),
         Opt("--pool-order", metavar="BY", choices=POOL_ORDERS, fallback="gpus", section="Layout",
-            help="the pools by their GPUs (gpus: the newest type first, those without any last) or by their "
-            "nodes' numbers (nodes)"),
+            help="the pools without GPUs, then the others by their GPUs (gpus: the oldest generation "
+            "first) or by their nodes' numbers (nodes)"),
         Opt("--view", metavar="WHICH", choices=VIEWS, fallback="grouped", section="Layout",
             help="the resource table: grouped (pools, their nodes), partitions, nodes or gpus"),
         Opt("-P", "--partitions", dest="view", action="store_const", const="partitions",
@@ -298,7 +297,7 @@ def _read_nodes(data, gres):
         n["gres_types"] = _typed(n["_tres"], gres)
         n["gres_total"] = _int(n.pop("_tres").get(f"gres/{gres}"))
         n["gres_used"] = _int(n.pop("_used").get(f"gres/{gres}"))
-    nodes.sort(key=lambda n: host_key(n["name"]))
+    nodes.sort(key=lambda n: order.host(n["name"]))
     return nodes, gres
 
 
@@ -309,7 +308,7 @@ def _typed(tres, gres):
 
 
 def _parts(text):
-    return sorted({p for p in (text or "").split(",") if p}, key=natural)
+    return sorted({p for p in (text or "").split(",") if p}, key=order.pool)
 
 
 def _gres_label(tres, gres):
@@ -319,7 +318,7 @@ def _gres_label(tres, gres):
     total = _int(tres.get(f"gres/{gres}"))
     if not total:
         return ""
-    kinds = sorted(_typed(tres, gres), key=vocab.gpu_order)
+    kinds = sorted(_typed(tres, gres), key=order.gpu_type)
     return f"{gres}:{','.join(kinds)}:{total}" if kinds else f"{gres}:{total}"
 
 
@@ -394,29 +393,29 @@ def _pools(partitions, members):
     return out
 
 
-def _ordered(families, members, by_name, order):
-    """The pools FAMILIES in ORDER (cluster_tools.pools). Those alike are as slurm.conf lists
-    them."""
+def _ordered(families, members, by_name, by):
+    """The pools FAMILIES in the order BY (cluster_tools.pools), the partitions of each in it
+    too. Those alike are as slurm.conf lists them."""
 
     on = {name: [n for p in parts for n in members[p]] for name, parts in families.items()}
     types = {name: n["gres_types"] for name, n in by_name.items()}
-    return {name: families[name] for name in pools_ordered(on, types, order)}
+    each = pools_ordered({p: members[p] for parts in families.values() for p in parts}, types, by)
+    return {name: sorted(families[name], key=each.index) for name in pools_ordered(on, types, by)}
 
 
 def _placed(jobs, families):
-    """JOBS as the resource table under the list goes: by pool (FAMILIES, in their order),
-    in it those that hold nodes by the first of these and the first of their GPUs there,
-    those that wait by priority. A job of no pool shown comes last, one offered to
-    several pools stands at the first; those alike go by their IDs."""
+    """JOBS as the resource table under the list goes: by pool (FAMILIES, in their order), in
+    it as every list has a pool's jobs (order.job, order.waiting). A job of no pool shown
+    comes last, one offered to several pools stands at the first."""
     rank = {p: i for i, parts in enumerate(families.values()) for p in parts}
 
+    def place(partition):
+        return rank.get(partition, len(rank))
+
     def key(job):
-        pool = min((rank.get(p, len(rank)) for p in job["partitions"]), default=len(rank))
         if not job["hosts"]:
-            return (pool, 1, -job["priority"], job["id"])
-        first = min(job["hosts"], key=host_key)
-        gpu = min((slot[1] for slot in job["gpu_slots"] if slot[0] == first), default=float("inf"))
-        return (pool, 0, host_key(first), gpu, job["id"])
+            return order.waiting(job["partitions"], job["priority"], job["id"], place)
+        return order.job(job["partitions"], job["hosts"], job["gpu_slots"], job["qos"], job["id"], place)
 
     return sorted(jobs, key=key)
 
@@ -466,8 +465,7 @@ def _user_teams(assoc_data, classes):
     for a in rows:
         if a.get("user") and in_team(a["account"]):
             out.setdefault(a["user"], set()).add(a["account"])
-    order = quota.site_config().get("account_order")
-    return {u: sorted(accounts, key=lambda a: order_key(a, order)) for u, accounts in out.items()}
+    return {u: sorted(accounts, key=order.account) for u, accounts in out.items()}
 
 
 def _team_quotas(assoc_data, classes, jobs_data):
@@ -490,14 +488,13 @@ def _team_quotas(assoc_data, classes, jobs_data):
         for q in own - grants.get(parent.get(account, ""), set()):
             team_of.setdefault(q, account)
     used = quota.gpu_used(jobs_data)
-    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=vocab.gpu_order)
+    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=order.gpu_type)
     rows = [
         {"team": team_of.get(q, ""), "qos": q,
          "gpu": {k: {"used": used.get((q, k), 0), "limit": classes[q]["limits"].get(k)} for k in columns}}
         for q in high if q in team_of
     ]  # fmt: skip
-    order = quota.site_order()
-    return sorted(rows, key=lambda r: (vocab.qos_order(r["qos"], order), natural(r["team"]))), columns
+    return sorted(rows, key=lambda r: (order.qos(r["qos"]), order.account(r["team"]))), columns
 
 
 def _gpu_split(held):
@@ -642,9 +639,9 @@ def build(
         u["nodes"] = len(u["nodes"])
         u["teams"] = teams.get(u["user"], [])
         u["gpus"] = split.get(u["user"]) or {tier: {} for tier in vocab.QOS_TIERS}
-    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=vocab.gpu_order)
+    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=order.gpu_type)
 
-    why, details = {}, {}
+    why, details = {}, {}  # drawn by what waits the most
     for j in chosen:
         if j["state"] != "PD":
             continue
@@ -695,7 +692,7 @@ def build(
         j["partition"] = ",".join(j["partitions"])
     family_members = {}
     for fam, parts in families.items():
-        names = sorted({n for p in parts for n in members[p]}, key=host_key)
+        names = sorted({n for p in parts for n in members[p]}, key=order.host)
         family_members[fam] = names
         exclusive[f"f/{fam}"] = all(q in parts for n in names for q in by_name[n]["partitions"])
         for n in names:
@@ -749,7 +746,7 @@ def build(
             "name": fam, "parts": shown,
             "row": pool_row("family", fam, f"f/{fam}", parts, "", closed(parts)) if len(parts) > 1 else None,
             "part_rows": [pool_row("part", p, f"p/{p}", [p], fam if len(parts) > 1 else "", p) for p in shown],
-            "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=host_key)] for p in shown},
+            "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=order.host)] for p in shown},
             "family_nodes": [node_row(by_name[n], fam) for n in family_members[fam]],
         }  # fmt: skip
         pool_tree["families"].append(entry)
@@ -966,7 +963,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
     cols = [c for c in range(len(heads)) if show[c]]
     headers = [short.get(c, heads[c]) if width(heads[c]) > w[c] else heads[c] for c in cols]
     g = Grid(t, headers, align=[align[c] for c in cols], maxw=[w[c] for c in cols])
-    counts, order, mine_count = {}, [], 0
+    counts, codes_seen, mine_count = {}, [], 0
     prev = None
     for j, cells, role, reason_role in rows:
         rank = vocab.job_rank(j["state"])
@@ -975,7 +972,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
             g.divider(f"{label} ({sum(1 for r in rows if vocab.job_rank(r[0]['state']) == rank)})", style)
         prev = rank
         if j["state"] not in counts:
-            order.append(j["state"])
+            codes_seen.append(j["state"])
         counts[j["state"]] = counts.get(j["state"], 0) + 1
         own = j["user"] == me
         mine_count += own
@@ -1008,7 +1005,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
     elif group:
         tally = [(f"{len(rows)} job{'s' * (len(rows) != 1)}", "sub")]
     else:
-        tally = [(f"{counts[s]} {STATE_LABEL.get(s, s)}", JOB_STYLE.get(s, ("sub",))[0]) for s in order]
+        tally = [(f"{counts[s]} {STATE_LABEL.get(s, s)}", JOB_STYLE.get(s, ("sub",))[0]) for s in codes_seen]
     if mine_count and not only_mine:
         tally.append((f"{mine_count} yours", "self"))
     if not rows:
@@ -1057,7 +1054,7 @@ def show_users(t, model, teams=True):
     # says no tier, each by its name, while someone holds a GPU under one, all in the
     # site's order; "-" for none.
     held_sides = {side for u in users for side, kinds_held in u["gpus"].items() if kinds_held}
-    sides = sorted({"high", "low"} | held_sides, key=lambda q: vocab.qos_order(q, quota.site_order()))
+    sides = sorted({"high", "low"} | held_sides, key=order.qos)
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
     if teams and model["qos_read"] and kinds:
         cols.append(("TEAM", "l", 16, lambda u: (",".join(u["teams"]) or "-", "sub" if u["teams"] else "faint"),
@@ -1553,7 +1550,7 @@ def prometheus_of(cluster=""):
 
 def in_order(local, served):
     """The clusters -a shows: SERVED (the accounting database's) and LOCAL, this one, in
-    the site's order (the site facts' clusters: the failover order, the primary's first),
+    the site's order (the site facts' clusters: as every list has their servers),
     any the site does not list after them by name."""
     names = {*served, local}
     listed = [c.get("name") for c in site.info().get("clusters") or ()]

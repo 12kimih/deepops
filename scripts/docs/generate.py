@@ -92,7 +92,6 @@ import readmes  # noqa: E402
 import worktree  # noqa: E402
 import yaml_load  # noqa: E402
 from cluster_tools import vocab  # noqa: E402
-from cluster_tools.site import natural  # noqa: E402
 
 NAME = r"(?P<name>[\w:./@-]+)"
 BLOCK = re.compile(
@@ -367,11 +366,11 @@ class Site:
 
     def hosts(self, target):
         if not target:
-            return sorted(self.config.hosts, key=natural)
+            return self.config.in_order
         if target in self.config.hosts:
             return [target]
         if self.config.group_hosts.get(target):
-            return sorted(self.config.group_hosts[target], key=natural)
+            return sorted(self.config.group_hosts[target], key=self.config.host_key)
         raise SystemExit(f"setting:...@{target}: the inventory has no such host or group with hosts")
 
     def setting(self, path, target):
@@ -517,7 +516,7 @@ def gen_group(group, page=None):
     site = _site(page, "group")
     if not site.config.group_hosts.get(group):
         raise SystemExit(f"group:{group}: the inventory has no such group with hosts")
-    return ", ".join(code(h) for h in sorted(site.config.group_hosts[group], key=natural)) + "\n"
+    return ", ".join(code(h) for h in sorted(site.config.group_hosts[group], key=site.config.host_key)) + "\n"
 
 
 def gpu_kinds(counts, listed=()):

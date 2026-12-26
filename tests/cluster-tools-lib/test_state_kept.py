@@ -281,6 +281,7 @@ class Written(unittest.TestCase):
 
         known = {
             "job_notice.py:muted": "a person's choice, which another program writes",
+            "order.py:_rules": "a settings file the deploy writes; rules.load_config says what is wrong with it",
             "shared_data.py:unused": "a figure of the last listing",
             "shared_data_adopt.py:verify": "what was checked already, checked again",
             "side.py:read": "the switch's marks, each of which counts by being there",

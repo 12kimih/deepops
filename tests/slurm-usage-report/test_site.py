@@ -25,10 +25,11 @@ def series(value, **labels):
 
 
 def setUpModule():
-    """No order read from the host's rules file: each QoS by the word its name starts with."""
-    patch = mock.patch.object(report, "site_qos", return_value=())
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    """The site's hosts in an order of their own, and no order of its QoS: each stands by the
+    word its name starts with."""
+    unittest.enterModuleContext(mock.patch.object(report.order, "_rules", lambda path: {}))
+    facts = {"hosts": ["s1", "s2", "other", "zeta", "alpha", "one", "off", "bare"]}
+    unittest.enterModuleContext(mock.patch.object(report.order.site, "info", lambda path=None: facts))
 
 
 class Prom:
@@ -144,7 +145,7 @@ class Now(unittest.TestCase):
         }
         mine = {
             "now": 1_800_000_000, "total_gpus": 8, "reasons": [("n", "down", "", "", "")], "hours": None,
-            "jobs": [{"id": "7", "user": "u", "label": "7", "gpus": [("n", 0), ("n", 1)], "util": 50.0}],
+            "jobs": [{"id": "7", "user": "u", "label": "7", "gpus": [("n", 0), ("n", 1)], "util": 50.0, "order": ()}],
             "pending": {"u": {"jobs": 1, "gpus": 4}},
         }  # fmt: skip
         mine["idle"] = mine["jobs"]
@@ -231,7 +232,7 @@ class EveryMount(unittest.TestCase):
     order (the site's failover order), never by name. Two mounts a server were chosen by
     the config, so a disk that filled up was the one nobody saw (2026-12-24)."""
 
-    def test_each_servers_people_by_mount_in_the_sources_order(self):
+    def test_each_servers_people_by_mount_in_the_sites_order(self):
         def used(user, filesystem, n):
             return series(n, user=user, filesystem=filesystem)
 
@@ -248,7 +249,7 @@ class EveryMount(unittest.TestCase):
         self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
         (_, blocks), thread = site_usage.disk_message(1_800_000_000, sources, disks, people)
         said = rich.read(blocks)
-        self.assertLess(said.index("zeta"), said.index("alpha"), "the sources' order")
+        self.assertLess(said.index("zeta"), said.index("alpha"), "the site's order of its hosts")
         rows = [line.split() for line in said.splitlines()]
         self.assertIn(["User", "Total", "/", "/media/hdd", "/media/ssd"], rows)
         self.assertIn(["ann", "130B", "30B", "-", "100B"], rows, "every mount in one row")
@@ -286,37 +287,37 @@ class TopPeople(unittest.TestCase):
         apart: each has its own column, a person's total on their first row alone."""
         text = rich.read(report.hours_part(self.ROWS))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  high   low  unmanaged  Idle",
-            "ann    100h  a10   60h     -        10h   10%",
-            "             a40     -   30h          -   10%",
-            "bob    5.0h  a40     -  5.0h          -  100%",
+            "User  Total  GPU   low  high  unmanaged  Idle",
+            "ann    100h  a40   30h     -          -   10%",
+            "             a10     -   60h        10h   10%",
+            "bob    5.0h  a40  5.0h     -          -  100%",
         ])  # fmt: skip
 
     # Two teams' QoS of one priority in the site's own order, one named after neither tier.
-    SITE = ("urgent", "team1", "high_b", "high_a", "medium", "low")
+    SITE = ("low", "medium", "high_b", "high_a", "team1", "urgent")
 
     def test_each_qos_is_a_column_by_its_own_name_in_the_sites_order(self):
         """2026-12-26: a team's QoS stood under High beside the QoS high, so neither
         figure could be read; never two QoS under one heading."""
         rows = [{"user": u, "gpu_type": "a40", "qos": q, "held": h, "idle": 0.0}
                 for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0), ("bob", "high_x", 9.0), ("ann", "team1", 12.0))]  # fmt: skip
-        with mock.patch.object(report, "site_qos", return_value=self.SITE):
+        with mock.patch.object(report.order, "_rules", lambda path: {"qos_order": self.SITE}):
             text = rich.read(report.hours_part(rows))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  team1  high_b  high_a  high_x  low  gone  Idle",
-            "ann     62h  a40    12h       -     30h       -  20h     -    0%",
-            "bob     30h  a40      -     11h       -    9.0h    -   10h    0%",
+            "User  Total  GPU  low  high_b  high_a  high_x  team1  gone  Idle",
+            "ann     62h  a40  20h       -     30h       -    12h     -    0%",
+            "bob     30h  a40    -     11h       -    9.0h      -   10h    0%",
         ])  # fmt: skip
 
     def test_a_type_is_named_once_and_the_qos_below_it_in_the_sites_order(self):
         rows = [{"user": "ann", "gpu_type": kind, "qos": qos, "held": 10.0, "idle": 0}
                 for kind in ("a40", "h100") for qos in ("low", "team1", "high_a", "high_b", "gone", "", report.OUTSIDE_SLURM)]  # fmt: skip
-        with mock.patch.object(report, "site_qos", return_value=self.SITE):
+        with mock.patch.object(report.order, "_rules", lambda path: {"qos_order": self.SITE}):
             text = rich.read(report.kinds_part(rows))
         table = text.split("```")[1].strip("\n").splitlines()[1:]
-        qos = ["team1", "high_b", "high_a", "low", "gone", report.OUTSIDE_SLURM, "-"]
+        qos = ["low", "high_b", "high_a", "team1", "gone", report.OUTSIDE_SLURM, "-"]
         self.assertEqual([line[: line.index("  10h")].split() for line in table],
-                         [["h100", "team1"], *[[q] for q in qos[1:]], ["a40", "team1"], *[[q] for q in qos[1:]]])  # fmt: skip
+                         [["a40", "low"], *[[q] for q in qos[1:]], ["h100", "low"], *[[q] for q in qos[1:]]])  # fmt: skip
 
     def test_each_type_and_qos_names_its_largest_users(self):
         rows = [

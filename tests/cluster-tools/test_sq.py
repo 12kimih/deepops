@@ -12,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 import scenario
-from cluster_tools import render, sq as sq_tool, vocab
+from cluster_tools import render, site, sq as sq_tool, vocab
 from common import run_tool
 
 TMP = tempfile.TemporaryDirectory()
@@ -385,16 +385,16 @@ class GpuUserTests(unittest.TestCase):
 
     def test_who_then_jobs_then_tres_order_then_the_share(self):
         text = self.table()
-        self.assertRegex(text, r"USER +TEAM +RUN +PEND +NODES +CPU +MEMORY +GPU +HIGH +LOW +HIGH +LOW +SHARE")
-        # Each GPU type names its HIGH and LOW columns on the line above, over both.
+        self.assertRegex(text, r"USER +TEAM +RUN +PEND +NODES +CPU +MEMORY +GPU +LOW +HIGH +LOW +HIGH +SHARE")
+        # Each GPU type names its LOW and HIGH columns on the line above, over both.
         lines = text.splitlines()
         head = next(i for i, line in enumerate(lines) if line.split()[:1] == ["USER"])
         group, cols = lines[head - 1], lines[head]
-        for label, first in (("A30", cols.index(" HIGH ")), ("A10", cols.rindex(" HIGH "))):
+        for label, first in (("A10", cols.index(" LOW ")), ("A30", cols.rindex(" LOW "))):
             self.assertLessEqual(group.index(label) - 2, first + 6, label)
             self.assertGreaterEqual(group.index(label), first, label)
-        self.assertRegex(text, r"(?m)^. user1 +acct5 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +2 +- +4 +- ")
-        self.assertRegex(text, r"(?m)^  total +\d+ +\d+ +\d+ +\d+ +\d+G +17 +13 +0 +4 +0$")
+        self.assertRegex(text, r"(?m)^. user1 +acct5 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +- +4 +- +2 ")
+        self.assertRegex(text, r"(?m)^  total +\d+ +\d+ +\d+ +\d+ +\d+G +17 +0 +4 +0 +13$")
         self.assertNotRegex(text, r"\(H/L\)|hi/lo|HOLDERS")
 
     def test_teams_show_each_high_qos_quota_as_the_qos_command_counts_it(self):
@@ -414,8 +414,8 @@ class GpuUserTests(unittest.TestCase):
         # Every quota cell has one shape: its bar starts in the same column on every row.
         starts = {re.search(r"\d+/\d+ [#-]", r).end() - 1 for r in rows}
         self.assertEqual(len(starts), 1, rows)
-        self.assertRegex(rows[-1], r"total +13/31 [#-]{10} +4/28 [#-]{10}$")
-        self.assertRegex(rows[0], r"t1 +high_t1 +13/6 #{10} +4/0 -{10}")
+        self.assertRegex(rows[-1], r"total +4/28 [#-]{10} +13/31 [#-]{10}$")
+        self.assertRegex(rows[0], r"t1 +high_t1 +4/0 -{10} +13/6 #{10}")
 
     def test_without_the_qos_the_split_is_said_to_be_unknown(self):
         broken = SCENE / "noqos"
@@ -784,12 +784,12 @@ class PoolTests(unittest.TestCase):
             "gpu-big": ["gpu-big", "gpu-big-bf"], "a10": ["a10-1", "a10-2"], "solo": ["solo"]})  # fmt: skip
 
     def test_pools_by_their_gpus_or_by_their_nodes(self):
-        gres = {"n1": [], "n2": [], "n21": ["h100"], "n23": ["h100"], "n28": ["h200"]}
+        gres = {"n1": [], "n2": [], "n21": ["h200"], "n23": ["h100"], "n28": ["h100"]}
         by_name = {n: {"gres_types": types} for n, types in gres.items()}
         members = {"cpu": ["n2", "n1"], "fast": ["n21"], "half": ["n23"], "new": ["n28"]}
-        pools = {p: [p] for p in ("new", "half", "fast", "cpu")}
+        pools = {p: [p] for p in ("half", "new", "fast", "cpu")}
         self.assertEqual(
-            list(sq_tool._ordered(pools, members, by_name, "gpus")), ["new", "half", "fast", "cpu"]
+            list(sq_tool._ordered(pools, members, by_name, "gpus")), ["cpu", "half", "new", "fast"]
         )
         self.assertEqual(
             list(sq_tool._ordered(pools, members, by_name, "nodes")), ["cpu", "fast", "half", "new"]
@@ -798,9 +798,9 @@ class PoolTests(unittest.TestCase):
     def test_jobs_go_by_pool_node_and_gpu(self):
         """2026-12-26: the list went by priority, so the jobs of one node stood far apart."""
 
-        def job(id, partition, hosts=(), gpus=(), priority=0):
+        def job(id, partition, hosts=(), gpus=(), priority=0, qos="low"):
             return {"id": id, "partitions": partition.split(","), "hosts": list(hosts), "priority": priority,
-                    "gpu_slots": [(hosts[0], g) for g in gpus]}  # fmt: skip
+                    "qos": qos, "gpu_slots": [(hosts[0], g) for g in gpus]}  # fmt: skip
 
         families = {"cpu": ["cpu"], "fast": ["fast-1", "fast-2"], "new": ["new"]}
         jobs = [
@@ -811,13 +811,22 @@ class PoolTests(unittest.TestCase):
         ]  # fmt: skip
         placed = [j["id"] for j in sq_tool._placed(jobs, families)]
         self.assertEqual([i for i in placed if i < 8], [6, 5, 4, 3, 2, 1, 7], "n9 before n10, GPU 0 before 4")
+        # On one node by QoS, the lowest priority first, or by GPU where the site says so.
+        jobs = [job(1, "new", ["n28"], [0], qos="high"), job(2, "new", ["n28"], [4], qos="low")]
+        self.assertEqual([j["id"] for j in sq_tool._placed(jobs, families)], [2, 1])
+        with mock.patch.object(site, "info", lambda path=None: {"job_order": "gpus"}):
+            self.assertEqual([j["id"] for j in sq_tool._placed(jobs, families)], [1, 2])
         self.assertEqual(
             [i for i in placed if i > 7], [8, 10, 11, 9], "by priority in the first pool of each"
         )
 
     def test_the_table_follows_the_order_asked_for(self):
+        # The site counts gpu6 first: of the newer type, so the two orders differ.
+        facts = SCENE / "gpu6-first.json"
+        facts.write_text(json.dumps({"hosts": ["gpu6"]}))
+
         def nodes(*options):
-            rows = json.loads(sq("--json", *options, site=None).stdout)["resources"]
+            rows = json.loads(sq("--json", *options, site=facts).stdout)["resources"]
             return [r["name"] for r in rows if r["kind"] == "node"]
 
         by_number = nodes("--pool-order", "nodes")

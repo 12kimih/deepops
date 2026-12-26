@@ -13,7 +13,8 @@ a team), the whole site in the message and each source in its thread.
 A source is a Prometheus by its URL, with a bearer token where it asks for one (another
 cluster's, behind its web gateway), a label match that takes that cluster's share (a
 team's accounts) and a QoS rename into this site's (high_t1 -> high). Every message shows
-the sources in the order the config lists them, the site's failover order. A source with a
+the sources as every list has the site's servers (cluster_tools.order), another site's
+share after them. A source with a
 match is a share of a cluster that is not this site's: its GPU-hours count, its GPUs
 and disks do not. A source that does not answer keeps its place in the message, which
 says so (NO_ANSWER), and the message is drawn again once it does (usage_report.complete). Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
@@ -22,7 +23,7 @@ says so (NO_ANSWER), and the message is drawn again once it does (usage_report.c
 import re
 from collections import namedtuple
 
-from . import cards, dates
+from . import cards, dates, order
 from .config import ConfigError, without
 from .prometheus import Prometheus
 from .render import size
@@ -81,7 +82,7 @@ def load(entries, path):
         out.append(Source(e["name"], e["url"], e.get("token", ""), e.get("match", "").strip(), qos))
     if len({s.name for s in out}) != len(out):
         raise ConfigError(f"{path}: sources: each name once")
-    return out
+    return sorted(out, key=lambda s: order.host(s.name))
 
 
 def client(source, timeout=None):
@@ -116,7 +117,7 @@ def hours(sources, threshold, start, end, collect, failures, timeout=None):
 
 def silent(failures):
     """The names of the sources that did not answer, of FAILURES ("name: why")."""
-    return sorted({f.split(":", 1)[0] for f in failures})
+    return sorted({f.split(":", 1)[0] for f in failures}, key=order.host)
 
 
 def answers(source):

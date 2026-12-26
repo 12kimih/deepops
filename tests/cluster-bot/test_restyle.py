@@ -131,7 +131,7 @@ def old_part(label, *pieces):
 
 def setUpModule():
     """No order read from the host's rules file: each QoS by the word its name starts with."""
-    patch = mock.patch.object(usage_report, "site_qos", return_value=())
+    patch = mock.patch.object(usage_report.order, "_rules", lambda path: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 

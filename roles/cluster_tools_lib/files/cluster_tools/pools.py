@@ -8,11 +8,13 @@ the site's choice (slurm_pool_order, roles/slurm_paths).
                                   deploy publishes (the site facts' gpu_order), for
                                   vocab.gpu_order, the sort key of a type, to read
 
-gpus: a pool by its GPUs, the newest type first, those without any last. nodes: by the
-first of its nodes, as every list has them (site.host_key), and a GPU type by the first
-node that has one, so a table by type and one by node read the same way down. In both, one
-that spans another's nodes and more (a maintenance partition of every node) comes after
-those that do not: it is no place of its own. Pools alike stay as slurm.conf lists them. Python 3.9 or newer, standard library only.
+Everything ascends (cluster_tools.order). The pools without GPUs come first. gpus: then a
+pool by its GPUs, the oldest generation first. nodes: then by the first of its nodes, as every
+list has them (order.host), and a GPU type by the first node that has one, so a table by
+type and one by node read the same way down. In both, one that spans another's nodes and
+more (a maintenance partition of every node) comes after those that do not: it is no place of
+its own. Pools alike stay as slurm.conf lists them. Python 3.9 or newer, standard library
+only.
 """
 
 from . import site, slurm, vocab
@@ -49,10 +51,10 @@ def ordered(on, types, order=None, host=host_key):
 
     def key(name):
         spans = any(nodes and nodes < sets[name] for nodes in sets.values())
-        if (order or by()) == "nodes":
-            return (spans, min(((0, host(h)) for h in sets[name]), default=(1,)))
         found = {t for h in sets[name] for t in types.get(h, ())}
-        return (spans, min(map(vocab.gpu_rank, found), default=vocab.gpu_rank("")))
+        if (order or by()) == "nodes":
+            return (spans, bool(found), min(((0, host(h)) for h in sets[name]), default=(1,)))
+        return (spans, bool(found), min(map(vocab.gpu_rank, found), default=()))
 
     return sorted(on, key=key)
 
