@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
-use ct_sys::signals;
+use ct_sys::{accounts, signals};
 
 use ct_site::config::Error;
 
@@ -172,12 +172,16 @@ impl Run<'_> {
 }
 
 /// Whose sessions an end of them all ends: nobody's of the system's accounts and the services', of
-/// the logins kept, or of whoever carries this run. An error where the site facts do not say who
+/// the logins kept, of one without a name (it may be one of those), or of whoever carries this
+/// run. An error where the site facts do not say who
 /// is a service.
 pub(super) fn to_end(users: Vec<User>, keep: &[String]) -> Result<Vec<User>, Error> {
     let (mine, people) = (host::own_user(), host::people()?);
     let ends = |(uid, login): &User| {
-        !people.is_service(i64::from(*uid)) && !keep.contains(login) && Some(*uid) != mine
+        !people.is_service(i64::from(*uid))
+            && !keep.contains(login)
+            && !accounts::is_unnamed(login)
+            && Some(*uid) != mine
     };
     Ok(users.into_iter().filter(ends).collect())
 }

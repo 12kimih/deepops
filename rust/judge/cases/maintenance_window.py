@@ -456,6 +456,7 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         "all ends": ([], {}, {}), "a process that ends late": ([["/stuck-1001", "file", {"text": ""}]], {}, {}), "loginctl silent": ([["/list-status", "file", {"text": "1"}]], {}, {}), "loginctl refuses one": ([["/refuse-1002", "file", {"text": ""}]], {}, {}), "settings that do not take": ([["/broken", "file", {"text": ""}]], {}, {}),
         "nobody to prove it with": ([], {}, {"login_users": ["admin1"]}), "no login at all": ([], {}, {"login_users": []}), "no stack": ([["/etc/pam.d/common-session", "file", {"text": "# pam_namespace.so\n"}]], {}, {}), "a manager that failed": ([["/failed", "file", {"text": "failed\n"}]], {}, {}), "settings there already": ([["/etc/security/namespace.d/own.conf", "file", {"text": private()["conf_text"]}]], {}, {}),
         "other settings there": ([["/etc/security/namespace.d/own.conf", "file", {"text": "# else\n"}]], {}, {}), "an entry in the way": ([["/tmp-inst/alice", "dir", {"uid": 1001}], ["/tmp-inst/alice/of-alice", "file", {"text": "mine", "uid": 1001}]], {}, {}), "no parent": ([["/tmp-inst", "gone", {}]], {}, {}), "a parent others read": ([["/tmp-inst", "dir", {"mode": 0o755}]], {}, {}),
+        "one the directory does not name": ([["/users", "file", {"text": "1001 alice\n1002 1002\n1900 admin1\n"}]], {}, {}),
         "nested": ([["/tmp/enroot", "dir", {}], ["/tmp/enroot/user-1001", "dir", {"uid": 1001}]], {}, {"works": [private(nested=["/tmp/enroot"])]}), "a move before it that fails": ([], {}, {"works": [move(source="/etc/passwd", home_root="/home"), private()]}),
         "no site facts": ([], {}, {}), "broken site facts": ([], {}, {}),
     }  # fmt: skip
@@ -515,6 +516,7 @@ def cases():
 
 
 BREAKS = [
+    ('maintenance_window', '            and not unnamed(login)\n', ''),
     # The go-ahead, and each step that asks for it.
     ("maintenance_window", "return self.given() == self.window_id()", "return bool(self.given())"),
     ("maintenance_window", "        if not self.confirmed():\n            return f\"it is not", "        if False:\n            return f\"it is not"),

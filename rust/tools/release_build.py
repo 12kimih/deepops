@@ -131,6 +131,8 @@ def build(out_dir):
         }
         for name in said["programs"]
     }
+    # What each was judged as: the days of its shadows count from the last time that moved.
+    said["marks"] = {name: now[name]["mark"] for name in said["programs"]}
     Path(f"{path}.json").write_text(json.dumps(said, sort_keys=True) + "\n")
     return said
 
@@ -191,9 +193,14 @@ def pushed(commit):
     if any(one.get("content") == content(commit) for one in delivered(directory).values()):
         return ""  # neither the Python nor the Rust changed, nor what judges them
     clone = said_by("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-    # The environment itself, not this checkout's link to it: a push's checkout goes after it.
-    inside = sys.prefix != sys.base_prefix
-    python = os.path.join(os.path.realpath(sys.prefix), "bin/python") if inside else sys.executable
+    # The clone's own environment, where it has one: a push's checkout goes after it, and may have one
+    # that lies on this host's own disk, which the job's host does not see.
+    own = Path(clone).with_name(".venv")
+    environment = (
+        own if (own / "bin/python").exists() else sys.prefix if sys.prefix != sys.base_prefix else ""
+    )
+    environment = environment and os.path.realpath(environment)
+    python = os.path.join(environment, "bin/python") if environment else sys.executable
     refs = f"'{judged.REFS}*:{judged.REFS}*'"
     line = "; ".join(
         (
@@ -204,7 +211,7 @@ def pushed(commit):
             'cd "$d/tree"',
             f"git checkout -q {shlex.quote(commit)}",
             f"git fetch -q origin {refs}",
-            *([f"ln -s {shlex.quote(os.path.realpath(sys.prefix))} .venv"] if inside else []),
+            *([f"ln -s {shlex.quote(environment)} .venv"] if environment else []),
             "status=0",
             f"{shlex.quote(python)} -B rust/tools/release_build.py deliver {shlex.quote(directory)} || status=$?",
             f"git push -q origin {refs} || :",  # the record stays, whatever came of the build

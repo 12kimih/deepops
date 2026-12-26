@@ -133,6 +133,7 @@ def ends(out):
 
 
 BREAKS = [
+    ("login_procs", "home is None or accounts", "home is not None and accounts"),
     ("login_procs", "if kind != \"none\" or not owner:", "if not owner:"),
     ("login_procs", "(session == str(pid) and terminal != \"0\")", "(session == str(pid))"),
     ("login_procs", "row[\"uid\"] == uid == row[\"slice_uid\"]", "row[\"slice_uid\"] == uid"),

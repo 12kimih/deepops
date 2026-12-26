@@ -75,12 +75,15 @@ for a timer's run). Within the budget no service is held below its need: they sh
 reserve's CPUs by systemd's equal weights, and its memory as each needs it.
 
 `MemoryMax=` is systemd's "last line of defense"; the budget's bound is that and nothing
-more. Two limits stay where they serve a purpose of their own that the budget does not:
-the weekly disk scan's and the scratch cleanup's `MemoryHigh=`
+more. Limits stay where they serve a purpose of their own that the budget does not. Two are the
+weekly disk scan's and the scratch cleanup's `MemoryHigh=`
 (`disk_quota_scan_memory_high`, `scratch_space_purge_memory_high`), which make the kernel
 reclaim the cache of inodes a walk of every file is charged for (107 GiB on a home
 server, 2026-11) before it crowds out what NFS serves, and the scan's read cap
-(`disk_quota_scan_read_iops`, [I/O sharing](../slurm-cluster/io-fairness.md)).
+(`disk_quota_scan_read_iops`, [I/O sharing](../slurm-cluster/io-fairness.md)). The third unit
+is `cluster-tools-shadow.service`, which compares a program with its port and is no
+service's normal work: `CPUWeight=idle` has it give way to every service of the slice, and
+`MemoryMax=` ends it, whose copies are in memory, before one of them.
 
 ## What stays outside
 

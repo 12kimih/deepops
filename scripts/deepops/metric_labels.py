@@ -33,6 +33,7 @@ PATHSPECS = (
     "roles/*/tasks/**",
     "plugins/**",
     "scripts/deepops/**",
+    "rust/tools/**",
 )
 NOT_WRITERS = re.compile(
     r"(^|/)(molecule|tests?)/|^roles/prometheus/(files|templates)/rules/|\.(md|json)$|_test\.go$"

@@ -1,0 +1,104 @@
+---
+- name: Publish the package and a unit that runs a program of it
+  hosts: all
+  become: true
+  tasks:
+    - name: Publish the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+
+    - name: Install a command of the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: command
+      vars:
+        cluster_tools_lib_command: {dest: /usr/local/libexec/journal-test, module: cluster_tools.journald}
+
+    - name: Create the directory it writes in
+      ansible.builtin.file:
+        path: /var/lib/journal-test
+        state: directory
+        mode: "0755"
+
+    - name: Install a unit that runs it
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/journal-test.service
+        content: |
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/libexec/journal-test /var/lib/journal-test/journal.prom 30 /etc/tmpfiles.d
+        mode: "0644"
+
+    - name: Read which release is live
+      ansible.builtin.stat:
+        path: /usr/local/lib/cluster-tools/cluster_tools
+      register: live
+
+    - name: Create the place of the judged build on the controller
+      ansible.builtin.file:
+        path: "{{ _build }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      vars: &build
+        _hash: "{{ live.stat.lnk_target | dirname | basename }}"
+        _build: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/rust/{{ _hash }}"
+
+    - name: Write a binary that runs the Python
+      ansible.builtin.copy:
+        dest: "{{ _build }}/cluster-tools"
+        content: |
+          #!/bin/sh
+          case "$1" in
+          --version) echo "commit 0"; echo "python {{ _hash }}"; exit;;
+          --list) echo journald; exit;;
+          esac
+          shift
+          CLUSTER_TOOLS_SIDE=python /usr/bin/python3 -I -B /usr/local/libexec/journal-test "$@"
+          status=$?
+          [ ! -e /etc/cluster-tools/other ] || echo "journald_other 1" >>"$1"
+          exit $status
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      vars: *build
+
+    - name: Read the binary's digest
+      ansible.builtin.stat:
+        path: "{{ _build }}/cluster-tools"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      vars: *build
+      register: written
+
+    - name: Write what the judge said of it
+      ansible.builtin.copy:
+        dest: "{{ _build }}/judged.json"
+        content: "{{ _said | to_json }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+      vars:
+        <<: *build
+        _said: {sha256: "{{ written.stat.checksum }}", python: "{{ _hash }}", programs: [journald], files: {journald: {}}, marks: {journald: 0123456789abcdef}}
+
+- name: Let the host run its shadows, as the package's playbook does
+  hosts: all
+  become: true
+  vars:
+    cluster_tools_lib_move: true
+    cluster_tools_lib_rust_builds: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/rust"
+    cluster_tools_lib_rust_shadows: true
+    cluster_tools_lib_rust_shadow_hours: 0
+  tasks:
+    - name: Publish the package with its Rust
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: release
+
+    - name: Let the host run its shadows
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: shadow

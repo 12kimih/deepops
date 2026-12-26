@@ -82,6 +82,20 @@
         dest: "{{ _cluster_tools_lib_release_dir }}/cluster-tools.given"
         mode: "0755"
 
+    # What each program was judged with, for the shadows this host runs (tasks/shadow.yml): they
+    # compare a program only where its Python here is that one.
+    - name: Say beside the binary what each program was judged with
+      ansible.builtin.copy:
+        content: "{{ _judged | to_json }}"
+        dest: "{{ _cluster_tools_lib_release_dir }}/cluster-tools.json"
+        mode: "0644"
+      vars:
+        _judged:
+          sha256: "{{ _cluster_tools_lib_rust_judged.sha256 }}"
+          files: "{{ _cluster_tools_lib_rust_judged.files | default({}) }}"
+          marks: "{{ _cluster_tools_lib_rust_judged.marks | default({}) }}"
+      when: cluster_tools_lib_rust_shadows | bool
+
     - name: Give each judged program of the release its Rust
       change_command:
         argv: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'rust', _cluster_tools_lib_release_dir]

@@ -1,0 +1,22 @@
+---
+# A turn while nothing of a deploy runs: started by a timer of the host's, waited for from here.
+- name: Start a turn in a moment
+  ansible.builtin.command:
+    argv: [systemd-run, --on-active=3, --timer-property=AccuracySec=1s, systemctl, start, cluster-tools-shadow.service]
+  changed_when: false
+
+- name: Leave the host alone meanwhile
+  ansible.builtin.pause:
+    seconds: 60
+
+- name: Read what node_exporter shows
+  ansible.builtin.command:
+    argv: [sh, -c, 'cat "$(sed -n "s/.*\"textfile\": \"\(.*\)\".*/\1/p" /etc/cluster-tools/shadow.json)"']
+  register: shown
+  changed_when: false
+
+- name: Read what the turn said
+  ansible.builtin.command:
+    argv: [journalctl, -u, cluster-tools-shadow, --no-pager, -n, "20"]
+  register: said
+  changed_when: false

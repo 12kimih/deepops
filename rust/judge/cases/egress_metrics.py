@@ -189,6 +189,9 @@ def cases():
     h.changes(f"proc/{late}/status", "Uid:\t2001\n", "Uid:\t2001\n", "Uid:\t2001\n", "Uid:\t0\n")
     h.changes(f"proc/{spared}/comm", "ngrok\n", "sleep\n")
     out.add("tunnels that do not go, and one that is none any more", config(h, tunnel_mode="enforce"))
+    h = tunnels(Host(), real=True)
+    h.put("etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+    out.add("tunnels of those the directory does not name", config(h, tunnel_mode="enforce"))
     for name, more in {
         "a tailnet alone": {"serve": {"TCP": {"443": {}}}, "prefs": {}}, "a funnel": {"serve": FUNNEL, "prefs": None}, "a funnel in the foreground": {"serve": {"Foreground": {"a": None, "b": FUNNEL}}, "prefs": None},
         "a funnel closed": {"serve": {"AllowFunnel": {"n:443": False}, "Foreground": None}, "prefs": {"AdvertiseRoutes": None}}, "routes": {"serve": {}, "prefs": ROUTES}, "both": {"serve": FUNNEL, "prefs": ROUTES},
@@ -248,6 +251,7 @@ def cases():
 
 
 BREAKS = [
+    ('forbidden', 'len(spared)} if spared', '1} if spared'),
     ("egress_metrics", "if whose in left or ", "if "),
     ("egress_metrics", ">= MOST_WAITING", "> MOST_WAITING"),
     ("egress_metrics", "one.startswith(f\"{uid}:\")", "True"),
@@ -272,5 +276,3 @@ BREAKS = [
     ("unix_http", "conn.request(method, url)", "conn.request(method, url + \"/\")"),
 ]
 # fmt: on
-# The one that is gone looked away from how the client of a unix socket ended: no answer can show that.
-FEWER = (23, 22, "a break that no answer can show is none (117a569ae)")

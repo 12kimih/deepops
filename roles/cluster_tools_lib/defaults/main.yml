@@ -92,6 +92,12 @@ cluster_tools_lib_rust_held: {}
 # Where the judged binaries are on the controller, by the release each was judged against
 # (HASH/cluster-tools, HASH/judged.json: rust/tools/release_build.py deliver).
 cluster_tools_lib_rust_builds: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/deepops/cluster-tools-rust"
+# Shadows this host runs by itself (tasks/shadow.yml, rust/SHADOW.md): every ten minutes a program
+# whose Rust was judged against the live Python runs in a box, the Python, the Rust and the Python
+# again, none of which can act, and whether they agreed is shown to node_exporter. A program's turn
+# comes every so many hours: seldom on a compute node, whose hours are the jobs'.
+cluster_tools_lib_rust_shadows: false
+cluster_tools_lib_rust_shadow_hours: "{{ 12 if 'slurm-node' in group_names else 3 }}"
 # Roles of later plays whose needs of the package are looked at now: a playbook of several
 # plays (playbooks/roster.yml) refuses an older package before its first one writes.
 cluster_tools_lib_ahead: []

@@ -62,6 +62,84 @@ run, so it is named by itself at a quiet hour with `--rounds 1`; and with `--for
 each program remembers of its last run out of its copy, `host_drift` asks `rpm -Va --configfiles`,
 which reads every packaged configuration file.
 
+## By itself, on a timer
+
+Where `cluster_tools_lib_rust_shadows` is on (off by default), a host runs its shadows itself
+(`rust/tools/shadow_watch.py`, `roles/cluster_tools_lib/tasks/shadow.yml`). Every ten to fifteen minutes
+one program has a turn: of those whose Rust was judged against the live Python and that have a unit
+there, the one that has waited longest, if its last turn is `cluster_tools_lib_rust_shadow_hours` ago
+(3, on a compute node 12). So the turns of a host are spread over the hours, and each host has its own.
+
+**What it costs.** A round is two runs of the Python and one of the Rust, one after the other, each as
+long as a live run or shorter, and most programs need one round. By the clock, in the first shadows: a
+second or less for most, 4.5 s for `host_drift` on a controller, 32 s for `host_evidence` on a login
+node, of which 30 are three watches of 10 s. What a turn used of a core is shown with its verdict
+(`cluster_tools_shadow_cpu_seconds`). It runs in the slice of deepops' services, on a host with a
+reserve on the CPUs and in the memory kept from jobs and people; there behind every other service
+(`CPUWeight=idle`), with 2 GiB at most and 20 minutes. A compute node without a reserve gives it a turn
+only while no job runs.
+
+**When there is none.** Beside a deploy: steps of Ansible's, and `cluster-tools converge`, run as root and say so in their words. They
+are looked for over ten seconds before a turn and after it, and the live release and the binary have to
+be the same after as before; else the verdict counts for nothing. A deploy that is between two steps for
+all of those ten seconds is not seen, and then only the second look is left. A program that is live in
+Rust has its shadows for two days more, and then none. Never by the timer:
+
+| Program | Why | What its turn stands on instead |
+|---|---|---|
+| `scratch_space` | it walks the scratch space, on storage that others share | a shadow by hand at a quiet hour, `--rounds 1` |
+| `pin_watch` | it asks servers, and the box has no network: "same" says that both fail alike | the judge, whose servers answer; then its first live run, which shows a pin that moved or none |
+
+**What is kept.** On the host, root's alone, in `/var/lib/deepops/cluster-tools-shadow`: the verdicts, and
+for 14 days the lines of a difference, with signs for the names as in every report. The outputs
+themselves go with the unit. On a node that boots from an image that directory is in memory, so its days
+begin again at a boot; Prometheus has the earlier ones. node_exporter gets no line of any output:
+
+| Series | Says |
+|---|---|
+| `cluster_tools_shadow_verdict{program,mark,verdict}` | the last verdict |
+| `cluster_tools_shadow_rounds{program,mark}` | rounds that compared something |
+| `cluster_tools_shadow_same_days{program,mark}` | days with a "same" |
+| `cluster_tools_shadow_differed{program,mark}` | turns with a difference that came again at once |
+| `cluster_tools_shadow_once{program,mark}` | turns with one that did not |
+| `cluster_tools_shadow_cpu_seconds{program,mark}` | what the last turn used of a core |
+
+`mark` stands for the program's Python, its Rust and its cases as they were judged. When one of them
+moves, all this begins again for that program alone. "nothing compared", "moved", "once", "write refused"
+and "not run" add no day. `cluster-tools-shadow status` says all this on the host, and why a program or
+the host had no turn, and since when.
+
+**A turn that differs is run again at once**, and counts as a difference only if the second says so too.
+A number that moves by itself is called a difference when chance would put any of them on one side in
+every round in fewer than one shadow of a hundred. That is a bound; made-up numbers without a fault gave
+0.8 % of the turns with one such number, 0.5 % with 5, and 0.4 % with 40 or with 343. For a person who
+looks on that is little. A cluster of thirty nodes makes hundreds of turns a day, and each false alarm
+would stand until somebody settled it. Twice in a row it is one turn in 15,000 to 60,000. Where the second
+does not differ, the verdict is `once`: no alert and no day of "same", and both reports are kept, so that a
+difference that comes and goes is seen.
+
+**A difference** alerts (`ClusterToolsShadowDiffers`) until the program's mark moves or an administrator
+ends it, whatever later turns say: `cluster-tools-shadow show PROGRAM` has its lines, and
+`cluster-tools-shadow settled PROGRAM WHY` ends it, for one that is the host's own and none of the port.
+The command is root's, in `/usr/local/sbin`, which sudo's own path on Rocky Linux does not have:
+`sudo /usr/local/sbin/cluster-tools-shadow show PROGRAM`.
+
+**Root's commands, with nobody watching.** The timer adds no line to `READS`. What each means when it is
+run by itself, once a round:
+
+| Command | Unattended |
+|---|---|
+| `systemctl show`, `list-units`, `list-dependencies`; `loginctl list-sessions`, `show-session` | questions to systemd and logind, as the live runs ask them |
+| `nft list`, `ip addr`, `ip neigh show` | the kernel's tables, as the live runs read them |
+| `nvidia-smi --query-gpu`, `--query-compute-apps` | the driver's answers. On a card that hangs the call hangs as the live run's does, and is ended after 60 s |
+| `ipmitool sel elist last N` | the BMC's log over the interface that the live run and the exporters use too |
+| `storcli ... show ... J` | the RAID controller's answers; it writes a log where it runs, which goes with the directory |
+| `scontrol show`, `listpids` | slurmctld answers each once a round, as it does the live run; `listpids` asks the node's own daemon |
+| `rpm -qal`, `-qa`, `dpkg-query -W`, `apt-config`, `debconf-show`, `authselect check` | the package database, read as any query reads it |
+| `rpm -Va --configfiles`, `rpm -Vf`, `dpkg --verify` | every packaged configuration file read, and the packages' verify scripts run as root. Only when the live state is `full_hours` old, so a shadow asks it seldom, and the live run does the same |
+| `journalctl --header` | the journals' heads |
+| `quotaon -p`, `repquota`, `lsattr`, `tune2fs -l`, `mmlsfs`, `mmrepquota` | quotas and attributes, read as the live run reads them |
+
 ## What is a difference
 
 Exit status, output, errors, the commands asked for and every file written are compared. The
@@ -148,10 +226,6 @@ processes and files are real in a namespace, and on the first live host.
    count for that person's slice, which the programs measure.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.
-
-The box and the tool have run only as the root of a user namespace, on a made host with one
-program (`test_shadow.py`). The root of a real host, its units and its mounts are the first thing
-the first run shows.
 
 It needs Linux 5.13 or newer with Landlock, x86_64 and Python 3.9. A host without one of these
 gets no shadow: the tool says what is missing and ends.

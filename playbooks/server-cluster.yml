@@ -684,3 +684,8 @@
       ansible.builtin.include_role:
         name: cluster_tools_lib
         tasks_from: side
+
+    - name: Let the host run its shadows, where it does
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: shadow

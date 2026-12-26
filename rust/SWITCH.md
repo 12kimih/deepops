@@ -36,6 +36,8 @@ judge compares, so nothing is converted in either direction.
     cluster-tools-side back PROGRAM WHY       the Python, at once
     cluster-tools-side again PROGRAM          the Rust again
 
+(In `/usr/local/sbin`, which sudo's own path on Rocky Linux does not have: name it whole there.)
+
 `back` writes one file and asks the launcher which side it would run now. The next start is on the
 Python: for a timer's program that is its next run, for a person's command the next call. A service
 that runs all the time is restarted onto the other side. A timer's run that is under way is let
@@ -192,6 +194,19 @@ that is so on the clusters seen so far (`journald`, `log_search`, `pin_watch`, `
 `tls_expiry`; `neighbour_metrics` runs nowhere there). In place of the first host it has a day of
 shadows on the controller, some hours apart, all "same", before it goes over there.
 
+**Read from Prometheus.** Hosts run their shadows by themselves ([SHADOW.md](SHADOW.md), "By itself, on a
+timer"). A program is ready for its first step when it was "same" on a host of the kind it starts on for a
+day, and differed nowhere. For each program as it is judged now:
+
+    count by (program, mark) (cluster_tools_shadow_same_days > 0)       same on N hosts
+    sum by (program, mark) (cluster_tools_shadow_rounds)                over M rounds
+    max by (program, mark) (cluster_tools_shadow_same_days)             D days, on the host with most
+    sum by (program, mark) (cluster_tools_shadow_differed)              0, or it does not go
+
+The groups below say what a fault would cost, and so stay the order; which program of a group goes first is
+the one with the most hosts and days. A program that no timer can show has its reason and what its turn
+stands on in the same section of SHADOW.md; `tls_expiry` has its own below.
+
 **Which.** By what a fault would cost, and by whether it would show. A group starts when the one
 before it has finished its 5 days on a kind of host.
 
@@ -257,7 +272,8 @@ administrator:
 | Program | Why |
 |---|---|
 | `neighbour_metrics`, `package_copies`, `log_search`, `scratch_space`, `home_links`, `io_fairness` | no unit on this cluster's hosts asked: the controller, one login node, compute nodes |
-| `pin_watch` | it has its unit on the controller and was not run: without a network both sides fail, and "same" would say no more |
+| `pin_watch` | its shadow says "same", but the box has no network: both sides fail alike. The judge has servers that answer; its first live run is the rest |
+| `tls_expiry` | with no certificate declared on a host it writes an empty file, live as in the shadow, so there is nothing to compare. It stands on the judge alone there, whose cases have certificates; a host that declares one shows it |
 
 `host_evidence` among 43 people needed 3 rounds: 40 of its figures moved by themselves, and over the
 rounds the Rust's lay above both Pythons 21 times, between them 84 times and below them 15 times, with

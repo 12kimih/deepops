@@ -421,15 +421,19 @@ def copied(directory, into, account):
 
 
 def files_of(top):
-    """{name: (mode, content)} of the files a program left: a link is told as one, as it may lead
-    root to a file the program could not read."""
+    """{name: (mode, content, when it was written)} of the files a program left: a link is told as
+    one, as it may lead root to a file the program could not read."""
     found = {}
     for path in sorted(top.rglob("*")):
         st = path.lstat()
         if stat.S_ISREG(st.st_mode):
-            found[str(path.relative_to(top))] = (stat.S_IMODE(st.st_mode), path.read_bytes())
+            found[str(path.relative_to(top))] = (
+                stat.S_IMODE(st.st_mode),
+                path.read_bytes(),
+                (st.st_ino, st.st_mtime_ns),
+            )
         elif not stat.S_ISDIR(st.st_mode):
-            found[str(path.relative_to(top))] = (0, b"no regular file")
+            found[str(path.relative_to(top))] = (0, b"no regular file", None)
     return found
 
 
@@ -546,11 +550,11 @@ class Shadow:
         for n, directory in enumerate(self.writes):
             after = files_of(place / f"written-{n}")
             for name, what in after.items():
-                if before[n].get(name) != what:
+                if before[n].get(name) != what:  # written, be it with what stood there before
                     files[f"{directory}/{name}"] = what
         seen = {"status": str(status).encode(), "stdout": (place / "out").read_bytes(), "stderr": (place / "err").read_bytes(),
                 "calls": "\n".join(commands.taken()).encode()}  # fmt: skip
-        for path, (mode, content) in files.items():
+        for path, (mode, content, _) in files.items():
             seen[path] = f"mode {mode:o}\n".encode() + content
         return {what: self.masked(text, began, time.time()) for what, text in seen.items()}, took
 
@@ -775,7 +779,13 @@ def nothing_in(seen):
         for one in seen
     ):
         return "a run did not start, or did not come to its end"
-    if not any(one[what] for one in seen for what in one if what not in ("status", "stderr")):
+    # A file is told with its mode first: one written empty says no more than none.
+    if not any(
+        re.sub(r"\Amode \d+\n", "", one[what])
+        for one in seen
+        for what in one
+        if what not in ("status", "stderr")
+    ):
         return "no run said, asked or wrote anything"
     return ""
 
@@ -923,37 +933,12 @@ def run(args):
                f"systemd-run --pipe --wait --collect --quiet -- {again}")  # fmt: skip
     if somebody(ACCOUNT):
         refuse(f"the account number {ACCOUNT} is somebody's here")
-    binary = Path(args.binary).resolve()
-    has, units, files = programs_of(binary), live_units(), judged_files(binary)
-    os.umask(0o077)
     private = Path(tempfile.mkdtemp(prefix="shadow-", dir=PLACE))
     worst = 0
-
-    def tell(module, why, **more):
-        print(json.dumps({"program": module, "verdict": "not run", "why": why, **more}), flush=True)
-
     try:
-        (private / "passwd").write_text(accounts_seen(), errors="surrogateescape")
-        for module in args.programs or sorted(set(units) & set(WAYS) & set(has)):
-            if module not in WAYS or module not in has:
-                tell(module, INSTEAD.get(module, "not known here"))
-            elif module not in units:
-                tell(module, "no unit of this host runs it")
-            for unit, command, words in units.get(module, ()) if module in WAYS and module in has else ():
-                try:
-                    shadow = Shadow(module, unit, command, words, binary, private, args.forget)
-                except LookupError as e:
-                    tell(module, Shown(launched(command)[2])(str(e)))
-                    continue
-                sides = versions(binary, shadow.library)
-                why = comparable(sides, module, files, shadow.library)
-                if why:
-                    tell(module, why, versions=sides)
-                    worst = 1
-                    continue
-                said = {**compared(shadow, private, args.rounds), "versions": sides}
-                worst = max(worst, said["verdict"] in ("differs", "nothing compared", "write refused"))
-                print(json.dumps(said, ensure_ascii=False), flush=True)
+        for said in reports(Path(args.binary).resolve(), args.programs, args.rounds, private, args.forget):
+            worst = max(worst, said["verdict"] in ("differs", "nothing compared", "write refused") or "versions" in said and said["verdict"] == "not run")  # fmt: skip
+            print(json.dumps(said, ensure_ascii=False), flush=True)
     finally:
         if args.keep:
             print(
@@ -963,6 +948,35 @@ def run(args):
         else:
             shutil.rmtree(private, ignore_errors=True)
     return worst
+
+
+def reports(binary, programs, rounds, private, forget=False):
+    """The report on each of PROGRAMS (every one there is a way for), a unit of this host at a time."""
+    has, units, files = programs_of(binary), live_units(), judged_files(binary)
+    os.umask(0o077)
+    (private / "passwd").write_text(accounts_seen(), errors="surrogateescape")
+
+    def none(module, why, **more):
+        return {"program": module, "verdict": "not run", "why": why, **more}
+
+    for module in programs or sorted(set(units) & set(WAYS) & set(has)):
+        if module not in WAYS or module not in has:
+            yield none(module, INSTEAD.get(module, "not known here"))
+            continue
+        if module not in units:
+            yield none(module, "no unit of this host runs it")
+        for unit, command, words in units.get(module, ()):
+            try:
+                shadow = Shadow(module, unit, command, words, binary, private, forget)
+            except LookupError as e:
+                yield none(module, Shown(launched(command)[2])(str(e)))
+                continue
+            sides = versions(binary, shadow.library)
+            why = comparable(sides, module, files, shadow.library)
+            if why:
+                yield none(module, why, versions=sides)
+            else:
+                yield {**compared(shadow, private, rounds), "versions": sides}
 
 
 def programs_of(binary):

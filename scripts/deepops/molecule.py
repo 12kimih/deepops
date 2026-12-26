@@ -70,7 +70,10 @@ INOTIFY_LIMIT = Path("/proc/sys/fs/inotify/max_user_instances")
 MEMORY_FLOOR = 4 << 30
 
 # ROLE/SCENARIO: why CI does not run it. None is excluded today.
-EXCLUDED = {}
+EXCLUDED = {
+    "cluster_tools_lib/shadow": "the box gives up all but two of root's capabilities, one of which a container's "
+    "root lacks (capset); its plays run in a virtual machine of each platform instead",
+}
 
 # The role defaults that name a DeepOps host's own records: (file, variable).
 HOST_RECORDS = (

@@ -12,6 +12,14 @@ pub fn by_uid(uid: u32) -> Option<User> {
     User::from_uid(Uid::from_raw(uid)).ok().flatten()
 }
 
+/// Whether a login as looked up here, or as Slurm gives it, stands for none: a number, as both
+/// write one there is no name for, or nothing. Whose it is is not known then, so no rule may act
+/// on it (an exempt login is known by its name). Why there is none cannot be told on the host:
+/// `nss_sss` says "no such account" too while sssd is out of reach.
+pub fn is_unnamed(user: &str) -> bool {
+    user.chars().all(|digit| digit.is_ascii_digit())
+}
+
 /// Whether a program is in one of these directories of a home: below a directory named as the
 /// home is, by the text alone. A home that a link leads to, and an entry of it kept on another
 /// disk, are under the login's name too, as homes are named; nothing is read at the home, which
@@ -55,6 +63,12 @@ pub fn me() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_is_no_name() {
+        assert!(["", "2004"].into_iter().all(is_unnamed));
+        assert!(!["user1", "2004x", "4.kim"].into_iter().any(is_unnamed));
+    }
 
     #[test]
     fn a_home_is_known_by_its_name() {
