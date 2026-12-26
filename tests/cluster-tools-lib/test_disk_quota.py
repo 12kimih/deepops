@@ -163,6 +163,16 @@ class Parse(unittest.TestCase):
         self.assertIn("1234", got)
         self.assertEqual(dq.report(PCSV_HEAD + "#101,ok,ok,5,0,9,,1,0,0,\n")["101"][:3], (5, 0, 9))
 
+    def test_a_row_cut_short_is_an_error_never_a_limit_of_none(self):
+        """A repquota that was killed, or whose pipe closed, leaves half a line: read as 0, a
+        limit would be set again, or shown as none."""
+        whole = "alice,ok,ok,2048,0,20971520,,5,0,500000,"
+        self.assertEqual(dq.report(CSV_HEAD + whole + "\n")["alice"][5], 500000)
+        for cut in (whole[:-1], whole[:-2], "alice,ok,ok,2048,0,", "alice,ok,ok", "alice",
+                    "alice,ok,ok,2048,0,,,5,0,500000,"):  # fmt: skip
+            with self.subTest(row=cut), self.assertRaisesRegex(dq.Error, "cut short: alice"):
+                dq.report(CSV_HEAD + cut)
+
     def test_feature_and_mounts(self):
         self.assertTrue(dq.has_feature("Filesystem features:      has_journal quota extent\n"))
         self.assertFalse(dq.has_feature("Filesystem features:      has_journal extent\n"))
