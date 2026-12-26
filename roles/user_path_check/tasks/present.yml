@@ -19,6 +19,11 @@
     name: textfile_keep
     tasks_from: unprivileged
 
+- name: Install what the suite imports
+  repo_package:
+    name: "{{ _user_path_check_modules.values() | map(attribute=ansible_facts.os_family) | list }}"
+    state: present
+
 - name: Create the directories of the suite
   ansible.builtin.file:
     path: "{{ user_path_check_suite_dir }}/{{ item }}"
