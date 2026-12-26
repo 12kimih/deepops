@@ -57,7 +57,7 @@ class Deploys(unittest.TestCase):
             self.ran.append("images")
             return build
 
-        state = types.SimpleNamespace(playbooks=self.playbooks, holds=self.holds)
+        state = types.SimpleNamespace(playbooks=self.playbooks, holds=self.holds, sources={})
         asked = types.SimpleNamespace(
             cluster=self.cluster, state=state, hosts=list(self.playbooks), unported=self.unported
         )
@@ -87,7 +87,7 @@ class Deploys(unittest.TestCase):
         code, ran, said = self.go()
         self.assertEqual((code, ran), (0, []))
         self.assertIn("nothing is behind", said)
-        self.assertEqual([p for p in self.own.rglob("*") if p.is_file()], [], "no note is left")
+        self.assertEqual(list(self.own.rglob("*.json")), [], "no note is left")
 
     def test_an_interrupted_or_killed_run_is_run_again(self):
         with self.assertRaises(KeyboardInterrupt):
@@ -122,6 +122,19 @@ class Deploys(unittest.TestCase):
         self.assertEqual(self.go("-l", "n1")[:2], (0, [(BOT, ["n1"])]))
         self.assertEqual(self.go()[:2], (0, [(BOT, ["n2"])]))
         self.assertEqual(self.go()[1], [])
+
+    def test_the_plan_a_running_deploy_asks_for_says_all_it_needs(self):
+        """What planned_again() reads: a run of the newer checkout's program, in a file."""
+        self.go(found=[behind("n1")], codes={BOT: 2})
+        out = self.own / "plan.json"
+        code, ran, _ = self.go("--plan-to", str(out), "--only", "cluster-bot", found=[behind("n2")])
+        made = json.loads(out.read_text())
+        self.assertEqual((code, ran, made["only"], made["limit"]), (0, [], ["cluster-bot"], []))
+        self.assertEqual(
+            made["behind"],
+            [{"host": h, "component": "cluster_bot", "playbook": BOT, "source": ""} for h in ("n2", "n1")],
+        )
+        self.assertIn(deploy.sync.git(ROOT, "rev-parse", "HEAD").stdout.strip(), made["at"].values())
 
     def test_looking_and_previewing_change_no_note(self):
         self.go("--check", found=[behind("n1")], codes={BOT: 2})

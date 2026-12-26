@@ -29,7 +29,7 @@ import yaml_load  # noqa: E402
 
 # What main() reads of the Monitoring it asked, with no run of an earlier deploy unfinished.
 ASKED = types.SimpleNamespace(
-    cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}), hosts=[], unported={}
+    cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}, sources={}), hosts=[], unported={}
 )
 
 
@@ -482,7 +482,9 @@ class Runs(unittest.TestCase):
             ran.append(playbook)
             return codes.get(playbook, 0), set(hosts) - set(missed.get(playbook, ()))
 
-        return deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None), ran
+        done = deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None)
+        self.assertEqual([p for p, _ in done.took], ran)
+        return done.failed, ran
 
     def test_a_failure_stops_no_other(self):
         self.assertEqual(self.go({"one": 2}), ([("one", "exit 2")], ["tools", "one", "two"]))
@@ -499,6 +501,12 @@ class Runs(unittest.TestCase):
         left = [("one", "not run"), ("two", "not run")]
         self.assertEqual(self.go({"tools": 4}, first=()), ([("tools", "exit 4"), *left], ["tools"]))
         self.assertEqual(self.go({"tools": 2}), ([("tools", "exit 2"), *left], ["tools"]))
+
+    def test_the_closing_says_each_playbooks_time_slowest_first(self):
+        self.assertEqual(
+            deploy.times([("a", 5.4), ("b", 754.0), ("c", 61)]),
+            ["    12:34  b", "     1:01  c", "     0:05  a"],
+        )
 
     def preview(self, codes=(), at_once=8):
         """deploy() over previews(): (what failed, the playbooks run, how many at once at
@@ -522,7 +530,7 @@ class Runs(unittest.TestCase):
         shown = io.TextIOWrapper(io.BytesIO())
         with mock.patch.object(deploy, "run", run), mock.patch.object(sys, "stdout", shown):
             left = deploy.previews(self.RUNS, "x", at_once)
-            failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left))
+            failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left)).failed
             left.close()
         shown.flush()
         return failed, ran, max(most), shown.buffer.getvalue().decode()
@@ -629,7 +637,7 @@ class Images(unittest.TestCase):
                 mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
                 mock.patch.object(deploy, "unsynced", list), \
                 mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \
-                mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or []), \
+                mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or deploy.Outcome([], [], [])), \
                 mock.patch("sys.stdout", said):  # fmt: skip
             self.assertEqual(deploy.main(list(argv)), 0)
         return said.getvalue(), built, ran

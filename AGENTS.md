@@ -200,7 +200,8 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
 ## Contributing changes
 
 Move a shared checkout (the clone deploys run from, and its config) only with
-`scripts/deepops/sync.py`: it fast-forwards both and refuses while a deploy runs.
+`scripts/deepops/sync.py`: it fast-forwards both and refuses while a deploy runs
+(`--wait`: between two of its playbooks, and the deploy plans the rest again).
 Then deploy with `uv run scripts/deepops/deploy.py` (a first host with `-l`): it runs every
 playbook some host is behind on, each by itself, so nothing is left to be remembered.
 

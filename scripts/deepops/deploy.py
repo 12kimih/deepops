@@ -27,7 +27,16 @@ kernel or driver in it too, so when is a person's decision. --images builds thos
 deploys nothing else. A playbook whose last run here did not end well (it failed, or was
 killed or interrupted) is run again on the hosts of that run, whatever the monitoring says,
 until one ends well: a host records a play's deploy at the play's end, before a later play
-of the playbook proves or applies it (scripts/deepops/deploy_runs.py). With --check each run is a preview
+of the playbook proves or applies it (scripts/deepops/deploy_runs.py).
+
+A wide deploy runs an hour, and newer commits reach the origin meanwhile. Between two
+playbooks it lets the checkouts go, so a sync that waits for them (sync.py --wait) moves
+them there; while a playbook runs they stand still. Where they moved, the next playbook is
+not taken from the old plan: what is behind is asked again (by the moved checkout's own
+deploy.py), said in one line, and the deploy goes on with that. What this run has already
+run on a host is not run there again for the same source, whether it ended well or not;
+one the move put behind again, or mended, is. --stop ends the running deploy of this
+account after the playbook it is in. With --check each run is a preview
 (ansible-playbook --check --diff), several at a time: nothing on a host changes. The sudo password
 is asked once and handed to each run on its standard input, never in a file or an
 argument; left empty, the runs give sudo none (hosts whose sudo asks for none). Without a
@@ -42,8 +51,10 @@ Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --skip grafana,nfs-server
   uv run scripts/deepops/deploy.py --only nhc,coredump
   uv run scripts/deepops/deploy.py --images          # the node images behind (on the Warewulf server)
+  uv run scripts/deepops/deploy.py --stop            # end the running one after its playbook
 """
 
+import argparse
 import base64
 import concurrent.futures
 import datetime
@@ -60,11 +71,14 @@ import tempfile
 import time
 import urllib.parse
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
+import deploy_lock  # noqa: E402
 import deploy_runs  # noqa: E402
+import deploy_stop  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
 import sync  # noqa: E402
@@ -263,16 +277,20 @@ def images_behind(samples):
 PREVIEWS = 8
 
 
-def previews(runs, password, at_once=PREVIEWS):
-    """What run() gives for each of RUNS, previewed, in their order; its output is shown
+def previews(runs, password, at_once=PREVIEWS, took=None):
+    """What run() gives for each of RUNS, previewed, in their order, each one's seconds
+    added to TOOK ([(playbook, seconds)]); its output is shown
     whole when its turn comes. A preview changes nothing, so none needs another's end:
     sixty-five in a row took an hour, four fifths of it waiting on a host (2026-12-26).
     The first runs alone: it opens the connections, and one that finds a refused password
     or no host ends the rest."""
 
     def one(playbook, hosts, _):
-        out = io.BytesIO()
-        return run(playbook, hosts, password, True, out), out.getvalue()
+        out, started = io.BytesIO(), time.monotonic()
+        result = run(playbook, hosts, password, True, out)
+        if took is not None:
+            took.append((playbook, time.monotonic() - started))
+        return result, out.getvalue()
 
     pool = concurrent.futures.ThreadPoolExecutor(at_once)
     try:
@@ -288,29 +306,169 @@ def previews(runs, password, at_once=PREVIEWS):
         pool.shutdown(cancel_futures=True)
 
 
-def deploy(runs, password, first=(), run=run, say=print):
-    """Run each of RUNS; the ones that failed, as (playbook, exit code or why). A refused
+class Ended(Exception):
+    """This deploy ends before its next playbook; str() says why."""
+
+
+class Outcome(NamedTuple):
+    failed: list  # [(playbook, exit code or why)]: what failed, then what was not run
+    took: list  # [(playbook, seconds)] of each run, in their order
+    left: list  # the playbooks not run
+
+
+def deploy(runs, password, first=(), run=run, say=print, turn=None):
+    """Run each of RUNS: the Outcome. TURN(left, first) is asked before each what is left to
+    run now, and which the others refuse to run without (Turns); it ends the deploy by
+    Ended. A refused
     password or an unreachable cluster at the very start, or a failure of one of FIRST
     (which the others refuse to run without), ends it: the rest is returned as not run. A
     run that ends well and reached not every host it was for failed too: no play of it is
     for the hosts it left out (a one-play playbook is given them as hostlist: command),
-    and they stay behind."""
-    failed, done = [], 0
-    for i, (playbook, hosts, _) in enumerate(runs):
-        say(f"\n== {i + 1}/{len(runs)} {playbook} ({', '.join(hosts)})", flush=True)
+    and they stay behind. One that failed and, after the checkouts moved, ran again on the
+    same hosts and ended well has not failed."""
+    failed, took, left, done = {}, [], list(runs), 0
+    while left:
+        if turn:
+            try:
+                left, first = turn(left, first)
+            except Ended as why:
+                say(f"\n{why}", flush=True)
+                break
+            if not left:
+                break
+        playbook, hosts, _ = left.pop(0)
+        say(f"\n== {len(took) + 1}/{len(took) + 1 + len(left)} {playbook} ({', '.join(hosts)})", flush=True)
+        started = time.monotonic()
         code, reached = run(playbook, hosts, password)
+        took.append((playbook, time.monotonic() - started))
         missed = [h for h in hosts if h not in reached]
-        if code == 0 and missed:
-            failed.append((playbook, f"no play ran on {', '.join(missed)}"))
-            continue
-        if code == 0:
+        if code == 0 and not missed:
             done += 1
+            if playbook in failed and failed[playbook][1] <= set(hosts):
+                del failed[playbook]
             continue
-        failed.append((playbook, f"exit {code}"))
-        if playbook in first or (code == UNREACHABLE and not done):
-            failed += [(p, "not run") for p, _, _ in runs[i + 1 :]]
+        failed[playbook] = (
+            f"no play ran on {', '.join(missed)}" if code == 0 else f"exit {code}",
+            set(hosts),
+        )
+        if code and (playbook in first or (code == UNREACHABLE and not done)):
             break
-    return failed
+    rest = [playbook for playbook, _, _ in left if playbook not in failed]
+    said = [(playbook, why) for playbook, (why, _) in failed.items()]
+    return Outcome(said + [(p, "not run") for p in rest], took, rest)
+
+
+class Checkouts:
+    """The checkouts a deploy reads (this clone and its config), held shared as a run holds
+    them (deploy_lock.py): no sync moves them under a plan or a playbook."""
+
+    # A sync's moves take seconds; past this one hangs, and nothing may run on half of it.
+    WAIT = 600
+
+    def __init__(self, root=ROOT, config=CONFIG, say=print):
+        self.repos = list(dict.fromkeys(c for c in map(deploy_lock.checkout_of, (root, config)) if c))
+        self.say, self.held = say, []
+
+    def __enter__(self):
+        self.hold()
+        return self
+
+    def __exit__(self, *_):
+        self.release()
+
+    def hold(self):
+        try:
+            self.held, moving = deploy_lock.share_checkouts(self.repos, wait=self.WAIT, say=self.say)
+        except OSError as e:  # the runs say what they make of it themselves (run_lock.py)
+            self.say(f"the checkouts are not held still, a sync may move them under this deploy: {e}")
+            return
+        if moving:
+            raise Ended(f"the checkouts are still being moved ({'; '.join(moving)})")
+
+    def release(self):
+        while self.held:
+            os.close(self.held.pop())
+
+    def turn(self):
+        """Let a sync that waits move them, then hold them again."""
+        self.release()
+        deploy_lock.give_way(self.repos)
+        self.hold()
+
+    def at(self):
+        """{checkout: the commit it is at}."""
+        return {r: sync.git(Path(r), "rev-parse", "HEAD").stdout.strip() for r in self.repos}
+
+
+class Unplanned(Exception):
+    """What is behind could not be asked again; str() says why."""
+
+
+class Turns:
+    """What a deploy has left to run, asked before each playbook (deploy()'s TURN). Where the
+    CHECKOUTS moved since its PLAN (gathered()), the plan is made again (REPLAN) and what this
+    run already ran is left out of it: on a host, a playbook whose components there are asked
+    for with the source it was run with. The monitoring alone cannot say so: a record just
+    written reaches it at the next scrape, and one that failed stays behind for good. LISTED
+    (deploy_stop.py) says when to end; COMPONENTS ({playbook: names}, deploy_runs.noted's) is
+    kept with the plan."""
+
+    # After a plan that could not be made again, the old one goes on this many seconds before
+    # the next try: each asks every host, and may take minutes.
+    AGAIN = 600
+
+    def __init__(self, checkouts, plan, replan, listed, components, say=print, clock=time.monotonic):
+        self.checkouts, self.plan, self.replan, self.listed = checkouts, plan, replan, listed
+        self.components, self.say, self.clock = components, say, clock
+        self.ran, self.not_before = {}, 0
+
+    def __call__(self, left, first):
+        self.checkouts.turn()
+        if by := self.listed.asked():
+            raise Ended(f"ended here, as asked ({by})")
+        now = self.checkouts.at()
+        if now != self.plan["at"] and self.clock() >= self.not_before:
+            left, first = self.again(left, first, now)
+        if left:
+            playbook, hosts, _ = left[0]
+            known = now == self.plan["at"]
+            for h in hosts:
+                sources = {
+                    r["component"]: r["source"]
+                    for r in self.plan["behind"]
+                    if known and (r["playbook"], r["host"]) == (playbook, h)
+                }
+                self.ran[playbook, h] = (now, sources)
+            self.listed.enters(playbook)
+        return left, first
+
+    def again(self, left, first, now):
+        moved = ", ".join(
+            f"{Path(r).name} {self.plan['at'].get(r, '')[:8]} -> {c[:8]}"
+            for r, c in now.items()
+            if c != self.plan["at"].get(r)
+        )
+        try:
+            made = self.replan()
+        except Unplanned as why:
+            self.not_before = self.clock() + self.AGAIN
+            self.say(f"\nthe checkouts moved ({moved}), and what is behind now could not be asked ({why}): "
+                     "going on with the plan there is", flush=True)  # fmt: skip
+            return left, first
+        rows = [r for r in made["behind"] if not self.has_run(r, made["at"])]
+        runs, _ = plan(rows, made["ranks"], made["limit"], made["only"], made["skip"], made["first"])
+        self.plan = made
+        self.components.update({p: names for p, _, names in runs})
+        old, new = {p for p, _, _ in left}, {p for p, _, _ in runs}
+        self.say(f"\nthe checkouts moved ({moved}): planned again, {len(runs)} playbooks left, "
+                 f"{len(new - old)} of them new, {len(old - new)} no longer behind", flush=True)  # fmt: skip
+        return runs, made["first"]
+
+    def has_run(self, row, at):
+        """Whether this run ran ROW's playbook on its host for the source ROW asks for."""
+        then, sources = self.ran.get((row["playbook"], row["host"]), (None, {}))
+        name = row["component"]
+        return then == at or (name in sources and sources[name] == row["source"])
 
 
 class Prometheus:
@@ -710,6 +868,57 @@ def become_password(prompt, stdin=None, call=subprocess.run):
     return stdin.readline().removesuffix("\n")
 
 
+def gathered(args, say=print):
+    """What is behind now and how to run it, as ARGS chooses, with the checkouts standing
+    still meanwhile: {at (Checkouts.at), limit, only, skip, behind (the rows of BEHIND, each
+    with the source this checkout deploys), ranks, first}, which --plan-to writes as JSON and
+    Turns reads; and what the caller says of it alone: (the plan, images, again (run_again's
+    lines), notes, asked (the Monitoring))."""
+    only, skip, limit = playbook_names(args.only), playbook_names(args.skip), limited(args.limit)
+    with Checkouts(say=say) as checkouts:
+        behind, unreported, samples, asked = monitoring()
+        notes = deploy_runs.unfinished(asked.cluster)
+        left, again = run_again(notes, asked.state.playbooks, asked.state.holds, asked.unported)
+        behind = behind + left
+        for row in behind:
+            row["source"] = asked.state.sources.get(row["host"], {}).get(row["component"])
+        made = {
+            "at": checkouts.at(), "limit": limit, "only": only, "skip": skip,
+            "behind": [{k: r.get(k) or "" for k in ("host", "component", "playbook", "source")} for r in behind],
+            "ranks": order(behind=[r.get("playbook") for r in behind], records_first=bool(unreported)),
+            "first": component_playbooks.movers()[:1],
+        }  # fmt: skip
+    return made, images_behind(samples), again, notes, asked
+
+
+def planned_again(args, call=subprocess.run):
+    """gathered()'s plan from the checkout as it is now, worked out by its own deploy.py: this
+    process holds the code of the one before, whose sources may be made another way."""
+    choice = [f"--{k}={getattr(args, k)}" for k in ("limit", "only", "skip") if getattr(args, k) is not None]
+    with tempfile.NamedTemporaryFile(suffix=".json") as f:
+        done = call(
+            [sys.executable, str(ROOT / "scripts/deepops/deploy.py"), *choice, "--plan-to", f.name],
+            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+        )  # fmt: skip
+        try:
+            if done.returncode:
+                raise ValueError(f"exit {done.returncode}")
+            made = json.loads(Path(f.name).read_text())
+            missing = {"at", "limit", "only", "skip", "behind", "ranks", "first"} - set(made)
+            if missing:
+                raise ValueError(f"the newer deploy.py gives no {', '.join(sorted(missing))}")
+        except ValueError as why:
+            said = (done.stderr.strip() or done.stdout.strip()).splitlines()
+            raise Unplanned(f"{why}{': ' + said[-1] if said else ''}") from None
+    return made
+
+
+def times(took):
+    """The lines of TOOK ([(playbook, seconds)]), the slowest first."""
+    rows = sorted(took, key=lambda t: -t[1])
+    return [f"  {int(s) // 60:4d}:{int(s) % 60:02d}  {playbook}" for playbook, s in rows]
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("--list", action="store_true", help="say what is behind and run nothing")
@@ -722,21 +931,36 @@ def main(argv):
     parser.add_argument(
         "--images", action="store_true", help="build the node images that are behind, and deploy nothing else"
     )
+    parser.add_argument(
+        "--stop", action="store_true", help="end this account's running deploy after the playbook it is in"
+    )
+    parser.add_argument("--plan-to", metavar="FILE", help=argparse.SUPPRESS)  # planned_again()'s
     args = parser.parse_args(argv)
     chosen = any(given is not None for given in (args.limit, args.only, args.skip))
+    if args.stop:
+        if chosen or args.list or args.check or args.images:
+            parser.error("--stop ends the running deploy, and takes nothing with it")
+        lines = deploy_stop.stop()
+        print("\n".join(lines) or "no deploy of this account runs")
+        return 0 if lines else 1
     if args.images and (chosen or args.check):
         parser.error(
             "--images builds every node image that is behind, by itself: no -l, --only, --skip or --check"
         )
     try:
-        only, skip, limit = playbook_names(args.only), playbook_names(args.skip), limited(args.limit)
+        for read, given in ((playbook_names, args.only), (playbook_names, args.skip), (limited, args.limit)):
+            read(given)
+        if args.plan_to:
+            Path(args.plan_to).write_text(json.dumps(gathered(args)[0]))
+            return 0
+        for line in unsynced():
+            print(f"not deployed by this: {line}")
+        made, images, again, notes, asked = gathered(args)
     except Unknown as why:
         parser.error(str(why))
-    for line in unsynced():
-        print(f"not deployed by this: {line}")
-    behind, unreported, samples, asked = monitoring()
-    images = images_behind(samples)
-    notes = deploy_runs.unfinished(asked.cluster)
+    except Ended as why:
+        print(why, file=sys.stderr)
+        return sync.BUSY
     for n in (n for n in notes if n["playbook"] == IMAGE_PLAYBOOK):
         print(
             f"the last build of the node images did not end well ({n['why']}; {n['by']}, {n['since'][:16]})"
@@ -758,14 +982,10 @@ def main(argv):
         return deploy_runs.noted(build, asked.cluster, components)(IMAGE_PLAYBOOK, list(images), password)[0]
     if images:
         print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
-    left, said = run_again(notes, asked.state.playbooks, asked.state.holds, asked.unported)
-    behind += left
-    ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
-    first = component_playbooks.movers()[:1]
-    runs, rest = plan(behind, ranks, limit, only, skip, first)
+    runs, rest = plan(*(made[k] for k in ("behind", "ranks", "limit", "only", "skip", "first")))
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
-    for line in said:
+    for line in again:
         print(line)
     if rest:
         print(f"renewed by any whole run: {', '.join(rest)}")
@@ -782,24 +1002,37 @@ def main(argv):
     password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
     if args.check:
-        ran = previews(runs, password)
-        failed = deploy(runs, password, first=first, run=lambda *_: next(ran))
+        took = []
+        ran = previews(runs, password, took=took)
+        done = deploy(runs, password, first=made["first"], run=lambda *_: next(ran))._replace(took=took)
         ran.close()
     else:
         _, why = deploy_runs.places()
         if why:
             print(f"a run that fails here is run again by this account's next deploy alone: {why}")
         components = {playbook: names for playbook, _, names in runs}
-        failed = deploy(runs, password, first=first, run=deploy_runs.noted(run, asked.cluster, components))
+        noted = deploy_runs.noted(run, asked.cluster, components)
+        checkouts = Checkouts()
+        try:
+            with deploy_stop.Listed() as listed:
+                turns = Turns(checkouts, made, lambda: planned_again(args), listed, components)
+                done = deploy(runs, password, first=made["first"], run=noted, turn=turns)
+        finally:
+            checkouts.release()
+    failed, tried = done.failed, {playbook for playbook, _ in done.took}
+    well = len(tried - {playbook for playbook, _ in failed})
     print(
-        f"\n{len(runs) - len(failed)} of {len(runs)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min"
+        f"\n{well} of {len(tried) + len(done.left)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min, each one's minutes, the slowest first:"
     )
+    for line in times(done.took):
+        print(line)
     for playbook, why in failed:
         print(f"  {why}: {playbook}")
-    if failed:
+    if any(why != "not run" for _, why in failed):
         print(
             "why, task by task: uv run ara playbook list, then ara result list --playbook ID --status failed"
         )
+    if failed:
         again = ",".join(Path(playbook).stem for playbook, _ in failed)
         print(f"then only these again: uv run scripts/deepops/deploy.py --only {again}")
     return 1 if failed else 0
