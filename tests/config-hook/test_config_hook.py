@@ -113,6 +113,7 @@ class ConfigHook(unittest.TestCase):
         done = self.commit_page("new\n")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual((self.shared / "facts").read_text(), "old\n", "the clone did not move")
+        self.assertNotIn("getcwd", done.stderr, "it left its copy before it removed it")
 
     def test_the_roster_is_checked_as_staged(self):
         (self.site / "group_vars").mkdir()
