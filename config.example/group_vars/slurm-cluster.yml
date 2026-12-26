@@ -1094,7 +1094,7 @@ hpcsdk_install_in_path: false
 #prometheus_os_updates_piled_up: 100
 
 # Slurm's metrics come from slurmctld itself (MetricsType=metrics/openmetrics, scraped by
-# Prometheus); the former Slurm exporter is retired and a deploy removes it.
+# Prometheus).
 
 ################################################################################
 # Logging with rsyslog                                                         #

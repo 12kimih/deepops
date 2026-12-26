@@ -58,7 +58,8 @@ left; where its role is still pending it never ran, so it is kept there. Only a
 component the site manages (managed false) stays unmanaged. It has no rules or needs and
 nothing needs it; a deploy imports its play in the removal phase only. Once every site
 has converged, one commit deletes its entry, role and play (with retired_settings
-entries for any of its settings a site may still set).
+entries for any of its settings a site may still set, and its name in
+stale_files_components for a host whose record still holds it).
 
 """
 

@@ -126,7 +126,6 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `web_gateway` | `web_gateway` | `server_enable_web_gateway`, `slurm_enable_web_gateway` | `slurm-metric`, `server-metric` | `grafana` | with its switch |
 | `node_exporter` | `prometheus-node-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
 | `ipmi_exporter` | `prometheus-ipmi-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
-| `slurm_exporter` | `prometheus-slurm-exporter` | - | - | - | with its switch |
 | `dcgm_exporter` | `nvidia-dcgm-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-node`, `server-cluster` | `docker`, `nvidia_container_toolkit` | with its switch |
 | `io_usage` | `io_usage` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `node_exporter` | with its switch |
 | `host_evidence` | `host_evidence` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `node_exporter` | with its switch |

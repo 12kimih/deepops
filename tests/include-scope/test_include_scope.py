@@ -2,8 +2,8 @@
 
 Ansible evaluates the `vars` of an include_role lazily, inside the role it includes:
   - role_path and relative file lookups (file, fileglob, template) name the included
-    role, not the one that wrote them (the slurm exporter's source glob found nothing
-    in roles/managed_dir and its build context was emptied);
+    role, not the one that wrote them (an image's source glob found nothing in
+    roles/managed_dir and its build context was emptied);
   - a value from the includer's dependencies (meta) is visible there only when the
     includer itself is public (prometheus_config_dir from prometheus_paths was
     undefined in managed_dir when a playbook included prometheus privately).

@@ -18,8 +18,6 @@ import image_tool  # noqa: E402
 import local_scratch  # noqa: E402
 import upstream  # noqa: E402
 
-EXPORTER = ROOT / "roles/prometheus-slurm-exporter/files"
-
 
 def release(says):
     """An archive as go.dev's, whose go prints SAYS."""
@@ -89,12 +87,6 @@ class GoTool(unittest.TestCase):
 
 
 class Pin(unittest.TestCase):
-    def test_it_is_the_release_the_image_is_built_with(self):
-        image = re.search(r"golang:([\d.]+)", (EXPORTER / "docker/Dockerfile").read_text())[1]
-        self.assertEqual(go_tool.GO_VERSION.split(".")[:2], image.split(".")[:2])
-        asked = re.search(r"^go ([\d.]+)$", (EXPORTER / "exporter/go.mod").read_text(), re.M)[1]
-        self.assertLessEqual(upstream.numbers(asked), upstream.numbers(go_tool.GO_VERSION))
-
     def test_upstream_reports_it(self):
         found = {
             name: (value, kind) for name, value, kind, _, _ in upstream.annotated_pins(where=upstream.TOOLS)

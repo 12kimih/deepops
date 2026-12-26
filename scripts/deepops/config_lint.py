@@ -1331,7 +1331,6 @@ SIZE_SETTINGS = {
             "dcgm_exporter",
             "ipmi_exporter",
             "node_exporter",
-            "slurm_exporter",
             "standalone_container_registry",
         )
     },

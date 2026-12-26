@@ -297,9 +297,6 @@ if ! "${fast}" && ! "${config_only}"; then
         bash -c 'set -euo pipefail; out=$(mktemp); trap "rm -f $out" EXIT
             "$1" roles/slurm/tests/render_job_submit.py roles/slurm/tests/job_submit_policy.yml > "$out"
             "$2" roles/slurm/tests/job_submit_test.lua "$out"' _ "${python}" "${lua}"
-    # The Slurm exporter is Go; nothing else would run its tests.
-    step "Slurm exporter: gofmt, vet, tests" bash -c \
-        'cd roles/prometheus-slurm-exporter/files/exporter && test -z "$("$(go env GOROOT)/bin/gofmt" -l .)" && go vet ./... && go test ./...'
 fi
 
 # Run them: each in the background with its own log, at most CHECK_JOBS at once.

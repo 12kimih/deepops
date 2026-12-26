@@ -111,7 +111,7 @@ class EveryRole(unittest.TestCase):
                     src = _rendered(str(mount["src"]), values).rstrip("/")
                     if self.FILE.search(src.rsplit("/", 1)[-1]):
                         found.append(f"{path.relative_to(ROOT)}: {mount['src']} -> {src}")
-        self.assertGreater(binds, 10, "the scan found the roles' binds")
+        self.assertGreater(binds, 5, "the scan found the roles' binds")
         self.assertEqual(found, [], "bind the directory that holds the file (roles/container_service)")
 
 

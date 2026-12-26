@@ -40,7 +40,6 @@ NO_LOOK = {
     "prometheus": "a container service",
     "prometheus-ipmi-exporter": "a container service",
     "prometheus-node-exporter": "a container service",
-    "prometheus-slurm-exporter": "a container service",
     "standalone-container-registry": "a container service",
 }
 

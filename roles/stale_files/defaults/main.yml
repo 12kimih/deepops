@@ -27,6 +27,11 @@ stale_files_site_rules: []
 # The same for one host or group (host_vars), beside the site's: a copy a person read on
 # that host and let go (a .dpkg-old of the same name elsewhere may hold other lines).
 stale_files_site_rules_here: []
+# Components deepops has no role for any more, each gone once every known site had none left:
+# a host whose record still holds one (away since, restored from an old image) is rid of what
+# the record says was installed for it (roles/component_record, docs/deepops/component-state.md).
+#   slurm_exporter   slurmctld serves its own metrics since 2026-11
+stale_files_components: [slurm_exporter]
 stale_files_state: absent
 stale_files_report: []
 # With a report, also audit what changes how the host behaves without a package's or a

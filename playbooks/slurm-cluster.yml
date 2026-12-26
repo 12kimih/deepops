@@ -1012,12 +1012,6 @@
   vars:
     deepops_phase: remove
 
-# Retired: slurmctld serves the Slurm metrics; this removes the exporter everywhere.
-- name: Remove the Slurm exporter where it is no longer wanted
-  import_playbook: slurm-cluster/prometheus-slurm-exporter.yml
-  vars:
-    deepops_phase: remove
-
 - name: Remove the IPMI exporter where it is no longer wanted
   import_playbook: slurm-cluster/prometheus-ipmi-exporter.yml
   vars:

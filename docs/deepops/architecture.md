@@ -258,7 +258,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── preflight
 │   ├── prometheus-ipmi-exporter
 │   ├── prometheus-node-exporter
-│   ├── prometheus-slurm-exporter
 │   ├── prometheus
 │   ├── prometheus_paths
 │   ├── proxy_defaults

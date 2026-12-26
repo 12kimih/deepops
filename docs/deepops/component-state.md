@@ -421,7 +421,10 @@ clients before the server.
   its role's absent path runs everywhere, adopting what deployments before component
   records left; a deploy imports its play in the removal phase only. Once every site
   has converged, one commit deletes the entry, the role and the play, with
-  `retired_settings` entries for any of its settings a site may still set.
+  `retired_settings` entries for any of its settings a site may still set, and names the
+  component in `stale_files_components` (`roles/stale_files`): a host whose record still
+  holds it (away since then, restored from an old image) is rid of what the record says
+  was installed for it, at its next `host-baseline.yml` or `leftovers.yml`.
 
 ## What absent must undo besides packages
 

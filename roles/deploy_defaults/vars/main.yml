@@ -225,9 +225,6 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
       - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker]
-  slurm_exporter:
-    role: prometheus-slurm-exporter
-    retired: "slurmctld serves its own metrics (MetricsType=metrics/openmetrics), 2026-11"
   dcgm_exporter:
     user: false
     role: nvidia-dcgm-exporter
