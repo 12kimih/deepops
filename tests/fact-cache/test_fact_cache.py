@@ -109,6 +109,7 @@ class InMemory(unittest.TestCase):
 
 PLAY = """
 - hosts: all
+  fact_path: /nonexistent
   tasks:
     - ansible.builtin.debug:
         msg: "now=<{{ ansible_facts.date_time.epoch }}>"

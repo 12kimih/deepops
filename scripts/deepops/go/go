@@ -1,0 +1,5 @@
+#!/bin/sh
+# go of the release scripts/deepops/go_tool.py pins, for the steps of scripts/check.sh.
+bin="$(python3 "$(dirname -- "$0")/../go_tool.py")" || exit
+# That release alone: neither go.mod nor a person's settings fetch another.
+GOTOOLCHAIN=local GOENV=off exec "${bin}/go" "$@"

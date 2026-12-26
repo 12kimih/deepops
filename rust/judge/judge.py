@@ -118,8 +118,10 @@ while [ ! -e held ]; do sleep 0.02; done
 
 def held_by_another(lock, pace):
     """What a case (**) needs to find the lock file LOCK of its directory another's for good, its
-    clock PACE times as fast: how long a program waits, and what it says and leaves then. A pace past
-    1000 is more than Python's own clock holds on a host that is up for months."""
+    clock PACE times as fast: how long a program waits, and what it says and leaves then. The pace is for
+    every other limit of the program too: where it runs a command or asks a server before it comes to
+    the lock, no more than leaves those some seconds. A pace past 1000 is more than Python's own clock
+    holds on a host that is up for months."""
     return {"through": ("bash", "-c", HOLDER, lock), "env": {"JUDGE_PACE": str(pace)}}
 
 

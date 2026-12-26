@@ -42,7 +42,7 @@ IN_JOB=1 exec bash >"$out" 2>&1
 class Land(test_push.Base):
     def setUp(self):
         super().setUp()
-        for name in ("land.py", "check_cache.py", "cli.py"):
+        for name in ("land.py", "check_cache.py", "cli.py", "commit_message.py", "push_range.py"):
             shutil.copy(ROOT / "scripts/deepops" / name, self.clone / "scripts/deepops" / name)
         (self.clone / "scripts/check.sh").write_text("#!/bin/bash" + CHECK)
         self.git(self.clone, "add", "-A")
@@ -122,12 +122,25 @@ class Land(test_push.Base):
         self.assertEqual(self.ran(), ["whole --fast"])
         self.assertIn("a", self.origin_files())
 
+    def test_gits_upkeep_runs_in_none_of_it(self):
+        """In a batch job it is killed with the job, holding the clone's packed-refs.lock."""
+        trace = self.tmp / "trace"
+        self.env["GIT_TRACE"] = str(trace)
+        (self.wt / "a").write_text("a")
+        self.elsewhere("other")
+        self.land("--here", "--check", "-m", "fix: a", "a")
+        said = trace.read_text()
+        self.assertIn("rebase", said)
+        self.assertNotRegex(said, r"(maintenance run|gc) --auto")
+
     def test_what_the_commit_would_leave_behind_is_refused_before_anything_runs(self):
         (self.wt / "a").write_text("a")
         (self.wt / "b").write_text("b")
         self.assertIn("?? b", self.land("--here", "-m", "fix: a", "a", status=2))
         self.assertIn("needs its message", self.land("--here", "a", status=2))
         self.git(self.wt, "reset", "-q")
+        said = self.land("--here", "-m", "a, without its type\n\n" + "x " * 40, "a", status=2)
+        self.assertRegex(said, r"the message: subject: not .*; line 3: \d+ characters")
         self.assertIn("nothing is staged", self.land("--here", "-m", "fix: a", status=2))
         self.assertEqual(self.ran(), [])
 

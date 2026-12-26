@@ -1273,7 +1273,7 @@ class TaskRules(unittest.TestCase):
         other_repo = {"scripts/deepops/settings.py", "scripts/deepops/sensitive_guard.py"}
         # Readers of the index itself (each entry's blob, the untracked names), as a step's
         # inputs, not as the files to read.
-        index_readers = {"scripts/deepops/check_cache.py"}
+        index_readers = {"scripts/deepops/check_cache.py", "scripts/deepops/component_source.py"}
         this = rel(Path(__file__).resolve())
         tree_glob = re.compile(
             r"\b(ROOT|ROLES|REPO)\b[^#\n]*\.(r?glob|iterdir|walk)\(|os\.walk\(\s*(ROOT|ROLES|REPO)\b"

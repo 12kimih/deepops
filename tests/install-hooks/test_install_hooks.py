@@ -57,6 +57,21 @@ class InstallHooks(unittest.TestCase):
         hooks = repo / ".git" / "hooks"
         return {p.name: os.readlink(p) for p in hooks.iterdir() if p.is_symlink()}
 
+    def test_gits_upkeep_ends_with_its_command_in_both(self):
+        """Detached, a batch job's end killed it holding packed-refs.lock."""
+        config = self.repo("config")
+        self.assertEqual(self.run_tool(self.deepops).returncode, 0)
+        self.assertEqual(self.run_tool(self.deepops, "--config", config).returncode, 0)
+        for repo in (self.deepops, config):
+            for name in ("gc.autoDetach", "maintenance.autoDetach"):
+                said = subprocess.run(
+                    ["git", "-C", repo, "config", "--local", name],
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(said.stdout.strip(), "false", name)
+
     def test_any_clone_of_the_configuration(self):
         first, second = self.repo("config"), self.repo("private")
         done = self.run_tool(self.deepops, "--config", first, second)

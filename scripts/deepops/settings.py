@@ -135,7 +135,7 @@ class Tree:
         return (
             not self.rev
             and not self.tracked_only
-            and self._git("check-ignore", "-q", ".", check=False).returncode != 1
+            and self._git("check-ignore", "--no-index", "-q", ".", check=False).returncode != 1
         )
 
     def files(self, prefix=""):
@@ -174,18 +174,21 @@ class Tree:
         """{path: git blob id} of the files under PREFIX: the commit's at a revision, the
         content on disk otherwise (the id git would give it), so the two agree whenever
         the content does."""
+        return {p: self.blob_id(p) for p in self.blobs(prefix)}
+
+    def blobs(self, prefix=""):
+        """files(), without the submodules a revision lists."""
+        if not self.rev:
+            return self.files(prefix)
+        return sorted(p for p, (kind, _) in self._listing().items() if kind == "blob" and _under(p, prefix))
+
+    def blob_id(self, rel):
+        """The git blob id of the file REL."""
         if self.rev:
-            return {
-                p: ident
-                for p, (kind, ident) in self._listing().items()
-                if kind == "blob" and _under(p, prefix)
-            }
-        found = {}
-        for rel in self.files(prefix):
-            path = self.root / rel
-            data = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
-            found[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-        return found
+            return self._listing()[rel][1]
+        path = self.root / rel
+        data = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
     def text(self, rel):
         """REL's text, or None when it does not exist."""

@@ -113,7 +113,7 @@ class IncludeScope(unittest.TestCase):
             for stage in ("converge", "prepare", "side_effect", "verify", "cleanup")
             for path in tracked(f"roles/*/molecule/*/{stage}.yml")
         )
-        for path in list(ansible_files()) + molecule:
+        for path in list(ansible_files()) + molecule if needs_public else ():
             for task in tasks(path):
                 name, args = module(task)
                 if name == "include_role" and args.get("name") in needs_public and not args.get("public"):

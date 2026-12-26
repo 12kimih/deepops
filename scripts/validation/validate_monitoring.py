@@ -38,7 +38,6 @@ import sys
 import time
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 # The notices Slack refused within the Watchdog rule's window (rules/monitoring.yml).
@@ -49,12 +48,13 @@ from cluster_tools import metrics as slurm_metrics  # noqa: E402
 from cluster_tools.prometheus import Error as PrometheusError  # noqa: E402
 from cluster_tools.prometheus import Prometheus  # noqa: E402
 from repo_files import tracked  # noqa: E402
+import yaml_load  # noqa: E402
 
 RULES = ROOT / "roles" / "prometheus" / "files" / "rules"
 # Every dashboard deepops provisions (grafana_dashboard_sets, roles/prometheus_paths).
 DASHBOARDS = [
     ROOT / "src" / "dashboards" / name
-    for by_folder in yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())[
+    for by_folder in yaml_load.load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())[
         "grafana_dashboard_sets"
     ].values()
     for names in by_folder.values()
@@ -302,7 +302,7 @@ def metric_names(expr):
 def repo_rules():
     """(file name, rule) for every alert and recording rule the repository ships."""
     for path in tracked(f"{RULES.relative_to(ROOT)}/*.yml"):
-        for group in yaml.safe_load(path.read_text())["groups"]:
+        for group in yaml_load.load(path.read_text())["groups"]:
             for rule in group["rules"]:
                 yield path.name, rule
 

@@ -90,10 +90,14 @@ configuration (which syntax-checks every playbook and role) and the unit suites.
 take a minute where one run over the tree took ten, and a run lints again only the parts
 whose files changed. The commit hook's parts are the push's, so what passed at the commit
 is not linted again. [`scripts/deepops/ansible_lint.py`](../../scripts/deepops/ansible_lint.py)
-is `ansible-lint` without its own syntax check of each playbook an import names: each is a
-part that checks it. The few tools it runs from
-outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
-missing ones (`scripts/check.sh --missing-tools`). CI runs it in
+is `ansible-lint` without its own syntax check of each playbook an import names (each is a
+part that checks it) and without the three starts of Ansible with which each part asked for
+its settings, its release and its plugins. The few tools it runs from
+outside `.venv` (Lua 5.4, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
+missing ones (`scripts/check.sh --missing-tools`). Go is no host's: the checks run the release
+[`scripts/deepops/go_tool.py`](../../scripts/deepops/go_tool.py) pins by version and digest,
+fetched once and kept beside the clone's git objects, so a compute node needs nothing
+prepared. CI runs the check in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
 `scripts/check.sh --fast` on each commit. The hook
 ([`scripts/deepops/pre-commit.sh`](../../scripts/deepops/pre-commit.sh)) runs the
@@ -166,14 +170,23 @@ they are: a tracked file by its blob in the index (a hook's copy of the tree is 
 hashed), an untracked one by what stood there when the run began, a listed directory by
 its names, the site config by content, git's index by its entries (read only by a `git ls-files`
 of names: by what git answers to it, so a new file runs again the steps whose pathspecs name
-it) and its refs by
-content, `HEAD` too unless it was read only to find the repository (`git ls-files`: the
-branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
+it) and its refs and `HEAD` by
+content where something else than such a question read them (what only found the repository has
+read neither: a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by mode, owner and content, a
 directory by its names; a file on shared storage, one file on every host, by size,
-modification time and inode. The kernel's release counts for every step, the host's name
+modification time and inode. Three things count for less than the file they name, since the
+step learned less. A file it only looked at, never opened, counts by its being there, its
+kind, its mode and owner and whether it is empty: Ansible's search for the distribution
+looks at every name in `/etc`, and a deploy that wrote one ran two hundred tests again (the
+files whose tools compare times, `.py` and `.go` among them, and the site config's count whole). A directory
+Python lists to find a module counts by the names asked for, not by all it holds: a finder
+of our own ([`sitecustomize.py`](../../scripts/deepops/by_name/sitecustomize.py)) says to the trace which
+module was looked for where. And a question to git (`ANSWERS`: a diff, a status, a file at a
+revision) counts by git's answer, asked again, not by `HEAD` and the index it is worked out from, so a
+commit runs again only the steps it gives another answer. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
 a family for one that looks a name up. What only names a host (its name, addresses, board)
 counts until the step has passed on two hosts; from then on a pass of any host is good where
@@ -205,7 +218,11 @@ this host's session list or its resolver is never kept.
 
 `CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
 ([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):
-CI runs every step on every push and is the backstop of the hosts that cache. The push's
+CI runs every step on every push, on runners of its own that start empty, and so is the
+safeguard of the cache: a pass wrongly taken here is a failed run there, of the same commit,
+the same hour. That is why no host of a site runs the whole check uncached by a timer. Look
+at CI's result for what a push left red; a step that fails there and is `cached` here is a
+fault of the cache, to be mended in it. The push's
 own check (`scripts/push.sh`) uses the cache like any other: it is keyed by contents, so
 a sound cache hit is as good as a run, and the tree a push checks after its rebase is
 cached step by step wherever its inputs are a tree that passed before. The passes are kept
@@ -217,7 +234,8 @@ the passes of an earlier day and, past `MAX_BYTES`, the least recently used.
 
 What it cannot see, and so trusts: an environment variable it leaves out of the key
 (`VOLATILE_ENV`: the check's own switches); the host's name where a program asks the kernel
-for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, Go's build cache), which
+for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, the code of
+Ansible's module archives that `sitecustomize.py` keeps, Go's build cache), which
 are left out of the inputs because the tools key them by their sources. `strace` costs a
 traced step some CPU (a unit test of Ansible runs measured on a loaded host: 109
 CPU-seconds plain, 129 traced; reading its trace of 98 MB, 4 seconds more): the first run

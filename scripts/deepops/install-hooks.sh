@@ -34,6 +34,14 @@ link() {  # <repository> <hook name> <script under scripts/deepops>
     fi
 }
 
+# git's own upkeep after a commit or a fetch ends with the command that began it. Detached,
+# as git has it by itself, it outlived the command, and a batch job's end killed it holding
+# packed-refs.lock: nobody could move a branch of the shared clone until someone found the
+# file (2026-12-26).
+upkeep_in_front() {  # <repository>
+    git -C "$1" config gc.autoDetach false && git -C "$1" config maintenance.autoDetach false
+}
+
 if [ $# -eq 0 ] ; then
     # The repository checks on every commit (see .pre-commit-config.yaml), through git's
     # own hooks: pre-commit.sh on a copy of what is staged, commit-msg.sh on the message.
@@ -44,6 +52,7 @@ if [ $# -eq 0 ] ; then
     link "${ROOT}" commit-msg commit-msg.sh
     link "${ROOT}" pre-push pre-push.sh
     link "${ROOT}" reference-transaction branch-guard.sh
+    upkeep_in_front "${ROOT}"
     exit 0
 fi
 [ "$1" = --config ] && [ $# -ge 2 ] || { echo "usage: $0 [--config DIR...]" >&2; exit 2; }
@@ -56,4 +65,5 @@ for dir in "$@" ; do
     link "${dir}" reference-transaction branch-guard.sh
     link "${dir}" commit-msg commit_message.py
     link "${dir}" pre-push commit_message.py
+    upkeep_in_front "${dir}"
 done

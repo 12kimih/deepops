@@ -50,6 +50,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_cache  # noqa: E402
 import cli  # noqa: E402
+import commit_message  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = "origin/main"
@@ -69,9 +70,13 @@ class Stop(Exception):
         self.status = status
 
 
+# git without its upkeep, which a batch job's end would kill holding the clone's locks.
+GIT = ("git", "-c", "maintenance.auto=false", "-c", "gc.auto=0")
+
+
 def git(*args, check=True):
     done = subprocess.run(
-        ["git", "-C", str(ROOT), *args], capture_output=True, text=True, errors="surrogateescape", check=False
+        [*GIT, "-C", str(ROOT), *args], capture_output=True, text=True, errors="surrogateescape", check=False
     )
     if check and done.returncode:
         raise Stop(f"git {args[0]}: {done.stderr.strip()}")
@@ -114,7 +119,7 @@ def prove(folder, message):
     """The stages that need CPUs, up to the first that fails."""
     done = []
     if message:
-        done.append(stage("commit", ["git", "commit", "-F", message], folder, {"DEEPOPS_CHECK_WHOLE": "1"}))
+        done.append(stage("commit", [*GIT, "commit", "-F", message], folder, {"DEEPOPS_CHECK_WHOLE": "1"}))
     if not done or done[-1]["status"] == 0:
         done.append(stage("check", ["scripts/push.sh", "--check"], folder, {}))
     return done
@@ -226,6 +231,9 @@ def land(args):
     folder.mkdir(mode=0o700, exist_ok=True)
     if args.message is not None:
         text = args.message
+        # git asks its commit-msg hook last, after minutes of checks.
+        if wrong := commit_message.problems(text):
+            raise Stop("the message: " + "; ".join(wrong), 2)
         (folder / "commit-message").write_text(text)
         args.message = str(folder / "commit-message")
     message = ready(args)

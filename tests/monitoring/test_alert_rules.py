@@ -13,6 +13,7 @@ import promtool_runner
 
 sys.path.insert(0, str(promtool_runner.ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
+import yaml_load  # noqa: E402
 
 # A Prometheus duration (1d12h, 90m) in seconds: the filter's one reading of it.
 seconds = in_tree.load("plugins/filter/alertmanager.py", "alertmanager_filter").duration
@@ -56,7 +57,7 @@ def rule_files(directory):
     written and the ones rendered per measured mount into DIRECTORY
     (promtool_runner.render_rules)."""
     paths = sorted(RULES.glob("*.yml")) + promtool_runner.render_rules(directory)
-    return {path: yaml.safe_load(path.read_text())["groups"] for path in paths}
+    return {path: yaml_load.load(path.read_text())["groups"] for path in paths}
 
 
 def all_groups():
@@ -145,7 +146,7 @@ def needed(case, reads, read, alerts):
 @functools.cache
 def case_files():
     """{case file name: its parsed content}, read once; nobody changes it."""
-    return {name: yaml.safe_load((HERE / name).read_text()) for name in CASE_FILES}
+    return {name: yaml_load.load((HERE / name).read_text()) for name in CASE_FILES}
 
 
 # The cases run as this many tests side by side, each a like share of the work: as one it
@@ -232,7 +233,7 @@ class AlertRuleTests(unittest.TestCase):
                 (case["name"], yaml.safe_dump(case))
                 for share in range(PARTS)
                 for name in self.runs(tmp, share)
-                for case in yaml.safe_load(Path(tmp, name).read_text())["tests"]
+                for case in yaml_load.load(Path(tmp, name).read_text())["tests"]
                 if not case["name"].endswith(": every rule file loads")
             ]
         every = [
@@ -269,7 +270,7 @@ class AlertRuleTests(unittest.TestCase):
     def test_every_alert_keeps_firing_over_a_gap(self):
         missing = []
         for path in sorted(RULES.glob("*.yml")):
-            for group in yaml.safe_load(path.read_text())["groups"]:
+            for group in yaml_load.load(path.read_text())["groups"]:
                 for rule in group["rules"]:
                     if "alert" in rule and rule["alert"] not in KEEP_FIRING_EXEMPT:
                         want = KEEP_FIRING_EPISODE.get(rule["alert"], (KEEP_FIRING_FOR,))[0]
@@ -311,7 +312,7 @@ class AlertRuleTests(unittest.TestCase):
         minute file, 72,000 of its 76,834 steps, and the test took nine minutes. A case
         spanning days belongs in the file that evaluates hourly."""
         for name in CASE_FILES:
-            case_file = yaml.safe_load((HERE / name).read_text())
+            case_file = yaml_load.load((HERE / name).read_text())
             step = seconds(case_file["evaluation_interval"])
             for case in case_file["tests"]:
                 checks = case.get("alert_rule_test", []) + case.get("promql_expr_test", [])
@@ -323,11 +324,11 @@ class AlertRuleTests(unittest.TestCase):
         alerts = {
             rule["alert"]
             for path in sorted(RULES.glob("*.yml"))
-            for group in yaml.safe_load(path.read_text())["groups"]
+            for group in yaml_load.load(path.read_text())["groups"]
             for rule in group["rules"]
             if "alert" in rule
         }
-        cases = [case for name in CASE_FILES for case in yaml.safe_load((HERE / name).read_text())["tests"]]
+        cases = [case for name in CASE_FILES for case in yaml_load.load((HERE / name).read_text())["tests"]]
         tested = {
             check["alertname"]
             for case in cases
@@ -344,13 +345,13 @@ class AlertRuleTests(unittest.TestCase):
             return int(number) * {"h": 3600, "min": 60, "m": 60}.get(unit, 1)
 
         interval = timer_seconds(
-            yaml.safe_load((promtool_runner.ROOT / "roles/power_policy/defaults/main.yml").read_text())[
+            yaml_load.load((promtool_runner.ROOT / "roles/power_policy/defaults/main.yml").read_text())[
                 "power_policy_interval"
             ]
         )
         rules = {
             r["alert"]: r
-            for g in yaml.safe_load((RULES / "power-policy.yml").read_text())["groups"]
+            for g in yaml_load.load((RULES / "power-policy.yml").read_text())["groups"]
             for r in g["rules"]
         }
         self.assertGreaterEqual(seconds(rules["PowerPolicyKeepsBeingReset"]["for"]), 3 * interval)
@@ -363,7 +364,7 @@ class AlertRuleTests(unittest.TestCase):
         bare = [
             f"{path.name}: {rule['alert']}"
             for path in sorted(RULES.glob("*.yml"))
-            for group in yaml.safe_load(path.read_text())["groups"]
+            for group in yaml_load.load(path.read_text())["groups"]
             for rule in group["rules"]
             if "alert" in rule
             and rule["alert"] != "Watchdog"
@@ -380,7 +381,7 @@ class AlertRuleTests(unittest.TestCase):
         raw = re.compile(r"\*\*|\]\(|^#{1,6} |^[ \t]*\|.*\|[ \t]*$|\|[ \t]*:?-{3,}", re.M)
         found = []
         for path in sorted(RULES.glob("*.yml")):
-            for group in yaml.safe_load(path.read_text())["groups"]:
+            for group in yaml_load.load(path.read_text())["groups"]:
                 for rule in group["rules"]:
                     notes = rule.get("annotations") or {}
                     for name in ("summary", "description", "evidence"):
@@ -403,7 +404,7 @@ class AlertRuleTests(unittest.TestCase):
                      "avg", "rate", "increase", "changes", "label_replace", "abs", "absent", "query"}  # fmt: skip
         seen = {}
         for path in sorted(RULES.glob("*.yml")):
-            for group in yaml.safe_load(path.read_text())["groups"]:
+            for group in yaml_load.load(path.read_text())["groups"]:
                 for rule in group["rules"]:
                     if "alert" not in rule:
                         continue

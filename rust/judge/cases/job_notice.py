@@ -220,7 +220,7 @@ def failures(add):
         },
     )
     add("counted and refused", config=counted, faults=[Fault("chat.postMessage", 0, error="is_archived")])
-    add("counts another has for good", config=counted, **held_by_another("dm.prom.lock", 20))
+    add("counts another has for good", config=counted, **held_by_another("dm.prom.lock", 5))
     add("another has the open messages for good", **held_by_another("state/jobs.json.lock", 1000))
     add("counts whose lock anybody may open", config=counted, files={"dm.prom.lock": ""})
     add("counts that cannot be written", config={"dm_metrics": "{dir}/none/dm.prom"})

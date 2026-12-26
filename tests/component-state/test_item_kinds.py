@@ -47,6 +47,8 @@ WRITERS = {"managed_dir", "python_venv", "download", "container_service"}
 DECIDERS = {"deepops_paths"}
 DIRS = {"unarchive": "dest", "git": "dest"}
 STATES = {"directory": "directory", "link": "file", "hard": "file", "touch": "file"}
+# What of a task's arguments says where it writes, and what.
+PLACE = {"path", "dest", "state"}
 
 
 class Scan:
@@ -135,6 +137,8 @@ class Scan:
             return
         action, args = canonical(task.action), {}
         for key, raw in (task.args or {}).items():
+            if action != "set_fact" and key not in PLACE:
+                continue  # its content: whole files of settings, half of this test's time
             try:
                 args[key] = self.render(variables, raw)
             except Exception:

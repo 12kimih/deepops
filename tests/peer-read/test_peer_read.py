@@ -44,6 +44,7 @@ h3
 PEER_PLAY = """
 - hosts: all
   gather_facts: false
+  module_defaults: {ansible.builtin.setup: &own {fact_path: /nonexistent}, read_facts: *own}  # not this host's own
   tasks:
     - ansible.builtin.include_role:
         name: peer_read
@@ -67,6 +68,7 @@ ORDER_PLAY = f"""
 MAC_PLAY = f"""
 - hosts: all
   gather_facts: false
+  module_defaults: {{ansible.builtin.setup: &own {{fact_path: /nonexistent}}, read_facts: *own}}  # not this host's own
   roles: [network_defaults]
   vars_files: [{ROOT}/roles/ingress_policy/vars/main.yml]
   tasks:
@@ -78,6 +80,7 @@ MAC_PLAY = f"""
 SSHD_PLAY = """
 - hosts: all
   gather_facts: false
+  module_defaults: {ansible.builtin.setup: &own {fact_path: /nonexistent}, read_facts: *own}  # not this host's own
   tasks:
     - ansible.builtin.include_role:
         name: sshd
@@ -86,11 +89,13 @@ SSHD_PLAY = """
 HOSTS_PLAY = """
 - hosts: all
   gather_facts: false
+  module_defaults: {ansible.builtin.setup: &own {fact_path: /nonexistent}, read_facts: *own}  # not this host's own
   roles: [deepops_hosts]
 """
 ROOT_PLAY = """
 - hosts: all
   gather_facts: false
+  module_defaults: {ansible.builtin.setup: &own {fact_path: /nonexistent}, read_facts: *own}  # not this host's own
   tasks:
     - ansible.builtin.include_role:
         name: root_access

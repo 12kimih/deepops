@@ -29,7 +29,7 @@ PRE_COMMIT_HOME="$(git -C "${repo}" rev-parse --path-format=absolute --git-commo
 export PRE_COMMIT_HOME
 work=""
 scratch_dir work hook
-on_exit 'drop_tree "${repo}" "${work}/tree"; drop_config_tree; scratch_drop "${work}"'
+on_exit 'cd /; drop_tree "${repo}" "${work}/tree"; drop_config_tree; scratch_drop "${work}"'
 if [ -n "${DEEPOPS_CHECK_WHOLE:-}" ] && [ "${DEEPOPS_CONFIG_DIR:-}" != none ] && [ -e "${repo}/config" ]; then
     # What it proves is the push's proof: of the config the push will have, made from this
     # tree, and its config/ is that one.

@@ -9,6 +9,7 @@ a traced process cannot be traced again."""
 
 import concurrent.futures
 import datetime
+import errno
 import io
 import json
 import os
@@ -21,6 +22,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -536,6 +538,193 @@ class Steps(unittest.TestCase):
                 self.assertIn(says, self.why(command)[0])
                 back()
                 self.assertEqual(self.plan(command)[0], "cached", "as it was")
+
+    def test_a_file_looked_at_and_not_opened_counts_by_its_being_there(self):
+        """A deploy that wrote /etc/hosts ran the two hundred tests again that look at each
+        name in /etc for the distribution's release; so did one role's edit every scanner."""
+        other = self.tree / "d" / "b.txt"
+        command = f"[ -f a.txt ] && test -x d/b.txt; ls -d {self.outside}; [ -e {self.outside} ]; cat d/b.txt"
+        self.assertKept(command)
+        (self.tree / "a.txt").write_text("other words\n")
+        self.outside.write_text("other words, and more of them\n")
+        self.assertEqual(self.plan(command)[0], "cached", "neither was opened")
+        other.write_text("other words\n")
+        self.assertEqual(self.plan(command)[0], "trace", "it read this one")
+        other.write_text("b\n")
+        for change, back in (
+            (lambda: (self.tree / "a.txt").unlink(), lambda: (self.tree / "a.txt").write_text("a\n")),
+            (lambda: self.outside.chmod(0o600), lambda: self.outside.chmod(0o644)),
+            (lambda: self.outside.write_text(""), lambda: self.outside.write_text("x")),
+        ):
+            change()
+            self.assertEqual(self.plan(command)[0], "trace")
+            back()
+            self.assertEqual(self.plan(command)[0], "cached")
+
+    def test_a_look_that_is_a_reading_counts_the_content(self):
+        """By a link or another name of the step's own, by its bytecode's times."""
+        module = self.tree / "mod.py"
+        module.write_text("x = 1\n")
+        (self.tree / "n.txt").write_text("1\n")
+        script = self.outside.with_name("script")
+        script.write_text("#!/bin/sh\necho 1\n")
+        script.chmod(0o755)
+        own = self.tmp / "own"
+        for command, path in (
+            ("test -f mod.py", module),
+            (f"mkdir {own}; ln -s {self.outside} {own}/link; cat {own}/link; rm -r {own}", self.outside),
+            (f"mkdir {own}; ln n.txt {own}/hard; cat {own}/hard; rm -r {own}", self.tree / "n.txt"),
+            (f"mkdir {own}; ln -s {script} {own}/run; {own}/run; rm -r {own}", script),
+        ):
+            with self.subTest(command=command):
+                self.assertKept(command, name=command)
+                before = path.read_text()
+                path.write_text(before.replace("1", "2").replace("outside", "0utside"))
+                self.assertEqual(self.plan(command, name=command)[0], "trace")
+                path.write_text(before)
+                self.assertEqual(self.plan(command, name=command)[0], "cached")
+
+    def test_a_module_is_an_input_by_the_name_it_was_asked_for(self):
+        """One more tool beside the others ran every step that imports one of them."""
+        tools = self.tree / "tools"
+        tools.mkdir()
+        by_name = self.tree / "scripts/deepops/by_name/sitecustomize.py"
+        by_name.parent.mkdir(parents=True)
+        shutil.copy(ROOT / "scripts/deepops/by_name/sitecustomize.py", by_name)
+        (tools / "one.py").write_text(
+            "import json\ntry:\n    import two\nexcept ImportError:\n    print('no two')\n"
+        )
+        git(self.tree, "add", "-A")
+        code = "import sys; sys.path.insert(0, 'tools'); import one"
+        given = f'PYTHONPATH=scripts/deepops/by_name PYTHONDONTWRITEBYTECODE=1 {sys.executable} -c "{code}"'
+        lists = f"{given[:-1]}; import os; os.listdir('tools')\""
+        # As Ansible does at its start: each directory of the path is looked through for it.
+        version = "import importlib.metadata as m; list(m.entry_points()); m.version('PyYAML')"
+        finds = given.replace(code, f"import sys; sys.path.insert(0, 'tools'); {version}; import one")
+        for command in (given, lists, finds):
+            self.assertKept(command)
+        (tools / "three.py").write_text("")
+        (tools / "tool.sh").write_text("")
+        self.assertEqual(self.plan(given)[0], "cached", "nobody asked for it")
+        self.assertEqual(self.plan(finds)[0], "cached", "nor for a package of its name")
+        self.assertEqual(self.plan(lists)[0], "trace", "it listed the directory for itself")
+        for name in ("two.py", "json.py"):
+            (tools / name).write_text("")
+            self.assertEqual(self.plan(given)[0], "trace", f"{name}: a name it asked for")
+            self.assertEqual(self.plan(finds)[0], "trace", f"{name}: and here")
+            (tools / name).unlink()
+            self.assertEqual(self.plan(given)[0], "cached")
+        (tools / "x.dist-info").mkdir()
+        (tools / "x.dist-info" / "METADATA").write_text("Name: x\n")
+        self.assertEqual(
+            [self.plan(c)[0] for c in (given, finds)], ["cached", "trace"], "a package's metadata"
+        )
+        shutil.rmtree(tools / "x.dist-info")
+        (tools / "two").mkdir()
+        (tools / "two" / "__init__.py").write_text("")
+        self.assertEqual(self.plan(given)[0], "trace", "a package of that name")
+
+    def test_an_archives_code_is_compiled_once_and_is_the_sources(self):
+        """Each Ansible module a test ran compiled the library it brings along again."""
+        archive, caches = self.tmp / "a.zip", self.tmp / "caches"
+        env = {
+            **os.environ, "PYTHONPATH": str(ROOT / "scripts/deepops/by_name"), "XDG_CACHE_HOME": str(caches),
+        }  # fmt: skip
+
+        def run(text, name="a.zip"):
+            path = archive.with_name(name)
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("inside.py", text)
+            code = f"import sys; sys.path.insert(0, {str(path)!r}); import inside; inside.f()"
+            return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+
+        def kept():
+            return {p: p.stat().st_mtime_ns for p in caches.rglob("*") if p.is_file()}
+
+        said = "def f():\n    print('one')\n"
+        self.assertEqual(run(said).stdout, "one\n")
+        first = kept()
+        self.assertEqual(len(first), 1)
+        self.assertEqual(run(said).stdout, "one\n")
+        self.assertEqual(kept(), first, "not compiled again")
+        self.assertEqual(run(said.replace("one", "two")).stdout, "two\n", "another source is another code")
+        fault = "def f():\n    raise ValueError('here')\n"
+        run(fault)
+        self.assertIn(
+            'other.zip/inside.py", line 2', run(fault, "other.zip").stderr, "its place is said right"
+        )
+        for path in kept():
+            path.write_bytes(path.read_bytes()[:-9])
+        self.assertEqual(run(said).stdout, "one\n", "code cut short is compiled again")
+        env.pop("XDG_CACHE_HOME")
+        before = kept()
+        self.assertEqual(run(said + "# more\n").stdout, "one\n")
+        self.assertEqual(kept(), before)
+
+    def test_a_question_to_git_counts_by_its_answer(self):
+        """Forty steps ran again at every commit, whatever it touched: they had asked git
+        something, and HEAD and the index counted whole."""
+        commit = ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm")
+        for path in ("a.txt", "d/b.txt"):  # older than the index, or git reads them to be sure
+            os.utime(self.tree / path, (1e9, 1e9))
+        git(self.tree, "add", "-A")
+        git(self.tree, *commit, "one")
+        git(self.tree, "branch", "base")
+        asks = {
+            "git ls-files -s -- d": "d/b.txt",
+            "git diff --stat base HEAD -- d": "d/b.txt",
+            f"git -C {self.tree} merge-base HEAD base": None,
+            "git diff-files --name-only -- d; cd d && git status --porcelain -- .": None,
+            "git rev-parse HEAD": "a.txt",
+        }
+        for command in asks:
+            self.assertKept(command, name=command)
+        (self.tree / "new.txt").write_text("x")
+        git(self.tree, "add", "-A")
+        git(self.tree, *commit, "two")
+        for command in asks:
+            word = "trace" if "rev-parse" in command else "cached"
+            self.assertEqual(self.plan(command, name=command)[0], word, command)
+        (self.tree / "d" / "b.txt").write_text("c\n")
+        git(self.tree, "add", "-A")
+        git(self.tree, *commit, "three")
+        for command, hangs_on in asks.items():
+            self.assertEqual(self.plan(command, name=command)[0], "trace" if hangs_on else "cached", command)
+        self.assertIn(
+            "git's answer to: git ls-files -s -- d",
+            self.why("git ls-files -s -- d", "git ls-files -s -- d")[0],
+        )
+
+    def test_a_link_that_is_not_this_accounts_to_read_is_no_fault(self):
+        """[ -e /proc/1/root ]: twenty steps ran again each time, their trace not read."""
+        link = self.outside.with_name("closed")
+        link.symlink_to("/proc/1/root")
+        with unittest.mock.patch.object(cc.os, "readlink", side_effect=PermissionError(errno.EACCES, "no")):
+            self.assertEqual(cc._leads(str(link)), "EACCES")
+            self.assertIn("EACCES", cc._meta(str(link)))
+        self.assertKept(f"[ -e /proc/1/root ]; [ -L {link} ]; true")
+
+    def test_a_question_asked_through_a_link_is_the_other_clones(self):
+        """roles/galaxy leads into the main clone, whose git config every new branch rewrites."""
+        other = self.tmp / "other"
+        (other / "shared").mkdir(parents=True)
+        (other / "shared/f").write_text("")
+        git(other, "init", "-q")
+        (self.tree / "shared").symlink_to(other / "shared")
+        command = "cd shared && git status --porcelain -- ."
+        self.assertKept(command)
+        git(other, "config", "branch.b.remote", "origin")
+        self.assertEqual(self.plan(command)[0], "cached")
+        (other / "shared/new").write_text("")
+        git(other, "add", "shared/f")
+        self.assertEqual(self.plan(command)[0], "trace", "its answer is another one")
+
+    def test_what_reads_git_itself_counts_what_it_read(self):
+        git(self.tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
+        command = "git rev-parse --show-toplevel; cat .git/HEAD"
+        self.assertKept(command)
+        git(self.tree, "checkout", "-q", "-b", "other")
+        self.assertEqual(self.plan(command)[0], "trace")
 
     def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
         """A test that gathers facts read this host's name, and ran again on every other."""

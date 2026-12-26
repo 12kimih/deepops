@@ -29,15 +29,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # The commands the full check runs from outside .venv, as <command>:<Debian/Ubuntu
 # package>:<RHEL-family package>, the provisioning machine being one of either
 # (docs/deepops/platforms.md). scripts/setup.sh and CI install the missing ones
-# (--missing-tools prints their packages, for this machine's family); golang-go or
-# golang may be older than go.mod asks, go then fetches that toolchain. Lua 5.4, the
+# (--missing-tools prints their packages, for this machine's family). Lua 5.4, the
 # interpreter slurmctld embeds, is lua5.4 on Debian and Ubuntu and lua on the RHEL
 # family (5.4 on Rocky Linux 9 and 10). strace is the step cache's tracer (below), and its
 # tests' (without it every step runs, uncached).
 # shellcheck source=/dev/null
 os_family="$(. /etc/os-release && case " ${ID:-} ${ID_LIKE:-} " in *" rhel "*|*" fedora "*) echo rhel ;; *) echo debian ;; esac)"
 if [ "${os_family}" = rhel ]; then lua=lua; else lua=lua5.4; fi
-tools=("${lua}:lua5.4:lua" go:golang-go:golang gofmt:golang-go:golang strace:strace:strace)
+tools=("${lua}:lua5.4:lua" strace:strace:strace)
 missing_tools() {
     local tool package seen=" "
     for tool in "${tools[@]}"; do
@@ -98,7 +97,8 @@ stands_in() {  # whether the directory $1 holds such stand-ins and nothing else
         [ "${start}" = '#!' ] || return 1
     done
 }
-steps_path="$(dirname -- "$(command -v "${python}")")"
+# Go is the pinned release's, no host's (scripts/deepops/go_tool.py).
+steps_path="${PWD}/scripts/deepops/go:$(dirname -- "$(command -v "${python}")")"
 for tool in "${tools[@]}" uv; do
     found="$(command -v "${tool%%:*}")" || continue
     [[ ":${steps_path}:${system_path}:" == *":${found%/*}:"* ]] || steps_path+=":${found%/*}"
@@ -113,6 +113,8 @@ done
 [ -z "${left_out}" ] || echo "Left out of the steps' PATH (DEEPOPS_CHECK_PATH=DIR:... keeps those it names): ${left_out//:/ }"
 export DEEPOPS_CHECK_WRAPPERS="${wrappers}"
 export PATH="${wrappers:+${wrappers}:}${DEEPOPS_CHECK_PATH:+${DEEPOPS_CHECK_PATH}:}${steps_path}:${system_path}"
+# Each Python of a step asks the checkout for a module by its name (scripts/deepops/by_name).
+export PYTHONPATH="${PWD}/scripts/deepops/by_name"
 # Of a shell's variables they get those that name the account and its language, the check
 # and its tools, and no other: what a step is given is what its pass is kept under, so a
 # batch job's shell, a login's and a commit hook's give the same steps.
@@ -297,7 +299,7 @@ if ! "${fast}" && ! "${config_only}"; then
             "$2" roles/slurm/tests/job_submit_test.lua "$out"' _ "${python}" "${lua}"
     # The Slurm exporter is Go; nothing else would run its tests.
     step "Slurm exporter: gofmt, vet, tests" bash -c \
-        'cd roles/prometheus-slurm-exporter/files/exporter && test -z "$(gofmt -l .)" && go vet ./... && go test ./...'
+        'cd roles/prometheus-slurm-exporter/files/exporter && test -z "$("$(go env GOROOT)/bin/gofmt" -l .)" && go vet ./... && go test ./...'
 fi
 
 # Run them: each in the background with its own log, at most CHECK_JOBS at once.

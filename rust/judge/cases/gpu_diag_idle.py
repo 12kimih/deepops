@@ -422,7 +422,7 @@ def cases():
     add("metrics nobody may write", files={"prom": "x"})
     add("no place for what was said", files={"raw": "x"})
     look = '/usr/bin/mkdir state; printf "%s" "$HELD" >state/state.json.look.lock; (exec 9<>state/state.json.look.lock; /usr/bin/flock 9; : >held; while [ ! -e over ]; do sleep 0.02; done) & while [ ! -e held ]; do sleep 0.02; done; "$@"; s=$?; : >over; wait; exit $s'
-    add("another has the records for good", **held_by_another("state/state.json.lock", 100))
+    add("another has the records for good", **held_by_another("state/state.json.lock", 10))
     for args in (RUN, (*RUN, "--node", "gpu1"), (*RUN, "--dry-run"), ("publish", "config.json")):
         add(
             f"another look is under way: {' '.join(args)}",

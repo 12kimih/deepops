@@ -133,6 +133,18 @@ def server(per_gpu, gpus):
     }  # fmt: skip
 
 
+POLICIES = {}  # the variables, as text -> job_submit.lua over them
+
+
+def policy(variables):
+    """job_submit.lua over VARIABLES, rendered once for all the jobs a test gives it: a render
+    is half a second, a job a hundredth."""
+    key = repr(variables)
+    if key not in POLICIES:
+        POLICIES[key] = render(TEMPLATE, variables)
+    return POLICIES[key]
+
+
 def lua(value):
     if isinstance(value, dict):
         return "{" + ", ".join(f'["{k}"] = {lua(v)}' for k, v in value.items()) + "}"
@@ -147,7 +159,7 @@ class Share(unittest.TestCase):
         desc = {"script": "#!/bin/sh\n", "environment": {}, **desc} if batch else desc
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in {
-                "policy.lua": render(TEMPLATE, variables),
+                "policy.lua": policy(variables),
                 "driver.lua": DRIVER,
                 "job.lua": "return " + lua(desc),
             }.items():
