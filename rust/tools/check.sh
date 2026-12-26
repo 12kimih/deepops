@@ -8,6 +8,10 @@
 #   rust/tools/check.sh whole    the same for every program
 #   rust/tools/check.sh ready    says which programs run in Python by what differs from origin/main,
 #                                and warns of one the site runs in Rust; refuses nothing: seconds
+#   rust/tools/check.sh far [SECONDS [PROGRAM...]]   what no check runs, for a batch job (sbatch -c 48,
+#                                half an hour and SECONDS): the cases of these programs, or of each that
+#                                is judged as it is, with other values and in other zones, and the readers
+#                                fuzzed so long (900); records nothing, a find becomes a case
 # Where the host has no Rust toolchain a check says so and passes: the Python is what runs,
 # and CI has one. The toolchain is cargo on PATH, else the one DEEPOPS_RUST_TOOLCHAIN names (a
 # directory with rustup/ and cargo/ in it), by default ~/.cache/rust-toolchain.
@@ -111,8 +115,47 @@ judge | whole)
     } 2>&1 | tee -a "${run}/told"
     python3 tools/judged.py record "${run}"
     ;;
+far)
+    python="${JUDGE_PYTHON:-/usr/bin/python3}"
+    export JUDGE_JOBS="${JUDGE_JOBS:-$((3 * $(nproc)))}"
+    # Another day, other values; FAR_SHIFT makes those of a day again.
+    shift_by="${FAR_SHIFT:-$(($(date +%s) / 86400))}"
+    echo "far: the values of FAR_SHIFT=${shift_by}"
+    names=("${@:3}")
+    if [ "${#names[@]}" = 0 ]; then
+        # One whose port is behind its Python differs by that, which is known.
+        open="$([ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"; python3 tools/judged.py open)"
+        for path in judge/cases/[a-z]*.py; do
+            name="$(basename "${path}" .py)"
+            grep -qxF "${name}" <<<"${open}" || names+=("${name}")
+        done
+        echo "far: ${#names[@]} programs that are judged as they are; not these: ${open//$'\n'/ }"
+        if [ "${#names[@]}" = 0 ]; then
+            echo "far: nothing to run: judge them first (tools/check.sh judge), or name those to run" >&2
+            exit 2
+        fi
+    fi
+    cargo build --release --locked --quiet
+    export CLUSTER_TOOLS_BINARY="${CARGO_TARGET_DIR}/release/cluster-tools"
+    failed=0
+    "${python}" judge/judge.py run "${names[@]}" --shift "${shift_by}" || failed=1
+    # One zone with a summer time behind UTC, and one with quarters of an hour ahead of it.
+    for zone in America/New_York Pacific/Chatham; do
+        "${python}" judge/judge.py run "${names[@]}" --zone "${zone}" || failed=1
+    done
+    for seed in $(seq "${shift_by}" $((shift_by + 20))); do
+        "${python}" judge/judge.py probe --seed "${seed}" || failed=1
+    done
+    if cargo fuzz --version >/dev/null 2>&1; then
+        "${python}" fuzz/run.py "${CARGO_TARGET_DIR}/fuzz" "${2:-900}" || failed=1
+        "${python}" judge/judge.py probe --corpus "${CARGO_TARGET_DIR}/fuzz/corpus" || failed=1
+    else
+        echo "summary: nothing fuzzed, no cargo-fuzz on this host (cargo install cargo-fuzz --locked)"
+    fi
+    exit "${failed}"
+    ;;
 *)
-    sed -n '2,11s/^# \{0,1\}//p' tools/check.sh >&2
+    sed -n '2,15s/^# \{0,1\}//p' tools/check.sh >&2
     exit 2
     ;;
 esac

@@ -66,6 +66,15 @@ class ShowsNothing(unittest.TestCase):
         found = self.judged("print(1)", "print(2)", uncaught="x")
         self.assertEqual([kind for kind, _ in found], ["status", "stdout"])
 
+    def test_in_another_zone_a_case_is_compared_and_asked_no_more(self):
+        """Fourteen cases whose moment did not come there were told as differences at each far run."""
+        with mock.patch.object(self.runner, "zone", "America/New_York"):
+            for asked in ({"uncaught": "x"}, {"says": "never said"}):
+                with self.subTest(asked):
+                    self.assertEqual(self.judged("print(1)", **asked), [])
+                    found = self.judged("print(1)", "print(2)", **asked)
+                    self.assertEqual([kind for kind, _ in found], ["stdout"])
+
     def test_a_stand_in_that_fails_of_itself_is_not(self):
         for script in ("touch_nothing x\n", "cat gone.json\n", "exec cat gone.json\n", '. "./gone"\n'):
             with self.subTest(script):
@@ -203,6 +212,7 @@ class DeadFilesystems(unittest.TestCase):
     def test_a_guest_runs_them_alone_and_a_node_none(self):
         self.assertEqual(self.judged("--dead", guest=True)[:2], (0, ["gone"]))
         self.assertEqual(self.judged("--dead")[:2], (2, []))
+        self.assertEqual(self.judged("--dead", "--told", "x", guest=True)[:2], (2, []), "it keeps no record")
 
     def test_the_world_makes_none_outside_a_guest(self):
         with tempfile.TemporaryDirectory() as top, mock.patch.dict(os.environ):

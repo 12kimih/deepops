@@ -1,0 +1,47 @@
+# The readers of other programs' text under made-up input, by cargo-fuzz (libFuzzer): a package
+# of its own, as it is built with a sanitizer and by hand alone (tools/check.sh far).
+[package]
+name = "ct-fuzz"
+version = "0.0.0"
+edition = "2024"
+license-file = "../../LICENSE"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+ct-slurm = { path = "../crates/ct-slurm" }
+ct-text = { path = "../crates/ct-text" }
+libfuzzer-sys = "0.4"
+
+[workspace]
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true
+
+[[bin]]
+name = "json"
+path = "fuzz_targets/json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "slurm_text"
+path = "fuzz_targets/slurm_text.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "slurm_json"
+path = "fuzz_targets/slurm_json.rs"
+test = false
+doc = false

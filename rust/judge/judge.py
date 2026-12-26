@@ -7,10 +7,15 @@
                                      a case file): each must be caught by a case
     judge.py probe [--binary PATH] [--seed N]   the shared functions on made-up values
                                                 (judge/probe.py)
+    judge.py probe --corpus DIRECTORY           the same on what a fuzzer came to (judge/corpus.py)
 
 The cases with a filesystem that answers nothing (Host.dead, "dead" of a world) are left out and
 named: whoever is stuck there holds the machine. --dead runs them, and them alone, and only in a
 virtual machine, whose end is theirs (tests/lib/dead_mount.py).
+
+run and self take --shift N, which makes the cases' made-up values from other seeds, and --zone
+ZONE, in which the programs then run. What these find is a case to write down: no check runs them
+(rust/tools/check.sh far).
 
 One run of a program is compared whole: standard output, standard error, the exit status,
 the files it leaves (names, bytes, modes, links) and the programs it started with their
@@ -46,6 +51,7 @@ import io
 import multiprocessing
 import os
 import pty
+import random
 import re
 import select
 import shutil
@@ -71,6 +77,7 @@ from world import REFUSED, dead_mounts  # noqa: E402
 # The oldest Python the package supports: newer ones word some messages of argparse and json
 # otherwise.
 REFERENCE = "3.9"
+ZONE = "Asia/Seoul"
 NOW = 1798240000  # 2026-12-26 07:46:40 in Seoul
 LIMIT = 60  # seconds a program may take before it counts as hung
 # Written by the recording stand-ins below, beside the run's directory: no file of its own.
@@ -242,10 +249,10 @@ def reference():
 
 
 class Runner:
-    """Runs cases. LIB is the package's parent directory, another for a broken copy."""
+    """Runs cases in ZONE. LIB is the package's parent directory, another for a broken copy."""
 
-    def __init__(self, python, binary=None):
-        self.python, self.binary = python, binary
+    def __init__(self, python, binary=None, zone=ZONE):
+        self.python, self.binary, self.zone = python, binary, zone
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
         self.part = ""  # what the directories of its cases begin with, each right below TOP (world.py)
@@ -327,7 +334,7 @@ class Runner:
         # As every host has them; a case that has none, or broken ones, names another file.
         facts = place / "facts.json"
         facts.write_text('{"service_uids": []}\n')
-        env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": "Asia/Seoul",
+        env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": self.zone,
                "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(facts),
                "CLUSTER_TOOLS_USAGE_CONFIG": str(inside / "no-rules.json"), "JUDGE_CALLS": str(calls),
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE,
@@ -641,12 +648,15 @@ def judge(runner, case, place, ours, theirs, quiet=None):
     empty = [(who, why) for who, run in runs if (why := shows_nothing(case, run))]
     if empty:
         return [(NOTHING, f"the {who} run: {why}") for who, why in empty]
+    # In another zone the moment a case is made for may not come: what both did is compared there,
+    # and no more is asked of it.
+    asks = runner.zone == ZONE
     # The first run's alone: a second that does not say it differs, and is told as that.
     left = (content for _, content in old.files.values() if isinstance(content, bytes))
-    if case.says and case.says.encode() not in b"\n".join((old.stdout, old.stderr, *left)):
+    if asks and case.says and case.says.encode() not in b"\n".join((old.stdout, old.stderr, *left)):
         said = old.stderr.decode(errors="replace")[-300:]
         return [(NOTHING, f"the first run never says {case.says!r} (Case.says); it says: {said}")]
-    if case.uncaught and (old.status != 1 or not old.folded):
+    if asks and case.uncaught and (old.status != 1 or not old.folded):
         # What they left is told too: whether the two are equal is another question.
         unfit = f"no traceback, or the status {old.status}: Case.uncaught is not for this one"
         return [("status", unfit), *differences(old, new)]
@@ -654,7 +664,7 @@ def judge(runner, case, place, ours, theirs, quiet=None):
         quiet.append(case)
     if b"Traceback (most recent" in new.stderr and b"Traceback (most recent" not in old.stderr:
         return [(ENDED, ""), *differences(old, new)]
-    unused = [(who, line) for who, run in (("first", old), ("second", new)) for line in run.unused]
+    unused = [(who, line) for who, run in (("first", old), ("second", new)) for line in run.unused if asks]
     return differences(old, new) + [("host", f"the {who} run never came by {line!r}") for who, line in unused]
 
 
@@ -896,6 +906,19 @@ def prove(runner, modules, jobs, dead=False):
     return 1 if counted["MISSED"] or counted["did not run"] or not total else 0
 
 
+def shift_seeds(by):
+    """Every generator a case makes from a seed made from another, the same at each run of BY."""
+
+    class Shifted(random.Random):
+        def __new__(cls, seed=None):
+            return super().__new__(cls)
+
+        def __init__(self, seed=None):
+            super().__init__(None if seed is None else f"{seed} {by}")
+
+    random.Random = Shifted
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("action", choices=("run", "self", "prove", "probe"))
@@ -908,17 +931,28 @@ def main(argv=None):
     )
     parser.add_argument("--told", metavar="FILE", help="also write the counts of each file of cases there")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--corpus", metavar="DIRECTORY", help="probe: one of files to a target of rust/fuzz")
+    parser.add_argument("--shift", type=int, default=0, help="make the cases' values from other seeds")
+    parser.add_argument("--zone", default=ZONE, help=f"the time zone of the programs (default {ZONE})")
     parser.add_argument(
         "--dead",
         action="store_true",
         help="the cases with a dead filesystem alone, in a virtual machine alone",
     )
     args = parser.parse_args(argv)
+    if args.dead and args.told:
+        print(
+            "judge: the few cases of --dead are no judgement of a program, and keep no record",
+            file=sys.stderr,
+        )
+        return 2
     if args.dead and not dead_mounts().in_a_vm():
         print(
             "judge: --dead runs in a virtual machine alone: who is stuck there holds a node", file=sys.stderr
         )
         return 2
+    if args.shift:
+        shift_seeds(args.shift)
     python = reference()
     if not python:
         print(f"judge: no Python {REFERENCE} here ($JUDGE_PYTHON names one)", file=sys.stderr)
@@ -927,11 +961,15 @@ def main(argv=None):
         print("judge: --binary or $CLUSTER_TOOLS_BINARY names the built binary", file=sys.stderr)
         return 2
     if args.action == "probe":
+        if args.corpus:
+            import corpus
+
+            return corpus.main(python, Path(args.binary).with_name("ct-probe"), args.corpus)
         import probe
 
         return probe.main(python, Path(args.binary).with_name("ct-probe"), args.seed)
     names, unfit = fitting(named(args.programs))
-    runner = Runner(python, args.binary)
+    runner = Runner(python, args.binary, args.zone)
     if args.action == "prove":
         return prove(runner, programs(names), args.jobs, args.dead) or int(bool(unfit))
     theirs, has = runner.python_argv, None

@@ -174,6 +174,16 @@ Three parts of the judge are for what a run of one program with its files cannot
   a dead file server has compared nothing. `says="no answer within 20 s"` fails it unless the Python says
   those words, in an output or a file it leaves.
 
+**What no check runs.** The cases' made-up values come from fixed seeds and the programs run in one zone, so
+that a run can be had again; what lies outside is looked at by hand or in a job of some night, by
+`tools/check.sh far [SECONDS]` (`sbatch -c 48 -t 2:00:00`; half an hour and the seconds): every case with
+the values of another seed (`judge.py run --shift N`) and in two other zones (`--zone`), the shared
+functions with twenty more seeds, and the readers of Slurm's text and JSON fuzzed ([`fuzz/`](fuzz), with
+cargo-fuzz), whose inputs then go through both languages (`judge.py probe --corpus`). It records nothing.
+What it finds becomes a case, a value of the probe or a line of [Known differences](#known-differences). An
+input it calls slow is a host list whose brackets multiply to millions of names (`a[2-62]b[1,2[2-62]002]`):
+both languages make each one, the Python in more time.
+
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
 is not there) rather than playing a failure, or was given a made-up reply of Slurm's that lacks a field.
