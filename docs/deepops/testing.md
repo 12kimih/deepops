@@ -274,6 +274,24 @@ that reached for the host fails with the call and its caller. A test that needs
 containers goes through `tests/lib/containers.py`, which labels what it starts and
 refuses to touch anything else.
 
+### What a rule does while a source is silent
+
+A program that ends, removes, moves, cancels or refuses goes by what other things tell it: the
+directory, Slurm, Prometheus, logind, a file of its own. For each of them its tests answer one
+question: what does it do while that source is silent, slow, or answers for some only? Three
+answers are never one: the source says "none", it did not answer, and it cannot tell which. Where
+the program cannot know, it acts on nobody, says so in its journal and in a metric, and an alert
+names the host.
+
+The directory is the hard one. `getpwuid(3)`, `getent` and `nss_sss` itself say "no such account"
+for an account that never was and for everybody's while sssd is out of reach. An exemption is a
+list of logins, so an exempt administrator without a name was on no list, and
+`host_evidence` ended their processes (2026-12-26). Every rule passes `accounts.unnamed` now
+(`cluster_tools.forbidden`, `cluster_tools.ladder`).
+
+No comparison finds such a fault, as two versions of a program do the same wrong thing. It is found by
+reading what a rule decides by and asking the question of each.
+
 ### Secrets and site data
 
 [`scripts/deepops/sensitive_guard.py`](../../scripts/deepops/sensitive_guard.py) keeps
