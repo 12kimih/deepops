@@ -2,8 +2,9 @@
 # The pending updates and the component record as node_exporter metrics, the same on
 # every family (files/os-updates-metrics measures with the host's own package manager).
 #
-# A node image gets the record's units alone, published at each boot: its packages are
-# those its build installed and change at the next build, never on a node, and its nodes
+# A node image gets the record's units alone, published at each boot with its packages'
+# fingerprint (which build of the image a node runs): its packages are those its build
+# installed and change at the next build, never on a node, and its nodes
 # keep no package metadata to plan an upgrade from (tasks/main.yml masks the refresh).
 - name: Publish pending updates as metrics
   when: os_updates_metrics | bool
