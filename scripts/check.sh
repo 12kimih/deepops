@@ -49,7 +49,11 @@ missing_tools() {
 }
 if [ "${1:-}" = "--missing-tools" ]; then missing_tools; exit 0; fi
 fast=false
-[ "${1:-}" = "--fast" ] && fast=true
+# DEEPOPS_CHECK_WHOLE (scripts/deepops/land.py): a commit's hook runs everything, so its pass
+# is the push's too. DEEPOPS_CHECK_TREE: the tree object a hook's copy holds (pre-commit.sh),
+# which its git status cannot say. DEEPOPS_CHECK_SUMMARY: a file told how the run went. All
+# three are this run's, never a check's that a test of it starts.
+if [ "${1:-}" = "--fast" ] && [ -z "${DEEPOPS_CHECK_WHOLE:-}" ]; then fast=true; fi
 config_only=false
 [ "${1:-}" = "--config" ] && config_only=true
 
@@ -67,6 +71,8 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
     DEEPOPS_CHECK_UV=1 exec uv run --locked -- scripts/check.sh "$@"
 fi
 python=python3
+checked_tree="${DEEPOPS_CHECK_TREE:-}" summary="${DEEPOPS_CHECK_SUMMARY:-}"
+unset DEEPOPS_CHECK_WHOLE DEEPOPS_CHECK_TREE DEEPOPS_CHECK_SUMMARY
 
 # No step needs the libraries a login's modules put first (Lmod's LD_LIBRARY_PATH): each
 # program a step starts looked for its own in every one of those directories, three of four
@@ -298,7 +304,7 @@ fi
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
 # What a full pass would be recorded under, read before any step runs (a commit made
 # meanwhile is not what was checked).
-pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
+pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" "${checked_tree}" || true)"
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 # Never more than the host has cores: a step on each hardware thread runs little faster
 # in all, and whatever else the host does, niced against or not, shares its core with
@@ -586,6 +592,11 @@ for i in "${!names[@]}"; do
     fi
 done
 
+if [ -n "${summary}" ]; then
+    # seconds, steps run, steps cached, failed ones, the longest step that ran
+    printf '%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
+        "$(cat "${logs}"/*.time 2>/dev/null | sort -rn | head -1 | tr '\t' ' ')" >>"${summary}"
+fi
 if [ "${#failed[@]}" -gt 0 ]; then
     printf 'Failed: %s\n' "${failed[@]}" >&2
     [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
@@ -594,7 +605,7 @@ fi
 echo "All checks passed ($((SECONDS - started))s): $((${#names[@]} - cached)) ran, ${cached} cached."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.
-if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then
+if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" "${checked_tree}" || true)" ]; then
     pass_file="$(check_pass_file "${pass_key}")"
     mkdir -p "$(dirname "${pass_file}")"
     date -Is >"${pass_file}"

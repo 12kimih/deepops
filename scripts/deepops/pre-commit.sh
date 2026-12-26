@@ -25,6 +25,7 @@ scratch_dir work hook
 on_exit 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"'
 export_tree "${repo}" "${tree}" "${work}/tree"
 cd "${work}/tree"
+export DEEPOPS_CHECK_TREE="${tree}"  # what a whole check's pass is recorded under (check.sh)
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,
 # every file is checked.
 if [ "${#files[@]}" -gt 0 ]; then args=(--files "${files[@]}"); else args=(--all-files); fi

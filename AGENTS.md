@@ -208,6 +208,10 @@ Commit messages follow one standard, checked on commit and push
 (`scripts/deepops/commit_message.py`): a `<type>(<scope>): <summary>` subject of at
 most 72 characters, a blank line, a body wrapped at 72, plain ASCII.
 
+One command from edits to main: `uv run scripts/deepops/land.py -m MESSAGE PATH...` commits
+with the hooks, checks (in a batch job where there are any), rebases and pushes through
+`scripts/push.sh`; `docs/deepops/testing.md`, Linting. By hand:
+
 Run before pushing: `scripts/check.sh` (every check CI runs; the pre-commit hook
 runs `scripts/check.sh --fast`). `scripts/push.sh` rebases onto origin/main, runs the
 full check and pushes; worktrees push one at a time in the order they came (each checked once, on what it is pushed onto; the pushes waiting behind the first are checked and pushed with it, one check for all), and a push whose base moved meanwhile is checked again first. Public CI runs lint,

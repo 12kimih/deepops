@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Check and push this checkout's commits to origin's main; what is pushed is what was checked.
 #   scripts/push.sh            rebase onto origin/main, run scripts/check.sh, push
+#   scripts/push.sh --check    the rebase and the check alone: what it proves the push of the
+#                              same tree does not run again (scripts/deepops/land.py: in a
+#                              batch job, where the CPUs are)
 #   (DEEPOPS_CONFIG_DIR: the site config checkout, checked at its origin's main; by
 #   default the checkout's config/, else the clone's; none: check without a site config)
 #
@@ -24,6 +27,12 @@
 # check then run again, so what is pushed is always what was checked.
 set -euo pipefail
 
+check_only=""
+case "${1:-}" in
+    "") ;;
+    --check) check_only=1 ;;
+    *) echo "push.sh: unknown argument ${1}; see its head" >&2; exit 2 ;;
+esac
 cd "$(git rev-parse --show-toplevel)"
 remote=origin
 # Every rebase here keeps merges (--rebase-merges): an integration branch that merged
@@ -389,8 +398,10 @@ fi
 # Only a commit whose tree passed the full check takes a place in the queue: one that
 # fails would otherwise fail there, with every push behind it waiting (an urgent push
 # is checked at the head instead). The check runs here, in a slot of the commit hooks'.
-# DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts).
-if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
+# DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts);
+# DEEPOPS_PUSH_GATE=passed checks nothing here: a tree with no pass ends it (status 75), for
+# land.py to have it checked elsewhere.
+if [[ -n "${check_only}" || ( -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ) ]]; then
     # Rebased first: a conflict with main is found now, not at the head of the queue
     # after a whole check (2026-12-07), and the tree checked is the one to be pushed.
     fetch .
@@ -410,7 +421,10 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
     tree="$(git rev-parse 'HEAD^{tree}')"
     passed="$(ls "$(dirname "$(check_pass_file x)")/${tree}-"* 2>/dev/null | head -1 || true)"
     if [[ -n "${passed}" ]]; then
-        echo "push.sh: this tree passed the full check at $(cat "${passed}"); queueing" >&2
+        echo "push.sh: this tree passed the full check at $(cat "${passed}"); $([[ -n "${check_only}" ]] && echo nothing to check || echo queueing)" >&2
+    elif [[ "${DEEPOPS_PUSH_GATE:-1}" == passed ]]; then
+        echo "push.sh: no full check has passed on this tree; not queued" >&2
+        exit 75
     else
         echo "push.sh: no full check has passed on this tree; checking it before it joins the queue" >&2
         # With the config the queue's check reads (its origin's main and the checkout's
@@ -425,6 +439,7 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
         fi
         drop_config_tree
     fi
+    [[ -z "${check_only}" ]] || exit 0
 fi
 
 # This push's place in the queue: a ticket named by when it came, so the oldest is first
