@@ -549,7 +549,9 @@ impl Parser {
             let [places, _] = &mut entries;
             places.push((2, words, ""));
             places.extend(
+                // One without a help is named above, among the choices, alone.
                 subs.iter()
+                    .filter(|(_, help, _)| !help.is_empty())
                     .map(|(word, help, _)| (4, (*word).to_owned(), *help)),
             );
         }

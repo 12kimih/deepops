@@ -4,7 +4,9 @@
      path FROM TO            what is opened or started at FROM, or below it, is at TO instead
                              (/proc/self/mounts, /etc/login.defs, a command by its whole path)
      owner INODE UID         who owns an inode
-     device INODE            the inode is on another filesystem
+     device INODE            the inode is on another filesystem; with MAJ:MIN after it, on
+                             that device
+     changed INODE SECONDS   when the inode last changed, which nobody can set
      space SIZE BLOCKS FREE AVAILABLE    what statvfs says; `space ERRNO`: it fails so
      passwd FILE, group FILE the accounts and groups, and no others
      euid UID                who the program runs as
@@ -37,6 +39,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #define RULES 4096
@@ -156,7 +159,13 @@ static int changed(struct stat *st, int done) {
     if (done || !count) return done;
     struct rule *r = of_inode("owner", st->st_ino);
     if (r) st->st_uid = (uid_t)strtoul(r->word[2], NULL, 10);
-    if (of_inode("device", st->st_ino)) st->st_dev++;
+    struct rule *disk = of_inode("device", st->st_ino), *change = of_inode("changed", st->st_ino);
+    unsigned major, minor;
+    if (disk && disk->word[2] && sscanf(disk->word[2], "%u:%u", &major, &minor) == 2)
+        st->st_dev = makedev(major, minor);
+    else if (disk)
+        st->st_dev++;
+    if (change) st->st_ctim = (struct timespec){.tv_sec = atol(change->word[2])};
     return done;
 }
 
@@ -190,7 +199,10 @@ int statx(int fd, const char *restrict path, int flags, unsigned mask, struct st
     if (done || !count) return done;
     struct rule *r = of_inode("owner", x->stx_ino);
     if (r) x->stx_uid = (unsigned)strtoul(r->word[2], NULL, 10);
-    if (of_inode("device", x->stx_ino)) x->stx_dev_minor++;
+    struct rule *disk = of_inode("device", x->stx_ino), *change = of_inode("changed", x->stx_ino);
+    if (disk && !(disk->word[2] && sscanf(disk->word[2], "%u:%u", &x->stx_dev_major, &x->stx_dev_minor) == 2))
+        x->stx_dev_minor++;
+    if (change) x->stx_ctime = (struct statx_timestamp){.tv_sec = atol(change->word[2])};
     return done;
 }
 

@@ -64,6 +64,15 @@ say([[s.st_uid, s.st_dev] for s in seen])
         self.assertEqual(self.used, [0, 1])
         self.assertEqual(self.python(code), [[st.st_uid, st.st_dev]] * 4)
 
+    def test_a_disk_of_a_number_and_the_time_of_a_change(self):
+        path = self.dir / "x"
+        path.write_text("")
+        inode, written = path.stat().st_ino, path.stat().st_mtime
+        code = f"st = os.stat({str(path)!r}); say([os.major(st.st_dev), os.minor(st.st_dev), st.st_ctime, st.st_mtime])"
+        lines = (f"device\t{inode}\t8:300", f"changed\t{inode}\t1700000000")
+        self.assertEqual(self.python(code, *lines), [8, 300, 1700000000, written])
+        self.assertEqual(self.used, [0, 1])
+
     def test_a_chown_is_written_down_and_never_made(self):
         for name in "abc":
             (self.dir / name).touch()

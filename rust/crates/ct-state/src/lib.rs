@@ -314,10 +314,14 @@ fn private_parent(path: &Path) -> Result<(), Error> {
     else {
         return Ok(());
     };
-    let made = fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory);
+    // The directory itself is private; those above it are made as any other.
+    let above = directory.parent().unwrap_or(directory);
+    let made = fs::create_dir_all(above).and_then(|()| {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)
+    });
     made.map_err(|error| Error::File(Failure::file(directory, error)))
 }
 

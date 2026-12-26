@@ -418,7 +418,7 @@ class World:
         while True:
             asked, sender = server.recvfrom(65536)
             with self.lock, open(log, "a") as f:
-                f.write(f"{len(asked)} bytes\n")
+                f.write(asked.hex() + "\n")
             one = answers[min(number, len(answers) - 1)]
             number += 1
             if one:
