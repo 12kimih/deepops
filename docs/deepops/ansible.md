@@ -160,6 +160,16 @@ shows what it would remove, write or install, never only that it would. Files ar
 found through `find_present` (rule 25): a path not on the host (a directory this run
 would make, a component a host never had) is an empty directory, not a warning.
 
+A path a site may keep on a share (the software tree, homes, the scratch space, an archive)
+is never the first thing a role looks at. A `stat`, `[ -e ]`, `realpath` or `findmnt
+--target` below a hard NFS mount whose server is gone does not return, and no module has a
+time of its own. `path_filesystem` (`plugins/action`) tells where a path is from the mount
+table alone, and with `answering: true` asks the share itself for 20 seconds: the task then
+fails, naming the share, before anything below it is touched. The programs of
+`roles/cluster_tools_lib` ask the same way (`cluster_tools/shares.py`), and the component
+record asks for the items it is given. `tests/path-filesystem` fails on a role that works
+below such a path without asking and on any `findmnt --target`.
+
 Every package is installed through `repo_package` (`plugins/action`, rule 35): apt or
 dnf with their own arguments (`use: apt` or `use: dnf`; without it the host's package
 manager, as `ansible.builtin.package` picks it). Under `--check` a repository the same run

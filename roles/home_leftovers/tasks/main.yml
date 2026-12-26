@@ -12,6 +12,11 @@
       {{ ansible_play_hosts_all | length }} hosts: limit it to the one host whose homes it reads.
     quiet: true
 
+- name: Require the homes' filesystem to answer
+  path_filesystem:
+    paths: ["{{ people_home_root }}"]
+    answering: true
+
 - name: Find what the rules match in each person's home
   home_leftovers:
     rules: "{{ _home_leftovers_rules }}"

@@ -17,6 +17,15 @@
       dest: "{{ slurm_backup_script }}"
       module: cluster_tools.slurm_backup
 
+- name: Require each destination's filesystem to answer
+  path_filesystem:
+    paths: ["{{ item.path }}"]
+    answering: true
+  delegate_to: "{{ item.prepare_host | default(inventory_hostname) }}"
+  loop: "{{ slurm_backup_destinations }}"
+  loop_control:
+    label: "{{ item.path }}"
+
 # A destination on an NFS export with root_squash cannot be created by this host's
 # root, so its directory is made on the export's server, owned by the writer.
 - name: Create each destination directory

@@ -12,6 +12,11 @@
       (package_mirror_repos).
     quiet: true
 
+- name: Require the mirror's storage to answer
+  path_filesystem:
+    paths: ["{{ package_mirror_root }}"]
+    answering: true
+
 # The storage is the site's: a missing parent is an unmounted file system, never one to
 # make on the root disk.
 - name: Look for the mirror directory's parent

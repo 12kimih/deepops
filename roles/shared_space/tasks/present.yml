@@ -21,6 +21,11 @@
     local_accounts: "{{ _shared_space_account }}"
     local_accounts_groups: "{{ _shared_space_groups }}"
 
+- name: Require the shared space's filesystem to answer
+  path_filesystem:
+    paths: ["{{ shared_space_root }}"]
+    answering: true
+
 - name: Create the shared space
   ansible.builtin.file:
     path: "{{ shared_space_root }}"

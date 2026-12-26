@@ -26,6 +26,11 @@
     quiet: true
   when: not ansible_check_mode
 
+- name: Require the scratch filesystem to answer
+  path_filesystem:
+    paths: ["{{ scratch_space_root }}"]
+    answering: true
+
 - name: Make the scratch space's top directory
   ansible.builtin.file:
     path: "{{ scratch_space_root }}"

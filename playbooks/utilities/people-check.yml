@@ -42,6 +42,11 @@
       delay: 10
       ignore_errors: true  # said below, with everything else that is missing
 
+    - name: Require the filesystems of their directories to answer
+      path_filesystem:
+        paths: "{{ [people_home_root] + (people_data_dirs | list) }}"
+        answering: true
+
     - name: Look for their directories
       ansible.builtin.stat:
         path: "{{ item.1 }}/{{ item.0 }}"

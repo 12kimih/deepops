@@ -57,6 +57,11 @@
   vars:
     local_accounts: "{{ _easybuild_accounts }}"
 
+- name: Require EasyBuild's trees to answer
+  path_filesystem:
+    paths: ["{{ easybuild_prefix }}", "{{ _easybuild_account.home }}", "{{ sm_module_path }}"]
+    answering: true
+
 # Only the account's home and EasyBuild's own prefix are the account's, never more of
 # the shared tree; EasyBuild creates what it needs below them.
 - name: Give the build account its home and prefix

@@ -61,6 +61,11 @@
           The configured mount must already be mounted as NFS here, or exported by this host;
           this playbook never mounts or exports storage.
 
+    - name: Require the shared storage to answer
+      path_filesystem:
+        paths: ["{{ model_cache_mount }}"]
+        answering: true
+
     - name: Inspect cache directories without following symlinks
       become: true
       become_user: "{{ model_cache_owner }}"

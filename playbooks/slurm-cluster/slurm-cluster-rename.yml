@@ -54,6 +54,11 @@
   roles:
     - role: slurm_paths
   tasks:
+    - name: Require the state directory's filesystem to answer
+      path_filesystem:
+        paths: ["{{ slurm_state_save_location }}"]
+        answering: true
+
     - name: Read the name the controller's state belongs to
       ansible.builtin.slurp:
         src: "{{ slurm_state_save_location }}/clustername"
