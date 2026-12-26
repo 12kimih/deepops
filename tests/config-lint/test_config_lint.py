@@ -387,6 +387,23 @@ class Copies(Configs):
         parts = re.search(r"for part in ([\w ]+?) ; do", setup).group(1).split()
         self.assertEqual(tuple(parts), cl.INVENTORY_DIR)
 
+    def test_setup_hands_the_shells_proxy_to_what_it_runs_as_root(self):
+        # It read a tracked file the documents said to edit, and sync.py leaves a clone
+        # with an edited file where it is.
+        setup = (ROOT / "scripts/setup.sh").read_text()
+        block = re.search(r"^PROXY=\(\)$.*?^as_sudo\(\) \{$.*?^\}$", setup, re.M | re.S).group(0)
+        for env, said in (
+            ({"https_proxy": "http://p:1"}, "-H env https_proxy=http://p:1 apt x y"),
+            ({}, "apt x y"),
+        ):
+            with self.subTest(env=env):
+                out = subprocess.run(
+                    ["bash", "-euc", f"sudo() {{ echo \"$*\"; }}\n{block}\nas_sudo apt 'x y'"],
+                    capture_output=True, text=True, check=True, timeout=bounds.CHILD,
+                    env={"PATH": os.environ["PATH"], **env},
+                ).stdout.strip()  # fmt: skip
+                self.assertEqual(out, said)
+
     def test_a_tool_reads_the_site_file_else_config_example(self):
         with tempfile.TemporaryDirectory() as site:
             (Path(site) / "helm").mkdir()
