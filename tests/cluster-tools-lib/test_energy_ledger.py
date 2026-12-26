@@ -294,6 +294,19 @@ class Report(unittest.TestCase):
         self.assertEqual({r["lab"]: r["direct_kwh"] for r in model["labs"]}, {"A": 4.0, "B": 6.0})
         self.assertEqual(model["charged_by_rating_kwh"], 4.0)
 
+    def test_only_the_minutes_not_measured_are_charged_by_the_rating(self):
+        """Six minutes without a sample had a lab pay the ratings of the whole day, three
+        times what its idle nodes had drawn in the rest of it."""
+        runs = [run(1, 0, 10, ["c1"], 100, user="a1"), run(2, 0, 4, ["c1"], 0, user="b1")]
+        wall = {"c1": [100.0] * 4 + [None] * 3 + [100.0] * 3}
+        led = day(runs, wall, compute_nodes=["c1"])
+        led.update(groups={"a1": "A", "b1": "B"}, labs_active=["A", "B"])
+        model = el.report({self.D1: led}, config())
+        direct = {r["lab"]: r["direct_kwh"] for r in model["labs"]}
+        self.assertAlmostEqual(direct["A"], kwh(100, 7) + kwh(400, 3), places=5)
+        self.assertAlmostEqual(model["charged_by_rating_kwh"], kwh(400, 3), places=5)
+        self.assertEqual(job(led, 2)["unmeasured_rated_kwh"], 0.0, "it had ended before the gap")
+
     def test_the_excluded_logins_runs_are_the_pools(self):
         model = el.report({self.D1: ledger(jobs=[row("a1", 4.0), row("b1", 6.0)])}, config(), {"b1"})
         self.assertEqual(model["pool"]["maintenance_kwh"], 6.0)

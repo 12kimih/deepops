@@ -49,7 +49,7 @@ max_gap_minutes or shorter, a gap at the day's edge from the minutes beyond it t
 one is not guessed: its energy goes to no one and
 the day is marked incomplete (with the minutes missing per node; those only the measured
 figure lacks, measured_incomplete, are apart, for no bill uses it). The report charges a
-run on such a node its rated figure instead (charged()) and says how much that was. A node whose GPUs
+run its rated figure for those minutes alone (charged()) and says how much that was. A node whose GPUs
 report nothing has no measured figure that day (rated and allocated stand).
 
 The ledger is one JSON file per day under dir/days, replaced whole by a re-run (a day
@@ -321,6 +321,7 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
                 "account": r["account"], "partition": r["partition"], "reservation": r["reservation"],
                 "maintenance": bool(is_maintenance(r)), "nodes": r["nodes"], "cpus": r["cpus"], "gpus": r["gpus"],
                 "seconds": 0, "measured_j": 0.0, "measured_gpu_j": 0.0, "rated_j": 0.0, "allocated_j": 0.0,
+                "unmeasured_rated_j": 0.0,
                 "measured_complete": True, "allocated_complete": True,
             }  # fmt: skip
         return rows[k]
@@ -359,8 +360,9 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
                 rec["rated_j"] += (gpus_n * gw + cpus * cw) * overlap
             w = watts[i]
             if w is None:
-                for r, *_ in active:
+                for r, overlap, cpus, gpus_n in active:
                     row_of(r)["allocated_complete"] = row_of(r)["measured_complete"] = False
+                    row_of(r)["unmeasured_rated_j"] += (gpus_n * gw + cpus * cw) * overlap
                 continue
             e = w * MINUTE
             out["wall_j"] += e
@@ -496,11 +498,21 @@ def lab_of(job, groups):
     return job["account"] or UNASSIGNED
 
 
+def by_rating(job):
+    """What a run is charged by its ratings: the minutes its nodes were not measured. A day
+    computed before they were kept apart gives the whole of it."""
+    if job.get("allocated_complete", True):
+        return 0.0
+    return job.get("unmeasured_rated_kwh", job["rated_kwh"])
+
+
 def charged(job):
-    """A run's own energy in the report: its allocated figure, or where its nodes were not
-    measured the whole time, the rated one, which needs no measurement. Nothing instead
-    would let whoever ran while the monitoring was away go free."""
-    return job["allocated_kwh"] if job.get("allocated_complete", True) else job["rated_kwh"]
+    """A run's own energy in the report: its allocated figure, and its rated one for the
+    minutes its nodes were not measured, which needs no measurement. Nothing for them would
+    let whoever ran while the monitoring was away go free."""
+    if "unmeasured_rated_kwh" in job or job.get("allocated_complete", True):
+        return job["allocated_kwh"] + by_rating(job)
+    return by_rating(job)
 
 
 def report(days, cfg, exclude=()):
@@ -542,7 +554,7 @@ def report(days, cfg, exclude=()):
                 continue
             rec = lab(lab_of(job, led.get("groups")))
             rec["direct"] += charged(job)
-            rated_for += 0.0 if job.get("allocated_complete", True) else job["rated_kwh"]
+            rated_for += by_rating(job)
             rec["measured"] += job["measured_kwh"]
             rec["rated"] += job["rated_kwh"]
         active = led.get("labs_active") or []

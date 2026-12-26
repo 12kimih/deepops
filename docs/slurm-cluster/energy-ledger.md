@@ -93,8 +93,10 @@ A minute without a sample is interpolated between its neighbours when the gap is
 `energy_ledger_max_gap_minutes` (5) or shorter; one at midnight has its neighbours in the
 day before or after. A longer gap is not guessed: its energy
 goes to no one and the day is marked incomplete, with the minutes missing per node. The
-report charges a run whose nodes were not measured the whole time its rated figure
-instead, and says how many kWh that was. A
+report charges a run its rated figure for the minutes its nodes were not measured, beside
+its allocated one for those that were, and says how many kWh the ratings gave. (A day
+computed before these minutes were kept apart gives such a run its rated figure for the
+whole day; computed again it does not.) A
 GPU node whose GPU metrics are missing has no measured figure that day; the rated and
 allocated figures stand. A GPU run that no GPU names as its own (the mapping above is
 missing) is marked as well. Neither makes the day incomplete, since no bill uses the
