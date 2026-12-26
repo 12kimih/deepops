@@ -96,7 +96,8 @@ _host_baseline_sysctl_changed:
 # checked against that digest; $1 to $4 are the line's fields. apt is told to fetch as
 # root: the directory is root's own, and left to its sandbox user it cannot write there
 # and warns at every run. The archive keeps a release's first version and its newest update
-# alone (apt-cache madison lists them), so a host an update behind asks for one that is
+# alone (apt-cache madison lists them), and a dnf repository the current minor release's
+# (dnf repoquery --showduplicates), so a host an update behind asks for one that is
 # gone: each version there is tried, the installed one first, until its file has the
 # digest, which is what makes it the file the host was shipped. rpm records sha256 on Rocky Linux 9 and 10 (md5 is dpkg's);
 # rpm2archive - reads the package on stdin and writes its files as a gzip tar archive on
@@ -112,9 +113,13 @@ _host_baseline_sysctl_fetch:
     done;
     test -n "${found:-}" || { echo "no version of $1 in the archive ships $2 as $3 did; upgrade $1 first" >&2; exit 1; }
   RedHat: >-
-    dnf download -q --destdir . "$3" >/dev/null;
-    rpm2archive - < ./*.rpm | tar -xzO ".$2" > shipped;
-    test "$(sha256sum < shipped | cut -d' ' -f1)" = "$4"
+    for v in "$3" $(dnf -q repoquery --showduplicates --queryformat '%{name}-%{version}-%{release}.%{arch}' "$1" | grep -vxF -- "$3" | sort -ru); do
+    rm -f ./*.rpm;
+    dnf download -q --destdir . "$v" >/dev/null || continue;
+    rpm2archive - < ./*.rpm | tar -xzO ".$2" > shipped || continue;
+    if test "$(sha256sum < shipped | cut -d' ' -f1)" = "$4"; then found=$v; break; fi;
+    done;
+    test -n "${found:-}" || { echo "no version of $1 in the repositories ships $2 as $3 did; upgrade $1 first" >&2; exit 1; }
 # The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>
 # .conf (tasks_from: sysctl): removed once every setting there is set the same in the
 # role's file, so only the role's own earlier file goes, never a site's of that name. The
