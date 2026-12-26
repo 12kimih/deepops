@@ -38,17 +38,18 @@ PEM = re.compile(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", 
 UTC_TIME, GENERALIZED_TIME = 0x17, 0x18
 
 
-def _item(der, pos):
-    """The DER element at POS: (tag, content start, content end)."""
-    if pos + 2 > len(der):
+def _item(der, pos, end):
+    """The DER element at POS of the one that ends at END: (tag, content start, content
+    end)."""
+    if pos + 2 > end:
         raise ValueError("truncated DER")
     tag, length, pos = der[pos], der[pos + 1], pos + 2
     if length & 0x80:
         n = length & 0x7F
-        if not 1 <= n <= 4 or pos + n > len(der):
+        if not 1 <= n <= 4 or pos + n > end:
             raise ValueError("unsupported DER length")
         length, pos = int.from_bytes(der[pos : pos + n], "big"), pos + n
-    if pos + length > len(der):
+    if pos + length > end:
         raise ValueError("truncated DER")
     return tag, pos, pos + length
 
@@ -69,22 +70,22 @@ def _time(tag, text):
 def not_after(der):
     """A DER certificate's notAfter, Unix seconds: Certificate, tbsCertificate, then past
     the optional [0] version, serialNumber, signature and issuer to validity."""
-    tag, start, _ = _item(der, 0)
+    tag, start, whole = _item(der, 0, len(der))
     if tag != 0x30:
         raise ValueError("not a certificate")
-    tag, pos, _ = _item(der, start)
+    tag, pos, signed = _item(der, start, whole)
     if tag != 0x30:
         raise ValueError("not a certificate")
-    tag, _, end = _item(der, pos)
+    tag, _, end = _item(der, pos, signed)
     if tag == 0xA0:  # version
-        tag, _, end = _item(der, end)
+        tag, _, end = _item(der, end, signed)
     for _field in ("signature", "issuer"):  # past serialNumber, then these
-        tag, _, end = _item(der, end)
-    tag, validity, _ = _item(der, end)
+        tag, _, end = _item(der, end, signed)
+    tag, validity, validity_end = _item(der, end, signed)
     if tag != 0x30:
         raise ValueError("no validity")
-    _, _, before_end = _item(der, validity)
-    tag, start, end = _item(der, before_end)
+    _, _, before_end = _item(der, validity, validity_end)
+    tag, start, end = _item(der, before_end, validity_end)
     return _time(tag, der[start:end])
 
 

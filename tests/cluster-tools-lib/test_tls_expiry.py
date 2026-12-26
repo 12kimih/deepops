@@ -111,7 +111,22 @@ class Expiry(unittest.TestCase):
             self.assertEqual(te.main([str(declared), str(self.dir / "out.prom")]), 1)
 
 
+def der(tag, *parts):
+    """A DER element of PARTS."""
+    content = b"".join(parts)
+    return bytes([tag, len(content)]) + content
+
+
 class Der(unittest.TestCase):
+    def test_an_element_ends_within_the_one_it_is_in(self):
+        times = der(0x17, b"260101000000Z"), der(0x17, b"270101000000Z")
+        fields = der(0x02, b"\x01"), der(0x30), der(0x30)
+        self.assertEqual(te.not_after(der(0x30, der(0x30, *fields, der(0x30, *times)))), 1798761600)
+        # A validity that ends after its first time: the second is the next field's.
+        damaged = der(0x30, der(0x30, *fields, der(0x30, times[0]), times[1]))
+        with self.assertRaisesRegex(ValueError, "truncated DER"):
+            te.not_after(damaged)
+
     def test_damage_is_a_value_error(self):
         for der in (b"", b"\x30", b"\x30\x85\x00\x00\x00\x00\x01", b"\x02\x01\x00"):
             with self.assertRaises(ValueError):
