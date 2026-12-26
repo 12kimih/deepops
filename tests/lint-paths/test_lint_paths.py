@@ -2,6 +2,7 @@
 
 import collections
 import inspect
+import json
 import os
 import subprocess
 import sys
@@ -123,6 +124,32 @@ class Once(unittest.TestCase):
 
         self.assertIn("runtime.has_playbook(", inspect.getsource(HandleChildren))
         self.assertIn("basedir", inspect.signature(Runtime.has_playbook).parameters)
+
+    def test_its_questions_of_ansible_are_answered_as_ansibles_commands_do(self):
+        """Three starts of Ansible in each of 420 parts, two fifths of a small one's time."""
+        code = (
+            "import json, sys; sys.path.insert(0, 'scripts/deepops'); import ansible_lint\n"
+            "from ansible_compat.config import AnsibleConfig; from ansible_compat.runtime import Runtime\n"
+            "import ansible_compat.config\n"
+            "def said():\n"
+            "    r = Runtime()\n"
+            "    names = json.loads(r.run(['ansible-doc', '--json', '-l', '-t', 'become']).stdout)\n"
+            "    return [str(r.version), sorted(names), {k: str(v) for k, v in r.config.data.items()}]\n"
+            "theirs = said(); ansible_lint.ask_here(Runtime, AnsibleConfig)\n"
+            "def none(*a, **k): raise AssertionError(a)\n"
+            "ansible_compat.config.subprocess.run = ansible_compat.config.subprocess.Popen = none\n"
+            "print(json.dumps([theirs, said()]))"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, env=unrecorded.env()
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        theirs, ours = json.loads(done.stdout.splitlines()[-1])
+        for answers in (theirs, ours):
+            answers[2].pop("DEFAULT_LOCAL_TMP")  # each process's own
+        self.assertGreater(len(theirs[2]), 100)
+        self.assertIn("ansible.builtin.sudo", theirs[1])
+        self.assertEqual(ours, theirs)
 
     def test_what_it_finds_fails_as_ansible_lints_own_run_does(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "playbooks") as d:
