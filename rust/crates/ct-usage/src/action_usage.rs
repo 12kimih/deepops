@@ -1,9 +1,12 @@
 //! `usage actions`: what the cluster's rules did to a person lately, how often and when last.
 //!
 //! With --brief the lines a login prints: nothing when no rule acted, and nothing either when
-//! anything fails or Prometheus is slow, so a login never waits on it or fails for it.
+//! anything fails or they are not there within half a second, however many questions that takes,
+//! so a login never waits on it or fails for it.
 
 use std::process::ExitCode;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use ct_cli::{Args, Command, Opt, run_main};
@@ -28,7 +31,8 @@ use crate::rules;
 use crate::usage::{Context, JSON_NOTE, LANGUAGE};
 
 const NAME: &str = "usage actions";
-const BRIEF_TIMEOUT: Duration = Duration::from_secs(1);
+/// All that --brief may take. The login's own wait ends what is stuck in the kernel.
+const BRIEF_LIMIT: Duration = Duration::from_millis(500);
 
 pub fn command() -> Command {
     let options = vec![
@@ -193,10 +197,21 @@ fn document(record: Option<&Record>, user: &str, now: f64) -> Json {
 
 /// The lines of a login; any failure is none.
 fn brief(site: Site, args: &Args, theme: &Theme) -> Option<String> {
-    let context = Context::of(site, args.text("user"), Some(BRIEF_TIMEOUT)).ok()?;
+    let context = Context::of(site, args.text("user"), Some(BRIEF_LIMIT)).ok()?;
     let now = time::now();
     let record = Record::read(context.prometheus.as_ref()?, &context.user, now).ok()??;
     Some(record.brief(theme, now))
+}
+
+/// What some work gives; None where it takes longer than the limit.
+fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, receiver) = mpsc::channel();
+    let work = move || drop(sender.send(work()));
+    thread::Builder::new().spawn(work).ok()?;
+    receiver.recv_timeout(limit).ok()
 }
 
 fn show(site: Site, args: &Args, theme: &Theme) -> Result<u8, Failure> {
@@ -228,7 +243,10 @@ pub fn main(words: Vec<String>) -> ExitCode {
         let site = Site::load();
         let (args, theme) = command().parse(&site, words)?;
         if args.on("brief") {
-            output::write(&brief(site, &args, &theme).unwrap_or_default())?;
+            // On a thread of its own, left behind when it is late: whatever it waits for, the
+            // resolver too, the program ends.
+            let lines = within(BRIEF_LIMIT, move || brief(site, &args, &theme));
+            output::write(&lines.flatten().unwrap_or_default())?;
             return Ok(OK);
         }
         show(site, &args, &theme)

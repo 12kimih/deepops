@@ -3,7 +3,10 @@
   hosts: all
   become: true
   tasks:
-    - name: Ensure apt cache is updated
+    # The image is older than the archive: nscd, which ypbind-mt recommends, brings the libc6 of its
+    # own version, and a role never upgrades that on a host (quiet_install refuses).
+    - name: Bring the host up to date, as a maintained one is
       ansible.builtin.apt:
         update_cache: true
+        upgrade: dist
       when: ansible_facts.distribution == "Ubuntu"

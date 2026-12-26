@@ -6,15 +6,21 @@ prints, nothing when no rule acted, and nothing either when Prometheus fails."""
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-LIBRARY = Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"
+ROOT = Path(__file__).resolve().parents[2]
+LIBRARY = ROOT / "roles/cluster_tools_lib/files"
 sys.path.insert(0, str(LIBRARY))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import bounds  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
 from cluster_tools import action_usage, actions, i18n, notices, prom, rules, slack  # noqa: E402
 
 DAY = 86400
@@ -175,6 +181,47 @@ class UsageActionsTests(unittest.TestCase):
         self.assertEqual(self.run_brief(FakeProm(0, {}, {})), (0, ""))
         self.assertEqual(self.run_brief(FakeProm(7 * DAY, {}, {}, fail=True)), (0, ""))
         self.assertEqual(self.run_brief(None), (0, ""))
+
+    def test_a_login_waits_a_limit_for_all_the_questions_together(self):
+        """Each of the three questions had its own second: a slow Prometheus held a login 3 s."""
+
+        class Slow(FakeProm):
+            def query(self, *args, **kwargs):
+                time.sleep(1)
+                return super().query(*args, **kwargs)
+
+        slow = Slow(7 * DAY, {"gpu-idle": 2}, {"gpu-idle": NOW - 60})
+        with mock.patch.object(action_usage, "BRIEF_LIMIT", 0.3):
+            began = time.monotonic()
+            self.assertEqual(self.run_brief(slow), (0, ""))
+            self.assertLess(time.monotonic() - began, 2, "ended in the first question, of 3 s in all")
+        with mock.patch.object(action_usage, "BRIEF_LIMIT", 60):
+            self.assertIn("2 ", self.run_brief(slow)[1])
+        self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_DFL)
+
+    def test_the_login_s_own_wait_ends_what_is_stuck_and_says_nothing(self):
+        """timeout -s KILL ends itself with the command, and an interactive shell said "Killed"."""
+        role = role_variables("cluster_tools")
+        wait = float(role["_cluster_tools_actions_wait"])
+        self.assertTrue(
+            action_usage.BRIEF_LIMIT < wait < 1, "Python's start between them, less than a second in all"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            stuck = Path(d, "usage")
+            stuck.write_text("#!/bin/sh\nexec sleep 20\n")
+            stuck.chmod(0o755)
+            hook = (ROOT / "roles/cluster_tools/templates/actions-hook.sh.j2").read_text()
+            text = render(
+                hook,
+                {"ansible_managed": "x", "cluster_tools_bin_dir": d, "_cluster_tools_actions_wait": wait},
+            )
+            Path(d, "hook.sh").write_text(text.replace('[ "$(id -u)" -ne 0 ]', "true"))
+            began = time.monotonic()
+            shell = f"bash --norc --noprofile -ic '. {d}/hook.sh; echo done'"
+            done = subprocess.run(["script", "-qec", shell, "/dev/null"], stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+            self.assertEqual(done.stdout.split(), ["done"])
+            self.assertGreater(time.monotonic() - began, wait)
 
     def test_a_login_nobody_reads_shows_no_trace(self):
         """The interpreter said "Exception ignored in ... BrokenPipeError" at its end: the

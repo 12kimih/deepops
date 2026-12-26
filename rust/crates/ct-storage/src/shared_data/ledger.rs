@@ -1,13 +1,12 @@
 //! The ledger: each entry of the shared data with who asked for it, from where, its size and
 //! what became of it. Every change of it is one locked step.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
-use ct_sys::files::write_atomic;
+use ct_sys::files::{Hold, hold, write_atomic};
 use ct_sys::proc::{Call, outcome};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, parse};
@@ -22,6 +21,9 @@ use crate::names;
 const STARTED_BY: f64 = 120.0;
 /// How long systemd has to say what a unit is.
 const SHOW: Duration = Duration::from_secs(20);
+/// The longest wait for the ledger, which an adoption or a removal holds while it goes through
+/// its files: a request of the bot's waits no longer than a listing does.
+const WAIT: Duration = Duration::from_secs(3600);
 
 /// The entries by "kind/name", in the order of the file.
 #[derive(Debug, Clone, Default)]
@@ -63,22 +65,30 @@ impl Ledger {
     }
 
     /// Changes the ledger under one lock for the whole read, change and write; nothing is
-    /// written on an error.
+    /// written on an error. The lock is the service's alone, and no answer after [`WAIT`]
+    /// without it.
     pub(super) fn change<T>(
         config: &Config,
         change: impl FnOnce(&mut Map) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        let path = config.beside_ledger(".lock");
-        let failed = |error| Failure::file(&path, error);
-        // BUG(port): everybody may read the lock, and who may read a file may lock it: anyone with
-        // a login on the host can hold every change up for as long as they like.
-        let lock: File = OpenOptions::new()
-            .read(true)
-            .custom_flags(nix::libc::O_CREAT)
-            .mode(0o644)
-            .open(&path)
-            .map_err(failed)?;
-        lock.lock().map_err(failed)?;
+        Ledger::change_within(config, WAIT, change)
+    }
+
+    /// [`Ledger::change`] with a wait of one's own.
+    pub(super) fn change_within<T>(
+        config: &Config,
+        wait: Duration,
+        change: impl FnOnce(&mut Map) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        let _held = match hold(&config.ledger, "shared-data", Some(wait))? {
+            Hold::Ours(held) => held,
+            Hold::Theirs(holder) => {
+                return Err(Failure::NoAnswer(format!(
+                    "the ledger of the shared data was in use for {} s: {holder}",
+                    wait.as_secs()
+                )));
+            }
+        };
         let mut entries = read(config)?;
         let done = change(&mut entries)?;
         let style = Style {

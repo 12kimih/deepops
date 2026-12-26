@@ -14,9 +14,11 @@ use ct_sys::exits::Failure;
 use ct_sys::files::{At, Identity, rename_new, rename_seen};
 use nix::dir::Dir;
 use nix::errno::Errno;
-use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, readlinkat, renameat};
 use nix::sys::stat::{FileStat, Mode, SFlag, fchmod, fstat, fstatat, mkdirat};
-use nix::unistd::{Gid, Uid, UnlinkatFlags, dup, fchown, fchownat, symlinkat, unlinkat};
+use nix::unistd::{
+    Gid, Uid, UnlinkatFlags, dup, fchown, fchownat, fsync, geteuid, symlinkat, unlinkat,
+};
 
 /// A directory opened as itself: a link in its place is refused.
 const DIRECTORY: OFlag = OFlag::O_RDONLY
@@ -27,6 +29,8 @@ const DIRECTORY: OFlag = OFlag::O_RDONLY
 const NAMED: OFlag = OFlag::O_PATH
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_CLOEXEC);
+/// Said of a directory that is not the one just made.
+pub(crate) const TAKEN: &str = "another has the name of the directory just made";
 /// The bits of a mode that `chmod` sets.
 const PERMISSIONS: u32 = 0o7777;
 
@@ -284,31 +288,49 @@ impl Directory {
         Ok(())
     }
 
-    /// Gives an entry of a name in it an owner, a link itself and never what it leads to.
-    pub(crate) fn give_name(&self, name: &OsStr, uid: u32, gid: u32) -> io::Result<()> {
-        let (uid, gid) = (Uid::from_raw(uid), Gid::from_raw(gid));
-        let flags = AtFlags::AT_SYMLINK_NOFOLLOW;
-        Ok(fchownat(&self.0, name, Some(uid), Some(gid), flags)?)
+    /// Makes a directory in it for an account and opens it; None where the name is taken.
+    ///
+    /// Who writes in this directory can put another one in its place before it is open. So only
+    /// what is open is given, and only while it is still this process' own account's with
+    /// nothing in it, as it was made: a directory of anybody else's stays as it is, an empty one
+    /// too, and the error is [`TAKEN`].
+    pub(crate) fn make_for(
+        &self,
+        name: &OsStr,
+        uid: u32,
+        gid: Option<u32>,
+        mode: u32,
+    ) -> io::Result<Option<Directory>> {
+        if !self.make(name, 0o700)? {
+            return Ok(None);
+        }
+        let made = self.below(name)?;
+        if made.own()?.owner() != geteuid().as_raw() || !made.names()?.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::StaleNetworkFileHandle, TAKEN));
+        }
+        made.give(uid, gid, mode)?;
+        Ok(Some(made))
     }
 
-    /// Makes a link of a name in it.
-    pub(crate) fn link(&self, name: &OsStr, to: &Path) -> io::Result<()> {
-        Ok(symlinkat(to, &self.0, name)?)
-    }
-
-    /// Gives a link just made of a name in it to an account. Whoever owns the directory may
-    /// have put another's file in its place by then: that one keeps its owner.
-    pub(crate) fn give_link(&self, name: &OsStr, uid: u32, gid: u32) -> io::Result<()> {
-        let held = self.hold(name)?;
-        if held.look.is_link() {
+    /// Makes a link of a name in it for an account. As for [`Directory::make_for`] only what is
+    /// held open is given, and only when it is the link as it was made: where somebody put
+    /// something else in its place by then, that stays as it is.
+    pub(crate) fn link_for(&self, name: &OsStr, to: &Path, uid: u32, gid: u32) -> io::Result<()> {
+        symlinkat(to, &self.0, name)?;
+        let held = match self.hold(name) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            held => held?,
+        };
+        let ours = held.look.is_link() && held.look.owner() == geteuid().as_raw();
+        if ours && readlinkat(&held.held, "")? == to.as_os_str() {
             held.give(Some(uid), Some(gid))?;
         }
         Ok(())
     }
 
-    /// Whether nothing is in it: a directory just made, and none somebody put in its place.
-    pub(crate) fn is_empty(&self) -> io::Result<bool> {
-        Ok(self.names()?.is_empty())
+    /// What was renamed into it is on its disk: a record that says so may be written now.
+    pub(crate) fn sync(&self) -> io::Result<()> {
+        Ok(fsync(&self.0)?)
     }
 
     /// Renames a name of this directory into another.
@@ -475,29 +497,19 @@ mod tests {
     }
 
     #[test]
-    fn a_link_is_given_and_a_file_in_its_place_is_not() {
-        let scratch = Scratch::new("link");
+    fn what_is_made_for_an_account_is_what_is_open() {
+        let scratch = Scratch::new("made");
         let directory = Directory::open(&scratch.0).unwrap();
+        let (uid, gid) = (geteuid().as_raw(), nix::unistd::getegid().as_raw());
         let name = OsStr::new("a");
-        // No account but root may give anything away: what is refused was tried.
-        let nobody = 65_534;
-        let root = nix::unistd::geteuid().is_root();
-        directory.link(name, Path::new("/etc/passwd")).unwrap();
-        assert_eq!(directory.give_link(name, nobody, nobody).is_ok(), root);
-        directory.remove_file(name).unwrap();
-        File::create(scratch.0.join(name)).unwrap();
-        directory.give_link(name, nobody, nobody).unwrap();
-        let owner = directory.look(name).unwrap().unwrap().owner();
-        assert_eq!(owner, nix::unistd::geteuid().as_raw());
-    }
-
-    #[test]
-    fn a_directory_with_something_in_it_is_not_the_one_just_made() {
-        let scratch = Scratch::new("empty");
-        let directory = Directory::open(&scratch.0).unwrap();
-        assert!(directory.is_empty().unwrap());
-        File::create(scratch.0.join(".hidden")).unwrap();
-        assert!(!directory.is_empty().unwrap());
+        let made = directory.make_for(name, uid, Some(gid), 0o751).unwrap();
+        let own = made.unwrap().own().unwrap();
+        assert_eq!((own.owner(), own.permissions()), (uid, 0o751));
+        let again = directory.make_for(name, uid, None, 0o700).unwrap();
+        assert!(again.is_none(), "the name is taken");
+        let (link, to) = (OsStr::new("b"), Path::new("/x/y"));
+        directory.link_for(link, to, uid, gid).unwrap();
+        assert_eq!(std::fs::read_link(scratch.0.join(link)).unwrap(), to);
     }
 
     #[test]

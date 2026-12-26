@@ -8,7 +8,9 @@ and why a play may not run there.
 
 A platform is named by the facts its entry lists, each with the value it must have, so
 Ubuntu is matched by its release and Rocky Linux by its major version. `pending` lists
-the managed roles not yet ported to a platform, or is `all` while none is.
+the managed roles not yet ported to a platform, or is `all` while none is; `not_offered`
+gives those that never will be, each with why (what they install is not made for it).
+Both keep a role from running, so what reads pending roles gets the two together.
 """
 
 DOC = "docs/deepops/platforms.md"
@@ -28,12 +30,19 @@ def platform(facts, platforms):
     return ""
 
 
+def _held(entry):
+    """The roles that do not run on the platform of ENTRY, pending or not offered: a set, or
+    'all'."""
+    pending = entry.get("pending") or []
+    return "all" if pending == "all" else {*pending, *(entry.get("not_offered") or {})}
+
+
 def platform_pending(platforms, key, roles):
-    """The roles of ROLES not yet ported to platform KEY, sorted: the one reading of
-    `pending`, for the plays (platform_refusal), the molecule runs and the conformance
-    records (scripts/deepops/platforms.py ported)."""
-    pending = platforms[key].get("pending") or []
-    return sorted(set(roles)) if pending == "all" else sorted(set(roles) & set(pending))
+    """The roles of ROLES that do not run on platform KEY, sorted: the one reading of
+    `pending` and `not_offered`, for the plays (platform_refusal), the molecule runs and the
+    conformance records (scripts/deepops/platforms.py ported)."""
+    held = _held(platforms[key])
+    return sorted(set(roles)) if held == "all" else sorted(set(roles) & held)
 
 
 def platform_pending_roles(platforms, facts):
@@ -42,8 +51,8 @@ def platform_pending_roles(platforms, facts):
     key = platform(facts, platforms)
     if not key:
         return []
-    pending = platforms[key].get("pending") or []
-    return "all" if pending == "all" else sorted(pending)
+    held = _held(platforms[key])
+    return "all" if held == "all" else sorted(held)
 
 
 def platform_refusal(platforms, facts, role, acts=True):
@@ -56,6 +65,9 @@ def platform_refusal(platforms, facts, role, acts=True):
         system = " ".join(str(f[n]) for n in ("distribution", "distribution_version") if f.get(n))
         names = ", ".join(entry["name"] for entry in platforms.values())
         return f"This host runs {system or 'an unknown system'}; deepops deploys to {names} ({DOC})."
+    never = (platforms[key].get("not_offered") or {}).get(role)
+    if acts and never:
+        return f"{role} is not offered on {platforms[key]['name']} ({DOC}): {never}"
     if acts and platform_pending(platforms, key, [role]):
         return (
             f"{role} is not yet ported to {platforms[key]['name']} ({DOC}): the play stops before "
@@ -92,6 +104,18 @@ def check(platforms, roles):
                 problems += [f"{key}.pending: {r} is no managed role" for r in pending if r not in roles]
                 if pending != sorted(set(pending)):
                     problems.append(f"{key}.pending: sorted, each role once")
+        never = entry.get("not_offered") or {}
+        if not isinstance(never, dict):
+            problems.append(f"{key}.not_offered: each role with why")
+        else:
+            problems += [f"{key}.not_offered: {r} is no managed role" for r in never if r not in roles]
+            problems += [
+                f"{key}.not_offered.{r}: why, in words"
+                for r, why in never.items()
+                if not str(why or "").strip()
+            ]
+            if isinstance(pending, list):
+                problems += [f"{key}: {r} is both pending and not offered" for r in never if r in pending]
     seen = {}
     for key, entry in platforms.items():
         facts = tuple(sorted(((entry or {}).get("facts") or {}).items()))

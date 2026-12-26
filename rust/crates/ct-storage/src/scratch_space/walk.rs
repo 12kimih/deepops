@@ -159,6 +159,7 @@ fn owner<'c>(config: &'c Config, person: Option<&'c str>, uid: i64) -> Option<&'
 /// What may go of everybody's, the folders sized by the same walk.
 pub(super) fn scan(config: &Config, now: f64, folders: &mut Folders) -> Result<Found, Error> {
     let device = Entry::at(&config.root)?.device();
+    config.tells_services()?;
     let mut walk = Walk {
         config,
         folders,

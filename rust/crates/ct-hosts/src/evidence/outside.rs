@@ -8,10 +8,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use ct_site::Site;
 use ct_site::config::Error;
 use ct_site::enforcement::Mode;
-use ct_site::people;
+use ct_site::people::{self, Services};
 use ct_slurm::cgroup::{Place, classify};
 use ct_sys::exits::Failure;
 use ct_sys::{output, procfs};
@@ -102,7 +101,7 @@ pub(super) struct People {
 impl People {
     /// The people from the first to the last number but the site's service accounts, and the
     /// owners of the subordinate ranges in a file (subuid(5): name, first ID, how many).
-    pub(super) fn new((first, last): (i64, i64), site: &Site, subuid: &str) -> Self {
+    pub(super) fn new((first, last): (i64, i64), services: &Services, subuid: &str) -> Self {
         let text = procfs::read(Path::new(subuid)).unwrap_or_default();
         let range = |line: &str| {
             let mut fields = line.split(':');
@@ -116,7 +115,7 @@ impl People {
             })
         };
         People {
-            people: people::People::between(first, last, site),
+            people: people::People::between(first, last, services.clone()),
             ranges: filled(&text).into_iter().filter_map(range).collect(),
         }
     }
@@ -297,9 +296,8 @@ pub(super) fn enforce(
 /// The containers outside Slurm, a person's that runs past [`OUTSIDE_AFTER`] removed on the
 /// config's mode; nothing without a dockerd, or with one that does not answer (which is said).
 pub(super) fn containers(
-    config: &Config,
     docker: &Docker,
-    site: &Site,
+    people: &People,
     kept: &Values,
     now: f64,
     report: &mut Report,
@@ -312,7 +310,6 @@ pub(super) fn containers(
             return;
         }
     };
-    let people = People::new(config.people.unwrap_or((1, 0)), site, &config.subuid);
     let homes = docker::homes(&found, people.as_people());
     let made_before = now - OUTSIDE_AFTER;
     let rule = (docker::RULE, docker.mode);

@@ -9,9 +9,7 @@ use ct_sys::exits::Failure;
 use ct_sys::{procfs, signals};
 use ct_text::Json;
 use ct_text::text::words;
-use nix::errno::Errno;
-use nix::sys::signal::{Signal, kill};
-use nix::unistd::Pid;
+use rustix::process::Signal;
 
 use super::databases::number;
 use super::plan::Mapper;
@@ -40,8 +38,17 @@ fn parent(pid: u32) -> Option<u32> {
     number(words(after).get(1)?)
 }
 
-/// The processes any of whose UIDs (real, effective, saved, of the filesystem) moves, but those
-/// spared.
+/// Whether any of the UIDs (real, effective, saved, of the filesystem) of a process moves. One
+/// that ended meanwhile is what was wanted.
+fn moves(uids: &Mapper, pid: u32) -> bool {
+    let status = procfs::read(&Path::new("/proc").join(pid.to_string()).join("status"));
+    let status = status.unwrap_or_default();
+    let own = words(procfs::field(&status, "Uid").unwrap_or_default());
+    let mut own = own.into_iter().filter_map(number);
+    own.any(|uid: u32| uids.new_of(uid).is_some())
+}
+
+/// The processes that move ([`moves`]), but those spared.
 fn of_moved(uids: &Mapper, spared: &BTreeSet<u32>) -> Result<Vec<u32>, Failure> {
     let root = Path::new("/proc");
     let mut out = Vec::new();
@@ -49,13 +56,7 @@ fn of_moved(uids: &Mapper, spared: &BTreeSet<u32>) -> Result<Vec<u32>, Failure> 
         if spared.contains(&pid) {
             continue;
         }
-        // One that ended meanwhile is what was wanted.
-        let Some(status) = procfs::read(&root.join(pid.to_string()).join("status")) else {
-            continue;
-        };
-        let own = words(procfs::field(&status, "Uid").unwrap_or_default());
-        let mut own = own.into_iter().filter_map(number);
-        if own.any(|uid: u32| uids.new_of(uid).is_some()) {
+        if moves(uids, pid) {
             out.push(pid);
         }
     }
@@ -64,22 +65,11 @@ fn of_moved(uids: &Mapper, spared: &BTreeSet<u32>) -> Result<Vec<u32>, Failure> 
 
 /// Ends them: asked first, then by force. One that still runs refuses the whole.
 pub(super) fn end(uids: &Mapper, spared: &BTreeSet<u32>) -> Result<(), Failure> {
-    for signal in [Signal::SIGTERM, Signal::SIGKILL] {
+    for signal in [Signal::TERM, Signal::KILL] {
         for pid in of_moved(uids, spared)? {
-            let Ok(pid) = i32::try_from(pid) else {
-                continue;
-            };
-            // BUG(port): the number may be another process's since the look: a descriptor of the
-            // process (pidfd), opened before its owner is read, could not be.
-            match kill(Pid::from_raw(pid), signal) {
-                Ok(()) | Err(Errno::ESRCH) => {}
-                Err(error) => {
-                    return Err(Failure::File {
-                        path: None,
-                        error: error.into(),
-                    });
-                }
-            }
+            let still = || moves(uids, pid);
+            procfs::signal_held(pid, signal, still)
+                .map_err(|error| Failure::File { path: None, error })?;
         }
         let until = Instant::now() + WAIT;
         while !of_moved(uids, spared)?.is_empty() && Instant::now() < until {

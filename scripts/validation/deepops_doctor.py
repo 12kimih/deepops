@@ -33,6 +33,7 @@ from cluster_tools import proc  # noqa: E402
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 import ara_server  # noqa: E402
 import deploy_lock  # noqa: E402
+import unrecorded  # noqa: E402
 
 
 # (rc, stdout, stderr), never raising; bounded (cluster_tools.proc).
@@ -50,9 +51,12 @@ JSON_OUTPUT = {"ANSIBLE_LOAD_CALLBACK_PLUGINS": "1", "ANSIBLE_STDOUT_CALLBACK": 
 
 
 def ad_hoc(inventory, module, args=None):
-    """(rc, {host: result}) of one ad-hoc MODULE task on every host of INVENTORY."""
+    """(rc, {host: result}) of one ad-hoc MODULE task on every host of INVENTORY. A look, not a
+    run to keep: the recorder's lines on a machine without its server (every one before the
+    first deploy) would stand before the JSON."""
     argv = ["ansible", "all", "-i", inventory, "-m", module] + (["-a", args] if args else [])
-    rc, out, _ = run(argv, timeout=300, env={**os.environ, **JSON_OUTPUT})
+    env = {**os.environ, **JSON_OUTPUT, "ANSIBLE_CALLBACK_PLUGINS": unrecorded.callback_dir()}
+    rc, out, _ = run(argv, timeout=300, env=env)
     try:
         return rc, json.loads(out)["plays"][0]["tasks"][0]["hosts"]
     except (ValueError, KeyError, IndexError):

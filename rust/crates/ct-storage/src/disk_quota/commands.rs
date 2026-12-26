@@ -27,8 +27,12 @@ pub(super) fn argv<S: AsRef<str>>(words: &[S]) -> Vec<String> {
 }
 
 fn output(argv: &[String], seconds: u64, checked: bool) -> Result<String, Error> {
-    let done = Call::new(argv.iter().cloned(), Duration::from_secs(seconds)).run();
-    let done = done.map_err(|error| match error {
+    let call = Call::new(argv.iter().cloned(), Duration::from_secs(seconds));
+    answer(call, argv, seconds, checked)
+}
+
+fn answer(call: Call, argv: &[String], seconds: u64, checked: bool) -> Result<String, Error> {
+    let done = call.run().map_err(|error| match error {
         ProcError::NotFound(program) => Error::at(&program, Errno::ENOENT),
         ProcError::NotStarted { program, error } => Error::at(&program, error),
         ProcError::Timeout(_) => Error::Timeout {
@@ -68,6 +72,18 @@ pub(super) fn quotas_on(kind: &str, mount: &str) -> Result<bool, Error> {
 
 pub(super) fn xfs_quota(mount: &str, command: &str) -> Result<String, Error> {
     run(&["xfs_quota", "-x", "-c", command, mount])
+}
+
+/// Makes a tree a project's. `xfs_quota` cuts its command at every space, quoted or not, so the
+/// path goes to it as a line of a projects file of our own (projects(5)).
+pub(super) fn xfs_project(mount: &str, path: &str, id: i64) -> Result<(), Error> {
+    let command = format!("project -s {id}");
+    let argv = argv(&["xfs_quota", "-x", "-D", "/dev/stdin", "-c", &command, mount]);
+    let mut line = format!("{id}:").into_bytes();
+    line.extend_from_slice(&names::bytes(path));
+    line.push(b'\n');
+    let call = Call::new(argv.iter().cloned(), Duration::from_secs(TIMEOUT)).input(line);
+    answer(call, &argv, TIMEOUT, true).map(drop)
 }
 
 /// The size and the bytes used of the file system at a mount point.

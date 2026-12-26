@@ -2,6 +2,8 @@
 with the reason they are shown, once the limit is enforced; the file job_submit.lua reads, and a
 failed Prometheus read that leaves the last file in place."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -22,12 +24,16 @@ DISK = {"disk": True, "ends": {}}
 DAY = 86400
 
 
+def held_by(*args):
+    return submit_holds.holds(*args)[0]
+
+
 class HoldTests(unittest.TestCase):
     def data(self):
         return disk_report.collect(site(), NOW)
 
     def test_only_a_hard_limit_holds_with_the_reason(self):
-        held = submit_holds.holds(self.data(), DISK, NOW, UIDS.get)
+        held = held_by(self.data(), DISK, NOW, UIDS.get)
         self.assertEqual(list(held), [1002], "bob is at his hard limit; alice only past her warn level")
         self.assertIn("at the hard limit 20G", held[1002])
         self.assertIn("New jobs are held until you free space there", held[1002])
@@ -38,7 +44,7 @@ class HoldTests(unittest.TestCase):
         data = self.data()
         entry = next(e for (_, _, login), e in data["users"].items() if login == "bob")
         entry.update(used=0, inodes=2000, inode_warn=900, inode_hard=1000)
-        held = submit_holds.holds(data, DISK, NOW, UIDS.get)
+        held = held_by(data, DISK, NOW, UIDS.get)
         self.assertIn("is 2,000 files, at the hard limit 1,000 files", held[1002])
         self.assertIn("until you have fewer files there", held[1002])
         self.assertNotIn("free space", held[1002])
@@ -46,18 +52,17 @@ class HoldTests(unittest.TestCase):
     def test_a_host_whose_figures_stopped_holds_no_one(self):
         data = self.data()
         data["reported"]["login"] = NOW - 2 * submit_holds.FRESH
-        self.assertEqual(submit_holds.holds(data, DISK, NOW, UIDS.get), {})
+        self.assertEqual(held_by(data, DISK, NOW, UIDS.get), {})
         del data["reported"]["login"]
-        self.assertEqual(submit_holds.holds(data, DISK, NOW, UIDS.get), {})
+        self.assertEqual(held_by(data, DISK, NOW, UIDS.get), {})
 
     def test_no_one_before_the_limit_is_enforced_nor_without_an_account(self):
         announced = self.data()
         for entry in announced["users"].values():
             entry["from"] = NOW + DAY  # disk_quota_limit_from_timestamp_seconds
-        self.assertEqual(submit_holds.holds(announced, DISK, NOW, UIDS.get), {})
-        with mock.patch("sys.stderr"):
-            self.assertEqual(submit_holds.holds(self.data(), DISK, NOW, {}.get), {})
-        self.assertEqual(submit_holds.holds(None, DISK, NOW, UIDS.get), {})
+        self.assertEqual(held_by(announced, DISK, NOW, UIDS.get), {})
+        self.assertEqual(submit_holds.holds(self.data(), DISK, NOW, {}.get), ({}, ["bob"]))
+        self.assertEqual(held_by(None, DISK, NOW, UIDS.get), {})
 
     def test_the_file_job_submit_lua_reads(self):
         # A reason is one line whatever it holds: the file is a line per person.
@@ -118,6 +123,45 @@ class HoldTests(unittest.TestCase):
             self.assertTrue(holds.read_text().startswith("generated "))
             self.assertIn("submit_holds_people{} 0", prom.read_text())
 
+    def test_a_silent_directory_lifts_no_hold(self):
+        """2026-12-26: a login without an account here was "not held", so every hold went while
+        the directory did not answer."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg, holds, prom = Path(d, "c.json"), Path(d, "holds"), Path(d, "h.prom")
+            cfg.write_text(json.dumps({**DISK, "ends": EndsTests.ENDS, "prometheus_url": "http://x",
+                                       "file": str(holds), "textfile": str(prom)}))  # fmt: skip
+            before = ["1001 at the hard limit", "1002 at the hard limit", "1003 Your membership ended on x"]
+            names = {1001: "alice"}
+            for uids, stand in (({}, before[1:]), (UIDS, [])):
+                holds.write_text("\n".join(["generated 1", *before]) + "\n")
+                said = io.StringIO()
+                with (
+                    mock.patch.object(submit_holds.disk_report, "collect", return_value=self.data()),
+                    mock.patch.object(submit_holds, "uid_of", uids.get),
+                    mock.patch.object(
+                        submit_holds.accounts, "name_of", lambda uid, n=names: n.get(uid, str(uid))
+                    ),
+                    mock.patch.object(submit_holds, "disk_holds", return_value={"bob": "full"}),
+                    contextlib.redirect_stderr(said),
+                ):
+                    self.assertEqual(submit_holds.main(["submit-holds", str(cfg)]), 0)
+                lines = holds.read_text().splitlines()[1:]
+                if stand:
+                    self.assertEqual(lines, stand, "alice has a name and no reason: hers goes")
+                    self.assertIn("no account here: bob, carol", said.getvalue())
+                    self.assertIn("2 holds of the last run stand", said.getvalue())
+                    self.assertIn("submit_holds_unnamed_people{} 2", prom.read_text())
+                else:
+                    self.assertEqual([line.split()[0] for line in lines], ["1002", "1003"])
+                    self.assertEqual(lines[0], "1002 full")
+                    self.assertIn("submit_holds_unnamed_people{} 0", prom.read_text())
+
+    def test_holds_that_cannot_be_read_are_not_written_over(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(submit_holds.last_holds(str(Path(d, "none"))), {})
+            with self.assertRaises(OSError):
+                submit_holds.last_holds(d)
+
 
 class EndsTests(unittest.TestCase):
     ENDS = {"carol": {"ends": "2026-11-21", "login_expires": "2026-12-21"}}
@@ -127,15 +171,15 @@ class EndsTests(unittest.TestCase):
 
     def test_held_from_the_day_after_the_end_with_the_login_date(self):
         cfg = {**DISK, "disk": False, "ends": self.ENDS}
-        self.assertEqual(submit_holds.holds(None, cfg, self.at("2026-11-21"), UIDS.get), {})
-        held = submit_holds.holds(None, cfg, self.at("2026-11-22"), UIDS.get)
+        self.assertEqual(held_by(None, cfg, self.at("2026-11-21"), UIDS.get), {})
+        held = held_by(None, cfg, self.at("2026-11-22"), UIDS.get)
         self.assertEqual(list(held), [1003])
         self.assertIn("Your membership ended on 2026-11-21", held[1003])
         self.assertIn("stops on 2026-12-21", held[1003])
 
     def test_without_disk_the_disk_metrics_hold_no_one(self):
         data = disk_report.collect(site(), NOW)
-        self.assertEqual(submit_holds.holds(data, {**DISK, "disk": False}, NOW, UIDS.get), {})
+        self.assertEqual(held_by(data, {**DISK, "disk": False}, NOW, UIDS.get), {})
 
     def test_prometheus_down_and_an_end_passing_still_writes_the_hold(self):
         with tempfile.TemporaryDirectory() as d:

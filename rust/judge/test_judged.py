@@ -169,13 +169,25 @@ class Judged(unittest.TestCase):
         self.judge(alone=0)
         less = 'BREAKS = [\n    ("alone", "a", "b"),\n]\n'
         self.commit({"rust/judge/cases/alone.py": less})
-        with self.assertRaisesRegex(ValueError, "alone: 2 breaks before, 1 now"):
+        with self.assertRaisesRegex(ValueError, "alone: it had 2 breaks, 1 are left"):
             self.judge(alone=0)
+        self.judge(asks=0)  # the others wait for none of it
         self.commit({"rust/judge/cases/alone.py": less + 'FEWER = (3, 1, "another step")\n'})
-        with self.assertRaisesRegex(ValueError, "alone: 2 breaks before, 1 now"):
+        with self.assertRaisesRegex(ValueError, "alone: it had 2 breaks, 1 are left"):
             self.judge(alone=0)
         self.commit({"rust/judge/cases/alone.py": less + 'FEWER = (2, 1, "no answer shows it")\n'})
         self.assertEqual(self.judge(alone=0), [])
+
+    def test_a_break_a_merge_leaves_out_is_refused(self):
+        start = self.first
+        more = FILES["rust/judge/cases/alone.py"].replace("]", '    ("alone", "e", "f"),\n]')
+        side = self.commit({"rust/judge/cases/alone.py": more})
+        judged.git("checkout", "-q", "--detach", start)
+        self.commit({"docs/x.md": "1"})
+        judged.git("merge", "-q", "-s", "ours", "-m", "x", side)
+        judged.present.cache_clear()
+        with self.assertRaisesRegex(ValueError, "alone: it had 3 breaks, 2 are left"):
+            self.judge(alone=0)
 
 
 class Here(unittest.TestCase):

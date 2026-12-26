@@ -5,7 +5,7 @@
   tasks:
     - name: Install a tool with the libraries it pulls in, and zip
       ansible.builtin.package:
-        name: ["{{ absent_test.tool }}", zip]
+        name: "{{ [absent_test.tool, 'zip'] + ([absent_test.set_tool] if absent_test.set_tool is defined else []) }}"
         state: present
         update_cache: true
 

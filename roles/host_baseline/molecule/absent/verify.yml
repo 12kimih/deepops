@@ -16,3 +16,10 @@
         fail_msg: >-
           {{ [absent_test.tool, absent_test.freed, absent_test.needed, 'zip']
              | select('in', ansible_facts.packages) | list }} installed
+
+    - name: Check the kept server set's library stayed when its tool went
+      ansible.builtin.assert:
+        that:
+          - absent_test.set_tool not in ansible_facts.packages
+          - absent_test.set_kept in ansible_facts.packages
+      when: absent_test.set_tool is defined

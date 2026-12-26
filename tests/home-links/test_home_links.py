@@ -16,7 +16,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 import sandbox_path  # noqa: E402
+import site_facts  # noqa: E402
 
 LIB = ROOT / "roles/cluster_tools_lib"
 SHARED = [p.replace("{{ role_path }}/../../", "") for p in
@@ -43,6 +45,10 @@ def as_self(uid, gid, action, src, dst):
     subprocess.run(
         ["/bin/sh", "-c", hl.SCRIPT, "home-links", src, dst, action], check=True, capture_output=True
     )
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class HomeLinks(unittest.TestCase):

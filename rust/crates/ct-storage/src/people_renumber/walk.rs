@@ -50,6 +50,13 @@ struct Step {
     seen: Look,
 }
 
+/// The new numbers of an entry, and its ACLs as they become.
+struct Moves {
+    uid: Option<u32>,
+    gid: Option<u32>,
+    acls: Vec<(&'static str, Vec<u8>)>,
+}
+
 #[derive(Default)]
 struct Progress {
     seen: i64,
@@ -173,22 +180,18 @@ impl Walk<'_> {
         if seen.has_other_names() && !self.progress().links.insert(seen.identity.inode) {
             return Ok(false);
         }
-        let uid = self.numbers.uids.new_of(seen.owner());
-        let gid = self.numbers.gids.new_of(seen.gid);
-        let acls = if seen.is_link() {
-            Vec::new()
-        } else {
-            self.acls(&directory.path_of(name), seen)?
-        };
-        if uid.is_none() && gid.is_none() && acls.is_empty() {
+        // Most entries keep theirs and are looked at by name. One that does not is held open and
+        // looked at again, and what is changed is what is held: whoever writes in its directory
+        // can put another entry in its place at any time.
+        if self.moves(&directory.path_of(name), seen)?.is_none() {
             return Ok(false);
         }
         let entry = directory.hold(name)?;
-        if entry.look.identity != seen.identity {
-            // Another took the name since the look: nothing of it changes.
-            return Err(io::ErrorKind::NotFound.into());
-        }
+        let seen = &entry.look;
         let held = entry.path();
+        let Some(Moves { uid, gid, acls }) = self.moves(&held, seen)? else {
+            return Ok(false);
+        };
         if uid.is_some() || gid.is_some() {
             let capabilities = if seen.is_file() {
                 attribute(&held, CAPABILITY)?
@@ -207,6 +210,19 @@ impl Walk<'_> {
             setxattr(&held, name, &value, XattrFlags::empty())?;
         }
         Ok(true)
+    }
+
+    /// What of an entry moves, as its look and its ACLs say; None where nothing does.
+    fn moves(&self, path: &Path, seen: &Look) -> io::Result<Option<Moves>> {
+        let uid = self.numbers.uids.new_of(seen.owner());
+        let gid = self.numbers.gids.new_of(seen.gid);
+        let acls = if seen.is_link() {
+            Vec::new()
+        } else {
+            self.acls(path, seen)?
+        };
+        let some = uid.is_some() || gid.is_some() || !acls.is_empty();
+        Ok(some.then_some(Moves { uid, gid, acls }))
     }
 
     /// The ACLs of an entry that name a number that moves, as they become.

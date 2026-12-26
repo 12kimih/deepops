@@ -84,11 +84,13 @@ class ShowsNothing(unittest.TestCase):
             "        print('ended', round(time.monotonic() - began, -1))\n"
             "    except subprocess.TimeoutExpired:\n"
             "        print('cut', round(time.monotonic() - began, -1))\n"
+            "time.sleep(20)\n"
+            "print('slept', round(time.monotonic() - began, -1))\n"
         )
         began = time.monotonic()
         case = Case("x", "x", fakes="", env={"JUDGE_PACE": "10"})
         said = self.runner.run(case, [sys.executable, "-c", text], self.runner.top / "paced")
-        self.assertEqual(said.stdout, b"ended 10.0\ncut 40.0\n")
+        self.assertEqual(said.stdout, b"ended 10.0\ncut 40.0\nslept 60.0\n")
         self.assertLess(time.monotonic() - began, 20)
 
     def test_a_traceback_is_told_from_a_difference(self):

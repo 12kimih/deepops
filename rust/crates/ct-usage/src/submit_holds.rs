@@ -9,13 +9,17 @@
 //! at a hard limit the kernel enforces, until they free space there.
 //!
 //! The file is a line `generated TIME`, then `UID REASON` for each person held. The filter trusts
-//! it for so long, so a writer that stopped holds nobody. A run that cannot read Prometheus
+//! it for so long, so a writer that stopped holds nobody. A login without an account here is said
+//! and counted. Whether its account is gone or the directory does not answer cannot be told, so
+//! while there is one, the last file's holds of numbers without a name stand. A run that cannot
+//! read Prometheus
 //! still writes the ends, keeps the last file's disk holds while they are young, and leaves the
 //! metrics as they were, by which the alert on old holds goes. A host whose disk figures stopped
 //! holds nobody: who freed space there since could not be seen to have.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -58,6 +62,7 @@ const FRESH: f64 = 3600.0;
 const MAX_AGE: i64 = 1800;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PEOPLE: &str = "submit_holds_people";
+const UNNAMED: &str = "submit_holds_unnamed_people";
 const SUCCESS: &str = "submit_holds_last_success_timestamp_seconds";
 const AGE: &str = "submit_holds_max_age_seconds";
 
@@ -156,38 +161,62 @@ fn ends_holds(ends: &[(String, End)], today: &str) -> IndexMap<String, String> {
 /// Reasons by the number of the account held.
 type Held = BTreeMap<i64, String>;
 
-/// Everyone held now. An end goes before a disk limit: it is the lasting one.
-fn holds(report: Option<&Report>, config: &Config, now: f64) -> Held {
+/// Everyone held now, and the logins among them without an account here. An end goes before a
+/// disk limit: it is the lasting one.
+fn holds(report: Option<&Report>, config: &Config, now: f64) -> (Held, Vec<String>) {
     let mut reasons: BTreeMap<String, String> = BTreeMap::new();
     if let Some(report) = report {
         reasons.extend(disk_holds(report));
     }
     let today = time::day(time::local(truncate(now)));
     reasons.extend(ends_holds(&config.ends, &today));
-    let mut held = Held::new();
+    let (mut held, mut unknown) = (Held::new(), Vec::new());
     for (login, reason) in reasons {
         match accounts::by_name(&login) {
             Some(account) => {
                 held.insert(account.uid.as_raw().into(), reason);
             }
-            None => output::say(&format!(
-                "submit-holds: {login} has no account here; not held"
-            )),
+            None => unknown.push(login),
         }
     }
-    held
+    (held, unknown)
 }
 
-/// The disk holds of the last file; none where there is none.
-fn kept_disk_holds(path: &Path) -> Held {
-    let text = fs::read_to_string(path).unwrap_or_default();
+/// The holds of the last file; none where there is no file yet. One that cannot be read ends the
+/// run, and the file stands.
+fn last_holds(path: &Path) -> Result<Held, Failure> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Held::new()),
+        Err(error) => return Err(Failure::file(path, error)),
+    };
     let hold = |line: &&str| {
         let (uid, reason) = line.split_once(' ').unwrap_or((line, ""));
-        let kept = all_digits(uid) && !reason.starts_with(ENDED);
-        kept.then(|| Some((parse_int(uid)?, reason.to_owned())))
-            .flatten()
+        Some((
+            parse_int(uid).filter(|_| all_digits(uid))?,
+            reason.to_owned(),
+        ))
     };
-    lines(&text).iter().skip(1).filter_map(hold).collect()
+    Ok(lines(&text).iter().skip(1).filter_map(hold).collect())
+}
+
+/// Which of the last holds stand in this run.
+#[derive(Debug, Clone, Copy)]
+struct Standing {
+    /// The disk ones: what they are worked out from did not answer.
+    disk: bool,
+    /// Those of numbers without a name: some login held has no account here.
+    unnamed: bool,
+}
+
+impl Standing {
+    fn of(self, last: Held) -> Held {
+        let has_name = |uid: i64| u32::try_from(uid).ok().and_then(accounts::by_uid).is_some();
+        let stands = |(uid, reason): &(i64, String)| {
+            (self.disk && !reason.starts_with(ENDED)) || (self.unnamed && !has_name(*uid))
+        };
+        last.into_iter().filter(stands).collect()
+    }
 }
 
 /// When a run last read everything, by its own metrics; 0 when that is not known.
@@ -205,9 +234,13 @@ fn text(held: &Held, now: f64) -> String {
     all.join("\n") + "\n"
 }
 
-fn metrics(held: &Held, config: &Config, now: f64) -> String {
-    let people = i64::try_from(held.len()).unwrap_or(i64::MAX);
-    let mut values = vec![(PEOPLE, people), (SUCCESS, truncate(now))];
+fn metrics(held: &Held, unknown: &[String], config: &Config, now: f64) -> String {
+    let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    let mut values = vec![
+        (PEOPLE, count(held.len())),
+        (UNNAMED, count(unknown.len())),
+        (SUCCESS, truncate(now)),
+    ];
     values.extend(config.max_age.map(|age| (AGE, age)));
     let values = values.into_iter();
     render(
@@ -242,23 +275,29 @@ pub fn main(words: Vec<String>) -> ExitCode {
         let read = report(&config, now);
         ct_sys::signals::check()?;
         // The ends still go out where Prometheus did not answer, and the disk holds stay a while.
-        let mut held = Held::new();
+        let mut disk = false;
         if let Err(error) = &read {
             output::say(&format!("submit-holds: {error}"));
-            if now - last_success(textfile)? <= float(config.max_age.unwrap_or(MAX_AGE)) {
-                held = kept_disk_holds(file);
-            }
+            disk = now - last_success(textfile)? <= float(config.max_age.unwrap_or(MAX_AGE));
         }
-        held.extend(holds(
-            read.as_ref().ok().and_then(Option::as_ref),
-            &config,
-            now,
-        ));
+        let figures = read.as_ref().ok().and_then(Option::as_ref);
+        let (found, unknown) = holds(figures, &config, now);
+        let unnamed = !unknown.is_empty();
+        let mut held = Standing { disk, unnamed }.of(last_holds(file)?);
+        if unnamed {
+            let alone = held.keys().filter(|uid| !found.contains_key(uid)).count();
+            output::say(&format!(
+                "submit-holds: no account here: {} (gone, or the directory does not answer); \
+                 {alone} holds of the last run stand",
+                unknown.join(", ")
+            ));
+        }
+        held.extend(found);
         files::write_atomic(file, &text(&held, now), 0o644)?;
         if read.is_err() {
             return Ok(UNKNOWN);
         }
-        files::write_atomic(textfile, &metrics(&held, &config, now), 0o644)?;
+        files::write_atomic(textfile, &metrics(&held, &unknown, &config, now), 0o644)?;
         Ok(OK)
     })
 }

@@ -175,7 +175,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Ubuntu runs OpenLDAP's slapd instead, the record above.
     roles: [ldap_server]
     packages: {rocky-9: 389-ds-base, rocky-10: 389-ds-base}

@@ -38,6 +38,7 @@ class Host:
         self.d = Path(tmp.name)
         (self.d / "proc").mkdir()
         (self.d / "cgroup").mkdir()
+        (self.d / "cluster.json").write_text('{"service_uids": []}')
 
     def process(self, pid, uid, comm, cgroup):
         d = self.d / "proc" / str(pid)
@@ -895,6 +896,33 @@ class JobsOnly(unittest.TestCase):
         h.process(12, UID + 2, "sh", "0::/user.slice/user-1.slice/session-1.scope")
         values = he.collect(h.cfg(), now=5)
         self.assertEqual(outside(values), {(ME, "cron-task"): 1})
+
+    def test_nothing_is_ended_while_the_site_facts_do_not_say_who_is_a_service(self):
+        """2026-12-26: with a broken cluster.json no account was a service, so a service in the
+        people's range was a person, whose processes the rules end."""
+        h = self.host()
+        h.process(11, UID, "tmux", "0::/system.slice/ssh.service")
+        hz = he.os.sysconf("SC_CLK_TCK")
+        (h.d / "proc/11/stat").write_text(f"11 (tmux) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {400 * hz} 0\n")
+        cfg, facts = dict(h.cfg(), outside_mode="enforce"), h.d / "cluster.json"
+        unread = prom.key("host_evidence_site_facts_unread")
+        for text in ("{", "{}", None):
+            he.accounts.site._read.cache_clear()
+            facts.unlink() if text is None else facts.write_text(text)
+            with (
+                self.subTest(text),
+                mock.patch.object(he.forbidden, "end") as end,
+                mock.patch.object(he.forbidden, "say") as say,
+            ):
+                values = he.collect(cfg, now=5000, uptime=1000)
+                end.assert_not_called()
+                self.assertEqual((values[unread], outside(values)), (1, {}))
+                self.assertIn("nobody is taken for a person", say.call_args_list[0].args[0])
+        he.accounts.site._read.cache_clear()
+        facts.write_text('{"service_uids": []}')
+        with mock.patch.object(he.forbidden, "end", return_value=True) as end, mock.patch("builtins.print"):
+            self.assertNotIn(unread, he.collect(cfg, now=5000, uptime=1000))
+        end.assert_called_once()
 
     def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
         """Using a computing node outside Slurm is forbidden, whatever

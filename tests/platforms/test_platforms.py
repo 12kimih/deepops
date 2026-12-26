@@ -86,6 +86,22 @@ class Filter(unittest.TestCase):
         self.assertEqual(platforms.platform_pending_roles(self.TABLE, ROCKY_9), "all")
         self.assertEqual(platforms.platform_pending_roles(self.TABLE, UBUNTU_22), [])
 
+    def test_a_role_not_offered_stops_the_play_with_why(self):
+        """What a role installs may not exist on a platform (NIS on Rocky Linux 9 and later): no
+        work ports it, and the play says the reason instead of "not yet"."""
+        table = {"u": {**self.TABLE["u"], "not_offered": {"never": "no repository has its packages"}}}
+        said = platforms.platform_refusal(table, UBUNTU_24, "never")
+        self.assertIn("never is not offered on Ubuntu 24.04", said)
+        self.assertIn("no repository has its packages", said)
+        self.assertEqual(platforms.platform_refusal(table, UBUNTU_24, "never", acts=False), "")
+        self.assertEqual(platforms.platform_pending_roles(table, UBUNTU_24), ["late", "never"])
+        self.assertEqual(platforms.platform_pending(table, "u", ["never", "sshd"]), ["never"])
+        bad = {"u": {**table["u"], "image": "i", "not_offered": {"late": "", "nope": "why"}}}
+        self.assertEqual(platforms.check(bad, ["late"]), [
+            "u.not_offered: nope is no managed role", "u.not_offered.late: why, in words",
+            "u: late is both pending and not offered",
+        ])  # fmt: skip
+
     def test_the_check_refuses_a_bad_table(self):
         self.assertEqual(
             platforms.check(self.TABLE | {}, ["late"]),

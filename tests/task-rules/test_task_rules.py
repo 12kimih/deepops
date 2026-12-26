@@ -2039,6 +2039,17 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(literal_escapes("{{ a | regex_replace('\\n$', '') is search('\\t') }}"), [])
         self.assertEqual(literal_escapes('{% raw %}{{ join "\\n" $s }}{% endraw %}'), [])
 
+    def test_a_scratch_rpm_database_is_made_by_the_import(self):
+        """rpmdb runs in a domain of its own under SELinux, which may write no database outside
+        /var/lib/rpm: Slurm's repository could not be signed on a bare Rocky Linux (2026-12-26).
+        rpmkeys --import makes the database it is given."""
+        found = [
+            rel(path)
+            for path in tracked("roles/**/*.yml", "roles/**/*.j2", "roles/**/*.sh", "playbooks/**/*.yml")
+            if re.search(r"rpmdb\b[^\n#]*--initdb", re.sub(r"(?m)^\s*#.*$", "", path.read_text()))
+        ]
+        self.assertEqual(found, [], "import the key with rpmkeys --dbpath instead")
+
     def test_packages_are_installed_through_repo_package(self):
         scan, direct, gated = Scan(INSTALL_GATED_OK, MINIMUM_FILES), [], []
         for path in map(scan.seen, ansible_files()):

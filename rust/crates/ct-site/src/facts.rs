@@ -2,17 +2,21 @@
 //! site lists its hosts, accounts and `QoS` in.
 
 use std::env;
-use std::fs;
+use std::io::ErrorKind;
+use std::sync::Once;
 
+use ct_sys::output;
 use ct_text::Json;
-use ct_text::json;
 use ct_text::text::{Part, natural};
+
+use crate::config::{self, Error};
 
 const PATH: &str = "/etc/cluster-tools/cluster.json";
 /// The variable that names another file of facts: a test's, or the judge's.
 const PATH_ENV: &str = "CLUSTER_TOOLS_SITE";
 
-/// A cluster's facts; a fact with no value is absent.
+/// A cluster's facts, for what a command shows; a fact with no value is absent. What a program
+/// acts by is read strictly instead ([`crate::people::Services`]).
 #[derive(Debug, Clone, Default)]
 pub struct Site {
     facts: Json,
@@ -25,19 +29,26 @@ pub fn path() -> String {
 }
 
 impl Site {
-    /// The facts of this host; none where the file is absent or no JSON object.
+    /// The facts of this host; none where the file is absent, and none, which is said once, where
+    /// it is damaged or cannot be read.
     pub fn load() -> Self {
         Site::read(&path())
     }
 
-    /// The facts in another file; none where it is absent or no JSON object.
-    pub fn read(path: &str) -> Self {
-        Site::new(
-            fs::read_to_string(path)
-                .ok()
-                .and_then(|text| json::parse(&text).ok())
-                .unwrap_or_default(),
-        )
+    fn read(path: &str) -> Self {
+        static SAID: Once = Once::new();
+        match config::read(path) {
+            Ok(facts) => Site::new(Json::Map(facts)),
+            Err(Error::Unread { error, .. }) if error.kind() == ErrorKind::NotFound => {
+                Site::default()
+            }
+            Err(error) => {
+                SAID.call_once(|| {
+                    output::say(&format!("site facts: {error}; going on without them"));
+                });
+                Site::default()
+            }
+        }
     }
 
     pub fn new(facts: Json) -> Self {

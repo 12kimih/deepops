@@ -166,7 +166,7 @@ class Cases:
         made.update(files or {})
         host = ["?passwd\t{dir}/passwd", "?path\t/etc/login.defs\t{dir}/login.defs", "?path\t/proc/self/cgroup\t{dir}/no.cgroup", f"?path\t{GROUP}\t{{dir}}/cgroup", *hosts]  # fmt: skip
         kw = {"fakes": "operations", "masks": MASKS, "host": host, "server": slack, **kw}
-        kw["env"] = {"JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "CLUSTER_TOOLS_SITE": "{dir}/no-site.json", **slack.env, **kw.get("env", {})}  # fmt: skip
+        kw["env"] = {"JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", **slack.env, **kw.get("env", {})}  # fmt: skip
         self.out.append(Case(name, "maintenance_window", args, files={k: v for k, v in made.items() if v is not None}, **kw))  # fmt: skip
 
     def rounds(self, name, steps, cfg=None, **kw):
@@ -457,6 +457,7 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         "nobody to prove it with": ([], {}, {"login_users": ["admin1"]}), "no login at all": ([], {}, {"login_users": []}), "no stack": ([["/etc/pam.d/common-session", "file", {"text": "# pam_namespace.so\n"}]], {}, {}), "a manager that failed": ([["/failed", "file", {"text": "failed\n"}]], {}, {}), "settings there already": ([["/etc/security/namespace.d/own.conf", "file", {"text": private()["conf_text"]}]], {}, {}),
         "other settings there": ([["/etc/security/namespace.d/own.conf", "file", {"text": "# else\n"}]], {}, {}), "an entry in the way": ([["/tmp-inst/alice", "dir", {"uid": 1001}], ["/tmp-inst/alice/of-alice", "file", {"text": "mine", "uid": 1001}]], {}, {}), "no parent": ([["/tmp-inst", "gone", {}]], {}, {}), "a parent others read": ([["/tmp-inst", "dir", {"mode": 0o755}]], {}, {}),
         "nested": ([["/tmp/enroot", "dir", {}], ["/tmp/enroot/user-1001", "dir", {"uid": 1001}]], {}, {"works": [private(nested=["/tmp/enroot"])]}), "a move before it that fails": ([], {}, {"works": [move(source="/etc/passwd", home_root="/home"), private()]}),
+        "no site facts": ([], {}, {}), "broken site facts": ([], {}, {}),
     }  # fmt: skip
     for name, (more, spec, over) in beside.items():
         gone = {path for path, *_ in more}
@@ -468,9 +469,9 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         processes = [{"uid": uid, "term": term} for uid, term in ((1001, "ignore" if "late" in name else "die"), (1002, "die"), (1002, "ignore"), (1900, "die"), (1002, "die"))]  # fmt: skip
         spec = {"ids": "range", "root": True, "etc": {"passwd": passwd}, "programs": programs, "processes": processes, "tree": [*whole, ["/var/prom", "dir", {}], ["/var/state/state.json", "file", {"text": json.dumps(state)}]], **spec}  # fmt: skip
         for command, at in (("tick", 0), ("tick", LONG - 100), ("check", 0), ("works", 60)):
-            files = world.files(spec, **{"c.json": json.dumps(cfg), "now": str(AT + at), "site.json": '{"service_uids": [1500]}'})  # fmt: skip
+            files = world.files(spec, **{"c.json": json.dumps(cfg), "now": str(AT + at), "site.json": "{" if name == "broken site facts" else '{"service_uids": [1500]}'})  # fmt: skip
             c.out.append(Case(f"private dirs, {name}, {at} s: {command}", "maintenance_window", ("{dir}/c.json", command), files=files, fakes="", through=world.THROUGH, masks=MASKS, host=["?chown\treal"],
-                              env={"CLUSTER_TOOLS_SITE": "{dir}/site.json", "JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "PATH": "/usr/sbin:/usr/bin"}))  # fmt: skip
+                              env={"CLUSTER_TOOLS_SITE": "{dir}/none.json" if name == "no site facts" else "{dir}/site.json", "JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "PATH": "/usr/sbin:/usr/bin"}))  # fmt: skip
 
 
 def made_up(c):
@@ -563,7 +564,7 @@ BREAKS = [
     ("maintenance_window", "            if activated and not through:", "            if False:"),
     ("maintenance_window", "            if wrong:\n", "            if False:\n"),
     ("maintenance_window", "            if not run.end_sessions(self.work[\"excluded\"]):", "            if not (run.end_sessions(self.work[\"excluded\"]) or True):"),
-    ("maintenance_window", "if uid >= first and uid not in services and login not in keep and uid != mine", "if uid >= first and login not in keep and uid != mine"),
+    ("maintenance_window", "            and uid not in services\n", ""),
     ("maintenance_window", "                        self.host.end_group(group, inode, force=True)\n", "                        pass\n"),
     ("maintenance_window", "        cleared = [login for login in logins if self.host.manager_failed(uids[login])]", "        cleared = []"),
     # A rehearsal, and the proof of logins.

@@ -29,7 +29,7 @@ def module(name):
 
 side, release = module("side"), module("release")
 FORGETS = side.forgets
-CLI = "def line_output():\n    pass\n"
+CLI = "def line_output():\n    pass\n\n\ndef no_core():\n    pass\n"
 PROGRAM = "import sys\ndef main():\n    print('python', *sys.argv[1:])\n    return {status}\n"
 BINARY = """#!/bin/sh
 case "$1" in

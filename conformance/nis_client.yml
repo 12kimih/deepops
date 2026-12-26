@@ -2,7 +2,7 @@
 # The NIS client (roles/nis_client): Ubuntu's ypbind-mt, yp-tools and libnss-nis,
 # unpinned. Written on 2026-12-26 for Ubuntu 24.04 and 26.04, whose packages are the
 # same releases rebuilt. The RHEL family has no NIS since its release 9, so the role
-# stays pending there (docs/deepops/platforms.md).
+# is not offered there (docs/deepops/platforms.md).
 upstreams:
   - name: ypbind-mt
     pin: roles/platforms/vars/main.yml#deepops_platforms

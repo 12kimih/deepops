@@ -97,9 +97,18 @@
           else (alice_without.rc != 0 and alice_without.stdout | trim == '')
 
     # The boot's cleanup (systemd-tmpfiles --remove, as systemd-tmpfiles-setup runs it)
-    # empties /tmp-inst; the next login makes the person's instance again before anything
+    # empties /tmp-inst where the distribution's own rule empties /tmp at boot (D, Debian
+    # family; the RHEL family's q only ages it), whose rule the role takes over;
+    # the next login makes the person's instance again, where it went, before anything
     # is written to it, with /tmp's owner and mode (pam_namespace copies the polydir's:
     # sticky, as /tmp is), reachable only from that person's logins (the parent is 0000).
+    - name: Read whether the host's own rule empties /tmp at boot
+      ansible.builtin.command:
+        argv: [grep, -cE, '^D[^ ]* /tmp ', /usr/lib/tmpfiles.d/tmp.conf]
+      register: tmp_emptied
+      changed_when: false
+      failed_when: tmp_emptied.rc > 1
+
     - name: Empty the instances as a boot does
       ansible.builtin.command:
         argv: [systemd-tmpfiles, --create, --remove, /etc/tmpfiles.d/deepops-login-private-dirs.conf]
@@ -123,11 +132,11 @@
       register: boot_modes
       changed_when: false
 
-    - name: Check the boot emptied the instances and the login made hers again
+    - name: Check the boot left the instances as /tmp, and the login has hers
       ansible.builtin.assert:
         that:
-          - after_boot.stdout == ''
-          - alice_boot.stdout | trim == '0'
+          - (after_boot.stdout == '') == (tmp_emptied.rc == 0)
+          - alice_boot.stdout | trim == ('0' if tmp_emptied.rc == 0 else '1')
           - boot_modes.stdout_lines == ['/tmp-inst root root 0', '/tmp-inst/alice root root 1777']
 
     - name: Remove the component

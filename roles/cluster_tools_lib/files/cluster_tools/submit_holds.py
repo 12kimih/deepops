@@ -20,7 +20,10 @@ keeps the last file's disk holds until the last good read (its own metrics' last
 is `max_age` old, exits 3 and leaves the metrics (so the alert fires). A host whose disk
 figures stopped (disk_quota_last_success_timestamp_seconds, FRESH) holds no one: whoever
 freed space there since could not be seen to (DiskQuotaMetricsStale says it).
-A login the host cannot resolve is skipped, said on standard error.
+A login the host cannot resolve is said on standard error and counted. Whether its account
+is gone or the directory does not answer cannot be told (accounts.unnamed), so while there
+is one, the last file's holds of UIDs without a name here stand as they were: until
+2026-12-26 a silent directory lifted the hold of everyone it holds.
 
 CONFIG: prometheus_url, file (the holds), disk, ends, textfile (node_exporter's), max_age
 (optional: a config written before it gives no such metric); disk_from, retired (each
@@ -32,7 +35,7 @@ import pwd
 import sys
 import time
 
-from . import config, dates, disk_report
+from . import accounts, config, dates, disk_report
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
 from .files import read_textfile, write_atomic
@@ -100,36 +103,45 @@ def ends_holds(ends, now):
 
 
 def holds(data, cfg, now, uid=None):
-    """{uid: reason} of everyone held NOW: past their end, or (with disk, when DATA was
-    read) at an enforced disk hard limit. An end goes first: it is the lasting one."""
+    """({uid: reason}, [login]): everyone held NOW, past their end or (with disk, when DATA
+    was read) at an enforced disk hard limit, and those of them without an account here. An
+    end goes first: it is the lasting one."""
     uid = uid or uid_of
     reasons = {}
     if cfg["disk"] and data is not None:
         reasons.update(disk_holds(data))
     reasons.update(ends_holds(cfg["ends"], now))
-    out = {}
+    out, unknown = {}, []
     for login, why in sorted(reasons.items()):
         n = uid(login)
         if n is None:
-            print(f"submit-holds: {login} has no account here; not held", file=sys.stderr)
-            continue
-        out[n] = why
-    return out
+            unknown.append(login)
+        else:
+            out[n] = why
+    return out, unknown
 
 
-def kept_disk_holds(path):
-    """{uid: reason} of the disk holds in the file at PATH (none when it is missing)."""
+def last_holds(path):
+    """{uid: reason} of the holds in the file at PATH, none where there is no file yet. One
+    that cannot be read raises: the run ends, and the file stands."""
     try:
         with open(path) as f:
             lines = f.read().splitlines()[1:]
-    except OSError:
+    except FileNotFoundError:
         return {}
-    out = {}
-    for line in lines:
-        uid, _, why = line.partition(" ")
-        if uid.isdigit() and not why.startswith(ENDED):
-            out[int(uid)] = why
-    return out
+    split = (line.partition(" ") for line in lines)
+    return {int(uid): why for uid, _, why in split if uid.isdigit()}
+
+
+def kept(last, unknown, disk):
+    """The holds of LAST (last_holds) that stand in this run: the disk ones when DISK (their
+    source did not answer), and, while UNKNOWN logins have no account here, those of UIDs
+    without a name."""
+    return {
+        uid: why
+        for uid, why in last.items()
+        if (disk and not why.startswith(ENDED)) or (unknown and accounts.unnamed(accounts.name_of(uid)))
+    }
 
 
 def last_success(path):
@@ -144,9 +156,10 @@ def text(held, now):
     return "\n".join(lines) + "\n"
 
 
-def metrics(held, cfg, now):
+def metrics(held, cfg, now, unknown=()):
     values = {
         key("submit_holds_people"): len(held),
+        key("submit_holds_unnamed_people"): len(unknown),
         key("submit_holds_last_success_timestamp_seconds"): int(now),
     }
     if "max_age" in cfg:
@@ -163,20 +176,27 @@ def main(argv=None):
     def body():
         cfg = load_config(args[0])
         now = time.time()
-        data, kept, failed = None, {}, False
+        data, failed, disk = None, False, False
         if cfg["disk"]:
             try:
                 data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
             except PrometheusError as e:  # the ends holds still go out; the disk ones stay
                 print(f"submit-holds: {e}", file=sys.stderr)
                 failed = True
-                if now - last_success(cfg["textfile"]) <= cfg.get("max_age", MAX_AGE):
-                    kept = kept_disk_holds(cfg["file"])
-        held = {**kept, **holds(data, cfg, now)}
+                disk = now - last_success(cfg["textfile"]) <= cfg.get("max_age", MAX_AGE)
+        found, unknown = holds(data, cfg, now)
+        standing = kept(last_holds(cfg["file"]), unknown, disk)
+        held = {**standing, **found}
+        if unknown:
+            print(
+                f"submit-holds: no account here: {', '.join(unknown)} (gone, or the directory does not"
+                f" answer); {len(set(standing) - set(found))} holds of the last run stand",
+                file=sys.stderr,
+            )
         write_atomic(cfg["file"], text(held, now), mode=0o644)
         if failed:
             return UNKNOWN
-        write_atomic(cfg["textfile"], metrics(held, cfg, now), mode=0o644)
+        write_atomic(cfg["textfile"], metrics(held, cfg, now, unknown), mode=0o644)
         return OK
 
     return run_main("submit-holds", body)
