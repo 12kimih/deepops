@@ -644,6 +644,16 @@ Evidence: Accounts without a name.
 
 Why: A rule that ends things left what it found, for the host has no name for whose it is (cluster_tools.forbidden): nothing is ended of an account without one. The directory not answering and an account that is gone look alike on the host.
 
+### SiteFactsUnread
+
+{host} cannot tell a service's account from a person's (severity `warning`, after `5m`)
+
+/etc/cluster-tools/cluster.json on {host} is missing, damaged or an older role's, so nobody is taken for a person there: the rules end nothing, and the programs that remove or move people's files refuse to run. `journalctl -u host-evidence` says what is wrong with the file; `playbooks/slurm-cluster/cluster-tools.yml` writes it again.
+
+Evidence: Unread.
+
+Why: Who is a service, never a person, is a list in the site facts (cluster_tools.accounts). Without it no program ends, stops or removes what is a person's, on this host.
+
 ### LoginLeftoverProcess
 
 {user} left {process} process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)

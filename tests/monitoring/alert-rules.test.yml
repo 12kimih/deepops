@@ -5422,6 +5422,25 @@ tests:
               summary: "Rules on n1 end nothing of accounts the host cannot name"
               description: "A rule found what it ends and left it: the account has no name on n1, so whether it is exempt is not known. Either the directory does not answer there or the account is gone: `getent passwd LOGIN` of a person of the directory and `systemctl status sssd` on the host tell which. The rules go on by themselves once the names are back; of an account that is gone, `journalctl -u host-evidence -u egress-policy-metrics` names the UID and `ps -U UID -o pid,lstart,args` its processes, to end by hand."
 
+  - name: a host whose site facts do not say who is a service warns after 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_site_facts_unread{host="n1", instance="n1:9100"}'
+        values: '1x8 _x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SiteFactsUnread
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SiteFactsUnread
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Unread: 1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 cannot tell a service's account from a person's"
+              description: "/etc/cluster-tools/cluster.json on n1 is missing, damaged or an older role's, so nobody is taken for a person there: the rules end nothing, and the programs that remove or move people's files refuse to run. `journalctl -u host-evidence` says what is wrong with the file; `playbooks/slurm-cluster/cluster-tools.yml` writes it again."
+
   - name: host evidence that stopped warns after 10 minutes; one that never reported after 30
     interval: 1m
     input_series:

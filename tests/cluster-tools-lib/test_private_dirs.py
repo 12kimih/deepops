@@ -13,7 +13,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from cluster_tools import files, move_to_owners, private_dirs  # noqa: E402
+import site_facts  # noqa: E402
 
 ME = os.getuid()
 
@@ -33,6 +35,10 @@ OTHERS = """\
 401 23 0:41 / /var/tmp rw shared:4 - tmpfs tmpfs rw
 402 22 8:1 /tmp/systemd-private-abc-unit/tmp /tmp rw,relatime shared:1 - ext4 /dev/sda1 rw
 """
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class Lookers(unittest.TestCase):

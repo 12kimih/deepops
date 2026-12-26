@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import render, role_variables  # noqa: E402
 from cluster_tools import accounts, docker_containers  # noqa: E402
+from cluster_tools.config import ConfigError  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 
@@ -35,8 +36,22 @@ class Accounts(unittest.TestCase):
         self.assertFalse(accounts.is_person(999, 1000, 60000, services))
         self.assertFalse(accounts.is_person(65534, 1000, 60000, services))
 
-    def test_no_site_facts_no_services(self):
-        self.assertEqual(accounts.service_uids(str(self.d / "absent.json")), frozenset())
+    def test_facts_that_do_not_say_are_no_answer(self):
+        """2026-12-26: without the file, or with a broken one, no account was a service, so
+        each was a person to the rules that end and remove."""
+        for i, text in enumerate((None, "{", "[]", "{}", '{"service_uids": 472}', '{"service_uids": ["x"]}')):
+            path = self.d / f"facts{i}.json"
+            if text is not None:
+                path.write_text(text)
+            with self.subTest(text), self.assertRaises(ConfigError):
+                accounts.service_uids(str(path))
+        none = self.d / "none.json"
+        none.write_text('{"service_uids": []}')
+        self.assertEqual(accounts.service_uids(str(none)), frozenset())
+
+    def test_everyone_is_nobody_s_person(self):
+        self.assertFalse(accounts.is_person(2001, 1000, 60000, accounts.EVERYONE))
+        self.assertTrue(accounts.is_service(2001, accounts.EVERYONE))
 
     def test_login_defs(self):
         self.assertEqual(accounts.uid_min(str(self.d / "login.defs")), 1000)
