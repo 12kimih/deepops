@@ -8,6 +8,8 @@ total) work on ext4 and XFS, as deploy-time projects and as a library. A rerun o
 that already matches does nothing; removal takes the quotas back. No real command runs.
 """
 
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -279,6 +281,50 @@ class Apply(unittest.TestCase):
             **LEVELS,
         }
         self.assertEqual(plan(host, cfg), [f"setquota -u alice 0 {10 * TB} 0 0 /home"])
+
+
+class Refused(unittest.TestCase):
+    """A step that fails: a limit is one person's, what turns the quotas on or off everyone's."""
+
+    def run_main(self, failing, action="apply", **host):
+        """(exit status, what ran, stderr) where the commands FAILING starts with fail."""
+
+        class Fails(FakeHost):
+            def run(self, argv, check=True, timeout=None):
+                out = super().run(argv, check, timeout)
+                if " ".join(argv).startswith(failing):
+                    raise dq.proc.CalledProcessError(1, argv)
+                return out
+
+        fake = Fails(quota_file=True, **host)
+        people = {name: {"block_hard": "20G"} for name in ("alice", "bob", "carol")}
+        cfg = {**CFG, "filesystems": {"/": people}, "release": ["dana"]}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(dq, "load_config", lambda _: cfg), mock.patch.object(dq, "Host", lambda: fake), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):  # fmt: skip
+            status = dq.main(["disk-quota", "c.json", action])
+        changed = ("setquota", "quotaon", "quotaoff", "quotacheck")
+        ran = [" ".join(a) for a in fake.ran if a[0] in changed and "-pu" not in a]
+        return status, ran, err.getvalue(), fake.removed
+
+    def test_one_persons_refused_limit_leaves_nobody_else_without_theirs(self):
+        csv = f"dana,ok,ok,1,0,{GB},,1,0,0,\n"
+        status, ran, said, _ = self.run_main("setquota -u bob", on=True, csv=csv)
+        limit = f"0 {20 * GB} 0 0 /"
+        self.assertEqual(ran, [f"setquota -u {name} {limit}" for name in ("alice", "bob", "carol")]
+                         + ["setquota -u dana 0 0 0 0 /"])  # fmt: skip
+        self.assertEqual(status, 1, "the deploy sees it")
+        self.assertIn(f"disk-quota: setquota -u bob {limit}: Command", said)
+
+    def test_no_limit_is_set_on_quotas_that_could_not_be_counted_or_turned_on(self):
+        for failing, last in (("quotacheck", "quotacheck -cum /"), ("quotaon -u", "quotaon -u /")):
+            with self.subTest(failing=failing):
+                status, ran, _, _ = self.run_main(failing, on=False)
+                self.assertEqual((status, ran[-1]), (1, last))
+
+    def test_the_quota_file_stays_while_the_quotas_could_not_be_turned_off(self):
+        status, ran, _, removed = self.run_main("quotaoff", "remove", on=True)
+        self.assertEqual((status, ran[-1], removed), (1, "quotaoff -u /", []))
 
 
 class Projects(unittest.TestCase):
