@@ -284,7 +284,8 @@ slurm_contain_ssh: true
 # slurm_restrict_node_access), besides root: /etc/localusers; the roster's administrators
 # (the admin role grants it, as it grants running outside jobs there,
 # node_user_policy_jobs_only_users). The list is the whole
-# answer, the same whoever runs the play; the user Ansible connects as must be on it
+# answer for people, the same whoever runs the play (the cluster bot's own way in to
+# the hosts is listed beside them where there is one, cluster_bot_access_logins); the user Ansible connects as must be on it
 # (or be root), or the next run could not log in, and the play stops to say so. It must
 # name at least one operator: pam_slurm_adopt also refuses on its own failures
 # (action_adopt_failure and action_generic_failure deny, tasks/node-access.yml), and only

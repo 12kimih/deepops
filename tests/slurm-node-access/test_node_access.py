@@ -140,7 +140,23 @@ class Stack(unittest.TestCase):
     def test_the_operators_list_holds_root_and_the_operators(self):
         env = jinja2.Environment()
         text = env.from_string((ROOT / "roles/slurm/templates/etc/localusers").read_text())
-        self.assertEqual(text.render(slurm_allow_ssh_user=["op1", "op2"]).split(), ["root", "op1", "op2"])
+        for bot in ([], ["cluster-bot"]):
+            with self.subTest(bot=bot):
+                listed = text.render(slurm_allow_ssh_user=["op1", "op2"], cluster_bot_access_logins=bot)
+                self.assertEqual(listed.split(), ["root", "op1", "op2", *bot])
+
+    def test_the_bots_account_is_listed_wherever_its_way_in_is_used(self):
+        """A compute node refused the bot by pam_slurm_adopt although its key was authorized
+        there: the list named people alone (2026-12-26)."""
+        logins = yaml.safe_load((ROOT / "roles/slack_defaults/vars/main.yml").read_text())[
+            "cluster_bot_access_logins"
+        ]
+        nobody, report = {"name": "r", "hosts": []}, {"name": "r", "hosts": ["mgmt"]}
+        for hosts, client, listed in ((["mgmt"], nobody, True), ([], report, True), ([], nobody, False)):
+            with self.subTest(hosts=hosts, client=client):
+                v = {"cluster_bot_user": "cluster-bot", "cluster_bot_hosts": hosts}
+                got = render(logins, {**v, "cluster_bot_access_clients": [client]})
+                self.assertEqual(got, ["cluster-bot"] if listed else [])
 
 
 class TurnedOff(unittest.TestCase):

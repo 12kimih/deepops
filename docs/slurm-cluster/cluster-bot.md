@@ -405,7 +405,8 @@ ask. The bot's key is authorized there for one forced command,
 `sudo -n /usr/local/sbin/cluster-bot-serve /etc/cluster-bot-access`, the only command its
 sudo rule allows, and only from the bot host's cluster address. The dispatcher
 (`cluster_tools.bot_serve`) runs a service only from a file of root's that nobody else may
-write, never through a shell.
+write, never through a shell. A compute node, which lets in only people with a job there,
+lists the bot's account in `/etc/localusers` (`roles/slurm`, `cluster_bot_access_logins`).
 
 | Service | Offered by | Command | Requests |
 |---|---|---|---|

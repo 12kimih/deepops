@@ -73,6 +73,11 @@ cluster_bot_access_clients:
          if cluster_person_notices | bool else [] }}
     key: /var/lib/slurm-usage-report/ssh/id_ed25519
     services: [scratch-cleanup]
+# The account that way in logs in as, wherever the bot runs or another client uses a
+# service: a host that lets in only accounts it lists (roles/slurm, /etc/localusers on a
+# compute node) lists it too. Its keys are good for the dispatcher alone.
+cluster_bot_access_logins: >-
+  {{ [cluster_bot_user] if cluster_bot_hosts or cluster_bot_access_clients | selectattr('hosts') | list else [] }}
 # What every role offering a service installs in common, listed in each such role's
 # items (roles/component_record): it goes when the last of them does.
 cluster_bot_access_items:

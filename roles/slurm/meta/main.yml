@@ -11,7 +11,8 @@ dependencies:
   # system_accounts, through cluster_tools_lib: system_accounts: the slurm and build accounts
   - role: user_environment_defaults  # user_environment_entries (the task prolog's job values)
   - role: os_updates_defaults  # os_updates_reboot_program, os_updates_reboot_seconds
-  - role: people_defaults  # people (slurm_allow_ssh_user: the administrators)
+  # people_defaults, through slack_defaults: people (slurm_allow_ssh_user: the administrators)
+  - role: slack_defaults  # cluster_bot_access_logins (/etc/localusers)
   - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it
 
 galaxy_info:
