@@ -305,7 +305,7 @@
     name: "{{ _cluster_bot_unit }}"
     enabled: "{{ _cluster_bot_ready }}"
     state: "{{ 'started' if _cluster_bot_ready and _cluster_bot_here else 'stopped' }}"
-    daemon_reload: true
+    daemon_reload: due
   when: cluster_bot_people | bool
 
 # The rounds that act on other hosts (cluster_bot.rounds: the bans shared, the shared
@@ -331,7 +331,7 @@
     name: "cluster-bot-{{ item.name }}.timer"
     enabled: "{{ item.runs | bool }}"
     state: "{{ 'started' if item.runs | bool and _cluster_bot_here else 'stopped' }}"
-    daemon_reload: true
+    daemon_reload: due
   loop: "{{ _cluster_bot_rounds }}"
   loop_control:
     label: "cluster-bot-{{ item.name }}.timer"
@@ -364,7 +364,7 @@
     name: "{{ _cluster_bot_scopes_unit }}.timer"
     enabled: "{{ _cluster_bot_token | bool }}"
     state: "{{ 'started' if _cluster_bot_token | bool and _cluster_bot_here else 'stopped' }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Check the token's scopes now
   ansible.builtin.include_role:

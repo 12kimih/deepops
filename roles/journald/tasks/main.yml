@@ -84,7 +84,7 @@
     enabled: true
     state: current
     written: "{{ journald_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   when: _journald_persistent | bool
 
 - name: Record what this role writes

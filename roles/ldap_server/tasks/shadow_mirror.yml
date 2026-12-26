@@ -42,7 +42,7 @@
     enabled: true
     state: current
     written: "{{ ldap_server_mirror_units is changed }}"
-    daemon_reload: "{{ ldap_server_mirror_units is changed }}"
+    daemon_reload: due
 
 - name: Give the directory the passwords the source has now
   change_command:

@@ -189,7 +189,7 @@
             name: "{{ nvidia_power_limit_service_name }}"
             enabled: true
             state: started
-            daemon_reload: true
+            daemon_reload: due
 
         # Apply a changed cap during this run (the handler restarts the oneshot unit)
         # so the drift check below sees the new value.

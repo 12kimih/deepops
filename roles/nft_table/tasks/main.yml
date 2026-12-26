@@ -142,7 +142,7 @@
         name: "{{ (nft_table_name | nft_table_paths).unit }}"
         enabled: true
         state: started
-        daemon_reload: true
+        daemon_reload: due
 
     # What the kernel holds against the file, not whether this run wrote it: a run that
     # failed after writing would otherwise leave the old table loaded until a reboot.

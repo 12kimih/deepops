@@ -95,7 +95,7 @@
     name: "ldap-backup-{{ item.command }}.timer"
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
   loop: "{{ ldap_server_offhost_timers }}"
   loop_control:
     label: "{{ item.command }}"

@@ -103,7 +103,7 @@
     enabled: true
     state: current
     written: "{{ package_mirror_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 # The textfile directory is a tmpfs: the last run's metrics come back at boot.
 - name: Restore the mirror's metrics at every boot

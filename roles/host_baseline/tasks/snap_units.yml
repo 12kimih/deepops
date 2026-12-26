@@ -36,4 +36,4 @@
 
     - name: Read the units without them
       systemd_unit:
-        daemon_reload: true
+        daemon_reload: due

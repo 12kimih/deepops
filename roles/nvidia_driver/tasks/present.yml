@@ -249,7 +249,7 @@
   systemd_unit:
     name: nvidia-persistenced
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   when: nvidia_driver_persistenced | bool
 
 # Restarted here, not by a handler, when its unit changed: the persistence mode is read

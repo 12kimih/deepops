@@ -94,7 +94,7 @@
     name: "{{ _container_service.unit }}"
     state: "{{ _container_service.state }}"
     enabled: "{{ _container_service.enabled }}"
-    daemon_reload: true
+    daemon_reload: due
 
 # A restart the unit's change (or the caller's) notified runs first, so the check below
 # sees the container that serves from now on.

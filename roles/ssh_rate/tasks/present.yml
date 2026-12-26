@@ -88,7 +88,7 @@
     enabled: true
     state: current
     written: "{{ ssh_rate_units_written is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Write the PAM profile
   ansible.builtin.template:

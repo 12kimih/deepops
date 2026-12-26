@@ -402,7 +402,7 @@
 # at the end of the run read the units only after it; systemd_dropin reloads for its own).
 - name: Read the changed nfs-server units
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   when: nfs_autorestart_units is changed or nfs_autorestart_removed is changed
   tags:
     - nfs

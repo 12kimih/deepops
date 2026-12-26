@@ -163,13 +163,24 @@ the task names (`reads`), or the program, when a package replaced it.
     state: current
     reads: [/etc/example/watch.json]                     # beside the unit's own files
     written: "{{ watch_unit is changed or watch_config is changed }}"   # for a preview
-    daemon_reload: true
+    daemon_reload: due
 ```
 
 `start: false` leaves a unit that is off as it is (a distribution's service a role takes
 its settings away from). A restart through a handler is looked for by
 `roles/restart_due` instead. `tests/restart-due/test_host_decides.py` holds both over the
 whole tree, with what does otherwise and why.
+
+A task that starts, restarts or enables a unit a role just wrote says `daemon_reload: due`
+(rule 52): `systemd_unit` has systemd read its units again where something it reads changed
+since it last did, by its own account of when that was
+(`plugins/module_utils/systemd_reload.py`), whichever task or run changed it. One reload
+serves a service and its timer, and a deploy that changes nothing reloads nothing. A reload
+runs every generator while PID 1 answers nobody, for 90 s on a host whose mounted share is
+silent. `daemon_reload: true` is for what only a package's own generator reads (sshd's
+ports, for Ubuntu's `ssh.socket`), each listed with its reason in `tests/task-rules`. What
+systemd says of a changed unit itself (`NeedDaemonReload`), and what it leaves out, is in
+the record `conformance/restart_due.yml`.
 
 A unit's drop-in (`/etc/systemd/system/<unit>.d/<name>.conf`) is written or removed
 through `systemd_dropin` (`plugins/action`, rule 30): it makes the directory no package

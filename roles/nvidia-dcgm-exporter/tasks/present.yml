@@ -102,7 +102,7 @@
     enabled: "{{ dcgm_exporter_service_enabled }}"
     state: "{{ 'current' if dcgm_exporter_service_state == 'started' else 'stopped' }}"
     written: "{{ dcgm_exporter_counters_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

@@ -81,7 +81,7 @@
     name: "{{ ara_server_unit }}"
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   loop: "{{ ara_server_operators }}"
   loop_control: *for_each_operator
   vars: *operator

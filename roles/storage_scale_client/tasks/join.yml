@@ -25,5 +25,5 @@
   systemd_unit:
     name: "{{ storage_scale_client_join_unit }}"
     enabled: true
-    daemon_reload: "{{ storage_scale_client_join_unit_file is changed and not deepops_image_build | bool }}"
+    daemon_reload: due
   when: storage_scale_client_join | bool

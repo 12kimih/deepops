@@ -50,7 +50,7 @@
     name: "{{ nvidia_power_limit_service_name }}"
     state: stopped
     enabled: false
-    daemon_reload: true
+    daemon_reload: due
   when: nvidia_power_limit_unit.stat.exists
 
 # The conf file goes with the unit: left behind, it would keep telling the Slurm

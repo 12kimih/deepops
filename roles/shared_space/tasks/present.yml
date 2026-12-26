@@ -123,7 +123,7 @@
     enabled: true
     state: current
     written: "{{ shared_space_units_written is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 # The cluster bot's shared data requests reach the tool alone (roles/cluster_bot_access).
 - name: Offer the bot the shared data

@@ -16,7 +16,7 @@
 # host given daemon.json keys before Docker, as an image build or a staged role is.
 - name: Reload systemd for dockerd
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   listen: [Restart dockerd, Restart the docker socket unit]
   when: docker_daemon_restart | bool
 

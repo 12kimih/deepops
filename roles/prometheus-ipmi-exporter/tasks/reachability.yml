@@ -46,7 +46,7 @@
     enabled: true
     state: current
     written: "{{ ipmi_exporter_reach_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Ask the BMCs now
   ansible.builtin.include_role:

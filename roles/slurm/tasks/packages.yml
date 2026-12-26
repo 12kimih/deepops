@@ -125,7 +125,7 @@
       systemd_unit:
         name: slurmd
         state: started
-        daemon_reload: true
+        daemon_reload: due
       when: _slurmd_changes | bool and not is_controller
 
 # Switched off, pyxis goes (plugstack.yml drops its entry in the same run).

@@ -59,7 +59,7 @@
     state: current
     reads: "{{ _io_fairness_config }}"
     written: "{{ io_fairness_config is changed or io_fairness_unit is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

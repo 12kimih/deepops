@@ -1,7 +1,7 @@
 ---
 - name: Reload systemd
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Restart nvidia-power-limit
   systemd_unit:

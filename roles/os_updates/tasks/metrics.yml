@@ -147,7 +147,7 @@
       systemd_unit:
         name: "{{ item }}"
         enabled: true
-        daemon_reload: true
+        daemon_reload: due
       loop: "{{ ['os-updates-metrics.publish.service'] + ([] if deepops_image_build | bool else ['os-updates-metrics.timer']) }}"
 
     - name: Start the pending-updates metrics timer

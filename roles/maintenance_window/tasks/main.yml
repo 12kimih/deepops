@@ -178,7 +178,7 @@
     name: maintenance-window.timer
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
 
 # After the timer runs the new one.
 - name: Remove the command from where it stood

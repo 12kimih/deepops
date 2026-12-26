@@ -11,5 +11,5 @@
   systemd_unit:
     name: slurmd
     state: "{{ 'restarted' if slurm_slurmd_restart_pending | bool else 'started' }}"
-    daemon_reload: true
+    daemon_reload: due
   when: slurm_slurmd_restart_pending | bool or (is_compute and slurm_upgrade | bool)

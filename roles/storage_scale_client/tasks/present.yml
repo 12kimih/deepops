@@ -144,7 +144,7 @@
     name: "{{ item.path | systemd_mount_unit }}"
     enabled: "{{ not storage_scale_client_join | bool }}"
     state: started
-    daemon_reload: "{{ storage_scale_client_bind_files is changed and not deepops_image_build | bool }}"
+    daemon_reload: due
   loop: "{{ storage_scale_client_binds }}"
   loop_control: {label: "{{ item.path }}"}
   when: storage_scale_client_binds | length > 0

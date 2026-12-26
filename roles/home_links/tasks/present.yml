@@ -58,7 +58,7 @@
     enabled: true
     state: current
     written: "{{ home_links_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 # Now, not at the timer's next run: an account added before the deploy gets its links,
 # and what waits is named below.

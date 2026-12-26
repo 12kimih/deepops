@@ -82,7 +82,7 @@
     start: false
     reads: "{{ nvidia_container_toolkit_cdi_env }}"
     written: "{{ nvidia_container_toolkit_cdi_flags is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   when: nvidia_container_toolkit_cdi | bool
 
 - name: Check for the CDI specification

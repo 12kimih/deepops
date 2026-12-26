@@ -90,7 +90,7 @@
     # Services started from now on have it; one that runs keeps its own until its restart.
     - name: Have the system manager read its limits again
       systemd_unit:
-        daemon_reload: true
+        daemon_reload: due
       when: coredump_limits_held is changed
 
 - name: Apply the core pattern again after each package operation

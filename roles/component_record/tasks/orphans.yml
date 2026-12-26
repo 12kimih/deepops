@@ -98,7 +98,7 @@
 
 - name: Reload systemd after unit files went
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   when: >-
     component_record_files.results | select('changed') | map(attribute='item')
     | select('match', '/(etc|usr/lib|lib)/systemd/') | list | length > 0

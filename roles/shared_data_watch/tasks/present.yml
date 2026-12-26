@@ -61,7 +61,7 @@
     state: current
     reads: ["{{ _shared_data_watch_command }}", "{{ _shared_data_watch_config }}"]
     written: "{{ _shared_data_watch_program is changed or _shared_data_watch_config_file is changed or _shared_data_watch_unit_file is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

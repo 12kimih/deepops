@@ -404,7 +404,7 @@
     enabled: true
     state: current
     written: "{{ cluster_tools_reserve_unit is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   when: _cluster_tools_reserve_on | bool
 
 - name: Look for a reserve an earlier run kept for the system
@@ -475,7 +475,7 @@
     enabled: true
     state: current
     written: "{{ cluster_tools_budget_unit is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   when: _cluster_tools_budget_slurmd | bool
 
 - name: Look for a services' budget an earlier run set from slurmd
