@@ -75,9 +75,10 @@ RUN = ("run", "config.json")
 # Runs the program again and again: before each run the clock and the replies of that round.
 ROUNDS = 'for round in rounds/*; do . "$round"; echo "== ${round##*/}"; "$@"; echo "status $?"; done'
 # Makes the program's own command known to a reply, which starts it a second time in the middle
-# of the first, and waits until that one has ended too.
+# of the first, and waits until that one has ended too. It holds no output of the reply's, or the
+# first would wait for the reply as long as the second waits for the first.
 AGAIN = 'export AGAIN="$(printf "%q " "$@")"; "$@"; s=$?; while [ ! -e second-ended ]; do sleep 0.05; done; exit $s'
-SECOND = 'if [ ! -e again ]; then : >again; (/usr/bin/setsid bash -c "$AGAIN >second 2>&1; : >second-ended" &); sleep 0.5; fi\n'
+SECOND = 'if [ ! -e again ]; then : >again; (/usr/bin/setsid bash -c "$AGAIN >second 2>&1; : >second-ended" </dev/null >/dev/null 2>&1 &); sleep 0.5; fi\n'
 
 
 def shut_with(state=None):
