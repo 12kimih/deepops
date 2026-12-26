@@ -164,6 +164,28 @@ tests:
               summary: "systemd on n1 is not answering"
               description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
 
+  - name: a rule group that skips evaluations is said, one skipped at a start is not
+    interval: 1m
+    input_series:
+      - series: 'prometheus_rule_group_iterations_missed_total{host="m", instance="localhost:9090", rule_group="/etc/prometheus/rules/a.yml;a"}'
+        values: '0+2x40'
+      - series: 'prometheus_rule_group_iterations_missed_total{host="m", instance="localhost:9090", rule_group="/etc/prometheus/rules/b.yml;b"}'
+        values: '0 3x40'
+      - series: 'prometheus_rule_group_last_duration_seconds{host="m", instance="localhost:9090", rule_group="/etc/prometheus/rules/a.yml;a"}'
+        values: '31x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PrometheusRuleEvaluationsMissed
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PrometheusRuleEvaluationsMissed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "localhost:9090", rule_group: "/etc/prometheus/rules/a.yml;a"}
+            exp_annotations:
+              evidence: "Skipped in 10m: 20. Slowest groups: /etc/prometheus/rules/a.yml;a 31.0 s."
+              summary: "Prometheus skips evaluations of rule group /etc/prometheus/rules/a.yml;a"
+              description: "Its rules take longer than their interval (prometheus_cfg_evaluation_interval), so its alerts come late or not at all. The monitoring host is short of CPU or disk, or heavy queries hold the slots (prometheus_query_max_concurrency): `journalctl -u docker.prometheus.service` there, and Grafana's own queries."
+
   # What reads a file that is not there says nothing (rules/textfiles.yml): the unit's
   # presence stands in for it.
   - name: a program that wrote no textfile warns, whichever one, and not where it is not to run

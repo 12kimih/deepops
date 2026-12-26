@@ -1352,6 +1352,16 @@ The alerts of that group are blind meanwhile: `journalctl -u docker.prometheus.s
 
 Evidence: Failures in 10m, Groups failing.
 
+### PrometheusRuleEvaluationsMissed
+
+Prometheus skips evaluations of rule group {rule_group} (severity `warning`, after `10m`)
+
+Its rules take longer than their interval (prometheus_cfg_evaluation_interval), so its alerts come late or not at all. The monitoring host is short of CPU or disk, or heavy queries hold the slots (prometheus_query_max_concurrency): `journalctl -u docker.prometheus.service` there, and Grafana's own queries.
+
+Evidence: Skipped in 10m, Slowest groups.
+
+Why: A group whose rules take longer than the interval skips evaluations: nothing fails, and its alerts come late or, with a condition of minutes, not at all.
+
 ### PrometheusNotificationsFailing
 
 Prometheus cannot deliver alerts to Alertmanager (severity `critical`, after `10m`)

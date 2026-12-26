@@ -26,6 +26,23 @@ groups:
           # evidence: fact('Failures in 10m: {value:count}');
           #   rows('Groups failing', 'increase(prometheus_rule_evaluation_failures_total[10m]) > 0', '{rule_group} {value:count}')
           evidence: "Failures in 10m: {{ printf \"%.0f\" $value }}. Groups failing: {{ with query `increase(prometheus_rule_evaluation_failures_total[10m]) > 0` }}{{ range $i, $s := sortByLabel \"rule_group\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # A group whose rules take longer than the interval skips evaluations: nothing fails,
+      # and its alerts come late or, with a condition of minutes, not at all.
+      - alert: PrometheusRuleEvaluationsMissed
+        expr: increase(prometheus_rule_group_iterations_missed_total[10m]) > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Prometheus skips evaluations of rule group {{ $labels.rule_group }}"
+          description: >-
+            Its rules take longer than their interval (prometheus_cfg_evaluation_interval), so
+            its alerts come late or not at all. The monitoring host is short of CPU or disk, or
+            heavy queries hold the slots (prometheus_query_max_concurrency): `journalctl -u
+            docker.prometheus.service` there, and Grafana's own queries.
+          # evidence: fact('Skipped in 10m: {value:count}');
+          #   rows('Slowest groups', 'topk(3, prometheus_rule_group_last_duration_seconds)', '{rule_group} {value:.1f} s', ordered=True)
+          evidence: "Skipped in 10m: {{ printf \"%.0f\" $value }}. Slowest groups: {{ with query `topk(3, prometheus_rule_group_last_duration_seconds)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.1f\" $s.Value }} s{{ end }}{{ else }}no data{{ end }}."
       - alert: PrometheusNotificationsFailing
         # The one it reaches best of several: while one takes the alerts, they are said.
         expr: min without (alertmanager) (rate(prometheus_notifications_errors_total[5m])) > 0
