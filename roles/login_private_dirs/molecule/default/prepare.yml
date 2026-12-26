@@ -6,6 +6,11 @@
   hosts: all
   become: true
   tasks:
+    - name: Update the apt cache
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts.os_family == 'Debian'
+
     - name: Install sshd, the client and sudo
       ansible.builtin.package:
         name: "{{ ['openssh-server', 'openssh-client', 'sudo'] if ansible_facts.os_family == 'Debian' else ['openssh-server', 'openssh-clients', 'sudo'] }}"
