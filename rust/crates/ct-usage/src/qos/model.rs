@@ -1,11 +1,12 @@
 //! What each `QoS` is to a person: the one model of the table and of --json.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 
 use ct_queue::quota::{GpusUsed, Quota, Renamed, gpu_limits, gpu_used};
 use ct_site::Site;
 use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
+use ct_slurm::jobs::partition_threads;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::pools::{By, partitions};
 use ct_slurm::read::num;
@@ -193,19 +194,6 @@ fn seconds(minutes: Option<i64>) -> Option<i64> {
     minutes.filter(|&minutes| minutes != 0)?.checked_mul(60)
 }
 
-/// The most threads a core has on the nodes of each partition.
-fn threads(nodes: Option<&Reply>) -> BTreeMap<&str, i64> {
-    let mut found = BTreeMap::new();
-    for node in nodes.map(Reply::records).unwrap_or_default() {
-        let own = num(node.get("threads")).unwrap_or(0).max(1);
-        for partition in names(node.get("partitions")) {
-            let most = found.entry(partition).or_insert(1);
-            *most = own.max(*most);
-        }
-    }
-    found
-}
-
 /// Which `QoS` the associations grant.
 #[derive(Default)]
 struct Granted {
@@ -247,7 +235,7 @@ fn cpu_key(rules: &Map) -> Option<String> {
 /// What stands around a `QoS` that its row tells of.
 struct Beside<'a> {
     partitions: Partitions,
-    threads: BTreeMap<&'a str, i64>,
+    threads: HashMap<&'a str, i64>,
     order: &'a SiteOrder,
     preempted_by: IndexMap<&'a str, Vec<&'a str>>,
     /// None where the jobs were not read.
@@ -341,7 +329,7 @@ impl Model {
         types.sort_by_cached_key(|kind| order.gpu_type(kind));
         let beside = Beside {
             partitions: Partitions::of(replies, show_all, asks.site),
-            threads: threads(replies.nodes),
+            threads: replies.nodes.map(partition_threads).unwrap_or_default(),
             order: &order,
             preempted_by,
             used: replies.jobs.map(gpu_used),

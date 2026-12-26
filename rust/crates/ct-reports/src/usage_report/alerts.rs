@@ -16,11 +16,12 @@ use ct_notify::notices::{Memory, due, kind};
 use ct_notify::slack::Slack;
 use ct_prom::textfile::{self, Change, Series};
 use ct_site::enforcement::Mode;
-use ct_site::rules::by_id;
+use ct_site::rules::{self, by_id};
 use ct_slurm::acting::{self, On};
-use ct_slurm::placing;
+use ct_slurm::jobs::{self, Select};
 use ct_slurm::read::Kind;
 use ct_slurm::states::JobState;
+use ct_slurm::{Error, placing};
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::Json;
@@ -426,6 +427,54 @@ impl Reports<'_> {
         Ok(others)
     }
 
+    /// Moves the waiting jobs left on a `QoS` the site renamed to its new name, each time some come
+    /// back: one preempted or requeued waits on the `QoS` it ran on, and the submit policy sees no
+    /// job but at its submission. Its owner's request is as it was, so nobody is told.
+    fn onto_new_qos(&self, failures: &mut Vec<String>) {
+        let rules = rules::load(&rules::path()).unwrap_or_default();
+        let renamed = rules.get("qos_renamed").and_then(Json::as_map);
+        let Some(renamed) = renamed.filter(|renamed| !renamed.is_empty()) else {
+            return;
+        };
+        let read = || {
+            let jobs = self.slurm.load(Kind::JobsDetail)?;
+            let config = self.slurm.load(Kind::Config)?;
+            Ok::<_, Error>((jobs, config, self.slurm.load(Kind::Nodes)?))
+        };
+        let (jobs, config, nodes) = match read() {
+            Ok(read) => read,
+            Err(error) => {
+                return failures.push(format!("reading the jobs on a renamed QoS: {error}"));
+            }
+        };
+        let (select, threads) = (Select::of(Some(&config)), jobs::partition_threads(&nodes));
+        let policy = self.site.get("submit_policy");
+        for job in jobs.records() {
+            let on = job.get("partition").text().split(',');
+            let most = on.map(|name| threads.get(name).copied().unwrap_or(1)).max();
+            let lacks = jobs::onto_new_qos(job, renamed, policy, most.unwrap_or(1), select);
+            if lacks.is_empty() {
+                continue;
+            }
+            let what = format!(
+                "job {} of {}",
+                jobs::label(job),
+                job.get("user_name").text()
+            );
+            if let Err(error) = acting::update_waiting(self.slurm, job, &lacks) {
+                // It may have started meanwhile: the next run looks again.
+                journal(&format!(
+                    "{what} was not moved to its QoS's new name: {error}"
+                ));
+                continue;
+            }
+            let has = lacks.iter().map(|(key, value)| format!("{key} {value}"));
+            let has: Vec<String> = has.collect();
+            let was = job.get("qos").text();
+            journal(&format!("{what}, on {was}, now has {}", has.join(", ")));
+        }
+    }
+
     /// The run on the alerts.
     pub(super) fn alerts(&self) -> Result<(), Failure> {
         let now = time::now();
@@ -448,6 +497,7 @@ impl Reports<'_> {
         let sends = !self.asked.dry_run && self.config.sends_notices();
         let (mut others, mut late) = (Vec::new(), Vec::new());
         if !self.asked.dry_run {
+            self.onto_new_qos(&mut failures);
             // What a run that was killed cancelled is told with this one's.
             late = self.left_over(&mut state.begun, now, &mut failures);
             for (job, record) in &late {
