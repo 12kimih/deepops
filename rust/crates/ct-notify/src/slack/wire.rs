@@ -9,29 +9,62 @@ use ct_web::{Answer, Client};
 
 use super::Tells;
 use super::error::Error;
+use super::mention::mentions;
+use crate::rich::Content;
 use crate::rich::inline::is_code;
+use crate::tables::{POST_PARAMS, POSTS, REACHES_NOBODY};
 
 const API: &str = "https://slack.com/api/";
 /// The longest wait a rate-limited call takes before its one retry, in seconds.
 const RETRY_MAX: i64 = 60;
 
-/// Whether a call may reach a person rather than a channel: a DM opened, a view shown to one, a
-/// message posted or edited in a DM, and every other way of Slack's to send one (a message only
-/// one member sees, one for later), which no tool here uses.
-pub fn reaches_person(method: &str, channel: &str) -> bool {
-    match method {
-        "chat.postMessage" | "chat.update" => is_private(channel),
-        "chat.delete" | "chat.getPermalink" => false,
-        "conversations.open" => true,
-        _ => method.starts_with("chat.") || method.starts_with("views."),
+/// Whether a call may reach a person rather than a channel: every one that is not known not to.
+/// A post or an edit reaches one unless its place is a channel and it mentions no person (a
+/// mention rings for them wherever it stands); a canvas's access, where it is given to members
+/// by ID; any other, unless it is one of [`REACHES_NOBODY`].
+pub fn reaches_person(method: &str, params: &[(&str, &str)]) -> bool {
+    if POSTS.contains(&method) {
+        return post_reaches_person(params);
     }
+    if method == "canvases.access.set" {
+        return !value(params, "user_ids").is_empty();
+    }
+    !REACHES_NOBODY.contains(&method)
 }
 
-/// A place only one person reads: a member (U..., W...), a DM (D...) or a person by @name.
-fn is_private(channel: &str) -> bool {
+fn post_reaches_person(params: &[(&str, &str)]) -> bool {
+    // Another parameter may make a name in the text a mention, or carry a text of its own.
+    let known = |(name, _): &(&str, &str)| POST_PARAMS.contains(name);
+    if !is_channel(value(params, "channel")) || !params.iter().all(known) {
+        return true;
+    }
+    let part = |name| {
+        let text = value(params, name);
+        json::parse(if text.is_empty() { "[]" } else { text })
+    };
+    let (Ok(blocks), Ok(attachments)) = (part("blocks"), part("attachments")) else {
+        return true;
+    };
+    let content = Content {
+        text: value(params, "text").to_owned(),
+        blocks: vec![blocks],
+        attachments: vec![attachments],
+    };
+    mentions(&content).person
+}
+
+/// A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...) and
+/// a person by @name are none.
+fn is_channel(place: &str) -> bool {
     let named = |name: &str| !name.is_empty() && !name.contains('\n');
-    channel.strip_prefix(['D', 'U', 'W']).is_some_and(is_code)
-        || channel.strip_prefix('@').is_some_and(named)
+    place.strip_prefix(['C', 'G']).is_some_and(is_code)
+        || place.strip_prefix('#').is_some_and(named)
+}
+
+/// The value of a parameter, "" where it is not given.
+fn value<'a>(params: &[(&str, &'a str)], name: &str) -> &'a str {
+    let found = params.iter().find(|(own, _)| *own == name);
+    found.map_or("", |&(_, value)| value)
 }
 
 /// A call that may be sent. There is no other way to make one than [`Request::permitted`], and
@@ -49,7 +82,7 @@ impl<'a> Request<'a> {
         params: &'a [(&'a str, &'a str)],
     ) -> Result<Self, Error> {
         let request = Request { method, params };
-        if tells == Tells::Nobody && reaches_person(method, request.param("channel")) {
+        if tells == Tells::Nobody && reaches_person(method, params) {
             return Err(Error::coded(
                 format!("Slack {method} not sent: this cluster tells no one"),
                 "tells_no_one",
@@ -60,8 +93,7 @@ impl<'a> Request<'a> {
 
     /// The value of a parameter, "" where it has none.
     pub(super) fn param(&self, name: &str) -> &'a str {
-        let found = self.params.iter().find(|(own, _)| *own == name);
-        found.map_or("", |&(_, value)| value)
+        value(self.params, name)
     }
 
     pub(super) fn has(&self, name: &str) -> bool {
@@ -180,7 +212,12 @@ mod tests {
     use super::*;
 
     /// Every way of the Web API's to put something before one person.
-    const TO_A_PERSON: [(&str, &str); 14] = [
+    const TO_A_PERSON: [(&str, &str); 19] = [
+        ("conversations.invite", "C0123"),
+        ("files.completeUploadExternal", "C0123"),
+        ("reminders.add", ""),
+        ("a.method.of.next.year", "C0123"),
+        ("chat.postMessage", ""),
         ("conversations.open", ""),
         ("chat.postMessage", "D0123"),
         ("chat.postMessage", "U0123"),
@@ -206,6 +243,28 @@ mod tests {
             assert_eq!(code, Some("tells_no_one"), "{method} {channel}");
             assert!(Request::permitted(Tells::People, method, &params).is_ok());
         }
+    }
+
+    #[test]
+    fn a_mention_in_a_channel_reaches_the_person() {
+        let blocks = r#"[{"type": "section", "text": {"type": "mrkdwn", "text": "<@U0123>"}}]"#;
+        for more in [
+            ("text", "for <@U0123>"),
+            ("blocks", blocks),
+            ("blocks", "no JSON"),
+            ("link_names", "1"),
+        ] {
+            let params = [("channel", "C0123"), more];
+            assert!(reaches_person("chat.postMessage", &params), "{more:?}");
+        }
+        assert!(reaches_person(
+            "canvases.access.set",
+            &[("user_ids", "[\"U1\"]")]
+        ));
+        assert!(!reaches_person(
+            "canvases.access.set",
+            &[("channel_ids", "[\"C1\"]")]
+        ));
     }
 
     #[test]

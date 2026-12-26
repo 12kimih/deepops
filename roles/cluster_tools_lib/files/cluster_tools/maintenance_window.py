@@ -13,7 +13,7 @@
     maintenance-window CONFIG confirm   an administrator's go-ahead: the window runs at its
                                         start only once given (see below)
     maintenance-window CONFIG extend MINUTES
-                                        the window's end moved MINUTES past it (or past now),
+                                        the window's end moved MINUTES past it,
                                         while the administrators' own work is under way
     maintenance-window CONFIG call-off  the window ended as it stands and the cluster open:
                                         nothing more is stopped or done
@@ -225,6 +225,14 @@ def when(text):
     return time.mktime(time.strptime(text, TIME_FORMAT))
 
 
+def is_time(text):
+    """Whether TEXT is a minute as a window states it, of a day there is."""
+    try:
+        return bool(TIME.fullmatch(text)) and time.strptime(text, TIME_FORMAT) is not None
+    except ValueError:
+        return False
+
+
 def stamp(seconds):
     return time.strftime(TIME_FORMAT, time.localtime(seconds))
 
@@ -305,7 +313,7 @@ def load_config(path):
     cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)}
     cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
     for name in ("start", "end"):
-        if cfg[name] and not TIME.fullmatch(cfg[name]):
+        if cfg[name] and not is_time(cfg[name]):
             raise config.ConfigError(f"{path}: {name} is YYYY-MM-DDTHH:MM or empty, not {cfg[name]!r}")
     if bool(cfg["start"]) != bool(cfg["end"]):
         raise config.ConfigError(f"{path}: a window has a start and an end, or neither")
@@ -587,6 +595,17 @@ def affected(jobs, need, start):
     return out
 
 
+def check_settings(work, needed, optional=None):
+    """Refuse a WORK with a setting it does not know, or one of another kind than its own."""
+    known = {**needed, **(optional or {})}
+    extra = sorted(set(work) - {"kind", *known})
+    if extra:
+        raise ValueError(f"{', '.join(extra)}: not a setting of this work")
+    for name, kind in known.items():
+        if (name in needed or name in work) and not isinstance(work.get(name), kind):
+            raise ValueError(f"{name} is missing or not a {kind.__name__}")
+
+
 # --- The works ---------------------------------------------------------------------------
 #
 # A work: check(settings) refuses a setting it does not know; needs() says what must
@@ -607,9 +626,7 @@ class MoveToOwners:
 
     @staticmethod
     def check(work):
-        extra = sorted(set(work) - {"kind", *move_to_owners.CONFIG_KEYS, *move_to_owners.CONFIG_OPTIONAL})
-        if extra:
-            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
+        check_settings(work, move_to_owners.CONFIG_KEYS, move_to_owners.CONFIG_OPTIONAL)
         move_to_owners.check({k: work[k] for k in move_to_owners.CONFIG_KEYS}, "work")
 
     def __init__(self, work):
@@ -736,17 +753,15 @@ class PrivateDirs:
 
     @staticmethod
     def check(work):
-        extra = sorted(
-            set(work) - {"kind", "conf_file", "conf_text", "paths", "excluded", "nested", "session_stack"}
+        check_settings(
+            work,
+            {"conf_file": str, "conf_text": str, "paths": list, "excluded": list},
+            {"nested": list, "session_stack": str},
         )
-        if extra:
-            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
-        if not str(work["conf_file"]).startswith("/") or not work["conf_text"].strip():
+        if not work["conf_file"].startswith("/") or not work["conf_text"].strip():
             raise ValueError("conf_file is an absolute path and conf_text its content")
         if not work["paths"] or not all(str(p).startswith("/") for p in work["paths"]):
             raise ValueError("paths are absolute directories")
-        if not isinstance(work["excluded"], list):
-            raise ValueError("excluded is a list of logins")
         try:
             private_dirs.check_nested(work["paths"], list(work.get("nested") or []))
         except private_dirs.Error as e:
@@ -876,10 +891,8 @@ class ByHand:
 
     @staticmethod
     def check(work):
-        extra = sorted(set(work) - {"kind", "what"})
-        if extra:
-            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
-        if not isinstance(work.get("what"), str) or not work["what"].strip():
+        check_settings(work, {}, {"what": str})
+        if not work.get("what", "").strip():
             raise ValueError("what: what the administrators do, in a few words")
 
     def __init__(self, work):

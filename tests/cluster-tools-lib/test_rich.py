@@ -118,7 +118,8 @@ class NoHandWrittenMrkdwn(unittest.TestCase):
 
     def test_the_bot_sends_every_text_through_rich(self):
         app = (ROOT / "roles/cluster_bot/files/cluster_bot/app.py").read_text()
-        calls = re.findall(r"client\.chat_\w+\((?:[^()]|\([^()]*\))*\)", app, re.S)
+        # The library's own calls (dm, post, update) write theirs so; an answer goes past it.
+        calls = re.findall(r"(?:\brespond|\bchat_\w+)\((?:[^()]|\([^()]*\))*\)", app, re.S)
         self.assertTrue(calls)
         self.assertEqual([c for c in calls if re.search(r"\btext=", c)], [], "**rich.message(text, blocks)")
 

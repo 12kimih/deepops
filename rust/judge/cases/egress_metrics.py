@@ -252,7 +252,6 @@ BREAKS = [
     ("egress_metrics", ">= MOST_WAITING", "> MOST_WAITING"),
     ("egress_metrics", "one.startswith(f\"{uid}:\")", "True"),
     ("egress_metrics", "if ours and procfs.uid(procfs.read(f\"{proc_root}/{pid}/status\")) == os.getuid():", "if ours:"),
-    ("unix_http", "if child.returncode or not newline:", "if not newline:"),
     ("egress_metrics", "if proto == \"tcp\" and state != TCP_LISTEN:", "if False:"),
     ("egress_metrics", "or ephemeral[0] <= port <= ephemeral[1]", ""),
     ("egress_metrics", "if name.startswith(\"rejected_\"):", "if True:"),

@@ -38,7 +38,7 @@ upstreams:
         code: [roles/cluster_bot/files/cluster_bot/channels.py#restricted_action, roles/cluster_bot/files/cluster_bot/channels.py#who_can_manage_tabs, tests/cluster-bot/test_channels.py]
       - id: a-dm-needs-its-scope
         kind: other
-        text: 'conversations.open, the one way to a DM channel the tools use, takes channels:manage, groups:write, im:write or mpim:write for a bot token, none of which the app of a cluster that tells nobody is given; the client refuses the call, and a message to a DM or a member, before Slack is asked.'
+        text: 'conversations.open, the one way to a DM channel the tools use, takes channels:manage, groups:write, im:write or mpim:write for a bot token, none of which the app of a cluster that tells nobody is given; the client refuses the call, a message to a DM or a member or with a mention of one, and every method not known to reach no person, before Slack is asked.'
         source: https://docs.slack.dev/reference/methods/conversations.open
         code: ['roles/cluster_bot/files/cluster_bot/commands.py#"im:write": Scope("dms"', roles/cluster_tools_lib/files/cluster_tools/slack.py#def reaches_person, tests/slack/test_tells_no_one.py]
       - id: unhandled-requests

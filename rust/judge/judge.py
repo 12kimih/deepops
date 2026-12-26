@@ -448,7 +448,7 @@ def on_terminal(argv, env, cwd, case):
     while time.monotonic() < until:
         if readable(ours, 0.05):
             seen += os.read(ours, 65536)
-        elif child.poll() is not None:
+        elif child.poll() is not None and not readable(ours, 0):  # what it drew as it ended is read
             status = child.returncode
             break
         if keys and (found := re.search(keys[0][0].encode(), seen[from_here:])):

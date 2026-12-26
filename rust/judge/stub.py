@@ -16,11 +16,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         name = path.strip("/").split("/")[0]
         answer = _answers.get(name, {})
-        asked = urllib.parse.parse_qs(query).get("query", [""])[0]
+        asked, at = (urllib.parse.parse_qs(query).get(name, [""])[0] for name in ("query", "time"))
         time.sleep(answer.get("delay", 0))
         status, body = answer.get("status", 200), answer.get("body")
         if body is None:
-            result = answer["series"].get(asked, [])
+            result = answer["series"].get((asked, at), answer["series"].get(asked, []))
             body = json.dumps({"status": "success", "data": {"resultType": "vector", "result": result}})
         data = body.encode()
         try:
@@ -44,8 +44,8 @@ class _Server(http.server.ThreadingHTTPServer):
 
 
 def url(name, **answer):
-    """The address of a Prometheus called NAME that gives ANSWER: series ({query: result list}),
-    or body and status as they are; delay seconds first; short bytes fewer than it says."""
+    """The address of a Prometheus called NAME that gives ANSWER: series ({query: result list},
+    of a query as of a time alone {(query, time): result list}), or body and status as they are; delay seconds first; short bytes fewer than it says."""
     global _server
     if _server is None:
         _server = _Server(("127.0.0.1", 0), _Handler)

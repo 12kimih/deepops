@@ -91,7 +91,7 @@ def _look(job_id, run, label, user, same):
     return job, True
 
 
-def _unmark(job, failures, run):
+def unmark(job, failures, run):
     """Take the mark of a cancel that was not made off the job of the record JOB: with it,
     its owner's own cancel of the job later would go untold (job_notice). What an
     administrator had written there before is put back, never an earlier cancel's mark."""
@@ -136,12 +136,12 @@ def cancel(job_id, rule_id, failures, run, label=None, user=None, same=None):
         now, go = _look(job_id, run, label, user, same)
     except slurm.Error as e:
         failures.append(f"{job_id} is not cancelled: {e}")
-        _unmark(job, failures, run)
+        unmark(job, failures, run)
         return False
     if not go:
         # One that ended keeps the mark: its end notice is made already, and nobody reads it.
         if job_holds(now["job_state"]) or "PENDING" in now["job_state"]:
-            _unmark(job, failures, run)
+            unmark(job, failures, run)
         return False
     refused = ""
     try:
@@ -162,5 +162,5 @@ def cancel(job_id, rule_id, failures, run, label=None, user=None, same=None):
     if job_holds(after["job_state"]):
         state = "+".join(after["job_state"])
         failures.append(refused or f"scancel {job_id} exited 0 and the job is {state}")
-        _unmark(job, failures, run)
+        unmark(job, failures, run)
     return False

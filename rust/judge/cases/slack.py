@@ -6,11 +6,13 @@ what tests/cluster-tools-lib/test_slack.py, test_slack_kept.py and test_slack_po
 the failures those cannot make: an answer cut short, a connection reset, a page of a list lost."""
 
 import itertools
+import json
 import random
 
 from cases.rich import WRITTEN, lines, stored_block, texts
 from judge import NOW, Case
 from slack_stub import Fault, World, message
+
 
 KEPT, RECORD, LOGGED = "cluster_kept", "cluster_record", "cluster_dm_logged"
 TELLS = {"tells": True}
@@ -235,6 +237,28 @@ PLACES = (
 )
 
 
+# Of the client's own list, which the crate's table is written from, and what is not in it.
+KNOWN_TO_REACH_NOBODY = (
+    "apps.connectManager", "apps.manifest.export", "apps.manifest.update", "bookmarks.add", "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit",
+    "conversations.canvases.create", "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose", "conversations.setTopic", "pins.remove", "usergroups.list",
+    "conversations.invite", "files.completeUploadExternal", "reminders.add", "views.update", "canvases.access.set", "canvases.create", "a.method.of.next.year",
+)  # fmt: skip
+
+
+def section(text, kind="mrkdwn"):
+    return json.dumps([{"type": "section", "text": {"type": kind, "text": text}}])
+
+
+# What a post says beside its place, each a parameter's text.
+SAID = (
+    {"text": "for <@U1>"}, {"text": "for <@U>"}, {"text": "for @kim"}, {"text": "<!here> <!subteam^S1>"}, {"text": "&lt;@U1>"}, {"text": ""},
+    {"blocks": section("<@W12>")}, {"blocks": section("<@U1>", "plain_text")}, {"blocks": section("no one")}, {"blocks": ""}, {"blocks": "no JSON"}, {"blocks": "{}"}, {"blocks": "null"},
+    {"blocks": json.dumps([{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [{"type": "user", "user_id": "U1"}]}]}])},
+    {"attachments": json.dumps([{"text": "<@U1>"}])}, {"attachments": json.dumps([{"fields": [{"value": "<@U1>"}]}])}, {"attachments": "["}, {"text": "x", "ts": "1.2", "thread_ts": "1.1", "unfurl_links": "false", "unfurl_media": "false", "metadata": "{}"},
+    {"link_names": "1"}, {"parse": "full"}, {"markdown_text": "<@U1>"}, {"user_ids": '["U1"]'}, {"user_ids": ""}, {"channel_ids": '["C1"]'},
+)  # fmt: skip
+
+
 def tells_nobody(add):
     """A client that tells nobody refuses whatever would reach a person before any request
     leaves: the world's record of these cases is what the judge compares, and it is empty but
@@ -244,6 +268,13 @@ def tells_nobody(add):
         [
             ["reaches_person", m, {} if p is None else {"channel": p}]
             for m, p in itertools.product(METHODS, PLACES)
+        ]
+        + [["reaches_person", m, {}] for m in KNOWN_TO_REACH_NOBODY]
+        + [
+            ["reaches_person", m, {"channel": place, **more}]
+            for m in ("chat.postMessage", "chat.update", "canvases.access.set")
+            for place in ("C1", "#admin", "#", "#a\nb", "D1")
+            for more in SAID
         ],
         client=False,
     )
@@ -858,10 +889,13 @@ def cases():
 
 
 BREAKS = [
-    ("slack", "if not self.tells and reaches_person(method, params):", "if not self.tells and method == \"conversations.open\":"),
+    ("slack", "if not self.tells and reaches_person(method, params or {}):", "if not self.tells and method == \"conversations.open\":"),
     ("slack", "tells=False, ledger=None,", "tells=True, ledger=None,"),
-    ("slack", 'return method == "conversations.open" or method.startswith(("chat.", "views."))', 'return method == "conversations.open"'),
-    ("slack", 'PRIVATE = re.compile(r"[DUW][A-Z0-9]+|@.+")', 'PRIVATE = re.compile(r"[UW][A-Z0-9]+|@.+")'),
+    ("slack", "return method not in REACHES_NOBODY", 'return method == "conversations.open" or method.startswith(("chat.", "views."))'),
+    ("slack", 'CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")', 'CHANNEL = re.compile(r"#.+|[CDG][A-Z0-9]+")'),
+    ("slack", "or not POST_PARAMS.issuperset(params):", "or False:"),
+    ("slack", 'return mentions({"text": params.get("text") or "", **said})[0]', "return False"),
+    ("slack", 'return bool(params.get("user_ids"))', "return False"),
     ("slack", "if not slack.tells and not MEMBER.fullmatch(target):", "if False:"),
     ("slack", "TRANSIENT_WAIT = 2", "TRANSIENT_WAIT = 3"),
     ("slack", "TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)", "TRANSIENT_WAIT * tries, self._left(method)"),

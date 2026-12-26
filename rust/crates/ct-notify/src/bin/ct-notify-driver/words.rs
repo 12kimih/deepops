@@ -101,7 +101,9 @@ pub(crate) fn text_answer(name: &str, call: &Call<'_>) -> Option<Json> {
             ))
         }
         "reaches_person" => {
-            wire::reaches_person(call.text(0), call.at(1).get("channel").text()).into()
+            let given = call.at(1).as_map().into_iter().flatten();
+            let params: Vec<_> = given.map(|(name, value)| (name, value.text())).collect();
+            wire::reaches_person(call.text(0), &params).into()
         }
         "marked" => {
             let part = call.at(1).as_int().unwrap_or(0);

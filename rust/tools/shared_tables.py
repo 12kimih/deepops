@@ -299,6 +299,13 @@ def ct_notify():
     out += "\nuse crate::notices::Kind;\n" + pairs(
         "KINDS", notices.KINDS.items(), "What each kind of notice is of.", kinds.__getitem__, "Kind"
     )
+    known = (
+        ("REACHES_NOBODY", slack.REACHES_NOBODY, "The Web API methods known to reach no person."),
+        ("POSTS", slack.POSTS, "Those that go by their place and what they say."),
+        ("POST_PARAMS", slack.POST_PARAMS, "What the client itself gives a post or an edit."),
+    )
+    for name, values, doc in known:
+        out += const(name, "&[&str]", texts(sorted(values)), doc)
     return out + pairs(
         "LANGUAGE", slack.LANGUAGE.items(), "The language of each role a channel has, and of a DM."
     )

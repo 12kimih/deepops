@@ -3,6 +3,7 @@
 import json
 import os
 import random
+import re
 import time
 
 from judge import Case
@@ -55,7 +56,9 @@ def case(name, stores=STORES, cfg=None, more=None, space=(4096, 1000, 100, 100),
                 (top / "raid" / own / path).write_bytes(b"x" * size)
         if prepare:
             prepare(top)
-        for own, _, days, holds in stores:
+        # When a store is as old as its making (a use no one can set), the clock's tick decides
+        # whether two were made at one moment. By number, both ways say the same order.
+        for own, _, days, holds in sorted(stores, key=lambda one: int(re.sub(r"\D", "", one[0]) or 0)):
             for path in sorted((top / "raid" / own).rglob("*"), reverse=True) + [top / "raid" / own]:
                 age = LATER - days * DAY
                 read = LATER - reads * DAY if reads is not None and path.is_file() else age

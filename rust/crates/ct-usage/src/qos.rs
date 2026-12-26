@@ -1,0 +1,143 @@
+//! `qos`: the `QoS` levels one can submit against, what each may push aside and what pushes it,
+//! and how full its shared quota is right now.
+//!
+//! The model is built from Slurm's replies once; the table draws it and --json prints it, so a
+//! script reads the figures a person sees.
+
+mod caps;
+mod draw;
+mod limits;
+mod model;
+
+use std::process::ExitCode;
+
+use ct_cli::{Command, Opt, run_main};
+use ct_site::Site;
+use ct_site::rules::Order;
+use ct_slurm::{Error, Kind, Reply, Slurm};
+use ct_sys::exits::{Failure, OK};
+use ct_sys::{accounts, output, signals};
+use ct_text::json::{Style, dumps};
+
+pub use limits::{JOBS, Limit, MEMORY, person_limits};
+use model::{Asks, Model, Replies};
+
+const NOTES: [&str; 4] = [
+    "\
+A QoS decides three things about a job: where it sits in the queue (Priority), what
+it may push aside to start (Preempt), and how much of the cluster the whole QoS may
+hold at once (GrpTRES, a limit on the SUM of every running job using it, not per
+user). The last is why a job can wait on QOSGrpGRES while the cluster looks idle.",
+    "\
+PARTITIONS appears where a partition takes only some QoS (AllowQos), GPU columns for
+every GPU type some QoS limits, and EXEMPT and GRACE only once a QoS sets them.",
+    "\
+Reading the table:
+  PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:
+  every job there is held to it, and its limits are listed under the table.
+  A GPU figure is the QoS's usage against its quota: every job on that QoS that
+  holds its allocation, the sum the quota is checked against. -/N is unknown usage.
+  Under PrivateData=jobs only your own jobs are visible, so usage reads low.
+  The any column is a quota on GPUs of every type together (gres/gpu=N).
+  A limit of 0 is not a full quota: that QoS may not use that GPU type at all.
+  MAX WALL is the longest --time a job on it may ask: its MaxWall, or its partitions'
+  MaxTime where shorter, unless the QoS holds over them (PartitionTimeLimit).
+  EXEMPT is how long a job runs before it may be preempted; GRACE how long a
+  preempted job has, after its signal, to stop before Slurm stops it.
+  A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
+    "\
+Under the table: each QoS's limits per person, a CPU being a hardware thread (cores
+are counted where a core has several), and the caps on your jobs in each account jobs
+are charged to: running jobs MaxJobs (a job past it waits on AssocMaxJobsLimit), queued
+jobs MaxSubmitJobs (a job past it is refused), your own association's or else the
+account's above it.",
+];
+
+pub fn command() -> Command {
+    let options = vec![
+        Opt::me("only the QoS you may submit against").renamed(&["--mine"]),
+        Opt::all("include QoS held by no user (Slurm's built-in normal)"),
+        Opt::user("NAME", "answer for someone else instead of you"),
+        Opt::switch(
+            &["--usage"],
+            true,
+            "the live usage figures (--no-usage skips the job list)",
+        ),
+        Opt::json("the model as JSON, for scripts (ignores $QOS_OPTIONS)"),
+    ];
+    Command {
+        env: Some("QOS_OPTIONS"),
+        machine: Some("--json"),
+        notes: NOTES.map(Into::into).to_vec(),
+        theme_env: Some("QOS_THEME"),
+        summary_ko: "쓸 수 있는 QoS와 사용자당 한도".into(),
+        ..Command::new("qos", "the QoS levels you can submit against", options)
+    }
+}
+
+/// A read `qos` can go without: its failure is given back, but a Slurm client that is not here
+/// ends the program, as Ctrl-C does.
+fn read(slurm: &Slurm, kind: Kind) -> Result<Result<Reply, Error>, Failure> {
+    match slurm.load(kind) {
+        Err(error @ Error::Missing(_)) => Err(error.into()),
+        read => {
+            signals::check()?;
+            Ok(read)
+        }
+    }
+}
+
+pub fn main(words: Vec<String>) -> ExitCode {
+    let slurm = Slurm::from_env();
+    run_main("qos", || {
+        let (args, theme) = command().parse(&Site::load(), words)?;
+        let (qos, associations) = (slurm.load(Kind::Qos)?, slurm.load(Kind::Associations)?);
+        // A read of the usage that fails leaves it unknown and says why; one of the partitions or
+        // nodes leaves their columns out.
+        let (jobs, usage_error) = if args.on("usage") {
+            match read(&slurm, Kind::Jobs)? {
+                Ok(jobs) => (Some(jobs), None),
+                Err(error) => (None, Some(error.to_string())),
+            }
+        } else {
+            (None, None)
+        };
+        let partitions = read(&slurm, Kind::Partitions)?.ok();
+        let nodes = if partitions.is_some() {
+            read(&slurm, Kind::Nodes)?.ok()
+        } else {
+            None
+        };
+        let partitions = partitions.filter(|_| nodes.is_some());
+        let who = args
+            .text("user")
+            .filter(|name| !name.is_empty())
+            .map_or_else(accounts::me, str::to_owned);
+        let replies = Replies {
+            qos: &qos,
+            associations: &associations,
+            jobs: jobs.as_ref(),
+            partitions: partitions.as_ref(),
+            nodes: nodes.as_ref(),
+        };
+        let asks = Asks {
+            who: &who,
+            mine_only: args.on("me"),
+            show_all: args.on("all"),
+            order: &Order::load(),
+        };
+        let mut model = Model::build(&replies, &asks);
+        model.usage_error = usage_error;
+        let text = if args.on("json") {
+            let style = Style {
+                indent: Some(1),
+                ..Style::default()
+            };
+            dumps(&model.to_json(), style) + "\n"
+        } else {
+            draw::show(&theme, &model, asks.mine_only)
+        };
+        output::write(&text)?;
+        Ok(OK)
+    })
+}

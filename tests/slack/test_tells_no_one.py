@@ -1,8 +1,9 @@
 """A cluster that tells no one (cluster_notify_medium none) sends no person anything:
-every way to Slack is one client, which refuses to open or write a DM unless its maker says
-the cluster tells people; every maker of a client is named here with how it decides, and each
-is driven on such a cluster with the network recorded; people's side of the bot is not
-installed there, and no channel setting may hold a person."""
+every way to Slack is one client, which takes only what is known to reach no person unless its
+maker says the cluster tells people; every maker of a client is named here with how it decides,
+and each is driven on such a cluster with the network recorded; people's side of the bot is not
+installed there, and would be refused each call if it ran; no channel setting may hold a
+person."""
 
 import ast
 import contextlib
@@ -49,6 +50,20 @@ ADDRESSES = {"roles/grafana/vars/main.yml", f"{TOOLS}/slack.py", "roles/alertman
              "roles/slack_defaults/vars/main.yml"}  # fmt: skip
 CODE = ("roles", "playbooks", "scripts", "plugins")
 MEMBER, DM = "U0PERSON", "D0PERSON"
+# Slack's own methods that reach a person or may, by its list (https://docs.slack.dev/reference/methods,
+# read 2026-12-26), and one it has not: the client judges none of them by name, it takes only
+# those it knows.
+REACHING = (
+    "conversations.open", "conversations.invite", "conversations.inviteShared", "conversations.create",
+    "conversations.kick", "views.open", "views.publish", "views.push", "views.update", "dialog.open",
+    "chat.postEphemeral", "chat.scheduleMessage", "chat.meMessage", "chat.startStream", "chat.appendStream",
+    "chat.stopStream", "chat.unfurl", "files.upload", "files.completeUploadExternal", "files.remote.share",
+    "files.sharedPublicURL", "reminders.add", "reactions.add", "calls.add", "calls.participants.add",
+    "canvases.create", "slackLists.access.set", "slackLists.items.create", "todos.create",
+    "assistant.threads.setStatus", "agents.conversations.create", "agents.sessions.setStatus",
+    "usergroups.users.update", "admin.users.invite", "admin.conversations.invite", "users.profile.set",
+    "workflows.triggers.permissions.add", "apps.collaborators.add", "response_url", "a.methodOfNextYear", "",
+)  # fmt: skip
 
 
 class Wire:
@@ -86,10 +101,10 @@ class TheClient(Sent):
     def test_one_that_was_not_told_reaches_no_person_by_any_method(self):
         client = slack.Slack("xoxb-x")
         self.assertFalse(client.tells, "a maker that says nothing tells no one")
-        for method in ("conversations.open", "chat.postEphemeral", "chat.scheduleMessage", "views.open"):
+        for method in REACHING:
             with self.subTest(method), self.assertRaisesRegex(slack.Error, "tells no one"):
                 client.call(method, channel="C0", users=MEMBER)
-        for place in (DM, MEMBER, "W0PERSON", "@kim"):
+        for place in (DM, MEMBER, "W0PERSON", "@kim", "kim", "", f" {MEMBER}", f"{MEMBER},C0", f"C0\n{DM}"):
             for method in ("chat.postMessage", "chat.update"):
                 with self.subTest(place=place, method=method), self.assertRaisesRegex(slack.Error, "tells no one"):  # fmt: skip
                     client.call(method, channel=place, text="x")
@@ -99,6 +114,26 @@ class TheClient(Sent):
             client.dm_channel(MEMBER)
         self.assertEqual(self.wire.to_people(), [], "refused here, before Slack is asked")
         self.assertFalse([m for m, _ in self.wire.sent if m.startswith("chat.")])
+
+    def test_a_message_in_a_channel_mentions_no_person(self):
+        """A mention rings for its person wherever the message stands. post() refuses one; so
+        does the call below it, which an edit and a caller of its own reach."""
+        client = slack.Slack("xoxb-x")
+        element = {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+            {"type": "user", "user_id": MEMBER}]}]}  # fmt: skip
+        for said in ({"text": f"<@{MEMBER}> x"}, {"text": "x", "blocks": json.dumps([element])},
+                     {"text": "x", "attachments": json.dumps([{"text": f"<@{MEMBER}>"}])},
+                     {"text": "x", "blocks": "[cut"}, {"text": "@kim", "link_names": "true"},
+                     {"text": "@kim", "parse": "full"}, {"markdown_text": f"<@{MEMBER}>"}):  # fmt: skip
+            for method in ("chat.postMessage", "chat.update"):
+                with self.subTest(said=said, method=method), self.assertRaisesRegex(slack.Error, "tells no one"):  # fmt: skip
+                    client.call(method, channel="C0", ts="1", **said)
+        with self.assertRaisesRegex(slack.Error, "tells no one"):
+            client.call("canvases.access.set", canvas_id="F0", access_level="read", user_ids=f'["{MEMBER}"]')
+        self.assertEqual(self.wire.sent, [])
+        client.call("canvases.access.set", canvas_id="F0", access_level="read", channel_ids='["C0"]')
+        client.call("chat.postMessage", channel="#a", text="<!subteam^S0ADMINS> x")
+        self.assertEqual(len(self.wire.sent), 2, "a channel, and the administrators' group")
 
     def test_a_channel_is_still_written_and_a_person_told_where_the_cluster_tells(self):
         client = slack.Slack("xoxb-x")
@@ -119,6 +154,17 @@ class TheClient(Sent):
             scopes = {scope} if isinstance(scope, str) else set(scope or ())
             if slack.reaches_person(method, {"channel": "C0"}):
                 self.assertFalse(scopes and scopes <= commands.needed("channels"), method)
+
+    def test_no_method_is_let_through_that_no_code_calls(self):
+        """The list is of what the code calls, each judged when it was added: not a guess at
+        what Slack's others do."""
+        code = "".join(p.read_text() for p in tracked("roles") if p.suffix in (".py", ".yml")
+                       and p.relative_to(ROOT).as_posix() != f"{TOOLS}/slack.py")  # fmt: skip
+        own = (ROOT / TOOLS / "slack.py").read_text().split("\nclass Error(", 1)[1]
+        self.assertEqual(
+            [m for m in sorted(slack.REACHES_NOBODY) if m not in code and f'"{m}"' not in own], []
+        )
+        self.assertFalse(slack.REACHES_NOBODY & {*REACHING, *slack.POSTS})
 
 
 class Makers(unittest.TestCase):
@@ -144,7 +190,25 @@ class Makers(unittest.TestCase):
             if path.suffix == ".py" and re.search(r"^\s*(?:import|from) slack_(?:bolt|sdk)", text, re.M):
                 libraries.add(name)
         self.assertEqual(found, ADDRESSES)
-        self.assertEqual(libraries, {f"{BOT}/app.py"}, "people's side alone has a client of its own")
+        self.assertEqual(libraries, {f"{BOT}/app.py"}, "people's side alone has Bolt")
+
+    def test_nothing_is_sent_by_bolts_own_client(self):
+        """Bolt hands a listener a client, say() and respond() of its own, which ask nobody
+        whether the cluster tells people: no listener takes the first two, and respond() is
+        called in one place, after the check (Slack.permit)."""
+        tree = ast.parse((ROOT / BOT / "app.py").read_text())
+        names = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+        names |= {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        self.assertEqual(names & {"client", "say", "context", "WebClient"}, set())
+
+        def calls(node, name):
+            return [n.lineno for n in ast.walk(node) if isinstance(n, ast.Call)
+                    and getattr(n.func, "id", getattr(n.func, "attr", "")) == name]  # fmt: skip
+
+        answer = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "answer")
+        self.assertEqual(calls(tree, "respond"), calls(answer, "respond"))
+        self.assertLess(calls(answer, "permit"), calls(answer, "respond"))
 
 
 class Driven(Sent):

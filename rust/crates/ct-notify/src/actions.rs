@@ -22,9 +22,9 @@ use ct_text::{Json, json, number};
 use crate::notices::CLEARED;
 
 const SCHEMA: i64 = 1;
-const COUNT: &str = "cluster_rule_actions";
-const LAST: &str = "cluster_rule_action_last_seconds";
-const WINDOW: &str = "cluster_rule_actions_window_seconds";
+pub const COUNT: &str = "cluster_rule_actions";
+pub const LAST: &str = "cluster_rule_action_last_seconds";
+pub const WINDOW: &str = "cluster_rule_actions_window_seconds";
 const DAY: i64 = 86400;
 /// For a config that does not say how long an action is kept.
 const DAYS: i64 = 7;

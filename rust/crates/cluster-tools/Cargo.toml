@@ -16,6 +16,7 @@ ct-operations.workspace = true
 ct-queue.workspace = true
 ct-storage.workspace = true
 ct-sys.workspace = true
+ct-usage.workspace = true
 
 [lints]
 workspace = true

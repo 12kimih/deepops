@@ -109,7 +109,7 @@ class Requests(unittest.TestCase):
         self.unban = UnbanFeature({"n1": self.host}, "/example")
         self.data = data.DataFeature(self.store, ["datasets"], "/home/shared")
         self.engine = Engine({"unban": self.unban, "data": self.data}, f"{tmp.name}/pending.json")
-        self.dms, self.client = DMs(), mock.MagicMock()
+        self.dms = DMs()
         self.respond = mock.Mock(return_value=mock.Mock(status_code=200))
         cfg = {**CFG, "prefs_file": f"{tmp.name}/prefs.json"}
         self.app = app.build(cfg, self.engine, None, self.unban, None, self.data, dms=self.dms)
@@ -127,7 +127,7 @@ class Requests(unittest.TestCase):
     def unban_asked(self, reason):
         state = {"ip": {"v": {"value": "192.0.2.7"}}, "reason": {"v": {"value": reason}}}
         handler = self.app.handlers[("view", "unban.submit")]
-        handler(ack=mock.Mock(), body={"user": {"id": "UALICE"}}, client=self.client,
+        handler(ack=mock.Mock(), body={"user": {"id": "UALICE"}},
                 view={"state": {"values": state}})  # fmt: skip
 
     def messages(self):
@@ -136,8 +136,8 @@ class Requests(unittest.TestCase):
             (text, blocks if blocks is not None else rich.blocks(text))
             for _, text, blocks, *_ in self.dms.sent
         ]
-        for call in self.client.chat_update.call_args_list + self.respond.call_args_list:
-            out.append((call.kwargs["text"], call.kwargs["blocks"]))
+        out += [(sent["text"], sent["blocks"]) for sent in self.dms.edits]
+        out += [(call.kwargs["text"], call.kwargs["blocks"]) for call in self.respond.call_args_list]
         return out
 
     def check(self, value):
@@ -167,10 +167,10 @@ class Requests(unittest.TestCase):
                 self.unban_fails = Failed(v)
                 message = {"ts": "5.0", "text": admin[0]["text"], "blocks": admin[0]["blocks"]}
                 self.app.handlers[("action", "request.approve")](
-                    ack=mock.Mock(), client=self.client, respond=self.respond, action={"value": key, "action_id": "request.approve"},
+                    ack=mock.Mock(), respond=self.respond, action={"value": key, "action_id": "request.approve"},
                     body={"user": {"id": "UBOSS"}, "channel": {"id": "C0ADMIN"}, "message": message},
                 )  # fmt: skip
-                self.assertEqual(self.client.chat_update.call_count, 1)
+                self.assertEqual(len(self.dms.edits), 1)
                 self.check(v)
 
     def test_a_data_request_url_and_purpose(self):
@@ -181,7 +181,7 @@ class Requests(unittest.TestCase):
                          "url": {"v": {"value": f"https://a.example {v}"}}, "size": {"v": {"value": "1G"}},
                          "sha256": {"v": {"value": ""}}, "purpose": {"v": {"value": v}}}  # fmt: skip
                 self.app.handlers[("view", "data.submit")](ack=mock.Mock(), body={"user": {"id": "UALICE"}},
-                                                           client=self.client, view={"state": {"values": state}})  # fmt: skip
+                                                           view={"state": {"values": state}})  # fmt: skip
                 self.check(v)
 
     def test_no_message_mentions_anyone_but_the_administrators_action(self):
