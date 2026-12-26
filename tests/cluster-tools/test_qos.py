@@ -109,6 +109,20 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(model()["gpu_types"], ["a30", "a10"])
 
 
+class WordsTests(unittest.TestCase):
+    def test_one_node_is_one_node(self):
+        self.assertEqual(qos.tres_words({"node": 1, "cpu": 1}), "1 CPU, 1 node")
+        self.assertEqual(qos.tres_words({"node": 2}), "2 nodes")
+
+    def test_a_cap_of_none_is_said_too(self):
+        """A QoS nobody may run a job of looked like one without a cap."""
+        data = {"qos": [dict(_qos("shut", 1), limits={"max": {"jobs": {
+            "active_jobs": {"per": {"user": _cap(0)}}, "per": {"user": _cap(0)}}}})]}  # fmt: skip
+        m = qos.build(data, {"associations": []}, None, "u1", False)
+        said = ["".join(text for text, _ in line) for line in qos.facts(m)]
+        self.assertEqual(said, ["shut: at most 0 running jobs per person, at most 0 queued jobs per person."])
+
+
 def _cap(n):
     return {"set": True, "infinite": False, "number": n}
 
