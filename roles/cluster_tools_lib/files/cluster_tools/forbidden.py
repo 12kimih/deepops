@@ -4,6 +4,7 @@
                                               whether it is gone (pidfd, judged again first)
     act(mode, rule, found, end_one, log)   -> (the ones ended, the ones left): FOUND ended on
                                               enforce, all of them left on report
+    say(line)                              -> a line of what a run did, read or not
     ended_series(rule, ended, kept, now)   -> {series: when it was ended}, KEEP seconds long
     start_of(stat), running_for(stat, up)  -> a process's start time; how long it has run
 
@@ -32,6 +33,7 @@ Python 3.9 or newer, standard library only.
 
 import os
 import signal
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -44,6 +46,19 @@ WORKERS = 16  # how many are ended at a time
 SERIES = "rule_ended_timestamp_seconds"
 # How long an end is published: the alert that tells the person stands well within it.
 KEEP = 3600
+
+
+def say(line):
+    """LINE on standard output, where a run says what it ended. A reader that went away ends
+    nothing: the processes are gone by then, and a run that stopped at the line never
+    published them, so neither the person nor an administrator was told. The rest of the
+    run is said to nobody."""
+    try:
+        print(line)
+    except BrokenPipeError:
+        nobody = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nobody, sys.stdout.fileno())  # what waits in the buffer goes there at the exit
+        os.close(nobody)
 
 
 def stat_fields(stat):

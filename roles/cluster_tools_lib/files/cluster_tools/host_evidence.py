@@ -468,7 +468,7 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
         if stat and user and forbidden.running_for(stat, uptime) >= OUTSIDE_AFTER:
             items[pid] = {"pid": pid, "start": forbidden.start_of(stat), "user": user, "what": what(row)}
     ended, _ = forbidden.act(
-        mode, rule_id, items.values(), end_one, lambda line: print(f"host-evidence: {line}")
+        mode, rule_id, items.values(), end_one, lambda line: forbidden.say(f"host-evidence: {line}")
     )
     users = {i["pid"]: i["user"] for i in ended}
     return [dict(r, user=users[r["pid"]]) for r in rows if r["pid"] in users], [
@@ -476,7 +476,7 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
     ]
 
 
-def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}")):
+def containers_outside(cfg, kept, now, log=lambda line: forbidden.say(f"host-evidence: {line}")):
     """{series: value} of the docker containers outside Slurm (cluster_tools.docker_containers),
     a person's that runs past OUTSIDE_AFTER stopped on the config's mode; {} without a
     dockerd, or with one that does not answer (said on stderr)."""
@@ -529,7 +529,7 @@ def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
 
 
 def end_gpu_containers(
-    cfg, found, now, services=frozenset(), log=lambda line: print(f"host-evidence: {line}")
+    cfg, found, now, services=frozenset(), log=lambda line: forbidden.say(f"host-evidence: {line}")
 ):
     """Stop and remove, on CFG's gpu_outside_mode, each person's docker container that holds
     a GPU process of FOUND (gpu_processes: in no job). dockerd starts a container's
