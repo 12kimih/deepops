@@ -51,8 +51,12 @@ COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
 
-NAME = r"[\w@:.\\-]+"
-UNITS = rf"(-- )?{NAME}( {NAME})*"
+# A free word never begins with "-", where the command would read an option in it (systemctl's -H
+# goes to another host): only after "--" may a name (the unit `-.mount`).
+ANY_NAME = r"[\w@:.\\-]+"
+NAME = rf"(?!-){ANY_NAME}"
+UNITS = rf"(-- {ANY_NAME}( {ANY_NAME})*|{NAME}( {NAME})*)"
+FORMAT = r"(?!-)[^\x1f]+"
 PATHS = r"(-- )?/\S+( /\S+)*"
 # The commands that read, by program: each whole command line, its name without a directory.
 SYSTEMCTL = (r"systemctl list-units --state=failed --all --plain --no-legend", r"systemctl list-dependencies --plain --all --no-pager default\.target",
@@ -63,9 +67,9 @@ READS = {
                       r"nvidia-smi --query-(compute-apps|gpu)=[\w.,]+ --format=[\w,]+", r"ipmitool sel elist last \d+", r"nft list tables"),
     "egress_metrics": (rf"nft -j list table inet {NAME}", r"ip -j addr"),
     "neighbour_metrics": (r"ip -j -s neigh show", r"ip -j addr( show)?"),
-    "host_drift": (r"rpm -qal", r"rpm -Va --configfiles", rf"rpm -Vf {PATHS}", r"rpm -qa --queryformat [^\x1f]+", r"dpkg-query -W -f [^\x1f]+", r"dpkg --verify",
+    "host_drift": (r"rpm -qal", r"rpm -Va --configfiles", rf"rpm -Vf {PATHS}", rf"rpm -qa --queryformat {FORMAT}", rf"dpkg-query -W -f {FORMAT}", r"dpkg --verify",
                    r"debconf-show libpam-runtime", r"authselect check", r"apt-config shell( \w+ [\w:/]+)+"),
-    "package_copies": (r"rpm -qal", r"rpm -qa --queryformat [^\x1f]+", r"dpkg-query -W -f [^\x1f]+"),
+    "package_copies": (r"rpm -qal", rf"rpm -qa --queryformat {FORMAT}", rf"dpkg-query -W -f {FORMAT}"),
     "units_kept": SYSTEMCTL,
     "metrics": (r"scontrol --all -d --json show jobs", r"scontrol --all --json show nodes", r"scontrol --all show partition -o", r"scontrol --json show config"),
     "io_usage": (r"scontrol listpids",),
@@ -73,7 +77,7 @@ READS = {
     "raid_metrics": (r"storcli(64)? /c(all|\d+)(/(vall|eall/sall|sall|cv|bbu))? show( \w+)? J",),
     "raid_policy": (r"storcli(64)? /c(all|\d+)(/vall)? show( \w+)? J",),
     "power_policy": (r"nvidia-smi --query-gpu=[\w.,]+ --format=[\w,]+",),
-    "disk_quota": (r"quotaon -p[uP] /\S+", r"lsattr -pd /\S+", r"repquota (-u -v|-P -v|-v -u|-v -P) -n -O csv /\S+", r"tune2fs -l /dev/\S+", r"mmrepquota -u -n -Y \w+", r"mmlsfs \w+ [-\w ]+"),
+    "disk_quota": (r"quotaon -p[uP] /\S+", r"lsattr -pd /\S+", r"repquota (-u -v|-P -v|-v -u|-v -P) -n -O csv /\S+", r"tune2fs -l /dev/\S+", r"mmrepquota -u -n -Y \w+", r"mmlsfs \w+ -Q --perfileset-quota -B -T -Y"),
 }  # fmt: skip
 
 

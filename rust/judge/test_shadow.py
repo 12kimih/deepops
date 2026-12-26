@@ -361,7 +361,8 @@ class Commands(unittest.TestCase):
     def test_no_list_lets_an_act_by(self):
         acts = ("scontrol update nodename=n1 state=drain", "scancel 5", "systemctl set-property --runtime user.slice MemoryMax=1", "systemctl daemon-reload", "rm -rf --one-file-system -- /x", "storcli /c0/v0 set wrcache=WB J",
                 "nvidia-smi -i 0 -pl 300", "setquota -u user1 1 1 1 1 /home", "quotaoff -u /home", "mmsetquota fs1 --user user1 --block 1:1", "ip link set dev eth0 down", "nft delete table inet egress", "dcgmi diag -r 3 -i 0", "loginctl kill-session 3",
-                "journalctl --vacuum-size=1", "ipmitool sel clear", "rpm -e bash", "dpkg --purge bash", "scontrol --json reconfigure", "squeue; scancel 5", "tune2fs -c 0 /dev/sda1", "docker stop x")  # fmt: skip
+                "journalctl --vacuum-size=1", "ipmitool sel clear", "rpm -e bash", "dpkg --purge bash", "scontrol --json reconfigure", "squeue; scancel 5", "tune2fs -c 0 /dev/sda1", "docker stop x",
+                "systemctl show --property=Id -H host1", "systemctl show --property=Id a.service -M box1", "systemctl show --property=Id --host=host1 a.service")  # fmt: skip
         for module, reads in shadow.READS.items():
             with tempfile.TemporaryDirectory() as asks, self.subTest(module=module):
                 commands = shadow.Commands(asks, asks, reads)
@@ -370,6 +371,61 @@ class Commands(unittest.TestCase):
                     commands.answer(line.split(" "))
                 commands.stop()
                 self.assertEqual(len(commands.refused), len(acts))
+
+    # A line each program asks, by its free words: {} is one.
+    FREE = (
+        "systemctl show --property=Id {}", "systemctl show --property=Id a.service {}", "systemctl --no-pager show --property=Id {}",
+        "systemctl show --property={} a.service", "systemctl show --property=MainPID --value {}", "systemctl --no-pager list-units --all --plain --no-legend --state=active --type={}",
+        "loginctl show-session --no-pager -p {} 3", "loginctl show-session --no-pager -p Name {}", "loginctl show-session --no-pager -p Name 3 {}",
+        "nvidia-smi --query-gpu={} --format=csv", "nvidia-smi --query-gpu=index --format={}", "ipmitool sel elist last {}", "nft -j list table inet {}",
+        "rpm -Vf {}", "rpm -Vf /etc/x {}", "rpm -qa --queryformat {}", "dpkg-query -W -f {}", "apt-config shell {} A::B", "apt-config shell V0 {}", "storcli /c0 show {} J",
+        "quotaon -pu {}", "lsattr -pd {}", "repquota -u -v -n -O csv {}", "tune2fs -l {}", "mmrepquota -u -n -Y {}", "mmlsfs {} -Q --perfileset-quota -B -T -Y", "mmlsfs fs1 {}",
+    )  # fmt: skip
+
+    def test_no_free_word_is_an_option(self):
+        """An option in a free place took root elsewhere: systemctl's -H opens an SSH session."""
+        options = (
+            "-H",
+            "-M",
+            "-p",
+            "--host",
+            "--host=host1",
+            "--root",
+            "--root=/x",
+            "--image",
+            "--image=/x",
+            "--machine=box1",
+            "-",
+            "--eval",
+        )
+        used = set()
+        for module, reads in shadow.READS.items():
+            with tempfile.TemporaryDirectory() as asks, self.subTest(module=module):
+                commands = shadow.Commands(asks, asks, reads)
+                ran = []
+                commands.read = lambda argv, ran=ran: ran.append(argv) or (0, "", "")
+                for line in self.FREE:
+                    for option in options:
+                        for words in (option, f"{option} x", f"x {option}", f"/x {option}"):
+                            commands.answer(line.format(words).split(" "))
+                self.assertEqual(ran, [])
+                for line in self.FREE:
+                    for word in ("x", "/dev/x", "5", "-Q --perfileset-quota -B -T -Y"):
+                        commands.answer(line.format(word).split(" "))
+                        used |= {line} if ran else set()
+                        ran.clear()
+                commands.stop()
+        self.assertEqual(set(self.FREE) - used, set(), "no program's line: it would prove nothing")
+
+    def test_a_name_after_the_end_of_the_options_may_begin_with_a_dash(self):
+        with tempfile.TemporaryDirectory() as asks:
+            commands = shadow.Commands(asks, asks, shadow.READS["host_evidence"])
+            self.addCleanup(commands.stop)
+            ran = []
+            commands.read = lambda argv: ran.append(argv) or (0, "", "")
+            commands.answer("systemctl show --property=Id -- -.mount a.service".split(" "))
+            commands.answer("systemctl show --property=Id -.mount".split(" "))
+            self.assertEqual((len(ran), len(commands.refused)), (1, 1))
 
     def test_a_free_word_is_one_word(self):
         """The format of a query is anything; what follows it is not, or root ran a macro."""
