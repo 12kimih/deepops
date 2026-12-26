@@ -127,6 +127,16 @@ def take_state(path, who, then):
         return {}, False
 
 
+def listed(directory, suffix):
+    """The files of DIRECTORY that end in SUFFIX, sorted, none where there is no directory. One
+    that cannot be read raises its OSError: Path.glob takes it for an empty one."""
+    try:
+        names = os.listdir(directory)
+    except FileNotFoundError:
+        return []
+    return [os.path.join(directory, name) for name in sorted(names) if name.endswith(suffix)]
+
+
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):
     """Rename SRC to DST (each relative to its directory descriptor, when given), which must
     not be there: FileExistsError when it is. A plain rename replaces what somebody makes at

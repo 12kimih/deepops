@@ -32,7 +32,7 @@ import re
 import sys
 from pathlib import Path
 
-from .files import write_textfile
+from .files import listed, write_textfile
 from .prom import key, render
 
 SERVICE = re.compile(r"[a-z_][a-z0-9_]*")
@@ -106,7 +106,7 @@ def earliest(pem):
 def declarations(directory):
     """{service: certificate path} from DIRECTORY, and the problems with what is there."""
     out, problems = {}, []
-    for path in sorted(Path(directory).glob("*.json")):
+    for path in map(Path, listed(directory, ".json")):
         service = path.stem
         try:
             cert = json.loads(path.read_text()).get("cert")

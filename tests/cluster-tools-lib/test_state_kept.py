@@ -186,6 +186,20 @@ class Kept(unittest.TestCase):
         with self.assertRaises(OSError):
             window(str(path))
 
+    def test_a_directory_that_cannot_be_read_is_not_one_without_files(self):
+        """Path.glob takes it for empty: no app was kept, no certificate looked at."""
+        (self.dir / "b.json").write_text("{}")
+        (self.dir / "a.json").write_text("{}")
+        (self.dir / "a.txt").write_text("")
+        names = [Path(p).name for p in files.listed(str(self.dir), ".json")]
+        self.assertEqual((names, files.listed(str(self.dir / "none"), ".json")), (["a.json", "b.json"], []))
+        denied = PermissionError(13, "Permission denied", str(self.dir))
+        readers = (tool("slack_apps").apps, tool("tls_expiry").declarations, tool("pin_watch").declarations)
+        with mock.patch("os.listdir", side_effect=denied), mock.patch("os.scandir", side_effect=denied):
+            for read in readers:
+                with self.subTest(read.__module__), self.assertRaises(PermissionError):
+                    read(str(self.dir))
+
 
 class Written(unittest.TestCase):
     def test_no_tool_reads_a_state_past_an_error(self):

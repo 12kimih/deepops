@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .files import write_textfile
+from .files import listed, write_textfile
 from .prom import key, render
 
 NAME = re.compile(r"[a-z_][a-z0-9_]*")
@@ -42,7 +42,7 @@ SHORT = 12  # a digest in a label, as git shortens a commit: enough to tell two 
 def declarations(directory):
     """{name: {url, sha256}} from DIRECTORY, and the problems with what is there."""
     out, problems = {}, []
-    for path in sorted(Path(directory).glob("*.json")):
+    for path in map(Path, listed(directory, ".json")):
         try:
             entry = json.loads(path.read_text())
             url, sha = entry.get("url"), entry.get("sha256")
