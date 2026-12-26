@@ -256,7 +256,7 @@ def replay(data, sign, share, slow, stall, named, after, window, nodes=1):
     for (user,), points in data["login"].items():
         for t, v in points.items():
             seconds[user][t] = seconds[user].get(t, 0.0) + v
-    hosts = sorted({host for host, _ in data["response"]})
+    hosts = {host for host, _ in data["response"]}
 
     def past(t, level, operations=("READ", "WRITE"), without=()):
         return [

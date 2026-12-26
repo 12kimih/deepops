@@ -199,20 +199,33 @@ slurm_submit_holds_file: "{{ slurm_config_dir }}/submit-holds"
 # database to it with the slurm_accounting module (roles/slurm); the cluster bot's
 # account requests read its teams. Empty = accounting is not managed.
 slurm_accounting_file: ""
-# The order every list has the pools of nodes and the GPU types in: `sq`, `qos`, the
-# messages, the dashboards, the docs' tables. gpus: a pool by its GPUs, the newest type
-# first, those without any last. nodes: by the first of its nodes, in the hosts' own order,
-# and a GPU type by the first node that has one, where each partition is a run of nodes.
+# The order every list has things in, everything ascending: `sq`, `qos`, `usage`, the
+# messages, the alerts, the dashboards, the docs' tables (cluster_tools.order has the keys).
+# This is the pools' and the GPU types', the pools without GPUs first. gpus: then a pool by
+# its GPUs, the oldest generation first. nodes: then by the first of its nodes, in the hosts'
+# own order, and a GPU type by the first node that has one, where each partition is a run of
+# nodes. The QoS go by priority alone, the lowest first, those of one priority as
+# slurm_accounting_file lists them.
 slurm_pool_order: gpus
+# How the jobs on one node stand: qos, by their QoS' priority, the lowest first; or gpus, by
+# the first of the GPUs each holds there, then by its QoS.
+slurm_job_order: qos
 # The cluster's GPU types in that order, as its nodes' settings name them (slurm_gres,
 # slurm_node_conf Gres): derived, published to the commands and to Prometheus.
 slurm_gpu_types_shown: >-
   {{ hostvars | slurm_gpu_types(groups | machines('slurm-node') | failover_order(groups), slurm_pool_order) }}
-# The order `qos`, `sq`, the messages and the site's pages list its QoS in: priority, the
-# highest first; or partitions, those the first of slurm_partitions takes (AllowQos)
-# before those only a later one does, and by priority among them, so a QoS stands by the
-# nodes it runs on.
-slurm_qos_order: priority
+# Derived likewise: the hosts (their own list; servers that are each a Slurm cluster of their
+# own as pools stand), the partitions, the QoS, and the accounts (a
+# team's before the next one's, as the accounting file lists them).
+slurm_hosts_shown: >-
+  {{ groups | machines | failover_order(groups) | slurm_hosts_shown(hostvars, slurm_clusters, slurm_pool_order) }}
+slurm_partitions_in_order: >-
+  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
+                                       slurm_partitions | default([]), slurm_pool_order) }}
+slurm_accounting_declared: >-
+  {{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml if slurm_accounting_file | length > 0 else {} }}
+slurm_qos_shown: "{{ slurm_accounting_declared.qos | default({}, true) | qos_by_priority }}"
+slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true) | list }}"
 # The site's submit policy, the [1] block of roles/slurm's job_submit.lua template (its
 # comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill

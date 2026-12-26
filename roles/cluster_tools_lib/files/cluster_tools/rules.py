@@ -20,8 +20,8 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, login_tmp, ssh, queued, qos_licenses, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
-qos_order is the site's QoS, the first to be served first, and account_order its Slurm
-accounts, as its accounting file lists them: every list shows both so;
+qos_order is the site's QoS as every list has them (cluster_tools.order: by priority, the
+lowest first), and account_order its Slurm accounts, as its accounting file lists them;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
@@ -46,12 +46,11 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import dates, emoji, notices, render, sizes, slurm, user_quota
+from . import dates, emoji, notices, order, render, sizes, slurm, user_quota
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
 from .i18n import tr
-from .site import order_key
-from .vocab import IO_OVER, IO_SHARE, qos_order
+from .vocab import IO_OVER, IO_SHARE
 
 PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences,
@@ -1000,12 +999,8 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, cfg=None):
     if not limits and not qos_caps:
         return row("queued-jobs", tr("{n}개").format(n=sum(counts.values())), tr("제한 없음"), "ok")
     parts = []
-    for name, n, cap in [
-        (a, counts.get(a, 0), limits[a])
-        for a in sorted(limits, key=lambda a: order_key(a, cfg.get("account_order")))
-    ] + [
-        (f"QoS {q}", by_qos.get(q, 0), qos_caps[q])
-        for q in sorted(qos_caps, key=lambda q: qos_order(q, cfg.get("qos_order", ())))
+    for name, n, cap in [(a, counts.get(a, 0), limits[a]) for a in sorted(limits, key=order.account)] + [
+        (f"QoS {q}", by_qos.get(q, 0), qos_caps[q]) for q in sorted(qos_caps, key=order.qos)
     ]:
         state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
         when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")

@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from common import load, run_tool, running
-from cluster_tools import qos
+from cluster_tools import order, qos, rules
 from cluster_tools import render
 
 ANSI = re.compile(r"\033\[[0-9;]*m")
@@ -83,15 +83,15 @@ class BuildTests(unittest.TestCase):
     def test_rows_follow_the_sites_declared_order_the_rest_after(self):
         names = [q["name"] for q in load("qos")["qos"]]
         declared = list(reversed(names))[:-1]
-        rows = model(show_all=True, cfg={"qos_order": declared})["qos"]
-        self.assertEqual([r["name"] for r in rows], declared + names[:1])
-        self.assertEqual([r["name"] for r in model(show_all=True)["qos"]], names)
+        with mock.patch.object(order, "_rules", lambda path: {"qos_order": declared}):
+            rows = model(show_all=True)["qos"]
+        self.assertEqual([r["name"] for r in rows if r["name"] in declared], declared)
+        self.assertEqual({r["name"] for r in rows}, set(names))
 
-    def test_no_order_where_the_rules_file_cannot_be_read(self):
-        with mock.patch.object(qos.rules, "load_config", side_effect=qos.config.ConfigError("gone")):
-            self.assertEqual(qos.site_order(), [])
-        with mock.patch.object(qos.rules, "load_config", return_value={"qos_order": ["b", "a"]}):
-            self.assertEqual(qos.site_order(), ["b", "a"])
+    def test_by_their_tier_where_the_rules_file_cannot_be_read(self):
+        with mock.patch.object(rules, "config_path", lambda: "/no/such/usage.json"):
+            rows = [r["name"] for r in model(show_all=True)["qos"]]
+        self.assertEqual(rows[:3], ["low", "normal", "high_t1"])
 
     def test_no_usage(self):
         m = model(usage=False)
@@ -106,7 +106,7 @@ class BuildTests(unittest.TestCase):
         rows = {r["name"]: r for r in model()["qos"]}
         self.assertEqual(rows["low"]["max_wall_seconds"], 86400)
         self.assertEqual(qos.duration(86400, short=False), "1-00:00:00")
-        self.assertEqual(model()["gpu_types"], ["a30", "a10"])
+        self.assertEqual(model()["gpu_types"], ["a10", "a30"])
 
 
 class WordsTests(unittest.TestCase):

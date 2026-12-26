@@ -26,6 +26,7 @@ import sys
 import time
 
 from . import slurm
+from . import order
 from . import rules
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
@@ -34,7 +35,6 @@ from .prometheus import Error as PrometheusError
 from .render import Grid, duration
 from .site import PATH as SITE_PATH
 from .site import info as site_info
-from .site import natural
 
 SOURCES = ("auto", "slurm", "prometheus")
 # Prometheus' series (rules/slurm.yml), labelled with the job as Slurm names it.
@@ -178,7 +178,10 @@ def prometheus_rows(api, label, start, end):
                 figures.setdefault(where, {})[key] = float(r["value"][1])
     return [
         {"source": "prometheus", "where": w, **{k: f.get(k) for k in FIGURES}}
-        for w, f in sorted(figures.items(), key=lambda r: natural(r[0]))
+        for w, f in sorted(
+            figures.items(),
+            key=lambda r: [f(p) for f, p in zip((order.host, order.natural), r[0].split("/", 1))],
+        )
     ]
 
 

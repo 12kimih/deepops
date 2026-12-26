@@ -867,6 +867,32 @@ Preview a run with
 `sudo node-recovery run /etc/cluster-tools/node-recovery.json --dry-run`; the journal
 (`journalctl -u node-recovery`) says each action and why.
 
+## The order of every list
+
+`sq`, `qos`, `usage`, the messages, the alerts' texts, the status mail, the bills, the
+dashboards, the generated docs and what a deploy says have each kind of thing in one order,
+everything ascending. `cluster_tools.order` holds the one key of each kind:
+
+| Kind | Order |
+|---|---|
+| Hosts | the site's own list of them (`slurm_hosts_shown`): their numbers; servers that are each a Slurm cluster of their own, as pools |
+| Partitions | those without GPUs, then by the GPUs' generation, the oldest first (`slurm_pool_order: gpus`), or by their first node (`nodes`); one that holds another's nodes and more is last |
+| GPU types | by generation, the oldest first, or by the first node that has one, as the partitions |
+| QoS | by priority, the lowest first; those of one priority as `slurm_accounting_file` lists them |
+| Accounts, teams | as `slurm_accounting_file` lists them, never the alphabet |
+| Jobs on nodes | by partition, by node, then by QoS (`slurm_job_order: qos`) or by the first GPU held there (`gpus`) |
+| Waiting jobs | by partition, then the highest priority first: what starts next |
+
+A name the site does not list comes after those it does. A ranking (people by GPU-hours or
+bytes, folders by size) has the largest first, and a list of what happened the newest.
+
+A deploy works the lists out of the settings once and publishes them to the programs (the
+site facts and the usage rules' file) and to Prometheus (`deepops_host_order`,
+`deepops_gpu_type_order`, `deepops_partition_order`, `deepops_qos_order` and
+`deepops_account_order`, whose `place` a dashboard's table and an alert's rows sort by). To
+turn an order, change its key there, not a program: `tests/order` walks what each prints for
+made-up sites, and refuses a sort of these kinds by any other key.
+
 ## Usage bill
 
 With `slurm_usage_report_bill_recipients` set, the usage report mails a bill once per
@@ -944,8 +970,8 @@ or under the idle threshold: the day message's day so far, the day's summary's d
 week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
 outside Slurm, as the QoS `unmanaged` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
 said apart), one part, "Top users" (`usage_report.hours_part`: the first
-`cards.top()` people, a row for each GPU type and a column for each QoS tier, the types newest
-first and the tiers high to low, `vocab.gpu_order` and `vocab.qos_order`, in every table), and one figure, hours under a
+`cards.top()` people, a row for each GPU type and a column for each QoS, both in the one order every list has
+them in, [below](#the-order-of-every-list)), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
 too. Every status message's top list has the one title "Top users"
@@ -1074,8 +1100,8 @@ daily storage message has a part for each own server: its every filesystem whose
 point `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once,
 with its disk's kind (SSD or HDD, by the disk's rotational flag) and how full it is, then
 the server's largest users with what each holds on every mount (each mount's own first
-three are always among them); the thread lists each server's every person. The servers stand in the list's order
-everywhere: build it with `failover_order`. Where several hosts share one database
+three are always among them); the thread lists each server's every person. The servers stand as every list has
+the site's hosts ([below](#the-order-of-every-list)). Where several hosts share one database
 ([multi-cluster.md](../deepops/multi-cluster.md)) each runs the report and the one holding
 the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when
 it is gone. A source that does not answer is

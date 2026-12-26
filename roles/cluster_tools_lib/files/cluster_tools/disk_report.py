@@ -36,9 +36,8 @@ from collections import defaultdict
 from datetime import datetime
 
 from .i18n import tr
-from . import cards, dates, rules
+from . import cards, dates, order, rules
 from .render import count, files, size
-from .site import host_key
 from .slack import bar, escape, pages
 
 DAY = 86400
@@ -78,8 +77,8 @@ def disk_query(metric):
 
 
 def place_key(key):
-    """The order of a (host, filesystem, ...) key: the hosts in the inventory's order."""
-    return (host_key(key[0]), *key[1:])
+    """The order of a (host, filesystem, ...) key: the hosts as every list has them."""
+    return (order.host(key[0]), *key[1:])
 
 
 def host_of(metric):
@@ -536,7 +535,7 @@ def render(data, *, people=(), stale_days=0):
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
     stale = [
         f"{h} (last {dates.minute(t)})"
-        for h, t in sorted(data["reported"].items(), key=lambda r: host_key(r[0]))
+        for h, t in sorted(data["reported"].items(), key=lambda r: order.host(r[0]))
         if data["now"] - t > STALE
     ]
     notes = [announced_note(data)] if announced_note(data) else []

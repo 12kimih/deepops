@@ -44,7 +44,7 @@ from pathlib import Path
 # Slurm is read through the cluster tools' one Slurm module (its JSON, its timeouts,
 # its node vocabulary), from this checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import proc, slurm, vocab  # noqa: E402
+from cluster_tools import proc, site, slurm, vocab  # noqa: E402
 
 import slurm_job  # noqa: E402
 
@@ -58,7 +58,7 @@ def summarize_nodes(nodes, reservation=""):
     classified the way every cluster tool classifies them (cluster_tools.vocab):
     details is [{name, state, gpus_configured}] by name, states {full state: count},
     unavailable the names of nodes no new job (of RESERVATION) can start on."""
-    nodes = sorted(nodes, key=lambda n: n["name"])
+    nodes = sorted(nodes, key=lambda n: site.host_key(n["name"]))
     details = [
         {
             "name": n["name"],

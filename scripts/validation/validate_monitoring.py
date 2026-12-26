@@ -45,6 +45,7 @@ SLACK_FAILED = 'increase(alertmanager_notifications_failed_total{integration="sl
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 from cluster_tools import metrics as slurm_metrics  # noqa: E402
+from cluster_tools import site  # noqa: E402
 from cluster_tools.prometheus import Error as PrometheusError  # noqa: E402
 from cluster_tools.prometheus import Prometheus  # noqa: E402
 from repo_files import tracked  # noqa: E402
@@ -184,7 +185,7 @@ SOURCES = {
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
     # The hosts' order, the same run's (roles/prometheus): always written.
-    "host_order": r"deepops_(host|gpu_type)_order",
+    "host_order": r"deepops_(host|gpu_type|partition|qos|account)_order",
     # Each measured disk's cost model, the textfile each prometheus.yml run writes from
     # io_fairness_models (rules io-usage.yml: disk time): one series per measured mount,
     # none on a cluster that measures none (no NFS server's disks).
@@ -428,7 +429,8 @@ def check(prom):
 
     alerts = freshness_alerts()
     firing = prom.query(f'ALERTS{{alertstate="firing", alertname=~"{"|".join(alerts)}"}}')
-    stale = sorted(f"{r['metric'].get('alertname')}{{host={r['metric'].get('host')}}}" for r in firing)
+    named = [(r["metric"].get("alertname", ""), r["metric"].get("host", "")) for r in firing]
+    stale = [f"{a}{{host={h}}}" for a, h in sorted(named, key=lambda n: (n[0], site.host_key(n[1])))]
     record("freshness", not stale, {"alerts": len(alerts), "firing": stale})
     return results
 

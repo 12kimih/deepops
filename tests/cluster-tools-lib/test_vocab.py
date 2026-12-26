@@ -218,11 +218,11 @@ class Order(unittest.TestCase):
     """GPU types and QoS stand in one order in every table: each person's row had them by
     hours, so a column read down named a different card on every line (2026-12-24)."""
 
-    def test_types_are_newest_first_the_consumer_cards_last(self):
+    def test_types_go_by_their_generation_the_oldest_first_its_consumer_cards_before_the_others(self):
         types = ["titan_v", "2080_ti", "v100", "rtx_8000", "", "zz_new", "a10", "h200", "pro_6000", "h100"]
         self.assertEqual(
             sorted(types, key=vocab.gpu_order),
-            ["pro_6000", "h200", "h100", "a10", "rtx_8000", "v100", "2080_ti", "titan_v", "zz_new", ""],
+            ["titan_v", "v100", "2080_ti", "rtx_8000", "a10", "h100", "h200", "pro_6000", "zz_new", ""],
         )
 
     def test_a_model_is_found_in_a_longer_name_and_never_within_another(self):
@@ -233,16 +233,16 @@ class Order(unittest.TestCase):
         names = [vocab.OUTSIDE_SLURM, "", "low", "gone", "high_b", "medium", "high_a", "urgent"]
         self.assertEqual(
             sorted(names, key=vocab.qos_order),
-            ["urgent", "high_a", "high_b", "medium", "low", "gone", vocab.OUTSIDE_SLURM, ""],
+            ["low", "medium", "high_a", "high_b", "urgent", "gone", vocab.OUTSIDE_SLURM, ""],
         )
 
     def test_the_sites_order_of_its_qos_comes_first(self):
         """One it does not name (another cluster's share, a removed one) after its tier's."""
-        site = ("urgent", "team1", "high_b", "high_a", "low", "normal")
+        site = ("normal", "low", "high_b", "high_a", "team1", "urgent")
         names = [vocab.OUTSIDE_SLURM, "", "gone", "low", "high_c", "high_a", "team1", "high_b", "medium"]
         self.assertEqual(
             sorted(names, key=lambda q: vocab.qos_order(q, site)),
-            ["team1", "high_b", "high_a", "high_c", "low", "medium", "gone", vocab.OUTSIDE_SLURM, ""],
+            ["low", "high_b", "high_a", "high_c", "team1", "medium", "gone", vocab.OUTSIDE_SLURM, ""],
         )
 
     def test_a_qos_is_of_the_tier_its_name_says_else_its_own(self):

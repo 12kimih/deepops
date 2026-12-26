@@ -188,7 +188,7 @@ class Agreement(unittest.TestCase):
         data = {"users": {("s1", "/scratch", "kim"): scratch, ("nfs1", "/home", "kim"): home,
                           ("nfs1", "/home", "lee"): home}}  # fmt: skip
         with mock.patch.object(disk_report, "collect", return_value=data), \
-                mock.patch.object(disk_report, "host_key", side_effect=lambda h: ("nfs1", "s1").index(h)):  # fmt: skip
+                mock.patch.object(disk_report.order, "host", side_effect=lambda h: ("nfs1", "s1").index(h)):  # fmt: skip
             row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
         self.assertEqual([p.name for p in row.parts], ["nfs1:/home", "s1:/scratch"])
         self.assertEqual([p.state for p in row.parts], ["ok", "warn"])

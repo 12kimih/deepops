@@ -61,7 +61,7 @@ def node(name, gres, state=("IDLE",), reason="", user="", changed=0):
 
 def setUpModule():
     """No order read from the host's rules file: each QoS by the word its name starts with."""
-    patch = mock.patch.object(report, "site_qos", return_value=())
+    patch = mock.patch.object(report.order, "_rules", lambda path: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -293,9 +293,10 @@ class IdleTests(unittest.TestCase):
         report.track_idle([j], old, now=5000, window=7200)
         self.assertEqual(old["1"], {"since": -2200, "seen": 5000})
 
-    def test_a_persons_jobs_are_one_group_most_gpus_first(self):
+    def test_a_persons_jobs_are_one_group_in_the_order_every_list_has(self):
         a, b = self.job("a", 7200, [("n", 0)]), self.job("b", 7200, [("n", 1), ("n", 2)])
         c = dict(self.job("c", 7200, [("n", 3)]), user="v")
+        a["order"], b["order"], c["order"] = (2,), (1,), (0,)
         self.assertEqual({u: [j["id"] for j in js] for u, js in report.by_owner([a, b, c]).items()},
                          {"u": ["b", "a"], "v": ["c"]})  # fmt: skip
         self.assertEqual(report.job_lines([a]), "- `a`: GPU 1장, 2시간째 실행 중")
@@ -319,6 +320,7 @@ class RenderTests(unittest.TestCase):
                         "util": 50.0,
                         "mem_gib": 10.0,
                         "mem_known": 1,
+                        "order": (),
                         "idle": False,
                         "idle_on": [],
                     }
@@ -386,7 +388,7 @@ class RenderTests(unittest.TestCase):
         def job(jid, user, gpus):
             return {"id": jid, "label": jid, "user": user, "runtime": 60, "gpus": [("g", i) for i in range(gpus)],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 50.0, "mem_gib": 1.0,
-                    "mem_known": 1, "idle": False, "idle_on": []}  # fmt: skip
+                    "mem_known": 1, "idle": False, "idle_on": [], "order": ()}  # fmt: skip
 
         data = {"jobs": [job("1", "u0", 8)], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {},
                 "hours": rows}  # fmt: skip
@@ -451,8 +453,8 @@ class RenderTests(unittest.TestCase):
             asked,
         )
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
-        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
-                                              {"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25},
+                                              {"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25}])  # fmt: skip
 
     def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
         """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its
@@ -578,7 +580,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(text.index(report.cards.TOP_TITLE), text.index(report.KINDS_TITLE))
         table = text[text.index(report.KINDS_TITLE) :].splitlines()
         self.assertEqual([line.split() for line in table[3:6]],
-                         [["t1", "high", "60h", "0%", "b", "60h"], ["low", "30h", "10%", "a", "30h"],
+                         [["t1", "low", "30h", "10%", "a", "30h"], ["high", "60h", "0%", "b", "60h"],
                           ["t2", "high", "9.5h", "100%", "b", "9.5h"]])  # fmt: skip
         self.assertEqual(report.kinds_part([]), [])
         week = rich.read(report.render_week(rows, 5)[1])
@@ -610,7 +612,8 @@ class RenderTests(unittest.TestCase):
         def gpu_job(jid, user, idle):
             return {"id": jid, "label": jid, "user": user, "runtime": 7200, "gpus": [("gpu1", int(jid))],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 0.0 if idle else 80.0,
-                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_on": [("gpu1", int(jid))] if idle else []}  # fmt: skip
+                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_on": [("gpu1", int(jid))] if idle else [],
+                    "order": (int(jid),)}  # fmt: skip
 
         jobs = [gpu_job("1", "alice", False), gpu_job("2", "bob", True), gpu_job("3", "carol", False)]
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
@@ -637,7 +640,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
 def idle_job(jid, user):
     return {"id": jid, "label": jid, "user": user, "gpus": [("gpu1", 0)], "gpu_type": "a10", "runtime": 9000,
             "qos": "normal", "partition": "p", "util": 0.0, "mem_gib": 1.0, "mem_known": 1, "idle": True,
-            "idle_on": [("gpu1", 0)], "run": [0, 0]}  # fmt: skip
+            "idle_on": [("gpu1", 0)], "run": [0, 0], "order": ()}  # fmt: skip
 
 
 class RunTests(unittest.TestCase):
@@ -927,6 +930,7 @@ class CancelTests(unittest.TestCase):
             "gpus": [("n", 0)],
             "idle_on": [("n", 0)],
             "runtime": 9,
+            "order": (),
             "run": [0, 0],
             "state": {"since": since},
         }

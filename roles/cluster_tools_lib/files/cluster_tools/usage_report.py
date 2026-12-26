@@ -106,6 +106,7 @@ from . import (
     ladder,
     login_procs,
     notices,
+    order,
     proc,
     person_alerts,
     rich,
@@ -122,9 +123,7 @@ from .files import count_in_textfile, read_state, write_atomic, write_textfile
 from .prom import key as prom_key
 from .prom import render as prom_render
 from .prometheus import Prometheus
-from . import qos as quota
 from .render import span
-from .site import host_key
 from .site import info as site_info
 from .slack import (
     MEMBER,
@@ -236,7 +235,8 @@ def parse_jobs(data, now):
                     "awake": max(0, now - max(start, resumed)),
                     "run": [start, resumed],  # which run of the id this is (as_judged)
                     "gpus": gpus,
-                    "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
+                    "order": order.record(job),
+                    "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=order.gpu_type)),
                 }
             )
         elif job_waiting(job):
@@ -263,7 +263,7 @@ def parse_nodes(data):
             unavailable.append(
                 (node["name"], state, since, node.get("reason_set_by_user") or "", node.get("reason") or "")
             )
-    return gpus, sorted(unavailable, key=lambda r: host_key(r[0]))
+    return gpus, sorted(unavailable, key=lambda r: order.host(r[0]))
 
 
 def collect_slurm(now):
@@ -550,24 +550,12 @@ def per_person(rows):
     return summed(rows, ("user",))
 
 
-@functools.lru_cache(maxsize=1)
-def site_qos():
-    """The site's QoS, the first to be served first (qos.site_order), as every table here
-    orders them (qos_shown)."""
-    return tuple(quota.site_order())
-
-
-def qos_shown(name):
-    """The sort key of the QoS NAME in every table: the site's one order (site_qos)."""
-    return vocab.qos_order(name, site_qos())
-
-
 def kinds(rows):
     """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}], in
-    the one order types (vocab.gpu_order) and QoS (qos_shown) are shown in."""
+    the one order types and QoS are shown in (cluster_tools.order)."""
     return sorted(
         summed(rows, ("gpu_type", "qos")),
-        key=lambda r: (vocab.gpu_order(r["gpu_type"]), qos_shown(r["qos"])),
+        key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"])),
     )
 
 
@@ -618,14 +606,14 @@ def hours_part(rows, top=None):
     (cards.top()) people by GPU-hours held (collect_hours ROWS), named as text. A row for
     each GPU type a person held and a column for each QoS anyone listed held one under, by
     its own name (never two under one heading: what a QoS stands for is the site's), both
-    in their one order (vocab.gpu_order, qos_shown), and the share left idle; their total
+    in their one order (cluster_tools.order), and the share left idle; their total
     on their first row. "No GPU jobs" when nobody held a GPU."""
     people = [r for r in per_person(rows) if round(r["held"], 1) > 0][: top or cards.top()]
     if not people:
         return cards.part(cards.TOP_TITLE, "No GPU jobs")
     listed = {r["user"] for r in people}
     mine = [r for r in summed(rows, HOURS_BY) if r["user"] in listed and round(r["held"], 1) > 0]
-    names = sorted({r["qos"] for r in mine}, key=qos_shown)
+    names = sorted({r["qos"] for r in mine}, key=order.qos)
     held = {(r["user"], r["gpu_type"], r["qos"]): r["held"] for r in mine}
     types = defaultdict(list)
     for r in summed(mine, ("user", "gpu_type")):
@@ -633,7 +621,7 @@ def hours_part(rows, top=None):
     body = []
     for person in people:
         first = (person["user"], hours_cell(person["held"]))
-        for r in sorted(types[person["user"]], key=lambda r: vocab.gpu_order(r["gpu_type"])):
+        for r in sorted(types[person["user"]], key=lambda r: order.gpu_type(r["gpu_type"])):
             cells = [hours_cell(held.get((r["user"], r["gpu_type"], q), 0)) for q in names]
             body.append((*first, r["gpu_type"] or "-", *cells, idle_share(r)))
             first = ("", "")
@@ -750,7 +738,7 @@ def analyze(jobs, gpu, window, threshold):
         j["mem_gib"] = sum(mem) if mem else None
         j["mem_known"] = len(mem)
         j["idle_on"] = sorted(
-            (g for g, v in peaks.items() if v <= threshold), key=lambda g: (host_key(g[0]), g[1])
+            (g for g, v in peaks.items() if v <= threshold), key=lambda g: (order.host(g[0]), g[1])
         )
         # The highest any of those reached in the window: what the rule judged the job by.
         j["util_peak"] = max((peaks[g] for g in j["idle_on"]), default=None)
@@ -795,9 +783,12 @@ def track_idle(idle, state, now, window, held=None):
 
 
 def by_owner(jobs):
-    """{user: [their jobs]}, users and jobs in a stable order (most GPUs first)."""
+    """{user: [their jobs]}, the jobs as every list has them (order.job), those a rule ended,
+    which hold no node any more, by their numbers after them."""
     out = defaultdict(list)
-    for j in sorted(jobs, key=lambda j: (j["user"], -len(j["gpus"]), j["label"])):
+    for j in sorted(
+        jobs, key=lambda j: (j["user"], "order" not in j, j.get("order", order.natural(j["label"])))
+    ):
         out[j["user"]].append(j)
     return dict(out)
 
@@ -1077,7 +1068,7 @@ def idle_section(idle, cfg):
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
         lines.append(f"- {escape(user)}: {cards.counted(len(owners[user]), 'job', 'jobs')}")
         for j in owners[user]:
-            hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
+            hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=order.host))
             lines.append(
                 f"  - `{escape(j['label'])}`: {j['gpu_type'] + ', ' if j['gpu_type'] else ''}{len(j['idle_on'])} of {len(j['gpus'])} GPUs idle, {hosts}, "
                 f"running for {span(j['runtime'])}"
@@ -2291,7 +2282,7 @@ def ssh(cfg, args):
     untils = series(prom, "ssh_rate_blocked_until_seconds", ("user",))
     blocked = [
         (host, user, int(start))
-        for (host, user), start in sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))
+        for (host, user), start in sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))
     ]
     slack = client(cfg, args)
     path, state = side_state(cfg, "ssh.json")

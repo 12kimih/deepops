@@ -356,8 +356,10 @@ class LanguageTests(unittest.TestCase):
 
 class FormatTests(unittest.TestCase):
     def test_gpu_types_and_hosts_stand_in_the_order_every_table_has(self):
-        self.assertEqual(gen.gpu_kinds({"a100": 1, "": 3, "h100": 2}), "`h100` 2, `a100` 1, `gpu` 3")
-        config = types.SimpleNamespace(hosts={}, group_hosts={"nodes": ["n10", "n2"]})
+        self.assertEqual(gen.gpu_kinds({"a100": 1, "": 3, "h100": 2}), "`a100` 1, `h100` 2, `gpu` 3")
+        config = types.SimpleNamespace(
+            hosts={}, group_hosts={"nodes": ["n10", "n2"]}, host_key=["n2", "n10"].index
+        )
         page = gen.Page("en", types.SimpleNamespace(config=config))
         self.assertEqual(gen.gen_group("nodes", page), "`n2`, `n10`\n")
 

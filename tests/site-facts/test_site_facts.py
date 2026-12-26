@@ -255,7 +255,8 @@ class Slurm(unittest.TestCase):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
         too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
-        in the commands' order: one that spans another's nodes and more comes last."""
+        in the commands' order: the one without GPUs first, one that spans another's nodes and
+        more last."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files/slurm").mkdir(parents=True)
@@ -270,7 +271,7 @@ class Slurm(unittest.TestCase):
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
             )
             got = {p["name"]: p for p in sf.partitions(config)}
-            self.assertEqual(list(got), ["top", "calm", "cpu", "low"])
+            self.assertEqual(list(got), ["cpu", "top", "calm", "low"])
             self.assertEqual(
                 {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
                 {
@@ -315,7 +316,9 @@ class Slurm(unittest.TestCase):
                 "time_qos": [{"qos": "fast", "max": "1-00:00:00"}, {"qos": "slow"}],
             }
             got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})}
-        self.assertEqual(list(got), ["fast", "lab", "slow"], "the first to be served first")
+        self.assertEqual(
+            list(got), ["slow", "fast", "lab"], "by priority, the lowest first, then as the file lists them"
+        )
         self.assertEqual(
             {n: (q["partitions"], q["tier"], q["preempt"], q["max_wall_seconds"], q["max_cpus_per_person"], q["own"])
              for n, q in got.items()},
@@ -331,7 +334,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual((got["slow"]["shares_license"], got["slow"]["running_per_person"]), ([], None))
         self.assertEqual(
             [got[n]["by_time"] for n in got],
-            [{"max_seconds": 86400, "first": True}, None, {"max_seconds": None, "first": False}],
+            [{"max_seconds": None, "first": False}, {"max_seconds": 86400, "first": True}, None],
         )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 
@@ -358,9 +361,9 @@ class Slurm(unittest.TestCase):
             self.assertEqual([(q["name"], q["tier"]) for q in table], [("slow", 1)])
             # One other person in that account, and it is people's.
             (config / "people.yml").write_text(roster(amy, ("bob", 1002, "admin", "")))
-            self.assertEqual([p["qos"] for p in sf.partitions(config)], [["urgent", "slow"]])
+            self.assertEqual([p["qos"] for p in sf.partitions(config)], [["slow", "urgent"]])
             self.assertEqual(
-                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), POLICY)], [["slow"], []]
+                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), POLICY)], [[], ["slow"]]
             )
 
     def test_the_partitions_time_limits_where_every_one_agrees(self):

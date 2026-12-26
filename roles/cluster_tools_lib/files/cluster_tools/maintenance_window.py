@@ -96,6 +96,7 @@ from . import (
     job_cgroup,
     move_to_owners,
     notices,
+    order,
     private_dirs,
     proc,
     procfs,
@@ -592,13 +593,19 @@ def affected(jobs, need, start):
     is the path or below it: what Slurm knows of where a job works. A job that only
     reads there by a path inside its script is not known, and not cancelled."""
     out = {}
-    for job in jobs:
+    for job in sorted(jobs, key=order.record):
         end = slurm.num(job.get("end_time"))
         if not job_states(job) & set(RUNNING) or (end is not None and end <= start):
             continue
         if need == ALL or any(under(p, need) for p in job_paths(job)):
             out.setdefault(job["user_name"], []).append(str(job["job_id"]))
     return out
+
+
+def affected_ids(jobs, need):
+    """affected()'s ids whatever their end, everyone's in one list, as every list has jobs."""
+    ids = {j for mine in affected(jobs, need, float("-inf")).values() for j in mine}
+    return [str(j["job_id"]) for j in sorted(jobs, key=order.record) if str(j["job_id"]) in ids]
 
 
 def check_settings(work, needed, optional=None):
@@ -653,7 +660,7 @@ class MoveToOwners:
             return []
         start, end = run.start, when(run.cfg["end"])
         told = {}
-        for job in jobs:
+        for job in sorted(jobs, key=order.record):
             states = job_states(job)
             if not states & set(RUNNING + WAITING):
                 continue
@@ -682,7 +689,7 @@ class MoveToOwners:
                     start,
                     end,
                     [(old, moves[old]) for old in sorted(mine["moves"])],
-                    {k: sorted(mine[k], key=int) for k in ("cancel", "before", "pending")},
+                    {k: mine[k] for k in ("cancel", "before", "pending")},
                 ),
                 {j for k in ("cancel", "before", "pending") for j in mine[k]},
             )
@@ -1234,7 +1241,7 @@ class Run:
         if jobs is None:
             self.note("Slurm did not answer: no job was cancelled")
             return
-        ids = sorted({j for ids in affected(jobs, need, float("-inf")).values() for j in ids}, key=int)
+        ids = affected_ids(jobs, need)
         if not ids:
             return
         where = "" if need == ALL else f" working under {', '.join(need)}"
@@ -1281,7 +1288,7 @@ class Run:
             told_key = f"{self.cfg['start']}|cancelled|{user}"
             if told_key in told:
                 continue
-            text = cancelled_text(self.start, sorted(ids, key=int))
+            text = cancelled_text(self.start, ids)
             try:
                 slack_id = member(
                     self.slack(), user, self.cfg.get("members", {}), self.cfg.get("email_domain", ""), cache
@@ -1306,7 +1313,7 @@ class Run:
         jobs = self.jobs()
         if jobs is None:
             return "Slurm did not answer: whether its jobs still run is not known"
-        ids = sorted({j for ids in affected(jobs, need, float("-inf")).values() for j in ids}, key=int)
+        ids = affected_ids(jobs, need)
         if not ids:
             return ""
         where = "" if need == ALL else f" under {', '.join(need)}"
@@ -1860,7 +1867,7 @@ class Run:
                 messages.append((kind, user, title, self.worded(text)))
                 spoken |= {(user, j) for j in ids}
         for user, ids in sorted(affected(jobs, need, self.start).items()):
-            left = sorted((j for j in ids if (user, j) not in spoken), key=int)
+            left = [j for j in ids if (user, j) not in spoken]
             if left:
                 messages.append(
                     (NOTICE_KIND, user, NOTICE_TITLE, self.worded(notice_text(self.start, end, left)))
