@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import accounting  # noqa: E402
 from cluster_tools import energy_ledger as el  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
-from slurm_reply import partition, partitions_reply  # noqa: E402
+from slurm_reply import partition, partitions_reply, record, reply  # noqa: E402
 
 T0 = 1_000_000_020 // 60 * 60  # a minute's edge
 GPU_NODE = {"gpu_watts": 700.0, "cpu_watts": 3.0, "gpus": 2, "cpus": 100}
@@ -137,14 +137,14 @@ class Figures(unittest.TestCase):
         self.assertFalse(j["measured_complete"])
         self.assertTrue(j["allocated_complete"])
         self.assertAlmostEqual(j["allocated_kwh"], kwh(1500, 10), places=5)
-        self.assertFalse(led["complete"])
-        self.assertIn("g1: gpus 10 min", led["incomplete"])
+        self.assertEqual(led["measured_incomplete"], ["g1: gpus 10 min"])
 
     def test_a_gpu_run_no_gpu_is_mapped_to_is_short_and_says_so(self):
         gpu = {"g1": {"0": [600.0 * 60] * 10, "1": [100.0 * 60] * 10}}
         led = day([run(13, 0, 10, ["g1"], 50, 1)], {"g1": [3000.0] * 10}, gpu, {}, compute_nodes=["g1"])
         self.assertFalse(job(led, 13)["measured_complete"])
-        self.assertEqual(led["incomplete"], ["g1: gpu holders 10 min"])
+        self.assertEqual(led["measured_incomplete"], ["g1: gpu holders 10 min (2 at a run's start)"])
+        self.assertEqual((led["complete"], led["incomplete"]), (True, []), "no bill uses the measured figure")
         self.assertAlmostEqual(led["nodes"]["g1"]["unheld_gpu_kwh"], kwh(700, 10), places=5)
 
     def test_a_shared_host_reports_its_wall_energy(self):
@@ -299,6 +299,18 @@ class Report(unittest.TestCase):
         self.assertEqual(model["pool"]["maintenance_kwh"], 6.0)
         self.assertEqual({r["lab"]: r["total_kwh"] for r in model["labs"]}, {"A": 7.0, "B": 3.0})
 
+    def test_a_day_is_incomplete_only_where_wall_power_is_missing(self):
+        """With a GPU job some minutes of each day name no holder: the month's incomplete
+        days were all of them."""
+        old = {**ledger(), "complete": False, "incomplete": ["g1: gpu holders 4 min", "g2: gpus 9 min"]}
+        both = {**ledger(), "complete": False, "incomplete": ["g1: gpu holders 4 min", "g1: wall 7 min"]}
+        new = {**ledger(), "measured_incomplete": ["g1: gpu holders 3 min (3 at a run's start)"]}
+        model = el.report({self.D1: old, self.D2: both, self.D2 + datetime.timedelta(days=1): new}, config())
+        self.assertEqual(list(model["incomplete_days"].values()), [["g1: wall 7 min"]])
+        self.assertEqual([len(why) for why in model["measured_incomplete_days"].values()], [2, 1, 1])
+        text = el.render_text(model)
+        self.assertLess(text.index("g1: wall 7 min"), text.index("measured figure alone"))
+
     def test_a_lab_active_part_of_the_period_shares_by_its_days(self):
         days = {self.D1: ledger({"n": node(30, 30)}, labs=("A", "B", "C")),
                 self.D2: ledger({"n": node(30, 30)}, labs=("A", "B"))}  # fmt: skip
@@ -374,7 +386,7 @@ class Files(unittest.TestCase):
                                                  "partition": "p", "nodes": "c1", "reservation": {"name": ""}, "qos": "normal",
                                                  "time": {"start": start, "end": start + 3600},
                                                  "tres": {"allocated": [{"type": "cpu", "name": "", "count": 100}]}}]})  # fmt: skip
-                return partitions_reply(partition("p", "c1"))
+                return reply([]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
 
             found = accounting.Maintenance()
             first = el.make_day(cfg, when, Api(), slurm_run, found, now=end + 10)
@@ -425,6 +437,47 @@ class Files(unittest.TestCase):
                 self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
                 self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
 
+    def test_a_run_the_controller_does_not_know_is_said_and_still_charged(self):
+        """A run whose end never reached accounting was charged each day without a word."""
+        when, a_day = datetime.date(2001, 9, 9), 86400
+        start, end = el.day_bounds(when)
+
+        def sacct(job_id, user, since, until, nodes="c1"):
+            return {"cluster": "c", "job_id": job_id, "user": user, "account": "x", "partition": "p", "nodes": nodes,
+                    "reservation": {"name": ""}, "qos": "normal", "time": {"start": since, "end": until},
+                    "tres": {"allocated": [{"type": "cpu", "name": "", "count": 50}]}}  # fmt: skip
+
+        class Api:
+            def get(self, path, **params):
+                values = (
+                    [[t, "400"] for t in range(start + 60, end + 1, 60)] if params["query"] == el.WALL else []
+                )
+                result = [{"metric": {"host": "c1"}, "values": values}] if values else []
+                return {"status": "success", "data": {"result": result}}
+
+        def slurm_run(*argv):
+            if argv[0] == "sacct":
+                return json.dumps({"jobs": [sacct(1, "a1", start - a_day, 0), sacct(2, "b1", start + a_day // 2, 0),
+                                            sacct(3, "b1", start, start + 60), sacct(4, "b1", start, 0, "elsewhere")]})  # fmt: skip
+            return reply([record(2, "RUNNING")]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, compute_nodes=["c1"], members={"a1": {"group": "A"}, "b1": {"group": "B"}},
+                         textfile_dir=d, metrics_file=f"{d}/kept.prom")  # fmt: skip
+            led = el.make_day(cfg, when, Api(), slurm_run, accounting.Maintenance(), now=end + 10)
+            self.assertEqual(led["unknown_runs"], [{"job_id": "1", "start": start - a_day, "seconds": a_day}])
+            model = el.report({when: led}, cfg)
+            self.assertEqual({k: model["unknown_runs"][k] for k in ("count", "hours", "job_ids")},
+                             {"count": 1, "hours": 24.0, "job_ids": ["1"]})  # fmt: skip
+            charged = {r["lab"]: r["direct_kwh"] for r in model["labs"]}["A"]
+            self.assertEqual(model["unknown_runs"]["kwh"], charged)
+            self.assertGreater(charged, 0)
+            self.assertIn("does not know: 1, 24.0 h, ", el.render_text(model))
+            el.publish(cfg, when + datetime.timedelta(days=1))
+            text = Path(d, "energy-ledger.prom").read_text()
+            self.assertIn("energy_ledger_unknown_runs{} 1\n", text)
+            self.assertIn("energy_ledger_unknown_run_hours{} 48", text)
+
     def test_a_day_prometheus_no_longer_holds_is_not_written_over(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = config(dir=d, compute_nodes=["c1"])
@@ -439,9 +492,9 @@ class Files(unittest.TestCase):
                     return {"status": "success", "data": {"result": result}}
 
             def slurm_run(*argv):
-                return (
-                    json.dumps({"jobs": []}) if argv[0] == "sacct" else partitions_reply(partition("p", "c1"))
-                )
+                if argv[0] == "sacct":
+                    return json.dumps({"jobs": []})
+                return reply([]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
 
             def made():
                 return el.make_day(cfg, when, Api(), slurm_run, accounting.Maintenance(), now=end + 10)
@@ -455,6 +508,28 @@ class Files(unittest.TestCase):
             cfg["compute_nodes"] = ["c1", "c2"]  # a node the day did not know is no loss
             kept += range(start + 60, end + 1, 60)
             self.assertEqual(made()["nodes"]["c2"]["wall_missing_minutes"], 1440)
+
+    def test_what_was_asked_wrongly_is_said_in_a_line(self):
+        """A config's mistake and a month that is none ended in a traceback, days the wrong
+        way round in nothing at all."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps(config(dir=d, pool_split="lottery")))
+            good = Path(d, "good.json")
+            good.write_text(json.dumps(config(dir=d)))
+            for args, why in ((["publish", str(path)], "energy-ledger: .*pool_split"), (["publish", f"{d}/none"], "energy-ledger: .*none"),
+                              (["report", str(good), "--month", "2026-13"], "argument --month: invalid"),
+                              (["report", str(good), "--from", "2026-12-02", "--to", "2026-12-01"], "begin on 2026-12-02 and end on 2026-12-01"),
+                              (["day", str(good), "--from", "2026-12-02", "--to", "2026-12-01"], "is after --to")):  # fmt: skip
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    try:
+                        status = el.main(args)
+                    except SystemExit as e:
+                        status = e.code
+                self.assertEqual(status, 2, args)
+                self.assertRegex(said.getvalue(), why)
+                self.assertNotIn("Traceback", said.getvalue())
 
     def test_the_config_is_checked(self):
         with tempfile.TemporaryDirectory() as d:

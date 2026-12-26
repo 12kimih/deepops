@@ -1,10 +1,10 @@
-//! Cards, notices and the ledger.
+//! Cards, notices, the ledger and mail.
 
 use ct_notify::actions::Ledger;
 use ct_notify::cards::{self, Column, DayLog, Fact, Report};
-use ct_notify::emoji;
 use ct_notify::notices::{self, Kind, Mark, Medium, Memory, When};
 use ct_notify::slack::{Error, Tells};
+use ct_notify::{emoji, mail};
 use ct_site::Site;
 use ct_site::rules::{Rule, by_id};
 use ct_sys::exits::Failure;
@@ -145,6 +145,76 @@ pub(crate) fn notice_answer(name: &str, call: &Call<'_>, held: &mut Held) -> Opt
         _ => return None,
     };
     Some(done.map_err(No::from))
+}
+
+/// Base64 undone, for a file the judge gives so.
+fn based(text: &str) -> Vec<u8> {
+    const DIGITS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let digits: Vec<u32> = text
+        .chars()
+        .filter_map(|c| u32::try_from(DIGITS.find(c)?).ok())
+        .collect();
+    let bytes = digits.chunks(4).flat_map(|chunk| {
+        let whole =
+            chunk.iter().fold(0, |whole, digit| whole << 6 | digit) << (6 * (4 - chunk.len()));
+        let [_, bytes @ ..] = whole.to_be_bytes();
+        bytes.into_iter().take(chunk.len() - 1).collect::<Vec<u8>>()
+    });
+    bytes.collect()
+}
+
+fn a_mail(call: &Call<'_>, from: usize) -> mail::Mail {
+    let file = |file: &Json| {
+        let part = |i: usize| file.items().get(i).map(Json::text).unwrap_or_default();
+        mail::Attachment {
+            name: part(0).to_owned(),
+            kind: format!("{}/{}", part(1), part(2)),
+            data: based(part(3)),
+        }
+    };
+    mail::Mail {
+        subject: call.text(from).to_owned(),
+        sender: call.text(from + 1).to_owned(),
+        recipients: call.texts(from + 2),
+        text: call.text(from + 3).to_owned(),
+        page: call.text(from + 4).to_owned(),
+        attachments: call.items(from + 5).iter().map(file).collect(),
+    }
+}
+
+pub(crate) fn mail_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
+    let failed = |error: &dyn std::fmt::Display| No::Said(error.to_string());
+    let smtp = |place: &str| mail::Smtp::read(call.at(0), place).map_err(No::from);
+    Some(match name {
+        "mail_check" => smtp(call.text(1)).map(|_| Json::Null),
+        "mail_sender" => {
+            let named = call.at(0).get("sender").text().to_owned();
+            let server = mail::Smtp::read(call.at(0).get("smtp"), "x").map_err(No::from);
+            server.map(|server| server.sender(&named).into())
+        }
+        "mail_build" => a_mail(call, 0)
+            .to_bytes()
+            .map(|bytes| bytes.into_iter().map(char::from).collect::<String>().into())
+            .map_err(|error| failed(&error)),
+        "mail_send" => smtp("x").and_then(|smtp| {
+            let refused = mail::send(&smtp, &a_mail(call, 1)).map_err(|error| failed(&error))?;
+            let one = |refusal: &mail::Refusal| {
+                let said = refusal.reply.said().iter().map(|&b| char::from(b));
+                let reply = [
+                    i64::from(refusal.reply.code()).into(),
+                    said.collect::<String>().into(),
+                ];
+                (refusal.address.clone(), list(reply.into()))
+            };
+            let each = Json::Map(refused.iter().map(one).collect());
+            let said = match refused.as_slice() {
+                [] => String::new(),
+                _ => mail::Refused(refused).to_string(),
+            };
+            Ok(list(vec![each, said.into()]))
+        }),
+        _ => return None,
+    })
 }
 
 fn attempt(call: &Call<'_>, held: &mut Held) -> Json {

@@ -1424,6 +1424,31 @@ tests:
                 m1; Prometheus must answer and sacct work there. Once fixed,
                 the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
 
+  - name: runs the controller does not know warn while the last day computed holds any
+    interval: 1d
+    input_series:
+      - series: 'energy_ledger_unknown_runs{host="m1",instance="m1:9100"}'
+        values: '0 2 0'
+      - series: 'energy_ledger_unknown_run_hours{host="m1",instance="m1:9100"}'
+        values: '0 30.5 0'
+    alert_rule_test:
+      - eval_time: 0d
+        alertname: EnergyLedgerUnknownRuns
+      - eval_time: 1d
+        alertname: EnergyLedgerUnknownRuns
+        exp_alerts:
+          - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
+            exp_annotations:
+              evidence: "Runs: 2. Held since they began: 30.5 h."
+              summary: "Accounting holds runs as running that the Slurm controller on m1 does not know"
+              description: >-
+                Compare `sacct -X -a --state=RUNNING` with `squeue -t RUNNING`. If slurmdbd is only
+                behind (`sdiag`, DBD Agent queue size), their ends come. Else
+                `sacctmgr show runawayjobs` lists them and offers to end them; then compute the
+                days again (`energy-ledger day --from --to`): each is charged like any run.
+      - eval_time: 2d
+        alertname: EnergyLedgerUnknownRuns
+
   - name: a round of the bot that has not succeeded for three hours warns, each by its name, where the bot runs
     interval: 1h
     input_series:

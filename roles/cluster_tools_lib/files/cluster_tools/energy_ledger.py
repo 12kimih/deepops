@@ -47,7 +47,8 @@ ran a job in the period (users), or by their direct energy (direct).
 Gaps: a minute without a sample is interpolated between its neighbours when the gap is
 max_gap_minutes or shorter, a gap at the day's edge from the minutes beyond it too; a longer
 one is not guessed: its energy goes to no one and
-the day is marked incomplete (with the minutes missing per node). The report charges a
+the day is marked incomplete (with the minutes missing per node; those only the measured
+figure lacks, measured_incomplete, are apart, for no bill uses it). The report charges a
 run on such a node its rated figure instead (charged()) and says how much that was. A node whose GPUs
 report nothing has no measured figure that day (rated and allocated stand).
 
@@ -68,6 +69,7 @@ import time
 from pathlib import Path
 
 from . import slurm
+from .cli import run_main
 from .config import ConfigError, require
 from .files import write_atomic, write_textfile
 from .prom import key, render
@@ -80,6 +82,9 @@ J_PER_KWH = 3.6e6
 UNASSIGNED = "(unassigned)"
 FIGURES = ("measured", "rated", "allocated")
 SPLITS = ("equal", "users", "direct")
+# Which GPU a run holds is in Prometheus this many seconds after its start at the latest:
+# written once a minute (slurm_metrics_interval), then scraped.
+HOLDER_KNOWN = 2 * MINUTE
 # Slurm's word for a time it does not know (a run that never started): NO_VAL.
 UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
 WALL = "avg_over_time(host:wall_power_watts[1m])"
@@ -174,11 +179,25 @@ def run_record(job, now):
         "account": job.get("account") or "",
         "partition": job.get("partition") or "",
         "reservation": ((job.get("reservation") or {}).get("name") or ""),
+        "open": (t.get("end") or 0) in UNSET_TIMES,
         "nodes": slurm.hostnames(job.get("nodes") or ""),
         "cpus": _tres(job, "cpu"),
         "gpus": _tres(job, "gres", "gpu"),
         "job": job,
     }
+
+
+def unknown_runs(runs, known, start, end, compute):
+    """[{job_id, start, seconds}] of the RUNS accounting holds as running on COMPUTE's nodes
+    whose jobs the controller does not know (KNOWN, the ids it has), with their time within
+    [START, END). Each is charged to its person day after day and takes its share of the
+    energy of who really ran there; but slurmdbd may only be behind with its end, so
+    nothing is left out: the report and a metric say it."""
+    return [
+        {"job_id": r["job_id"], "start": r["start"], "seconds": min(r["end"], end) - max(r["start"], start)}
+        for r in runs
+        if r["open"] and r["job"]["job_id"] not in known and set(r["nodes"]) & set(compute)
+    ]
 
 
 def minutes_of(result, start, count, by, value=float):
@@ -322,7 +341,7 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
         out = {
             "partition": partitions.get(node, ""), "wall_j": 0.0, "gpu_j": 0.0, "idle_measured_j": 0.0,
             "idle_allocated_j": 0.0, "rated_capacity_j": capacity * (end - start), "wall_missing_minutes": wall_missing,
-            "gpu_missing_minutes": 0, "unmapped_minutes": 0, "gpus_reported": gpus_reported, "gpus_rated": n_gpus,
+            "gpu_missing_minutes": 0, "unmapped_minutes": 0, "unmapped_start_minutes": 0, "gpus_reported": gpus_reported, "gpus_rated": n_gpus,
             "unheld_gpu_j": 0.0,
         }  # fmt: skip
         for i in range(count):
@@ -386,6 +405,9 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for r in unmapped:
                 row_of(r)["measured_complete"] = False
             out["unmapped_minutes"] += bool(unmapped)
+            out["unmapped_start_minutes"] += bool(unmapped) and all(
+                t0 - r["start"] < HOLDER_KNOWN for r in unmapped
+            )
             rest = max(0.0, e - gpu_e)
             cpu_shares = [
                 cpus * overlap / MINUTE / n_cpus if n_cpus else 0.0 for r, overlap, cpus, _ in active
@@ -415,20 +437,18 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for n, o in nodes_out.items()
             if o["wall_missing_minutes"]
         ]
-        + [
-            f"{n}: gpus {o['gpu_missing_minutes']} min"
-            for n, o in nodes_out.items()
-            if o["gpu_missing_minutes"]
-        ]
-        + [
-            f"{n}: gpu holders {o['unmapped_minutes']} min"
-            for n, o in nodes_out.items()
-            if o["unmapped_minutes"]
-        ]
         + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]]
     )
+    measured = [
+        f"{n}: gpus {o['gpu_missing_minutes']} min" for n, o in nodes_out.items() if o["gpu_missing_minutes"]
+    ]
+    measured += [
+        f"{n}: gpu holders {o['unmapped_minutes']} min ({o['unmapped_start_minutes']} at a run's start)"
+        for n, o in nodes_out.items()
+        if o["unmapped_minutes"]
+    ]
     return {"version": VERSION, "start": start, "end": end, "complete": not incomplete, "incomplete": incomplete,
-            "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+            "measured_incomplete": sorted(measured), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
 
 
 def labs_active(members, day):
@@ -477,6 +497,7 @@ def report(days, cfg, exclude=()):
     rated_for = 0.0  # what charged() took from the ratings
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
+    unknown = {"runs": {}, "kwh": 0.0}  # unknown_runs(): their seconds by run, what they are charged
 
     def lab(name):
         return labs.setdefault(name, {"direct": 0.0, "common": 0.0, "measured": 0.0, "rated": 0.0, "days": 0})
@@ -495,7 +516,12 @@ def report(days, cfg, exclude=()):
             today += o["wall_kwh"]
             measured_pool += o["wall_kwh"]
             total_measured += o["wall_kwh"]
+        theirs = {(u["job_id"], u["start"]): u["seconds"] for u in led.get("unknown_runs", [])}
+        for run_, seconds in theirs.items():
+            unknown["runs"][run_] = unknown["runs"].get(run_, 0) + seconds
         for job in led["jobs"]:
+            if theirs and (job["job_id"], job["start"]) in theirs:
+                unknown["kwh"] += charged(job)
             if job["maintenance"] or job["user"] in exclude:
                 pool["maintenance"] += job["allocated_kwh"]
                 today += job["allocated_kwh"]
@@ -546,8 +572,23 @@ def report(days, cfg, exclude=()):
         "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": pool["idle"],
                  "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
-        "incomplete_days": {d.isoformat(): led["incomplete"] for d, led in sorted(days.items()) if not led["complete"]},
+        "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
+                         "kwh": unknown["kwh"], "job_ids": sorted({j for j, _ in unknown["runs"]})},
+        "incomplete_days": gaps(days, wall=True), "measured_incomplete_days": gaps(days, wall=False),
     }  # fmt: skip
+
+
+def gaps(days, wall):
+    """{day: what it lacks}: the hosts' WALL power, which the allocated figure and the pool
+    stand on, or what the measured figure alone needs. A day computed before the two were
+    kept apart has both in one list."""
+    out = {}
+    for d, led in sorted(days.items()):
+        said = [*led["incomplete"], *led.get("measured_incomplete", [])]
+        mine = [x for x in said if (": wall " in x) == wall]
+        if mine:
+            out[d.isoformat()] = mine
+    return out
 
 
 def _pct(value, total):
@@ -586,11 +627,21 @@ def render_text(model):
             "",
             f"Charged by the ratings, where nodes were not measured: {model['charged_by_rating_kwh']:.1f} kWh",
         ]
+    unknown = model["unknown_runs"]
+    if unknown["count"]:
+        out += [
+            "",
+            f"Runs accounting holds as running that the controller does not know: {unknown['count']}, "
+            f"{unknown['hours']:.1f} h, {unknown['kwh']:.1f} kWh charged ({', '.join(unknown['job_ids'])})",
+        ]
     if model["bill_figure"]:
         out += ["", f"The bill would use the {model['bill_figure']} figure."]
     if model["incomplete_days"]:
         out += ["", "Incomplete days (minutes not measured, not guessed):"]
         out += [f"  {d}: {'; '.join(why)}" for d, why in model["incomplete_days"].items()]
+    if model["measured_incomplete_days"]:
+        out += ["", "Minutes the measured figure alone lacks (a GPU's metrics, or the run holding it):"]
+        out += [f"  {d}: {'; '.join(why)}" for d, why in model["measured_incomplete_days"].items()]
     return "\n".join(out) + "\n"
 
 
@@ -619,6 +670,8 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
         raise ValueError(f"{day} has not ended")
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
+    # After accounting: a run that ended in between is still in the controller's list.
+    known = {j["job_id"] for j in slurm.parse("jobs", run(*slurm.QUERIES["jobs"][0]))["jobs"]}
     found = maintenance or accounting.maintenance(
         slurm.sacct_time(start), slurm.sacct_time(end),
         admin_groups=set(cfg["maintenance"]["admin_groups"]), reservations=set(cfg["maintenance"]["reservations"]),
@@ -639,6 +692,7 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     led["day"] = day.isoformat()
     led["labs_active"] = (before or {}).get("labs_active") or labs_active(cfg["members"], day)
     led["groups"] = {**{n: m["group"] for n, m in cfg["members"].items()}, **(before or {}).get("groups", {})}
+    led["unknown_runs"] = unknown_runs(runs, known, start, end, cfg["compute_nodes"])
     led["computed"] = now
     path = day_path(cfg, day)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -703,12 +757,15 @@ def publish(cfg, today=None):
         d += datetime.timedelta(days=1)
     values = {}
     newest = max((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    computed = (
-        (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}).get("computed") if newest else None
-    )
+    last = (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}) if newest else {}
+    computed = last.get("computed")
     if computed:
         # When the newest day was computed: a deploy's publish does not make it fresh.
         values[key("energy_ledger_last_success_timestamp_seconds")] = computed
+    if "unknown_runs" in last:
+        held = [last["end"] - u["start"] for u in last["unknown_runs"]]  # since each began
+        values[key("energy_ledger_unknown_runs")] = len(held)
+        values[key("energy_ledger_unknown_run_hours")] = round(sum(held) / 3600, 1)
     if days:
         model = report(days, cfg)
         values[key("energy_ledger_month_incomplete_days")] = len(model["incomplete_days"])
@@ -717,6 +774,11 @@ def publish(cfg, today=None):
                                   ("measured", "measured_kwh"), ("rated", "rated_kwh")):  # fmt: skip
                 values[key("energy_ledger_month_kwh", lab=r["lab"], figure=figure)] = round(r[field], 3)
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
+
+
+def _month(text):
+    """The first day of a month, YYYY-MM (an argparse type)."""
+    return datetime.date.fromisoformat(text + "-01")
 
 
 def main(argv=None):
@@ -729,7 +791,7 @@ def main(argv=None):
     d.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
     r = sub.add_parser("report", help="each lab's energy over a period")
     r.add_argument("config")
-    r.add_argument("--month", help="YYYY-MM (default: the last month that ended)")
+    r.add_argument("--month", type=_month, help="YYYY-MM (default: the last month that ended)")
     r.add_argument("--from", dest="first", type=datetime.date.fromisoformat)
     r.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
     r.add_argument("--json", action="store_true")
@@ -737,13 +799,19 @@ def main(argv=None):
     p = sub.add_parser("publish", help="the month so far as metrics")
     p.add_argument("config")
     args = ap.parse_args(argv)
+    if args.command == "day" and ((args.first is None) != (args.last is None) or (args.date and args.first)):
+        ap.error("--from and --to go together, without --date")
+    return run_main("energy-ledger", lambda: _main(ap, args))
+
+
+def _main(ap, args):
     cfg = load_config(args.config)
     today = datetime.date.today()
     if args.command == "day":
-        if (args.first is None) != (args.last is None) or (args.date and args.first):
-            ap.error("--from and --to go together, without --date")
         if args.date or args.first:
             first, last = args.first or args.date, args.last or args.date
+            if first > last:
+                ap.error(f"--from {first} is after --to {last}")
             todo = [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
@@ -760,15 +828,15 @@ def main(argv=None):
     if args.command == "publish":
         publish(cfg, today)
         return 0
-    if args.month:
-        first = datetime.date.fromisoformat(args.month + "-01")
-    elif args.first:
-        first = args.first
+    if args.month or args.first:
+        first = args.month or args.first
     else:
         first = (today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
     last = args.last or (
         (first.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
     )
+    if first > last:
+        ap.error(f"the report would begin on {first} and end on {last}")
     try:
         model = report(period_days(cfg, first, last), cfg)
     except Incomplete as e:

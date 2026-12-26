@@ -51,6 +51,12 @@ The allocated figure of a node's runs plus its idle share equals its measured wa
 energy for every minute that was measured; a node overbooked by its runs (more than its
 rated power held) is shared among them without making energy.
 
+A run accounting holds as running and the controller does not know (Slurm calls it a
+runaway job) is charged like any other, day after day, and takes its share from the runs
+really there. It cannot be told from one whose end slurmdbd has not received yet, so
+nothing is left out of the figures: the report says how many there were, their hours and
+what they were charged, and the alert EnergyLedgerUnknownRuns asks to look.
+
 ## The common pool
 
 Energy no run is charged for:
@@ -91,7 +97,10 @@ report charges a run whose nodes were not measured the whole time its rated figu
 instead, and says how many kWh that was. A
 GPU node whose GPU metrics are missing has no measured figure that day; the rated and
 allocated figures stand. A GPU run that no GPU names as its own (the mapping above is
-missing) is marked as well.
+missing) is marked as well. Neither makes the day incomplete, since no bill uses the
+measured figure: the report has a line of its own for them. Which GPU a run holds is written
+once a minute, so each run's first minute or two name no holder; the line says how many of a
+node's minutes were those.
 
 ## Files and commands
 
@@ -112,8 +121,9 @@ The daily timer (`energy_ledger_schedule`) computes yesterday and any day the le
 lacks within `energy_ledger_catch_up_days`; a day that cannot be computed fails the run and
 keeps none of the others back; on the 1st it writes the month that ended to
 `reports/`. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
-`energy_ledger_month_kwh{lab,figure}`, `energy_ledger_month_incomplete_days`) feed the
-GPU allocation dashboard's last panels and the alert EnergyLedgerStale.
+`energy_ledger_month_kwh{lab,figure}`, `energy_ledger_month_incomplete_days`,
+`energy_ledger_unknown_runs`, `energy_ledger_unknown_run_hours`) feed the GPU allocation
+dashboard's last panels and the alerts EnergyLedgerStale and EnergyLedgerUnknownRuns.
 
 ## Report
 

@@ -39,6 +39,11 @@ def _text(value):
     return escape(value)
 
 
+def _attribute(value):
+    """VALUE as the text of an XML attribute in double quotes."""
+    return _text(value).replace('"', "&quot;")
+
+
 def _cell(ref, value, style):
     s = f' s="{style}"' if style else ""
     if value is None:
@@ -63,8 +68,8 @@ def sheet_xml(rows, widths=()):
 
 
 def sheet_name(title, taken):
-    """TITLE as a sheet name Excel takes, unique among TAKEN."""
-    name = "".join("_" if c in _NOT_IN_NAME else c for c in title)[:_NAME_MAX] or "Sheet"
+    """TITLE as a sheet name Excel takes (no apostrophe at either end), unique among TAKEN."""
+    name = "".join("_" if c in _NOT_IN_NAME else c for c in title)[:_NAME_MAX].strip("'") or "Sheet"
     base, n = name, 2
     while name.lower() in {t.lower() for t in taken}:
         suffix = f" ({n})"
@@ -100,7 +105,7 @@ def write(path, sheets):
             f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="{_MAIN}" xmlns:r="{_REL}">'
             "<sheets>"
             + "".join(
-                f'<sheet name="{_text(name)}" sheetId="{i}" r:id="rId{i}"/>' for i, name in zip(n, names)
+                f'<sheet name="{_attribute(name)}" sheetId="{i}" r:id="rId{i}"/>' for i, name in zip(n, names)
             )
             + "</sheets></workbook>"
         ),

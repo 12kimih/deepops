@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tool
 from cluster_tools import config, slurm  # noqa: E402
 from cluster_tools import rolling_updates as ru  # noqa: E402
 
+FIXTURE = Path(__file__).resolve().parents[1] / "cluster-tools/fixtures/slurm-25.11/nodes.json"
 REASON = "deepops rolling update"
 NOW = 1_800_000_000
 HOUR = 3600
@@ -476,8 +477,15 @@ class SlurmJson(unittest.TestCase):
         self.assertEqual(ru.node_of(never)["boot"], 0)
 
     def test_a_release_without_the_boot_time_is_refused_by_name(self):
-        with self.assertRaisesRegex(slurm.SchemaError, "g1 has no boot_time"):
-            ru.node_of({"name": "g1", "state": ["IDLE"], "reason": ""})
+        """Read as zero, no reboot would ever be seen to end."""
+        reply = json.loads(FIXTURE.read_text())
+        del reply["nodes"][0]["boot_time"]
+        with (
+            mock.patch.object(slurm, "run", return_value=json.dumps(reply)),
+            mock.patch.object(slurm, "shared", return_value=None),
+            self.assertRaisesRegex(slurm.SchemaError, "nodes lack boot_time"),
+        ):
+            ru.Slurm().nodes()
 
     def test_the_end_of_each_nodes_jobs(self):
         def job(state, nodes, end):

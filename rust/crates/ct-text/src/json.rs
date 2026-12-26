@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::map::LeftOut;
 pub use crate::map::Map;
 use crate::number;
 
@@ -97,6 +98,8 @@ struct Reader<'t> {
     depth: usize,
     /// The keys met, each kept once for all the objects that have it.
     keys: HashMap<&'t str, Arc<str>>,
+    /// The lists of names passed over in records (`Records`), each kept once.
+    left_out: Vec<LeftOut>,
 }
 
 const QUOTED_NAME: &str = "Expecting property name enclosed in double quotes";
@@ -109,6 +112,7 @@ impl<'t> Reader<'t> {
             at: 0,
             depth: 0,
             keys: HashMap::new(),
+            left_out: Vec::new(),
         }
     }
 
@@ -332,6 +336,17 @@ impl<'t> Reader<'t> {
         Ok('?')
     }
 
+    /// The list of these names, one for all the records that have it: records of one reply have
+    /// the same fields.
+    fn one_list(&mut self, names: Vec<Arc<str>>) -> LeftOut {
+        if let Some(known) = self.left_out.iter().find(|known| ***known == *names) {
+            return Arc::clone(known);
+        }
+        let list = LeftOut::from(names);
+        self.left_out.push(Arc::clone(&list));
+        list
+    }
+
     /// A key after its opening quote.
     fn key(&mut self) -> Result<Arc<str>, Error> {
         let start = self.at;
@@ -358,6 +373,7 @@ impl<'t> Reader<'t> {
 
     fn object(&mut self, keep: Keep<'_>) -> Result<Json, Error> {
         let mut map = Map::new();
+        let mut left_out: Vec<Arc<str>> = Vec::new();
         self.skip_space();
         match self.next() {
             Some(b'}') => {
@@ -380,12 +396,17 @@ impl<'t> Reader<'t> {
             let value = self.value(wanted)?;
             if !matches!(wanted, Keep::Nothing) {
                 map.insert(key, value);
+            } else if matches!(keep, Keep::Record(_)) {
+                left_out.push(key);
             }
             self.skip_space();
             match self.next() {
                 Some(b'}') => {
                     self.at += 1;
                     map.shrink();
+                    if !left_out.is_empty() {
+                        map.leave_out(self.one_list(left_out));
+                    }
                     return Ok(Json::Map(map));
                 }
                 Some(b',') => self.at += 1,

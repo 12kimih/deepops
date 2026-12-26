@@ -25,7 +25,13 @@ pub struct Map {
         reason = "an object of any size is held in each value: its own must be small"
     )]
     index: Option<Box<HashMap<Arc<str>, usize>>>,
+    /// The names of what was passed over as this was read (`json::parse_records`), one list
+    /// for all the records that lack the same.
+    left_out: Option<LeftOut>,
 }
+
+/// Names of fields passed over.
+pub(crate) type LeftOut = Arc<[Arc<str>]>;
 
 impl Map {
     pub fn new() -> Self {
@@ -47,8 +53,16 @@ impl Map {
         }
     }
 
+    /// A field that was passed over as the text was read is no field that is not there: a
+    /// program that asks for one would take the wrong figure for the right one, so it ends.
     pub fn get(&self, key: &str) -> Option<&Json> {
-        self.place(key)
+        let place = self.place(key);
+        let left_out = |names: &LeftOut| names.iter().any(|name| **name == *key);
+        assert!(
+            place.is_some() || !self.left_out.as_ref().is_some_and(left_out),
+            "the field {key} was left out as the reply was read: name it where it is read"
+        );
+        place
             .and_then(|place| self.entries.get(place))
             .map(|(_, value)| value)
     }
@@ -117,6 +131,10 @@ impl Map {
         self.entries.iter_mut().map(|(_, value)| value)
     }
 
+    pub(crate) fn leave_out(&mut self, names: LeftOut) {
+        self.left_out = Some(names);
+    }
+
     /// Gives back what a growing list held in reserve.
     pub(crate) fn shrink(&mut self) {
         self.entries.shrink_to_fit();
@@ -170,6 +188,20 @@ impl IntoIterator for Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "the field b was left out")]
+    fn a_field_passed_over_is_not_taken_for_absent() {
+        let records = crate::json::Records {
+            list: "jobs",
+            fields: &["a"],
+        };
+        let reply =
+            crate::json::parse_records("{\"jobs\": [{\"a\": 1, \"b\": 2}]}", records).unwrap();
+        let job = &reply.get("jobs").items()[0];
+        assert_eq!((job.get("a"), job.get("c")), (&Json::Int(1), &Json::Null));
+        job.get("b");
+    }
 
     #[test]
     fn a_large_object_is_as_a_small_one() {
