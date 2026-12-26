@@ -385,6 +385,38 @@ class Timer(unittest.TestCase):
             self.assertIn("it would never run", result["msg"])
 
 
+class KeptOff(unittest.TestCase):
+    """A start one of the unit's conditions refuses is no change."""
+
+    def test_a_unit_its_conditions_keep_off_is_no_change(self):
+        """On every CPU node of an image the GPUs' units are asked to start at each deploy."""
+        off = {"ActiveState": "inactive", "ConditionResult": "yes", "ConditionTimestampMonotonic": "9",
+               "Result": "success"}  # fmt: skip
+        kept = systemd_unit.kept_off
+        self.assertFalse(kept(off), "a oneshot that ran")
+        self.assertTrue(kept({**off, "Result": "exec-condition"}))
+        self.assertTrue(kept({**off, "ConditionResult": "no"}))
+        self.assertFalse(
+            kept({**off, "ConditionResult": "no", "ConditionTimestampMonotonic": "0"}), "never tried"
+        )
+        self.assertFalse(kept({**off, "ActiveState": "active", "Result": "exec-condition"}))
+        for result, changed in (("exec-condition", False), ("success", True)):
+            for check in (False, True):
+                with self.subTest(result=result, check=check):
+                    module = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
+                    module._task = mock.Mock(
+                        args={"name": "x", "state": "started", "settle": 0}, check_mode=check
+                    )
+                    module._connection = mock.Mock(transport="ssh")
+                    shown = "".join(f"{k}={v}\n" for k, v in {**off, "Result": result}.items())
+                    module._execute_module = lambda module_name, module_args, task_vars, shown=shown: (
+                        {"stdout": shown, "rc": 0} if module_name == "ansible.legacy.command"
+                        else {"changed": True, "status": dict(line.split("=") for line in shown.split())}
+                    )  # fmt: skip
+                    with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
+                        self.assertEqual(module.run(task_vars={})["changed"], changed)
+
+
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")
 class SystemdUnit(unittest.TestCase):
     def test_a_unit_not_installed_yet_is_previewed(self):

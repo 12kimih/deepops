@@ -19,6 +19,10 @@ systemctl enable reloads systemd each time, a link made or not, so it is told no
 mounted share gone a reload takes 90 s, its generators' time limit, in which PID 1 answers
 nobody and a login waits (measured on systemd 255, 2026-12-26).
 
+A unit one of its conditions keeps from starting (Condition*=, ExecCondition=: a GPU's unit
+on a node without one) is off before the start and after it: that is no change, where
+systemd_service reported one on every run.
+
 A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
 run (2026-12-24).
@@ -213,6 +217,17 @@ def disabled_nothing(args, result):
     )
 
 
+def kept_off(properties):
+    """Whether a unit is off because one of its conditions was looked at and did not hold, by
+    its PROPERTIES (systemctl show's)."""
+    if properties.get("ActiveState") != "inactive":
+        return False
+    looked = str(properties.get("ConditionTimestampMonotonic") or "0") != "0"
+    return properties.get("Result") == "exec-condition" or (
+        looked and properties.get("ConditionResult") == "no"
+    )
+
+
 def joins_a_start(args, result):
     """Whether state=started found the unit already starting (systemd_service's status,
     read before it acted) and so started nothing: the start must still be waited for."""
@@ -270,7 +285,7 @@ class ActionModule(ActionBase):
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
             )
         )
-        if disabled_nothing(args, result):
+        if disabled_nothing(args, result) or self.started_nothing(args, result, task_vars):
             result["changed"] = False
         if joins_a_start(args, result) and not self._task.check_mode:
             # systemctl start joins the start job running and returns when it ends: a
@@ -343,6 +358,16 @@ class ActionModule(ActionBase):
                     "Its journal: " + " | ".join(failure["journal"][-8:])
                 )
         return self.missing_in_check(args, result)
+
+    def started_nothing(self, args, result, task_vars):
+        """Whether all the task did was a start that the unit's conditions refused, as they had
+        before it (systemd_service's status, read before it acted)."""
+        if args.get("state") != "started" or not result.get("changed") or result.get("failed"):
+            return False
+        if self._task.check_mode or not kept_off(result.get("status") or {}):
+            return kept_off(result.get("status") or {})
+        shown = self.command(["systemctl", "show", args["name"]], task_vars).get("stdout") or ""
+        return kept_off(dict(line.split("=", 1) for line in shown.splitlines() if "=" in line))
 
     def timer_stands_still(self, name, task_vars):
         self._reading = True
