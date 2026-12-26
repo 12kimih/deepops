@@ -34,7 +34,13 @@ def asked(word, module, name, args, series=None, rules=None, site=None, slurm=No
     }  # fmt: skip
     env = {"FIXTURES": "{dir}/slurm", "ACCOUNTING": "{dir}/accounting.json", "CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json", "USER": "ann", "COLUMNS": "110", **(env or {})}  # fmt: skip
     return Case(
-        name, "usage", (word, *args), env, given, host=["?passwd\t{dir}/passwd", "?uid\t1001"][:1], **kw
+        f"{word}: {name}",
+        "usage",
+        (word, *args),
+        env,
+        given,
+        host=["?passwd\t{dir}/passwd", "?uid\t1001"][:1],
+        **kw,
     )
 
 

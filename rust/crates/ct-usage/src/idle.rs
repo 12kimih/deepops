@@ -11,9 +11,8 @@ use ct_site::facts::Site;
 use ct_slurm::gres;
 use ct_slurm::jobs::{label, waiting};
 use ct_slurm::order::gpu_place;
-use ct_slurm::read::{self, Kind, num};
+use ct_slurm::read::{Kind, Reply, num};
 use ct_slurm::states::JobState;
-use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::i18n::{Language, say};
 use ct_text::number::{float, general, parse_int, truncate};
@@ -347,38 +346,11 @@ pub fn words(hours: f64, threshold: f64, language: Language) -> String {
         .replace("{util}", &at_most(threshold, language))
 }
 
-/// A rule nobody could measure: the source that did not answer, in its own words.
-#[derive(Debug, thiserror::Error)]
-pub enum Unmeasured {
-    #[error(transparent)]
-    Prometheus(#[from] Error),
-    #[error(transparent)]
-    Slurm(#[from] read::Error),
-}
-
-impl From<Unmeasured> for Unread {
-    fn from(error: Unmeasured) -> Self {
-        match error {
-            Unmeasured::Prometheus(error) => error.into(),
-            Unmeasured::Slurm(error) => error.into(),
-        }
-    }
-}
-
-impl From<Unmeasured> for Failure {
-    fn from(error: Unmeasured) -> Self {
-        match error {
-            Unmeasured::Prometheus(error) => error.into(),
-            Unmeasured::Slurm(error) => error.into(),
-        }
-    }
-}
-
 const RULE: &str = "gpu-idle";
 
 /// The person's running GPU jobs that the hourly run would call idle, and whether the cancel
-/// takes them.
-pub fn measure(asked: &Asked<'_>) -> Result<Row, Unmeasured> {
+/// takes them; from the jobs a caller has read already, or read here.
+pub fn measure(asked: &Asked<'_>, listed: Option<&Reply>) -> Result<Row, Unread> {
     let language = asked.language;
     let Some(rule) = asked.part("gpu_idle") else {
         return Ok(Row::off(language, RULE));
@@ -399,7 +371,14 @@ pub fn measure(asked: &Asked<'_>) -> Result<Row, Unmeasured> {
         "" => "off",
         cancel => cancel,
     };
-    let (mut mine, _) = jobs(asked.slurm.load(Kind::JobsDetail)?.records(), asked.now);
+    let own;
+    let listed = if let Some(listed) = listed {
+        listed
+    } else {
+        own = asked.slurm.load(Kind::JobsDetail)?;
+        &own
+    };
+    let (mut mine, _) = jobs(listed.records(), asked.now);
     mine.retain(|job| job.user == asked.user && !job.gpus.is_empty());
     let limit = words(hours, threshold, language);
     if mine.is_empty() {

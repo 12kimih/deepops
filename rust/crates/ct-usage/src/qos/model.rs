@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
-use ct_site::facts::place;
 use ct_site::rules::Order;
 use ct_slurm::Reply;
 use ct_slurm::order::gpu_place;
@@ -12,6 +11,8 @@ use ct_slurm::tres::listed;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use indexmap::{IndexMap, IndexSet};
+
+use super::caps::{Account, caps};
 
 /// What Slurm says; None for a read that was not made or gave nothing.
 pub(super) struct Replies<'a> {
@@ -35,17 +36,6 @@ pub(super) struct Asks<'a> {
 
 /// Limits by TRES, as Slurm lists them.
 pub(super) type Tres = IndexMap<String, Json>;
-
-/// A person's caps on jobs in one account their jobs are charged to.
-pub(super) struct Account {
-    pub(super) name: String,
-    /// `MaxJobs`.
-    pub(super) running_limit: Option<i64>,
-    /// `MaxSubmitJobs`.
-    pub(super) submit_limit: Option<i64>,
-    /// None where the jobs were not read.
-    pub(super) running: Option<i64>,
-}
 
 /// One `QoS` as the table shows it.
 pub(super) struct Row {
@@ -111,7 +101,7 @@ fn text(value: &Json) -> String {
     value.text().to_owned()
 }
 
-fn names(value: &Json) -> impl Iterator<Item = &str> {
+pub(super) fn names(value: &Json) -> impl Iterator<Item = &str> {
     value.items().iter().map(Json::text)
 }
 
@@ -189,57 +179,6 @@ fn threads(nodes: Option<&Reply>) -> BTreeMap<&str, i64> {
             *most = own.max(*most);
         }
     }
-    found
-}
-
-/// The caps on a person's jobs in each account they submit as that has one: their own
-/// association's, else the nearest account's above it, as Slurm applies them.
-fn accounts(replies: &Replies, who: &str, order: &Order) -> Vec<Account> {
-    let records = replies.associations.records();
-    let of_accounts = records.iter().filter(|record| !record.get("user").truthy());
-    let of_accounts: BTreeMap<&str, &Json> = of_accounts
-        .map(|record| (record.get("account").text(), record))
-        .collect();
-    let cap = |own: &Json, key: &str| {
-        let mut value = num(own.dig(&["max", "jobs", key]));
-        let mut above = own.get("account").text();
-        let mut seen = BTreeSet::new();
-        while value.is_none()
-            && seen.insert(above)
-            && let Some(account) = of_accounts.get(above)
-        {
-            value = num(account.dig(&["max", "jobs", key]));
-            above = account.get("parent_account").text();
-        }
-        value
-    };
-    let running = |account: &str| {
-        let jobs = replies.jobs?.records().iter();
-        let runs = jobs.filter(|job| {
-            job.get("user_name").text() == who
-                && job.get("account").text() == account
-                && names(job.get("job_state")).any(|state| state == "RUNNING")
-        });
-        i64::try_from(runs.count()).ok()
-    };
-    let own = records.iter().filter(|record| {
-        record.get("user").text() == who
-            && !record.get("partition").truthy()
-            && order.is_job_account(record.get("account").text())
-    });
-    let mut found: Vec<Account> = own
-        .filter_map(|record| {
-            let (running_limit, submit_limit) = (cap(record, "active"), cap(record, "total"));
-            let name = text(record.get("account"));
-            (running_limit.is_some() || submit_limit.is_some()).then(|| Account {
-                running: running(&name),
-                name,
-                running_limit,
-                submit_limit,
-            })
-        })
-        .collect();
-    found.sort_by_cached_key(|account| place(&account.name, &order.accounts));
     found
 }
 
@@ -413,7 +352,7 @@ impl Model {
         }
         Model {
             user: asks.who.to_owned(),
-            accounts: accounts(replies, asks.who, asks.order),
+            accounts: caps(replies.associations, replies.jobs, asks.who, asks.order),
             default_qos: granted.defaults,
             gpu_types: types,
             usage: replies.jobs.is_some(),
@@ -470,17 +409,6 @@ fn tres_json(tres: &Tres) -> Json {
         .iter()
         .map(|(key, count)| (key.as_str(), count.clone()));
     Json::Map(pairs.collect::<Map>())
-}
-
-impl Account {
-    fn to_json(&self) -> Json {
-        object([
-            ("account", self.name.as_str().into()),
-            ("running_limit", self.running_limit.into()),
-            ("submit_limit", self.submit_limit.into()),
-            ("running", self.running.into()),
-        ])
-    }
 }
 
 impl Own {

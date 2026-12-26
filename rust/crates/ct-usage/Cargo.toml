@@ -19,6 +19,7 @@ ct-sys.workspace = true
 ct-term.workspace = true
 ct-text.workspace = true
 indexmap.workspace = true
+jiff.workspace = true
 nix.workspace = true
 thiserror.workspace = true
 

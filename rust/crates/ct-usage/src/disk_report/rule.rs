@@ -8,7 +8,6 @@ use ct_text::i18n::{Language, say};
 use super::{
     Entry, Holder, Part as Share, REFUSED, Report, Row as Past, consequences, parts_of, starts_text,
 };
-use crate::idle::Unmeasured;
 use crate::rules::{Asked, Part, Row, State, Unread};
 
 const RULE: &str = "disk";
@@ -92,7 +91,7 @@ fn in_order<'r>(
     found
 }
 
-pub fn measure(asked: &Asked<'_>) -> Result<Row, Unmeasured> {
+pub fn measure(asked: &Asked<'_>) -> Result<Row, Unread> {
     let (language, user) = (asked.language, asked.user);
     let Some(rule) = asked.part("disk") else {
         return Ok(Row::off(language, RULE));

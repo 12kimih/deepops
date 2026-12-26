@@ -5,6 +5,7 @@
 mod disk;
 mod idle;
 mod io;
+mod rules;
 
 use std::io::stdin;
 use std::process::ExitCode;
@@ -58,7 +59,8 @@ fn answer(line: &str) -> Answer {
     let (name, call) = (name.text(), Call(arguments));
     let found = idle::answer(name, &call)
         .or_else(|| disk::answer(name, &call))
-        .or_else(|| io::answer(name, &call));
+        .or_else(|| io::answer(name, &call))
+        .or_else(|| rules::answer(name, &call));
     found.unwrap_or_else(|| Err(format!("driver: no function {name}")))
 }
 

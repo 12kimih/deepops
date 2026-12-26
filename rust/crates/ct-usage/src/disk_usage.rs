@@ -700,7 +700,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
     let storage = storage.collect(top)?;
     let rows: Vec<Row> = vec![
         disk_report::measure(&asked)?,
-        Row::off(asked.language, "scratch-purge"),
+        rules::scratch(&asked).or_else(|why| why.row(asked.language, "scratch-purge"))?,
     ];
     let listed = scratch(&asked, top)?;
     let shown = Shown {

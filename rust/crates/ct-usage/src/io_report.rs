@@ -17,7 +17,6 @@ use ct_text::i18n::{Language, say};
 use ct_text::number::{general, truncate};
 use indexmap::IndexMap;
 
-use crate::idle::Unmeasured;
 use crate::rules::{self, Part, Row, State, Unread};
 
 /// Each job's disk time a second there, by node: an estimate.
@@ -695,7 +694,7 @@ impl Levels<'_> {
 /// they held it within the rule's window. Their logins on the nodes the hourly run names
 /// processes on count toward a cancel as their jobs do: which process it will be is that run's
 /// to say.
-pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unmeasured> {
+pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let rule = asked.part("io").filter(|rule| rule.get("mounts").truthy());
     let Some(rule) = rule else {

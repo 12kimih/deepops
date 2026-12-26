@@ -13,7 +13,8 @@ import os
 import sys
 
 sys.path.insert(0, sys.argv[1])
-from cluster_tools import disk_report, i18n, io_report, person_alerts, site, slurm, usage_report  # noqa: E402
+from cluster_tools import disk_report, i18n, io_report, person_alerts, rules, site, slurm, usage_report  # noqa: E402
+from cluster_tools.exits import NoAnswer  # noqa: E402
 from cluster_tools.prometheus import Prometheus  # noqa: E402
 
 site.PATH = os.environ["CLUSTER_TOOLS_SITE"]
@@ -214,6 +215,14 @@ def limits(url, language):
         return [[r, person_alerts.forbids(r), person_alerts.limit(r, prom)] for r in person_alerts.TEXTS]
 
 
+def overview(user, uid, url, language, here, now):
+    with i18n.language(language):
+        rows = rules.overview(
+            user, rules.load_config(), uid, Prometheus(url) if url else None, now=now, here=here
+        )
+        return [rules.exit_status(rows), rules.as_dict(rows)]
+
+
 CALLS = {
     "jobs": jobs,
     "gpus": gpus,
@@ -233,6 +242,7 @@ CALLS = {
     "judged": judged,
     "alerts": alerts,
     "limits": limits,
+    "overview": overview,
 }
 
 
@@ -241,7 +251,7 @@ def main():
         name, *arguments = json.loads(line)
         try:
             said = {"ok": CALLS[name](*arguments)}
-        except (RuntimeError, OSError, ValueError) as e:
+        except (NoAnswer, RuntimeError, OSError, ValueError) as e:
             said = {"no": str(e)}
         print(json.dumps(said), flush=True)
 

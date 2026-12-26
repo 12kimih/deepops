@@ -9,7 +9,7 @@ use ct_prom::Prometheus;
 use ct_site::{Site, rules as facts};
 use ct_slurm::Slurm;
 use ct_sys::exits::{Failure, Judges};
-use ct_sys::{accounts, output, time};
+use ct_sys::{accounts, output, signals, time};
 use ct_term::grid::{Cell, Column, Grid};
 use ct_term::palette::Role;
 use ct_term::theme::{Piece, Style, Theme, piece};
@@ -17,7 +17,8 @@ use ct_text::i18n::Language;
 use ct_text::json::{Map, Style as Written, dumps};
 use nix::unistd::getuid;
 
-use crate::rules::{self, Asked, Row, State};
+use crate::rules::{self, Asked, Measured, Row, State};
+use crate::{action_usage, disk_usage, gpu_usage, io_load, login_usage, submit_usage};
 
 /// The language of the commands people run, Slurm's own.
 pub const LANGUAGE: Language = Language::English;
@@ -42,13 +43,14 @@ const GROUP: Group = Group {
     subs: SUBS,
 };
 
-/// Each by the module that has it.
 #[rustfmt::skip]
 const SUBS: &[Subcommand] = &[
-    Subcommand { word: "gpu", command: crate::gpu_usage::command, main: crate::gpu_usage::main },
-    Subcommand { word: "storage", command: crate::disk_usage::command, main: crate::disk_usage::main },
-    Subcommand { word: "io", command: crate::io_load::command, main: crate::io_load::main },
-    Subcommand { word: "actions", command: crate::action_usage::command, main: crate::action_usage::main },
+    Subcommand { word: "gpu", command: gpu_usage::command, main: gpu_usage::main },
+    Subcommand { word: "storage", command: disk_usage::command, main: disk_usage::main },
+    Subcommand { word: "io", command: io_load::command, main: io_load::main },
+    Subcommand { word: "submit", command: submit_usage::command, main: submit_usage::main },
+    Subcommand { word: "login-node", command: login_usage::command, main: login_usage::main },
+    Subcommand { word: "actions", command: action_usage::command, main: action_usage::main },
 ];
 
 fn subcommands_note() -> Said {
@@ -334,7 +336,8 @@ fn overview(words: Vec<String>) -> ExitCode {
         let site = Site::load();
         let (args, theme) = command().parse(&site, words)?;
         let context = Context::of(site, args.text("user"), None)?;
-        let rows = Vec::new();
+        let rows = rules::overview(&context.asked(), Measured::Here);
+        signals::check()?;
         let lines = if args.on("all") {
             Lines::Every
         } else {

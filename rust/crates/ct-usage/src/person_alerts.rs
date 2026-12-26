@@ -17,7 +17,6 @@ use ct_text::Json;
 use ct_text::i18n::{Language, say};
 use ct_text::number::{general, truncate};
 
-use crate::idle::Unmeasured;
 use crate::io_report::quoted;
 use crate::rules::{self, NOTHING, Part, Row, State, Unread};
 
@@ -552,7 +551,7 @@ fn connections_level(prometheus: Option<&Prometheus>, language: Language) -> Res
 
 /// A person under one of the rules an alert enforces by naming them: the alerts firing for them
 /// now, a part for each host, read as the messages are.
-pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unmeasured> {
+pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unread> {
     let (language, rule) = (asked.language, kind.id());
     let run = asked
         .part("person_alerts")
