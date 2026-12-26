@@ -158,7 +158,9 @@ Three parts of the judge are for what a run of one program with its files cannot
 - **Time that passes** (`judge/clock.c`): where `JUDGE_NOW` names a file, a sleep of a second or more
   passes at once and moves both clocks of the program, so a daemon's rounds and a client's waits before its
   next try are judged by when they came. `JUDGE_END`, "SECONDS SIGNAL", ends a daemon by that signal at that
-  time. A wait for a descriptor or a child stays real.
+  time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
+  that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
+  then live ten times as fast, each limit still met before or after the same things.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that

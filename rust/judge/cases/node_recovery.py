@@ -189,7 +189,7 @@ def cases():
         add(f"port {number}", [gone(address="127.0.0.1")], dead, cfg=config(ssh_port=number))
     add("no ping here", [gone(address="127.0.0.1")], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
     add("no ping and no BMC's client here", [gone()], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
-    add("a ping that hangs", [gone()], dead, ping="exec sleep 20\n")
+    add("a ping that hangs", [gone()], dead, ping="exec sleep 20\n", env={"JUDGE_PACE": "10"})
     for name, status in {
         "off": OFF, "ON": "echo 'CHASSIS POWER IS ON'\n", "on after a warning": "echo 'a warning'; " + ON, "on, then more": ON + "echo done\n", "nothing": "", "only blanks": "echo '  '\n",
         "an error": "echo 'Error: Unable to establish IPMI v2 / RMCP+ session' >&2; exit 1\n", "on with an error": ON + "exit 1\n", "an error in both": "echo out; echo err >&2; exit 1\n",
@@ -197,8 +197,8 @@ def cases():
         "bytes": "printf '\\xff on\\n'\n",
     }.items():  # fmt: skip
         add(f"the BMC says {name}", [gone()], dead, status=status)
-    add("a silent BMC", [gone()], dead, status="exec sleep 45\n")
-    add("a BMC silent at the cycle", [gone()], dead, cycle="exec sleep 45\n")
+    add("a silent BMC", [gone()], dead, status="exec sleep 45\n", env={"JUDGE_PACE": "10"})
+    add("a BMC silent at the cycle", [gone()], dead, cycle="exec sleep 45\n", env={"JUDGE_PACE": "10"})
     add(
         "Slurm refuses the state",
         [gone()],
