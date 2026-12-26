@@ -449,15 +449,19 @@ class Slack:
         # The monotonic time past which no call is made (BUDGET seconds from now), or None.
         self.deadline = None if budget is None else time.monotonic() + budget
 
-    def _left(self, method):
-        """Seconds a call may still take: TIMEOUT, or less once the budget runs short;
-        Error when it is spent."""
+    def _within(self, seconds, method):
+        """SECONDS, or what is left of the budget when that is less; Error when it is spent."""
         if self.deadline is None:
-            return self.timeout
+            return seconds
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise Error(f"Slack {method} not sent: this run's time for Slack is spent", code="over_budget")
-        return min(self.timeout, left)
+        return min(seconds, left)
+
+    def _pause(self, seconds, method):
+        """Wait before METHOD is sent again. Only the budget cuts it short: a call's own TIMEOUT
+        did, and a Retry-After past it was answered with a second call Slack refused again."""
+        time.sleep(self._within(seconds, method))
 
     def permit(self, method, params=None):
         """Error (code "tells_no_one") when this client tells nobody and METHOD with PARAMS may
@@ -477,7 +481,7 @@ class Slack:
                 API + method, data=data, headers={"Authorization": f"Bearer {self.token}"}
             )
             try:
-                with urllib.request.urlopen(req, timeout=self._left(method)) as resp:
+                with urllib.request.urlopen(req, timeout=self._within(self.timeout, method)) as resp:
                     body = json.load(resp)
                 break
             except urllib.error.HTTPError as e:
@@ -486,7 +490,7 @@ class Slack:
                     failed = e
                 if wait is not None:
                     limited = True
-                    time.sleep(min(wait, self._left(method)))
+                    self._pause(wait, method)
                     continue
                 if e.code < 500:
                     raise Error(f"Slack {method} failed: {failed}") from None
@@ -495,7 +499,7 @@ class Slack:
             tries += 1
             if not repeatable or tries >= TRANSIENT_TRIES:
                 raise NoAnswer(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
-            time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)))
+            self._pause(TRANSIENT_WAIT * 2 ** (tries - 1), method)
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
         if not body.get("ok") and body.get("error") != "users_not_found":
@@ -680,7 +684,7 @@ class Slack:
                 tries += 1
                 if self.dry_run or tries >= TRANSIENT_TRIES:
                     raise
-                time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left("chat.postMessage")))
+                self._pause(TRANSIENT_WAIT * 2 ** (tries - 1), "chat.postMessage")
                 try:
                     ts = self._landed(channel, thread_ts, mark, began)
                 except Error as unread:

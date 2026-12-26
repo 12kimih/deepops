@@ -151,6 +151,21 @@ class SlackTests(unittest.TestCase):
         sleep.assert_called_once_with(7)
         self.assertEqual(urlopen.call_count, 2)
 
+    def test_the_whole_retry_after_is_waited_whatever_a_call_may_take(self):
+        """Cut to a call's TIMEOUT, the second call came too early and was refused as well."""
+        self.assertGreater(slack.RETRY_MAX, slack.TIMEOUT)
+        for budget, waited in ((None, slack.RETRY_MAX), (600, slack.RETRY_MAX), (45, 45)):
+            ok = io.BytesIO(json.dumps({"ok": True}).encode())
+            limited = self.http_error(429, str(slack.RETRY_MAX))
+            with (
+                self.subTest(budget=budget),
+                mock.patch("time.monotonic", return_value=0.0),
+                mock.patch("urllib.request.urlopen", side_effect=[limited, ok]),
+                mock.patch("time.sleep") as sleep,
+            ):
+                slack.Slack("xoxb-test", budget=budget).call("auth.test")
+                sleep.assert_called_once_with(waited)
+
     def test_a_second_429_or_another_error_fails_once(self):
         for errors in (
             [self.http_error(429, "1"), self.http_error(429, "1")],
