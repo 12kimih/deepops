@@ -605,9 +605,28 @@ class Facts(unittest.TestCase):
         self.assertEqual(facts, {"g1": measured(pending=58, reboot=1, at=NOW - 60, lists=NOW - 90),
                                  "g2": {"reboot": 0}})  # fmt: skip
 
+    def test_a_node_that_boots_an_image_has_its_image_to_boot_and_nothing_else(self):
+        """It is upgraded in its image: it publishes no pending packages, and a round took
+        each such node for unknown and rebooted it every month."""
+        facts, _ = self.read(self.rows(
+            *((ru.IMAGE, {"node": n, "image": "rocky-9", "host": "head"}, 1) for n in ("n1", "n2", "n3")),
+            (ru.REPORTS, {"host": "n1", "digest": "new"}, 1),
+            (ru.REPORTS, {"host": "n2", "digest": "old"}, 1),
+            (ru.BEHIND, {"host": "n2", "image": "rocky-9", "digest": "new"}, 1),
+            ("os_updates_pending_packages", {"host": "n1", "kind": "all"}, 7),
+        ))  # fmt: skip
+        self.assertEqual(
+            ru.judge(facts["n1"], "", NOW), (False, "it runs the last build of its image rocky-9")
+        )
+        self.assertEqual(ru.judge(facts["n2"], "", NOW), (True, "an earlier build of its image rocky-9"))
+        todo, why = ru.judge(facts["n3"], "", NOW)
+        self.assertTrue(todo)
+        self.assertIn("which build of its image rocky-9 it runs is unknown", why)
+        self.assertNotIn("head", facts, "the server that says it is not the node it is about")
+
     def test_the_query_takes_the_whole_upgrades_count_only(self):
         self.assertIn('kind=~"all|"', ru.FACTS_QUERY)
-        for name in ru.FACTS:
+        for name in (*ru.FACTS, ru.IMAGE, ru.BEHIND, ru.REPORTS):
             self.assertIn(name, ru.FACTS_QUERY)
 
     def test_a_host_two_targets_report_reads_at_its_worse_value(self):
