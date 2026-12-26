@@ -393,6 +393,12 @@ gives each of the containers it runs at once an equal share of what that storage
 free (its free space or the host's available memory, the lesser), never under 4g
 (`DEEPOPS_MOLECULE_MEMORY` chooses otherwise).
 
+On a Docker host with AppArmor, the host's profiles attach by a program's path, inside the
+containers too, whatever `security_opts` says. Ubuntu 24.04's `unix-chkpwd` denies a Rocky
+Linux 9 container's `unix_chkpwd` its `/etc/shadow`: `sudo` fails there before the role's
+first task ("PAM account management error"). Unload that profile for the runs, as CI does
+(`sudo apparmor_parser -R /etc/apparmor.d/unix-chkpwd`; a reboot loads it again).
+
 ### Defining Molecule tests for a role
 
 Everything scenarios share is in [`.config/molecule/config.yml`](../../.config/molecule/config.yml),
