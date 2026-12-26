@@ -1,11 +1,20 @@
 ---
+# A share mounted there already is not looked at: the server may be gone, which this role
+# has to stay able to configure for, and the mode of its root is its server's to set.
+- name: Read what is mounted at each mountpoint
+  path_filesystem:
+    paths: "{{ nfs_mounts | map(attribute='mountpoint') | list }}"
+  register: nfs_client_places
+  tags:
+    - nfs
+
 - name: Ensure mountpoint exists
   ansible.builtin.file:
     path: "{{ item.mountpoint }}"
     state: directory
     mode: "0755"
   with_items: "{{ nfs_mounts }}"
-  when: nfs_mounts | length > 0
+  when: nfs_client_places.paths[item.mountpoint].mount != item.mountpoint | regex_replace('(?<=.)/+$', '')
   tags:
     - nfs
 
