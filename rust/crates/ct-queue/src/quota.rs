@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_slurm::Reply;
-use ct_slurm::order::{GpuPlace, gpu_place, qos_place};
+use ct_slurm::order::{GpuOrder, qos_place};
 use ct_slurm::read::num;
 use ct_slurm::states::JobState;
 use ct_slurm::tres::{Tres, listed};
@@ -271,6 +271,7 @@ pub fn of_teams(
     classes: &IndexMap<String, Class>,
     used: &GpusUsed,
     order: &[String],
+    gpus: &GpuOrder,
 ) -> Vec<Team> {
     let accounts = Accounts::of(associations);
     let mut team_of: IndexMap<&str, &str> = IndexMap::new();
@@ -285,7 +286,7 @@ pub fn of_teams(
     }
     let teams = || classes.iter().filter(|(_, class)| class.team);
     let mut columns: Vec<&String> = teams().flat_map(|(_, class)| class.limits.keys()).collect();
-    columns.sort_by_cached_key(|column| -> GpuPlace { gpu_place(column) });
+    columns.sort_by_cached_key(|column| gpus.place(column));
     columns.dedup();
     let quota = |qos: &str, class: &Class, column: &String| {
         let used = used

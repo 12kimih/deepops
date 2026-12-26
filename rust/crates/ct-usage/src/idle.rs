@@ -10,7 +10,7 @@ use ct_prom::api::{At, Error, Prometheus, host_of, value};
 use ct_site::facts::Site;
 use ct_slurm::gres;
 use ct_slurm::jobs::{label, waiting};
-use ct_slurm::order::gpu_place;
+use ct_slurm::order::GpuOrder;
 use ct_slurm::read::{Kind, Reply, num};
 use ct_slurm::states::JobState;
 use ct_text::Json;
@@ -67,7 +67,7 @@ pub struct Waiting {
 }
 
 /// The jobs that hold an allocation and, by person, those that wait, of Slurm's detailed list.
-pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>) {
+pub fn jobs(records: &[Json], now: f64, gpus: &GpuOrder) -> (Vec<Job>, IndexMap<String, Waiting>) {
     let mut holding = Vec::new();
     let mut queued: IndexMap<String, Waiting> = IndexMap::new();
     for job in records {
@@ -79,7 +79,7 @@ pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>)
             let held = gres::of_job(job);
             let mut types: Vec<&str> = held.iter().map(|gpu| gpu.kind.as_str()).collect();
             types.retain(|kind| !kind.is_empty());
-            types.sort_by_key(|kind| gpu_place(kind));
+            types.sort_by_key(|kind| gpus.place(kind));
             types.dedup();
             let gpu_type = types.join(",");
             let start = time("start_time").unwrap_or(now);
@@ -388,7 +388,8 @@ pub fn measure(asked: &Asked<'_>, listed: Option<&Reply>) -> Result<Row, Unread>
         own = asked.slurm.load(Kind::JobsDetail)?;
         &own
     };
-    let (mut mine, _) = jobs(listed.records(), asked.now);
+    let gpus = GpuOrder::of(asked.site.get("gpu_order"));
+    let (mut mine, _) = jobs(listed.records(), asked.now, &gpus);
     mine.retain(|job| job.user == asked.user && !job.gpus.is_empty());
     let limit = words(hours, threshold, language);
     if mine.is_empty() {

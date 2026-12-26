@@ -90,7 +90,8 @@ fn read(slurm: &Slurm, kind: Kind) -> Result<Result<Reply, Error>, Failure> {
 pub fn main(words: Vec<String>) -> ExitCode {
     let slurm = Slurm::from_env();
     run_main("qos", || {
-        let (args, theme) = command().parse(&Site::load(), words)?;
+        let site = Site::load();
+        let (args, theme) = command().parse(&site, words)?;
         let (qos, associations) = (slurm.load(Kind::Qos)?, slurm.load(Kind::Associations)?);
         // A read of the usage that fails leaves it unknown and says why; one of the partitions or
         // nodes leaves their columns out.
@@ -125,6 +126,7 @@ pub fn main(words: Vec<String>) -> ExitCode {
             mine_only: args.on("me"),
             show_all: args.on("all"),
             order: &Order::load(),
+            site: &site,
         };
         let mut model = Model::build(&replies, &asks);
         model.usage_error = usage_error;

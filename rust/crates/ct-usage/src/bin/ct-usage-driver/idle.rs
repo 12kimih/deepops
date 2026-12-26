@@ -1,6 +1,7 @@
 //! The calls of the idle GPU rule.
 
 use ct_site::facts::Site;
+use ct_slurm::order::GpuOrder;
 use ct_slurm::read::{Kind, Reply, parse};
 use ct_text::Json;
 use ct_text::json::{Style, dumps, object};
@@ -11,6 +12,11 @@ use ct_usage::idle::{
 };
 
 use super::{Answer, Call};
+
+/// The order of this host's site.
+fn gpu_order() -> GpuOrder {
+    GpuOrder::of(Site::load().get("gpu_order"))
+}
 
 fn list<T>(items: &[T], each: impl Fn(&T) -> Json) -> Json {
     Json::List(items.iter().map(each).collect())
@@ -66,7 +72,7 @@ fn read(call: &Call<'_>) -> Result<Reply, String> {
 }
 
 fn listed(call: &Call<'_>) -> Answer {
-    let (holding, queued) = jobs(read(call)?.records(), call.float(1));
+    let (holding, queued) = jobs(read(call)?.records(), call.float(1), &gpu_order());
     let queued = queued.into_iter().map(|(user, waiting)| {
         let reasons = waiting.reasons.into_iter();
         let entry = [
@@ -103,7 +109,7 @@ fn hourly(call: &Call<'_>) -> Answer {
         window: call.whole(3),
         threshold: call.float(4),
     };
-    let (holding, _) = jobs(read(call)?.records(), call.float(1));
+    let (holding, _) = jobs(read(call)?.records(), call.float(1), &gpu_order());
     let measured = Measured::collect(&prometheus, rule.window).map_err(|why| why.0)?;
     let site = Site::load();
     let judged: Vec<(&Job, Found)> = holding

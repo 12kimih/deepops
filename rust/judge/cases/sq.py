@@ -567,6 +567,16 @@ def site_cases(add, several, recorded):
     )
     site("pools by their nodes", ("-T",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
+    kinds = {"gpu_order": ["a10", "2080_ti", "a30"], "pool_order": "nodes"}
+    for args in (
+        (),
+        ("-T",),
+        ("--json",),
+        ("-a", "-T", "--split"),
+        ("--view", "gpus"),
+        ("-T", "--pool-order", "nodes"),
+    ):
+        site("GPU types in the site's own order", args, kinds)
     site("an order of pools refused", (), {"command_defaults": {"sq": {"pool_order": "names"}}})
     order = {
         "prometheus_url": "",
@@ -691,8 +701,12 @@ BREAKS = [
     ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),
     ("sq", "(-u[\"gres\"], -len(u[\"nodes\"]), -u[\"cpu\"], -u[\"pending\"], u[\"user\"])", "(-u[\"gres\"], -len(u[\"nodes\"]), u[\"cpu\"], -u[\"pending\"], u[\"user\"])"),
     ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
-    ("sq", "return min(map(host_key, nodes))", "return max(map(host_key, nodes))"),
+    ("pools", "return (spans, min(((0, host(h))", "return (spans, max(((0, host(h))"),
     ("sq", "pool_order=args.pool_order", 'pool_order="gpus"'),
+    ("pools", "return (spans, min(((0, host(h))", "return (False, min(((0, host(h))"),
+    ("pools", "return (spans, min(map(vocab.gpu_rank", "return (False, min(map(vocab.gpu_rank"),
+    ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
+    ("sq", 'j["partitions"].sort(key=lambda p: rank.get(p, len(rank)))', "pass"),
     # Each part of how a partition's twin stands under its name.
     ("sq", 'n["cpu_room"] = min(n["cpu_room"], limit)', 'n["cpu_room"] = limit'),
     ("sq", 'if p["name"] in n["partitions"]:', "if True:"),

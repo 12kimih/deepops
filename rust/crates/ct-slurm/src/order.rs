@@ -1,22 +1,23 @@
 //! The one order GPU types and `QoS` are shown in, whoever's row it is.
 
+use ct_text::Json;
 use ct_text::text::{Part, natural};
 
 use crate::states::OUTSIDE_SLURM;
 use crate::tables::{GPU_MODELS, QOS_ORDER, QOS_TIERS};
 
-/// The place of a GPU type among those shown: cards of datacenters and workstations first,
+/// The place of a GPU type by its model alone: cards of datacenters and workstations first,
 /// then the consumer ones, each the newest first; one the table does not know after them by
 /// name, one without a name last.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct GpuPlace {
+pub struct GpuRank {
     unnamed: bool,
     group: usize,
     rank: usize,
     name: String,
 }
 
-pub fn gpu_place(gpu_type: &str) -> GpuPlace {
+pub fn gpu_rank(gpu_type: &str) -> GpuRank {
     // A type is a site's own name for a card (rtx_8000, 2080_ti): the model is looked for in it.
     let mut name = String::from("_");
     for c in gpu_type.to_lowercase().chars() {
@@ -34,11 +35,42 @@ pub fn gpu_place(gpu_type: &str) -> GpuPlace {
         Some((group, rank))
     });
     let (group, rank) = known.unwrap_or((GPU_MODELS.len(), 0));
-    GpuPlace {
+    GpuRank {
         unnamed: gpu_type.is_empty(),
         group,
         rank,
         name: gpu_type.to_owned(),
+    }
+}
+
+/// The order GPU types have in every list, the site's own (its facts' `gpu_order`, made by
+/// [`crate::pools::gpu_types`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GpuOrder(Vec<String>);
+
+/// The place of a GPU type in every list of them, one without a name last.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GpuPlace {
+    unnamed: bool,
+    listed: usize,
+    rank: GpuRank,
+}
+
+impl GpuOrder {
+    /// The types the fact lists.
+    pub fn of(listed: &Json) -> Self {
+        let types = listed.items().iter();
+        GpuOrder(types.map(|kind| kind.text().to_owned()).collect())
+    }
+
+    /// As the site has it; one it does not name after them, by its model.
+    pub fn place(&self, gpu_type: &str) -> GpuPlace {
+        let listed = self.0.iter().position(|listed| listed == gpu_type);
+        GpuPlace {
+            unnamed: gpu_type.is_empty(),
+            listed: listed.unwrap_or(self.0.len()),
+            rank: gpu_rank(gpu_type),
+        }
     }
 }
 

@@ -39,6 +39,7 @@ from cluster_tools import (
     job_cgroup,
     live,
     mariadb,
+    pools,
     procfs,
     prom,
     render,
@@ -396,7 +397,11 @@ FUNCTIONS = {
     "job_state": _job_state,
     "reason_family": vocab.reason_class,
     "qos_tier": vocab.qos_tier,
-    "gpu_order": lambda kinds: sorted(kinds, key=vocab.gpu_order),
+    "gpu_rank": lambda kinds: sorted(kinds, key=vocab.gpu_rank),
+    "gpu_order": lambda kinds, order: sorted(kinds, key=lambda kind: vocab.gpu_order(kind, order)),
+    "pools_ordered": lambda on, types, by: pools.ordered(on, types, by, site.natural),
+    "pools_partitions": pools.partitions,
+    "pools_gpu_types": lambda nodes, by: pools.gpu_types(nodes, by, site.natural),
     "qos_order": lambda names, order: sorted(names, key=lambda q: vocab.qos_order(q, order)),
     "array_tasks": slurm.array_tasks,
     "array_task_ids": slurm.array_task_ids,
@@ -500,6 +505,42 @@ class MadeUp:
                 + text[at + self.r.randint(0, 2) :]
             )
         return text
+
+    def pools(self):
+        """Pools of a few nodes each, one of them now and then all of another's and more."""
+        r, nodes = self.r, [f"n{n}" for n in range(1, 13)]
+        found = {
+            name: r.sample(nodes, r.choice((0, 1, 2, 3, 5)))
+            for name in r.sample(("gpu", "a-1", "cpu", "빠른", "all"), r.randint(0, 5))
+        }
+        for name in found:
+            if r.random() < 0.2:
+                found[name] = sorted({n for own in found.values() for n in own} | set(found[name]))
+        return found
+
+    def typed(self, kinds):
+        """What GPUs a few nodes have."""
+        r = self.r
+        return {
+            f"n{n}": r.sample(list(kinds), r.choice((0, 1, 1, 2)))
+            for n in r.sample(range(1, 13), r.randint(0, 9))
+        }
+
+    def pooled(self, kinds):
+        """Slurm's partitions and nodes, the order asked for; now and then no nodes."""
+        r = self.r
+        parts = [
+            {"name": name, "nodes": {"configured": ",".join(nodes)}} for name, nodes in self.pools().items()
+        ]
+        nodes = [
+            {"name": n, "gres": ",".join(f"gpu:{kind}:4" if kind else "gpu:2" for kind in own)}
+            for n, own in self.typed(kinds).items()
+        ]
+        return [
+            parts and {"partitions": parts},
+            r.choice(({"nodes": nodes}, {"nodes": nodes}, None)),
+            r.choice(("gpus", "nodes")),
+        ]
 
     def hosts(self):
         r = self.r
@@ -1066,7 +1107,9 @@ class MadeUp:
             "node_state": lambda: [r.choice((self.state(*nodes), "+".join(self.state(*nodes)), None))], "job_state": lambda: [r.choice((self.state(*vocab.JOB_CODES, "NEW"), None))],
             "reason_family": lambda: [r.choice((self.text(5), "QOSMaxGRESPerJob", "QOSGrpGRES", "AssocMaxJobsLimit", "MaxJobsPerAccount", "", "None", "Reservation", "InvalidQOS", "JobHeldAdmin",
                                                 "DependencyNeverSatisfied", "BurstBufferStageIn", "QOSMinGRES", "AssociationResourceLimit", "MaxMemPerLimit"))],
-            "qos_tier": lambda: [r.choice(qos)], "gpu_order": lambda: [sample(kinds)], "qos_order": lambda: [sample(qos), sample(qos)],
+            "qos_tier": lambda: [r.choice(qos)], "gpu_rank": lambda: [sample(kinds)], "gpu_order": lambda: [sample(kinds), sample(kinds)],
+            "pools_ordered": lambda: [self.pools(), self.typed(kinds), r.choice(("gpus", "nodes"))], "pools_gpu_types": lambda: [self.typed(kinds), r.choice(("gpus", "nodes"))],
+            "pools_partitions": lambda: self.pooled(kinds), "qos_order": lambda: [sample(qos), sample(qos)],
             "array_tasks": lambda: [self.spec()], "array_task_ids": lambda: [self.spec()], "array_has": lambda: [self.spec(), r.randint(0, 40)],
             "job_label": lambda: [self.job()], "expected_cpus": lambda: [self.job(), r.choice((0, 1, 2, 4)),
                                                                         {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], ["CR_Core_Memory", "CR_ONE_TASK_PER_CORE"], "CR_SOCKET", None))}}],

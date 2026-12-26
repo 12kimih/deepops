@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
+use ct_site::Site;
 use ct_site::rules::Order;
 use ct_slurm::Reply;
-use ct_slurm::order::gpu_place;
+use ct_slurm::order::GpuOrder;
+use ct_slurm::pools::{By, partitions};
 use ct_slurm::read::num;
 use ct_slurm::tres::listed;
 use ct_text::Json;
@@ -32,6 +34,8 @@ pub(super) struct Asks<'a> {
     /// Those nobody holds too.
     pub(super) show_all: bool,
     pub(super) order: &'a Order,
+    /// Whose order the partitions and GPU types have.
+    pub(super) site: &'a Site,
 }
 
 /// Limits by TRES, as Slurm lists them.
@@ -74,6 +78,8 @@ pub(super) struct Model {
     pub(super) accounts: Vec<Account>,
     default_qos: IndexMap<String, String>,
     pub(super) gpu_types: Vec<String>,
+    /// The order they have, wherever they are named.
+    pub(super) gpu_order: GpuOrder,
     usage: bool,
     pub(super) hidden: i64,
     pub(super) rows: Vec<Row>,
@@ -91,7 +97,7 @@ struct Partitions {
     allowed: IndexMap<String, Vec<String>>,
     /// Those a `QoS` is the own one of.
     assigned: IndexMap<String, Vec<String>>,
-    /// The `MaxTime` of each in minutes, in Slurm's order.
+    /// The `MaxTime` of each in minutes, in the order lists have them.
     longest: IndexMap<String, Option<i64>>,
 }
 
@@ -106,9 +112,10 @@ pub(super) fn names(value: &Json) -> impl Iterator<Item = &str> {
 }
 
 impl Partitions {
-    fn of(reply: Option<&Reply>, show_all: bool) -> Self {
+    fn of(replies: &Replies<'_>, show_all: bool, site: &Site) -> Self {
         let mut found = Partitions::default();
-        for partition in reply.map(Reply::records).unwrap_or_default() {
+        let records = replies.partitions.map(Reply::records).unwrap_or_default();
+        for partition in records {
             if names(partition.get("flags")).any(|flag| flag == "HIDDEN") && !show_all {
                 continue;
             }
@@ -136,10 +143,18 @@ impl Partitions {
             let longest = num(partition.dig(&["maximums", "time"]));
             found.longest.insert(name, longest);
         }
+        let by = By::of(site.get("pool_order").text());
+        let nodes = replies.nodes.map(Reply::records);
+        let shown = partitions(records, nodes, by, |host| site.host_key(host));
+        let place = |name: &String| shown.iter().position(|shown| shown == name);
+        found.longest.sort_by_cached_key(|name, _| place(name));
+        for own in found.assigned.values_mut() {
+            own.sort_by_cached_key(place);
+        }
         found
     }
 
-    /// Those that take a `QoS`, in Slurm's order.
+    /// Those that take a `QoS`, in their order.
     fn taking(&self, qos: &str) -> Vec<String> {
         let listed = |key: &str| self.allowed.get(key).into_iter().flatten();
         let taking: BTreeSet<&String> = listed(qos).chain(listed(EVERY)).collect();
@@ -315,10 +330,11 @@ impl Model {
             .flat_map(|qos| gpu_limits(qos).into_keys())
             .collect();
         let mut types: Vec<String> = types.into_iter().collect();
-        types.sort_by_cached_key(|kind| gpu_place(kind));
+        let gpu_order = GpuOrder::of(asks.site.get("gpu_order"));
+        types.sort_by_cached_key(|kind| gpu_order.place(kind));
         let numbered = list.iter().enumerate();
         let beside = Beside {
-            partitions: Partitions::of(replies.partitions, show_all),
+            partitions: Partitions::of(replies, show_all, asks.site),
             threads: threads(replies.nodes),
             rank: numbered
                 .map(|(i, qos)| (qos.get("name").text(), i))
@@ -355,6 +371,7 @@ impl Model {
             accounts: caps(replies.associations, replies.jobs, asks.who, asks.order),
             default_qos: granted.defaults,
             gpu_types: types,
+            gpu_order,
             usage: replies.jobs.is_some(),
             hidden,
             rows,

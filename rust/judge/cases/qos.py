@@ -178,6 +178,20 @@ def cases():
         add(f"{name}, as JSON", ("-u", "user14", "--json"), rules=rules)
     add("the site's defaults", (), files={"site.json": json.dumps({"command_defaults": {"qos": {"usage": False, "all": True}}})},
         env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
+    facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu8", "gpu3", "gpu10"]}
+
+    def typed(data):
+        for qos, kinds in zip(data["qos"], (("a10", "h100"), ("a30", "2080_ti", "odd"))):
+            total = [{"type": "gres", "name": f"gpu:{kind}", "count": 2, "id": 1001} for kind in kinds]
+            qos["limits"]["max"]["tres"]["total"] = total
+
+    quotas = sq.scene("qos-typed", sq.edited(busy, qos=typed))
+    for args in (("-a",), ("-a", "--json")):
+        add(f"quotas by type, {' '.join(args)}", args, quotas)
+        add(f"quotas by type in the site's order, {' '.join(args)}", args, quotas, files={"site.json": json.dumps(facts)}, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
+    for by in ("nodes", "gpus", "names"):
+        for args in (("-a",), ("-a", "--json"), ("-u", "user14")):
+            add(f"the site's order of pools by {by}, {' '.join(args)}", args, files={"site.json": json.dumps({**facts, "pool_order": by})}, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
     # Slurm that fails, a reply at a time.
     broken = {"errors": '{"errors": [{"description": "a mistake", "error": "E"}], "meta": {"slurm": {"release": "26.05.6"}}}', "no JSON": "{", "nothing": "",
               "no list": '{"meta": {}}', "a record without its fields": None}  # fmt: skip
@@ -226,6 +240,10 @@ def cases():
 
 
 BREAKS = [
+    ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
+    ("qos", "sorted(on, key=shown.index) for name", "sorted(on) for name"),
+    ("qos", 'set(allowed.get("*", [])), key=shown.index)', 'set(allowed.get("*", [])), key=list(max_time).index)'),
+    ("pools", "return chosen if chosen in ORDERS else ORDERS[0]", "return ORDERS[0]"),
     # Of the partitions, a twin is its partition; what only has a twin's name is one of its own.
     ("slurm", 'data["partitions"] = [p for p in records if p not in twins]', 'data["partitions"] = records'),
     ("slurm", "for p in records if p not in twins]", 'for p in records if not p["name"].endswith(TWIN)]'),

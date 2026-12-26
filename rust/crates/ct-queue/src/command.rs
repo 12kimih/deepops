@@ -1,6 +1,7 @@
 //! sq's command line.
 
 use ct_cli::{Args, Command, Opt, Said};
+use ct_slurm::pools::By;
 use ct_slurm::read::ASK_SECONDS;
 use ct_slurm::states::{
     NODE_CLASSES, NODE_HELP, REASON_CLASSES, REASON_CODES, REASON_HELP, REASON_TITLE, word,
@@ -10,7 +11,6 @@ use ct_text::text::strip;
 
 use crate::filters::{Filters, Typed};
 use crate::jobs::{List, SORT, Sort};
-use crate::pools::PoolOrder;
 use crate::resources::{Asked, Layout};
 use crate::run::MAX_BACKOFF;
 
@@ -260,7 +260,7 @@ pub(crate) struct Request {
     pub(crate) detail: bool,
     /// None where there is no resource table.
     pub(crate) resources: Option<Asked>,
-    pub(crate) pool_order: PoolOrder,
+    pub(crate) pool_order: By,
     pub(crate) all: bool,
     pub(crate) json: bool,
     pub(crate) wide: bool,
@@ -300,8 +300,8 @@ impl Request {
             detail,
             resources: args.on("resources").then_some(asked),
             pool_order: match args.text("pool_order") {
-                Some("nodes") => PoolOrder::Nodes,
-                _ => PoolOrder::Gpus,
+                Some("nodes") => By::Nodes,
+                _ => By::Gpus,
             },
             all: args.on("all"),
             json: args.on("json"),

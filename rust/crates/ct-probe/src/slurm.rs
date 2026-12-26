@@ -4,7 +4,8 @@ use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
     Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
 };
-use ct_slurm::order::{gpu_place, qos_place, qos_tier};
+use ct_slurm::order::{GpuOrder, gpu_rank, qos_place, qos_tier};
+use ct_slurm::pools::{self, By, Pool};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, gres, sizes};
@@ -13,6 +14,20 @@ use ct_text::json::{Map, object};
 use ct_text::text::natural;
 
 use super::{Answer, Call, counts, in_order};
+
+/// The lists of a mapping, by their names.
+fn lists(of: &Json) -> Vec<Pool> {
+    let entries = of.as_map().into_iter().flatten();
+    let texts = |list: &Json| {
+        list.items()
+            .iter()
+            .map(|one| one.text().to_owned())
+            .collect()
+    };
+    entries
+        .map(|(name, list)| (name.to_owned(), texts(list)))
+        .collect()
+}
 
 pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
     let node = || NodeState::of(call.at(0));
@@ -46,7 +61,34 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         ]),
         "reason_family" => reason_family(call.text(0)).into(),
         "qos_tier" => qos_tier(call.text(0)).into(),
-        "gpu_order" => in_order(call.texts(0), |kind| gpu_place(kind)),
+        "gpu_rank" => in_order(call.texts(0), |kind| gpu_rank(kind)),
+        "gpu_order" => {
+            let order = GpuOrder::of(call.at(1));
+            in_order(call.texts(0), |kind| order.place(kind))
+        }
+        "pools_ordered" => {
+            let (on, types) = (lists(call.at(0)), lists(call.at(1)));
+            let has = |node: &str| {
+                let own = types.iter().filter(|(name, _)| name == node);
+                own.flat_map(|(_, types)| types)
+                    .map(String::as_str)
+                    .collect()
+            };
+            let places = pools::ordered(&on, has, By::of(call.text(2)), natural);
+            let named = places.into_iter().filter_map(|place| on.get(place));
+            named
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>()
+                .into()
+        }
+        "pools_partitions" => {
+            let parts = call.at(0).get("partitions").items();
+            let nodes = call.at(1).find("nodes").map(Json::items);
+            pools::partitions(parts, nodes, By::of(call.text(2)), natural).into()
+        }
+        "pools_gpu_types" => {
+            pools::gpu_types(&lists(call.at(0)), By::of(call.text(1)), natural).into()
+        }
         "qos_order" => in_order(call.texts(0), |qos| qos_place(qos, &call.texts(1))),
         "array_tasks" => array_tasks(call.text(0)).into(),
         "array_task_ids" => array_task_ids(call.text(0)).into(),

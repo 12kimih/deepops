@@ -1098,12 +1098,33 @@ def left_behind(out):
             config(h, login_leftovers=leftovers(ended_logins=ended)),
             env={"TZ": zone},
         )
+    # Time nobody watched counts for no span: more than ten minutes without a run.
+    long = {"seen_ago": DAY + 300, "busy_ago": DAY + 300, "since_ago": 30 * DAY}
+    for name, more in {
+        "600 seconds": {"at": 600}, "601 seconds": {"at": 601}, "601 seconds and whole numbers that are floats": {"at": 601.0, "busy_ago": 5.5}, "25 hours": {"at": 25 * HOUR},
+        "a clock set back": {"at": -DAY}, "less than the span": {"at": DAY, "seen_ago": 2 * DAY + 60, "busy_ago": 3 * DAY}, "what was seen after it began": {"at": 700, "seen_ago": 100, "busy_ago": 100, "since_ago": 100},
+    }.items():  # fmt: skip
+        add(f"no run for {name}", shell, **{**long, **more})
+        add(
+            f"no run for {name}, stopped",
+            lambda h: [h.process(900, comm="vim", state="T")],
+            [HERE],
+            **{**long, "st": "T", **more},
+        )
+    for n, more in enumerate(({"at": 601}, {"at": 600})):
+        add(f"no run while a multiplexer had no client, {n}", tmux, **{**long, "clients": {"2001 tmux": NOW - 30 * DAY - 300}, **more})  # fmt: skip
     # What is remembered.
     for name, state in {
         "none": None,
         "no JSON": "{",
         "other shapes": {"seen": [], "clients": None, "procs": {}, "told": "x"},
         "empty": "",
+        "no process": {
+            "seen": {"2001": NOW - 25 * HOUR},
+            "clients": {"2001 tmux": NOW - 40 * DAY},
+            "procs": {},
+            "told": {},
+        },
         "odd bytes": b"\xff{}",
         "a list": "[]",
         "nobody": unreadable,
@@ -1479,6 +1500,12 @@ def made_up(out):
 
 
 BREAKS = [
+    ("login_leftovers", "if gap <= GAP:", "if gap < GAP:"),
+    ("login_leftovers", "min(now, float(times[name]) + gap)", "float(times[name]) + gap"),
+    ("login_leftovers", "min(now, p[name] + gap)", "p[name] + gap"),
+    ("login_leftovers", 'for name in ("busy", "since"):', 'for name in ("busy",):'),
+    ("login_leftovers", '(state["seen"], state["clients"])', '(state["seen"],)'),
+    ("login_leftovers", 'state["procs"].values()), default=now)', 'state["procs"].values()), default=0)'),
     ('forbidden', '(spared if accounts.unnamed(item["user"]) and not item.get("listed") else found)', 'found'),
     ('forbidden', ' and not item.get("listed")', ''),
     ('host_evidence', 'if barred(item["pid"]) != item["user"]:', 'if not barred(item["pid"]):'),

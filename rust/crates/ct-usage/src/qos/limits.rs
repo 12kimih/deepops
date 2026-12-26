@@ -1,8 +1,9 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
 use ct_queue::quota::ANY;
+use ct_site::Site;
 use ct_site::rules::Order;
-use ct_slurm::order::gpu_place;
+use ct_slurm::order::GpuOrder;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::JobState;
 use ct_slurm::tres::Tres as Held;
@@ -44,11 +45,11 @@ fn what(tres: &str) -> &str {
 }
 
 /// The limits by kind (cpu, GPUs, memory), GPU types in the one order every table has.
-pub(super) fn in_order(tres: &Tres) -> Vec<(&str, &Json)> {
+pub(super) fn in_order<'t>(tres: &'t Tres, gpus: &GpuOrder) -> Vec<(&'t str, &'t Json)> {
     let mut items: Vec<(&str, &Json)> = tres.iter().map(|(key, n)| (key.as_str(), n)).collect();
     items.sort_by_cached_key(|&(key, _)| {
         let (kind, name) = key.split_once(':').unwrap_or((key, ""));
-        let named = key.contains(':').then(|| gpu_place(name));
+        let named = key.contains(':').then(|| gpus.place(name));
         (kind.to_owned(), named, key.to_owned())
     });
     items
@@ -69,6 +70,7 @@ struct Found {
     limits: Vec<Limit>,
     /// The `QoS` whose jobs the submit filter puts each license on: a count of those jobs.
     licensed: IndexMap<String, Vec<String>>,
+    gpus: GpuOrder,
 }
 
 impl Found {
@@ -83,7 +85,7 @@ impl Found {
     }
 
     fn tres(&mut self, place: &str, limits: &Tres, jobs: &[&Json]) {
-        for (key, limit) in in_order(limits) {
+        for (key, limit) in in_order(limits, &self.gpus) {
             let Some(limit) = limit.as_int() else {
                 continue;
             };
@@ -104,6 +106,7 @@ pub fn person_limits(
     jobs: &Reply,
     slurm: &Slurm,
     rules: &Map,
+    site: &Site,
 ) -> Result<Vec<Limit>, Error> {
     let (qos, associations) = (slurm.load(Kind::Qos)?, slurm.load(Kind::Associations)?);
     let partitions = slurm.load(Kind::Partitions)?;
@@ -119,6 +122,7 @@ pub fn person_limits(
         mine_only: true,
         show_all: false,
         order: &Order::of(rules),
+        site,
     };
     Ok(limits(&Model::build(&replies, &asks), who, jobs, rules))
 }
@@ -139,6 +143,7 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
     let mut found = Found {
         limits: Vec::new(),
         licensed,
+        gpus: model.gpu_order.clone(),
     };
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
     for row in &model.rows {
