@@ -246,6 +246,28 @@ class PackageInfoTests(unittest.TestCase):
             self.assertEqual(measure("exit 0\n"), [])
             self.assertEqual(measure(plan + "exit 100\n"), [], "no plan, nothing known to be pending")
 
+    def test_a_package_dpkg_left_halfway_is_named(self):
+        audit = """cat <<'EOF'
+The following packages are only half configured, probably due to problems
+configuring them the first time.  The configuration should be retried using
+dpkg --configure <package> or the configure menu option in dselect:
+ zlib1g:amd64         compression library - runtime
+ grub-common          GRand Unified Bootloader (common files)
+
+EOF
+"""
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, "out")
+
+            def named(dpkg):
+                env = environment(Path(d, "bin"), Path(d, "state"), dpkg=dpkg)
+                subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+                text = (out / "os-updates.prom").read_text()
+                return re.findall(r'^os_updates_dpkg_problem_info\{package="(.*)"\} 1$', text, re.M)
+
+            self.assertEqual(named(audit), ["grub-common", "zlib1g:amd64"])
+            self.assertEqual(named("exit 0\n"), [])
+
     def test_every_installed_package_is_one_series_and_removed_ones_are_not(self):
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
@@ -325,7 +347,7 @@ class DnfTests(unittest.TestCase):
             self.assertEqual(pending_packages(text), ["openssl", "kernel-core", "vim"])
             self.assertIn("os_updates_apt_ok 1\n", text)
             self.assertNotIn("os_updates_lists_last_success_timestamp_seconds 0\n", text)
-            self.assertNotIn("os_updates_dpkg_problems", text, "a state rpm does not have")
+            self.assertNotIn("os_updates_dpkg_problem_info{", text, "a state rpm does not have")
 
     def test_a_repository_that_does_not_answer_is_not_nothing_pending(self):
         with tempfile.TemporaryDirectory() as d:

@@ -327,12 +327,12 @@ tests:
       - eval_time: 9m
         alertname: ChassisFault
         exp_alerts:
-          - exp_labels: {severity: critical, host: n1}
+          - exp_labels: {severity: critical, host: n1, part: cooling}
             exp_annotations:
               title: "Cooling or drive fault"
-              summary: "n1 reports a fault of its cooling or a drive"
-              description: "The server may overheat or lose data."
-              action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which."
+              summary: "n1 reports a fault of its cooling"
+              description: "The server may overheat."
+              action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say more."
               evidence: "Cooling ok: no. Drives ok: yes. Sensors not ok: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
 
@@ -3531,7 +3531,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               title: "Limits on new jobs not watched"
-              summary: "The program on ctl that says who may not submit jobs is too old"
+              summary: "submit-holds on ctl, which says who may not submit jobs, is too old"
               description: "If it stops, nobody is told."
               action: "Run playbooks/slurm-cluster/submit-holds.yml."
               evidence: "Last success: 0s ago. Services: no data. Host up for: no data."

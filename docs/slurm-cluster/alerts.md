@@ -2408,11 +2408,11 @@ Why: Intrusion is a latched security event, not a hardware failure: it stays set
 
 ### ChassisFault
 
-**Cooling or drive fault.** {host} reports a fault of its cooling or a drive (severity `critical`, after `2m`)
+**Cooling or drive fault.** {host} reports a fault of its {part} (severity `critical`, after `2m`)
 
-Effect: The server may overheat or lose data.
+Effect: The server may overheat. / It may lose data.
 
-To do: `ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which.
+To do: `ipmitool chassis status` and `ipmitool sel elist last 20` on the host say more.
 
 Evidence: Cooling ok, Drives ok, Sensors not ok.
 
@@ -2780,7 +2780,9 @@ Evidence: Services, Host up for.
 
 Effect: They count as used and are never cleaned up.
 
-To do: Make their folders readable by everyone, as shared data is public. `journalctl -u shared-data-watch` on the host names them.
+To do: Make every folder of the entries above readable by everyone, as shared data is public. The next scan of shared-data-watch then clears this.
+
+Evidence: Entries.
 
 Why: A directory the watch could not mark (root cannot read it there: its mode): the entry counts as opened at every rescan, so the cleanup never reaches it.
 
@@ -3144,7 +3146,7 @@ Evidence: Services, Host up for, Holds end at.
 
 ### SubmitHoldsMaxAgeNotReported
 
-**Limits on new jobs not watched.** The program on {host} that says who may not submit jobs is too old (severity `warning`, after `1h`)
+**Limits on new jobs not watched.** submit-holds on {host}, which says who may not submit jobs, is too old (severity `warning`, after `1h`)
 
 Effect: If it stops, nobody is told.
 

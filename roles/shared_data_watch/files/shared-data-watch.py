@@ -28,7 +28,7 @@ at every rescan. The state survives restarts in STATE; the textfile says it to P
   shared_data_watch_last_open_timestamp_seconds{entry="kind/name"}
   shared_data_watch_last_success_timestamp_seconds      each save
   shared_data_watch_marks                            directories marked
-  shared_data_watch_unmarked_entries                 entries with a directory unmarked
+  shared_data_watch_unmarked_info{entry}             1 for each entry with a directory unmarked
   shared_data_watch_overflows_total                  queue overflows since the start
 
 Python 3.9 or newer, standard library only: no cluster_tools import, so a release of that
@@ -310,10 +310,11 @@ class Watch:
             f'shared_data_watch_last_open_timestamp_seconds{{entry="{esc(e)}"}} {t}'
             for e, t in sorted(self.last.items())
         ]
+        lines.append("# TYPE shared_data_watch_unmarked_info gauge")
+        lines += [f'shared_data_watch_unmarked_info{{entry="{esc(e)}"}} 1' for e in sorted(self.unmarked)]
         for name, kind, value in (
             ("shared_data_watch_last_success_timestamp_seconds", "gauge", int(self.now())),
             ("shared_data_watch_marks", "gauge", len(self.marked)),
-            ("shared_data_watch_unmarked_entries", "gauge", len(self.unmarked)),
             ("shared_data_watch_overflows_total", "counter", self.overflows),
         ):
             lines += [f"# TYPE {name} {kind}", f"{name} {value}"]

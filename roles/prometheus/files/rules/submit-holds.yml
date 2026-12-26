@@ -34,7 +34,7 @@ groups:
         labels: {severity: warning}
         annotations:
           title: "Limits on new jobs not watched"
-          summary: "The program on {{ $labels.host }} that says who may not submit jobs is too old"
+          summary: "submit-holds on {{ $labels.host }}, which says who may not submit jobs, is too old"
           description: "If it stops, nobody is told."
           action: "Run playbooks/slurm-cluster/submit-holds.yml."
           # evidence: stale('submit-holds', 'submit_holds_last_success_timestamp_seconds')
