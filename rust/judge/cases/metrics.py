@@ -1,0 +1,350 @@
+"""metrics: what a cluster's jobs, nodes and defaults become, on the queue's recorded and
+made-up clusters, and with every figure of a job off its default."""
+
+import json
+import os
+import random
+
+import world
+from cases.sq import (
+    NOW,
+    REPLIES,
+    UNSET,
+    Case,
+    busy_cluster,
+    clusters,
+    drained_cluster,
+    edited,
+    made_up,
+    scene,
+    value,
+)
+
+# The queue's stand-in serves no partitions in text.
+SCONTROL = """[ -z "$FAKE_FAIL" ] || { echo "$FAKE_FAIL" >&2; exit 1; }
+[ -z "$FAKE_SLURM_SLEEP" ] || sleep "$FAKE_SLURM_SLEEP"
+case "$*" in *nodes*) exec cat "$FIXTURES/nodes.json";; *jobs*) exec cat "$FIXTURES/jobs.json";; *config*) exec cat "$FIXTURES/config.json";;
+*"show partition -o"*) exec cat "$FIXTURES/partitions.txt";; esac
+echo "unsupported call: $*" >&2; exit 1
+"""
+PARTITIONS = """PartitionName=big Nodes=n1 TotalNodes=1 JobDefaults=DefCpuPerGPU=12 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED
+PartitionName=small Nodes=n2 TotalNodes=1 JobDefaults=DefCpuPerGPU=8 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED
+PartitionName=whole Nodes=n4 TotalNodes=1 JobDefaults=DefCpuPerGPU=4,DefMemPerGPU=64000 MaxMemPerNode=UNLIMITED
+PartitionName=cpu Nodes=n3 TotalNodes=1 JobDefaults=(null) DefMemPerCPU=4320 MaxMemPerNode=UNLIMITED
+"""
+POLICY = {"gpu_jobs_use_defaults": True, "cpu_jobs_use_default_memory": True}
+
+
+def job(
+    number=1, state="RUNNING", partition="big", tres="cpu=96,mem=870G,node=1,gres/gpu=4,gres/gpu:x=4", **more
+):
+    return {"job_id": number, "name": "run", "user_name": "user1", "account": "lab", "partition": partition, "qos": "high", "job_state": [state], "state_reason": "None", "state_description": "", "nodes": "n1" if state == "RUNNING" else "",
+            "node_count": value(1), "cpus": value(4), "tres_req_str": tres, "tres_alloc_str": tres if state == "RUNNING" else "", "tres_per_node": "", "array_job_id": value(0), "array_task_id": UNSET, "array_task_string": "", "het_job_id": value(0),
+            "het_job_offset": value(0), "time_limit": value(60), "start_time": value(NOW - 5), "submit_time": value(NOW - 60), "priority": value(5), "tasks": value(1), "cpus_per_task": value(1), "cpus_per_tres": "", "licenses": "", "job_resources": None,
+            "gres_detail": ["gpu:x:4(IDX:0-3)"] if state == "RUNNING" else [], **more}  # fmt: skip
+
+
+def node(name, partition, gres="gpu:x:8", state=("MIXED",), threads=2, **more):
+    return {"name": name, "state": list(state), "partitions": [partition], "cpus": 192, "effective_cpus": 192, "alloc_cpus": 0, "real_memory": 64000, "alloc_memory": 0, "specialized_memory": 0, "threads": threads, "res_cores_per_gpu": 0, "gpu_spec": "",
+            "gres": gres, "gres_used": "", "tres": "", "tres_used": "", "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0), **more}  # fmt: skip
+
+
+NODES = [node("n1", "big"), node("n2", "small"), node("n3", "cpu", ""), node("n4", "whole", "gpu:y:8")]
+
+
+def cluster(jobs, nodes=None, partitions=PARTITIONS, select=("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE")):
+    """The files of a cluster's replies."""
+    meta = {"slurm": {"release": "26.05.6", "cluster": "made"}}
+    config = {"slurm_conf": {"SelectTypeParameters": list(select), "PreemptType": "", "PreemptMode": []}}
+    replies = {
+        "jobs": {"jobs": jobs},
+        "nodes": {"nodes": NODES if nodes is None else nodes},
+        "config": config,
+    }
+    files = {
+        f"slurm/{name}.json": json.dumps({"meta": meta, "errors": [], **data}, ensure_ascii=False)
+        for name, data in replies.items()
+    }
+    return {**files, "slurm/partitions.txt": partitions}
+
+
+def cases():
+    out = []
+
+    def add(
+        name, replies, args=("gpu.prom",), env=None, site=None, etc=None, ages=(100, 100), bare=False, **kw
+    ):
+        """REPLIES: files, or a directory of recorded ones; ETC the files of /etc/slurm, written
+        AGES seconds ago (slurm.conf, job_submit.lua)."""
+        etc = {"slurm.conf": "", **(etc or {})}
+        files = {
+            **({"slurm": replies} if not isinstance(replies, dict) else replies),
+            **{f"etc/slurm/{n}": t for n, t in etc.items() if t is not None},
+        }
+        if site is not None:
+            files["site.json"] = site if isinstance(site, str) else json.dumps(site)
+
+        def aged(top):
+            for file, age in zip(("slurm.conf", "job_submit.lua"), ages):
+                if (top / "etc/slurm" / file).exists():
+                    os.utime(top / "etc/slurm" / file, (NOW - age + 0.5, NOW - age + 0.5))
+
+        own = {"FIXTURES": "{dir}/slurm", "CLUSTER_TOOLS_SITE": "{dir}/site.json", **(env or {})}
+        spec = {
+            "mounts": {"/etc": "etc", "/run": "run"},
+            "dirs": ["etc/slurm", "run"],
+            "programs": {} if bare else {"scontrol": SCONTROL},
+        }
+        out.append(
+            Case(
+                name,
+                "metrics",
+                args,
+                own,
+                world.files(spec, **files),
+                fakes="",
+                through=world.THROUGH,
+                prepare=aged,
+                **kw,
+            )
+        )
+
+    busy, recorded = busy_cluster(), REPLIES / "slurm-26.05"
+    for args in ((), ("-h",), ("a", "b"), ("--max-age", "1500", "gpu.prom"), ("--max-age", "0", "gpu.prom"), ("--max-age", "5m", "gpu.prom"), ("--max-age",), ("--max-age", "5"), ("gpu.prom", "--max-age", "5"), ("--max-age=5", "gpu.prom"), ("--max-age", "007", "gpu.prom"),
+                 ("--max-age", "٣", "gpu.prom"), ("none/gpu.prom",), ("/proc/gpu.prom",)):  # fmt: skip
+        add(f"arguments {args}", busy, args)
+    policy = {"submit_policy": POLICY}
+    for name, replies in {
+        "busy": busy,
+        "recorded": recorded,
+        "drained": drained_cluster(),
+        "several": scene("several", clusters),
+    }.items():
+        add(name, replies)
+        whole = {f"slurm/{file.name}": file.read_bytes() for file in replies.glob("*.json")}
+        add(f"{name}, by a policy", {**whole, "slurm/partitions.txt": PARTITIONS}, site=policy)
+    for seed in range(50):
+        made = scene(f"made-{seed}", made_up(seed))
+        kinds = [p["name"] for p in json.loads((made / "partitions.json").read_text())["partitions"]]
+        r = random.Random(seed)
+        sizes = (
+            "(null)",
+            f"DefCpuPerGPU={r.randint(1, 16)}",
+            f"DefCpuPerGPU=4,DefMemPerGPU={r.randint(1, 9)}000",
+        )
+        lines = "".join(f"PartitionName={k} JobDefaults={r.choice(sizes)} DefMemPerCPU=4320\n" for k in kinds)
+        whole = {f"slurm/{file.name}": file.read_bytes() for file in made.glob("*.json")}
+        add(
+            f"made up {seed}", {**whole, "slurm/partitions.txt": lines}, site=r.choice((None, policy, policy))
+        )
+    failures(add, busy)
+    node_cases(add)
+    job_cases(add)
+    off_default(add)
+    # One that is no UTF-8 is a traceback, on what no site writes.
+    for name, conf in {"NVML": "AutoDetect=nvml\nNodeName=gpu[1-4] Name=gpu File=/dev/nvidia[0-7]\n", "in other letters": "autodetect = NVML  # found\n", "files alone": "Name=gpu File=/dev/nvidia0\n", "nothing": "", "off": "AutoDetect=off\n", "a comment": "#AutoDetect=nvml\n", "off after": "AutoDetect=nvml\nAutoDetect=off\n",
+                       "a node's own": "AutoDetect=nvml\nNodeName=gpu1 AutoDetect=off Name=gpu\n", "a node's own NVML": "AutoDetect=nvml\nNodeName=gpu1 AutoDetect=nvml Name=gpu\n", "within a word": "XAutoDetect=nvml\n", "after a dash": "x-AutoDetect=nvml\n", "no value": "AutoDetect=\n", "Korean": "가AutoDetect=nvml\n", "a node's name in a word": "xNodeName=a AutoDetect=nvml\n"}.items():  # fmt: skip
+        add(f"a gres.conf of {name}", busy, etc={"gres.conf": conf})
+    add(
+        "the gres.conf SLURM_CONF names",
+        {**cluster([job()]), "own/gres.conf": "AutoDetect=nvml"},
+        env={"SLURM_CONF": "own/slurm.conf"},
+    )
+    add("a gres.conf that is a directory", busy, etc={"gres.conf/x": ""})
+    add("another clock", busy, env={"JUDGE_NOW": str(NOW + 99999)})
+    return out
+
+
+def failures(add, busy):
+    add("Slurm fails", busy, env={"FAKE_FAIL": "slurm_load_jobs error: Unable to contact slurm controller"})
+    add("Slurm is silent", busy, env={"FAKE_SLURM_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
+    add("no Slurm client", busy, bare=True)
+    broken = {
+        "no JSON": {"jobs": "{not"},
+        "no jobs": {"jobs": lambda d: d.update(jobs=[])},
+        "no nodes": {"nodes": lambda d: d.update(nodes=[])},
+        "a missing field": {"nodes": lambda d: d["nodes"][0].pop("state")},
+        "an error": {"jobs": lambda d: d.update(errors=[{"description": "down"}])},
+    }
+    for name, edit in broken.items():
+        add(f"replies with {name}", scene(f"metrics-{name.replace(' ', '-')}", edited(busy, **edit)))
+    sites = {
+        "no policy": {},
+        "a policy of null": {"submit_policy": None},
+        "a policy of nothing": {"submit_policy": {}},
+        "a policy that is off": {"submit_policy": {"gpu_jobs_use_defaults": False}},
+        "no JSON": "{",
+        "for GPU jobs": {"submit_policy": {"gpu_jobs_use_defaults": True}},
+        "for CPU jobs": {"submit_policy": {"cpu_jobs_use_default_memory": 1}},
+    }
+    for name, site in sites.items():
+        add(
+            f"a site of {name}",
+            cluster(
+                [
+                    job(tres="cpu=9,mem=1G,gres/gpu=4,gres/gpu:x=4"),
+                    job(2, partition="cpu", tres="cpu=4,mem=100G"),
+                ]
+            ),
+            site=site,
+        )
+    add(
+        "no partitions",
+        {k: v for k, v in cluster([job()]).items() if "partitions" not in k},
+        site={"submit_policy": POLICY},
+        abrupt="a reply that is not there",
+    )
+
+
+def node_cases(add):
+    """Why a node is out, and its states."""
+    out_of = [("DOWN",), ("IDLE", "DRAIN"), ("MIXED", "DRAIN"), ("DOWN", "DRAIN"), ("ERROR",), ("FAIL",), ("UNKNOWN",), ("IDLE",), ("DOWN", "NOT_RESPONDING"), ("IDLE", "DRAIN", "REBOOT_REQUESTED"), ("DOWN", "REBOOT_ISSUED"), ("IDLE", "DRAIN", "MAINTENANCE"), ("IDLE", "MAINTENANCE"), ("DOWN", "POWERING_DOWN"),
+              ("IDLE", "POWERED_DOWN"), ("DOWN", "POWERING_UP"), (), ("FUTURE",), ("idle", "drain"), ("ALLOCATED", "COMPLETING", "DRAIN")]  # fmt: skip
+    add(
+        "nodes of every state",
+        cluster(
+            [],
+            [
+                node(f"n{i}", "big", state=s, reason="NHC: x", reason_changed_at=value(NOW - i))
+                for i, s in enumerate(out_of)
+            ],
+        ),
+    )
+    reasons = ("", "NHC: check_hw", "NHC", "NHCx", "Not responding", "Not responding [slurm@2026-12-01T00:00:00]", "Node unexpectedly rebooted", "reboot timed out", "batch job complete failure", "Kill task failed", "Prolog error", "Epilog error", "Duplicate jobid", "Low RealMemory (x)", "Low TmpDisk", "Low CPUs", "Low socket*core",
+               "Low spirits", "gres/gpu count reported lower than configured (7 < 8)", "\ngres/gpu count reported lower", "gpu-diag: failed", "gpu-diag:", "disk replaced by 김 " * 9, 'a "quote" \\ and\nline', "by hand : Not responding", "x" * 79 + "가나", "nhc: small", None)  # fmt: skip
+    for state in (("IDLE", "DRAIN"), ("DOWN",)):
+        add(
+            f"reasons of nodes that are {'+'.join(state)}",
+            cluster(
+                [],
+                [
+                    node(f"n{i}", "big", state=state, reason=reason, reason_changed_at=value(NOW - i))
+                    for i, reason in enumerate(reasons)
+                ],
+            ),
+        )
+    add(
+        "times of reasons",
+        cluster(
+            [],
+            [
+                node(f"n{i}", "big", state=("DOWN",), reason="x", reason_changed_at=at)
+                for i, at in enumerate((value(5), UNSET, 7, None, value(0)))
+            ],
+        ),
+    )
+    add(
+        "GRES of every form",
+        cluster(
+            [],
+            [
+                node(f"n{i}", "big", gres)
+                for i, gres in enumerate(
+                    (
+                        "",
+                        None,
+                        "gpu:2",
+                        "gpu:a:1,gpu:b:2(S:0-1)",
+                        "shard:4",
+                        "gpu:a:x",
+                        "gpu:가:1",
+                        "gpu:b:1,gpu:a:3",
+                        "gpu:0",
+                        "(null)",
+                    )
+                )
+            ],
+        ),
+    )
+
+
+def job_cases(add):
+    """What jobs hold, wait for, and can never have."""
+    held = [job(1, gres_detail=["gpu:a10:2(IDX:0-1)"]), job(2, nodes="n[2-3]", gres_detail=["gpu:a30:1(IDX:4)", "gpu:a30:1(IDX:0)"], array_job_id=value(9), array_task_id=value(3)), job(3, "COMPLETED", gres_detail=["gpu:a10:1(IDX:0)"], nodes="n1"), job(4, gres_detail=["gpu:2(IDX:0-1)"], user_name='a"b\\c', account="", qos=""),
+            job(5, gres_detail=[]), job(6, nodes="n1,n2", gres_detail=["gpu:x:1(IDX:0)"]), job(7, gres_detail=["gpu:x:4(IDX:N/A)"]), job(8, job_state=["RUNNING", "COMPLETING"]), job(9, "SUSPENDED", gres_detail=["gpu:x:1(IDX:1)"], nodes="n1"), job(10, het_job_id=value(10), het_job_offset=value(0)), job(11, partition=None, account=None, qos=None)]  # fmt: skip
+    add("jobs that hold", cluster(held))
+    waits = [
+        ("BadConstraints", 0),
+        ("BadConstraints", 300),
+        ("JobHeldUser", 0),
+        ("Priority", 0),
+        ("Resources", 5),
+    ]
+    waiting = [
+        job(i, "PENDING", state_reason=reason, priority=value(priority))
+        for i, (reason, priority) in enumerate(waits)
+    ]
+    waiting += [
+        job(20, "PENDING", array_job_id=value(20), array_task_string="1-10%2"),
+        job(
+            21,
+            "PENDING",
+            array_job_id=value(21),
+            array_task_string="1,5,9-12",
+            state_reason="BadConstraints",
+            priority=value(0),
+        ),
+        job(22, "PENDING", tres="cpu=4,mem=1G"),
+        job(23, "PENDING", state_reason="BadConstraints", priority=value(0), submit_time=UNSET),
+    ]
+    add("jobs that wait", cluster(waiting))
+
+
+def off_default(add):
+    """Each job against its partition's defaults."""
+    halved = "cpu=96,mem=435G,node=1,gres/gpu=4,gres/gpu:{}=4"
+    jobs = [job(1), job(2, tres="cpu=192,mem=1740G,gres/gpu=8,gres/gpu:x=8"), job(3, tres="cpu=64,mem=580G,gres/gpu=4,gres/gpu:x=4"), job(4, "PENDING", "big,small", "cpu=64,mem=580G,gres/gpu=4,gres/gpu:x=4"), job(5, partition="whole", tres="cpu=16,mem=128000M,gres/gpu=2,gres/gpu:y=2"), job(6, partition="cpu", tres="cpu=6,mem=25920M"),
+            job(7, "PENDING", "cpu", "cpu=2,mem=8640M"), job(8, tres="cpu=90,mem=870G,gres/gpu=4,gres/gpu:x=4", tasks=value(5)), job(9, partition="whole", tres=halved.format("z")), job(10, "PENDING", "whole", halved.format("z")), job(11, tres="cpu=32,mem=290G,gres/gpu=4,gres/gpu:x=4"), job(12, tres="cpu=192,mem=870G,gres/gpu=8,gres/gpu:x=8"),
+            job(13, partition="cpu", tres="cpu=4,mem=100G"), job(14, "PENDING", tres="cpu=16,mem=145G,gres/gpu=4,gres/gpu:x=4", cpus_per_tres="gpu:12"), job(15, "COMPLETED", tres="cpu=16,mem=145G,gres/gpu=4"), job(16, tres="cpu=16,mem=145G,gres/gpu=4", submit_time=value(NOW - 5000)), job(17, tres=""), job(18, partition="none", tres="cpu=4,mem=1G"),
+            job(19, partition="", tres="cpu=4,mem=1G,gres/gpu=1"), job(20, "PENDING", "cpu", "cpu=3,mem=1.5G", array_job_id=value(20), array_task_string="1-3"), job(21, tres="cpu=95,mem=861.3G,gres/gpu=4,gres/gpu:x=4"), job(22, tres="cpu=97,mem=879G,gres/gpu=4,gres/gpu:x=4")]  # fmt: skip
+    site = {"submit_policy": POLICY}
+    for name, select in {
+        "whole cores": ("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"),
+        "one thread": ("CR_CORE_MEMORY",),
+    }.items():
+        add(f"jobs off their default, {name}", cluster(jobs, select=select), site=site)
+    for ages in ((10000, 10000), (10000, 100), (59, 10000), (60, 10000), (61, 10000), (10000, 10)):
+        add(f"a policy written {ages} s ago", cluster(jobs), site=site, etc={"job_submit.lua": ""}, ages=ages)
+    add("no policy written", cluster(jobs), site=site, etc={"slurm.conf": None})
+    odd = "x\nPartitionName=\nPartitionName=big DefMemPerCPU=1 xDefMemPerCPU=7 DefMemPerCPU=9280\n  PartitionName=small MaxDefCpuPerGPU=3 DefCpuPerGPU=x\nName=PartitionName=cpu DefMemPerCPU=4320\nPartitionName=whole\n"
+    add("odd partitions", cluster(jobs, partitions=odd), site=site)
+    for seed in range(40):
+        r = random.Random(seed)
+        some = []
+        for n in range(r.randint(1, 30)):
+            gpus, cpus = r.choice((0, 1, 2, 4, 8)), r.choice((1, 2, 7, 8, 16, 24, 48, 96))
+            kind = r.choice(("x", "y", "z"))
+            tres = f"cpu={cpus},mem={r.choice((1, 4.22, 9, 58, 290, 435, 870))}G" + (
+                f",gres/gpu={gpus}" + (f",gres/gpu:{kind}={gpus}" if r.random() < 0.8 else "") if gpus else ""
+            )
+            parts = r.sample(("big", "small", "whole", "cpu"), r.randint(1, 3))
+            some.append(
+                job(
+                    n + 1,
+                    r.choice(("RUNNING", "PENDING")),
+                    ",".join(parts),
+                    tres,
+                    tasks=r.choice((value(1), value(3), UNSET)),
+                )
+            )
+        add(f"made up off default {seed}", cluster(some), site=site)
+
+
+BREAKS = [
+    ("slurm", "(abs(got - w), w)", "(abs(got - w), -w)"),
+    ("metrics", "if flags & PLANNED:", "if flags & PLANNED and not down:"),
+    ("metrics", 'reason.startswith("gpu-diag: ")', 'reason.startswith("gpu-diag")'),
+    ("metrics", 'r"NHC\\b|Not', 'r"NHC|Not'),
+    ("metrics", "REASON_LENGTH = 80", "REASON_LENGTH = 79"),
+    ("metrics", "MAX_AGE = 300", "MAX_AGE = 301"),
+    ("metrics", 'found = kind[1].lower() == "nvml"', "found = True"),
+    ("metrics", 'if kind and re.search(r"(?i)\\bNodeName\\s*=", line):', "if False:"),
+    ("metrics", 'for name in ("slurm.conf", "job_submit.lua"):', 'for name in ("slurm.conf",):'),
+    ("metrics", '(slurm.num(job.get("submit_time")) or 0) < since', '(slurm.num(job.get("submit_time")) or 0) <= since + 1'),
+    ("metrics", 'sorted(slurm.node_gpus(node.get("gres")).items())', 'slurm.node_gpus(node.get("gres")).items()'),
+    ("metrics", "sum(w[1] for w in waiting)", "sum(w[1] for w in waiting[:1])"),
+    ("metrics", '"cpu_jobs": bool(policy.get("cpu_jobs_use_default_memory"))', '"cpu_jobs": True'),
+    ("metrics", 'if not vocab.job_holds(job["job_state"]):', 'if "RUNNING" not in job["job_state"]:'),
+    ("slurm", "abs(got - near) <= near * 0.01", "abs(got - near) <= near * 0.02"),
+    ("slurm", "any(w - spare < cpus <= w for w in all_cpus)", "any(w == cpus for w in all_cpus)"),
+]  # fmt: skip

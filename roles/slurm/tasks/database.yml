@@ -1,6 +1,6 @@
 ---
-# The accounting database's server settings (defaults/main.yml slurm_db_server_settings):
-# written to the server's own drop-in, read at every start, and set in the running
+# The accounting database's server settings (defaults/main.yml slurm_db_server_settings),
+# written before the server's start (database-dropin.yml), are set here in the running
 # server where MariaDB allows it (SET GLOBAL), so a changed value takes effect at once
 # and no deploy restarts the database under slurmdbd. In MariaDB 10.11 every default is
 # dynamic (MariaDB's InnoDB system variables page: innodb_buffer_pool_size and
@@ -11,20 +11,6 @@
 # (roles/maintenance reboot_request: os_updates_reboot_required reports it, a
 # maintenance run reboots); one the server does not know stays in the drop-in only
 # (loose-).
-- name: Check the accounting database's setting names
-  ansible.builtin.assert:
-    that: _slurm_db_server.keys() | reject('match', '^[a-z0-9_]+$') | list | length == 0
-    fail_msg: "slurm_db_server_settings names server variables (lower case, digits, _): {{ _slurm_db_server.keys() | list }}"
-    quiet: true
-
-- name: Write the accounting database's settings
-  ansible.builtin.template:
-    src: etc/mysql/zz-deepops-slurm.cnf
-    dest: "{{ _slurm_db_dropin }}"
-    owner: root
-    group: root
-    mode: "0644"
-
 - name: Read the accounting database's settings as the server holds them
   ansible.mariadb.mariadb_query:
     login_user: root

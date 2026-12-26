@@ -220,10 +220,11 @@ check_shared_mount() {
     awk -v m="$mountpoint" '$1 !~ /^#/ && $2 == m { found = 1 } END { exit !found }' "$NHC_FSTAB" 2>/dev/null \
         || return 0
     timeout -s KILL "$NHC_MOUNT_ANSWER_SECONDS" stat -f "$mountpoint" >/dev/null 2>&1
-    if [ $? -eq 137 ]; then
+    # Timed out: 137 from GNU's timeout, 124 from the Rust one Ubuntu 26.04 has.
+    case $? in 124|137)
         die 1 "${FUNCNAME[0]}: $mountpoint: its file server does not answer"
         return 1
-    fi
+    esac
     check_file_test -d "$mountpoint/." && check_fs_mount_rw -f "$mountpoint"
 }
 

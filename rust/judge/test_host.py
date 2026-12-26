@@ -64,14 +64,14 @@ say([[s.st_uid, s.st_dev] for s in seen])
         self.assertEqual(self.used, [0, 1])
         self.assertEqual(self.python(code), [[st.st_uid, st.st_dev]] * 4)
 
-    def test_a_disk_of_a_number_and_the_time_of_a_change(self):
+    def test_a_disk_of_a_number_and_the_times_nobody_can_keep(self):
         path = self.dir / "x"
         path.write_text("")
         inode, written = path.stat().st_ino, path.stat().st_mtime
-        code = f"st = os.stat({str(path)!r}); say([os.major(st.st_dev), os.minor(st.st_dev), st.st_ctime, st.st_mtime])"
-        lines = (f"device\t{inode}\t8:300", f"changed\t{inode}\t1700000000")
-        self.assertEqual(self.python(code, *lines), [8, 300, 1700000000, written])
-        self.assertEqual(self.used, [0, 1])
+        code = f"st = os.stat({str(path)!r}); say([os.major(st.st_dev), os.minor(st.st_dev), st.st_ctime, st.st_atime, st.st_mtime])"
+        lines = (f"device\t{inode}\t8:300", f"changed\t{inode}\t1700000000", f"used\t{inode}\t1600000000")
+        self.assertEqual(self.python(code, *lines), [8, 300, 1700000000, 1600000000, written])
+        self.assertEqual(self.used, [0, 1, 2])
 
     def test_a_chown_is_written_down_and_never_made(self):
         for name in "abc":
@@ -92,6 +92,23 @@ say([here, int(child)])
         here = str(self.dir).encode()
         self.assertEqual((self.dir / "calls").read_bytes().split(b"\0\n")[:-1], [
             b"chown\0" + here + b"/a\x007\x008", b"chown\0b\x009\0-1", b"chown\0" + here + b"/c\0-1\x005"])  # fmt: skip
+
+    def test_a_real_chown_is_the_system_s_own(self):
+        for name in "ab":
+            (self.dir / name).touch()
+        said = self.python("""
+fd = os.open("a", os.O_RDONLY)
+def refused(uid, *args, **kwargs):
+    try: (os.fchown if args and isinstance(args[0], int) else os.chown)(*args, uid, -1, **kwargs)
+    except PermissionError: return True
+    return False
+say([refused(7, fd), refused(7, "b"), refused(os.getuid(), fd), refused(os.getuid(), "b"),
+     os.stat("a").st_uid == os.getuid()])
+""", "chown\treal")  # fmt: skip
+        # Nobody but root gives a file away, and nothing is written down of either.
+        self.assertEqual(said, [True, True, False, False, True])
+        self.assertFalse((self.dir / "calls").exists())
+        self.assertEqual(self.used, [0])
 
     def test_paths_read_from_elsewhere(self):
         (self.dir / "mounts").write_text("made up")

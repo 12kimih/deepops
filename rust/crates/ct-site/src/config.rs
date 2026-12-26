@@ -37,8 +37,9 @@ impl Kind {
             Kind::Text => "str",
             Kind::Flag => "bool",
             Kind::Whole => "int",
-            // BUG(port): a list that may be null is called a number too.
-            Kind::Number | Kind::NumberOrNull | Kind::ListOrNull => "number",
+            Kind::Number => "number",
+            Kind::NumberOrNull => "number or null",
+            Kind::ListOrNull => "list or null",
             Kind::Fraction => "float",
             Kind::List => "list",
             Kind::Map => "dict",

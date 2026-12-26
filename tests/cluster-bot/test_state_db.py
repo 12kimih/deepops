@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import state  # noqa: E402
@@ -128,6 +129,20 @@ class StateDatabase(unittest.TestCase):
         state.write(prefs, {"muted": ["bob"]}, mode=0o644)
         self.assertEqual(json.loads(prefs.read_text()), {"muted": ["bob"]})
         self.assertNotIn("prefs.json", self.rows() if self.table.exists() else {})
+
+    def test_a_document_that_cannot_be_written_is_named_and_stays(self):
+        """The error named no file, or the temporary one, which nobody finds."""
+        prefs = self.dir / "own" / "prefs.json"
+        state.write(prefs, {"a": 1})
+        for call in ("fsync", "replace"):
+            full = OSError(28, "No space left on device")
+            with mock.patch.object(os, call, side_effect=full), self.assertRaises(OSError) as error:
+                state.write(prefs, {"a": 2})
+            self.assertEqual(error.exception.filename, prefs, call)
+        self.assertEqual(
+            (json.loads(prefs.read_text()), os.listdir(prefs.parent)), ({"a": 1}, ["prefs.json"])
+        )
+        self.assertEqual(prefs.stat().st_mode & 0o777, 0o600)
 
     def test_names_must_be_one_each_and_the_database_plain(self):
         with self.assertRaises(ConfigError):

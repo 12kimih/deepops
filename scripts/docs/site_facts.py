@@ -1417,16 +1417,15 @@ def submit_policy(p):
     without a GPU type gets the default one, whether interactive jobs run at all, the most
     CPUs per GPU (0 any), and each switch of SUBMIT_RULES."""
     return {
-        "interactive_team_qos": bool(p.get("interactive_gpu_qos")),
-        "gpus_per_node": [int(n) for n in p.get("gpus_per_node") or []],
+        "interactive_team_qos": bool(p["interactive_gpu_qos"]),
+        "gpus_per_node": [int(n) for n in p["gpus_per_node"]],
         "gpus_by_partition": {
-            name: [int(n) for n in counts]
-            for name, counts in (p.get("gpus_per_node_by_partition") or {}).items()
+            name: [int(n) for n in counts] for name, counts in p["gpus_per_node_by_partition"].items()
         },
-        "gpu_type_defaulted": bool(p.get("default_gpu_type")),
-        "interactive_jobs": bool(p.get("interactive_jobs", True)),
-        "max_cpus_per_gpu": int(p.get("max_cpus_per_gpu") or 0),
-        **{rule: bool(p.get(rule)) for rule in SUBMIT_RULES},
+        "gpu_type_defaulted": bool(p["default_gpu_type"]),
+        "interactive_jobs": bool(p["interactive_jobs"]),
+        "max_cpus_per_gpu": int(p["max_cpus_per_gpu"]),
+        **{rule: bool(p[rule]) for rule in SUBMIT_RULES},
     }
 
 
@@ -1487,9 +1486,9 @@ def qos_table(config, parts, policy):
     hidden = admins_qos(config)
     shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
-    licenses = policy.get("qos_licenses") or {}
-    ladder = [str(t["qos"]) for t in policy.get("time_qos") or []]
-    limits = {str(t["qos"]): t.get("max") for t in policy.get("time_qos") or []}
+    licenses = policy["qos_licenses"]
+    ladder = [str(t["qos"]) for t in policy["time_qos"]]
+    limits = {str(t["qos"]): t.get("max") for t in policy["time_qos"]}
     caps = {}
     for q in every.values():
         for key, n in ((q or {}).get("max_tres_per_user") or {}).items():
@@ -1585,7 +1584,7 @@ def facts(config):
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
             "quota_increase": quota_increase(s),
             "ports_closed": "ingress_policy" in on,
-            **submit_policy(s.get("slurm_job_submit_policy") or {}),
+            **submit_policy(s["slurm_submit_policy"]),
             "max_submit_jobs": max_submit_jobs(config),
             "running_limits": running_limits(config),
             "accounting_known": bool(accounting_spec(config)),
@@ -1606,7 +1605,7 @@ def facts(config):
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
         "partitions": parts,
-        "qos": qos_table(config, parts, s.get("slurm_job_submit_policy") or {}),
+        "qos": qos_table(config, parts, s["slurm_submit_policy"]),
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")}
         if slack

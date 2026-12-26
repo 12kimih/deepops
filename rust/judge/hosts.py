@@ -1,0 +1,126 @@
+"""A made-up host for the cases of the programs that look at one (judge/world.py makes it):
+its /proc, /etc, /sys, /run and /var, its accounts and its processes.
+
+    h = Host()
+    pid = h.real(uid=2001, comm="python", age=600)      a process that can be ended
+    h.process(900, uid=0, comm="sshd")                  one only /proc tells of
+    Case("a name", "host_evidence", ("/etc/he.json",), **h.case())
+
+Python 3.9 or newer, standard library only.
+"""
+
+import json
+
+import world
+
+UPTIME = 500000.25  # seconds since the boot when a run starts
+TICKS = 100  # of a clock a second, sysconf(SC_CLK_TCK) wherever this runs
+ACCOUNTS = """root:x:0:0:root:/root:/bin/bash
+daemon:x:2:2:daemon:/sbin:/sbin/nologin
+sshd:x:74:74::/usr/share/empty.sshd:/sbin/nologin
+slurm:x:22078:22078::/home/slurm:/sbin/nologin
+user1:x:2001:2001::/home/user1:/bin/bash
+user2:x:2002:2002::/home/user2/:/bin/bash
+user3:x:2003:2003::/run/homes/user3:/bin/bash
+admin1:x:2004:2004::/home/admin1:/bin/bash
+nobody:x:65534:65534::/:/sbin/nologin
+"""
+JOB = "0::/system.slice/slurmstepd.scope/job_7/step_0/user/task_0"
+WAITING = "0::/system.slice/slurmstepd.scope/system"
+SERVICE = "0::/system.slice/nvidia-dcgm.service"
+
+
+def login(uid, session="3"):
+    return f"0::/user.slice/user-{uid}.slice/session-{session}.scope"
+
+
+def manager(uid, unit="init.scope"):
+    return f"0::/user.slice/user-{uid}.slice/user@{uid}.service/{unit}"
+
+
+class Host:
+    def __init__(self, uptime=UPTIME):
+        self.uptime = uptime
+        self.spec = {
+            "uptime": uptime,
+            "mounts": {"/etc": "etc", "/proc": "proc", "/sys": "sys", "/run": "run", "/var": "var"},
+            "dirs": ["proc/net", "sys/fs/cgroup", "run/prom", "var/lib", "var/log"],
+            "links": {}, "modes": {}, "processes": [], "programs": {}, "series": {}, "sockets": {}, "udp": {},
+        }  # fmt: skip
+        self.files = {
+            "etc/passwd": ACCOUNTS,
+            "etc/group": "root:x:0:\n",
+            "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
+            "etc/login.defs": "UID_MIN 1000\nUID_MAX 60000\n",
+            "proc/uptime": f"{uptime} 1.00\n",
+        }
+
+    def put(self, path, content):
+        """CONTENT in the file PATH: a text, bytes or a value written as JSON."""
+        self.files[path] = content if isinstance(content, (str, bytes)) else json.dumps(content)
+
+    def link(self, path, target):
+        self.spec["links"][path] = target
+
+    def program(self, name, script):
+        self.spec["programs"][name] = script
+
+    def real(self, term="die", end="gone", **what):
+        """A real process, told of in /proc as WHAT says (process()); its pid."""
+        self.spec["processes"].append({"term": term, "end": end})
+        pid = len(self.spec["processes"]) + 1
+        self.process(pid, **what)
+        return pid
+
+    def process(self, pid, uid=2001, comm="python", cgroup=None, state="S", ppid=1, tty=0, session=None, cpu=0,
+                age=6000.0, start=None, exe=None, argv=None, cwd=None, fds=(), io=None, ids=None, task=None):  # fmt: skip
+        """The files /proc/PID has; the key ("pid:start") a rule knows it by. TASK: {tid:
+        (state, stack)} of its threads."""
+        d = f"proc/{pid}"
+        start = int((self.uptime - age) * TICKS) if start is None else start
+        rest = [state, ppid, pid, pid if session is None else session, tty, -1, 0, 0, 0, 0, 0, int(cpu * TICKS), 0, 0,
+                0, 20, 0, 1, 0, start, 0, 0]  # fmt: skip
+        raw = comm if isinstance(comm, bytes) else comm.encode()
+        self.put(f"{d}/stat", b"%d (%s) " % (pid, raw) + " ".join(map(str, rest)).encode() + b"\n")
+        self.put(f"{d}/comm", raw + b"\n")
+        said = "\t".join(map(str, ids or [uid] * 4))
+        shown = raw.replace(b"\\", b"\\\\").replace(b"\n", b"\\n")  # as the kernel has it in status alone
+        self.put(f"{d}/status", b"Name:\t%s\nUmask:\t0022\nState:\t%s (x)\n" % (shown, state.encode())
+                 + f"Pid:\t{pid}\nPPid:\t{ppid}\nUid:\t{said}\nGid:\t{said}\n".encode())  # fmt: skip
+        self.put(f"{d}/cgroup", (login(uid) if cgroup is None else cgroup) + "\n")
+        words = [comm if isinstance(comm, str) else "x"] if argv is None else argv
+        self.put(f"{d}/cmdline", "".join(w + "\0" for w in words))
+        if exe:
+            self.link(f"{d}/exe", exe)
+        if cwd:
+            self.link(f"{d}/cwd", cwd)
+        self.spec["dirs"].append(f"{d}/fd")
+        for number, target in enumerate(fds):
+            self.link(f"{d}/fd/{number}", target)
+        if io is not None:
+            self.put(f"{d}/io", f"rchar: 1\nwchar: 1\nread_bytes: {io}\nwrite_bytes: 0\n")
+        for tid, (how, stack) in (task or {}).items():
+            self.put(f"{d}/task/{tid}/stat", f"{tid} (a (b) c) {how} 1 0 0 0 -1 0 0 0\n")
+            self.put(f"{d}/task/{tid}/stack", stack)
+            self.put(f"{d}/task/{tid}/status", f"Name:\tx\nUid:\t{said}\n")
+        return f"{pid}:{start}"
+
+    def key(self, pid, age=6000.0):
+        return f"{pid}:{int((self.uptime - age) * TICKS)}"
+
+    def thread(self, pid, comm, stack, state="S"):
+        """A kernel thread with its stack."""
+        self.put(f"proc/{pid}/comm", comm + "\n")
+        self.put(f"proc/{pid}/stat", f"{pid} ({comm}) {state} 2 0 0 0 -1 2129984 0 0\n")
+        self.put(f"proc/{pid}/stack", stack)
+
+    def changes(self, path, *texts):
+        """The file PATH says each of TEXTS in turn, one a reading."""
+        self.files.pop(path, None)
+        self.spec["series"][path] = list(texts)
+
+    def case(self, **more):
+        spec = {k: v for k, v in self.spec.items() if v}
+        env = {"JUDGE_UPTIME": str(self.uptime), **more.pop("env", {})}
+        files = world.files(spec, **self.files)
+        return {"files": files, "through": world.THROUGH, "fakes": "", "env": env, **more}

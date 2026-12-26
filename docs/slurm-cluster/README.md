@@ -163,15 +163,14 @@ differs from the settings. The controller refuses a `slurm.conf` without
 
 Optional submit-time routing (e.g. GPU jobs to per-GPU-type partitions) is available
 by setting `slurm_job_submit_plugins: "lua"` and the site's `slurm_job_submit_policy`
-(see `config.example/group_vars/slurm-cluster.yml`). The role renders
+(see `config.example/group_vars/slurm-cluster.yml`), which names only what differs from
+`slurm_job_submit_policy_defaults` (`roles/slurm_paths`). The role renders
 `roles/slurm/templates/etc/slurm/job_submit.lua.j2` from it: it routes by GPU type and
 sends CPU-only jobs to a CPU partition; optionally it also pins GPU jobs to every
 partition of their type (`force_gpu_partition`), sizes them by the partition defaults
 alone (`gpu_jobs_use_defaults`: CPU options dropped, memory options rejected, at most
-one task per GPU, and a job naming more than one task a node given each task its GPUs'
-share of the partition's `DefCpuPerGPU` as `--cpus-per-task`, which Slurm would otherwise
-count in CPUs rather than whole cores, and `srun` in its batch script with it; one task a
-node keeps each partition's own defaults where a core holds one CPU), gives CPU-only jobs the partition's memory per CPU alone
+one task per GPU; the same GPUs bring the same CPUs and memory however the job is written,
+below), gives CPU-only jobs the partition's memory per CPU alone
 (`cpu_jobs_use_default_memory`: they choose their CPUs, memory options are rejected) and keeps interactive GPU sessions on a QoS matching
 one of `interactive_gpu_qos`. Where GPU jobs size themselves, `max_cpus_per_gpu` caps
 their CPUs; `interactive_jobs: false` refuses every `srun` and `salloc` outside a batch
@@ -206,6 +205,22 @@ several (`gpu_partitions` lists it under each): a request that names its type pa
 one that does not is refused with the types, also when the job names no partition and
 Slurm's default one is such. What the policy notes about a job it
 changed reaches the user only when it accepts the job.
+
+How a GPU job gets its share under `gpu_jobs_use_defaults` depends on the nodes. Where a
+core holds one CPU, the policy sets no CPUs and no memory: Slurm gives them by the
+partition the job starts in, so a type's partitions may differ (`DefCpuPerGPU` 8 on one, 10
+on another) and a job offered to both gets each one's own. Its GPUs and tasks are said per
+node, as Slurm reads other forms differently. An `srun` rank gets its part of the job's CPUs
+from the task prolog (`task-prolog.d/40-rank-cpus`), which sets `SLURM_CPUS_PER_TASK` in the
+batch script of a job of several tasks a node; a session (`salloc`, `srun` outside a batch
+job) has none, so its ranks share the job's CPUs unless its `srun` names `-c`. Where a core
+holds two (`CR_ONE_TASK_PER_CORE`), Slurm counts `DefCpuPerGPU` and memory per CPU otherwise
+for a job that names tasks, so the policy works out the share itself, once, as
+`--cpus-per-task` and memory per CPU; the role refuses partitions of one type that bring its
+GPUs different shares there. On both, the task prolog clears the CPU options the policy
+dropped from the batch script's environment, so the nodes have that part before the
+controller has the policy (`roles/slurm/tasks/job_scripts.yml`).
+
 root's jobs (the GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
 on the result. A site's own Lua file still works: point `slurm_job_submit_template` at
@@ -234,7 +249,7 @@ For more information, see the [prolog/epilog documentation](slurm-prolog-epilog/
 
 The prolog, the epilog and the task prolog are deployed as one set: either tag,
 `--tags prolog` or `--tags epilog`, installs all of them with the libraries they share
-(`roles/slurm/tasks/prolog_epilog.yml`, `compute.yml`), since a part of one counts on
+(`roles/slurm/tasks/job_scripts.yml`, `prolog_epilog.yml`), since a part of one counts on
 what a part of the other does. `tests/slurm-prolog-tags` refuses a task that carries
 only one of the two.
 
@@ -348,6 +363,9 @@ slurm_enable_rsyslog_client: false
 ```
 
 For more information about our syslog forwarding functionality, please see the [centralized syslog guide](../misc/syslog.md).
+
+Administrators can search every host's lines in Grafana: [Log search](log-search.md)
+(`slurm_enable_log_search`, off by default).
 
 ## Configuring shared filesystems
 

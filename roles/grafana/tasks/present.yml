@@ -52,6 +52,28 @@
     component_record_action: begin
     component_record_items: "{{ grafana_items }}"
 
+# What the sign-in below names, as Grafana's database has it now: none before the first run.
+- name: Look up the logs' organisation
+  ansible.builtin.include_tasks:
+    file: logs_org.yml
+    apply:
+      tags: [people]
+  vars:
+    grafana_logs_org_state: query
+  when: _grafana_logs_enabled | bool
+  tags: [people]
+
+- name: Fetch the logs' data source plugin
+  ansible.builtin.include_role:
+    name: download
+  vars:
+    download_url: "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v{{ grafana_logs_plugin_version }}/{{ _grafana_logs_plugin_archive }}"
+    download_checksum: "{{ grafana_logs_plugin_checksums[grafana_logs_plugin_version] | default('') }}"
+    download_dest: "{{ deepops_cache_dir }}/{{ _grafana_logs_plugin_archive }}"
+    download_unpack: "{{ _grafana_logs_plugin_unpacked }}"
+    download_strip: 2  # ./victoriametrics-logs-datasource/
+  when: _grafana_logs_enabled | bool
+
 - name: Pull the image
   ansible.builtin.include_role:
     name: container_image
@@ -105,14 +127,15 @@
     local_accounts: "{{ _grafana_accounts }}"
     local_accounts_groups: "{{ _grafana_groups }}"
 
+# With the logs' plugin mounted under it, plugins too: Docker would make it root's, and
+# Grafana could install none of its own there.
 - name: Create data dirs
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
     owner: "{{ grafana_user_id }}"
     mode: "0755"
-  loop:
-    - "{{ grafana_data_dir }}"
+  loop: "{{ [grafana_data_dir] + ([grafana_data_dir ~ '/plugins'] if _grafana_logs_enabled | bool else []) }}"
 
 # Before the provider config and the restart: Grafana starts with every file in place,
 # so a changed provider path never leaves it without the dashboards. A file picked up
@@ -238,6 +261,7 @@
         group: root
         mode: "0640"
       notify: Restart grafana
+      tags: [people]
 
 - name: Remove the directory's sign-in
   ansible.builtin.file:
@@ -255,9 +279,7 @@
       description: Grafana
       image: "{{ grafana_container }}"
       options: [--network host]
-      mounts:
-        - {src: "{{ grafana_config_dir }}", dst: /etc/grafana, readonly: true}
-        - {src: "{{ grafana_data_dir }}", dst: /var/lib/grafana}
+      mounts: "{{ _grafana_mounts }}"
       state: "{{ grafana_service_state }}"
       enabled: "{{ grafana_service_enabled }}"
       notify: [Restart grafana]
@@ -284,6 +306,30 @@
     stdin: "{{ grafana_cfg_pass }}"
   no_log: true
   when: grafana_service_state != "stopped" and (grafana_login.status | default(200)) == 401
+
+# The organisation, its members, data source and dashboard. Its number is in the sign-in's
+# files, which Grafana reads as it starts: made in this run, they are written again.
+- name: Keep the logs to the administrators
+  ansible.builtin.include_tasks:
+    file: logs_org.yml
+    apply:
+      tags: [people]
+  vars:
+    grafana_logs_org_state: "{{ 'present' if _grafana_logs_enabled | bool else 'absent' }}"
+  when: grafana_service_state != "stopped"
+  tags: [people]
+
+- name: Sign the administrators in to the organisation made now
+  ansible.builtin.template:
+    src: ldap.toml.j2
+    dest: "{{ grafana_config_dir }}/ldap.toml"
+    owner: root
+    group: root
+    mode: "0640"
+  diff: false  # the file holds a secret; --diff would print it
+  notify: Restart grafana
+  when: grafana_ldap_enabled | bool and _grafana_logs_enabled | bool
+  tags: [people]
 
 # Earlier layouts kept the provisioned dashboards in the data directory. Removed only
 # after the restart above loaded the provider on grafana_dashboards_dir: while the old

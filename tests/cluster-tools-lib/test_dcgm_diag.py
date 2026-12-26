@@ -83,6 +83,12 @@ class Runs(unittest.TestCase):
         dd.diag("", 2, False, run)
         self.assertFalse([c for c in calls if c[0] == "nvidia-smi" or "-p" in c])
 
+    def test_a_limit_of_no_number_leaves_dcgms_own_target(self):
+        for limit in ("nan", "inf", "[N/A]", ""):
+            with self.subTest(limit=limit):
+                listing = f"Model A, 400\nModel A, {limit}\nModel B, 300\n"
+                self.assertEqual(dd.power_limits(listing), {"Model B": 300})
+
     def test_a_failed_run_is_the_exit_status_and_json_holds_each_run(self):
         calls, run = self.runner([(0, '{"tests": []}', ""), (226, "not json", "")])
         status, out = dd.diag("", 2, True, run)

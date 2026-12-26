@@ -19,6 +19,7 @@ fail2ban_socket_unit: fail2ban.socket
 #             where the targeted policy is installed.
 fail2ban_platform_config:
   ubuntu-24.04: {packages: [fail2ban], deb: true}
+  ubuntu-26.04: {packages: [fail2ban], deb: true}
   rocky-9: {packages: [fail2ban-server]}
   rocky-10: {packages: [fail2ban-server]}
 fail2ban_platform: "{{ fail2ban_platform_config[ansible_facts | platform(deepops_platforms)] }}"

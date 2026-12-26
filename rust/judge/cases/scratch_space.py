@@ -724,6 +724,15 @@ def names():
     found.append(purge("odd names, used meanwhile", used, state={"version": 3, "mode": "enforce", "due": {p: {**e, "bytes": 1} for p, e in state_of(True)["due"].items()}},
                        files={"answers/scontrol": f"{touch} scratch/alice/*/* scratch/alice/.[!.]*/*\necho '{reply(())}'\n"}))  # fmt: skip
 
+    nested = Tree(
+        *((b"alice/top/" + name + b"/f", 70) for name in (b"new\nline", b"cr\rx")), ("alice/live", 1)
+    )
+    for last in ("new\nline", "cr\rx"):
+        # Only one of them is used, so that whichever is read first the reason names this one.
+        command = f"/usr/bin/touch -d @{NOW} $'scratch/alice/top/{last.encode('unicode_escape').decode()}/f'"
+        found.append(purge(f"odd names, {last!r} used deep in a unit", nested, state=plan(("alice/top", 2, 2, dict(FOLDER))),
+                           files={"answers/scontrol": f"{command}\necho '{reply(())}'\n"}))  # fmt: skip
+
     def deep(levels):
         def then(at):
             fd = os.open(at / "scratch/alice", os.O_RDONLY)
@@ -969,6 +978,11 @@ def made_up():
 
 
 BREAKS = [
+    ("config", '"null" if k is type(None) else k.__name__', "k.__name__"),
+    ("scratch_space", '(cfg[key].rstrip("/") for key in', "(cfg[key] for key in"),
+    ("scratch_space", 'return f"{escape(name)}/{why}"', 'return f"{name}/{why}"'),
+    ("scratch_space", "x7f-\\x9f\\u2028", "x7f-\\x9f"),
+    ("scratch_space", '"\\r": "r"}', "}"),
     ("scratch_space", 'if (st.st_dev, st.st_ino, st.st_uid) != tuple(entry["ident"]):', "if False:"),
     ("scratch_space", "why = _tree(dfd, st.st_dev, judge, remove=False)", "why = None"),
     ("scratch_space", "dfd = cleanup.open_dir(name, os.O_NOFOLLOW, dir_fd=fd)", "dfd = cleanup.open_dir(name, 0, dir_fd=fd)"),
@@ -995,7 +1009,6 @@ BREAKS = [
     ("scratch_space", "if st.st_dev != dev:\n            return f", "if False:\n            return f"),
     ("scratch_space", "if parts[0] in", "if False and parts[0] in"),
     ("scratch_space", "d not in keep and os.path.dirname(d) != cfg[\"projects\"] and", "d not in keep and"),
-    ("scratch_space", '.replace("\\t", "\\\\t")', ""),
     ("scratch_space", "sorted(members[folder] & busy)", "[]"),
     ("scratch_space", 'mode=0o600\n    )\n    if cfg.get("removed")', 'mode=0o644\n    )\n    if cfg.get("removed")'),
     ("scratch_space", "    if check:\n        return\n", ""),

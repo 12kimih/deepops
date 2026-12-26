@@ -3,6 +3,8 @@ filesystems, from a stand-in bpftrace that prints what the role's program prints
 maps in text, then the end marker), over a cgroup tree of real directories (their inode
 numbers are the cgroup ids the program keys by)."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -135,6 +137,12 @@ class Parse(unittest.TestCase):
                 fs_usage.mounts(h.cfg()["mountinfo"], ["gpfs"]), {"0:52": ("/gpfs/home", "gpfs")}
             )
 
+    def test_a_mount_whose_path_the_kernel_escapes(self):
+        with tempfile.TemporaryDirectory() as d:
+            table = Path(d, "mountinfo")
+            table.write_text("40 29 0:52 / /a\\040b\\011c\\134d rw - gpfs data rw\n")
+            self.assertEqual(fs_usage.mounts(str(table), ["gpfs"]), {"0:52": ("/a b\tc\\d", "gpfs")})
+
     def test_level_is_the_job_directory_under_slurms_scope(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(fs_usage.level(Host(d).cg), 3)
@@ -148,6 +156,9 @@ class Parse(unittest.TestCase):
                 path.write_text(json.dumps(cfg))
                 with self.assertRaises(fs_usage.config.ConfigError, msg=bad):
                     fs_usage.load_config(str(path))
+            path.write_text(json.dumps({**host.cfg(), "stall_seconds": 0}))
+            with self.assertRaisesRegex(fs_usage.config.ConfigError, "stall_seconds"):
+                fs_usage.load_config(str(path))
             path.write_text(json.dumps({**host.cfg(), "filesystems": ["gpfs", "lustre", "nfs", "nfs4"]}))
             self.assertEqual(
                 fs_usage.magics(fs_usage.load_config(str(path))["filesystems"]),
@@ -190,6 +201,13 @@ class Run(unittest.TestCase):
         )
         self.assertIn("fs_usage_up 1", last)
         self.assertFalse(Path(h.cfg()["textfile"]).exists(), "no frozen counts once it stopped")
+
+    def test_slurm_that_does_not_answer_is_told_by_this_program(self):
+        self.h.program([[lines(self.h.ids())]])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            run(self.h, scontrol="/nonexistent/scontrol")
+        self.assertIn("fs-usage: /nonexistent/scontrol listpids:", err.getvalue())
+        self.assertNotIn("io-usage", err.getvalue())
 
     def test_the_totals_go_on_across_the_programs_restarts(self):
         h = self.h

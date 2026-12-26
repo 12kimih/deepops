@@ -2,8 +2,8 @@
 # The toolkit in its tree with the platform's own compat package unpacked into it (a deb
 # on the Debian family, the RHEL release's RPM on the RHEL family), nothing of it
 # host-wide, and its module as a user meets it: the default, nvcc on the path, the
-# compat libraries first. On the RHEL family a toolkit NVIDIA does not ship for the
-# release is refused before anything is downloaded.
+# compat libraries first. A toolkit NVIDIA does not ship for the platform is refused before
+# anything is downloaded, everywhere but on Ubuntu 24.04, which is offered every release.
 - name: Verify
   hosts: all
   become: true
@@ -61,8 +61,8 @@
           {{ '_amd64\.deb' if ansible_facts.os_family == 'Debian'
              else '\.el' ~ ansible_facts.distribution_major_version ~ '\.x86_64\.rpm' }}
 
-    - name: A toolkit NVIDIA does not ship for the RHEL release is refused
-      when: ansible_facts.os_family == "RedHat"
+    - name: A toolkit NVIDIA does not ship for the platform is refused
+      when: ansible_facts.distribution_version != '24.04'
       block:
         - name: Apply the role with a toolkit shipped nowhere
           ansible.builtin.include_role:
@@ -75,13 +75,16 @@
 
         - name: Never reached
           ansible.builtin.fail:
-            msg: the role went on with a toolkit NVIDIA does not ship for this release
+            msg: the role went on with a toolkit NVIDIA does not ship for this platform
       rescue:
         - name: Check the refusal stopped it
           ansible.builtin.assert:
             that:
               - ansible_failed_task.name == "Refuse toolkits NVIDIA does not ship for this platform"
-              - _msg is search('NVIDIA ships no CUDA 13\.5\.1 for rhel' ~ ansible_facts.distribution_major_version)
+              - _msg is search('NVIDIA ships no CUDA 13\.5\.1 for ' ~ _repository)
             fail_msg: "{{ ansible_failed_task.name }}: {{ _msg }}"
           vars:
+            _repository: >-
+              {{ 'rhel' ~ ansible_facts.distribution_major_version if ansible_facts.os_family == 'RedHat'
+                 else 'ubuntu' ~ (ansible_facts.distribution_version | replace('.', '')) }}
             _msg: "{{ ansible_failed_result.results | default([ansible_failed_result]) | map(attribute='msg') | join(' ') }}"

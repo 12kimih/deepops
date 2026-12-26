@@ -81,8 +81,8 @@ groups:
           description: >-
             `systemctl status maintenance-window.timer maintenance-window.service` and
             `journalctl -u maintenance-window` on {{ $labels.host }}. People were told of
-            this window: run it (`maintenance-window <config> works`) or move it in the
-            schedule and say so.
+            this window: run it before its end (`maintenance-window <config> works`) or
+            move it in the schedule and say so.
           # evidence: fact("The start was {value:time}"); units('maintenance-window'); booted()
           evidence: "The start was {{ $value | humanizeTimestamp }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(maintenance-window)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # A run ended in a state nobody can vouch for, or logins could not be proven: the

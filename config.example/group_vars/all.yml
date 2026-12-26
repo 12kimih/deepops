@@ -205,6 +205,8 @@
 # password beside it only with the recovery password (break_glass_password).
 #sshd_door_methods: [publickey]
 #sshd_per_source_max_startups: 10
+# Never refused by sshd's own penalties for failed logins (OpenSSH 9.8 and later): []: nobody.
+#sshd_penalty_exempt_sources: "{{ cluster_trusted_sources }}"
 #sshd_settings: {}  # e.g. {LoginGraceTime: 20}
 # Settings for some connections only (Match blocks), after the role's own:
 #sshd_match: []

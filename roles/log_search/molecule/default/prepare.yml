@@ -1,0 +1,26 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Ensure apt cache is updated
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts.distribution == "Ubuntu"
+
+    - name: Create its directory
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        mode: "0755"
+
+    - name: Install the stand-in VictoriaLogs
+      ansible.builtin.copy:
+        src: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/../../tests/lib/fake_victorialogs.py"
+        dest: /usr/local/libexec/fake_victorialogs.py
+        mode: "0644"
+
+    - name: Run it
+      ansible.builtin.command:
+        argv: [systemd-run, --unit, fake-victorialogs, "{{ ansible_facts.python.executable }}", /usr/local/libexec/fake_victorialogs.py, "9428", molecule-only]
+      changed_when: true

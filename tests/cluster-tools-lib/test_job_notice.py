@@ -168,6 +168,18 @@ class JobNotice(unittest.TestCase):
         self.assertEqual(self.run_notice("alice"), 0)
         self.assertEqual(FakeSlack.calls, [])
 
+    def test_a_job_whose_reply_slack_refused_comes_with_the_next(self):
+        for i in range(15):
+            self.run_notice("alice", env=dict(ENV, SLURM_JOB_ID=str(i)), now=1000 + i)
+        with mock.patch.object(
+            FakeSlack, "post", side_effect=jn.SlackError("chat.postMessage", "ratelimited")
+        ):
+            self.run_notice("alice", env=dict(ENV, SLURM_JOB_ID="15"), now=1015)
+        self.run_notice("alice", env=dict(ENV, SLURM_JOB_ID="16"), now=1016)
+        reply = [c for c in FakeSlack.calls if c[0] == "post"][-1]
+        for i in (15, 16):
+            self.assertIn(f"`{i}` train", reply[2])
+
     def test_a_long_burst_keeps_every_job_the_rest_in_the_thread(self):
         """Past 15 jobs the oldest were cut ("앞의 N건 생략"): every job stays, the first 15
         in the DM, each next 15 a reply in its thread."""

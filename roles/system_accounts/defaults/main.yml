@@ -59,6 +59,14 @@ system_accounts_declared:
     comment: User path check
     groups: [cluster-metrics]  # its result
 
+  # VictoriaLogs (roles/log_search): owns the index of every host's log lines, which
+  # nothing else on the host may read.
+  victoria-logs:
+    uid: 22086
+    home: /var/lib/victoria-logs
+    create_home: false
+    comment: VictoriaLogs
+
 # Groups several service accounts share, each with a GID fixed like theirs (none is a
 # person's: roles/people refuses a roster ID taken here). An account joins one through
 # its own declaration above (groups), so the role that creates the account adds it.

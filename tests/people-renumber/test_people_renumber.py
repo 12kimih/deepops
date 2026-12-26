@@ -11,7 +11,9 @@ import struct
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -93,12 +95,51 @@ class Plan(unittest.TestCase):
         self.assertTrue(any("overlaps root's" in why for why in pr.plan(cfg, LINES)["refused"]))
 
     def test_rewritten_files(self):
-        new = pr.rewritten(LINES, pr.plan(CFG, LINES))
+        new = pr.rewritten(LINES, pr.plan(CFG, LINES), CFG["subids"])
         self.assertIn("alice:x:1002:1002::/home/alice:/bin/bash", new["passwd"])
         self.assertIn("bob:x:1001:1001::/home/bob:/bin/bash", new["passwd"])
         self.assertIn("svc:x:22078:22078::/local/svc:/usr/sbin/nologin", new["passwd"])
         self.assertIn("sudo:x:27:alice", new["group"])
         self.assertEqual(new["subuid"], ["alice:165536:65536", "bob:100000:65536", "root:1000000:65536"])
+
+    def test_a_range_is_its_owners_not_whatever_starts_where_it_did(self):
+        lines = dict(LINES, subuid=["alice:100000:65536", "guest:100000:10"])
+        cfg = dict(CFG, subids={"alice": {"start": 700000, "count": 65536}})
+        new = pr.rewritten(lines, pr.plan(cfg, lines), cfg["subids"])
+        self.assertEqual(new["subuid"], ["alice:700000:65536", "guest:100000:10"])
+
+    def test_a_smaller_range_grows_once_and_moves_no_number(self):
+        """Its line kept its own count, so each plan found the same move again and the
+        playbook, which asks for an empty one at its end, never passed."""
+        cfg = dict(CFG, people={}, subids={"alice": {"start": 100000, "count": 65536}})
+        lines = dict(LINES, subuid=["alice:100000:10", "bob:165536:65536"])
+        moves = pr.plan(cfg, lines)
+        self.assertEqual((moves["subuids"], moves["refused"]), ([[100000, 10, 100000]], []))
+        self.assertIsNone(pr.mapper({}, moves["subuids"])(100005))
+        after = pr.rewritten(lines, moves, cfg["subids"])
+        self.assertEqual(after["subuid"], ["alice:100000:65536", "bob:165536:65536"])
+        self.assertEqual(pr.plan(cfg, after)["subuids"], [])
+        beside = dict(lines, subuid=["alice:100000:10", "guest:100500:10"])
+        self.assertIn("overlaps guest's", pr.plan(cfg, beside)["refused"][0])
+
+    def test_an_entry_without_its_numbers_is_refused_by_name(self):
+        for name, line in (("passwd", "+::::::"), ("group", "wheel"), ("subuid", "alice:x:1")):
+            with self.subTest(line), self.assertRaisesRegex(pr.CannotRun, f"/etc/{name}: an entry without"):
+                pr.plan(CFG, dict(LINES, **{name: [line]}))
+
+    def test_a_line_ends_at_a_newline_alone(self):
+        with tempfile.TemporaryDirectory() as etc:
+            name = "alice:x:1001:1001:A\fB\u2028C:/home/alice:/bin/bash"
+            Path(etc, "passwd").write_text(f"{name}\n\n# x\n", encoding="utf-8")
+            Path(etc, "subuid").write_text("")
+            lines = pr.read_lines(etc)
+            self.assertEqual((lines["passwd"], lines["subuid"]), ([name, "", "# x"], []))
+            pr.write_databases(lines, etc)
+            self.assertEqual(Path(etc, "passwd").read_text(encoding="utf-8"), f"{name}\n\n# x\n")
+            self.assertEqual(Path(etc, "subuid").read_text(), "")
+            Path(etc, "group").write_bytes(b"caf\xe9:x:5:\n")
+            with self.assertRaisesRegex(pr.CannotRun, "group: not UTF-8"):
+                pr.read_lines(etc)
 
     def test_mapper_ranges(self):
         new = pr.mapper({1001: 1002}, [[100000, 65536, 300000]])
@@ -218,6 +259,12 @@ class Walking(unittest.TestCase):
         pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=2).run()
         self.assertEqual(self.calls, [])
 
+    def test_an_error_is_said_as_the_system_does(self):
+        walk = pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=1)
+        walk.error("/x", OSError(5, "Input/output error"))
+        walk.error("/y", ValueError("odd"))
+        self.assertEqual(walk.counts["first_errors"], ["/x: Input/output error", "/y: ValueError('odd')"])
+
 
 class UidDirs(unittest.TestCase):
     """Directories named by a UID follow their person; swapped names move once."""
@@ -255,12 +302,20 @@ class Apply(unittest.TestCase):
         for name, value in (("NOLOGIN", str(self.tmp / "nologin")), ("end_processes", lambda *a: None)):
             self.addCleanup(setattr, pr, name, getattr(pr, name))
             setattr(pr, name, value)
-        real = pr.write_databases
-        self.addCleanup(setattr, pr, "write_databases", real)
-        pr.write_databases = lambda new, etc: real(new, etc, lock=False)
+        self.locked = []
+
+        @contextmanager
+        def locked():
+            self.locked.append("taken")
+            yield
+            self.locked.append("given back")
+
+        self.addCleanup(setattr, pr, "databases_locked", pr.databases_locked)
+        pr.databases_locked = locked
 
     def walk(self, uid, gid, workers, out):
         self.assertTrue(os.path.exists(pr.NOLOGIN))
+        self.assertEqual(self.locked, ["taken"], "held from before the first change to the last")
         self.assertEqual(uid(1001), 1002)
         return [{"path": "/", "seen": 1, "changed": 1}]
 
@@ -272,6 +327,7 @@ class Apply(unittest.TestCase):
         state = json.loads((self.tmp / "record/state.json").read_text())
         self.assertEqual(state["state"], "done")
         self.assertTrue((self.tmp / "record/passwd.before").exists())
+        self.locked.clear()
         again = pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
         self.assertEqual(again, {"changed": False})
 
@@ -285,6 +341,59 @@ class Apply(unittest.TestCase):
         self.assertIn("alice:x:1001:", (self.etc / "passwd").read_text())
         with self.assertRaisesRegex(pr.CannotRun, "stopped while it walked"):
             pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+
+    def test_a_lock_that_cannot_be_had_changes_nothing(self):
+        """Taken only for the last step, it failed with every file renumbered and the accounts
+        not: the record then says walking, and no later apply goes on."""
+
+        @contextmanager
+        def busy():
+            raise pr.CannotRun("lckpwdf: Interrupted system call")
+            yield
+
+        pr.databases_locked = busy
+        with self.assertRaisesRegex(pr.CannotRun, "lckpwdf"):
+            pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.fail)
+        self.assertFalse(os.path.exists(pr.NOLOGIN) or (self.tmp / "record").exists())
+
+    def test_a_directory_whose_place_is_taken_is_refused_before_anything_changes(self):
+        dirs = self.tmp / "dirs"
+        cfg = dict(self.cfg, uid_dirs=[f"{dirs}/user-{{uid}}"], subids={},
+                   people={"alice": {"uid": 1500, "gid": 1001}})  # fmt: skip
+        (dirs / "user-1001").mkdir(parents=True)
+        (dirs / "user-1500.before-renumber").mkdir()
+        self.assertEqual(pr.places_taken(cfg["uid_dirs"], {1001: 1500}), [], "nothing is at the new name")
+        (dirs / "user-1500").mkdir()
+        with self.assertRaisesRegex(pr.CannotRun, r"user-1500\.before-renumber is there"):
+            pr.apply(cfg, out=io.StringIO(), etc=str(self.etc), walk=self.fail)
+        self.assertFalse(os.path.exists(pr.NOLOGIN) or (self.tmp / "record/state.json").exists())
+        (dirs / "user-1500.before-renumber").rmdir()
+        (dirs / "user-1001.renumbering").mkdir()
+        self.assertIn("user-1001.renumbering is there", pr.places_taken(cfg["uid_dirs"], {1001: 1500})[0])
+
+    def test_logins_open_again_when_closing_them_failed(self):
+        def full(path, text):
+            Path(path).write_text(text)
+            raise OSError(28, "No space left on device", path)
+
+        with mock.patch.object(pr, "write_atomic", full), self.assertRaises(OSError):
+            pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.fail)
+        self.assertFalse(os.path.exists(pr.NOLOGIN))
+
+    def test_logins_an_administrator_closed_stay_closed(self):
+        """Theirs was written over, and removed at the end: people logged in where somebody
+        still worked."""
+        for theirs in ("Disks are being replaced until 18:00.\n", ""):
+            (self.etc / "passwd").write_text("\n".join(LINES["passwd"]) + "\n")
+            Path(pr.NOLOGIN).write_text(theirs)
+            self.locked.clear()
+            result = pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+            self.assertEqual((result["changed"], Path(pr.NOLOGIN).read_text()), (True, theirs))
+        Path(pr.NOLOGIN).write_text(pr.CLOSED)  # of a run that was killed
+        (self.etc / "passwd").write_text("\n".join(LINES["passwd"]) + "\n")
+        self.locked.clear()
+        pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+        self.assertFalse(os.path.exists(pr.NOLOGIN))
 
     def test_refused_changes_nothing(self):
         cfg = dict(self.cfg, people={"carol": {"uid": 22078, "gid": 1003}}, subids={})

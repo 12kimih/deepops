@@ -73,6 +73,8 @@ class PinWatch(unittest.TestCase):
     def test_a_malformed_declaration_fails_the_run(self):
         for name, entry in (("Bad-Name", {"url": "https://x/", "sha256": OLD}),
                             ("plain", {"url": "http://x/", "sha256": OLD}),
+                            ("ended\n", {"url": "https://x/", "sha256": OLD}),
+                            ("line", {"url": "https://x/", "sha256": OLD + "\n"}),
                             ("short", {"url": "https://x/", "sha256": "abc"})):  # fmt: skip
             with self.subTest(name=name):
                 for p in self.dir.glob("*.json"):

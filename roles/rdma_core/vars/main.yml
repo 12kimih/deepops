@@ -8,7 +8,10 @@
 # UCX is what the distribution's Open MPI sends through. Red Hat's family packages each of
 # its transports on its own, and nothing requires them: with ucx alone, as a dependency
 # brings it, an MPI job runs on TCP over IPoIB at a quarter of the port's rate and says
-# nothing. Ubuntu's libucx0 holds them all.
+# nothing. Ubuntu packages no transport apart: 24.04's libucx0 (1.16) holds them all,
+# 26.04's (1.20) was built without the InfiniBand and RDMA CM ones, so there the
+# distribution's UCX runs on TCP whatever is installed, and an MPI that needs the port's
+# rate brings a UCX of its own (NVIDIA's DOCA-OFED, roles/mofed, carries one).
 _rdma_core_packages:
   Debian: [rdma-core, ibverbs-utils]
   RedHat: [rdma-core, libibverbs-utils, ucx-ib, ucx-rdmacm, ucx-cma]

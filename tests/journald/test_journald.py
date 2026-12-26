@@ -3,6 +3,8 @@ never journald's 100-file default (a file per user evicted the system journal af
 hours on a login host, 2026-11-27), and cluster_tools.journald, which measures
 how far back it reaches for JournalRetentionShort."""
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -10,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -74,6 +77,14 @@ class Retention(unittest.TestCase):
             prom.key("journald_retention_target_seconds"): "1209600",
             prom.key("journald_retention_last_success_timestamp_seconds"): "1700100000",
         })  # fmt: skip
+
+    def test_days_of_no_number_are_told_before_the_journal_is_read(self):
+        for days in ("nan", "inf", "-1", "0", "soon"):
+            with self.subTest(days=days), mock.patch.object(journald.proc, "outcome") as asked:
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(journald.main(["/nonexistent/x.prom", days]), 2)
+                self.assertIn("usage: journal-retention", err.getvalue())
+                asked.assert_not_called()
 
     def test_the_command_reads_journalctl_and_writes_atomically(self):
         with tempfile.TemporaryDirectory() as d:

@@ -12,6 +12,15 @@
     group: root
     mode: "0755"
 
+# As on a compute node (compute.yml): Ubuntu has none, and sackd.service reads its options there.
+- name: Create the directory of sackd's options
+  ansible.builtin.file:
+    path: "{{ slurm_sysconf_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Point sackd at the controllers
   ansible.builtin.copy:
     dest: "{{ slurm_sysconf_dir }}/sackd"

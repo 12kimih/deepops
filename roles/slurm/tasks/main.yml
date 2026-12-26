@@ -44,6 +44,11 @@
   when: is_compute
   tags: always
 
+- name: Install what the nodes run around each job
+  ansible.builtin.include_tasks: job_scripts.yml
+  when: is_compute
+  tags: always
+
 - name: Setup slurm controller
   ansible.builtin.include_tasks: controller.yml
   when: is_controller

@@ -214,6 +214,25 @@ class IdleTests(unittest.TestCase):
         busy = [self.job("busy", 7200, [("n", 2)]), self.job("unknown", 7200, [("n", 9)])]
         self.assertEqual(report.analyze(busy, gpu, window=7200, threshold=0), [])
 
+    def test_a_job_that_was_suspended_is_judged_from_when_it_went_on(self):
+        """Its GPUs sat at 0% for the hours it was suspended: by its runtime it was due its
+        cancel in the first run after it was resumed."""
+        window = 7200
+        gpu = {"util_max": {("n", 0): 0}, "util": {}, "mem_gib": {}}
+        for resumed, idle, held in ((NOW - 60, [], {}), (NOW - 7199, [], {}), (NOW - 8000, ["9"], {"9": 8000}),
+                                    (0, ["9"], {"9": 10800}), (None, ["9"], {"9": 10800})):  # fmt: skip
+            with self.subTest(resumed=resumed):
+                record = job(9, "u", nodes="n", gres=["gpu:a10:1(IDX:0)"])
+                if resumed is not None:
+                    record["suspend_time"] = value(resumed)
+                jobs, _ = report.parse_jobs({"jobs": [record]}, NOW)
+                self.assertEqual(jobs[0]["runtime"], 3 * 3600, "what a message shows stays")
+                found = report.analyze(jobs, gpu, window, 0)
+                self.assertEqual([j["id"] for j in found], idle)
+                minutes = [{"metric": {"host": "n", "device": "nvidia0"}, "value": [0, "180"]}]
+                prom = mock.Mock(query=lambda expr: minutes if "count_over_time(" in expr else [])
+                self.assertEqual(report.idle_for(found, prom, window, 0, 10800), held)
+
     def test_idle_since_is_kept_and_forgotten_when_no_longer_idle(self):
         state, j = {}, self.job("1", 7200, [("n", 0)])
         report.track_idle([j], state, now=10000, window=7200)
@@ -758,8 +777,12 @@ class GpuIndexTests(unittest.TestCase):
         judged = self.judged(seen=(120,) * 4, healthy=(120, 119, 60, 0), fault=(0, 1, 0, None))
         self.assertEqual(judged, {("n", 0): 0})
 
+    def test_a_window_under_a_minute_still_needs_a_measured_and_healthy_gpu(self):
+        judged = self.judged(seen=(1, 0, 1), healthy=(1, 1, None), fault=(0, 0, None), window=36)
+        self.assertEqual(judged, {("n", 0): 0})
+
     @staticmethod
-    def judged(seen, healthy, fault):
+    def judged(seen, healthy, fault, window=7200):
         """collect_gpus' util_max of GPUs at 0%, by the minutes each was SEEN and known
         HEALTHY, and its worst FAULT in the window."""
 
@@ -771,7 +794,7 @@ class GpuIndexTests(unittest.TestCase):
             return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v)]}
                     for i, v in enumerate(values) if v is not None]  # fmt: skip
 
-        return report.collect_gpus(mock.Mock(query=query), 7200)["util_max"]
+        return report.collect_gpus(mock.Mock(query=query), window)["util_max"]
 
 
 class ConfigTests(unittest.TestCase):

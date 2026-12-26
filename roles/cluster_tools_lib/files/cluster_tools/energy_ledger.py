@@ -3,6 +3,7 @@
     energy-ledger day CONFIG [--date YYYY-MM-DD]       a day's ledger (default: yesterday,
                                                        and every day before it the ledger
                                                        lacks within catch_up_days)
+    energy-ledger day CONFIG --from DAY --to DAY       those days, computed again
     energy-ledger report CONFIG [--month YYYY-MM | --from DAY --to DAY] [--json] [--write]
                                                        each lab's energy over a period
     energy-ledger publish CONFIG                       the month so far, as metrics
@@ -44,13 +45,15 @@ member that day, each day's pool among that day's labs (equal), equally among th
 ran a job in the period (users), or by their direct energy (direct).
 
 Gaps: a minute without a sample is interpolated between its neighbours when the gap is
-max_gap_minutes or shorter; a longer one is not guessed: its energy goes to no one and
+max_gap_minutes or shorter, a gap at the day's edge from the minutes beyond it too; a longer
+one is not guessed: its energy goes to no one and
 the day is marked incomplete (with the minutes missing per node). The report charges a
 run on such a node its rated figure instead (charged()) and says how much that was. A node whose GPUs
 report nothing has no measured figure that day (rated and allocated stand).
 
 The ledger is one JSON file per day under dir/days, replaced whole by a re-run (a day
-can be redone while Prometheus keeps it, 90 days by default); the labs active that day
+can be redone while Prometheus keeps it, 90 days by default; one it holds less of than
+when the day was computed stays as it is); the labs active that day
 and each person's lab are kept from its first run (the roster has no start dates). On the 1st, the month
 that ended is reported to dir/reports.
 Python 3.9 or newer, standard library only.
@@ -226,29 +229,43 @@ def fill_gaps(row, max_gap):
     return row, missing
 
 
-def read_power(api, start, end):
-    """(wall, gpu energy, gpu holders) of [START, END) from Prometheus: {host: [W]},
-    {host: {gpu: [J]}}, {host: {gpu: [set of job ids]}}, by minute."""
-    count = (end - start) // MINUTE
+def _within(row, beyond, max_gap):
+    """The minutes of ROW without the BEYOND at each end, its short gaps filled (fill_gaps):
+    one at an end has its neighbour among those. None where the day itself has no sample."""
+    if all(v is None for v in row[beyond : len(row) - beyond]):
+        return None
+    return fill_gaps(row, max_gap)[0][beyond : len(row) - beyond]
 
-    def rng(expr, first, last):
-        reply = api.get("/api/v1/query_range", query=expr, start=first, end=last, step=MINUTE)
+
+def read_power(api, start, end, max_gap=0):
+    """(wall, gpu energy, gpu holders) of [START, END) from Prometheus: {host: [W]},
+    {host: {gpu: [J]}}, {host: {gpu: [set of job ids]}}, by minute. Read MAX_GAP minutes and
+    one beyond each end, for the gaps of MAX_GAP or fewer there."""
+    beyond = max_gap + 1 if max_gap else 0
+    first, last = start - beyond * MINUTE, end + beyond * MINUTE
+    count = (last - first) // MINUTE
+
+    def rng(expr, since, until):
+        reply = api.get("/api/v1/query_range", query=expr, start=since, end=until, step=MINUTE)
         if not isinstance(reply, dict) or reply.get("status") != "success":
             raise RuntimeError(f"Prometheus range query failed: {expr}")
         return reply["data"]["result"]
 
-    wall = {
-        h: row for (h,), row in minutes_of(rng(WALL, start + MINUTE, end), start, count, ("host",)).items()
-    }
-    energy = counter_minutes(rng(GPU_ENERGY, start, end), start, count, ("host", "gpu"))
-    power = minutes_of(rng(GPU_POWER, start + MINUTE, end), start, count, ("host", "gpu"))
+    wall = {}
+    for (h,), row in minutes_of(rng(WALL, first + MINUTE, last), first, count, ("host",)).items():
+        row = _within(row, beyond, max_gap)
+        if row is not None:
+            wall[h] = row
+    energy = counter_minutes(rng(GPU_ENERGY, first, last), first, count, ("host", "gpu"))
+    power = minutes_of(rng(GPU_POWER, first + MINUTE, last), first, count, ("host", "gpu"))
     gpu = {}
     for k in set(energy) | set(power):
         e, p = energy.get(k, [None] * count), power.get(k, [None] * count)
-        gpu.setdefault(k[0], {})[k[1]] = [
-            a if a is not None else (b * MINUTE if b is not None else None) for a, b in zip(e, p)
-        ]
-    held = {}
+        row = [a if a is not None else (b * MINUTE if b is not None else None) for a, b in zip(e, p)]
+        row = _within(row, beyond, max_gap)
+        if row is not None:
+            gpu.setdefault(k[0], {})[k[1]] = row
+    held, count = {}, (end - start) // MINUTE
     for (h, g, job), row in minutes_of(
         rng(GPU_HELD, start + MINUTE, end), start, count, ("host", "gpu", "job_id")
     ).items():
@@ -607,13 +624,18 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
         admin_groups=set(cfg["maintenance"]["admin_groups"]), reservations=set(cfg["maintenance"]["reservations"]),
         run=run,
     )  # fmt: skip
-    wall, gpu, held = read_power(api, start, end)
+    wall, gpu, held = read_power(api, start, end, cfg["max_gap_minutes"])
     partitions = partition_labels(
         slurm.parse("partitions", run(*slurm.QUERIES["partitions"][0]))["partitions"], found.partitions
     )
     led = compute_day(start, end, runs, wall, gpu, held, cfg, partitions,
                       lambda r: accounting.is_maintenance(r["job"], found))  # fmt: skip
     before = read_day(cfg, day)
+    if before and _lost(before, led) > 0:
+        raise RuntimeError(
+            f"Prometheus holds {_lost(before, led)} minutes of wall power less than when it was computed; "
+            "the ledger keeps what it has"
+        )
     led["day"] = day.isoformat()
     led["labs_active"] = (before or {}).get("labs_active") or labs_active(cfg["members"], day)
     led["groups"] = {**{n: m["group"] for n, m in cfg["members"].items()}, **(before or {}).get("groups", {})}
@@ -622,6 +644,34 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(str(path), json.dumps(led, indent=1, sort_keys=True) + "\n")
     return led
+
+
+def _lost(before, led):
+    """The minutes of wall power LED lacks on the nodes of BEFORE, the same day computed
+    earlier, more than BEFORE did: Prometheus has let go of them since."""
+    lacked = [
+        (led["nodes"].get(node, o)["wall_missing_minutes"], o["wall_missing_minutes"])
+        for node, o in before["nodes"].items()
+    ]
+    return sum(now for now, _ in lacked) - sum(then for _, then in lacked)
+
+
+def make_days(cfg, days):
+    """Each of DAYS in turn, a line on each; those that failed. One that cannot be computed
+    keeps none of the others back."""
+    failed = []
+    for day in days:
+        try:
+            led = make_day(cfg, day)
+        except (slurm.Error, OSError, RuntimeError, ValueError) as e:
+            failed.append(day)
+            print(f"energy-ledger: {day} is not computed: {e}", file=sys.stderr)
+            continue
+        print(
+            f"{day}: {len(led['jobs'])} runs, "
+            + ("complete" if led["complete"] else "incomplete: " + "; ".join(led["incomplete"]))
+        )
+    return failed
 
 
 def period_days(cfg, first, last):
@@ -675,6 +725,8 @@ def main(argv=None):
     d = sub.add_parser("day", help="compute a day's ledger")
     d.add_argument("config")
     d.add_argument("--date", type=datetime.date.fromisoformat)
+    d.add_argument("--from", dest="first", type=datetime.date.fromisoformat, help="with --to: those days")
+    d.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
     r = sub.add_parser("report", help="each lab's energy over a period")
     r.add_argument("config")
     r.add_argument("--month", help="YYYY-MM (default: the last month that ended)")
@@ -688,25 +740,23 @@ def main(argv=None):
     cfg = load_config(args.config)
     today = datetime.date.today()
     if args.command == "day":
-        if args.date:
-            todo = [args.date]
+        if (args.first is None) != (args.last is None) or (args.date and args.first):
+            ap.error("--from and --to go together, without --date")
+        if args.date or args.first:
+            first, last = args.first or args.date, args.last or args.date
+            todo = [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
             todo = [d for d in todo if d == today - datetime.timedelta(days=1) or read_day(cfg, d) is None]
-        for day in todo:
-            led = make_day(cfg, day)
-            print(
-                f"{day}: {len(led['jobs'])} runs, "
-                + ("complete" if led["complete"] else "incomplete: " + "; ".join(led["incomplete"]))
-            )
+        failed = make_days(cfg, todo)
         publish(cfg, today)
-        if today.day == 1 and not args.date:
+        if today.day == 1 and not (args.date or args.first):
             first = (today - datetime.timedelta(days=1)).replace(day=1)
             try:
                 write_report(cfg, report(period_days(cfg, first, today - datetime.timedelta(days=1)), cfg))
             except Incomplete as e:
                 print(f"energy-ledger: no report of {first:%Y-%m}: {e}", file=sys.stderr)
-        return 0
+        return 1 if failed else 0
     if args.command == "publish":
         publish(cfg, today)
         return 0

@@ -87,5 +87,24 @@ class Act(unittest.TestCase):
         self.assertEqual(got, {key("new"): 900, key("now"): 1000})
 
 
+class Say(unittest.TestCase):
+    def test_a_run_goes_on_when_nobody_reads(self):
+        """The ends are carried out before they are said: what follows publishes them."""
+        run = (
+            "import sys; sys.path.insert(0, sys.argv[1])\n"
+            "from cluster_tools import cli, forbidden\n"
+            "cli.line_output()\n"
+            "row = {'user': 'user1', 'what': 'x'}\n"
+            "ended, _ = forbidden.act('enforce', 'r', [row, row], lambda i: True, forbidden.say)\n"
+            "print(len(ended), 'published', file=sys.stderr)\n"
+        )
+        ours, theirs = os.pipe()
+        os.close(ours)
+        lib = str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files")
+        done = subprocess.run([sys.executable, "-B", "-c", run, lib], stdout=theirs, stderr=subprocess.PIPE)
+        os.close(theirs)
+        self.assertEqual((done.returncode, done.stderr), (0, b"2 published\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

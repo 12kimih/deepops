@@ -150,8 +150,8 @@ fn csv(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
-/// The rows of `repquota -v -O csv`, by name or number. A column repquota no longer prints is an
-/// error, never a 0: a limit read as none would be set again on every run.
+/// The rows of `repquota -v -O csv`, by name or number. A column repquota no longer prints, or a
+/// row cut short, is an error, never a 0: a limit read as none would be set again on every run.
 pub(super) fn report(text: &str) -> Result<IndexMap<String, Row>, Error> {
     let mut rows = csv(text).into_iter();
     let head = rows.next().unwrap_or_default();
@@ -173,7 +173,6 @@ pub(super) fn report(text: &str) -> Result<IndexMap<String, Row>, Error> {
     let named = ["User", "Project", "Name"].map(place);
     let mut out = IndexMap::new();
     for row in rows.filter(|row| !row.is_empty()) {
-        // BUG(port): a row cut short reads as limits of 0.
         let field = |place: Option<usize>| place.and_then(|place| row.get(place));
         let name = named
             .into_iter()
@@ -183,14 +182,21 @@ pub(super) fn report(text: &str) -> Result<IndexMap<String, Row>, Error> {
         if name.is_empty() {
             continue;
         }
-        let figure = |column: &str| match field(place(column)).map_or("", String::as_str) {
-            "" => Ok(0),
-            text => number::parse_int(text).ok_or_else(|| {
+        // Half a line of a repquota that was killed: its limits are not known, and never none.
+        let empty = |column: &&str| field(place(column)).is_none_or(String::is_empty);
+        if row.len() < head.len() || COLUMNS.iter().any(empty) {
+            return Err(Error::Refused(format!(
+                "repquota -O csv printed a row cut short: {name}"
+            )));
+        }
+        let figure = |column: &str| {
+            let text = field(place(column)).map_or("", String::as_str);
+            number::parse_int(text).ok_or_else(|| {
                 Error::Broken(format!(
                     "invalid literal for int() with base 10: {}",
                     repr(text)
                 ))
-            }),
+            })
         };
         let row = Row {
             blocks: figure("BlockUsed")?,

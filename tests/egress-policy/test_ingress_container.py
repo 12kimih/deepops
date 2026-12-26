@@ -8,9 +8,9 @@ inner network out and nobody in; arp_ignore=1 stops the host answering
 ARP for another interface's address; roles/nft_table's port owner table lets only the
 owner's socket answer from its port; a socket in the people's cgroup is reached from the
 inventory's hosts alone. h sees the host's cgroup tree (--cgroupns host, read-only), where
-nft resolves the cgroup a rule names. Opt in with DEEPOPS_CONTAINER_TESTS=1 (needs Docker
-and downloads Ubuntu's nftables, iproute2, iputils-arping and python3); the rendering
-itself is test_egress_policy.py. Documentation-style private ranges only."""
+nft resolves the cgroup a rule names. On every platform deepops deploys to. Opt in with
+DEEPOPS_CONTAINER_TESTS=1 (needs Docker and downloads each one's nftables, iproute,
+arping and python3); the rendering itself is test_egress_policy.py. Documentation-style private ranges only."""
 
 import os
 import shutil
@@ -24,14 +24,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import platform_images  # noqa: E402
 import test_egress_policy as rendering  # noqa: E402
 
 NAME = "deepops-ingress-policy-test"
-DOCKERFILE = """FROM ubuntu:24.04
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
-    nftables iproute2 iputils-arping python3 >/dev/null && rm -rf /var/lib/apt/lists/*
-CMD ["sleep", "infinity"]
-"""
+PACKAGES = {
+    "Debian": ["nftables", "iproute2", "iputils-arping", "python3"],
+    "RedHat": ["nftables", "iproute", "iputils", "python3"],
+}
+DOCKERFILE = 'CMD ["sleep", "infinity"]\n'
 # One host under the policy (h), a cluster peer (peer), a stranger on the same segment
 # (stranger), and a host behind h on a second, protected network (inner).
 LAN, INNER = "10.254.0.0/16", "10.253.0.0/24"
@@ -48,7 +49,11 @@ MAC = {"h": "02:42:0a:fe:00:0a", "peer": "02:42:0a:fe:00:14", "stranger": "02:42
 SERVE = "import socket\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\n" \
         "s.bind(('0.0.0.0',7));s.listen()\nwhile True:\n    c,_=s.accept();c.close()\n"  # fmt: skip
 CONNECT = "import socket,sys\ns=socket.socket();s.settimeout(2)\ntry:\n    s.connect((sys.argv[1],7));print('ok')\n" \
-          "except OSError as e:\n    print(type(e).__name__)\n"  # fmt: skip
+          "except socket.timeout:\n    print('TimeoutError')\nexcept OSError as e:\n    print(type(e).__name__)\n"  # fmt: skip
+
+
+# arping's raw socket is in Docker's default set, not in every engine's.
+CAPS = ("--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW")
 
 
 def docker(*argv, check=True, stdin=None):
@@ -60,11 +65,17 @@ def docker(*argv, check=True, stdin=None):
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class Kernel(unittest.TestCase):
+class Kernel:
+    """The tests, run on each platform (PLATFORM, a key of deepops_platforms) below."""
+
+    PLATFORM = ""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="ingress-policy-")
-        (Path(cls.dir) / "Dockerfile").write_text(DOCKERFILE)
+        (Path(cls.dir) / "Dockerfile").write_text(
+            platform_images.dockerfile(cls.PLATFORM, PACKAGES) + DOCKERFILE
+        )
         docker("build", "-q", "-t", NAME, cls.dir)
         # Not --internal: Docker drops an internal network's packets from other subnets on
         # the bridge (DOCKER-INTERNAL), which the forwarding case needs to carry.
@@ -72,14 +83,14 @@ class Kernel(unittest.TestCase):
         docker("network", "create", "--subnet", INNER, f"{NAME}-inner")
         for name, ip in (("h", H), ("peer", PEER), ("stranger", STRANGER)):
             cgroupns = ["--cgroupns", "host"] if name == "h" else []
-            docker("run", "-d", "--rm", "--name", f"{NAME}-{name}", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
+            docker("run", "-d", "--rm", "--name", f"{NAME}-{name}", *CAPS, "--network", f"{NAME}-lan",
                    "--ip", ip, "--mac-address", MAC[name], "--sysctl", "net.ipv4.ip_forward=1", *cgroupns, NAME)  # fmt: skip
         docker("network", "connect", "--ip", H_INNER, f"{NAME}-inner", f"{NAME}-h")
         # A second host with arp_ignore=1 on both networks (/proc/sys is read-only inside).
-        docker("run", "-d", "--rm", "--name", f"{NAME}-strict", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
+        docker("run", "-d", "--rm", "--name", f"{NAME}-strict", *CAPS, "--network", f"{NAME}-lan",
                "--ip", STRICT, "--sysctl", "net.ipv4.conf.all.arp_ignore=1", NAME)  # fmt: skip
         docker("network", "connect", "--ip", STRICT_INNER, f"{NAME}-inner", f"{NAME}-strict")
-        docker("run", "-d", "--rm", "--name", f"{NAME}-inner", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-inner",
+        docker("run", "-d", "--rm", "--name", f"{NAME}-inner", *CAPS, "--network", f"{NAME}-inner",
                "--ip", INNER_HOST, NAME)  # fmt: skip
         # The inner host's way to the LAN is through h; the peer's way to the inner network too.
         cls.at("inner", "ip", "route", "add", LAN, "via", H_INNER)
@@ -239,6 +250,25 @@ class Kernel(unittest.TestCase):
         self.assertEqual(self.connect("stranger"), "ok")
         self.load(ingress_policy_people_sockets_cluster_only=False, **person)
         self.assertEqual(self.connect("stranger"), "ok")
+
+    def test_8_new_ssh_connections_past_the_limit_are_dropped_by_address(self):
+        """The listener's port stands for sshd's. Each address has a bucket of its own: the
+        stranger's is empty after its burst while another address still gets in."""
+        self.load(ingress_policy_tcp_ports=[7], sshd_listen_ports=[7], ingress_policy_internal_sources=[H, PEER],
+                  ingress_policy_people_sockets_cluster_only=False, ingress_policy_ssh_new_per_minute=1,
+                  ingress_policy_ssh_new_burst=2)  # fmt: skip
+        self.assertEqual(
+            [self.connect("stranger") for _ in range(4)], ["ok", "ok", "TimeoutError", "TimeoutError"]
+        )
+        self.assertRegex(self.at("h", "nft", "list", "set", "inet", "ingress_policy", "ssh_new4"), STRANGER)
+        self.assertRegex(
+            self.at("h", "nft", "list", "counters"), r"counter dropped_ssh_rate \{\s*packets [1-9]"
+        )
+        self.at("strict", "ip", "route", "get", H)
+        self.assertEqual(self.connect("strict"), "ok")
+
+
+platform_images.each(globals(), Kernel)
 
 
 if __name__ == "__main__":

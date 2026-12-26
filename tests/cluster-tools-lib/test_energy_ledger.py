@@ -2,12 +2,15 @@
 rule, the runs Slurm's accounting gives, and the period's report with its common pool.
 No live data: a "day" here is a few minutes, every input given."""
 
+import contextlib
 import datetime
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -170,6 +173,34 @@ class Gaps(unittest.TestCase):
         self.assertFalse(j["allocated_complete"])
         self.assertEqual(led["incomplete"], ["c1: wall 3 min"])
         self.assertAlmostEqual(j["rated_kwh"], kwh(400, 10), places=5)  # nothing measured
+
+    def test_a_gap_at_midnight_is_interpolated_like_any_other(self):
+        """Its one neighbour within the day left it unmeasured, so a single minute missing
+        at 00:00 or 23:59 had each run of the node charged its full rating for the day."""
+        end = T0 + 600
+
+        class Api:
+            def __init__(self, missing):
+                self.missing = missing
+
+            def get(self, path, query, start, end, step):
+                watts = {el.WALL: 400, el.GPU_POWER: 100}.get(query)
+                values = [[t, str(watts)] for t in range(start, end + 1, step) if t not in self.missing]
+                metric = {"host": "c1", "gpu": "0"}
+                return {
+                    "status": "success",
+                    "data": {"result": [{"metric": metric, "values": values}] if watts else []},
+                }
+
+        whole = {"c1": [400.0] * 10}
+        for missing in ({T0 + 60}, {end}, {T0, T0 + 60}, {end, end + 60}, {T0 + 60, T0 + 300, end}):
+            wall, gpu, _ = el.read_power(Api(missing), T0, end, 2)
+            self.assertEqual((wall, gpu), (whole, {"c1": {"0": [6000.0] * 10}}), missing)
+        # longer than two minutes, though fewer of them are this day's
+        wall, _, _ = el.read_power(Api({T0 - 60, T0, T0 + 60}), T0, end, 2)
+        self.assertEqual(wall["c1"], [None] + [400.0] * 9)
+        # a host that came up after the day is none of it
+        self.assertEqual(el.read_power(Api(set(range(T0 + 60, end + 1, 60))), T0, end, 2)[:2], ({}, {}))
 
     def test_a_counter_gives_each_minutes_increase_and_none_where_it_went_back(self):
         result = [{"metric": {"host": "g1", "gpu": "0"},
@@ -361,6 +392,69 @@ class Files(unittest.TestCase):
                 el.period_days(cfg, when, when + datetime.timedelta(days=1))
             with self.assertRaises(ValueError):
                 el.make_day(cfg, when, Api(), slurm_run, found, now=end - 1)
+
+    def test_a_day_that_fails_keeps_none_of_the_others_back(self):
+        """The oldest missing day was tried first and ended the run: while it failed,
+        yesterday was not computed either, and a missing day refuses the bill."""
+        today, asked = datetime.date(2026, 12, 20), []
+
+        class Today(datetime.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 20)
+
+        def make(cfg, day):
+            asked.append(day.day)
+            if day.day == 17:
+                raise RuntimeError("Prometheus range query failed")
+            return {"jobs": [], "complete": True}
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps(config(dir=d, textfile_dir=d, metrics_file=f"{d}/kept.prom")))
+            for args, days in (([], [16, 17, 18, 19]), (["--from", "2026-12-17", "--to", "2026-12-18"], [17, 18]),
+                               (["--date", "2026-12-18"], [18])):  # fmt: skip
+                asked.clear()
+                said, out = io.StringIO(), io.StringIO()
+                with (
+                    mock.patch.object(el, "make_day", make), mock.patch.object(el.datetime, "date", Today),
+                    contextlib.redirect_stderr(said), contextlib.redirect_stdout(out),
+                ):  # fmt: skip
+                    status = el.main(["day", str(path), *args])
+                self.assertEqual((asked, status), (days, int(17 in days)))
+                self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
+                self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
+
+    def test_a_day_prometheus_no_longer_holds_is_not_written_over(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, compute_nodes=["c1"])
+            when = datetime.date(2001, 9, 9)
+            start, end = el.day_bounds(when)
+            kept = [t for t in range(start + 60, end + 1, 60)]
+
+            class Api:
+                def get(self, path, **params):
+                    values = [[t, "400"] for t in kept] if params["query"] == el.WALL else []
+                    result = [{"metric": {"host": "c1"}, "values": values}] if values else []
+                    return {"status": "success", "data": {"result": result}}
+
+            def slurm_run(*argv):
+                return (
+                    json.dumps({"jobs": []}) if argv[0] == "sacct" else partitions_reply(partition("p", "c1"))
+                )
+
+            def made():
+                return el.make_day(cfg, when, Api(), slurm_run, accounting.Maintenance(), now=end + 10)
+
+            first = made()
+            self.assertEqual(made()["nodes"], first["nodes"])
+            del kept[:]
+            with self.assertRaisesRegex(RuntimeError, "holds 1440 minutes of wall power less"):
+                made()
+            self.assertEqual(el.read_day(cfg, when)["nodes"], first["nodes"])
+            cfg["compute_nodes"] = ["c1", "c2"]  # a node the day did not know is no loss
+            kept += range(start + 60, end + 1, 60)
+            self.assertEqual(made()["nodes"]["c2"]["wall_missing_minutes"], 1440)
 
     def test_the_config_is_checked(self):
         with tempfile.TemporaryDirectory() as d:

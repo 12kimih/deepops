@@ -1,7 +1,7 @@
 """roles/ssh_rate under a real sshd and PAM, in a throwaway container (unprivileged, bound
 to 127.0.0.1, removed after): the profile as pam-auth-update writes it, the gate and
-cluster_tools.ssh_rate. Opt in with DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and
-downloads Ubuntu's openssh-server); the decision itself is tests/cluster-tools-lib/
+cluster_tools.ssh_rate, on each Ubuntu deepops deploys to. Opt in with
+DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's openssh-server); the decision itself is tests/cluster-tools-lib/
 test_ssh_rate.py.
 
 Proven here, as before the first deploy (2026-11-28): below the level a login goes in,
@@ -26,17 +26,16 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import bounds  # noqa: E402
 import containers  # noqa: E402
 import host_guard  # noqa: E402
+import platform_images  # noqa: E402
 from cluster_tools.ssh_rate import REFUSED as ssh_rate_REFUSED  # noqa: E402  the message's one source
 
 NAME = "deepops-ssh-rate-test"
 PORT = 22922
-CONFIG = {"mode": "refuse", "window_minutes": 10, "warn_sessions": 3, "refuse_sessions": 4, "block_minutes": 1,
+CONFIG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.75, "refuse_sessions": 4, "block_minutes": 1,
           "block_max_minutes": 3, "exempt_users": ["boss"], "state_dir": "/run/deepops/ssh-rate",
           "textfile": "/run/ssh-rate.prom", "docs_url": "https://docs.example.invalid/start/connect/"}  # fmt: skip
-DOCKERFILE = """FROM ubuntu:24.04
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
-    openssh-server python3 >/dev/null && rm -rf /var/lib/apt/lists/*
-RUN for u in kim:2001 boss:2002 lee:2003; do useradd -m -u ${u#*:} -s /bin/bash ${u%:*}; done \\
+PACKAGES = {"Debian": ["openssh-server", "python3"]}
+DOCKERFILE = """RUN for u in kim:2001 boss:2002 lee:2003; do useradd -m -u ${u#*:} -s /bin/bash ${u%:*}; done \\
     && echo 'kim:pw-kim-1' | chpasswd && mkdir -p /run/sshd /etc/cluster-tools /usr/local/libexec
 COPY lib /opt/lib
 COPY ssh-rate ssh-rate-gate /usr/local/libexec/
@@ -47,7 +46,8 @@ RUN chmod 0755 /usr/local/libexec/ssh-rate /usr/local/libexec/ssh-rate-gate \\
     && for u in kim boss lee; do install -d -o $u -m 700 /home/$u/.ssh; \\
        install -o $u -m 600 /keys/id.pub /home/$u/.ssh/authorized_keys; done \\
     && pam-auth-update --force --enable deepops-ssh-rate \\
-    && printf 'PasswordAuthentication yes\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/test.conf
+    && printf 'PasswordAuthentication yes\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/test.conf \\
+    && { ! /usr/sbin/sshd -T | grep -q '^persourcepenalties' || echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config.d/test.conf; }
 CMD ["/usr/sbin/sshd", "-D", "-e"]
 """
 
@@ -61,7 +61,11 @@ def render(template, values):
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class Pam(unittest.TestCase):
+class Pam:
+    """The tests, run on each Ubuntu (PLATFORM, a key of deepops_platforms) below."""
+
+    PLATFORM = ""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="ssh-rate-")
@@ -75,7 +79,7 @@ class Pam(unittest.TestCase):
         (ctx / "ssh-rate-gate").write_text(render("ssh-rate-gate.j2", paths))
         (ctx / "deepops-ssh-rate").write_text(render("pam-profile.j2", paths))
         (ctx / "ssh-rate.json").write_text(json.dumps(CONFIG))
-        (ctx / "Dockerfile").write_text(DOCKERFILE)
+        (ctx / "Dockerfile").write_text(platform_images.dockerfile(cls.PLATFORM, PACKAGES) + DOCKERFILE)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(ctx / "id")], check=True)
         containers.docker("build", "-q", "-t", NAME, str(ctx), check=True, capture_output=True)
         containers.docker("run", "-d", "--rm", "--name", NAME, "-p", f"127.0.0.1:{PORT}:22", NAME,
@@ -150,7 +154,7 @@ class Pam(unittest.TestCase):
              "cp /tmp/c /etc/cluster-tools/ssh-rate.json"),
             ("cp /usr/local/libexec/ssh-rate /tmp/h && printf '#!/bin/sh\\nsleep 30\\n' > /usr/local/libexec/ssh-rate",
              "cp /tmp/h /usr/local/libexec/ssh-rate"),
-            ("mv /usr/bin/python3.12 /tmp/py", "mv /tmp/py /usr/bin/python3.12"),
+            ("p=$(readlink -f /usr/bin/python3) && echo $p > /tmp/py.path && mv $p /tmp/py", "mv /tmp/py $(cat /tmp/py.path)"),
         ):  # fmt: skip
             with self.subTest(broken=broken):
                 self.inside(broken)
@@ -198,6 +202,9 @@ class Pam(unittest.TestCase):
             self.assertEqual({self.ssh("kim").returncode for _ in range(6)}, {0})
         finally:
             self.inside('sed -i \'s/"mode": "warn"/"mode": "refuse"/\' /etc/cluster-tools/ssh-rate.json')
+
+
+platform_images.each(globals(), Pam, "Debian")
 
 
 if __name__ == "__main__":

@@ -45,8 +45,9 @@ def load_config(path):
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     for host, address in cfg["targets"].items():
         try:
-            ipaddress.ip_address(address)
-        except (TypeError, ValueError):
+            # Text alone: ip_address() takes a number too, and true as 0.0.0.1.
+            ipaddress.ip_address(address if isinstance(address, str) else "")
+        except ValueError:
             raise config.ConfigError(f"{path}: targets: {host}: {address!r} is not an address") from None
     if cfg.get("timeout_seconds", 1) <= 0 or cfg.get("attempts", 3) < 1:
         raise config.ConfigError(f"{path}: timeout_seconds must be above 0 and attempts at least 1")

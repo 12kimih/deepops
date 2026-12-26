@@ -32,10 +32,12 @@
     name: deepops_paths
     tasks_from: kernel
 
+# "Install build tools and headers" of the DKMS management guide, by its names; EPEL's
+# dkms is past the 3.2 the installation guide requires.
 - name: Install the kernel headers, DKMS and compiler (RHEL family)
   repo_package:
     use: dnf
-    name: ["kernel-devel-{{ deepops_kernel }}", "kernel-headers", dkms, gcc, make]
+    name: ["kernel-devel-{{ deepops_kernel }}", kernel-headers, dkms, gcc, make, perl, mokutil]
     state: present
   when: ansible_facts.os_family == "RedHat"
 
@@ -89,6 +91,10 @@
       key_url: "{{ mofed_repo_keys[ansible_facts.os_family].url }}"
       key_checksum: "{{ mofed_repo_keys[ansible_facts.os_family].checksum }}"
       key_fingerprint: "{{ mofed_repo_key_fingerprint }}"
+      # NVIDIA's CUDA repository, on every GPU host, carries the firmware tools (mft) too,
+      # an older release that its keyring package pins above every other source (600):
+      # apt then finds no mft new enough for DOCA-OFED and refuses the whole profile.
+      pin: {pin: "release l=DOCA-HOST", priority: 700, packages: "mft mft-autocomplete mft-oem"}
       # The Mellanox key and entries that signed DOCA before 3.2.2.
       legacy_files:
         - /usr/share/keyrings/mellanox-doca.asc
@@ -97,24 +103,33 @@
         - /usr/share/keyrings/nvidia-doca.gpg
 
 # --- The profile, then the firmware updater if asked for ---
-- name: Install DOCA-OFED (Debian)
+# "To upgrade from DOCA 2.6.0 or later": the newer repository, then the profile again
+# (apt install, dnf upgrade). The repository holds the pinned release alone, so its
+# newest is the pin; a newer DOCA on the host stays and is refused below.
+- name: Install DOCA-OFED
   repo_package:
-    use: apt
     name: "{{ [mofed_package] + (['mlnx-fw-updater'] if mofed_install_fw_updater else []) }}"
-    state: present
-    update_cache: true
-  register: mofed_install_debian
-  when: ansible_facts.os_family == "Debian"
+    state: "{{ 'latest' if _installed | length > 0 and _installed is version(mofed_doca_version, '<') else 'present' }}"
+    update_cache: "{{ ansible_facts.os_family == 'Debian' }}"
+  vars:
+    _installed: "{{ mofed_installed_version.stdout.split('-') | first if mofed_installed_version.rc == 0 else '' }}"
+  register: mofed_install
   environment: "{{ proxy_env }}"
 
-- name: Install DOCA-OFED (RHEL family)
-  repo_package:
-    use: dnf
-    name: "{{ [mofed_package] + (['mlnx-fw-updater'] if mofed_install_fw_updater else []) }}"
-    state: present
-  register: mofed_install_redhat
-  when: ansible_facts.os_family == "RedHat"
-  environment: "{{ proxy_env }}"
+# "If the system uses a DKMS package other than the one included with DOCA-Host, you may
+# need to regenerate the initramfs after installation and then reboot": the image built
+# before holds the distribution's mlx5 modules, which would load first.
+- name: Look for the tool that builds the initramfs
+  ansible.builtin.stat:
+    path: /usr/sbin/update-initramfs
+  register: mofed_update_initramfs
+
+- name: Build the initramfs with the OFED modules
+  change_command:
+    argv: >-
+      {{ ['update-initramfs', '-u', '-k', deepops_kernel] if mofed_update_initramfs.stat.exists
+         else ['dracut', '--force', '--kver', deepops_kernel] }}
+  when: mofed_install is changed
 
 - name: Ask for a reboot to load the OFED kernel modules
   ansible.builtin.include_role:
@@ -122,7 +137,7 @@
     tasks_from: reboot_request
   vars:
     maintenance_reason: "load the DOCA-OFED kernel modules"
-  when: (mofed_install_debian is changed) or (mofed_install_redhat is changed)
+  when: mofed_install is changed
 
 # Installed, and from the pinned release (DOCA-Host versions read <release>-<build>).
 - name: Read the installed DOCA profile's version again

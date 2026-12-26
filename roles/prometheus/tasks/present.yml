@@ -237,14 +237,14 @@
     name: textfile_keep
   vars:
     _prometheus_gpu_counts:
-      - [partition, "{{ slurm_job_submit_policy.gpus_per_node_by_partition | default({}) }}"]
-      - [qos, "{{ slurm_job_submit_policy.gpus_per_node_by_qos | default({}) }}"]
+      - [partition, "{{ slurm_submit_policy.gpus_per_node_by_partition }}"]
+      - [qos, "{{ slurm_submit_policy.gpus_per_node_by_qos }}"]
     textfile_keep_name: slurm-gpus-per-node
     textfile_keep_content: |
       # HELP deepops_slurm_gpus_per_node_allowed_mask Bit N is set when a job may hold N GPUs on a node: the cluster's, a partition's or a QoS's own counts (slurm_job_submit_policy).
       # TYPE deepops_slurm_gpus_per_node_allowed_mask gauge
       {% set ns = namespace(mask=0) %}
-      {% for n in slurm_job_submit_policy.gpus_per_node | map('int') | unique %}{% set ns.mask = ns.mask + 2 ** n %}{% endfor %}
+      {% for n in slurm_submit_policy.gpus_per_node | map('int') | unique %}{% set ns.mask = ns.mask + 2 ** n %}{% endfor %}
       {% if ns.mask > 0 %}
       deepops_slurm_gpus_per_node_allowed_mask {{ ns.mask }}
       {% endif %}

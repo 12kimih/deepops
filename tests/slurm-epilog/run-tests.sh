@@ -13,6 +13,7 @@
 #
 # Usage: tests/slurm-epilog/run-tests.sh
 set -uo pipefail
+umask 022  # the fixtures' directories are root's: writable by no group, whatever the caller's
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -83,7 +84,7 @@ render() {
         "$python" "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_PRIVATE_DIRS-}" || return 1
         # Every part logs through shared/lib/log.sh: point it at the harness's copy.
         sed -i "s#/etc/slurm/shared/lib/log.sh#$work/shared-lib/log.sh#" "$cached.new"
-        # roles/slurm ships the reader beside the libraries (compute.yml).
+        # roles/slurm ships the reader beside the libraries (job_scripts.yml).
         sed -i "s#/etc/slurm/shared/lib/container_conf.py#$repo/roles/cluster_tools_lib/files/cluster_tools/container_conf.py#" "$cached.new"
         mv "$cached.new" "$cached"
     fi

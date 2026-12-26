@@ -3,6 +3,7 @@
 _pam_profile_writer: "{{ 'authselect' if ansible_facts.os_family == 'RedHat' else 'pam-auth-update' }}"
 # The Debian family's file of the stack, which pam-auth-update writes.
 _pam_profile_file: /etc/pam.d/common-{{ pam_profile_stack }}
+_pam_profile_stacks: [auth, account, password, session]
 
 # The RHEL family's custom profile (authselect-profiles(5)): every file of the base
 # profile, linked as the release ships them (authselect 1.2.7 added switchable-auth),

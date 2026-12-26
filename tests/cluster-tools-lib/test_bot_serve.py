@@ -58,6 +58,28 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(bot_serve.Error):
             bot_serve.resolve(self.dir, "bans list", owner=ME)
 
+    def test_a_service_file_that_names_no_words_is_refused_and_hides_no_other(self):
+        """A text for the list of words was taken as its letters, and a file that is no object
+        ended `offers` with a traceback, so the deploy saw none of the host's services."""
+        for name, text in (
+            ("letters", '{"argv": "/bin/sh"}'),
+            ("listed", '["/bin/sh"]'),
+            ("nothing", "null"),
+        ):
+            path = os.path.join(self.dir, name + ".json")
+            Path(path).write_text(text)
+            os.chmod(path, 0o644)
+            with self.subTest(name=name), self.assertRaisesRegex(bot_serve.Error, "argv must be a list"):
+                bot_serve.resolve(self.dir, name, owner=ME)
+        self.assertEqual(bot_serve.offers(self.dir, owner=ME), ["bans"])
+
+    def test_a_quote_left_open_is_a_refusal(self):
+        said = "not a request: .*No closing quotation"
+        with self.assertRaisesRegex(bot_serve.Error, said):
+            bot_serve.request("unban 'x", {"unban": (1,)})
+        with self.assertRaisesRegex(bot_serve.Error, said):
+            bot_serve.resolve(self.dir, "bans 'x", owner=ME)
+
     def test_a_service_takes_only_the_operations_and_counts_it_allows(self):
         arity = {"list": (0, 1), "unban": (1,)}
         self.assertEqual(bot_serve.request("unban 192.0.2.1", arity), ["unban", "192.0.2.1"])

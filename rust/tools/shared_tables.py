@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The tables the Python and the Rust both go by, kept in the Python and written into Rust.
 
-    shared_tables.py write     every crates/*/src/tables.rs, from the Python's own modules
+    shared_tables.py write     every crates/*/src/tables.rs and ct-notify's earlier_titles.rs, from
+                               the Python's own modules
     shared_tables.py check     fails, naming the file, where one is not what the Python says
 
 Ansible's plugins read these modules, so they stay; a table copied by hand would part from
@@ -18,17 +19,22 @@ RUST = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(RUST.parent / "roles/cluster_tools_lib/files"))
 from cluster_tools import (  # noqa: E402
+    cards,
     cli,
     dates,
+    earlier_titles,
+    emoji,
     enforcement,
     exits,
     fstypes,
     gpu_live,
     i18n,
     live,
+    notices,
     render,
     rules,
     sizes,
+    slack,
     slurm,
     vocab,
 )
@@ -262,7 +268,62 @@ def ct_cli():
     return out + pairs("FEATURES", cli.FEATURES.items(), "The site fact that says a cluster runs a feature.")
 
 
-CRATES = (ct_cli, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text, ct_walk)
+def ct_notify():
+    out = HEAD.format("emoji, cards, notices and slack")
+    out += const("REPORT", "&str", text(emoji.REPORT), "Before the title of a usage report.")
+    out += pairs(
+        "STATE", emoji.STATE.items(), "The mark of a rule's state, empty for one that needs nothing."
+    )
+    out += pairs("ALERT", emoji.ALERT.items(), "The mark of an alert's severity, and of one resolved.")
+    out += pairs("TITLES", cards.TITLES.items(), "The title of each section and list.")
+    status = [(k, (resource, period)) for k, (resource, period) in cards.STATUS_MESSAGES.items()]
+    pair = "(&str, &str)"
+    out += pairs("STATUS_MESSAGES", status, "What each status message is the status of, and its period's word.",
+                 lambda v: f"({text(v[0])}, {text(v[1])})", pair)  # fmt: skip
+    out += const("STATUS", "&str", text(cards.STATUS), "What a status message's title ends with.")
+    out += pairs(
+        "DAY_LOGS",
+        cards.DAY_LOGS.items(),
+        "Each day log's name, then what one entry is and what more are.",
+        lambda v: f"({', '.join(map(text, v))})",
+        "(&str, &str, &str)",
+    )
+    out += pairs(
+        "COLUMNS",
+        cards.COLUMNS.items(),
+        "The header of each column of a status message's table, and whether it holds figures.",
+        lambda v: f"({text(v[0])}, {str(v[1]).lower()})",
+        "(&str, bool)",
+    )
+    kinds = {notices.ACTION: "Kind::Action", notices.STATE: "Kind::State", notices.EVENT: "Kind::Event"}
+    out += "\nuse crate::notices::Kind;\n" + pairs(
+        "KINDS", notices.KINDS.items(), "What each kind of notice is of.", kinds.__getitem__, "Kind"
+    )
+    return out + pairs(
+        "LANGUAGE", slack.LANGUAGE.items(), "The language of each role a channel has, and of a DM."
+    )
+
+
+def ct_notify_earlier_titles():
+    """In a file of its own, for its words stay as they were posted: the glossary's check
+    (scripts/deepops/terms.py) passes over it, and over nothing else of the crate."""
+    out = HEAD.format("earlier_titles")
+    return out + pairs(
+        "STATUS",
+        earlier_titles.STATUS.items(),
+        "The titles each status message had before, newest first.",
+        texts,
+        "&[&str]",
+    )
+
+
+CRATES = (ct_cli, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text, ct_walk)
+
+
+FILES = {
+    **{f"{crate.__name__.replace('_', '-')}/src/tables.rs": crate for crate in CRATES},
+    "ct-notify/src/earlier_titles.rs": ct_notify_earlier_titles,
+}
 
 
 def main(argv):
@@ -270,9 +331,9 @@ def main(argv):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     stale = 0
-    for crate in CRATES:
-        path = RUST / "crates" / crate.__name__.replace("_", "-") / "src/tables.rs"
-        now = crate()
+    for name, written in FILES.items():
+        path = RUST / "crates" / name
+        now = written()
         if path.exists() and path.read_text(encoding="utf-8") == now:
             continue
         if argv == ["write"]:
