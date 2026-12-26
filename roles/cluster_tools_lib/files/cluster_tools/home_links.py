@@ -16,7 +16,8 @@ directory on a local filesystem, each entry is one of:
   moved      a directory: what it holds goes to the root (joined with what the root's
              directory holds already, the newer of two files kept), and it becomes the link
   waiting    a directory a process uses (its working or root directory, a file it
-             holds open or has mapped): a later run moves it
+             holds open or has mapped, a container's by the names it has here, one bound
+             into a container): a later run moves it
   no_room    a directory the data filesystem has no room for, its reserve kept
   conflict   left for a person to judge: the entry is a link elsewhere (a place the
              person chose) or no directory, or <root>/<login> or its entry is not the
@@ -43,8 +44,8 @@ import stat
 import sys
 import time
 
-from . import accounts, config, proc
-from .cleanup import Disk, mount_of, walk
+from . import accounts, config, proc, procfs
+from .cleanup import Disk, mount_of, unescape_mount, walk
 from .cli import run_main
 from .exits import CannotRun
 from .files import held as held_alone
@@ -134,10 +135,48 @@ def local(path, mounts=None):
     return bool(found) and not network_fstype(found[1])
 
 
+def mount_table(text):
+    """[(device, root, mount point)] of a mountinfo TEXT: ROOT is the directory of the
+    filesystem that is mounted there."""
+    fields = [line.split() for line in text.splitlines()]
+    return [(f[2], unescape_mount(f[3]), unescape_mount(f[4])) for f in fields if len(f) > 4]
+
+
+def _below(path, top):
+    """What PATH has below TOP ("" for TOP itself), or None where it is not in it."""
+    top = top.rstrip("/")
+    return path[len(top) :] if path == (top or "/") or path.startswith(top + "/") else None
+
+
+def here(path, theirs, ours):
+    """The names PATH has on this host, PATH being one of a process whose mounts are THEIRS
+    and this host's OURS (mount_table): a container has a home bound to another place."""
+    held = [m for m in theirs if _below(path, m[2]) is not None]
+    if not held:
+        return []
+    device, root, point = max(reversed(held), key=lambda m: len(m[2]))  # the last on one point is seen
+    inside = os.path.normpath(root + "/" + _below(path, point))
+    return [os.path.normpath(top + "/" + _below(inside, r)) for d, r, top in ours
+            if d == device and _below(inside, r) is not None]  # fmt: skip
+
+
+def _mounts(proc_root, pid):
+    """(PID's mount namespace, its mount table); (None, []) where it cannot be read."""
+    try:
+        return (
+            os.readlink(os.path.join(proc_root, pid, "ns/mnt")),
+            mount_table(procfs.read(os.path.join(proc_root, pid, "mountinfo")) or ""),
+        )
+    except OSError:
+        return None, []
+
+
 def open_paths(proc_root="/proc"):
     """[(pid, path)]: every process's working and root directory, open files and mapped
-    files, as /proc names them (every link resolved), read once for a whole run."""
-    found = []
+    files, as /proc names them (every link resolved), read once for a whole run. A process
+    in a mount namespace of its own (a container's) names them by its own mounts: each is
+    given by its names on this host, and what is bound into it is in use as long as it runs."""
+    found, (own, ours) = [], _mounts(proc_root, "self")
     for pid in os.listdir(proc_root):
         if not pid.isdigit():
             continue
@@ -147,9 +186,10 @@ def open_paths(proc_root="/proc"):
             links += [os.path.join(base, "fd", fd) for fd in os.listdir(os.path.join(base, "fd"))]
         except OSError:  # ended, or not readable
             pass
+        paths = []
         for link in links:
             try:
-                found.append((int(pid), os.readlink(link)))
+                paths.append(os.readlink(link))
             except OSError:
                 pass
         try:
@@ -157,10 +197,16 @@ def open_paths(proc_root="/proc"):
                 for line in f:
                     fields = line.split(None, 5)
                     if len(fields) == 6 and fields[5].startswith("/"):
-                        found.append((int(pid), fields[5].rstrip("\n")))
+                        paths.append(fields[5].rstrip("\n"))
         except OSError:
             pass
-    return [(pid, path.removesuffix(" (deleted)")) for pid, path in found if path.startswith("/")]
+        paths = {path.removesuffix(" (deleted)") for path in paths if path.startswith("/")}
+        space, theirs = _mounts(proc_root, pid)
+        if own and space and space != own:
+            paths |= {point for _, _, point in theirs}
+            paths = {name for path in paths for name in here(path, theirs, ours)}
+        found += [(int(pid), path) for path in sorted(paths)]
+    return found
 
 
 def users(path, holds):

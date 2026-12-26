@@ -32,7 +32,7 @@ alone, as a link there would lead to each host's own disk. Each entry is one of:
 | `linked` | a link to its place, by where it leads | nothing |
 | `made` | missing | makes the directory and the link |
 | `moved` | a directory | moves its content (joined with what the place held already, the newer of two files kept) and puts the link in its place |
-| `waiting` | a directory a process uses (working directory, an open or mapped file) | nothing; a later run moves it |
+| `waiting` | a directory a process uses (working directory, an open or mapped file), one in a container too, or one bound into a container | nothing; a later run moves it |
 | `no_room` | a directory the data filesystem has no room for, its reserve kept | nothing |
 | `conflict` | the entry is a link elsewhere (a place the person chose) or no directory, or `<root>/<login>` or its entry is not the person's own directory | nothing: a person judges |
 
