@@ -2,7 +2,7 @@
 
 /// The shell command that lists each kind of value, for completion.
 pub const COMPLETERS: &[(&str, &str)] = &[
-    ("partitions", "timeout 3 sinfo -h -o %R 2>/dev/null"),
+    ("partitions", "timeout 3 sinfo -h -o %R 2>/dev/null | grep -v '[.]cpu$'"),
     ("nodes", "timeout 3 sinfo -h -N -o %N 2>/dev/null"),
     ("users", "timeout 3 squeue -a -h -o %u 2>/dev/null | sort -u"),
     ("flavours", "printf '%s\\n' mocha macchiato frappe latte"),

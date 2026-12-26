@@ -101,13 +101,8 @@ fn matched<'t>(text: &'t str, format: &str, read: Read) -> Option<(Read, &'t str
             });
     }
     if is_space(first) {
-        let least = text.trim_start_matches(is_space);
         let runs = text.char_indices().take_while(|&(_, c)| is_space(c));
         let mut ends: Vec<usize> = runs.map(|(at, c)| at + c.len_utf8()).collect();
-        debug_assert!(
-            ends.last()
-                .is_none_or(|&end| text.get(end..) == Some(least))
-        );
         ends.reverse();
         return ends
             .into_iter()

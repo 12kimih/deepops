@@ -970,6 +970,26 @@ else
     fi
 fi
 
+# Slurm writes the UID for a user it has no name for (the directory does not answer), and
+# an operator is known by name.
+for unnamed in 1001 ""; do
+    unnamed_dir="$(setup_procs)" || unnamed_dir=""
+    label="a job whose user is given as '$unnamed' ends no process"
+    if [ -z "$unnamed_dir" ]; then
+        no "$label" "harness setup failed"
+        continue
+    fi
+    mixed_v2 "$unnamed_dir/proc"
+    printf 'alice\n' > "$unnamed_dir/etc/localusers.backup"
+    out=$(PATH="$unnamed_dir/bin:$PATH" SLURM_JOB_USER="$unnamed" SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 \
+        EPILOG_LAST_USER_JOB=1 "$unnamed_dir/40-processes" 2>&1); rc=$?
+    if [ "$rc" = 0 ] && [ ! -s "$unnamed_dir/kill.log" ] && grep -q "no name for the user of UID 1001" <<<"$out"; then
+        ok "$label"
+    else
+        no "$label" "rc=$rc kills=$(tr '\n' ' ' < "$unnamed_dir/kill.log")"
+    fi
+done
+
 root_dir="$(setup_procs)" || root_dir=""
 if [ -z "$root_dir" ]; then
     no "root is never touched" "harness setup failed"
@@ -1463,11 +1483,23 @@ jc_cycle() {
     [ "$kept" = 1 ] || { echo emptied-and-kept; return; }
     echo all
 }
+# Set up in turn (they share what is rendered), then cycled side by side: each is a hundred
+# starts of a shell in a fixture of its own, together half of this suite's time.
+for layout in root-only writable; do
+    for place in private shared; do
+        jc_setup "$layout" "$place" >"$work/jc-$layout-$place.dir" || : >"$work/jc-$layout-$place.dir"
+    done
+done
+for dir in "$work"/jc-*.dir; do
+    [ ! -s "$dir" ] || jc_cycle "$(cat "$dir")" >"${dir%.dir}.got" &
+done
+wait
 for layout in root-only writable; do
     for place in private shared; do
         name="$layout parents, data path $place: every job end runs enroot as the user"
-        if jc="$(jc_setup "$layout" "$place")"; then
-            got=$(jc_cycle "$jc")
+        jc="$(cat "$work/jc-$layout-$place.dir")"
+        if [ -n "$jc" ]; then
+            got="$(cat "$work/jc-$layout-$place.got")"
             if [ "$got" = all ]; then
                 ok "$name"
             else

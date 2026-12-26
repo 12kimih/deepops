@@ -5,11 +5,13 @@ name (syslog in adm, an account a package added) stays. Before, the one group wa
 to exactly the administrators, which would have dropped syslog from adm."""
 
 import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -97,10 +99,54 @@ class ExclusiveGroups(unittest.TestCase):
             got, [{"group": "docker", "have": ["bob", "dockerd-svc"], "want": ["alice", "dockerd-svc"]}]
         )
 
-    def test_the_role_plans_the_exclusive_groups_by_uid(self):
-        text = str(load("roles/cluster_sudoers/tasks/main.yml"))
-        self.assertIn("cluster_sudoers_local_exclusive_groups", text)
-        self.assertIn("local_people(people_uid_min, people_uid_max, system_account_uids)", text)
+    def planned(self, members, roster, resolves="root:x:0:0::/root:/bin/sh"):
+        """The role's own run over a docker group of MEMBERS, the roster ROSTER and one
+        local person bob; getent answers RESOLVES. (return code, output)"""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "getent").write_text(f"#!/bin/sh\nprintf '%s\\n' '{resolves}'\nexit 2\n")
+            Path(tmp, "getent").chmod(0o755)
+            path = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            with mock.patch.dict(os.environ, path):
+                return role_tasks.run(
+                    "roles/cluster_sudoers/tasks/main.yml",
+                    [
+                        "Read the accounts of who is in the administrators' own groups",
+                        "Report the local groups' changes",
+                    ],
+                    {
+                        "cluster_sudoers_local_groups": [],
+                        "cluster_sudoers_local_members": ["alice"],
+                        "cluster_sudoers_members_here": {"stdout_lines": ["alice"]},
+                        "cluster_sudoers_local_people": roster,
+                        "cluster_sudoers_local_exclusive_groups": ["docker"],
+                        "people_uid_min": 1000,
+                        "people_uid_max": 60000,
+                        "system_account_uids": [22078],
+                        "fake_group": {"docker": ["x", "990", members]},
+                        "fake_passwd": {
+                            "root": ["x", "0"],
+                            "bob": ["x", "1002"],
+                            "dockerd-svc": ["x", "990"],
+                        },
+                    },
+                    replace={
+                        "ansible_facts.getent_group": "fake_group",
+                        "ansible_facts.getent_passwd": "fake_passwd",
+                    },
+                )
+
+    def test_a_person_of_the_directory_alone_goes_too(self):
+        # In no file of the host's, so by the local accounts they stayed: root for good.
+        code, out = self.planned("alice,bob,carol,dockerd-svc", ["alice", "bob", "carol"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("alice,bob,carol,dockerd-svc -> alice,dockerd-svc", out)
+
+    def test_a_directory_person_no_roster_names_goes_by_their_uid(self):
+        code, out = self.planned(
+            "dave,slurm", [], "dave:x:1004:1004::/home/dave:/bin/sh\nslurm:x:22078:22078::/:/bin/sh"
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("dave,slurm -> alice,slurm", out)
 
 
 class Role(unittest.TestCase):

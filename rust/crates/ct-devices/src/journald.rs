@@ -1,5 +1,6 @@
 //! journal-retention: how far back this host's system journal reaches, and each age rule of the
-//! tmpfiles.d files deepops writes ([`crate::tmpfiles_age`]).
+//! tmpfiles.d files deepops writes ([`crate::tmpfiles_age`]); on the log server also when each
+//! host's last line came ([`crate::log_server`]).
 //!
 //! journald deletes its oldest file when the journal passes its size, whatever its age; nobody
 //! sees it until a look back finds nothing. This reads the head entry of each file, never the
@@ -18,8 +19,8 @@ use ct_text::number::{float, parse_float, truncate};
 
 use crate::glob::glob;
 use crate::said::died;
-use crate::tmpfiles_age;
 use crate::values::Values;
+use crate::{log_server, tmpfiles_age};
 
 const NAME: &str = "journal-retention";
 const TIMEOUT: Duration = Duration::from_mins(1);
@@ -59,7 +60,9 @@ fn run(textfile: &Path, days: f64, rules: Option<&str>) -> Result<u8, Failure> {
     }
     let mut measured = Values::default();
     if let Some(rules) = rules {
-        tmpfiles_age::measure(glob(rules), &mut measured).map_err(|why| died(NAME, &why))?;
+        let paths = glob(rules);
+        tmpfiles_age::measure(paths.clone(), &mut measured).map_err(|why| died(NAME, &why))?;
+        log_server::measure(&paths, &mut measured)?;
     }
     let mut values = Values::default();
     values.put(

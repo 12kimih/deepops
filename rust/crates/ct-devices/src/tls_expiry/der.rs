@@ -1,4 +1,4 @@
-//! A certificate's end, read from its DER itself (RFC 5280, section 4.1).
+//! A certificate's validity, read from its DER itself (RFC 5280, section 4.1).
 
 use crate::clock;
 
@@ -35,15 +35,22 @@ pub(super) enum Error {
     Date(#[from] clock::Error),
 }
 
-/// The earliest end of the PEM certificates in a file, in Unix time: a chain's intermediate can
-/// lapse before its leaf. One that is damaged is an error, and what is no certificate (a key
-/// beside it) is not looked at.
-pub(super) fn earliest_not_after(file: &[u8]) -> Result<i64, Error> {
-    let ends: Result<Vec<i64>, Error> = blocks(file)
+/// From when to when a certificate holds, in Unix time. The one that ends first is the least.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Validity {
+    pub(super) not_after: i64,
+    pub(super) not_before: i64,
+}
+
+/// The validity of the PEM certificate in a file that ends first: a chain's intermediate can lapse
+/// before its leaf. One that is damaged is an error, and what is no certificate (a key beside it)
+/// is not looked at.
+pub(super) fn earliest(file: &[u8]) -> Result<Validity, Error> {
+    let found: Result<Vec<Validity>, Error> = blocks(file)
         .into_iter()
-        .map(|block| not_after(&base64(block)?))
+        .map(|block| validity(&base64(block)?))
         .collect();
-    ends?.into_iter().min().ok_or(Error::None)
+    found?.into_iter().min().ok_or(Error::None)
 }
 
 /// What stands between the lines that begin and end each certificate.
@@ -154,9 +161,9 @@ fn item(der: &[u8]) -> Result<Item<'_>, Error> {
     })
 }
 
-/// A certificate's notAfter: past the optional version, the serial number, the signature and the
-/// issuer to the validity, whose second time it is.
-fn not_after(der: &[u8]) -> Result<i64, Error> {
+/// A certificate's validity: past the optional version, the serial number, the signature and the
+/// issuer to its two times.
+fn validity(der: &[u8]) -> Result<Validity, Error> {
     let whole = item(der)?;
     if whole.tag != SEQUENCE {
         return Err(Error::NotOne);
@@ -172,13 +179,16 @@ fn not_after(der: &[u8]) -> Result<i64, Error> {
     for _signature_and_issuer in 0..2 {
         field = item(field.rest)?;
     }
-    let validity = item(field.rest)?;
-    if validity.tag != SEQUENCE {
+    let times = item(field.rest)?;
+    if times.tag != SEQUENCE {
         return Err(Error::NoValidity);
     }
-    let not_before = item(validity.content)?;
-    let end = item(not_before.rest)?;
-    time(end.tag, end.content)
+    let before = item(times.content)?;
+    let after = item(before.rest)?;
+    Ok(Validity {
+        not_after: time(after.tag, after.content)?,
+        not_before: time(before.tag, before.content)?,
+    })
 }
 
 /// A `Time` in Unix seconds: `UTCTime` `YYMMDDHHMMSSZ` (a year below 50 is of this century) or
@@ -225,6 +235,6 @@ mod tests {
     #[test]
     fn a_key_beside_a_certificate_is_not_looked_at() {
         let file = b"-----BEGIN KEY-----\nxx\n-----END KEY-----\n";
-        assert_eq!(earliest_not_after(file), Err(Error::None));
+        assert_eq!(earliest(file), Err(Error::None));
     }
 }

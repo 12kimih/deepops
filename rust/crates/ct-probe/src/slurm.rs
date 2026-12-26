@@ -1,0 +1,87 @@
+//! Slurm's words: host lists, sizes, states, jobs, GRES.
+
+use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
+use ct_slurm::jobs::{
+    Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
+};
+use ct_slurm::order::{gpu_place, qos_place, qos_tier};
+use ct_slurm::states::{JobState, NodeState, reason_family};
+use ct_slurm::tres::Tres;
+use ct_slurm::{Kind, Reply, gres, sizes};
+use ct_text::Json;
+use ct_text::json::{Map, object};
+use ct_text::text::natural;
+
+use super::{Answer, Call, counts, in_order};
+
+pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
+    let node = || NodeState::of(call.at(0));
+    let job = || JobState::of(call.at(0));
+    Some(Ok(match name {
+        "expand_ranges" => match expand_ranges(call.text(0)) {
+            Some(numbers) => numbers.into(),
+            None => return Some(Err("no range".to_owned())),
+        },
+        "hostnames" => hostnames(call.text(0)).into(),
+        "hostlist" => hostlist(&call.texts(0), natural).into(),
+        "size_parse" => match sizes::form(call.text(1)).map(|form| form.parse(call.text(0))) {
+            Some(read) => return Some(read.map(Json::from).map_err(|error| error.to_string())),
+            None => return Some(Err("no form".to_owned())),
+        },
+        "size_text" => sizes::text(call.int(0)).into(),
+        "binary_round" => sizes::binary_round(call.int(0)).into(),
+        "memory_mib" => sizes::memory_mib(call.text(0)).into(),
+        "node_state" => object([
+            ("class", node().class().into()),
+            ("open", node().open().into()),
+            ("full", node().full().into()),
+            ("base", node().base().into()),
+            ("drain", node().draining().into()),
+            ("out", node().unavailable().into()),
+        ]),
+        "job_state" => object([
+            ("code", job().code().into()),
+            ("holds", job().holds().into()),
+            ("active", job().active().into()),
+        ]),
+        "reason_family" => reason_family(call.text(0)).into(),
+        "qos_tier" => qos_tier(call.text(0)).into(),
+        "gpu_order" => in_order(call.texts(0), |kind| gpu_place(kind)),
+        "qos_order" => in_order(call.texts(0), |qos| qos_place(qos, &call.texts(1))),
+        "array_tasks" => array_tasks(call.text(0)).into(),
+        "array_task_ids" => array_task_ids(call.text(0)).into(),
+        "array_has" => array_has(call.text(0), call.int(1)).into(),
+        "job_label" => label(call.at(0)).into(),
+        "expected_cpus" => {
+            let mut config = Reply::of(Kind::Config, Vec::new());
+            config.data = call.at(2).clone();
+            expected_cpus(call.at(0), call.int(1), Select::of(Some(&config))).into()
+        }
+        "job_node_cpus" => counts(node_cpus(call.at(0))),
+        "gres_items" => {
+            let item = |item: gres::Item| {
+                Json::List(vec![
+                    item.name.into(),
+                    item.kind.into(),
+                    item.count.into(),
+                    item.extra.into(),
+                ])
+            };
+            Json::List(gres::items(call.text(0)).into_iter().map(item).collect())
+        }
+        "node_gpus" => counts(gres::node_gpus(call.text(0))),
+        "gres_indexes" => gres::indexes(call.text(0), "gpu")
+            .into_iter()
+            .collect::<Vec<i64>>()
+            .into(),
+        "tres" => {
+            let tres = Tres::parse(call.text(0));
+            Json::Map(
+                tres.keys()
+                    .map(|key| (key.to_owned(), tres.get(key).into()))
+                    .collect::<Map>(),
+            )
+        }
+        _ => return None,
+    }))
+}

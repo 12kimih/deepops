@@ -309,6 +309,9 @@ def slow(c):
             for nth in range(1, calls + 1):
                 late = {word: [""] * (nth - 1) + [f"takes {LONG}"]}
                 c.rounds(f"{name}: {word}, call {nth}, takes the whole window", [GO, (0, {"opts": late}), (LONG + 60, None), (LONG + 120, None)], config(*own), live=c.world(job(1, cwd="{dir}/data/set"), job(2, "user2", cwd="{dir}/data")), files={"other/b": "b"})  # fmt: skip
+    # Slurm answers a look begun before the last day within it: told once, as of that day.
+    waits = {"jobs": ["takes 1200"]}
+    c.rounds("told: jobs that are read over the last day's begin", [GO, (-DAY - 600, {"opts": waits}), (-DAY + 700, None), (-DAY + 2300, None), (-DAY + 2500, None)], live=c.world(job(1), job(2, "user2")))  # fmt: skip
     later = config(HAND, end="2026-12-30T19:00")
     c.rounds("a later end confirmed once the one before is past", [GO, (0, None), (HOUR, later), (LONG + 60, None, "confirm"), (LONG + 90, None)])  # fmt: skip
     told = {"phase": "running", "confirmed": given(config(HAND)), "told": {f"{START}|cancelled|user1": AT}}
@@ -549,6 +552,7 @@ BREAKS = [
     ("maintenance_window", "if self.state[\"phase\"] in FINAL:\n            return {\"jobs\": [], \"sessions\": None}", "if False:\n            return {\"jobs\": [], \"sessions\": None}"),
     # What people hear.
     ("maintenance_window", "NOTIFY_EVERY = 1800", "NOTIFY_EVERY = 1801"),
+    ("maintenance_window", "        point = \"day\" if self.host.now() >=", "        point = \"day\" if self.state[\"looked\"] - 1200 >="),
     ("maintenance_window", "REMIND_BEFORE = (24 * 3600, 3600)", "REMIND_BEFORE = (24 * 3600, 3500)"),
     ("maintenance_window", "if (user, j) not in spoken", "if True"),
     ("maintenance_window", "            if told_key in told:\n                continue\n", ""),

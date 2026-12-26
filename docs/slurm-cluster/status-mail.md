@@ -26,7 +26,7 @@ Korean, as the bill is.
 | Part | From |
 |---|---|
 | The verdict: normal, warning or critical | The alerts firing now; the worst decides |
-| Each alert's name with its first summaries | Prometheus' alerts, warning and critical. The info ones, a person's own affairs, are only counted |
+| Each alert's name with its first summaries | Prometheus' alerts, warning and critical. The info ones, and what is a person's own state (a refused login, a process a rule ended), are only counted |
 | Storage | The shared filesystems, then `status_mail_mounts` of every machine that is no compute node: size, use, files |
 | Slurm | Nodes by state, jobs running and pending |
 | Machines that are no compute node | Whether each answers, load, memory, time since boot |

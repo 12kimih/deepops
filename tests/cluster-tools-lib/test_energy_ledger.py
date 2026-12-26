@@ -437,6 +437,33 @@ class Files(unittest.TestCase):
                 self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
                 self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
 
+    def test_a_month_without_its_report_fails_the_run(self):
+        """The month's report is tried on the 1st alone: with a day missing it was not
+        written, and the run ended well."""
+
+        class First(datetime.date):
+            @classmethod
+            def today(cls):
+                return cls(2027, 1, 1)
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps(config(dir=d, textfile_dir=d, metrics_file=f"{d}/kept.prom")))
+            days = Path(d, "days")
+            days.mkdir()
+            empty = {"nodes": {}, "shared": {}, "jobs": [], "incomplete": [], "complete": True}
+            for began, status in ((5, 0), (1, 1)):  # begun within the month there is none to have
+                for n in range(began, 32):
+                    if n != 10:
+                        Path(days, f"2026-12-{n:02}.json").write_text(json.dumps(empty))
+                said = io.StringIO()
+                with (
+                    mock.patch.object(el, "make_day", lambda cfg, day: empty), mock.patch.object(el.datetime, "date", First),
+                    contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()),
+                ):  # fmt: skip
+                    self.assertEqual(el.main(["day", str(path)]), status, began)
+                self.assertIn("no report of 2026-12: the ledger has no 2026-12-", said.getvalue())
+
     def test_a_run_the_controller_does_not_know_is_said_and_still_charged(self):
         """A run whose end never reached accounting was charged each day without a word."""
         when, a_day = datetime.date(2001, 9, 9), 86400

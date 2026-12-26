@@ -8,6 +8,14 @@
 #
 #   30d info, 14d warning, 7d critical, 1d critical, expired critical
 #
+# A certificate renewed by a program lives for less than those stages reach: Let's
+# Encrypt's for an address is 160 hours long, so it was within its 7d stage from its first
+# day to its last, a critical alert that never ended and said nothing the day the renewal
+# stopped (2026-12-26). One counts once under a quarter of its life is left: nginx's ACME
+# module renews at half of one of ten days or less, at two thirds of a longer one
+# (nginx-acme src/state/certificate.rs), so a quarter left is a renewal missed. Of a
+# certificate of four months or more the stages begin where they did.
+#
 # These thresholds are the one place a deadline's stages are set; each alert on a
 # deadline reads deadline:remaining_seconds:stage for its own deadline= kind.
 groups:
@@ -25,20 +33,34 @@ groups:
             "deadline", "tls_certificate", "", ""
           ) - time()
           or label_replace(people_purge_due_timestamp_seconds, "deadline", "people_files", "", "") - time()
+      # How long a deadline ran from its beginning: a certificate's whole life. A kind that
+      # has no beginning (or a collector that does not say it) has no series, and its
+      # stages are their days alone.
+      - record: deadline:lifetime_seconds
+        expr: |
+          deadline:remaining_seconds + time()
+          - on (instance, host, deadline, service) label_replace(
+            label_replace({__name__=~".+_tls_cert_not_before_seconds"}, "service", "$1", "__name__", "(.+)_tls_cert_not_before_seconds"),
+            "deadline", "tls_certificate", "", ""
+          )
       - record: deadline:remaining_seconds:stage
         expr: |
-          label_replace(label_replace(
-            deadline:remaining_seconds <= 0,
-            "stage", "expired", "", ""), "severity", "critical", "", "")
-          or label_replace(label_replace(
-            deadline:remaining_seconds > 0 and deadline:remaining_seconds <= 1 * 86400,
-            "stage", "1d", "", ""), "severity", "critical", "", "")
-          or label_replace(label_replace(
-            deadline:remaining_seconds > 1 * 86400 and deadline:remaining_seconds <= 7 * 86400,
-            "stage", "7d", "", ""), "severity", "critical", "", "")
-          or label_replace(label_replace(
-            deadline:remaining_seconds > 7 * 86400 and deadline:remaining_seconds <= 14 * 86400,
-            "stage", "14d", "", ""), "severity", "warning", "", "")
-          or label_replace(label_replace(
-            deadline:remaining_seconds > 14 * 86400 and deadline:remaining_seconds <= 30 * 86400,
-            "stage", "30d", "", ""), "severity", "info", "", "")
+          (
+            label_replace(label_replace(
+              deadline:remaining_seconds <= 0,
+              "stage", "expired", "", ""), "severity", "critical", "", "")
+            or label_replace(label_replace(
+              deadline:remaining_seconds > 0 and deadline:remaining_seconds <= 1 * 86400,
+              "stage", "1d", "", ""), "severity", "critical", "", "")
+            or label_replace(label_replace(
+              deadline:remaining_seconds > 1 * 86400 and deadline:remaining_seconds <= 7 * 86400,
+              "stage", "7d", "", ""), "severity", "critical", "", "")
+            or label_replace(label_replace(
+              deadline:remaining_seconds > 7 * 86400 and deadline:remaining_seconds <= 14 * 86400,
+              "stage", "14d", "", ""), "severity", "warning", "", "")
+            or label_replace(label_replace(
+              deadline:remaining_seconds > 14 * 86400 and deadline:remaining_seconds <= 30 * 86400,
+              "stage", "30d", "", ""), "severity", "info", "", "")
+          )
+          unless on (instance, host, deadline, service)
+          (deadline:remaining_seconds > on (instance, host, deadline, service) deadline:lifetime_seconds / 4)

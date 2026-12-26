@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/cluster-tools-lib")]
@@ -175,6 +176,16 @@ class Rule(unittest.TestCase):
         self.assertEqual(values, {prom.key("rule_ended_timestamp_seconds", rule="login-load", user=f"u{UID}",
                                            kind="polling", process="watch"): int(NOW)})  # fmt: skip
         self.assertEqual(json.loads(self.state.read_text()), {})
+
+    def test_nothing_is_ended_of_one_the_directory_does_not_name(self):
+        key = self.h.process(10, 1, "watch")
+        self.remember(key)
+        with mock.patch.object(ll.forbidden, "end", return_value=True) as end:
+            values = load.run(cfg(self.state), {}, NOW, log=lambda line: None, proc_root=self.h.proc, names=str,
+                              look=lambda root: {key: 10}, mounts=lambda types: [])  # fmt: skip
+        end.assert_not_called()
+        self.assertEqual(values.pop(prom.key("rule_unnamed_accounts", rule="login-load")), 1)
+        self.assertEqual(list(values.values()), [1], "it is still counted")
 
     def test_report_and_a_terminals_own_shell_are_published_and_left(self):
         key = self.h.process(10, 1, "watch")

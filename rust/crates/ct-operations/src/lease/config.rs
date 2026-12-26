@@ -8,10 +8,10 @@ use ct_state::Database;
 use ct_sys::exits::Failure;
 use ct_text::json::{self, Json};
 use ct_text::number;
-use ct_text::text::{of_file, repr};
+use ct_text::text::of_file;
 
 use super::{Error, MARGIN};
-use crate::ended::words;
+use crate::ended::{integer, words};
 
 /// The keys a config must have, in the order a missing one is named.
 const KEYS: [&str; 7] = [
@@ -83,15 +83,11 @@ impl Config {
 
 /// `int(value)` of a setting: a number, cut to a whole one, or a text that is one.
 fn whole(value: &Json) -> Result<i64, String> {
-    let found = match value {
-        Json::Int(n) => Some(*n),
-        Json::Float(n) if n.is_finite() => Some(number::truncate(*n)),
-        Json::Bool(on) => Some(i64::from(*on)),
-        Json::Str(text) => number::parse_int(text),
-        _ => None,
-    };
-    found.ok_or_else(|| match value {
-        Json::Str(text) => format!("invalid literal for int() with base 10: {}", repr(text)),
-        other => format!("not a whole number: {}", other.repr()),
-    })
+    match value {
+        Json::Int(n) => Ok(*n),
+        Json::Float(n) if n.is_finite() => Ok(number::truncate(*n)),
+        Json::Bool(on) => Ok(i64::from(*on)),
+        Json::Str(text) => integer(text),
+        other => Err(format!("not a whole number: {}", other.repr())),
+    }
 }

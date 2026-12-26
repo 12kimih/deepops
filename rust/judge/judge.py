@@ -37,6 +37,7 @@ import fcntl
 import gzip
 import hashlib
 import importlib
+import json
 import io
 import os
 import pty
@@ -82,12 +83,10 @@ main = import_module("cluster_tools." + sys.argv.pop(1)).main
 sys.exit(main() if main.__defaults__ or not main.__code__.co_argcount else main(sys.argv))
 """
 
-# Stands before a fake program on PATH and writes down how it was called.
-RECORDER = """#!/bin/bash
-printf '%s\\0' "${{0##*/}}" "$@" >>"$JUDGE_CALLS"
-printf '\\n' >>"$JUDGE_CALLS"
-exec {target} "$@"
-"""
+# A file of one line that a program of judge/stand_in.c reads: "recorder" stands before a fake
+# program on PATH and writes down how it was called, "shown" is the `cat` of the stand-ins,
+# which mostly show a file.
+STANDS = "#!{program} {target}\n"
 
 # Read by the shell of every stand-in: a failure of its own, not one it plays, is written down.
 # Both programs meet it alike, so it would count as equal with nothing compared.
@@ -101,13 +100,6 @@ __watched() {
     return "$1"
 }
 trap '__watched $? "$BASH_COMMAND"' ERR
-"""
-# `cat` for the stand-ins, which mostly show a file.
-SHOWN = """#!/bin/bash
-{cat} "$@"
-status=$?
-[ $status != 1 ] || [ /proc/$$/fd/2 -ef /dev/null ] || echo "cat: $*: not shown" >>"$JUDGE_BROKEN"
-exit $status
 """
 # What slurm.parse says of a reply without a list or a field that every reader asks for.
 LACKS = re.compile(rb"(QUERIES|FIELDS)\s+needs\s+updating")
@@ -212,19 +204,23 @@ class Runner:
 
     def __init__(self, python, binary=None):
         self.python, self.binary = python, binary
-        self.lib = ROOT / "roles/cluster_tools_lib/files"
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
         self.clock, self.host = self.top / "clock.so", self.top / "host.so"
+        self.lib = package_copy(self.top / "package")
+        self.compile(self.lib)
         self.made_up = Counter()  # {a kind of HOST's settings: how many runs came by one}
         for library in (self.clock, self.host):
             source = HERE / f"{library.stem}.c"
             subprocess.run(
                 ["cc", "-shared", "-fPIC", "-O2", "-o", str(library), str(source), "-ldl"], check=True
             )
+        recorder, shown = self.top / "recorder", self.top / "shown"
+        subprocess.run(["cc", "-O2", "-o", str(recorder), str(HERE / "stand_in.c")], check=True)
+        os.link(recorder, shown)
         tools = self.top / "tools"
         tools.mkdir()
-        (tools / "cat").write_text(SHOWN.format(cat=shutil.which("cat")))
+        (tools / "cat").write_text(STANDS.format(program=shown, target=shutil.which("cat")))
         (tools / "cat").chmod(0o755)
         self.watch = self.top / "watch.sh"
         self.watch.write_text(WATCH)
@@ -233,9 +229,15 @@ class Runner:
             recorded = self.top / f"fakes-{name}"
             recorded.mkdir()
             for fake in directory.iterdir():
-                (recorded / fake.name).write_text(RECORDER.format(target=fake))
+                (recorded / fake.name).write_text(STANDS.format(program=recorder, target=fake))
                 (recorded / fake.name).chmod(0o755)
             self.paths[name] = f"{recorded}:{self.paths['']}"
+
+    def compile(self, lib):
+        """Compiles the package below LIB once for all runs. Each would else compile what it
+        imports anew: none writes anything there (-B)."""
+        # What does not compile is said here, and again by the run that comes to it.
+        subprocess.run([self.python, "-I", "-m", "compileall", "-q", str(lib)], check=False)
 
     def python_argv(self, case, lib=None):
         lib = str(lib or self.lib)
@@ -659,17 +661,23 @@ def broken_place(module, old):
     return place
 
 
-def broken_copy(top, module, old, new):
-    """A copy of the package with OLD in MODULE made NEW; the directory it is in."""
+def package_copy(top):
+    """A copy of the package below TOP, with what it has from Ansible's; the directory it is in."""
     role = top / "roles/cluster_tools_lib"
     if not role.exists():
         for part in ("files", "vars"):
             shutil.copytree(ROOT / "roles/cluster_tools_lib" / part, role / part)
         for part in ("module_utils", "filter"):
             shutil.copytree(ROOT / "plugins" / part, top / "plugins" / part)
+    return role / "files"
+
+
+def broken_copy(top, module, old, new):
+    """A copy of the package with OLD in MODULE made NEW; the directory it is in."""
+    lib = package_copy(top)
     place = broken_place(module, old)
     (top / place).write_text((ROOT / place).read_text().replace(old, new))
-    return role / "files"
+    return lib
 
 
 def prove(runner, modules, jobs):
@@ -681,6 +689,7 @@ def prove(runner, modules, jobs):
         cases = module.cases()
         for number, (part, old, new) in enumerate(module.BREAKS):
             lib = broken_copy(runner.top / f"broken-{name}-{number}", part, old, new)
+            runner.compile(lib)
             by = {}  # {how it was caught: the case}
 
             def enough(result, by=by):
@@ -711,6 +720,7 @@ def main(argv=None):
     parser.add_argument(
         "--jobs", type=int, default=at_once, help="cases at once ($JUDGE_JOBS, else the CPUs)"
     )
+    parser.add_argument("--told", metavar="FILE", help="also write the counts of each file of cases there")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args(argv)
     python = reference()
@@ -725,13 +735,21 @@ def main(argv=None):
 
         return probe.main(python, Path(args.binary).with_name("ct-probe"), args.seed)
     modules = programs(args.programs)
-    for module in modules.values():
-        for part, old, _ in module.BREAKS:
-            broken_place(part, old)
+    # A break that no longer fits its Python proves nothing: the program waits for its mending.
+    unfit = {}
+    for name, module in modules.items():
+        try:
+            for part, old, _ in module.BREAKS:
+                broken_place(part, old)
+        except SystemExit as e:
+            unfit[name] = str(e)
+            print(f"{e}; {name} is left out", file=sys.stderr)
+    modules = {name: module for name, module in modules.items() if name not in unfit}
     runner = Runner(python, args.binary)
     if args.action == "prove":
-        return prove(runner, modules, args.jobs)
-    cases = [case for module in modules.values() for case in module.cases()]
+        return prove(runner, modules, args.jobs) or int(bool(unfit))
+    by_file = {name: list(module.cases()) for name, module in modules.items()}
+    cases = [case for own in by_file.values() for case in own]
     theirs = runner.python_argv
     if args.action == "run":
         theirs = runner.binary_argv
@@ -748,7 +766,19 @@ def main(argv=None):
         sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
     quiet = []
     results = every(runner, cases, args.jobs, runner.python_argv, theirs, quiet=quiet)
-    return said(results, runner.made_up, quiet)
+    if args.told:
+        # Of each file of cases: how many there are, how many differ, how many of these compared nothing.
+        home = {id(case): name for name, own in by_file.items() for case in own}
+        counts = {
+            **{name: [0, 0, 0] for name in unfit},
+            **{name: [len(own), 0, 0] for name, own in by_file.items()},
+        }
+        for case, found in results:
+            if found:
+                counts[home[id(case)]][1] += 1
+                counts[home[id(case)]][2] += found[0][0] == NOTHING
+        Path(args.told).write_text(json.dumps(counts))
+    return said(results, runner.made_up, quiet) or int(bool(unfit))
 
 
 if __name__ == "__main__":

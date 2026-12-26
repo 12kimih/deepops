@@ -203,8 +203,6 @@ check_nv_remapped_rows() {
     return 0
 }
 
-# PCIe ACS on again on a device where roles/pcie_acs turned it off (a firmware or
-# hotplug reset): peer-to-peer traffic goes through the CPU. $1 is its program.
 # A shared filesystem (nhc_check_mounts): mounted read-write, its directory reachable
 # (the file test walks in first, so an automount is triggered rather than reported
 # missing on a freshly booted node). First its server is asked, bounded: a hard mount
@@ -267,6 +265,8 @@ check_gres_topology() {
     return 0
 }
 
+# PCIe ACS on again on a device where roles/pcie_acs turned it off (a firmware or
+# hotplug reset): peer-to-peer traffic goes through the CPU. $1 is its program.
 check_pcie_acs() {
     local found
     # A program no longer there was removed with its component (pcie_acs absent) before

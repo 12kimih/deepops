@@ -33,6 +33,8 @@ HOSTS = "hosts"
 LEASE = "lease"
 # Intervals a holder stops its services before its lease runs out: stopping them takes time.
 MARGIN = 2
+# How often the metrics are written while nothing changes (seconds).
+PUBLISH_EVERY = 60
 SCHEMA = (
     f"CREATE TABLE IF NOT EXISTS {HOSTS} (name VARCHAR(255) PRIMARY KEY, place INT NOT NULL,"
     " seen DATETIME(3) NOT NULL) ENGINE=InnoDB",
@@ -78,6 +80,7 @@ class Lease:
     def __init__(self, cfg, sql, clock=time.monotonic):
         self.cfg, self.sql, self.clock = cfg, sql, clock
         self.deadline = 0.0  # this host runs the services until then (CLOCK)
+        self.held = False  # whether the database named a holder, this host or another, last round
 
     def step(self):
         """One round: True while this host holds the lease with time to stop before it
@@ -89,7 +92,9 @@ class Lease:
         try:
             holder, left = read(self.sql(step_sql(cfg["host"], cfg["place"], cfg["ttl"]), patience))
         except (mariadb.Error, ValueError, IndexError):
+            self.held = False
             return self.holding()
+        self.held = bool(holder) and left > 0
         margin = MARGIN * cfg["interval"]
         self.deadline = asked + left - margin if holder == cfg["host"] and left > margin else 0.0
         return self.holding()
@@ -113,33 +118,48 @@ def systemctl(verb, target):
     proc.run(["systemctl", *wait, verb, target], timeout=600)
 
 
-def publish(cfg, holding):
+def publish(cfg, holding, seen):
     """deepops_failover_primary 1 on the host that runs the one-host services, 0 on the
-    others (node_exporter's textfile collector)."""
+    others, and when this host last saw one hold the lease (SEEN, 0: never), for node_exporter's
+    textfile collector: the alerts on what those services do hold off on a host that is not
+    the primary, so where none is they are all quiet, and this says it (FailoverLeaseStale).
+    A file that cannot be written is said and never ends the services."""
     path = cfg.get("textfile")
-    if path:
+    if not path:
+        return
+    try:
         files.write_textfile(
             path,
             "# HELP deepops_failover_primary Whether this host runs the cluster's one-host services.\n"
             "# TYPE deepops_failover_primary gauge\n"
-            f"deepops_failover_primary {int(holding)}\n",
+            f"deepops_failover_primary {int(holding)}\n"
+            "# HELP deepops_failover_lease_last_success_timestamp_seconds When this host last saw a host hold"
+            " the lease on the one-host services.\n"
+            "# TYPE deepops_failover_lease_last_success_timestamp_seconds gauge\n"
+            f"deepops_failover_lease_last_success_timestamp_seconds {int(seen)}\n",
         )
+    except OSError as e:
+        print(f"failover-lease: {path}: {e}", file=sys.stderr)
 
 
-def run(cfg, sql, apply=systemctl, sleep=time.sleep, rounds=None):
+def run(cfg, sql, apply=systemctl, sleep=time.sleep, rounds=None, now=time.time):
     """The daemon: a round each interval; the target follows the lease. ROUNDS: how many
     (None: until stopped)."""
     lease, running = Lease(cfg, sql), None
+    seen = said = 0
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     try:
         while not stopping and rounds != 0:
             holding = lease.step()
+            seen = now() if lease.held else seen
             if holding != running:
                 running = running or holding  # a start that fails is stopped below
                 apply("start" if holding else "stop", cfg["target"])
-                running = holding
-                publish(cfg, holding)
+                running, said = holding, 0
+            if now() - said >= PUBLISH_EVERY:
+                publish(cfg, holding, seen)
+                said = now()
             if rounds is not None:
                 rounds -= 1
             sleep(cfg["interval"])
@@ -148,7 +168,7 @@ def run(cfg, sql, apply=systemctl, sleep=time.sleep, rounds=None):
             with_lease = lease.holding()
             lease.deadline = 0.0
             apply("stop", cfg["target"])
-            publish(cfg, False)
+            publish(cfg, False, seen)
             if with_lease:
                 try:
                     lease.give_up()

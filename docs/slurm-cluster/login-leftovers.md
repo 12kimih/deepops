@@ -34,7 +34,8 @@ Each kind has a mode in `roles/deploy_defaults` (`login_leftovers_<kind>_mode`:
 `enforce`, the default, `report` or `off`) and a threshold. Every span counts from the
 first run that saw the fact: the host remembers presence, attachment and CPU in
 `/var/lib/host-evidence/login-leftovers.json`, and a host that lost the file starts
-every span again.
+every span again. Time without a run (more than 10 minutes) counts for no span: nobody
+saw who logged in meanwhile.
 
 | Kind | Found when | Action | Threshold (default) |
 |---|---|---|---|

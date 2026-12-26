@@ -7,7 +7,7 @@ use super::metrics;
 use super::moment::Moment;
 use super::run::Run;
 use super::sessions::to_end;
-use super::state::Phase;
+use super::state::{Key, Phase};
 use super::stop::Stop;
 use super::text;
 use super::works::Work;
@@ -54,7 +54,7 @@ impl Run<'_> {
             // The clock went back.
         } else if self.state.is(Phase::Held) {
             self.keep_held()?;
-        } else if self.state.is(Phase::Running) && self.state.flag("carried") {
+        } else if self.state.is(Phase::Running) && self.state.flag(Key::Carried) {
             // A reboot or a fault cut it short.
             return self.works_now(Rest::AsItStands);
         } else if !self.state.is(Phase::Waiting) {
@@ -69,7 +69,7 @@ impl Run<'_> {
         if self.lacks_go_ahead() {
             return self.call_off();
         }
-        if !self.state.flag("prepared") {
+        if !self.state.flag(Key::Prepared) {
             self.enter(Phase::Running, "")?;
             match self.prepare() {
                 Ok(()) => {}
@@ -109,7 +109,7 @@ impl Run<'_> {
         }
         self.say(&text::started(&self.config.title, self.start, self.end()))?;
         self.cancel_jobs(&self.need())?;
-        self.state.set("prepared", true);
+        self.state.set(Key::Prepared, true);
         Ok(self.save()?)
     }
 
@@ -246,7 +246,8 @@ impl Run<'_> {
     /// Whether `works` would carry nothing: the works began before, so what is left is the proof of
     /// logins and the opening, which take nothing.
     pub(super) fn only_finishes(&self) -> bool {
-        (self.state.is(Phase::Running) || self.state.is(Phase::Held)) && self.state.flag("carried")
+        (self.state.is(Phase::Running) || self.state.is(Phase::Held))
+            && self.state.flag(Key::Carried)
     }
 
     /// The works and the finish. Never carries a work twice: a run interrupted after the works
@@ -281,10 +282,10 @@ impl Run<'_> {
     fn carry_and_finish(&mut self) -> Result<(), Stop> {
         // An administrator's `works` on a window whose start never ran stops first what the works
         // need stopped, as the start would have.
-        if !self.state.flag("prepared") && !self.config.rehearsal {
+        if !self.state.flag(Key::Prepared) && !self.config.rehearsal {
             self.prepare()?;
         }
-        self.state.set("carried", true);
+        self.state.set(Key::Carried, true);
         self.save()?;
         self.carry()?;
         self.finish()
@@ -319,6 +320,8 @@ impl Run<'_> {
 
     /// The end moved a hold's length from now; whether it moved.
     fn keep_closed(&mut self) -> Result<bool, Failure> {
+        // BUG(port): a rehearsal may not extend, which is refused here, so one that is held ends on
+        // that refusal, its phase still running and why it was held in the journal alone.
         let until = Moment::now().plus(self.config.hold);
         self.extend(until).map_err(Stop::failure)
     }
@@ -360,7 +363,7 @@ impl Run<'_> {
 
     /// What of the window was done and what was not, for the administrators.
     pub(super) fn stands(&self) -> String {
-        let start = if self.state.flag("prepared") {
+        let start = if self.state.flag(Key::Prepared) {
             "Its start ran: the jobs its works need gone were cancelled."
         } else if self.state.is_under_way() {
             "Its start was cut short: some of the jobs its works need gone may be cancelled."
@@ -386,7 +389,7 @@ impl Run<'_> {
     /// administrators are told once for each such window.
     fn lost(&mut self) -> Result<(), Failure> {
         let window = self.window();
-        if *self.state.get("lost") == window {
+        if *self.state.get(Key::Lost) == window {
             return Ok(());
         }
         let (start, command) = (&self.config.start, &self.config.command);
@@ -397,7 +400,7 @@ impl Run<'_> {
              then opens. {stands} `{command} confirm` goes on with it as it is now, `{command} \
              call-off` opens the cluster."
         ))?;
-        self.state.set("lost", window);
+        self.state.set(Key::Lost, window);
         self.save()
     }
 

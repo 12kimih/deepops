@@ -8,7 +8,7 @@ use ct_sys::exits::{CANNOT_RUN, Failure, Judges, OK, note};
 use ct_sys::output;
 use ct_term::palette::{Flavour, Role};
 use ct_term::theme::{Look, Style, Theme, When};
-use ct_text::json::Json;
+use ct_text::Json;
 use ct_text::text::{repr, rstrip, shell_words};
 
 use crate::option::{Args, Opt, Said, Taken, Takes, Value};
@@ -17,6 +17,7 @@ use crate::run::run_main;
 use crate::tables::COMPLETERS;
 
 /// One command. Its notes are more paragraphs of --help.
+#[derive(Debug)]
 pub struct Command {
     pub name: &'static str,
     pub summary: Said,
@@ -467,7 +468,7 @@ fn swatch(theme: &Theme) -> String {
 }
 
 /// A program of the binary: the name it is called by and what runs it.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Program {
     /// The Python module it stands for.
     pub name: &'static str,
@@ -475,7 +476,7 @@ pub struct Program {
 }
 
 /// A command of a group: its definition, for the completion of them all, and what runs it.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Subcommand {
     /// The word that calls it, "" for the group's own command.
     pub word: &'static str,
@@ -483,7 +484,8 @@ pub struct Subcommand {
     pub main: fn(Vec<String>) -> ExitCode,
 }
 
-/// A command of subcommands, NAME [SUB] [OPTIONS]: without one, the group's own runs.
+/// A command of subcommands, `NAME [SUB] [OPTIONS]`: without one, the group's own runs.
+#[derive(Debug, Clone, Copy)]
 pub struct Group {
     pub name: &'static str,
     pub own: Subcommand,

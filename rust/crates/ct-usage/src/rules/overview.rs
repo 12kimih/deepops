@@ -6,6 +6,7 @@ use ct_text::i18n::say;
 
 use super::login::{self, Sample, login};
 use super::{Asked, Row, Unread, has_caps, jobs, told};
+use crate::person_alerts::Firing;
 use crate::{disk_report, idle, io_report, person_alerts};
 
 /// Where a person is asked about.
@@ -22,7 +23,12 @@ type Jobs = Result<Reply, Error>;
 
 /// One rule for the person, but for the login limits. A rule that reads the jobs is off where
 /// the cluster has none of it.
-fn measure(asked: &Asked, rule: &'static str, jobs: &Jobs) -> Result<Row, Unread> {
+fn measure(
+    asked: &Asked<'_>,
+    rule: &'static str,
+    jobs: &Jobs,
+    firing: &Firing,
+) -> Result<Row, Unread> {
     let jobs = || jobs.as_ref().map_err(|error| Unread::from(error.clone()));
     match rule {
         "gpu-idle" if asked.part("gpu_idle").is_some() => idle::measure(asked, Some(jobs()?)),
@@ -35,7 +41,7 @@ fn measure(asked: &Asked, rule: &'static str, jobs: &Jobs) -> Result<Row, Unread
         "queued-jobs" if has_caps(asked.rules) => Ok(jobs::queued(asked, jobs()?)?),
         "membership-end" => told::membership(asked),
         rule => match person_alerts::Kind::of(rule) {
-            Some(kind) => person_alerts::measure(asked, kind),
+            Some(kind) => person_alerts::measure(asked, kind, firing),
             None => Ok(Row::off(asked.language, rule)),
         },
     }
@@ -43,7 +49,7 @@ fn measure(asked: &Asked, rule: &'static str, jobs: &Jobs) -> Result<Row, Unread
 
 /// Where the person stands against every rule. A source that does not answer makes its rule
 /// unknown, never ok, and hides no other.
-pub fn overview(asked: &Asked, measured: Measured) -> Vec<Row> {
+pub fn overview(asked: &Asked<'_>, measured: Measured) -> Vec<Row> {
     const LOGIN: &str = "login-limits";
     let language = asked.language;
     let limited = asked.part("login").is_some();
@@ -58,6 +64,7 @@ pub fn overview(asked: &Asked, measured: Measured) -> Vec<Row> {
     } else {
         Ok(Reply::default())
     };
+    let firing = Firing::default();
     let or_unknown = |rule: &'static str, found: Result<Row, Unread>| {
         found.unwrap_or_else(|why| Row::unknown(language, rule, why.why()))
     };
@@ -66,7 +73,7 @@ pub fn overview(asked: &Asked, measured: Measured) -> Vec<Row> {
         .map(|rule| rule.id)
         .filter(|&rule| rule != LOGIN);
     let mut rows: Vec<Row> = others
-        .map(|rule| or_unknown(rule, measure(asked, rule, &jobs)))
+        .map(|rule| or_unknown(rule, measure(asked, rule, &jobs, &firing)))
         .collect();
     let limits = match measured {
         Measured::Elsewhere if limited => Ok(login::elsewhere(asked, say(language, "로그인 노드"))),

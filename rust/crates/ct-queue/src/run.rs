@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ct_cli::run_main;
@@ -24,6 +25,8 @@ use crate::{jobs, reasons, resources, users};
 
 /// The longest wait while Slurm fails or does not answer.
 pub(crate) const MAX_BACKOFF: u64 = 60;
+/// The longest wait there is, in seconds, some 136 years: a clock holds no time much further on.
+const LONGEST: u64 = u32::MAX as u64;
 /// How long a watch goes by one read of the accounting database.
 const ACCOUNTING_AGE: Duration = Duration::from_secs(60);
 /// How long by one of slurm.conf, which changes with a deploy.
@@ -36,7 +39,7 @@ struct Session {
     site: Site,
     order: Order,
     /// Replies a watch reads again only once they are old, by their kind and cluster.
-    kept: BTreeMap<(&'static str, String), (Instant, Reply)>,
+    kept: BTreeMap<(&'static str, String), (Instant, Rc<Reply>)>,
     clusters: Option<(Instant, Vec<String>)>,
 }
 
@@ -46,34 +49,32 @@ type Cluster = (String, Result<Model, Error>);
 impl Session {
     /// A read the view goes without where it does not answer: no sacctmgr here, or a database
     /// that is away.
-    fn extra(&mut self, kind: Kind, cluster: &str, age: Duration) -> Option<Reply> {
+    fn extra(&mut self, kind: Kind, cluster: &str, age: Duration) -> Option<Rc<Reply>> {
         let key = (kind.name(), cluster.to_owned());
-        if let Some((read, reply)) = self
-            .kept
-            .get(&key)
-            .filter(|(read, _)| self.request.interval.is_some() && read.elapsed() < age)
-        {
-            _ = read;
-            return Some(reply.clone());
+        let young = |(read, _): &&(Instant, Rc<Reply>)| read.elapsed() < age;
+        if let Some((_, reply)) = self.kept.get(&key).filter(young) {
+            return Some(Rc::clone(reply));
         }
-        let reply = self.slurm.load_of(kind, cluster).ok()?;
-        self.kept.insert(key, (Instant::now(), reply.clone()));
+        let reply = Rc::new(self.slurm.load_of(kind, cluster).ok()?);
+        if self.request.interval.is_some() {
+            self.kept.insert(key, (Instant::now(), Rc::clone(&reply)));
+        }
         Some(reply)
     }
 
     /// The clusters a controller serves now; none where the database does not say.
     fn served(&mut self) -> Vec<String> {
-        if let Some((_, names)) = self
-            .clusters
-            .as_ref()
-            .filter(|(read, _)| self.request.interval.is_some() && read.elapsed() < CONFIG_AGE)
+        if let Some((read, names)) = &self.clusters
+            && read.elapsed() < CONFIG_AGE
         {
             return names.clone();
         }
         let Ok(names) = self.slurm.served() else {
             return Vec::new();
         };
-        self.clusters = Some((Instant::now(), names.clone()));
+        if self.request.interval.is_some() {
+            self.clusters = Some((Instant::now(), names.clone()));
+        }
         names
     }
 
@@ -238,7 +239,7 @@ impl Session {
             };
             let clock = time::local(time::seconds_now());
             let status = format!("{}:{:02}, {pace}", time::clock(clock), clock.second());
-            if screen.show(&text, &status, Duration::from_secs(wait))? == Reader::Left {
+            if screen.show(&text, &status, pause(wait))? == Reader::Left {
                 return Ok(OK);
             }
         }
@@ -248,6 +249,11 @@ impl Session {
 /// The wait after a failed read: twice the last one, never sooner than asked.
 fn backed_off(wait: u64, interval: u64) -> u64 {
     interval.max((wait * 2).min(MAX_BACKOFF))
+}
+
+/// The time of a wait, whatever number --interval was given.
+fn pause(wait: u64) -> Duration {
+    Duration::from_secs(wait.min(LONGEST))
 }
 
 /// The clusters in the site's order (its failover order), any it does not list after them by
@@ -365,5 +371,14 @@ mod tests {
                 .collect();
         assert_eq!(waits, [4, 8, 16, 32, 60, 60]);
         assert_eq!(backed_off(90, 90), 90, "never sooner than asked");
+    }
+
+    #[test]
+    fn the_longest_interval_is_a_time_the_clock_can_hold() {
+        let largest = u64::try_from(i64::MAX).unwrap();
+        for wait in [largest, backed_off(largest, largest)] {
+            assert!(Instant::now().checked_add(pause(wait)).is_some());
+        }
+        assert_eq!(pause(5), Duration::from_secs(5));
     }
 }

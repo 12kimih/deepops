@@ -1285,15 +1285,28 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     t = {gres = "gpu:a10:2", num_tasks = 2, script = batch, environment = {}}
     check("Y13 no DefCpuPerGPU", submit(t), slurm.SUCCESS)
     check("Y13 left alone", t.cpus_per_task, nil)
-    -- Routed to several partitions: the smallest default of them.
+    -- Moved while it waits: only where its GPUs bring the same, as its size stays.
+    t = {partition = "x8"}
+    check("Y13 a move to a partition of the same defaults",
+          modify(t, {partition = "x4", tres_per_node = "gres/gpu:h100:8"}), slurm.SUCCESS)
+    t = {partition = "big"}
+    check("Y13 to one of others", modify(t, {partition = "x4", tres_per_node = "gres/gpu:h100:8"}), slurm.ERROR)
+    check("Y13 told why", logged("cannot move to partition 'big'.*its size was set when it was submitted"), true)
+    check("Y13 root may", modify({partition = "big"}, {partition = "x4", tres_per_node = "gres/gpu:h100:8"}, 0), slurm.SUCCESS)
+    -- Refused as at submission: it waited there with BadConstraints until it was cancelled.
+    check("Y13 to one without GPUs", modify({partition = "cpu"}, {partition = "x4", tres_per_node = "gres/gpu:h100:4"}), slurm.ERROR)
+    check("Y13 told it has none", logged("^Partition 'cpu' has no GPUs"), true)
+    -- Offered several partitions of other defaults (the role refuses to route a type so).
     -- (each now one line, as swapped above)
     swap("local DEF_CPUS_PER_GPU%s*=%s*[^\n]*", 'local DEF_CPUS_PER_GPU = { ["x8"] = 10, ["x4"] = 12, ["big"] = 16 }')
     swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*[^\n]*", "local GPUS_PER_NODE_BY_PARTITION = { }")
     with_site(SITE)
     t = {gres = "gpu:h100:4", num_tasks = 4, script = batch, environment = {}}
-    check("Y14 offered both H100 partitions", submit(t), slurm.SUCCESS)
-    check("Y14 both", t.partition, "x8,x4")
-    check("Y14 the smaller default, 10 cores", t.cpus_per_task, 20)
+    check("Y14 offered both H100 partitions", submit(t), slurm.ERROR)
+    check("Y14 told to name one", logged("^Partitions 'x8,x4' bring a GPU different CPUs or memory.*name one"), true)
+    t = {partition = "x8", gres = "gpu:h100:4", num_tasks = 4, script = batch, environment = {}}
+    check("Y14 one named", submit(t), slurm.SUCCESS)
+    check("Y14 its own default, 10 cores", t.cpus_per_task, 20)
 
     -- CPU jobs: each task's CPUs in whole cores, the request the allocation.
     local function cpu_job(name, d, tasks, cpt)

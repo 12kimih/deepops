@@ -219,18 +219,11 @@ pub(super) fn greets(address: &str, port: i64) -> bool {
     let Some(mut server) = connected else {
         return false;
     };
-    let mut greeting = [0; 64];
+    let mut greeting = [0; 4];
     let read = server
         .set_read_timeout(Some(GREETING))
-        .and_then(|()| server.read(&mut greeting));
-    read.is_ok_and(|read| {
-        greeting
-            .iter()
-            .take(read)
-            .copied()
-            .collect::<Vec<u8>>()
-            .starts_with(b"SSH-")
-    })
+        .and_then(|()| server.read_exact(&mut greeting));
+    read.is_ok() && greeting == *b"SSH-"
 }
 
 /// The key file of a login, None for one nobody has.

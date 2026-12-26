@@ -75,15 +75,18 @@ def mismatches(ansible, role, tasks_from, public, counter):
 
 
 # The roles are dealt into SHARDS runs, each a test method scripts/check.sh runs as a step
-# of its own: all of them in one took almost five minutes, the full check's second
-# longest step (2026-12-13), and two minutes of CPU once role_scope's loader stopped
-# deep-copying every file it hands out.
-SHARDS = 4
+# of its own: all of them in one took almost five minutes, and in four the longest was still
+# the check's third longest step, two and a half (2026-12-26).
+SHARDS = 16
 
 
 def roles(shard):
     """Every SHARDS-th role with a task file, from the SHARD-th."""
     return sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/tasks/*")})[shard::SHARDS]
+
+
+def shard(n):
+    return lambda self: self.check(n)
 
 
 class IncludeScope(unittest.TestCase):
@@ -123,17 +126,23 @@ class IncludeScope(unittest.TestCase):
             "an include argument must mean in the included role what it means where written",
         )
 
-    def test_include_arguments_mean_the_same_in_the_included_role_0(self):
-        self.check(0)
-
-    def test_include_arguments_mean_the_same_in_the_included_role_1(self):
-        self.check(1)
-
-    def test_include_arguments_mean_the_same_in_the_included_role_2(self):
-        self.check(2)
-
-    def test_include_arguments_mean_the_same_in_the_included_role_3(self):
-        self.check(3)
+    # By name, for scripts/deepops/test_units.py, which reads a file's tests without running it.
+    test_include_arguments_mean_the_same_in_the_included_role_0 = shard(0)
+    test_include_arguments_mean_the_same_in_the_included_role_1 = shard(1)
+    test_include_arguments_mean_the_same_in_the_included_role_2 = shard(2)
+    test_include_arguments_mean_the_same_in_the_included_role_3 = shard(3)
+    test_include_arguments_mean_the_same_in_the_included_role_4 = shard(4)
+    test_include_arguments_mean_the_same_in_the_included_role_5 = shard(5)
+    test_include_arguments_mean_the_same_in_the_included_role_6 = shard(6)
+    test_include_arguments_mean_the_same_in_the_included_role_7 = shard(7)
+    test_include_arguments_mean_the_same_in_the_included_role_8 = shard(8)
+    test_include_arguments_mean_the_same_in_the_included_role_9 = shard(9)
+    test_include_arguments_mean_the_same_in_the_included_role_10 = shard(10)
+    test_include_arguments_mean_the_same_in_the_included_role_11 = shard(11)
+    test_include_arguments_mean_the_same_in_the_included_role_12 = shard(12)
+    test_include_arguments_mean_the_same_in_the_included_role_13 = shard(13)
+    test_include_arguments_mean_the_same_in_the_included_role_14 = shard(14)
+    test_include_arguments_mean_the_same_in_the_included_role_15 = shard(15)
 
     def test_the_shards_hold_every_role_once(self):
         dealt = [role for shard in range(SHARDS) for role in roles(shard)]

@@ -3,6 +3,9 @@ it left out may hold the cluster's, and a deploy compares a host's installed key
 the site's before it writes one (roles/site_secrets, roles/slurm/tasks/munge.yml)."""
 
 import importlib.util
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,8 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import role_tasks  # noqa: E402
-from ansible_yaml import load, same_name  # noqa: E402
+import unrecorded  # noqa: E402
+from ansible_yaml import load, role_defaults, same_name  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "site_secrets", ROOT / "roles/site_secrets/filter_plugins/site_secrets.py"
@@ -55,6 +60,57 @@ class NoNewKeyWithoutEveryHost(unittest.TestCase):
         refuse = names.index("Refuse to make a new key while a host that may hold one was not asked")
         self.assertLess(names.index("Plan each secret"), refuse)
         self.assertLess(refuse, names.index("Create or adopt the missing secret files"))
+
+    def run_role(self, limit, adopt_from="", holders=()):
+        """(return code, output, whether a key was made) of the role's own tasks over hosts
+        ctl01, node01 and node02 limited to LIMIT, HOLDERS having an installed copy."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for host in holders:
+                Path(tmp, f"{host}.key").write_text("the running cluster's key")
+            tasks = (
+                (ROOT / "roles/site_secrets/tasks/main.yml")
+                .read_text()
+                .replace("become: true", "become: false")
+            )
+            Path(tmp, "tasks.yml").write_text(tasks)
+            Path(tmp, "play.yml").write_text(
+                "- hosts: all\n  connection: local\n  gather_facts: false\n"
+                "  tasks: [{ansible.builtin.include_tasks: tasks.yml}]\n"
+            )
+            made = Path(tmp, "site.key")
+            settings = {
+                **role_defaults("site_secrets"),
+                "site_secrets": [{"path": str(made), "kind": "random", "vault": False,
+                                  "adopt": tmp + "/{{ inventory_hostname }}.key"}],
+                "site_secrets_adopt_from": adopt_from,
+                "site_secrets_adopt_hosts": GROUP,
+            }  # fmt: skip
+            paths = {
+                "ANSIBLE_FILTER_PLUGINS": f"{ROOT}/plugins/filter{os.pathsep}{ROOT}/roles/site_secrets/filter_plugins",
+                "ANSIBLE_LIBRARY": str(ROOT / "roles/site_secrets/library"),
+            }
+            Path(tmp, "group_vars").mkdir()
+            Path(tmp, "group_vars", "all.json").write_text(json.dumps(settings))
+            done = subprocess.run(
+                [str(Path(sys.executable).parent / "ansible-playbook"), "-i", ",".join(GROUP) + ",", "-l", limit,
+                 f"{tmp}/play.yml"],
+                env=unrecorded.env(ANSIBLE_CONFIG=str(ROOT / "ansible.cfg"), **paths),
+                capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+            return done.returncode, done.stdout + done.stderr, made.exists()
+
+    def test_the_role_makes_no_key_in_a_limited_run(self):
+        # The plan took the group from no one: the refusal never came (2026-12-26).
+        code, out, made = self.run_role("node02", adopt_from="ctl01")
+        self.assertIn("ctl01, node01 did not answer", out)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(made)
+
+    def test_the_role_makes_or_adopts_one_where_it_may(self):
+        code, out, made = self.run_role("all")
+        self.assertEqual((code, made), (0, True), out)
+        code, out, made = self.run_role("node01", holders=["node01"])
+        self.assertEqual((code, made), (0, True), out)
 
     def test_the_slurm_play_names_its_whole_group(self):
         play = load("playbooks/slurm-cluster/site-secrets.yml")[0]

@@ -1,23 +1,18 @@
 #!/usr/bin/env python3
-"""The map of the Rust port (rust/port.toml), checked against the Python as it is.
+"""The map of the Rust port (rust/port.toml): which package of work each module of cluster_tools
+is in, and what of it has its Rust.
 
-    port_map.py check     every module of cluster_tools is in one package, a package uses
-                          only those of earlier waves (but where port.toml splits a module), every
-                          ported module's Python is the one it was judged against, and the
-                          table in rust/PORTING.md is current
-    port_map.py write     bring that table up to date
-    port_map.py ported MODULE...   record the modules' Python as judged now
-    port_map.py affected REVISION  the files of judge/cases that a change since REVISION may touch,
-                          each on a line: by their Python, their crate or their cases; "all"
-                          where the change is in what all of them are built on
+    port_map.py check     every module is in one package, and a package uses only those of earlier
+                          waves (but where port.toml splits a module)
+    port_map.py show      the map as a table: lines, imports, and the Python that needs each
+    port_map.py ported MODULE...   write down that these have their Rust
 
-Lines, imports and tests are read from the sources, never written by hand. Standard
-library only (Python 3.11 or newer: tomllib).
+Lines and imports are read from the sources each time and written down nowhere: the Python moves
+without asking the Rust. Standard library only (Python 3.11 or newer: tomllib).
 """
 
 import ast
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -29,8 +24,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "roles/cluster_tools_lib/files/cluster_tools"
 SHARED = ROOT / "roles/cluster_tools_lib/vars/main.yml"
 MAP = ROOT / "rust/port.toml"
-PAGE = ROOT / "rust/PORTING.md"
-BEGIN, END = "<!-- port_map.py: begin -->", "<!-- port_map.py: end -->"
 
 
 def sources():
@@ -49,17 +42,6 @@ def uses(path, known):
             name = (node.module or "").removeprefix("cluster_tools").strip(".")
             found |= {name.split(".")[0]} if name else {a.name for a in node.names}
     return (found & known) - {path.stem}
-
-
-def blob(path):
-    return subprocess.run(
-        ["git", "hash-object", str(path)],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-        errors="replace",
-    ).stdout.strip()
 
 
 def importers(names):
@@ -100,14 +82,9 @@ def tables(plan, files):
     for module in sorted(files):
         deps = ", ".join(sorted(uses(files[module], set(files)))) or "-"
         stays = ", ".join(f"`{Path(f).name}`" for f in outside[module]) or "-"
-        state = "ported" if module in plan["ported"] else "Python"
+        state = "ported" if module in plan["ported"]["modules"] else "Python"
         out.append(f"| {module} | {lines[module]:,} | {home[module]} | {deps} | {stays} | {state} |")
     return "\n".join(out)
-
-
-# Beside the crates of the base package: what every program is built or judged with.
-FOR_ALL = ("rust/judge/", "rust/Cargo.", "rust/rust-toolchain.toml", "tests/cluster-tools/bin/", "tests/cluster-tools/fixtures/",
-           "tests/cluster-tools/scenario.py", "tests/cluster-tools/common.py", "tests/lib/")  # fmt: skip
 
 
 def reached(start, edges):
@@ -119,15 +96,6 @@ def reached(start, edges):
             found.add(name)
             left += edges.get(name, ())
     return found
-
-
-def dependents():
-    """{crate: the crates of the workspace that stand on it}."""
-    out = {}
-    for manifest in repo_files.tracked("rust/crates/*/Cargo.toml"):
-        for used in tomllib.loads(manifest.read_text()).get("dependencies", {}):
-            out.setdefault(used, set()).add(manifest.parent.name)
-    return out
 
 
 def judged_by(files):
@@ -146,41 +114,12 @@ def judged_by(files):
     return out
 
 
-def touched(changed, plan, files):
-    """The files of judge/cases that a change of the paths CHANGED may touch, or None for all."""
-    module_of = {str(path.relative_to(ROOT)): name for name, path in files.items()}
-    crates_of = {name: entry["crates"].split(", ") for name, entry in plan["packages"].items()}
-    modules, crates, cases = set(), set(), set()
-    for name in changed:
-        place = name.split("/")
-        if name in module_of:
-            modules.add(module_of[name])
-        elif name.startswith("rust/judge/cases/"):
-            cases.add(place[-1].removesuffix(".py"))
-        elif name.startswith(FOR_ALL):
-            return None
-        elif name.startswith("rust/crates/"):
-            if place[2] in crates_of["base"]:
-                return None
-            crates.add(place[2])
-    stands_on = dependents()
-    for package, own in crates_of.items():
-        if reached(crates, stands_on) & set(own):
-            modules |= set(plan["packages"][package]["modules"])
-    importers_of = {}
-    for name, path in files.items():
-        for used in uses(path, set(files)):
-            importers_of.setdefault(used, set()).add(name)
-    modules = reached(modules, importers_of)
-    known = judged_by(files)
-    return sorted(cases & set(known) | {case for case, of in known.items() if of & modules})
-
-
-def affected(revision, plan, files):
-    said = subprocess.run(["git", "diff", "--name-only", "-z", revision], cwd=ROOT, check=True, capture_output=True,
-                          text=True, errors="replace").stdout  # fmt: skip
-    found = touched([name for name in said.split("\0") if name], plan, files)
-    return ["all"] if found is None else found
+def stands_on():
+    """{crate: the crates of the workspace it stands on}."""
+    out = {}
+    for manifest in repo_files.tracked("rust/crates/*/Cargo.toml"):
+        out[manifest.parent.name] = set(tomllib.loads(manifest.read_text()).get("dependencies", {}))
+    return {name: used & set(out) for name, used in out.items()}
 
 
 def problems(plan, files):
@@ -204,42 +143,26 @@ def problems(plan, files):
             apart = home[used] != home[module] and wave[home[used]] >= wave[home[module]]
             if apart and used not in plan["splits"]:
                 found.append(f"{module} ({home[module]}) uses {used} of {home[used]}, no earlier package")
-    for module, judged in plan["ported"].items():
-        if module not in files:
-            found.append(f"{module}: ported, but its Python is gone; take it out of [ported]")
-        elif blob(files[module]) != judged:
-            found.append(f"{module}: its Python changed since the Rust was judged against it; port the change, "
-                         f"run the judge, then rust/tools/port_map.py ported {module}")  # fmt: skip
-    return found
-
-
-def page(plan, files):
-    """PORTING.md with its table as the sources have it."""
-    head, _, rest = PAGE.read_text().partition(BEGIN)
-    _, _, tail = rest.partition(END)
-    return f"{head}{BEGIN}\n{tables(plan, files)}\n{END}{tail}"
+    gone = sorted(set(plan["ported"]["modules"]) - set(files))
+    return found + [f"{module}: ported, but its Python is gone; take it out of [ported]" for module in gone]
 
 
 def main(argv):
-    if not argv or argv[0] not in ("check", "write", "ported", "affected"):
+    if not argv or argv[0] not in ("check", "show", "ported"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     plan, files = tomllib.loads(MAP.read_text()), sources()
-    if argv[0] == "affected":
-        print("\n".join(affected(argv[1], plan, files)))
-        return 0
     if argv[0] == "ported":
-        kept = {**plan["ported"], **{m: blob(files[m]) for m in argv[1:]}}
+        kept = sorted({*plan["ported"]["modules"], *argv[1:]})
         head = MAP.read_text().split("[ported]\n")[0]
-        MAP.write_text(head + "[ported]\n" + "".join(f'{m} = "{h}"\n' for m, h in sorted(kept.items())))
-        plan["ported"] = kept
+        lines = "".join(f'  "{module}",\n' for module in kept)
+        MAP.write_text(f"{head}[ported]\nmodules = [\n{lines}]\n")
+        plan["ported"]["modules"] = kept
     found = problems(plan, files)
-    if not found and argv[0] != "check":
-        PAGE.write_text(page(plan, files))
-    if not found and page(plan, files) != PAGE.read_text():
-        found = ["rust/PORTING.md: its table is stale; run rust/tools/port_map.py write"]
     for line in found:
         print(line, file=sys.stderr)
+    if argv[0] == "show" and not found:
+        print(tables(plan, files))
     return 1 if found else 0
 
 

@@ -10,7 +10,7 @@ use ct_text::text::{lines, words};
 use indexmap::IndexMap;
 
 use super::carry::Counted;
-use super::processes::slice_uid;
+use crate::accounts::slice_uid;
 
 /// The figures of an io.stat line that are kept: bytes and I/Os each way, and the disk time
 /// iocost charged, in microseconds, which is there only while it is on for the disk.

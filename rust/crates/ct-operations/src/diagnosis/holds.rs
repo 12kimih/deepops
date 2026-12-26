@@ -115,7 +115,7 @@ impl Look<'_> {
     /// The reservation, other than its own, that has a node within its hold from a start.
     fn clash(&self, node: &str, start: Stamp) -> Option<&str> {
         let own = self.config.reservation_of(node);
-        let end = start.plus(self.config.hold_minutes() * 60);
+        let end = start.plus(self.config.hold_minutes().saturating_mul(60));
         let overlaps = |other: &Booking| {
             other.nodes.contains(node)
                 && other.start.seconds() < end.seconds()
@@ -299,7 +299,7 @@ impl Look<'_> {
         let booking = Booking {
             nodes: BTreeSet::from([node.to_owned()]),
             start,
-            end: start.plus(self.config.hold_minutes() * 60),
+            end: start.plus(self.config.hold_minutes().saturating_mul(60)),
         };
         self.booked
             .insert(self.config.reservation_of(node), booking);

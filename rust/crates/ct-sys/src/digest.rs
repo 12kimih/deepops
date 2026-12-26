@@ -1,5 +1,6 @@
 //! Digests, by the names package records and pins have for them.
 
+use std::fmt;
 use std::io::{self, Read};
 
 use aws_lc_rs::digest::{self, Context, SHA1_FOR_LEGACY_USE_ONLY, SHA224, SHA256, SHA384, SHA512};
@@ -40,6 +41,12 @@ impl Algorithm {
 
 /// A digest of what it was given so far.
 pub struct Digest(Context);
+
+impl fmt::Debug for Digest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Digest").finish_non_exhaustive()
+    }
+}
 
 impl Digest {
     pub fn new(algorithm: Algorithm) -> Self {

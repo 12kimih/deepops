@@ -5,12 +5,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ct_sys::proc::{Call, How};
-use ct_sys::time;
-use flate2::{Compression, GzBuilder};
+use ct_sys::proc::Call;
 
 use super::ldif::{has_line, has_people};
 use crate::sets::Error;
+use crate::sets::archive::packed_into;
 use crate::sets::destination::text;
 use crate::sets::read::unpacked;
 
@@ -58,27 +57,17 @@ fn exported(instance: &str, path: &Path, time: Duration) -> Result<(), Error> {
     let argv = [
         "dsconf", instance, "backend", "export", "-l", &path, BACKEND,
     ];
-    match Call::new(argv, time).check() {
-        Ok(_) => Ok(()),
-        Err(failed) => Err(match &failed.how {
-            How::Ended(raw) => {
-                Error::Said(format!("dsconf backend export failed ({})", raw.status))
-            }
-            _ => failed.into(),
-        }),
-    }
+    Call::new(argv, time)
+        .check()
+        .map(drop)
+        .map_err(|failed| Error::dump("dsconf backend export", failed))
 }
 
 /// Compresses a file, the name of what it was in the gzip header where one is given.
 fn packed(from: &Path, into: &Path, name: Option<&str>) -> Result<(), Error> {
     let mut source = File::open(from).map_err(|error| Error::file(from, error))?;
     let file = File::create(into).map_err(|error| Error::file(into, error))?;
-    let now = u32::try_from(time::seconds_now()).unwrap_or(0);
-    let mut header = GzBuilder::new().mtime(now).operating_system(255);
-    if let Some(name) = name {
-        header = header.filename(name);
-    }
-    let mut out = header.write(file, Compression::best());
+    let mut out = packed_into(file, name.map(str::as_bytes));
     io::copy(&mut source, &mut out)
         .and_then(|_| out.finish())
         .map(|_| ())

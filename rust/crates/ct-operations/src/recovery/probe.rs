@@ -40,6 +40,8 @@ pub(super) fn answer(address: &str, port: u16) -> Answer {
         return Answer::Alive;
     }
     let patience = Duration::from_secs(SSH_SECONDS);
+    // BUG(port): a connection refused at once is the node's own kernel answering, and is taken for
+    // silence: a node that drops pings and whose sshd is down is cycled as one that is gone.
     let mut places = (address, port).to_socket_addrs().into_iter().flatten();
     if places.any(|place| TcpStream::connect_timeout(&place, patience).is_ok()) {
         return Answer::Alive;

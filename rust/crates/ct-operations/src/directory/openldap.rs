@@ -4,7 +4,7 @@ use std::fs::{DirBuilder, File};
 use std::path::Path;
 use std::time::Duration;
 
-use ct_sys::proc::{Call, How};
+use ct_sys::proc::Call;
 
 use super::ldif::{entries, has_people};
 use crate::backup::written;
@@ -25,14 +25,10 @@ pub(super) fn dump(staging: &Path, time: Duration) -> Result<(), Error> {
         let file = File::create(&path).map_err(|error| Error::file(&path, error))?;
         let dump = "slapcat -n \"$1\" | gzip -c";
         let argv = ["bash", "-o", "pipefail", "-c", dump, "bash", number];
-        if let Err(failed) = Call::new(argv, time).output_file(file).check() {
-            return Err(match &failed.how {
-                How::Ended(raw) => {
-                    Error::Said(format!("slapcat -n {number} failed ({})", raw.status))
-                }
-                _ => failed.into(),
-            });
-        }
+        Call::new(argv, time)
+            .output_file(file)
+            .check()
+            .map_err(|failed| Error::dump(&format!("slapcat -n {number}"), failed))?;
     }
     Ok(())
 }

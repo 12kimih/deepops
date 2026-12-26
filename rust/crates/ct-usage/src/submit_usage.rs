@@ -33,7 +33,7 @@ pub fn command() -> Command {
 }
 
 /// What runs and what is queued against Slurm's caps, the disk hold and the membership's end.
-fn rows(asked: &Asked) -> Vec<Row> {
+fn rows(asked: &Asked<'_>) -> Vec<Row> {
     const CAPS: [&str; 2] = ["running-limits", "queued-jobs"];
     let mut out: Vec<Row> = if rules::has_caps(asked.rules) {
         let caps = asked.slurm.load(Kind::JobsDetail).and_then(|jobs| {

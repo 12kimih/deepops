@@ -17,8 +17,15 @@ def der(tag, content):
     return bytes((tag, 0x80 | len(length))) + length + content
 
 
-def certificate(not_after=b"271226000000Z", tag=0x17, version=True, issuer=b"CN=x", more=b"key" * 30):
-    validity = der(0x30, der(0x17, b"250101000000Z") + der(tag, not_after))
+def certificate(
+    not_after=b"271226000000Z",
+    tag=0x17,
+    version=True,
+    issuer=b"CN=x",
+    more=b"key" * 30,
+    before=(0x17, b"250101000000Z"),
+):
+    validity = der(0x30, der(*before) + der(tag, not_after))
     fields = [
         der(0x02, b"\x01\x02"),
         der(0x30, b"\x06\x03\x2a\x03\x04"),
@@ -149,6 +156,12 @@ def cases():
     times += [(0x04, b"261226000000Z"), (0x16, b"x"), (0xFF, b"20260101000000Z")]
     for tag, text in times:
         one(f"a time {tag:#x} {text!r}", pem(certificate(text, tag)))
+    for tag, text in (*times[:6], *times[10:24], *times[31:36], *times[-3:]):
+        one(f"a first time {tag:#x} {text!r}", pem(certificate(before=(tag, text))))
+    one("both times damaged", pem(certificate(b"xx1226000000Z", before=(0x04, b""))))
+    later = [pem(certificate(before=(0x17, text))) for text in (b"260601000000Z", b"260101000000Z")]
+    one("two that end together", "".join(later))
+    one("two that end together, the other way round", "".join(reversed(later)))
     broken = {f"b{n}": text for n, text in enumerate(BROKEN.values())}
     add("broken declarations", broken)
     add(
@@ -241,7 +254,7 @@ def cases():
 
 BREAKS = [
     ("tls_expiry", "2000 + year if year < 50 else 1900 + year", "2000 + year"),
-    ("tls_expiry", "return min(not_after", "return max(not_after"),
+    ("tls_expiry", "return min(validity", "return max(validity"),
     ("tls_expiry", "if tag == 0xA0:  # version", "if True:"),
     ("tls_expiry", "validate=True", "validate=False"),
     ("tls_expiry", "if not 1 <= n <= 4 or pos + n > end:", "if not 1 <= n <= 2 or pos + n > end:"),
@@ -249,10 +262,12 @@ BREAKS = [
     ("tls_expiry", "key=lambda p: (p.stat().st_mtime, str(p))", "key=lambda p: str(p)"),
     ("tls_expiry", 'or not cert.startswith("/")', ""),
     ("tls_expiry", "return 1 if problems else 0", "return 1 if problems or unread else 0"),
+    ("tls_expiry", "_tls_cert_not_before_seconds\")] = before", "_tls_cert_not_before_seconds\")] = after"),
+    ("tls_expiry", "_time(before_tag,", "_time(0x17,"),
     ("tls_expiry", 'key(f"{service}_tls_cert_readable")', 'key(f"{service}_tls_cert_read")'),
     ("tls_expiry", 'argv[2] if len(argv) == 3 else ""', '""'),
     ("tls_expiry", '"%Y%m%d%H%M%SZ"', '"%Y%m%d%H%M%S%z"'),
     ("tls_expiry", 'r"[a-z_][a-z0-9_]*"', 'r"[a-z][a-z0-9_]*"'),
-    ("tls_expiry", "_item(der, before_end, validity_end)", "_item(der, before_end, len(der))"),
+    ("tls_expiry", "_item(der, before_end, times_end)", "_item(der, before_end, len(der))"),
     ("tls_expiry", "if tag != 0x30:\n        raise ValueError(\"no validity\")", "if False:\n        raise ValueError(\"no validity\")"),
 ]  # fmt: skip

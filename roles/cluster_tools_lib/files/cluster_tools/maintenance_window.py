@@ -109,7 +109,7 @@ from .i18n import tr
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import DmLog, Slack, member
-from .accounts import is_person, service_uids, uid_min
+from .accounts import is_person, service_uids, uid_min, unnamed
 
 # The window the host really has (roles/maintenance_window): a rehearsal shares nothing with it.
 LIVE = "/etc/cluster-tools/maintenance-window.json"
@@ -1393,13 +1393,18 @@ class Run:
 
     def to_end(self, users, keep):
         """[(uid, login)] of USERS (loginctl's) whose sessions end_sessions ends: not the
-        logins KEEP, the system's accounts, deepops' services (cluster_tools.accounts), or
-        whoever carries this run."""
+        logins KEEP, the system's accounts, deepops' services (cluster_tools.accounts), one
+        without a name (accounts.unnamed: it may be one of KEEP), or whoever carries this
+        run."""
         mine, first, services = self.host.own_user(), self.host.first_uid(), self.host.service_uids()
         return [
             (uid, login)
             for uid, login in users
-            if uid >= first and uid not in services and login not in keep and uid != mine
+            if uid >= first
+            and uid not in services
+            and login not in keep
+            and not unnamed(login)
+            and uid != mine
         ]
 
     def clear_managers(self, users, logins):

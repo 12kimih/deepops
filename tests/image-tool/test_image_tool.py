@@ -1,6 +1,5 @@
 """scripts/deepops/image_tool.py: a program copied out of its image once, whole."""
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -20,7 +19,7 @@ class ImageTool(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.cache = Path(tmp.name)
-        patch = unittest.mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tmp.name})
+        self.patch = patch = unittest.mock.patch.object(image_tool, "home", lambda: self.cache)
         patch.start()
         self.addCleanup(patch.stop)
         self.calls = []
@@ -39,6 +38,13 @@ class ImageTool(unittest.TestCase):
         self.assertEqual(subprocess.run([tool], capture_output=True, text=True).stdout, "it runs\n")
         self.assertEqual(self.calls, [("run", "--rm", "--entrypoint", "cat", IMAGE, "/bin/tool")])
         self.assertNotEqual(tool, str(image_tool.place(IMAGE.replace("v1", "v2"), "/bin/tool")))
+
+    def test_every_checkout_of_the_clone_has_the_same(self):
+        common = ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"]
+        said = subprocess.run(common, capture_output=True, text=True, check=True).stdout.strip()
+        self.patch.stop()
+        self.addCleanup(self.patch.start)
+        self.assertEqual(image_tool.home().parent, Path(said))
 
     def test_a_copy_that_fails_leaves_nothing(self):
         with self.assertRaisesRegex(RuntimeError, "no such file"):

@@ -19,7 +19,9 @@
     # carries must be one slurm.conf declares (Licenses), or slurmctld refuses every job of
     # it; the time tiers rise, and only the last has no end. Where a core holds more than
     # one CPU a GPU job is sized once, at submission (job_submit.lua [2c] tasks), so the
-    # partitions a type is routed to must bring its GPUs the same.
+    # partitions a type is routed to must bring its GPUs the same. And where nobody chooses
+    # a GPU job's CPUs, each GPU partition says what a GPU brings: one without a
+    # DefCpuPerGPU gave a job of any number of GPUs one CPU, and no watch could tell.
     - name: Check the submit policy against the partitions
       vars:
         _policy: "{{ slurm_submit_policy }}"
@@ -46,15 +48,20 @@
         _unknown: "{{ (_cpu + _gpu + _named) | reject('in', _defined) | unique | list }}"
         _unequal: >-
           {%- set out = [] -%}
-          {%- if _policy.gpu_jobs_use_defaults and _slurm_core_cpus | default(1) | int > 1 -%}
+          {%- if _policy.gpu_jobs_use_defaults -%}
           {%- set alone = _policy.named_partitions + (_policy.partition_access | list) -%}
           {%- for gtype, parts in _policy.gpu_partitions.items() -%}
           {%- set shares = ([parts] if parts is string else parts) | reject('in', alone)
                            | map('extract', _slurm_gpu_defaults) | select('defined') | unique | list -%}
-          {%- if shares | length > 1 -%}{%- set _ = out.append(gtype) -%}{%- endif -%}
+          {%- if shares | length > 1 and shares | map(attribute='core_cpus') | max | int > 1 -%}{%- set _ = out.append(gtype) -%}{%- endif -%}
           {%- endfor -%}
           {%- endif -%}
           {{ out }}
+        _sized: "{{ _gpu | unique | list if _policy.gpu_jobs_use_defaults else [] }}"
+        _unsized: "{{ _sized | reject('in', _slurm_gpu_defaults) | list }}"
+        _mixed: >-
+          {{ _slurm_gpu_defaults | dict2items | selectattr('key', 'in', _sized) | selectattr('value.mixed')
+             | map(attribute='key') | list }}
         _default: "{{ _policy.default_gpu_type }}"
         _undeclared: "{{ _policy.qos_licenses.values() | reject('in', _slurm_conf_licenses) | unique | list }}"
         _tiers: "{{ _policy.time_qos }}"
@@ -68,6 +75,8 @@
           - _unknown | length == 0
           - _default | length == 0 or _default in _policy.gpu_partitions
           - _unequal | length == 0
+          - _unsized | length == 0
+          - _mixed | length == 0
           - _bad_ends | length == 0
           - _undeclared | length == 0
           - not _bad_tiers
@@ -76,6 +85,8 @@
           {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
           {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in _policy.gpu_partitions else '' }}
           {{- ('the partitions of a GPU type bring its GPUs different CPUs or memory (DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU), which a job offered to them all cannot follow where a core has several threads; give them the same, or list one in named_partitions: ' ~ _unequal | join(', ') ~ '. ') if _unequal else '' }}
+          {{- ('gpu_jobs_use_defaults leaves a GPU job its CPUs from DefCpuPerGPU, which these partitions have none of, so each would get one CPU: ' ~ _unsized | join(', ') ~ '. ') if _unsized else '' }}
+          {{- ('the nodes of a GPU partition have different threads per core, so no DefCpuPerGPU is right on them all (CR_ONE_TASK_PER_CORE counts it in cores); give each kind its own partition: ' ~ _mixed | join(', ') ~ '. ') if _mixed else '' }}
           {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
           {{- ('qos_licenses names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
           {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none.' if _bad_tiers else '' }}

@@ -136,8 +136,7 @@ fn pong_tag(packet: &[u8]) -> Option<u8> {
 }
 
 /// One host's probe.
-struct Probe<'c> {
-    host: &'c str,
+struct Probe {
     /// Where its BMC is, None for an address no socket takes.
     at: Option<SocketAddr>,
     tag: u8,
@@ -147,12 +146,11 @@ struct Probe<'c> {
 /// Whether each host's BMC answered, in the hosts' order: a ping to each that has not yet, each
 /// round, and the pongs gathered after it, from one socket per address family.
 fn probe(config: &Config) -> Result<Vec<bool>, Failure> {
-    let mut probes: Vec<Probe<'_>> = config
+    let mut probes: Vec<Probe> = config
         .targets
-        .iter()
+        .values()
         .zip((0..=u8::MAX).cycle())
-        .map(|((host, target), tag)| Probe {
-            host,
+        .map(|(target, tag)| Probe {
             at: target.place(PORT),
             tag,
             answered: false,
@@ -194,7 +192,6 @@ fn probe(config: &Config) -> Result<Vec<bool>, Failure> {
             }
         }
     }
-    debug_assert!(probes.iter().map(|probe| probe.host).is_sorted());
     Ok(probes.iter().map(|probe| probe.answered).collect())
 }
 
@@ -208,10 +205,9 @@ struct Sockets {
 }
 
 impl Sockets {
-    fn open(probes: &[Probe<'_>]) -> Result<Self, Failure> {
+    fn open(probes: &[Probe]) -> Result<Self, Failure> {
         let open = |any: IpAddr| -> Option<UdpSocket> {
-            let wanted =
-                |probe: &Probe<'_>| probe.at.is_some_and(|at| at.is_ipv4() == any.is_ipv4());
+            let wanted = |probe: &Probe| probe.at.is_some_and(|at| at.is_ipv4() == any.is_ipv4());
             if !probes.iter().any(wanted) {
                 return None;
             }

@@ -8,6 +8,7 @@ use nix::poll::{PollTimeout, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGTSTP};
 
 use crate::exits::Failure;
+use crate::time::deadline;
 
 /// The last signal that asked this process to end, 0 for none.
 static STOP: LazyLock<Arc<AtomicUsize>> = LazyLock::new(Arc::default);
@@ -64,7 +65,7 @@ pub fn stop_here() -> std::io::Result<()> {
 
 /// Waits so long, or until a caught signal.
 pub fn sleep(time: Duration) -> Result<(), Failure> {
-    let until = Instant::now() + time;
+    let until = deadline(time);
     loop {
         check()?;
         let left = until.saturating_duration_since(Instant::now());

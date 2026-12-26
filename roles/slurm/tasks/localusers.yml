@@ -3,7 +3,9 @@
 # the list would keep the operators or the deploy itself out. Run by node-access.yml,
 # before it lets pam_slurm_adopt read the list, and by people.yml.
 # The file used to add whoever ran the play as well, so access depended on who deployed
-# last and outlived removal from the list. It is now exactly slurm_allow_ssh_user;
+# last and outlived removal from the list. It is now exactly slurm_allow_ssh_user
+# and the cluster bot's account (cluster_bot_access_logins): without it a compute node
+# refused the bot, whose bans round and services failed there (2026-12-26);
 # this check keeps the connecting user from locking itself out.
 - name: Assert the deploying user may still log in to compute nodes
   vars:

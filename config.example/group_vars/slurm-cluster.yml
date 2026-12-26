@@ -61,6 +61,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_node_policy: {NodeAddr: "{{ ansible_host }}", CoreSpecCount: 4}  # example
 #slurm_partition_conf: {MaxTime: 30-00:00:00}  # example
 #slurm_partitions: [{PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}]  # example
+# Who waits for whom where GPU and CPU jobs share nodes, each with its price
+# (docs/slurm-cluster/slurm-conf.md): true, no GPU job waits behind a waiting CPU job;
+# seconds, a job holds back others only once it has waited so long (0: from the start).
+#slurm_gpu_jobs_first: false
+#slurm_queue_reserve_after: 0
 # Files beside slurm.conf that another tool of the site edits, read at its end
 # (Include <name>, bare names: docs/slurm-cluster/slurm-conf.md).
 #slurm_conf_includes: []

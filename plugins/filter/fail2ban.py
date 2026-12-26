@@ -75,14 +75,19 @@ def blocklist(text, never=()):
 
 def bans_ruled_out(banned, never, lines):
     networks = [ipaddress.ip_network(str(n), strict=False) for n in never]
-    declared = {line.split()[1] for line in lines}
+    declared = {ipaddress.ip_network(line.split()[1]) for line in lines}
+
+    def ruled_out(jail, entry):
+        # A ban given by hand may be a network's: it takes in each address of ours inside.
+        ban = ipaddress.ip_network(entry, strict=False)
+        ours = any(ban.version == n.version and ban.overlaps(n) for n in networks)
+        return ours or (jail == BLOCKLIST and ban not in declared)
+
     out = []
     # A Python list of one {jail: [address, ...]} a jail, as fail2ban-client prints it.
     for jails in ast.literal_eval(str(banned).strip() or "[]"):
         for jail, addresses in jails.items():
-            gone = [a for a in map(str, addresses)
-                    if any(ipaddress.ip_address(a) in n for n in networks)
-                    or jail == BLOCKLIST and str(ipaddress.ip_address(a)) not in declared]  # fmt: skip
+            gone = [a for a in map(str, addresses) if ruled_out(jail, a)]
             if gone:
                 out.append({"jail": jail, "addresses": gone})
     return out

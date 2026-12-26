@@ -1,6 +1,6 @@
 //! Clocks and local dates, in the one form every message of the cluster shows.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ct_text::i18n::Language;
 use jiff::Timestamp;
@@ -20,6 +20,14 @@ pub fn now() -> f64 {
 /// The time now in whole seconds since 1970.
 pub fn seconds_now() -> i64 {
     ct_text::number::truncate(now())
+}
+
+/// The moment a wait of so long ends. A limit may come from a config or a variable, and one past
+/// what the clock can hold (292 billion years) ended the program: it is a year from now.
+pub fn deadline(limit: Duration) -> Instant {
+    const FAR: Duration = Duration::from_hours(365 * 24);
+    let now = Instant::now();
+    now.checked_add(limit).unwrap_or_else(|| now + FAR)
 }
 
 /// The local date and clock at a Unix time; the first of 1970 for one no calendar holds.
