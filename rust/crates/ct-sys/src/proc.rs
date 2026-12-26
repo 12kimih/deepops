@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write as _};
 use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,7 @@ pub struct Call {
     timeout: Duration,
     input: Option<Vec<u8>>,
     environment: Vec<(String, String)>,
+    directory: Option<PathBuf>,
 }
 
 /// What a program that ended left.
@@ -64,6 +66,7 @@ impl Call {
             timeout,
             input: None,
             environment: Vec::new(),
+            directory: None,
         }
     }
 
@@ -78,6 +81,13 @@ impl Call {
     #[must_use]
     pub fn env(mut self, name: &str, value: &str) -> Self {
         self.environment.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Where it runs, for a program that writes where it stands.
+    #[must_use]
+    pub fn directory(mut self, path: &Path) -> Self {
+        self.directory = Some(path.to_owned());
         self
     }
 
@@ -103,11 +113,8 @@ impl Call {
         ) {
             Ok((status, stdout, stderr)) => {
                 group.ended = true;
-                let status = status
-                    .code()
-                    .unwrap_or_else(|| -status.signal().unwrap_or(0));
                 Ok(Done {
-                    status,
+                    status: number(status),
                     stdout: decoded(&stdout),
                     stderr: decoded(&stderr),
                 })
@@ -144,6 +151,9 @@ impl Call {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
+        if let Some(directory) = &self.directory {
+            command.current_dir(directory);
+        }
         if self.input.is_some() {
             command.stdin(Stdio::piped());
         }
@@ -169,6 +179,13 @@ pub fn outcome(call: Call) -> Done {
         Err(error @ Error::NotFound(_)) => failed(127, error.to_string()),
         Err(error @ Error::NotStarted { .. }) => failed(126, error.to_string()),
     }
+}
+
+/// An exit status as Python has it: minus the signal that ended the program.
+fn number(status: ExitStatus) -> i32 {
+    status
+        .code()
+        .unwrap_or_else(|| -status.signal().unwrap_or(0))
 }
 
 /// The child's process group, killed when this goes unless it ended by itself.
@@ -407,6 +424,11 @@ impl Stream {
                 return Ok(None);
             }
         }
+    }
+
+    /// The program's exit status, once it closed its output and is about to end.
+    pub fn status(&mut self) -> io::Result<i32> {
+        self.child.wait().map(number)
     }
 
     pub fn id(&self) -> u32 {
