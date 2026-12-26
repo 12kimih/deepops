@@ -219,6 +219,7 @@ impl Totals {
         devices: &IndexMap<String, String>,
         logins: &mut Logins,
     ) -> Self {
+        logins.look_again();
         // A key printed twice is its later value.
         let mut maps: IndexMap<&str, IndexMap<[i64; 3], i64>> = IndexMap::new();
         for row in print.iter().filter_map(|line| map_row(line)) {

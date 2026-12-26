@@ -25,6 +25,7 @@ mod raid_policy;
 mod said;
 mod service_budget;
 mod storcli;
+mod sysfs;
 mod systemctl;
 mod tls_expiry;
 mod tmpfiles_age;

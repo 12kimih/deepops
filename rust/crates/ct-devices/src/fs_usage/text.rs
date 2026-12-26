@@ -5,6 +5,7 @@ use ct_sys::time;
 use ct_text::Json;
 use ct_text::json::{self, Map, object};
 use ct_text::number::general;
+use indexmap::IndexMap;
 
 use super::RESTART_AT;
 use super::source::LABELS;
@@ -34,14 +35,14 @@ impl Lines {
 }
 
 /// The totals of every source, in the order of their keys.
-fn sorted(tally: &Tally) -> Vec<(String, Row)> {
-    let mut rows: Vec<_> = tally.totals().into_iter().collect();
+fn sorted(totals: IndexMap<String, Row>) -> Vec<(String, Row)> {
+    let mut rows: Vec<_> = totals.into_iter().collect();
     rows.sort_by(|(one, _), (other, _)| one.cmp(other));
     rows
 }
 
-pub(super) fn textfile(tally: &Tally) -> String {
-    let rows: Vec<_> = sorted(tally)
+pub(super) fn textfile(tally: &Tally, totals: IndexMap<String, Row>) -> String {
+    let rows: Vec<_> = sorted(totals)
         .into_iter()
         .map(|(key, row)| (labels(&key), row))
         .collect();
@@ -103,7 +104,12 @@ pub(super) fn textfile(tally: &Tally) -> String {
 }
 
 /// The totals as JSON, with what the program was started with.
-pub(super) fn report(tally: &Tally, level: &str, magics: &[String]) -> Json {
+pub(super) fn report(
+    tally: &Tally,
+    totals: IndexMap<String, Row>,
+    level: &str,
+    magics: &[String],
+) -> Json {
     let source = |(key, row): (String, Row)| {
         let labels = labels(&key).into_iter();
         let labels = labels.map(|(name, value)| (name, Json::from(value)));
@@ -123,7 +129,7 @@ pub(super) fn report(tally: &Tally, level: &str, magics: &[String]) -> Json {
         ("magics", magics.to_vec().into()),
         (
             "totals",
-            Json::List(sorted(tally).into_iter().map(source).collect()),
+            Json::List(sorted(totals).into_iter().map(source).collect()),
         ),
         ("time", Json::List(waited.collect())),
     ])

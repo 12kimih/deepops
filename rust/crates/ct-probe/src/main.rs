@@ -23,8 +23,8 @@ use ct_site::people::People;
 use ct_site::{Site, enforcement};
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
-    Defaults, Judged, Select, array_has, array_task_ids, array_tasks, expected_cpus, job_ends,
-    label, node_cpus, off_default, partition_defaults,
+    Cores, Defaults, Judged, Select, array_has, array_task_ids, array_tasks, expected_cpus,
+    job_ends, label, node_cpus, off_default, partition_defaults,
 };
 use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
@@ -621,8 +621,7 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             let off = off_default(
                 call.at(0),
                 &partition_defaults(call.text(1)),
-                &nodes,
-                Select::of(Some(&config)),
+                &Cores::of(&nodes, Select::of(Some(&config))),
                 Judged {
                     gpu_jobs: call.on(4),
                     cpu_jobs: call.on(5),

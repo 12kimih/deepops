@@ -21,6 +21,7 @@ use ct_sys::{files, output, time};
 use ct_text::json::{self, Map, Style};
 use ct_text::{Json, number, text};
 
+use crate::io_usage::make_parent;
 use crate::said::field;
 use crate::storcli::{Storcli, at, drive_properties};
 use crate::values::Values;
@@ -105,10 +106,7 @@ fn run(path: &str) -> Result<u8, Failure> {
     let values = collect(&config, last_runs.as_mut())?;
     if let (Some(state), Some(LastRuns(seen))) = (&config.state, last_runs) {
         let state = Path::new(state);
-        let whole = std::path::absolute(state).map_err(|error| Failure::file(state, error))?;
-        if let Some(directory) = whole.parent() {
-            fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
-        }
+        make_parent(state)?;
         let style = Style {
             indent: Some(1),
             sort_keys: true,
