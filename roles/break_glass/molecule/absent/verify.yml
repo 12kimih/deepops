@@ -1,0 +1,27 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    # Without the time authselect stamps on each file it writes.
+    - name: Compare each session stack with the one the host had
+      ansible.builtin.shell:
+        cmd: |
+          for f in /root/pam-before/*; do
+              [ "$(grep '^-\?session' "$f")" = "$(grep '^-\?session' "/etc/pam.d/${f##*/}")" ] || echo "${f##*/}"
+          done
+      register: verify_stacks
+      changed_when: false
+
+    - name: Look for what reported the sessions, and the account's check
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/local/libexec/break-glass-session, /etc/cron.d/deepops-break-glass, /usr/local/libexec/break-glass-check]
+      register: verify_files
+
+    - name: Check the hook is gone and the account's check is there
+      ansible.builtin.assert:
+        that:
+          - verify_stacks.stdout | length == 0
+          - verify_files.results | map(attribute='stat.exists') | list == [false, false, true]
+        fail_msg: "{{ verify_stacks.stdout }} {{ verify_files.results | map(attribute='stat.exists') | list }}"

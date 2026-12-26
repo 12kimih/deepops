@@ -1,0 +1,14 @@
+---
+# Two last-resort accounts: rescue, which the host has with a home of its own elsewhere, and
+# spare, which it lacks (a reinstalled host); their homes, sudo and recovery password in the
+# host's own files, each session reported, and the login proven (files/break-glass-check).
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        people:
+          rescue: {uid: 1901, roles: [break_glass]}
+          spare: {uid: 1902, roles: [break_glass]}
+          alice: {uid: 1001}
+        break_glass_home_root: /var/lib/break-glass
+        break_glass_password: not-a-real-password

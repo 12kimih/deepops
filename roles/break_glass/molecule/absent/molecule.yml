@@ -1,0 +1,9 @@
+---
+# A site that stops reporting its last-resort account's sessions (a vendor's own account,
+# whose every visit is expected): the account and its proof stay.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        people:
+          rescue: {uid: 1901, roles: [break_glass]}
