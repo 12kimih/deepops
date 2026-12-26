@@ -15,7 +15,7 @@ from judge import HOLDS, NOW, Case, held_by_another
 HOUR, DAY = 3600, 86400
 MASKS = (
     HOLDS,
-    (r"(line 1:) \d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
+    (r"(line 1:) +\d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
 )
 REASON, PROGRAM = "deepops rolling update", "/usr/local/libexec/deepops-reboot"
 FACTS = ("os_updates_pending_packages", "os_updates_reboot_required", "os_updates_apt_ok", "os_updates_metrics_timestamp_seconds", "os_updates_lists_last_success_timestamp_seconds",
