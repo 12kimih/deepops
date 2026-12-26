@@ -174,6 +174,14 @@ def cases():
         {"out/holds": LAST, **good},
         host=("at\topen\tsubmit-holds.prom\t1\terrno\t13",),
     )
+    named = {"user9": {"ends": "2026-01-01", "login_expires": "2026-02-01"}, "nobody-here": {"ends": "2026-01-01", "login_expires": "2026-02-01"}}  # fmt: skip
+    stand = (
+        LAST
+        + "7001 Your disk use on /home is 3T\n7002 Your membership ended on 2026-01-01. y\n99999999999 z\n"
+    )
+    for name, ends in {"some without an account": named, "all with one": {"user9": named["user9"]}}.items():
+        add(f"holds of numbers without a name, {name}", disk({}), {"ends": ends}, {"out/holds": stand})
+        add(f"holds of numbers without a name, {name}, Prometheus away", None, {**down, "ends": ends}, {"out/holds": stand, **good})  # fmt: skip
     add("no place for the file", whole, {"file": "{dir}/gone/holds"})
     add("no place for the metrics", whole, {"textfile": "{dir}/gone/x.prom"})
     add("a file for the directory", whole, {"file": "{dir}/passwd/holds"})
@@ -229,9 +237,11 @@ BREAKS = [
     ("submit_holds", "if n is None:", "if not n:\n            n = 0\n        if n is None:"),
     ("submit_holds", "f.read().splitlines()[1:]", "f.read().splitlines()"),
     ("submit_holds", "and not why.startswith(ENDED)", ""),
-    ("submit_holds", '<= cfg.get("max_age", MAX_AGE):', '< cfg.get("max_age", MAX_AGE):'),
+    ("submit_holds", '<= cfg.get("max_age", MAX_AGE)', '< cfg.get("max_age", MAX_AGE)'),
+    ("submit_holds", " or (unknown and accounts.unnamed(accounts.name_of(uid)))", ""),
+    ("submit_holds", "(unknown and accounts.unnamed(accounts.name_of(uid)))", "unknown"),
     ("submit_holds", "MAX_AGE = 1800", "MAX_AGE = 1900"),
-    ("submit_holds", "{**kept, **holds(data, cfg, now)}", "holds(data, cfg, now)"),
+    ("submit_holds", "{**standing, **found}", "found"),
     ("submit_holds", "        if failed:\n            return UNKNOWN\n", ""),
     ("submit_holds", 'write_atomic(cfg["file"], text(held, now), mode=0o644)', 'write_atomic(cfg["file"], text(held, now), mode=0o600)'),
     ("submit_holds", "{' '.join(why.split())}", "{why}"),

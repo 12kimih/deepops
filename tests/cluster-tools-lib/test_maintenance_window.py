@@ -25,17 +25,23 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
 from cluster_tools import enforcement, files, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM, refuse_foreign_words  # noqa: E402
 from slurm_reply import value  # noqa: E402
+import site_facts  # noqa: E402
 
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
 ME = pwd.getpwuid(os.getuid()).pw_name
 UID = os.getuid()
 # The commands with which a window takes something: a job, a session, the cluster for longer.
 TAKING = ("scancel", "loginctl terminate-user", "scontrol update")
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class FakeSlack(FakeDM):
@@ -1523,7 +1529,7 @@ class Works(Base):
         """2026-12-10: loginctl silent or refused, or processes that outlived the kill,
         were only noted: the entries moved out from under the sessions still open, and
         the work was recorded done. Each takes the settings back and moves nothing."""
-        for how in ("loginctl silent", "terminate refused", "processes outlive the kill"):
+        for how in ("loginctl silent", "terminate refused", "processes outlive the kill", "no site facts"):
             with self.subTest(how=how):
                 Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
                 self.w.sessions = None if how == "loginctl silent" else [(2001, "alice"), (2003, "admin1")]
@@ -1532,7 +1538,15 @@ class Works(Base):
                     ({2001: 999}, {2001}) if how == "processes outlive the kill" else ({}, set())
                 )
                 run, chat = self.started([self.private()])
-                run.tick_now()
+                ended = sum("terminate-user" in c for c in self.words())
+                refusing = mock.patch.object(
+                    self.w, "service_uids", side_effect=mw.config.ConfigError("cluster.json: not JSON")
+                )
+                with refusing if how == "no site facts" else contextlib.nullcontext():
+                    run.tick_now()
+                if how == "no site facts":
+                    self.assertIn("cluster.json: not JSON: no login session was ended", run.state["notes"])
+                    self.assertEqual(sum("terminate-user" in c for c in self.words()), ended)
                 self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
                 self.assertFalse((self.w.dir / "namespace.conf").exists(), "the settings taken back")
                 self.assertEqual(run.state["phase"], "skipped")

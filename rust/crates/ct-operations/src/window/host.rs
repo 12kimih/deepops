@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ct_site::Site;
+use ct_site::config::Error;
 use ct_site::people::People;
 use ct_slurm::cgroup::{Place, classify};
 use ct_sys::exits::Failure;
@@ -44,8 +44,8 @@ pub(super) fn look(argv: &[&str]) -> Done {
     outcome(Call::new(argv.iter().copied(), SHORT))
 }
 
-pub(super) fn people() -> People {
-    People::of_host(&Site::load())
+pub(super) fn people() -> Result<People, Error> {
+    People::of_host()
 }
 
 /// The account whose login session this run is in: it is never ended by the run it carries. None

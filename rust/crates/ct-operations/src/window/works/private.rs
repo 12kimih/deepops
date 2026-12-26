@@ -211,7 +211,7 @@ impl Private {
             ));
         }
         let leave = run.take("move people's entries into their own directories", None)?;
-        let people = host::people();
+        let people = host::people().map_err(Failure::from)?;
         let moved = self.migrate(&people, &leave)?;
         let count = moved.moved.len();
         run.log(&format!(

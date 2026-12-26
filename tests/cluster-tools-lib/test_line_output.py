@@ -5,6 +5,7 @@ program of ours starts: the cluster command launcher (templates/command.j2) and 
 cluster_bot package (its service and its admin command)."""
 
 import os
+import resource
 import select
 import signal
 import subprocess
@@ -52,6 +53,26 @@ class LineOutput(unittest.TestCase):
         started = time.monotonic()
         self.assertEqual(first_line([sys.executable, "-c", code], env), LINE)
         self.assertLess(time.monotonic() - started, 100)
+
+    def test_a_crash_of_any_program_stores_no_core(self):
+        """What a program read is in its core: a token, a password. The unit's or the shell's
+        limit may allow one; the program's own does not, and leaves the hard limit."""
+        asked = "import resource; print(resource.getrlimit(resource.RLIMIT_CORE))"
+        hard = resource.getrlimit(resource.RLIMIT_CORE)[1]
+        self.assertNotEqual(hard, 0, "the test needs a limit to lower")
+
+        def allowed():
+            resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+
+        with tempfile.TemporaryDirectory() as d:
+            lib = Path(d)
+            (lib / "cluster_tools").symlink_to(LIB / "cluster_tools")
+            (lib / "speaker.py").write_text(f"def main():\n    {asked}\n")
+            command = install(lib / "command", {"module": "speaker"}, lib)
+            env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": f"{BOT}:{LIB}"}
+            for argv in ([str(command)], [sys.executable, "-c", f"import cluster_bot; {asked}"]):
+                done = subprocess.run(argv, env=env, preexec_fn=allowed, capture_output=True, text=True)
+                self.assertEqual(done.stdout.strip(), str((0, hard)), done.stderr)
 
 
 if __name__ == "__main__":

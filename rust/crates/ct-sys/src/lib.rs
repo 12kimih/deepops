@@ -1,10 +1,11 @@
-//! The host a program runs on: exit statuses, processes, files, accounts, time and output.
+//! The host a program runs on: exit statuses, processes, limits, files, accounts, time and output.
 
 pub mod accounts;
 pub mod blockdev;
 pub mod digest;
 pub mod exits;
 pub mod files;
+pub mod limits;
 pub mod output;
 pub mod proc;
 pub mod procfs;

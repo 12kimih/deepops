@@ -7,7 +7,7 @@ use std::time::Duration;
 use ct_prom::textfile;
 use ct_site::config::{Keys, Kind as ConfigKind, require};
 use ct_site::facts::{Place, place};
-use ct_site::people::People;
+use ct_site::people::{People, Services};
 use ct_site::{Site, enforcement};
 use ct_slurm::jobs::{Cores, Defaults, Judged, Select, job_ends, off_default, partition_defaults};
 use ct_slurm::{Kind, Reply};
@@ -89,8 +89,10 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             )
         }
         "people" => {
-            let site = Site::new(object([("service_uids", call.at(1).clone())]));
-            let people = People::new(call.text(0), &site);
+            let Some(services) = Services::of(call.at(1)) else {
+                return Some(Ok(Json::Null));
+            };
+            let people = People::new(call.text(0), services);
             let told = |uid: &Json| {
                 let uid = uid.as_int().unwrap_or_default();
                 Json::List(vec![
@@ -101,9 +103,9 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             Json::List(call.at(2).items().iter().map(told).collect())
         }
         "between" => {
-            let site = Site::new(object([("service_uids", call.at(2).clone())]));
+            let services = Services::of(call.at(2)).unwrap_or(Services::Unknown);
             let whole = |place| call.at(place).as_int().unwrap_or_default();
-            let people = People::between(whole(0), whole(1), &site);
+            let people = People::between(whole(0), whole(1), services);
             let told = |uid: &Json| people.is_person(uid.as_int().unwrap_or_default()).into();
             Json::List(call.at(3).items().iter().map(told).collect())
         }

@@ -65,6 +65,23 @@ groups:
           # evidence: rows('Accounts without a name', 'rule_unnamed_accounts{host=%q}', '{rule} {value:count}', by='host')
           evidence: "Accounts without a name: {{ with printf `rule_unnamed_accounts{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"rule\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # Who is a service, never a person, is a list in the site facts (cluster_tools.accounts).
+      # Without it no program ends, stops or removes what is a person's, on this host.
+      - alert: SiteFactsUnread
+        expr: host_evidence_site_facts_unread == 1
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} cannot tell a service's account from a person's"
+          description: >-
+            /etc/cluster-tools/cluster.json on {{ $labels.host }} is missing, damaged or an older
+            role's, so nobody is taken for a person there: the rules end nothing, and the programs
+            that remove or move people's files refuse to run. `journalctl -u host-evidence` says what
+            is wrong with the file; `playbooks/slurm-cluster/cluster-tools.yml` writes it again.
+          # evidence: rows('Unread', 'host_evidence_site_facts_unread{host=%q}', '{value:count}', by='host')
+          evidence: "Unread: {{ with printf `host_evidence_site_facts_unread{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
   # What people leave behind on a login node over time (roles/host_evidence,
   # cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md): each kind on its
   # own mode (login_leftovers_<kind>_mode). The host counts what is past a kind's threshold

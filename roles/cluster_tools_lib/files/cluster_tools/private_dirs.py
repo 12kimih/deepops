@@ -155,12 +155,13 @@ def check_parents(paths, owned=None):
 NO_LOGIN = frozenset({"/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false"})
 
 
-def _login(uid, first, excluded, last=None):
+def _login(uid, first, excluded, last=None, services=None):
     """The login whose instance takes an entry of UID, or None when it stays: an account
     below FIRST or above LAST (the system's, nobody), a deepops service's
-    (cluster_tools.accounts) or one without a login shell (a service's: it keeps the
+    (SERVICES, default cluster_tools.accounts') or one without a login shell (a service's: it keeps the
     shared directory, as its processes do), one EXCLUDED, a UID with no account."""
-    if uid < first or (last is not None and uid > last) or uid in service_uids():
+    services = service_uids() if services is None else services
+    if uid < first or (last is not None and uid > last) or uid in services:
         return None
     try:
         account = pwd.getpwuid(uid)
@@ -380,16 +381,17 @@ def _migrate_nested(holder, path, shared, who, out):
 
 def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested=()):
     """{"moved": [[from, to]], "blocked": [path], "failed": [[path, why]]}: see the module. Error before any move
-    when a directory has no instance parent as check_parents() asks, or a directory of
-    NESTED is not directly in one of PATHS."""
+    when a directory has no instance parent as check_parents() asks, a directory of
+    NESTED is not directly in one of PATHS, or the site facts do not say who is a service."""
     first_uid = uid_min() if first_uid is None else first_uid
     last_uid = uid_max() if last_uid is None else last_uid
     check_parents(paths, owned)
     check_nested(paths, nested)
+    services = service_uids()
     holders = {h.rstrip("/") for h in nested}
 
     def who(uid):
-        return _login(uid, first_uid, excluded, last_uid)
+        return _login(uid, first_uid, excluded, last_uid, services)
 
     out = {"moved": [], "blocked": [], "failed": []}
 

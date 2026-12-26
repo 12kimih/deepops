@@ -43,6 +43,8 @@ SCENES = {
     "two people, a service and one far away": ([
         HOME, *CACHE, mine("/home/bob", "dir", 1002), mine("/home/bob/.local/bin/x", uid=1002, mode=0o755), mine("/home/bob/.local/bin", "dir", 1002), mine("/home/bob/.local", "dir", 1002), mine("/home/svc", "dir", 22078), mine("/net/far", "dir", 1004),
     ], {}, {"site": {"service_uids": [22078]}}, ()),
+    "facts that do not say who is a service": ([HOME, *CACHE], {}, {"site": {}}, ()),
+    "facts that are no object": ([HOME, *CACHE], {}, {"site": []}, ()),
     "linked already": ([HOME, *PLACE, mine("/disk/alice/.local", "dir"), mine("/home/alice/.cache", "link", to="/disk/alice/.cache"), mine("/home/alice/.local", "link", to="/disk/alice/.local/")], {}, {}, ()),
     "linked by another way": ([HOME, *PLACE, ["/way", "link", {"to": "/disk/alice"}], mine("/home/alice/.cache", "link", to="../../way/.cache")], {"entries": [".cache"]}, {}, ()),
     "linked, its place gone": ([HOME, mine("/home/alice/.cache", "link", to="/disk/alice/.cache")], {}, {}, ()),
@@ -136,7 +138,10 @@ def cases():
         )
     for name, (tree, changes, more, lines) in SCENES.items():
         more = dict(more)
-        files = {"c.json": json.dumps({**CONFIG, **changes}), "site.json": json.dumps(more.pop("site", {}))}
+        files = {
+            "c.json": json.dumps({**CONFIG, **changes}),
+            "site.json": json.dumps(more.pop("site", {"service_uids": []})),
+        }
         mounts = {}
         if "setpriv" in more:
             script = world.STAND_IN.replace("${0##*/}", "setpriv") + more.pop("setpriv") + "\n"

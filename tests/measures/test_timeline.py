@@ -36,10 +36,15 @@ from cluster_tools import container_gc, disk_quota, prom, scratch_space, shared_
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 from slurm_reply import Controller, record, value  # noqa: E402
+import site_facts  # noqa: E402
 
 people = in_tree.load("plugins/filter/people.py", "people_filter")  # by its path: never on sys.path
 MIN, HOUR, DAY = 60, 3600, 86400
 ME = os.getuid()
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 def defaults(role):

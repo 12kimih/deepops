@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use ct_cli::{Program, own_arguments};
 use ct_sys::exits::{CANNOT_RUN, OK};
-use ct_sys::output;
+use ct_sys::{limits, output};
 
 /// The programs, each crate's own list.
 const PROGRAMS: &[&[Program]] = &[
@@ -35,6 +35,7 @@ const fn known(given: Option<&'static str>) -> &'static str {
 }
 
 fn main() -> ExitCode {
+    limits::no_core();
     let mut words = own_arguments().into_iter();
     let name = words.next().unwrap_or_default();
     let mut programs = PROGRAMS.iter().copied().flatten();

@@ -277,7 +277,7 @@ def cases():
 
 BREAKS = [
     ("private_dirs", "(have.st_uid, stat.S_IMODE(have.st_mode)) != tuple(\n            owned or PARENT\n        )", "have.st_uid != 0"),
-    ("private_dirs", "if uid < first or (last is not None and uid > last) or uid in service_uids():", "if uid < first or (last is not None and uid > last):"),
+    ("private_dirs", "if uid < first or (last is not None and uid > last) or uid in services:", "if uid < first or (last is not None and uid > last):"),
     ("private_dirs", "if account.pw_shell in NO_LOGIN or account.pw_name in excluded:", "if account.pw_name in excluded:"),
     ("private_dirs", "    os.chmod(path, stat.S_IMODE(like.st_mode))\n", ""),
     ("private_dirs", "        except FileNotFoundError:  # gone since the listing\n            return\n", "        except FileNotFoundError:\n            pass\n"),

@@ -272,10 +272,13 @@ def walks():
     )
     found.append(purge("a crowd", crowd))
     found.append(purge("a crowd, cut short", crowd, config(max_entries=300)))
-    facts = json.dumps({"service_uids": [SERVICE, "4242", "x", None]})
+    facts = json.dumps({"service_uids": [SERVICE, "4242"]})
     for name, files in (
         ("with the service accounts named", {"site.json": facts}),
         ("with facts that are broken", {"site.json": "{"}),
+        ("with no list of service accounts", {"site.json": '{"service_uids": ["x"]}'}),
+        ("with facts from before the services were in them", {"site.json": "{}"}),
+        ("without facts", {}),
     ):
         found.append(
             purge(name, trees["a service's file"], files=files, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})

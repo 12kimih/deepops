@@ -87,7 +87,7 @@ cluster_tools_motd_color: true
 # on them within cluster_user_actions_days, how often and when last), printed under the
 # banner once per login: in an interactive login shell on a terminal only, never in a
 # command over ssh, scp or rsync, nor again in a shell started from it; nothing when no
-# rule acted, and a login waits on it a few seconds at most. People see what they keep
+# rule acted, and a login waits on it less than a second. People see what they keep
 # doing wrong where they work, whether or not a notice reached them. false removes it.
 cluster_tools_login_actions: true
 

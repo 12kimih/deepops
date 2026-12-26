@@ -137,6 +137,8 @@ def cases():
             run(f"{act}: a person's numbers begin later", act, many, files={"login.defs": "UID_MIN 5001\n"}),
             run(f"{act}: no login.defs", act, many, files={"login.defs": ""}),
             run(f"{act}: no site facts", act, many, login="bot", env={"CLUSTER_TOOLS_SITE": "{dir}/none.json"}),
+            run(f"{act}: broken site facts", act, many, env={"CLUSTER_TOOLS_SITE": "{dir}/passwd"}),
+            run(f"{act}: broken site facts, a system account", act, many, login="root", env={"CLUSTER_TOOLS_SITE": "{dir}/passwd"}),
             run(f"{act}: no directory yet", act, config={"state_dir": "{dir}/run/new/state"}),
             run(f"{act}: only counted", act, many, config={"mode": "warn"}),
             run(f"{act}: a file for the directory", act, config={"state_dir": "{dir}/passwd"}),

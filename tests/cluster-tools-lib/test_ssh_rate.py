@@ -14,7 +14,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import prom, ssh_rate  # noqa: E402
+import site_facts  # noqa: E402
 
 NOW = 1_800_000_000
 CFG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.6, "refuse_sessions": 5, "block_minutes": 10,
@@ -23,6 +25,10 @@ CFG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.6, "refuse_ses
 
 def opened(n, at=NOW, step=1.0):
     return {"sessions": [at - n * step + i * step for i in range(n)]}
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class Decide(unittest.TestCase):
