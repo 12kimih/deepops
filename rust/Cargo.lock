@@ -363,6 +363,7 @@ dependencies = [
  "ct-text",
  "jiff",
  "nix",
+ "rustix",
  "signal-hook",
  "thiserror",
 ]

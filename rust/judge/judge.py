@@ -490,13 +490,19 @@ def entries(top):
             yield from entries(path)
 
 
+def held(path, st):
+    """What the file PATH holds. A sparse file may say any size and hold nothing: one larger than
+    a case ever writes is told by that size."""
+    return path.read_bytes() if st.st_size <= 1 << 30 else f"{st.st_size} bytes in {st.st_blocks} blocks"
+
+
 def tree(top):
     """{name: (mode, content)} of everything under TOP. Of a gzip file the content is what it
     holds: two libraries that deflate the same text give other bytes. A checksum of such a
     file, in a list beside it (sha256sum's), is compared by being right."""
     found, packed = {}, {}
     for path, st in entries(top):
-        content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        content = os.readlink(path) if path.is_symlink() else held(path, st) if path.is_file() else None
         if path.suffix == ".xlsx" and isinstance(content, bytes):
             content = workbook(content)
         if path.suffix == ".gz" and isinstance(content, bytes):

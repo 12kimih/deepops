@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use ct_text::number;
 use ct_text::text::{all_digits, lines, lstrip, words};
 
-use super::commands::{Action, Step, argv, quotas_on, run, scan, xfs_quota};
+use super::commands::{Action, Step, argv, quotas_on, run, scan, xfs_project, xfs_quota};
 use super::config::Config;
 use super::levels::levels;
 use super::report::{Kind, mounted, report};
@@ -45,8 +45,7 @@ fn project_of(path: &str) -> Result<Option<i64>, Error> {
 /// Makes a tree a project's, new files there inheriting it.
 pub(super) fn set(mount: &str, path: &str, id: i64) -> Result<(), Error> {
     match required(mount)? {
-        // BUG(port): xfs_quota splits its command at spaces: a path with one is another path.
-        Kind::Xfs => xfs_quota(mount, &format!("project -s -p {path} {id}")).map(drop),
+        Kind::Xfs => xfs_project(mount, path, id),
         _ => scan(&argv(&["chattr", "-R", "-p", &id.to_string(), "+P", path])),
     }
 }

@@ -173,7 +173,7 @@ BREAKS = [
     ("home_links", "    if personal is False:", "    if personal is None:"),
     ("home_links", 'return ("linked", "") if _own_dir(dst, uid) else ("made", "the link\'s directory is made")', 'return ("linked", "")'),
     ("home_links", '    if not stat.S_ISDIR(os.lstat(src).st_mode):\n        return "conflict", "not a directory"\n    if os.path.lexists(dst) and not _own_dir(dst, uid):', '    if not stat.S_ISDIR(os.lstat(src).st_mode):\n        return "conflict", "not a directory"\n    if False:'),
-    ("home_links", "    os.chown(path, uid, gid, follow_symlinks=False)", "    pass"),
+    ("home_links", "made_directory(os.path.join(root, login), uid, gid)", "made_directory(os.path.join(root, login), 0, gid)"),
     ("home_links", '"--init-groups", "--reset-env",', '"--clear-groups", "--reset-env",'),
     ("home_links", '      cp -a -u -T -- "$dst" "$tmp"', '      cp -a -T -- "$dst" "$tmp"'),
     ("home_links", '    rm -rf -- "$tmp"\n', ""),
