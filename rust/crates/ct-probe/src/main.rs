@@ -272,6 +272,10 @@ fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             None => return Some(refused("no float")),
         },
         "strip" => text::strip(call.text(0)).into(),
+        "word_characters" => {
+            let of_words = call.text(0).chars().filter(|&c| ct_text::chars::is_word(c));
+            of_words.collect::<String>().into()
+        }
         "words" => strings(&text::words(call.text(0))),
         "lines" => strings(&text::lines(call.text(0))),
         "glob" => text::glob_matches(call.text(0), call.text(1)).into(),
@@ -377,6 +381,7 @@ fn term_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             call.size(3),
         )),
         "minute" => time::minute(time::local(call.int(0))).into(),
+        "midnight" => time::midnight(time::local(call.int(0)).date()).into(),
         "week" => time::week(time::local(call.int(0))).into(),
         "weekday_minute" => time::weekday_minute(time::local(call.int(0)), call.language(1)).into(),
         "moment" => time::moment(

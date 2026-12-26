@@ -14,9 +14,9 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
-import re
 import tempfile
 import time
 from collections import Counter
@@ -72,6 +72,11 @@ def _host_order(names, hosts):
         json.dump({"hosts": hosts}, f)
         f.flush()
         return sorted(names, key=lambda n: site.host_key(n, f.name))
+
+
+def _midnight(t):
+    day = time.localtime(t)
+    return int(time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 0, 0, 0, 0, 0, -1)))
 
 
 def _mode(value, any_):
@@ -312,6 +317,7 @@ FUNCTIONS = {
     "parse_int": int,
     "parse_float": float,
     "strip": str.strip,
+    "word_characters": lambda text: "".join(re.findall(r"\w", text)),
     "words": str.split,
     "lines": str.splitlines,
     "glob": fnmatchcase,
@@ -332,6 +338,7 @@ FUNCTIONS = {
     "keys": lambda text: live.keys_in(text.encode()),
     "moved": live.moved,
     "minute": dates.minute,
+    "midnight": _midnight,
     "week": dates.week,
     "weekday_minute": lambda t, lang: _said(lang, lambda: dates.weekday_minute(t)),
     "moment": dates.moment,
@@ -949,6 +956,7 @@ class MadeUp:
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],
             "parse_int": lambda: [r.choice((str(self.number()), f" {self.number()}\n", "1_000", "1__0", "_1", "+5", "- 5", "٣٤", "", "0x1", "1.0", self.text(3)))],
             "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
+            "word_characters": lambda: ["".join(chr(n) for n in (r.randint(1, 0x3000) if r.random() < 0.8 else r.randint(0xE000, 0x1FFFF) for _ in range(40)))], "midnight": lambda: [moment()],
             "strip": lambda: [self.text()], "words": lambda: [self.text()], "lines": lambda: [self.text().replace("x", r.choice(("\r\n", "\r", "\x0b", "\x85", " ")))],
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
             "shell_words": lambda: [self.text().replace("#", "")], "natural": lambda: [self.hosts() + sample(kinds)],
