@@ -170,6 +170,11 @@ class Case:
     abrupt: str = ""
 
 
+def unreadable(path):
+    """A file that is there and cannot be read, for root as for anybody."""
+    path.mkdir()
+
+
 DRIVERS = HERE.parent / "crates"
 # The Python tests' own, and each directory of judge/fakes by its name.
 FAKES = {"slurm": ROOT / "tests/cluster-tools/bin"}

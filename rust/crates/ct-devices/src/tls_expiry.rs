@@ -45,7 +45,7 @@ fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Fail
     let mut problems = Vec::new();
     let mut unread = Vec::new();
     let mut values = Values::default();
-    for declaration in declarations(directory) {
+    for declaration in declarations(directory)? {
         let (path, service) = (&declaration.path, &declaration.name);
         let certificate = match declaration.entry {
             Ok(entry) => entry.get("cert").as_str().map(str::to_owned),

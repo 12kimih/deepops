@@ -63,6 +63,7 @@ def cases():
         add(name, prepare=prepare, **kw)
 
     good = pem(certificate())
+    add("a directory of declarations that is none", files={"declared": "x"}, uncaught="tls-expiry")
     for args in (
         (),
         ("declared",),
@@ -200,7 +201,12 @@ def cases():
         (top / "declared/lost.json").symlink_to("nowhere")
 
     add("files nobody may read", {"shut": "{}"}, {"web.crt": good}, prepare=closed)
-    add("a directory nobody may read", {"web": "{}"}, prepare=lambda top: (top / "declared").chmod(0))
+    add(
+        "a directory nobody may read",
+        {"web": "{}"},
+        prepare=lambda top: (top / "declared").chmod(0),
+        uncaught="tls-expiry",
+    )
     patterns = {
         "a pattern": "web-*.crt", "a pattern of one character": "web-?.crt", "a pattern of a set": "web-[b-z].crt", "a pattern of none": "other-*.crt", "a pattern of directories": "*/web-a.crt", "a pattern of a hidden one": ".web*", "a pattern that is no set": "web-[a.crt", "a pattern in Korean": "인증*",
         "a pattern of a directory": "sub*", "a pattern below a file": "web-a.crt/*", "a pattern in the middle": "s*/deep/*.crt",

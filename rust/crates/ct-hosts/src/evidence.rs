@@ -126,7 +126,9 @@ fn collect(config: &Config) -> Result<Values, Failure> {
         outside::containers(config, docker, &site, &kept, now, &mut report);
     }
     if let Some(rule) = &config.login_leftovers {
-        report.0.extend(leftovers::run(rule, &kept, now, proc_root));
+        report
+            .0
+            .extend(leftovers::run(rule, &kept, now, proc_root)?);
     }
     if let Some(rule) = &config.login_load {
         report.0.extend(load::run(rule, &kept, now, proc_root)?);

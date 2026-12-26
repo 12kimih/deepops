@@ -11,16 +11,19 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_site::config::{self, Keys, Kind};
 use ct_slurm::read::Slurm;
 use ct_slurm::{acting, states};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
-use ct_sys::{files, output, time};
+use ct_sys::files::{self, Hold};
+use ct_sys::kept::{self, Leave};
+use ct_sys::{output, time};
 use ct_term::measure::span;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, Style, dumps, object};
@@ -31,9 +34,14 @@ use crate::notices::Medium;
 use crate::slack::text::escape;
 use crate::slack::{Counts, Dm, Error, Log, Sent, Setup, Slack, Undelivered};
 
+const NAME: &str = "job-notice";
 const USAGE: &str = "usage: job-notice CONFIG.json -s SUBJECT RECIPIENT";
 /// The jobs of a message, and of each reply under it.
 const SHOWN: usize = 15;
+/// How long a notice waits for the ones before it, each of which holds the state while it speaks
+/// with Slack. A burst of hundreds of jobs ending takes minutes at the rate Slack takes them; while
+/// Slack hangs, every job that ends would add a waiting process on the controller.
+const LOCK_WAIT: Duration = Duration::from_secs(600);
 /// Where the state keeps the member IDs it looked up, beside the people's messages.
 const MEMBERS: &str = "_members";
 
@@ -339,22 +347,17 @@ fn tell(config: &Config, slack: &mut Slack, login: &str, job: &Job) -> Result<()
     let mut builder = fs::DirBuilder::new();
     let made = builder.recursive(true).mode(0o700).create(directory);
     made.map_err(|error| Failure::file(directory, error))?;
-    let lock_path = format!("{}.lock", config.state_file);
-    let failed = |error| Failure::file(&lock_path, error);
-    let mut options = OpenOptions::new();
-    let lock = options.append(true).create(true).open(&lock_path);
-    let lock = lock.map_err(failed)?;
-    // BUG(port): waits as long as another notice holds it, and that one waits on Slack: while
-    // Slack hangs, slurmctld's mail programs pile up here.
-    lock.lock().map_err(failed)?;
+    let _held = match files::hold(path, NAME, Some(LOCK_WAIT))? {
+        Hold::Ours(held) => held,
+        Hold::Theirs(holder) => {
+            let (path, wait) = (path.display(), LOCK_WAIT.as_secs());
+            let why = format!("notice not sent: {path} is still held after {wait} s by {holder}");
+            return Err(Failure::NoAnswer(why).into());
+        }
+    };
 
     let now = time::now();
-    // A state that is not there, or damaged, starts anew.
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let mut state = match json::parse(&text) {
-        Ok(Json::Map(state)) => state,
-        _ => Map::new(),
-    };
+    let (mut state, leave) = kept::take(path, NAME, "the notice is a message of its own")?;
     // Each person's open message ends with the window; the member IDs have a time of their own.
     state.retain(|key, entry| {
         let first = entry.get("first").as_float().unwrap_or(0.0);
@@ -376,7 +379,7 @@ fn tell(config: &Config, slack: &mut Slack, login: &str, job: &Job) -> Result<()
         };
         deliver(slack, &mut state, &to, line(job), now, config.window)
     });
-    if !matches!(told, Err(Error::Host(_))) {
+    if leave == Leave::Write && !matches!(told, Err(Error::Host(_))) {
         let text = dumps(&Json::Map(state), Style::default());
         files::write_atomic(path, &text, 0o600)?;
     }
@@ -446,7 +449,7 @@ fn usage() -> Failure {
     reason = "as every program's main takes them"
 )]
 pub(crate) fn main(words: Vec<String>) -> ExitCode {
-    ct_cli::run_main("job-notice", || run(&words))
+    ct_cli::run_main(NAME, || run(&words))
 }
 
 #[cfg(test)]

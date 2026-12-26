@@ -49,7 +49,7 @@ struct Pin {
 }
 
 fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Failure> {
-    let (pins, problems) = pins(directory);
+    let (pins, problems) = pins(directory)?;
     let mut unread = Vec::new();
     let mut values = Values::default();
     for pin in &pins {
@@ -81,10 +81,10 @@ fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Fail
 }
 
 /// The declared downloads by name, and what is wrong with the other declarations.
-fn pins(directory: &str) -> (Vec<Pin>, Vec<String>) {
+fn pins(directory: &str) -> Result<(Vec<Pin>, Vec<String>), Failure> {
     let mut found = Vec::new();
     let mut problems = Vec::new();
-    for declaration in declarations(directory) {
+    for declaration in declarations(directory)? {
         let path = &declaration.path;
         let mut wrong = |what: &str| problems.push(format!("{path}: {what}"));
         let entry = match declaration.entry {
@@ -117,7 +117,7 @@ fn pins(directory: &str) -> (Vec<Pin>, Vec<String>) {
         });
     }
     found.sort_by(|one, other| one.name.cmp(&other.name));
-    (found, problems)
+    Ok((found, problems))
 }
 
 fn is_digest(text: &str) -> bool {

@@ -110,7 +110,7 @@ impl Config {
 fn run(config: &Config) -> Result<u8, Failure> {
     let cgroup_root = Path::new(&config.cgroup_root);
     let sys = Path::new(&config.sys_root);
-    let kept = Kept::load(Path::new(&config.state_file));
+    let kept = Kept::load(Path::new(&config.state_file))?;
     let live = processes::all(Path::new(&config.proc_root))?;
     let any_job = live.values().any(|group| !group.is_login);
     // No job here: no Slurm to ask.

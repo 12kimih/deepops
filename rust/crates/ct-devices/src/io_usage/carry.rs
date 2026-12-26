@@ -8,14 +8,15 @@
 //! 0 and counts the job's whole total again.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
 
+use ct_sys::exits::Failure;
+use ct_sys::kept::{self, Reader};
 use ct_text::Json;
-use ct_text::json::{self, Map, object};
-use ct_text::text::of_file;
+use ct_text::json::Map;
 use indexmap::IndexMap;
 
+use super::NAME;
 use super::processes::{FIGURES, Figures, Group, Process, pid_of};
 
 /// The names of the figures in the state file, in their order.
@@ -108,14 +109,13 @@ impl Past {
 
 impl Kept {
     /// What the last run left; nothing where the file is not there or is damaged.
-    pub(super) fn load(path: &Path) -> Self {
-        let text = fs::read(path).ok().and_then(|bytes| of_file(bytes).ok());
-        let state = text
-            .and_then(|text| json::parse(&text).ok())
-            .unwrap_or(object([]));
-        let records = state.as_map().into_iter().flatten();
-        let each = records.map(|(name, record)| (name.to_owned(), Past::of(record)));
-        Kept(each.collect())
+    pub(super) fn load(path: &Path) -> Result<Self, Failure> {
+        let state = kept::read(path, NAME, "every count begins at 0", Reader::Holding)?;
+        let state = state.unwrap_or_default();
+        let each = state
+            .iter()
+            .map(|(name, record)| (name.to_owned(), Past::of(record)));
+        Ok(Kept(each.collect()))
     }
 
     pub(super) fn json(&self) -> Json {

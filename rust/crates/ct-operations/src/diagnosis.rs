@@ -40,6 +40,7 @@ use ct_cli::run_main;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::{self, Hold};
+use ct_sys::kept::Reader;
 use ct_sys::{output, time};
 use indexmap::IndexMap;
 
@@ -47,7 +48,7 @@ use crate::stamp::Stamp;
 use config::Config;
 use holds::{Look, Mode};
 use node::Node;
-use state::{Reader, State};
+use state::State;
 
 const NAME: &str = "gpu-diag-idle";
 const DESCRIPTION: &str = "DCGM diagnostics on the GPU nodes, between their jobs.";

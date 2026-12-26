@@ -16,7 +16,7 @@ import socket
 import threading
 
 import world
-from judge import Case
+from judge import Case, unreadable
 from slack_stub import Fault, World
 
 HOUR, DAY = 3600, 86400
@@ -376,6 +376,8 @@ def states(c):
         state = json.dumps(state) if isinstance(state, dict) else state
         for command, now in (("tick", BEFORE), ("tick", AT + 60), ("works", AT + 60), ("confirm", BEFORE), ("needs", BEFORE), ("call-off", AT + 60), ("extend 5", AT + 60)):  # fmt: skip
             c.add(f"a state {name}, {now - AT} s: {command}", ("config.json", *command.split()), state=state, live=c.world(job(1), job(2, "user2")), now=now)  # fmt: skip
+    for command, now in (("tick", AT + 60), ("works", AT + 60), ("confirm", BEFORE), ("needs", BEFORE), ("call-off", AT + 60), ("check", BEFORE)):  # fmt: skip
+        c.add(f"a state that cannot be read: {command}", ("config.json", *command.split()), files={"state/state.json": unreadable}, live=c.world(job(1)), now=now)  # fmt: skip
     c.add("a state directory nobody may write in", state=good, files={"state/state.json.lock": lambda p: p.mkdir()})  # fmt: skip
     c.add("metrics that cannot be written", state=good, files={"prom.d/x": None, "prom.d": "x"})  # fmt: skip
 
@@ -565,4 +567,5 @@ BREAKS = [
     ("maintenance_window", "        if not under(place, [tree]):", "        if False:"),
     ("maintenance_window", "wildcard = {\"0.0.0.0\": \"127.0.0.1\", \"::\": \"::1\"}", "wildcard = {}"),
     ("maintenance_window", "startswith(b\"SSH-\")", "startswith(b\"\")"),
+    ("maintenance_window", "        except FileNotFoundError:\n            state = {}\n        except ValueError as e:", "        except OSError:\n            state = {}\n        except ValueError as e:"),
 ]  # fmt: skip

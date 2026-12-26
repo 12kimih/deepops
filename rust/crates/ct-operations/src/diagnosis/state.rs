@@ -6,9 +6,10 @@ use std::io;
 
 use ct_sys::exits::Failure;
 use ct_sys::files::{self, Hold, write_atomic};
-use ct_sys::{output, time};
+use ct_sys::kept::{self, Reader};
+use ct_sys::time;
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 use indexmap::IndexMap;
 
 use super::config::Config;
@@ -122,37 +123,20 @@ fn time_of(value: &Json) -> Option<Stamp> {
     Stamp::read(value).filter(|at| at.seconds().is_finite())
 }
 
-/// Who asks for the state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reader {
-    /// One that only reads: a damaged file is said and left as it is.
-    Passing,
-    /// One that holds the file's lock, about to write it anew: a damaged one is set aside first.
-    Holding,
-}
-
 impl State {
     /// The state on file. What is whole in a damaged file goes on, the rest afresh: a node
     /// without its record is due, one diagnosis a look, where a look that ends over it would
     /// diagnose none ever again.
     pub(super) fn read(config: &Config, reader: Reader) -> std::result::Result<Self, Failure> {
         let path = &config.state_file;
-        let text = match fs::read(path) {
-            Ok(bytes) => ct_text::text::of_file(bytes).map_err(|error| error.to_string()),
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(State::default()),
             Err(error) => return Err(Failure::file(path, error)),
         };
-        let mut wrong = None;
-        let found = match text.and_then(|text| json::parse(&text).map_err(|why| why.to_string())) {
-            Ok(Json::Map(found)) => found,
-            Ok(_) => {
-                wrong = Some("not a JSON object".to_owned());
-                Map::new()
-            }
-            Err(why) => {
-                wrong = Some(format!("not JSON ({why})"));
-                Map::new()
-            }
+        let (found, mut wrong) = match kept::object(bytes) {
+            Ok(found) => (found, None),
+            Err(why) => (Map::new(), Some(why)),
         };
         let mut state = State::default();
         if let Some(looked) = found.get("looked") {
@@ -165,14 +149,8 @@ impl State {
         state.reserved = part(&found, "reserved", time_of, &mut wrong);
         state.nodes = part(&found, "nodes", Record::read, &mut wrong);
         if let Some(wrong) = wrong {
-            let aside = match reader {
-                Reader::Passing => String::new(),
-                Reader::Holding => format!("; set aside as {}", files::set_aside(path)?.display()),
-            };
-            output::say(&format!(
-                "{NAME}: {}: {wrong}{aside}, going on with what is whole in it",
-                path.display()
-            ));
+            let then = "going on with what is whole in it";
+            kept::damaged(path, NAME, &wrong, then, reader)?;
         }
         Ok(state)
     }

@@ -5,7 +5,7 @@ forbidden, which it alone runs)."""
 import random
 
 from hosts import JOB, SERVICE, WAITING, Host, login, manager
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 NAME = "host_evidence"
 HOUR, DAY = 3600, 86400
@@ -1082,6 +1082,8 @@ def left_behind(out):
         "other shapes": {"seen": [], "clients": None, "procs": {}, "told": "x"},
         "empty": "",
         "odd bytes": b"\xff{}",
+        "a list": "[]",
+        "nobody": unreadable,
     }.items():
         h = Host()
         shell(h)

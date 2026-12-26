@@ -6,6 +6,7 @@ use std::path::Path;
 use ct_prom::textfile::Series;
 use ct_site::enforcement::Mode;
 use ct_sys::exits::Failure;
+use ct_sys::kept::Leave;
 use ct_sys::{output, procfs};
 
 use super::judge::{Found, judge};
@@ -34,8 +35,13 @@ fn reapable(parent: &Process, (low, high): (i64, i64)) -> bool {
 }
 
 /// One run: the series to publish. `kept` is the last textfile's, whose ends stand an hour.
-pub(crate) fn run(config: &Config, kept: &Values, now: f64, proc_root: &Path) -> Values {
-    let mut state = State::load(&config.state);
+pub(crate) fn run(
+    config: &Config,
+    kept: &Values,
+    now: f64,
+    proc_root: &Path,
+) -> Result<Values, Failure> {
+    let (mut state, leave) = State::load(&config.state)?;
     let all = read(proc_root);
     let here = present(&config.loginctl);
     let mut found = judge(config, &all, here.as_ref(), &mut state, now);
@@ -100,12 +106,14 @@ pub(crate) fn run(config: &Config, kept: &Values, now: f64, proc_root: &Path) ->
         }
     }
     state.told = still;
-    if let Err(error) = state.save(&config.state) {
+    if leave == Leave::Write
+        && let Err(error) = state.save(&config.state)
+    {
         unsaved(RULE, &error);
     }
     let mut values = published(counts);
     values.extend(ended_series(RULE, &ended, kept, now));
-    values
+    Ok(values)
 }
 
 /// Says that a run remembers nothing: its spans start again at the next.

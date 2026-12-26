@@ -25,10 +25,11 @@ use ct_prom::textfile::Series;
 use ct_site::enforcement::Mode;
 use ct_slurm::read::ASK_SECONDS;
 use ct_sys::exits::Failure;
+use ct_sys::files;
+use ct_sys::kept::{self, Leave};
 use ct_sys::procfs::{self, Opened};
-use ct_sys::{files, output};
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 use ct_text::number::{float, round, truncate};
 use ct_text::text::words;
 use ct_walk::unescaped;
@@ -165,29 +166,18 @@ struct Span {
 
 type Spans = BTreeMap<String, Span>;
 
-fn load(path: &str) -> Spans {
-    let unread = || {
-        output::say(&format!(
-            "host-evidence: {RULE}: {path} does not read; every span starts again"
-        ));
-        Json::Null
-    };
-    let state = match fs::read(path) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .ok()
-            .and_then(|text| json::parse(&text).ok())
-            .unwrap_or_else(unread),
-        Err(error) if error.kind() == ErrorKind::NotFound => Json::Null,
-        Err(_) => unread(),
-    };
-    let spans = state.as_map().map(Map::iter).into_iter().flatten();
-    spans
+fn load(path: &str) -> Result<(Spans, Leave), Failure> {
+    let who = format!("host-evidence: {RULE}");
+    let (state, leave) = kept::take(Path::new(path), &who, "every span starts again")?;
+    let spans = state
+        .iter()
         .filter_map(|(key, span)| {
             let since = Moment::read(span.get("since"))?;
             let last = Moment::read(span.get("last"));
             Some((key.to_owned(), Span { since, last }))
         })
-        .collect()
+        .collect();
+    Ok((spans, leave))
 }
 
 fn save(path: &str, spans: &Spans) -> Result<(), Failure> {
@@ -367,7 +357,7 @@ pub(crate) fn run(
     now: f64,
     proc_root: &Path,
 ) -> Result<Values, Failure> {
-    let mut spans = load(&config.state);
+    let (mut spans, leave) = load(&config.state)?;
     let asked = if config.polling == Mode::Off {
         BTreeMap::new()
     } else {
@@ -397,7 +387,9 @@ pub(crate) fn run(
             *counts.entry(series).or_default() += 1;
         }
     }
-    if let Err(error) = save(&config.state, &spans) {
+    if leave == Leave::Write
+        && let Err(error) = save(&config.state, &spans)
+    {
         unsaved(RULE, &error);
     }
     let mut values = published(counts);

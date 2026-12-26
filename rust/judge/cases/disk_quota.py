@@ -4,6 +4,7 @@ the accounts are the case's own, and every command it would run is written down.
 import json
 import random
 
+from judge import unreadable
 from trees import own_words, RENAMED, DAY, NOW, aged, case, fault
 
 KIB, GIB, TIB = 1, 1024**2, 1024**3  # in KiB, as repquota counts
@@ -674,7 +675,7 @@ def increases():
     settings = config(filesystems={HOME: limited, FAST: LIMITS}, increase=INCREASE)
     end = NOW + 3 * DAY
     documents = {
-        "no document": None, "nobody": document(), "no JSON": "{", "a list": "[]", "octets": b"\xff", "one running": document(record("alice", 5, 4)),
+        "no document": None, "nobody": document(), "no JSON": "{", "a list": "[]", "octets": b"\xff", "nobody reads": unreadable, "one running": document(record("alice", 5, 4)),
         "one waiting": document(record("bob", 5)), "one that ends": document(record("alice", 50, 40, end, "handover")), "one at its end": document(record("alice", 50, 40, NOW, "max")),
         "one past its end": document(record("alice", 95, 92, NOW - 5, "max"), record("bob", 3)), "one at its last days": document(record("alice", 90, 87)), "one before them": document(record("alice", 90, 86)),
         "every place taken": document(record("alice", 40, 35), record("bob", 38, 30), record("carol", 3)), "every place taken for days": document(record("alice", 40, 10), record("bob", 38, 11), record("carol", 3)),

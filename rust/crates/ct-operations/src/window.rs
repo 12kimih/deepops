@@ -127,7 +127,7 @@ fn act(path: &str, command: Command, word: &str) -> Result<u8, Failure> {
     let config = Config::load(path)?;
     match command {
         Command::Check => {
-            let refused = Run::new(&config).check()?;
+            let refused = Run::new(&config)?.check()?;
             return Ok(if refused { REFUSED } else { OK });
         }
         Command::Needs => {
@@ -135,7 +135,7 @@ fn act(path: &str, command: Command, word: &str) -> Result<u8, Failure> {
                 sort_keys: true,
                 ..Style::default()
             };
-            let needs = Run::new(&config).outstanding();
+            let needs = Run::new(&config)?.outstanding();
             output::write(&(dumps(&needs, style) + "\n"))?;
             return Ok(OK);
         }
@@ -158,7 +158,7 @@ fn act(path: &str, command: Command, word: &str) -> Result<u8, Failure> {
             )));
         }
     };
-    let mut run = Run::new(&config);
+    let mut run = Run::new(&config)?;
     if command == Command::Tick {
         return run.tick();
     }

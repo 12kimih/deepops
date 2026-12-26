@@ -18,6 +18,9 @@ use crate::base64::base64;
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The longest line a server may answer.
 const LONGEST: usize = 8192;
+/// The most bytes of one answer, all its lines: the longest a server gives (its features) are a
+/// few hundred, and one that never ends its answer would fill the memory.
+const ANSWER: usize = 65536;
 /// The most times a server may ask on during a login.
 const CHALLENGES: usize = 5;
 
@@ -210,20 +213,28 @@ impl Session {
 
     fn reply(&mut self) -> Result<Reply, SendError> {
         const CLOSED: &str = "Connection unexpectedly closed";
-        // BUG(port): a server that never ends its answer ("250-" for ever) fills the memory.
         let mut said: Vec<Vec<u8>> = Vec::new();
+        let mut left = ANSWER;
         let code = loop {
             let mut line = Vec::new();
             let mut limited = (&mut self.stream).take(LONGEST as u64 + 1);
             let read = limited.read_until(b'\n', &mut line);
             if let Err(error) = read {
+                self.closed = true;
                 let why = match error.kind() {
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => "timed out".to_owned(),
                     _ => numbered(&error),
                 };
                 return Err(SendError::Lost(format!("{CLOSED}: {why}")));
             }
+            let Some(rest) = left.checked_sub(line.len()) else {
+                self.closed = true;
+                let why = format!("its answer is longer than {ANSWER} bytes");
+                return Err(SendError::Lost(format!("{CLOSED}: {why}")));
+            };
+            left = rest;
             if line.is_empty() {
+                self.closed = true;
                 return Err(SendError::Lost(CLOSED.to_owned()));
             }
             if line.len() > LONGEST {

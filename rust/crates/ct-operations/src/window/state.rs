@@ -1,11 +1,12 @@
 //! What a window remembers from one look to the next.
 
-use std::fs;
+use std::{fs, io};
 
 use ct_sys::exits::Failure;
 use ct_sys::files::write_atomic;
+use ct_sys::kept;
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 
 use super::config::Config;
 use super::moment::Moment;
@@ -56,15 +57,22 @@ impl Phase {
 pub(super) struct State(Map);
 
 impl State {
-    /// The state on file. A damaged one is a window that has just been stated: without its
-    /// go-ahead, which was in it, it takes nothing.
-    pub(super) fn load(config: &Config) -> Self {
-        let text = fs::read(&config.state_file).unwrap_or_default();
-        let read = json::parse(&String::from_utf8_lossy(&text));
-        let mut state = match read {
-            Ok(Json::Map(state)) => state,
-            _ => Map::new(),
+    /// The state on file, a new one where there is none. One that is damaged ends the run, as one
+    /// that cannot be read does: whether the logins are closed, what a work has begun and whether
+    /// the administrators gave their go-ahead stand in it alone.
+    pub(super) fn load(config: &Config) -> Result<Self, Failure> {
+        let path = &config.state_file;
+        let read = match fs::read(path) {
+            Ok(bytes) => kept::object(String::from_utf8_lossy(&bytes).into_owned().into_bytes()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(error) => return Err(Failure::file(path, error)),
         };
+        let mut state = read.map_err(|why| {
+            Failure::CannotRun(format!(
+                "{}: {why}: nothing done; put it right, or move it away to begin the window anew",
+                path.display()
+            ))
+        })?;
         let or = |state: &Map, key: &str, empty: Json| state.get(key).cloned().unwrap_or(empty);
         let nothing = || Json::Map(Map::new());
         if state.get("window").and_then(Json::as_str) != Some(&config.start) {
@@ -95,7 +103,7 @@ impl State {
                 state.set(key, empty);
             }
         }
-        state
+        Ok(state)
     }
 
     pub(super) fn save(&self, config: &Config) -> Result<(), Failure> {

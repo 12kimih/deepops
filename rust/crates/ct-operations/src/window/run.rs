@@ -33,14 +33,14 @@ pub(super) struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    pub(super) fn new(config: &'a Config) -> Self {
-        Run {
+    pub(super) fn new(config: &'a Config) -> Result<Self, Failure> {
+        Ok(Run {
             config,
-            state: State::load(config),
+            state: State::load(config)?,
             start: Moment::of(&config.start),
             slurm: Slurm::from_env(),
             slack: super::people::client(config),
-        }
+        })
     }
 
     pub(super) fn is_set(&self) -> bool {
