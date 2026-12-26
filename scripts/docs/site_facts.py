@@ -517,7 +517,8 @@ def _render(text, values):
     if template is None:
         return None
     try:
-        out = template.render(values)
+        # Of the thousands of settings, those it reads: each render copies what it is given.
+        out = template.render({name: values[name] for name in _reads(text) if name in values})
         # A lone undefined name renders as itself natively instead of raising.
         return None if isinstance(out, jinja2.Undefined) else out
     except (jinja2.TemplateError, TypeError, ValueError, AttributeError):

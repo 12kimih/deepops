@@ -14,7 +14,6 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "validation"))
@@ -22,6 +21,7 @@ from validate_monitoring import repo_rules  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
+import yaml_load  # noqa: E402
 
 TABLE = "deepops:textfile_producer:"
 # A textfile's name as a role writes it: its own variables, a program's {run}.
@@ -106,7 +106,7 @@ def variables(role):
     """The role's own plain values, by name."""
     out = {}
     for path in tracked(f"roles/{role}/defaults/main.yml", f"roles/{role}/vars/main.yml"):
-        values = yaml.safe_load(path.read_text()) or {}
+        values = yaml_load.load(path.read_text()) or {}
         out.update({k: str(v) for k, v in values.items() if isinstance(v, (str, int))})
     return out
 

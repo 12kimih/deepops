@@ -7,12 +7,12 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load, render  # noqa: E402
 from repo_scan import ansible_files  # noqa: E402
+import yaml_load  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("sysctl", ROOT / "plugins" / "filter" / "sysctl.py")
 sysctl = importlib.util.module_from_spec(spec)
@@ -143,12 +143,12 @@ class EarlierNames(unittest.TestCase):
         self.assertFalse(sysctl.sysctl_superseded(MOVED, self.NEW, self.NEW))
 
     def test_every_earlier_name_belongs_to_a_role_that_sets_kernel_settings(self):
-        retired = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())[
+        retired = yaml_load.load((ROOT / "roles/host_baseline/vars/main.yml").read_text())[
             "_host_baseline_sysctl_retired"
         ]
         roles = {r for r, _ in role_sysctl_calls()}
         self.assertLessEqual(set(retired), roles)
-        prefix = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
+        prefix = yaml_load.load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
             "deepops_sysctl_prefix"
         ]
         for paths in retired.values():
@@ -161,7 +161,7 @@ def role_sysctl_calls():
         parts = path.relative_to(ROOT).parts
         if parts[0] != "roles" or "molecule" in parts:
             continue
-        for task in yaml.safe_load(path.read_text()) or []:
+        for task in yaml_load.load(path.read_text()) or []:
             include = task.get("ansible.builtin.include_role") or {}
             if include.get("name") == "host_baseline" and include.get("tasks_from") == "sysctl":
                 yield parts[1], task["vars"]
@@ -172,7 +172,7 @@ def role_vars(role):
     for name in ("defaults", "vars"):
         path = ROOT / "roles" / role / name / "main.yml"
         if path.is_file():
-            out.update(yaml.safe_load(path.read_text()) or {})
+            out.update(yaml_load.load(path.read_text()) or {})
     return out
 
 
@@ -224,7 +224,7 @@ class CoredumpPresent(unittest.TestCase):
     def rendered(self, template, **variables):
         from ansible_yaml import role_variables
 
-        table = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
+        table = yaml_load.load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
         return render(template, {**role_variables("coredump"), "deepops_platforms": table,
                                  "deepops_sysctl_prefix": "/etc/sysctl.d/zz-deepops-", **variables})  # fmt: skip
 
@@ -253,7 +253,7 @@ class CoredumpPresent(unittest.TestCase):
 
 class RoleFiles(unittest.TestCase):
     def test_each_role_writes_its_own_file_named_after_it(self):
-        paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
+        paths = yaml_load.load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
         prefix = paths["deepops_sysctl_prefix"]
         calls = list(role_sysctl_calls())
         self.assertEqual(
@@ -281,7 +281,7 @@ class RoleFiles(unittest.TestCase):
                 self.assertEqual(path, f"{prefix}{role}.conf")
 
     def test_the_role_files_sort_after_the_administrators(self):
-        prefix = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
+        prefix = yaml_load.load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
             "deepops_sysctl_prefix"
         ]
         name = Path(prefix + "a.conf").name

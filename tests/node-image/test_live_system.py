@@ -18,6 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 from repo_files import tracked  # noqa: E402
+import yaml_load  # noqa: E402
 
 ENTRY = ROOT / "playbooks" / "provisioning" / "warewulf-image.yml"
 GUARD = "deepops_image_build"
@@ -34,7 +35,7 @@ INSTEAD = {}
 def load(path):
     try:
         path = Path(path).resolve()
-        return yaml.safe_load(INSTEAD[path] if path in INSTEAD else path.read_text())
+        return yaml_load.load(INSTEAD[path] if path in INSTEAD else path.read_text())
     except (OSError, yaml.YAMLError):
         return None
 

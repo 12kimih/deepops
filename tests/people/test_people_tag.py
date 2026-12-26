@@ -30,12 +30,12 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import local_scratch  # noqa: E402
+import yaml_load  # noqa: E402
 import unrecorded  # noqa: E402
 import repo_files  # noqa: E402
 from repo_files import DEPLOYS  # noqa: E402
@@ -50,6 +50,7 @@ RUNTIMES = ("enroot", "podman")
 PLAY = """
 - hosts: localhost
   connection: local
+  fact_path: /nonexistent
   roles: [ROLE]
 """
 
@@ -82,7 +83,7 @@ def settings():
     """{(role, name): value text} of every role default and var (top-level keys)."""
     out = {}
     for path in tracked("roles/*/defaults/main.yml") + tracked("roles/*/vars/main.yml"):
-        for name, value in (yaml.safe_load(path.read_text()) or {}).items():
+        for name, value in (yaml_load.load(path.read_text()) or {}).items():
             out[(role_of(path), name)] = "\n".join(strings(value))
     return out
 
@@ -124,7 +125,7 @@ def consumers():
 def plays():
     """(playbook, play, role entry) for every role a play lists."""
     for path in tracked("playbooks/**/*.yml"):
-        docs = yaml.safe_load(path.read_text()) or []
+        docs = yaml_load.load(path.read_text()) or []
         for play in docs if isinstance(docs, list) else []:
             for entry in play.get("roles") or []:
                 entry = entry if isinstance(entry, dict) else {"role": entry}
@@ -173,7 +174,7 @@ def shares():
     ones that run the whole role on every host to reach it."""
     out = {}
     for path in tracked("playbooks/**/*.yml"):
-        docs = yaml.safe_load(path.read_text()) or []
+        docs = yaml_load.load(path.read_text()) or []
         for play in docs if isinstance(docs, list) else []:
             for task in play.get("tasks") or []:
                 args = task.get("ansible.builtin.include_role") or {}
@@ -223,7 +224,7 @@ class PeopleTag(unittest.TestCase):
             path, found = ROOT / "playbooks" / rel, []
             if not path.is_file():
                 return found  # a submodule's
-            for play in yaml.safe_load(path.read_text()) or []:
+            for play in yaml_load.load(path.read_text()) or []:
                 tag = tagged or "people" in tags(play)
                 if "import_playbook" in play:
                     found += reached((Path(rel).parent / play["import_playbook"]).as_posix(), tag)
@@ -238,7 +239,7 @@ class PeopleTag(unittest.TestCase):
             with self.subTest(deploy=deploy):
                 self.assertEqual(sorted(set(order) - set(listed)), [], "import it in playbooks/roster.yml")
                 self.assertEqual([i for i in listed if i in order], order, "in the deploy's order")
-        plays = yaml.safe_load((ROOT / "playbooks/roster.yml").read_text())
+        plays = yaml_load.load((ROOT / "playbooks/roster.yml").read_text())
         imports = [p["import_playbook"] for p in plays if "import_playbook" in p]
         self.assertEqual(len(imports), len(set(imports)), "each once")
         self.assertEqual([i for i in imports if not reached(i, "authentication" in i)], [], "reads no roster")
@@ -246,13 +247,13 @@ class PeopleTag(unittest.TestCase):
     def test_an_older_package_is_refused_before_the_roster_writes(self):
         """2026-12-24: the refusal came at the fourth play or so, and left half an account."""
         text = lambda rel: (ROOT / rel).read_text() if (ROOT / rel).is_file() else None  # noqa: E731
-        first = yaml.safe_load(text("playbooks/roster.yml"))[0]
+        first = yaml_load.load(text("playbooks/roster.yml"))[0]
         self.assertIn("people", first["tags"])
         [entry] = first["roles"]
         self.assertEqual(entry["role"], "cluster_tools_lib")
         roles = set()
         for rel in repo_files.imports(text, "playbooks/roster.yml"):
-            for play in yaml.safe_load(text(rel) or "") or []:
+            for play in yaml_load.load(text(rel) or "") or []:
                 roles |= {e if isinstance(e, str) else e.get("role") for e in play.get("roles") or []}
                 # A share with files of its own too (tasks_from people): its role comes with it.
                 roles |= {t["ansible.builtin.include_role"]["name"] for t in play.get("tasks") or []

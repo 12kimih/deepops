@@ -6,6 +6,7 @@ config fails a deploy naming the playbook that rewrites it, not the tool's next 
 """
 
 import ast
+import functools
 import importlib
 import io
 import json
@@ -24,7 +25,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
 from cluster_tools import config  # noqa: E402
-from repo_scan import ansible_files, tracked  # noqa: E402
+from repo_scan import ansible_files, load, tracked  # noqa: E402
 
 ROLES = ROOT / "roles"
 
@@ -141,12 +142,21 @@ class Installed(unittest.TestCase):
         self.assertIn("a damaged record", config.installed(self.records)[0])
 
 
-def role_tasks(role):
-    """Every task in the role's task files (tracked, .yml or .yaml)."""
-    base = ROLES / role / "tasks"
+@functools.cache
+def task_files():
+    """{role: its task files} (tracked, .yml or .yaml)."""
+    out = {}
     for path in ansible_files():
-        if base in path.parents:
-            yield from yaml.safe_load(path.read_text()) or []
+        parts = path.relative_to(ROOT).parts
+        if parts[0] == "roles" and parts[2] == "tasks":
+            out.setdefault(parts[1], []).append(path)
+    return out
+
+
+def role_tasks(role):
+    """Every task in the role's task files."""
+    for path in task_files().get(role, []):
+        yield from load(path) or []
 
 
 def flat(tasks):
@@ -157,9 +167,8 @@ def flat(tasks):
 
 def recorded():
     """{role: its record's vars} for every role that records a tool config."""
-    roles = {path.relative_to(ROLES).parts[0] for path in ansible_files() if ROLES in path.parents}
     out = {}
-    for role in sorted(roles - {"cluster_tools_lib"}):
+    for role in sorted(task_files().keys() - {"cluster_tools_lib"}):
         for task in flat(role_tasks(role)):
             include = task.get("ansible.builtin.include_role") or {}
             if include.get("name") == "cluster_tools_lib" and include.get("tasks_from") == "config":

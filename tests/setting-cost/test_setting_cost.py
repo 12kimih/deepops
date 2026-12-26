@@ -62,9 +62,10 @@ class Reads:
         self.owner._proxy_or_render_lazy_value = self.own
 
 
-# The settings are dealt into SHARDS runs, a step of the check each (test_units.py): together
-# they were one of its longest, a minute and a half (2026-12-26).
-SHARDS = 6
+# The settings are dealt into SHARDS runs, a step of the check each (test_units.py). Each reads
+# the whole deploy first, 19 of its 24 s of CPU when they were six: a third one saves the check
+# no time and costs it that much again.
+SHARDS = 2
 
 
 def costs(shard):
@@ -135,10 +136,6 @@ class SettingCost(unittest.TestCase):
 
     test_no_setting_is_dear_to_mention_0 = shard(0)
     test_no_setting_is_dear_to_mention_1 = shard(1)
-    test_no_setting_is_dear_to_mention_2 = shard(2)
-    test_no_setting_is_dear_to_mention_3 = shard(3)
-    test_no_setting_is_dear_to_mention_4 = shard(4)
-    test_no_setting_is_dear_to_mention_5 = shard(5)
 
     def test_every_shard_is_a_test(self):
         named = [name for name in dir(self) if name.startswith("test_no_setting_is_dear_to_mention_")]

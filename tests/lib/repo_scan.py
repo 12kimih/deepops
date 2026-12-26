@@ -72,7 +72,13 @@ def _ours(path):
 
 
 def ansible_files():
-    """Task and handler files of every role, and every playbook."""
+    """Task and handler files of every role, and every playbook (listed once a process: a test
+    that asked for them role by role spent half a minute on it)."""
+    return list(_ansible_files())
+
+
+@functools.cache
+def _ansible_files():
     patterns = []
     for kind in ("tasks", "handlers"):
         patterns += [f"roles/*/{kind}/*.yml", f"roles/*/{kind}/*.yaml", f"roles/*/{kind}/**/*.yml",
