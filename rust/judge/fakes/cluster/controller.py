@@ -4,7 +4,8 @@ is the tests' own stand-in's (tests/lib/slurm_reply.py Controller), one call aft
 slurm/jobs.json holds the jobs; slurm/nodes.json, reservations.json, accounting.json and config
 what else is asked. slurm/events.json, [{"on": a word of the command, "at": its how manieth (0:
 every one), "fail": why it fails, "set": {job id: fields}, "gone": [job ids], "after": true}], is
-what happens on a call: before it answers, or once it did.
+what happens on a call: before it answers, or once it did. slurm/held.json has what the
+program's state held at each scancel: a run killed there leaves that to the next.
 """
 
 import json
@@ -59,6 +60,9 @@ def main(tool, *args):
         if event.get("after"):
             happens(event, ctld.jobs)
     HERE.mkdir(exist_ok=True)
+    if tool == "scancel":
+        state = {kept.name: kept.read_text() for kept in sorted(Path("state").glob("*.json"))}
+        (HERE / "held.json").write_text(json.dumps([*read("held.json", []), state]))
     (HERE / "jobs.json").write_text(json.dumps(ctld.jobs))
     (HERE / "counts.json").write_text(json.dumps(counts))
     if refused:

@@ -7,7 +7,8 @@
 # once and in the whole deploys' order (slurm-cluster.yml, server-cluster.yml): the tag
 # run of a whole deploy went through every other component's play as well, on every host,
 # to run a fifth of it. The tag is needed: some of these playbooks do more than the
-# roster's share (enroot, podman, slurm). tests/people/test_people_tag.py keeps the list.
+# roster's share (enroot, podman). Slurm's share is a playbook of its own.
+# tests/people/test_people_tag.py keeps the list.
 # The last play records that the hosts have the roster (roles/roster), so one changed
 # person puts this playbook behind and no other (scripts/deepops/deploy.py).
 
@@ -21,8 +22,8 @@
   roles:
     - role: cluster_tools_lib
       cluster_tools_lib_ahead: [cluster_bot, cluster_tools, container_storage_gc, disk_quota, energy_ledger, enroot,
-                                grafana, host_evidence, job_notice, job_scratch, ldap_server, maintenance_window,
-                                scratch_space, shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
+                                grafana, host_evidence, job_notice, ldap_server, maintenance_window, scratch_space,
+                                shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
@@ -45,7 +46,7 @@
   import_playbook: container/enroot.yml
 
 - name: Converge the Slurm associations and node access
-  import_playbook: slurm-cluster/slurm.yml
+  import_playbook: slurm-cluster/slurm-people.yml
 
 - name: Sum each group's energy over its members
   import_playbook: slurm-cluster/energy-ledger.yml

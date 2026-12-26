@@ -64,6 +64,20 @@ say([[s.st_uid, s.st_dev] for s in seen])
         self.assertEqual(self.used, [0, 1])
         self.assertEqual(self.python(code), [[st.st_uid, st.st_dev]] * 4)
 
+    def test_no_socket_of_the_hosts_own_kind(self):
+        code = """
+import socket
+def made(family):
+    try:
+        return bool(socket.socket(family))
+    except OSError as e:
+        return e.errno
+say([made(socket.AF_UNIX), made(socket.AF_INET)])
+"""
+        self.assertEqual(self.python(code, "sockets\t97"), [97, True])
+        self.assertEqual(self.used, [0])
+        self.assertEqual(self.python(code), [True, True])
+
     def test_a_disk_of_a_number_and_the_times_nobody_can_keep(self):
         path = self.dir / "x"
         path.write_text("")

@@ -14,6 +14,8 @@
      euid UID                who the program runs as
      quota UID BYTES FILES MOST_BYTES MOST_FILES    what an account holds of every filesystem and
                              its hard limits, however it is asked; `quota UID errno N`: it fails so
+     sockets ERRNO           no socket of this host's own kind (AF_UNIX) is given, as in a service
+                             whose unit allows none: the making of one fails so
      chown real              a new owner is given and not written down, for a run that is root of
                              a host of its own (world.py)
      at ACT NAME NTH errno N        the NTH time ACT is done to an entry whose name matches NAME
@@ -43,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/quota.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
@@ -307,6 +310,13 @@ int renameat(int a, const char *from, int b, const char *to) {
 int renameat2(int a, const char *from, int b, const char *to, unsigned flags) {
     OWN(renameat2);
     return event("rename", to) ? -1 : own(a, from, b, to, flags);
+}
+int socket(int domain, int type, int protocol) {
+    OWN(socket);
+    struct rule *r = domain == AF_UNIX && !busy ? rule("sockets", NULL) : NULL;
+    if (!r) return own(domain, type, protocol);
+    errno = atoi(r->word[1]);
+    return -1;
 }
 int fsync(int fd) {
     OWN(fsync);

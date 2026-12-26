@@ -42,6 +42,15 @@ def block(restrict):
     )
 
 
+def in_order():
+    """Node access's tasks in the order they run: the operators' list where it is included."""
+    out = []
+    for task in load("roles/slurm/tasks/node-access.yml"):
+        included = task.get("include_tasks")
+        out += load(f"roles/slurm/tasks/{included['file']}") if included else [task]
+    return out
+
+
 def account_stack(text):
     """The account lines of a PAM file in order, as (control, module, args)."""
     out = []
@@ -88,7 +97,7 @@ class Stack(unittest.TestCase):
             self.assertEqual(task["blockinfile"]["insertafter"], "EOF")
 
     def test_no_operator_listed_is_refused_before_any_file_is_written(self):
-        tasks = load("roles/slurm/tasks/node-access.yml")
+        tasks = in_order()
         names = [t.get("name") for t in tasks]
         refuse = next(
             i
@@ -116,7 +125,7 @@ class Stack(unittest.TestCase):
 
         self.assertFalse(adopt("srv"))
         self.assertTrue(adopt("gpu01"))
-        tasks = load("roles/slurm/tasks/node-access.yml")
+        tasks = in_order()
         names = [t.get("name") for t in tasks]
         refuse = tasks[names.index("Refuse pam_slurm_adopt on a login host")]
         that = "{{ " + refuse["assert"]["that"] + " }}"

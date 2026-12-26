@@ -654,6 +654,135 @@ class Run(unittest.TestCase):
             self.assertEqual([i["labels"]["job_id"] for i in told], ["100_[1-9%2]"])
         self.assertEqual((ctld.cancelled(), ctld.marked(), failures), ([100, 103], [100, 103], []))
 
+    HOG = [alert("gpu-per-node", "kim", host="n4", node="n4", job_id="77")]
+    NO_JOB = [alert("unrunnable-job", "kim", host="ctl", job_id="88")]
+
+    def stopped(self, d, series, ctld, now=NOW, at=None, limit=lambda *_: None, sacct=()):
+        """(DMs, records, whether it ended, failures) of a run against CTLD that is killed AT: "the
+        scancel", before it is asked; "the answer", once it is done; "the notice", while Slack
+        is told."""
+        told, noted = [], []
+
+        def run(*cmd):
+            if cmd == ("scontrol", "show", "config"):
+                return self.CTLD["config"]
+            if cmd[0] == "sacct":
+                return json.dumps({"jobs": list(sacct)})
+            if cmd[0] == "scancel" and at == "the scancel":
+                raise KeyboardInterrupt
+            out = ctld(*cmd)
+            if cmd[0] == "scancel" and at == "the answer":
+                raise KeyboardInterrupt
+            return out
+
+        class Slack(FakeDM):
+            token = "t"
+
+            def __init__(self, *_, **__):
+                pass
+
+            def dm(self, member, text, *_, **__):
+                told.append(text)
+                if at == "the notice":
+                    raise KeyboardInterrupt
+
+            def record(self, kind, login, text, blocks=None):
+                noted.append(text)
+                if at == "the notice":
+                    raise KeyboardInterrupt
+
+        cfg = dict(self.CFG, state_file=f"{d}/state.json", unrunnable="enforce", gpu_per_node="enforce")
+        with mock.patch.object(report, "Prometheus", lambda url: Prom(series, None)), \
+                mock.patch.object(report, "Slack", Slack), mock.patch.object(report.time, "time", lambda: now), \
+                mock.patch.object(report, "run", run), mock.patch.object(report, "load", lambda kind: {kind: self.CTLD[kind]}), \
+                mock.patch.object(report.person_alerts, "limit", limit), mock.patch("sys.stderr"):  # fmt: skip
+            try:
+                report.alerts(cfg, mock.Mock(dry_run=False, to=None))
+            except KeyboardInterrupt:
+                return told, noted, False, ""
+            except RuntimeError as e:
+                return told, noted, True, str(e)
+        return told, noted, True, ""
+
+    def on(self, d, **more):
+        """A state in which both rules were on enforce before."""
+        Path(d, "alerts.json").write_text(
+            json.dumps({"enforced": {"unrunnable": 1, "gpu_per_node": 1}, **more})
+        )
+
+    def test_a_cancel_whose_run_was_killed_is_told_by_the_next_and_once(self):
+        """The mark holds the job's own end notice back: without this nobody ever said it. A job
+        that never ran is told to nobody: the administrators' record has it, as ever."""
+        asked = {"asked": {"88": {"t": NOW - 600, "user": "kim", "host": "ctl"}}}
+        for at in ("the answer", "the scancel", "the notice"):
+            for series, job, state in ((self.HOG, 77, {}), (self.NO_JOB, 88, asked)):
+                with self.subTest(at=at, job=job), tempfile.TemporaryDirectory() as d:
+                    never = self.NEVER if job == 88 else {"user_name": "kim"}
+                    ctld = Controller(record(job, "PENDING" if job == 88 else "RUNNING", **never))
+                    self.on(d, **state)
+                    told, noted, ended, _ = self.stopped(d, series, ctld, at=at)
+                    self.assertEqual((ended, len(told) + len(noted)), (False, int(at == "the notice")))
+                    self.assertEqual(ctld.cancelled(), [] if at == "the scancel" else [job])
+                    ctld.jobs = [
+                        j for j in ctld.jobs if at != "the scancel"
+                    ]  # one never asked has ended since
+                    later = self.stopped(d, [], ctld, NOW + 300)
+                    said = (
+                        ["`ctl` 잡 `88` 자동 취소" if job == 88 else "`n4` 잡 `77` 자동 취소: GPU 할당"]
+                        if at == "the answer"
+                        else []
+                    )
+                    self.assertEqual(later, (*((said, []) if job == 77 else ([], said)), True, ""))
+                    saved = json.loads(Path(d, "alerts.json").read_text())
+                    self.assertEqual(
+                        (saved["begun"], sorted(saved["cancelled"])),
+                        ({}, [str(job)] if at != "the scancel" else []),
+                    )
+                    self.assertEqual(self.stopped(d, [], ctld, NOW + 600)[:3], ([], [], True), "told once")
+
+    def test_one_slurm_forgot_is_looked_up_in_its_accounting(self):
+        """Also the tasks not started, whose list a cancel empties."""
+        for name, label, note, went in (
+            ("77", {"job_id": 77}, "gpu-per-node", True), ("77", {"job_id": 77}, "gpu-idle", False), ("100_3", {"job_id": 103, "task": 3}, "gpu-per-node", True),
+            ("100_3", {"job_id": 104, "task": 4}, "gpu-per-node", False), ("100_[1-9%2]", {"job_id": 100}, "gpu-per-node", True),
+        ):  # fmt: skip
+            with self.subTest(name=name, note=note, label=label), tempfile.TemporaryDirectory() as d:
+                array = {"job_id": 100 if "task" in label else 0, "task_id": value(label.get("task"))}
+                job = {**dict.fromkeys(slurm.FIELDS["accounting"]), "job_id": label["job_id"], "array": array, "time": {},
+                       "state": {"current": ["CANCELLED"]}, "comment": {"administrator": f"cluster-rule-cancel {note}"}}  # fmt: skip
+                self.on(
+                    d,
+                    begun={
+                        name: {
+                            "t": NOW - 60,
+                            "user": "kim",
+                            "rule": "gpu-per-node",
+                            "label": name,
+                            "said": "x",
+                            "key": "k",
+                        }
+                    },
+                )
+                told, *_ = self.stopped(d, [], Controller(), sacct=[job])
+                self.assertEqual(told, ["x"] if went else [])
+
+    def test_a_level_prometheus_does_not_give_holds_no_cancel_back_and_ends_no_run_after_one(self):
+        """Asked for after the cancel, it ended the run with the job gone, nobody told and
+        nothing written."""
+
+        def silent(*_):
+            raise RuntimeError("away")
+
+        ctld = Controller(record(77, "RUNNING", user_name="kim"))
+        with tempfile.TemporaryDirectory() as d:
+            self.on(d)
+            told, _, ended, why = self.stopped(d, self.HOG, ctld, limit=silent)
+            self.assertEqual(
+                (ctld.cancelled(), told, ended), ([77], ["`n4` 잡 `77` 자동 취소: GPU 할당"], True)
+            )
+            self.assertEqual(why, "the level of gpu-per-node: away")
+            self.assertIn("77", json.loads(Path(d, "alerts.json").read_text())["cancelled"])
+
     def test_a_job_that_had_ended_is_not_told_and_one_that_could_not_be_cancelled_is(self):
         off = [alert("gpu-per-node", "kim", host="n4", node="n4", job_id="77")]
 

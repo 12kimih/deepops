@@ -83,7 +83,10 @@ when the person already is as asked.
 By hand, `uv run scripts/deepops/deploy.py` runs each playbook a host is behind
 on, and records it. Who is in the roster is one component, `roster`, whose playbook
 `playbooks/roster.yml` runs under the people tag the per-person tasks of every role that
-reads the roster, minutes where the whole playbooks took most of an hour. Who holds a role
+reads the roster, minutes where the whole playbooks took most of an hour. A role whose
+per-person tasks are a small part of it keeps them in task files `tasks/people.yml` includes
+(`roles/slurm`), run on the hosts that have a share by a playbook of their own
+(`playbooks/slurm-cluster/slurm-people.yml`). Who holds a role
 is part of what each reader of the role records (sshd's last-resort accounts, the
 administrators' exemptions), so a grant or a revocation adds the playbooks of those
 alone. On a cluster with nothing else behind, an edit is those playbooks and nothing more.

@@ -288,7 +288,11 @@ def shared(kind):
     path = os.environ.get(SHARE_ENV, SHARE_SOCKET)
     if kind not in SHARED or not path or not os.path.exists(path):
         return None
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    except OSError:  # a sandbox without this kind of socket
+        return None
+    with sock:
         try:
             sock.settimeout(TIMEOUT)
             sock.connect(path)

@@ -1,0 +1,15 @@
+---
+# Slurm's share of a change of the people roster, for playbooks/roster.yml: each
+# cluster's associations on its primary controller, and who may log in to a node without a
+# job. slurm.yml runs the same tasks (roles/slurm tasks/people.yml says which) and all
+# the rest; nothing here installs a package, writes slurm.conf or restarts a daemon.
+- name: Converge the Slurm associations and node access
+  hosts: "slurm-master:slurm-node:&{{ hostlist | default('all') }}"
+  become: true
+  tags: [people]
+  tasks:
+    - name: Apply the roster to Slurm
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: people
+        public: true  # its include arguments read its own variables

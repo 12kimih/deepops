@@ -110,7 +110,7 @@ upstreams:
         text: 'sacctmgr user: "By default, usernames are forced to lowercase. If Parameters=PreserveCaseUser is set in slurmdbd.conf(5), the defined case is preserved when storing and displaying the name"; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase."'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man1/sacctmgr.1
         code: [roles/slurm/defaults/main.yml#slurm_dbd_conf_defaults, roles/slurm/vars/main.yml#_slurm_preserve_case_user,
-               "roles/slurm/tasks/controller.yml#Check slurmdbd keeps the users' case", roles/slurm/tasks/controller.yml#Converge Slurm accounting, plugins/module_utils/slurm_accounting_spec.py#user_name_problems, plugins/filter/logins.py#same_but_case]
+               "roles/slurm/tasks/controller.yml#Check slurmdbd keeps the users' case", roles/slurm/tasks/accounting.yml#Apply the Slurm accounting declaration, plugins/module_utils/slurm_accounting_spec.py#user_name_problems, plugins/filter/logins.py#same_but_case]
         verdict: conforms
       - id: state-save-local
         text: StateSaveLocation on a low-latency local disk.
@@ -185,7 +185,7 @@ upstreams:
       - id: admin-bypass
         text: Operators keep access through pam_listfile stacked before pam_slurm_adopt ("Administrative Access"); the doc's onerr=fail equals Linux-PAM's default (PAM_SERVICE_ERR).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml#Install /etc/localusers, roles/slurm/defaults/main.yml#slurm_allow_ssh_user]
+        code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/slurm/defaults/main.yml#slurm_allow_ssh_user]
         verdict: conforms
       - id: sshd-usepam
         text: sshd has UsePAM on and keyboard-interactive removed from AuthenticationMethods ("SSH Configuration").

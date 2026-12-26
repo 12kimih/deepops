@@ -18,6 +18,7 @@ from slack_stub import Fault, message
 
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import usage_report  # noqa: E402
+from cluster_tools.person_alerts import COUNTS_MASK  # noqa: E402
 
 H = 3600
 DAY = 86400
@@ -629,6 +630,74 @@ def days(add):
     )
 
 
+def begun_by(rule, of="7", t=NOW - 300, user="ann", **more):
+    """The state after a cancel of RULE begun on KEY whose run was killed."""
+    return {of: {"t": t, "user": user, "rule": rule, "label": of, "said": f"said of {of}", **more}}
+
+
+def killed(run, rule, **more):
+    """What a run finds of the cancel an earlier one began: RUN is told a name, Slurm's side and
+    the cancels begun."""
+    mark = f"cluster-rule-cancel {rule}"
+    job = {**idle.job(7), "job_state": ["CANCELLED"], "admin_comment": mark}
+    listed = {
+        "cancelled by the rule": job, "cancelled by its owner": {**job, "admin_comment": ""}, "cancelled by another rule": {**job, "admin_comment": "cluster-rule-cancel gpu-idle"},
+        "running on": idle.job(7), "running on, marked": {**job, "job_state": ["RUNNING"]},
+    }  # fmt: skip
+    left_ = begun_by(rule, **more)
+    for name, one in listed.items():
+        run(f"a cancel begun, {name}", {"jobs": [one]}, left_)
+
+    def forgotten(state="CANCELLED", comment=mark, job_id=7, **array):
+        return {**ACCOUNTING, "job_id": job_id, "state": {"current": [state], "reason": "None"}, "comment": {"administrator": comment, "job": "", "system": ""}, **array}  # fmt: skip
+
+    for name, kept in {
+        "in the accounting": [forgotten()], "ended by itself": [forgotten("COMPLETED")], "no mark": [forgotten(comment="")], "of another number": [forgotten(job_id=8)], "by both": [],
+    }.items():  # fmt: skip
+        run(f"a cancel begun, forgotten, {name}", {"jobs": [], "accounting": kept}, left_)
+    # An array's task goes by its label; tasks not started by a list the cancel empties.
+    array = {"array_job_id": idle.value(100)}
+    for name, one in {
+        "a task": {**job, **array, "job_id": 103, "array_task_id": idle.value(3)}, "another task": {**job, **array, "job_id": 104, "array_task_id": idle.value(4)},
+    }.items():  # fmt: skip
+        run(f"a cancel begun, {name}", {"jobs": [one]}, begun_by(rule, "100_3", **more))
+    pending = {**job, **array, "job_id": 100, "array_task_id": idle.value(4294967294)}
+    for name, jobs in {"went": [pending], "wait on": [{**pending, "job_state": ["PENDING"], "admin_comment": ""}]}.items():  # fmt: skip
+        run(
+            f"a cancel begun, the tasks not started {name}",
+            {"jobs": jobs},
+            begun_by(rule, "100_[1-9%2]", **more),
+        )
+    for name, array_ in {"a task": {"job_id": 100, "task_id": idle.value(3)}, "another task": {"job_id": 100, "task_id": idle.value(4)}}.items():  # fmt: skip
+        kept = [forgotten(job_id=103, array={**ACCOUNTING["array"], **array_})]
+        for label in ("100_3", "100_[1-9%2]"):
+            run(
+                f"a cancel begun, forgotten, {name} for {label}",
+                {"jobs": [], "accounting": kept},
+                begun_by(rule, label, **more),
+            )
+    # Slurm silent: asked again at the next run, for two days.
+    silent = {"jobs": [job], "events": [{"on": "jobs", "at": 1, "fail": "timed out"}]}
+    for name, ago in {"": 300, " a day and a half ago": 1.5 * DAY, " two days ago": 2 * DAY}.items():
+        run(f"a cancel begun{name}, Slurm silent", silent, begun_by(rule, t=NOW - ago, **more))
+    # What only its own run knew, and what it still wrote down.
+    run("a cancel begun and gone", {"jobs": [idle.job(7)]}, begun_by(rule, went=True, **more))
+    for went_ in ({}, {"went": True}):
+        run(f"a login process begun on {went_}", {}, begun_by(rule, "n1 7:1", process=True, **more, **went_))
+    # Two of one person and one of another, in one message each.
+    several = {**begun_by(rule, "9", user="bob", went=True), **begun_by(rule, "8", went=True), **left_}
+    run("several cancels begun", {"jobs": [job]}, several)
+    damaged = {
+        "1": 5,
+        "2": {"t": NOW},
+        "3": {**left_["7"], "t": "now"},
+        "4": {**left_["7"], "said": 5},
+        "5": {**left_["7"], "t": True},
+    }
+    run("cancels begun, damaged", {"jobs": [job]}, damaged)
+    run("cancels begun, a list", {"jobs": [job]}, [1])
+
+
 def alerts(add):
     """The jobs that go for what an alert says of them, and the messages of a run."""
     never = {
@@ -663,6 +732,44 @@ def alerts(add):
 
     on = {"enforced": {"unrunnable": NOW - DAY, "gpu_per_node": NOW - DAY}}
     asked = {**on, "asked": {"88": {"t": NOW - 600, "user": "ann", "host": "n1"}}}
+
+    def went_on(name, slurm, begun, **more):
+        fired(name, [], state={"alerts": {**on, "begun": begun}}, slurm=slurm, **more)
+
+    killed(went_on, "gpu-per-node", key="gpu-per-node n1 ann 7")
+    for rule in ("unrunnable-job", "gpu-per-node"):
+        marked = {**hog, "job_state": ["CANCELLED"], "admin_comment": f"cluster-rule-cancel {rule}"}
+        begun = begun_by(rule, "7", key=f"{rule} n1 7")
+        for args in ((), ("--dry-run",), ("--to", "#admin")):
+            fired(
+                f"a cancel of {rule} begun {args}",
+                both,
+                args,
+                state={"alerts": {**on, "begun": begun}},
+                slurm={"jobs": [bad, marked]},
+            )
+        went_on(
+            f"a cancel of {rule} begun, nobody told", {"jobs": [marked]}, begun, config={"slack_token": ""}
+        )
+        went_on(
+            f"a cancel of {rule} begun, its DM fails",
+            {"jobs": [marked]},
+            begun,
+            faults=[Fault("chat.postMessage", 0, status=500)],
+        )
+    # One nobody can tell the outcome of is not cancelled again meanwhile.
+    fired(
+        "a cancel begun of a job an alert names, Slurm silent",
+        both,
+        state={"alerts": {**on, "begun": begun_by("gpu-per-node")}},
+        slurm={"events": [{"on": "jobs", "at": 1, "fail": "timed out"}]},
+    )
+    fired(
+        "a level Prometheus does not give",
+        both,
+        state={"alerts": on},
+        series={COUNTS_MASK: (503, "busy")},
+    )
     fired("nothing", [])
     fired("the first run on enforce", both)
     fired("the next one", both, state={"alerts": on})
@@ -1116,6 +1223,35 @@ def shared(add):
             **more,
         )
 
+    def went_on(name, slurm, begun, **more):
+        run(name, [], state={"io": {"begun": begun}}, slurm=slurm, **more)
+
+    killed(went_on, "io-heavy")
+    marked = {**idle.job(7), "job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel io-heavy"}
+    for args in ((), ("--dry-run",), ("--to", "#admin")):
+        run(
+            f"a cancel begun {args}, and one to come",
+            rows(jobs=(("8", 0.4),)),
+            args,
+            state={"io": {"begun": begun_by("io-heavy")}},
+            slurm={"jobs": [marked, idle.job(8)]},
+        )
+    went_on(
+        "a cancel begun, nobody told", {"jobs": [marked]}, begun_by("io-heavy"), config={"slack_token": ""}
+    )
+    went_on(
+        "a cancel begun, its DM fails",
+        {"jobs": [marked]},
+        begun_by("io-heavy"),
+        faults=[Fault("chat.postMessage", 0, status=500)],
+    )
+    refused = {"on": "scancel", "at": 1, "fail": "timed out"}
+    run("a scancel that fails", rows(), slurm={"events": [refused]})
+    run(
+        "a cancel nobody can tell the outcome of",
+        rows(),
+        slurm={"events": [refused, {"on": "jobs", "at": 2, "fail": "timed out"}]},
+    )
     add("io: no mounts", ("--io",))
     run("nobody", [])
     run("a person who holds it", rows())
@@ -1255,7 +1391,7 @@ def logins(add):
             ("total", at(mount="/run/disk"), 0.9), ("busy", at(mount="/run/disk"), 0.97), *(("slow", at(h, mount="/run/disk", operation="READ"), 0.3) for h in ("n1", "n2"))]  # fmt: skip
     series = {"max(deepops_io_heavy_share)": [stub.sample("0.4")], **io_report.series_of(rows, window=10800)}
 
-    def run(name, made=None, args=(), seen=0, config=None, slice_before=0):
+    def run(name, made=None, args=(), seen=0, config=None, slice_before=0, series=series, slurm=None):
         h, key = made or host()
         before = (
             {"procs": {"user1 /run/disk": {"bytes": {key: seen}, "slice": slice_before}}}
@@ -1276,9 +1412,20 @@ def logins(add):
             config=rule,
             series=series,
             state={"io": before},
+            slurm=slurm,
             on=h,
         )
 
+    # Its job goes after it: what the state then holds of the process is seen at the scancel.
+    job = at("n1", "user1", "/run/disk", job_id="7")
+    whose = at(user="user1", mount="/run/disk")
+    parts = (("login", at("n1", "user1", "/run/disk"), 0.6), ("job", job, 0.4), ("proven", job, 0.4))
+    beside = [*parts, ("share", whose, 1.0), *rows[2:]]
+    run(
+        "that goes, and a job after it",
+        series={**series, **io_report.series_of(beside, window=10800)},
+        slurm={"jobs": [idle.job(7, "user1")]},
+    )
     run("that goes")
     run("that ignores SIGTERM", host(term="ignore"))
     run("no signal ends", host(end="stay"))
@@ -1481,6 +1628,9 @@ U = "usage_report"
 U = "usage_report"
 U = "usage_report"
 U = "usage_report"
+U = "usage_report"
+U = "usage_report"
+U = "usage_report"
 BREAKS = [
     (U, 'found["running"] and found["run"] == j["run"]', 'found["running"]'),
     (U, 'if found["running"] and found["run"]', 'if found["run"]'),
@@ -1493,17 +1643,48 @@ BREAKS = [
     (U, '        cancels[j["id"]] = begun(j, now)\n', ''),
     (U, '        if gone is False:\n            del cancels[j["id"]]\n', ''),
     (U, '    for j in cancelled:\n        del cancels[j["id"]]\n', ''),
-    (U, '"CANCELLED" in (state or []) and', ''),
-    (U, 'num(start) == record["run"][0] and', ''),
-    (U, ' and vocab.rule_cancelled(comment)', ''),
-    (U, 'if now - r["t"] < BEGUN_DAYS * 86400:\n                continue', 'if False:\n                continue'),
     (U, 'BEGUN_DAYS = 2', 'BEGUN_DAYS = 1'),
     (U, '"since": r["since"] + now - r["t"]', '"since": r["since"]'),
     (U, 'if isinstance(v, dict) and set(v) == set(BEGUN)', 'if isinstance(v, dict)'),
+    (U, 'and comment == mark', ''),
+    (U, '"CANCELLED" in (state or [])\n            and comment', 'comment'),
+    (U, '(tasks or name in (label, str(job_id)))', 'name in (label, str(job_id))'),
+    (U, '(tasks or name in (label, str(job_id)))', 'True'),
+    (U, 'and (start is None or num(began) == start)', ''),
+    (U, '    if jobs if tasks else slurm.named(name, jobs):', '    if jobs:'),
+    (U, 'kept = name.split("_")[0] if tasks else name', 'kept = name'),
+    (U, 'r.get("went") or (not r.get("process") and went(', '(not r.get("process") and went('),
+    (U, 'r.get("went") or (not r.get("process") and went(key, r["rule"]))', 'r.get("went") or went(key, r["rule"])'),
+    (U, '            if now - r["t"] < BEGUN_DAYS * 86400:\n                continue\n            gone = False\n        del begun[key]', '            gone = False\n        del begun[key]'),
+    (U, '            gone = False\n        del begun[key]\n', '            gone = True\n        del begun[key]\n'),
+    (U, '        del begun[key]\n        if gone:\n            out[key] = r\n', '        if gone:\n            out[key] = r\n'),
+    (U, '        and all(isinstance(v.get(n), str) for n in texts)\n', ''),
+    (U, '        and isinstance(v.get("t"), (int, float))\n', ''),
+    (U, 'late = {} if preview else left_over(begun, now, failures)', 'late = left_over(begun, now, failures)'),
+    (U, 'late = {} if preview else left_over(begun, now, failures)', 'late = {}'),
+    (U, '        cancelled[key] = {"t": int(r["t"]), "user"', '        cancelled[key] = {"t": int(now), "user"'),
+    (U, '        cancels.setdefault(r["user"], []).append((r["said"], [key]))\n', '        pass\n'),
+    (U, '                **({} if "job" in j else {"process": True}),\n', ''),
+    (U, '            save()\n            done = io_cancel(', '            done = io_cancel('),
+    (U, '                begun[one]["went"] = True\n', ''),
+    (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            save()\n'),
+    (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            else:\n                del begun[one]\n            save()\n'),
+    (U, '    if cancels:  # out of the record before anyone hears of it: none is told twice\n        for key in [k for k, r in begun.items() if r.get("went")]:\n            del begun[key]\n        save()\n', ''),
+    (U, '            del begun[key]\n        save()\n', '            del begun[key]\n'),
+    (U, '        failures.append(f"the level of {rule}: {e}")\n', '        raise\n'),
+    (U, '    save()\n    gone = ladder.cancel(', '    gone = ladder.cancel('),
+    (U, '        begun[job]["went"] = True\n', ''),
+    (U, '    elif gone is False:\n        del begun[job]\n', ''),
+    (U, '    elif gone is False:\n        del begun[job]\n', '    else:\n        del begun[job]\n'),
+    (U, 'or job in begun:', ':'),
+    (U, '        late = left_over(begun, now, failures)\n        for job', '        for job'),
+    (U, '            del begun[job]\n        save()\n', '            del begun[job]\n'),
+    (U, 'r.get("key") or job, r["rule"] not in person_alerts.QUIET', 'job, r["rule"] not in person_alerts.QUIET'),
+    (U, 'r.get("key") or job, r["rule"] not in person_alerts.QUIET', 'r.get("key") or job, True'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 601, 7200'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 600, 7201'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 600, 7199'),
-    (U, 'same=slurm.job_unrunnable, waiting=True', 'waiting=True'),
+    (U, '{"same": slurm.job_unrunnable, "waiting": True}', '{"waiting": True}'),
     (U, 'back += "CANCELLED" not in record["job_state"]', 'back += 1'),
     (U, 'if record is None or now - a["t"] > ASKED_UNTIL:', 'if record is None:'),
     (U, '        if not slurm.job_unrunnable(record):\n', '        if False:\n'),
@@ -1522,8 +1703,8 @@ BREAKS = [
     (U, '    out = [] if why else judged_again(', '    out = judged_again('),
     (U, '        elif why or JOB_CANCELS[rule] in begins:', '        elif JOB_CANCELS[rule] in begins:'),
     (U, '        elif why or JOB_CANCELS[rule] in begins:', '        elif why:'),
-    (U, '        elif job in cancelled or job in asked:', '        elif job in cancelled:'),
-    (U, '        elif job in cancelled or job in asked:', '        elif job in asked:'),
+    (U, '        elif job in cancelled or job in asked or', '        elif job in cancelled or'),
+    (U, '        elif job in cancelled or job in asked or', '        elif job in asked or'),
     (U, '    for key in set(enforced) - on:\n        del enforced[key]\n', ''),
     (U, '        asked.clear()\n', '        pass\n'),
     (U, '            elif len(failures) > before:\n                out.append(item)', '            elif False:\n                out.append(item)'),
@@ -1538,7 +1719,7 @@ BREAKS = [
     (U, 'if not k.startswith("ssh warn ")', 'if True'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
     (U, 'kind=kinds.pop() if len(kinds) == 1 else "alerts"', 'kind=kinds.pop()'),
-    (U, '        if not person_alerts.told(item):', '        if False:'),
+    (U, '        if not is_told:', '        if False:'),
     (U, 'if round(r["held"], 1) > 0][: top or cards.top()]', 'if r["held"] > 0][: top or cards.top()]'),
     (U, 'peak = max(s["alloc"] for s in samples)', 'peak = samples[-1]["alloc"]'),
     (U, '"act" if cancelled else "ok")] if told else [])', '"act" if cancelled else "ok")] if True else [])'),
@@ -1578,7 +1759,7 @@ BREAKS = [
     (U, '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n            cancels = False\n', '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n'),
     (U, 'due = {k for k, r in records.items() if jobs[k] and ladder.cancel_due(r, now, after)}', 'due = {k for k, r in records.items() if jobs[k]}'),
     (U, 'going = set() if preview else due', 'going = due'),
-    (U, 'gone = [j for j in jobs[key] if enforced(j) and io_cancel', 'gone = [j for j in jobs[key] if io_cancel'),
+    (U, 'for j in filter(enforced, jobs[key]):', 'for j in jobs[key]:'),
     (U, '            if not enforced(j) and io_report.source_id(j) not in would:', '            if not enforced(j):'),
     (U, 'isinstance(v, dict) and io_day(v) >= today}', 'isinstance(v, dict)}'),
     (U, '                today = said_day  # the next run tries again\n', ''),
