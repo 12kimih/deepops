@@ -82,6 +82,11 @@ sshd_door_port: 0
 # refuses it otherwise.
 sshd_door_methods: [publickey]
 sshd_door_keys_only: "{{ sshd_door_methods == ['publickey'] }}"
+# The door as break-glass-check is told of it (roles/break_glass, and who asks before
+# another way in is taken away): that port is then their way in, whatever the main one takes.
+sshd_door_check_args: >-
+  {{ ['--door-port', sshd_door_port | int | string, '--door-methods', sshd_door_methods | join(' ')]
+     if sshd_door_port | int > 0 else [] }}
 # The last-resort accounts' keys on every host, a root-owned file per account (roles/sshd
 # writes them, roles/break_glass names the key a session came in with).
 sshd_door_keys_dir: /etc/ssh/door_keys

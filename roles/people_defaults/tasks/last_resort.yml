@@ -1,10 +1,11 @@
 ---
 # For what takes another way in away (tasks_from: last_resort): stops on a host where the
 # last-resort logins and their sudo do not work without the directory and the file server
-# (roles/break_glass installs them and the check), changing nothing.
+# (roles/break_glass installs them and the check), changing nothing. The caller gives
+# last_resort_door: the site's door (sshd_door_check_args, roles/network_defaults).
 - name: Prove the last-resort login and its sudo on this host
   ansible.builtin.command:
-    argv: "{{ [break_glass_check_command, '--network-fstypes', 'network' | fstype_patterns | join('|')] + people_break_glass }}"
+    argv: "{{ break_glass_check_argv + last_resort_door + people_break_glass }}"
   register: break_glass_proof
   changed_when: false
   failed_when: false
