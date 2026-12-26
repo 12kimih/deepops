@@ -19,7 +19,7 @@ component's own files:
 |---|---|
 | `/usr/share/pam-configs/deepops-login-private-dirs` | Debian family only. The pam-auth-update profile: `optional pam_namespace.so` in the interactive session stack (`common-session`) alone. `roles/pam_profile` turns it on, the one writer of `/etc/pam.d/common-*`. |
 | `/etc/security/namespace.d/deepops-login-private-dirs.conf` | Each directory, its instances under `<dir>-inst/<login>`, and the accounts that keep the shared one (`login_private_dirs_excluded`: root, the service accounts of `system_accounts` and the administrators, `login_private_dirs_admins`). |
-| `/etc/tmpfiles.d/deepops-login-private-dirs.conf` | The instance parents `/tmp-inst` and `/var/tmp-inst`, root's with mode 0000 as pam_namespace requires, cleaned as the host's own rule cleans the directory they stand in for (Ubuntu: `/tmp` emptied at boot and its files gone after 30 days unused, `/var/tmp` never; Rocky Linux: 10 and 30 days). A person's instance is made at their first login after it is gone, with the directory's owner and mode (pam_namespace copies them: root, 1777), and only their logins reach it. |
+| `/etc/tmpfiles.d/deepops-login-private-dirs.conf` | The instance parents `/tmp-inst` and `/var/tmp-inst`, root's with mode 0000 as pam_namespace requires, cleaned as the host's own rule cleans the directory they stand in for (Ubuntu: `/tmp` emptied at boot and its files gone after 30 days unused, `/var/tmp` never; Rocky Linux: 10 and 30 days). Sockets (a tmux server's, an SSH agent's, a desktop's) are left whatever their age. A person's instance is made at their first login after it is gone, with the directory's owner and mode (pam_namespace copies them: root, 1777), and only their logins reach it. |
 
 ## What sees which
 
