@@ -3,7 +3,7 @@
 //! What earlier runs counted is held by the series' labels; what the running one prints is held
 //! by its keys, each mapped to a source the first time it is seen.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ct_sys::exits::Failure;
 use ct_text::Json;
@@ -286,18 +286,26 @@ impl Tally {
 
     /// The key of the totals a count belongs to, and when its cgroup was last there.
     fn owner(&self, cgroup: i64, device: i64) -> (String, Option<f64>) {
-        let seen = self.keys.get(&cgroup).cloned().unwrap_or(Seen {
-            source: Source::Other(String::new()),
-            at: None,
-        });
-        let key = key(&seen.source, &self.jobs, self.mounts.of(device));
-        (key, seen.at)
+        let nowhere = Source::Other(String::new());
+        let seen = self.keys.get(&cgroup);
+        let (source, at) = seen.map_or((&nowhere, None), |seen| (&seen.source, seen.at));
+        (key(source, &self.jobs, self.mounts.of(device)), at)
     }
 
     /// The totals of every source on every filesystem, earlier runs' and the running one's.
-    pub(super) fn totals(&self) -> IndexMap<String, Row> {
+    fn totals(&self) -> IndexMap<String, Row> {
+        type Counted = fn(&mut Row) -> &mut IndexMap<String, i64>;
+        let maps: [(_, &[(i64, &str)], Counted); 2] = [
+            (&self.current.operations, &OPERATIONS, |row| {
+                &mut row.operations
+            }),
+            (&self.current.bytes, &DIRECTIONS, |row| &mut row.bytes),
+        ];
         let mut totals = self.done.clone();
-        let mut add = |counts: &IndexMap<Key, i64>, names: &[(i64, &'static str)], bytes: bool| {
+        // Where the row of a cgroup and a device stands: its key is made once, not for each of
+        // the dozen operations counted there.
+        let mut places: HashMap<(i64, i64), usize> = HashMap::new();
+        for (counts, names, counted) in maps {
             for (&[cgroup, device, what], &value) in counts {
                 let Some(name) = named(names, what) else {
                     continue;
@@ -305,20 +313,19 @@ impl Tally {
                 if self.dropped.contains(&cgroup) {
                     continue;
                 }
-                let (key, at) = self.owner(cgroup, device);
-                let row = totals.entry(key).or_default();
-                let counts = if bytes {
-                    &mut row.bytes
-                } else {
-                    &mut row.operations
-                };
-                let count = counts.entry(name.to_owned()).or_insert(0);
-                *count = count.saturating_add(value);
-                row.see(at);
+                let place = *places.entry((cgroup, device)).or_insert_with(|| {
+                    let (key, at) = self.owner(cgroup, device);
+                    let entry = totals.entry(key);
+                    let place = entry.index();
+                    entry.or_default().see(at);
+                    place
+                });
+                if let Some((_, row)) = totals.get_index_mut(place) {
+                    let count = counted(row).entry(name.to_owned()).or_insert(0);
+                    *count = count.saturating_add(value);
+                }
             }
-        };
-        add(&self.current.operations, &OPERATIONS, false);
-        add(&self.current.bytes, &DIRECTIONS, true);
+        }
         totals
     }
 
@@ -342,8 +349,8 @@ impl Tally {
     }
 
     /// Lets the sources go whose cgroups went so long ago: their keys' counts are shown no
-    /// more, and what is known of their jobs is forgotten.
-    pub(super) fn expire(&mut self, now: f64, grace: i64) {
+    /// more, and what is known of their jobs is forgotten. The totals of those that stay.
+    pub(super) fn expire(&mut self, now: f64, grace: i64) -> IndexMap<String, Row> {
         let went = |row: &Row| {
             let seen = row.seen.as_float().unwrap_or(0.0);
             seen != 0.0 && now - seen > float(grace)
@@ -355,7 +362,7 @@ impl Tally {
             .map(|(key, _)| key)
             .collect();
         if gone.is_empty() {
-            return;
+            return totals;
         }
         let of_gone = |&&[cgroup, device, _]: &&Key| gone.contains(&self.owner(cgroup, device).0);
         let dropped: Vec<i64> = self
@@ -376,6 +383,7 @@ impl Tally {
             })
             .collect();
         self.jobs.retain(|name, _| alive.contains(name));
+        self.totals()
     }
 
     /// The program stopped: what it counted joins what earlier runs did, and the next starts
