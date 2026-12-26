@@ -203,7 +203,7 @@ class Share(unittest.TestCase):
         for threads, shares in (
             (2, ((12, 9280), (12, 9280))),
             (1, ((10, 5056), (8, 6112))),
-            (1, ((16, 5504), (10, 5248))),
+            (1, ((13, 5504), (10, 5248))),
         ):
             variables = site(threads, *shares[0], whole_cores=threads > 1, other=shares[1])
             for shape, (desc, nodes, tasks) in SHAPES.items():
@@ -217,7 +217,7 @@ class Share(unittest.TestCase):
                         self.assertEqual(self.allocated(got, nodes, tasks, threads, per_gpu, memory), want)
 
     def test_each_rank_gets_its_share_of_the_partition_the_job_runs_in(self):
-        for threads, per_gpus in ((2, (12, 12)), (1, (10, 8)), (1, (16, 10))):
+        for threads, per_gpus in ((2, (12, 12)), (1, (10, 8)), (1, (13, 10))):
             variables = site(threads, per_gpus[0], 5056, whole_cores=threads > 1, other=(per_gpus[1], 5056))
             for shape, (desc, nodes, tasks) in SHAPES.items():
                 got = self.submit(variables, desc)

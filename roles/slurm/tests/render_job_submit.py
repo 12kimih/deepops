@@ -35,6 +35,7 @@ def render(policy):
         _slurm_core_cpus=1,
         _slurm_gpu_defaults={},
         _slurm_partition_cores={},
+        _slurm_cpu_twins={},
     )
 
 

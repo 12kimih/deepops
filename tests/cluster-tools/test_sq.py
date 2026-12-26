@@ -283,6 +283,24 @@ class TieredClusterTests(unittest.TestCase):
         self.assertEqual((c1["free_gres"], c1["free_cpu"]), (0, 32 - 4))
         self.assertEqual((m["pools"]["cluster"]["free_gres"], m["pools"]["cluster"]["free_cpu"]), (2, 4 + 28))
 
+    def test_free_cpus_are_at_most_what_a_partition_leaves_its_cpu_jobs(self):
+        """A GPU partition whose CPU jobs have a twin (cluster_tools.slurm.TWIN) is one pool under
+        its own name, and its nodes' room for such jobs is the twin's limit."""
+        blank = dict.fromkeys(sq_tool.slurm.FIELDS["partitions"], {})
+        up = {"state": ["UP"]}
+        raw = {"partitions": [{**blank, "name": "cpu", "partition": up}, {**blank, "name": "gpu", "partition": up},
+                              {**blank, "name": "gpu.cpu", "partition": up, "maximums": {"cpus_per_node": _v(10)}}]}  # fmt: skip
+        parts = sq_tool.slurm.parse("partitions", json.dumps(raw))
+        node = _node("g1", ["gpu", "gpu.cpu"], 32, gpus=4, alloc=4 + 12, gpu_used=2)
+        node["partitions"] = [sq_tool.slurm.own_partition(p) for p in node["partitions"]][:1]
+        jobs = [j for j in self.jobs() if j["partition"] == "gpu"]
+        m = sq_tool.build(
+            {"nodes": [node]}, parts, {"jobs": jobs}, sq_tool.Filters(), "user1", config=self.CONFIG
+        )
+        self.assertEqual([n["free_cpu"] for n in m["nodes"]], [10 - 4])
+        self.assertEqual([f["name"] for f in m["pools"]["families"]], ["gpu"])
+        self.assertEqual({j["partition"] for j in m["jobs"]}, {"gpu"})
+
     def test_a_pending_job_shows_the_cpus_it_will_get(self):
         m = self.build(self.jobs())
         cpus = {j["id"]: j["cpus"] for j in m["jobs"]}

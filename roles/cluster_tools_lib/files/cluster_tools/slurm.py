@@ -313,10 +313,47 @@ def shared(kind):
     raise Failed(head.decode(errors="replace").partition(" ")[2] or f"{path}: no answer")
 
 
+# --- One partition by two names ---------------------------------------------------
+# A GPU partition CPU-only jobs may use too has a twin over the same nodes for those jobs
+# alone, whose MaxCPUsPerNode is what the GPUs' jobs leave (plugins/filter/slurm_conf.py
+# slurm_cpu_partitions, which names it by this suffix and lets no site use it). Slurm needs
+# the two; people know one, and so does every tool: parse() reads the twin as its partition.
+TWIN = ".cpu"
+
+
+def own_partition(name):
+    """The partition people know of a partition or its twin; of a comma-separated list, each once."""
+    names = (n[: -len(TWIN)] if n.endswith(TWIN) else n for n in (name or "").split(","))
+    return ",".join(dict.fromkeys(names))
+
+
+def _one_pool(kind, data):
+    """DATA's records with each twin under its partition's name: a job's partitions, a
+    node's, and of the partitions the twin itself left out, its limit kept in its partition's
+    maximums as cpu_jobs_per_node."""
+    records = data[QUERIES[kind][1]]
+    if kind == "partitions":
+        by_name = {p["name"]: p for p in records}
+        twins = [p for p in records if p["name"].endswith(TWIN) and own_partition(p["name"]) in by_name]
+        for twin in twins:
+            limit = num((twin["maximums"] or {}).get("cpus_per_node"))
+            of = by_name[own_partition(twin["name"])]
+            of["maximums"] = {**(of["maximums"] or {}), "cpu_jobs_per_node": limit}
+        data["partitions"] = [p for p in records if p not in twins]
+    elif kind == "nodes":
+        for n in records:
+            n["partitions"] = list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))
+    elif kind in ("jobs", "jobs_detail", "accounting", "usage"):
+        for j in records:
+            j["partition"] = own_partition(j["partition"])
+    return data
+
+
 def parse(kind, text, cluster=""):
-    """TEXT, Slurm's reply to QUERIES[KIND], parsed, made printable and checked: what
-    load() does with the reply, for a caller that runs the command itself. CLUSTER: the
-    cluster the reply is for, where not the one it comes from (load's)."""
+    """TEXT, Slurm's reply to QUERIES[KIND], parsed, made printable and checked, each
+    partition's twin under its name (_one_pool): what load() does with the reply, for a
+    caller that runs the command itself. CLUSTER: the cluster the reply is for, where not
+    the one it comes from (load's)."""
     try:
         data = json.loads(text)
     except ValueError as e:
@@ -327,7 +364,7 @@ def parse(kind, text, cluster=""):
     if kind in LOCAL_CLUSTER:
         key, here = QUERIES[kind][1], cluster or cluster_name(data)
         data[key] = [r for r in data[key] if r["cluster"] == here]
-    return data
+    return _one_pool(kind, data)
 
 
 def cluster_name(data):

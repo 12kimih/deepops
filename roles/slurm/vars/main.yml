@@ -173,6 +173,26 @@ _slurm_core_cpus: >-
 _slurm_node_reserve: >-
   {{ hostvars | slurm_node_reserve(_slurm_nodes, groups | machines('server-cluster'),
                                    cluster_tools_system_reserve_defaults) }}
+# The partitions slurm.conf gets: the site's, and for each GPU partition CPU-only jobs use
+# too its twin for them ({partition: the twin's settings}, plugins/filter/slurm_conf.py
+# slurm_cpu_partitions), whose MaxCPUsPerNode is what the GPUs' jobs leave of a node: worked
+# out of DefCpuPerGPU and the nodes, so a site says once how many cores a GPU brings. The
+# submit policy sends those jobs there (job_submit.lua CPU_TWIN).
+_slurm_cpu_partitions: >-
+  {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
+                                   slurm_nodes_local | default({}), complete=false,
+                                   reserve=_slurm_node_reserve)
+     | slurm_cpu_partitions(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
+                            [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
+                            policy=slurm_submit_policy, gpu_first=slurm_gpu_jobs_first | bool) }}
+_slurm_partitions: "{{ [slurm_partitions, _slurm_cpu_partitions.values() | list] | flatten(levels=1) }}"
+# {partition: its twin} of those the slurm.conf the policy goes with has.
+_slurm_cpu_twins: >-
+  {%- set out = {} -%}
+  {%- for name, twin in _slurm_cpu_partitions.items() if twin.PartitionName in _slurm_conf_partitions -%}
+  {%- set _ = out.update({name: twin.PartitionName}) -%}
+  {%- endfor -%}
+  {{ out }}
 # Each partition's cores as slurm.conf gives its nodes (plugins/filter/slurm_conf.py
 # slurm_partition_cores): the most CPUs a job without GPUs gets on one node, and whether
 # its nodes keep cores for their GPUs. The submit policy refuses with the reason what
@@ -181,7 +201,7 @@ _slurm_partition_cores: >-
   {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
                                    slurm_nodes_local | default({}), complete=false,
                                    reserve=_slurm_node_reserve)
-     | slurm_partition_cores(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
+     | slurm_partition_cores(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                              [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                              core_cpus=_slurm_core_cpus | int) }}
 # Each partition's defaults for a job's GPUs, as slurm.conf gives them: its CPUs per GPU
@@ -194,7 +214,7 @@ _slurm_gpu_defaults: >-
   {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
                                    slurm_nodes_local | default({}), complete=false,
                                    reserve=_slurm_node_reserve)
-     | slurm_partition_gpu_defaults(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
+     | slurm_partition_gpu_defaults(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                                     [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                                     core_cpus=_slurm_core_cpus | int) }}
 # slurm.conf's settings, the later over the earlier: deepops', the site's and, while an
@@ -400,7 +420,7 @@ _slurm_lua_load: >-
 # _slurm_core_cpus, _slurm_gpu_defaults and _slurm_partition_cores: the partitions and the
 # licenses it declares. From the settings here, as the role writes slurm.conf from them;
 # from the slurm.conf slurmctld runs on where the policy goes alone (tasks/jobs.yml).
-_slurm_conf_partitions: "{{ slurm_partitions | map(attribute='PartitionName') | list }}"
+_slurm_conf_partitions: "{{ _slurm_partitions | map(attribute='PartitionName') | list }}"
 _slurm_conf_licenses: >-
   {{ (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
        else slurm_conf.Licenses | join(',')).split(',')) | map('trim') | select

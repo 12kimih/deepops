@@ -104,9 +104,9 @@
 --                          --cpus-per-task counts CPUs. Set by the role
 --                          (_slurm_core_cpus), not here.
 --   DEF_CPUS_PER_GPU       each partition's DefCpuPerGPU (slurm.conf), read where a core of
---                          its nodes holds several CPUs. Slurm counts it there in whole cores only for a job
---                          that names no task count; one that does gets it in CPUs, half as
---                          many at two threads a core. Set by the role
+--                          its nodes holds several CPUs. Slurm counts it there in whole
+--                          cores only for a job that names no task count; one that does gets
+--                          it in CPUs, half as many at two threads a core. Set by the role
 --                          (_slurm_gpu_defaults), not here.
 --   DEF_MEM_PER_GPU        each partition's default memory per GPU in MiB: its DefMemPerGPU,
 --                          or DefMemPerCPU for each CPU of its DefCpuPerGPU cores;
@@ -122,6 +122,9 @@
 --                          one thread a core is one CPU a core whatever the others have;
 --                          cpu_memory, its DefMemPerCPU in MiB, 0 unknown. Set by the role
 --                          (_slurm_partition_cores).
+--   CPU_TWIN               a GPU partition CPU-only jobs may use too -> the partition over
+--                          the same nodes that is theirs, whose MaxCPUsPerNode is what the
+--                          GPUs' jobs leave ([2i]). Set by the role (_slurm_cpu_twins).
 --   NAMED_PARTITIONS       partitions of GPU_TYPE_TO_PARTITION a job reaches only by
 --                          naming them (a preemptible queue): they tell a request's
 --                          type like the others, but no job is routed to them.
@@ -198,6 +201,7 @@ local PARTITION_CORES       = {
     [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }}, core_cpus = {{ cores.core_cpus | int }}, cpu_memory = {{ cores.cpu_memory | int }} },
 {% endfor %}
 }
+local CPU_TWIN              = { {% for part, twin in _slurm_cpu_twins | dictsort %}[{{ lua_str(part) }}] = {{ lua_str(twin) }}{{ ", " if not loop.last }}{% endfor %} }
 local NAMED_PARTITIONS      = { {% for part in p.named_partitions %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
 local PARTITION_ACCESS      = {
 {% for part, approved in p.partition_access | dictsort %}
@@ -630,6 +634,9 @@ local JOB_CPUS_SET = 32768
 local function is_set(v, unset)
     return v ~= nil and v ~= unset
 end
+
+-- The twins of CPU_TWIN CPU-only jobs go to now (settle_twins, [2i]).
+local open_twin = {}
 
 -- CORE_CPUS where the job in hand goes: every hook says where first (settle_core), as one
 -- cluster may have nodes of one thread a core beside nodes of two. Taken for all of them,
@@ -1487,6 +1494,37 @@ local function is_interactive(job_desc)
     return offset == nil or offset == slurm.NO_VAL or offset == 0
 end
 
+-- [2i] A GPU partition's CPU-only jobs run in its twin (CPU_TWIN), a second name of the same
+-- nodes that nobody has to know: the rules above and what they say to people know the
+-- partition by its own name, whichever a job gives, and only the last step writes the
+-- twin's, for a job without GPUs.
+local TWIN_OF = {}
+for part, twin in pairs(CPU_TWIN) do TWIN_OF[twin] = part end
+
+-- The twins slurmctld takes jobs in now (PART_LIST, what it holds: a partition's state_up
+-- has the bit PARTITION_SUBMIT, 1), which each hook says first. A deploy writes this script
+-- minutes before slurmctld restarts on the slurm.conf that has a new twin, and one an
+-- administrator drains (scontrol update PartitionName=<twin> State=DRAIN) is on its way
+-- out, as removing it ends every job in it: CPU-only jobs then go to the partition itself.
+local function settle_twins(part_list)
+    open_twin = {}
+    for part, twin in pairs(CPU_TWIN) do
+        local record = (part_list or {})[twin]
+        if record ~= nil and math.floor(record.state_up or 1) % 2 == 1 then open_twin[part] = twin end
+    end
+end
+
+-- The partitions of a comma-separated list by NAMES (a map of names), each once.
+local function renamed(partition, names)
+    if not is_nonempty(partition) then return partition end
+    local out, seen = {}, {}
+    for name in string.gmatch(partition, "[^,]+") do
+        name = names[name] or name
+        if not seen[name] then seen[name], out[#out + 1] = true, name end
+    end
+    return table.concat(out, ",")
+end
+
 -- [3] Submit hook. Resolve the GPU type first, then route on it -- one lookup, so a
 -- typed request, one typed by its partition and one falling back to the site default
 -- all reach their partitions the same way.
@@ -1603,7 +1641,7 @@ end
 local function check_cpu_job_fits(job_desc, partition)
     local most, names = nil, {}
     for name in string.gmatch(partition or "", "[^,]+") do
-        local cores = PARTITION_CORES[name]
+        local cores = PARTITION_CORES[open_twin[name] or name]
         if cores == nil then return slurm.SUCCESS end
         if most == nil or cores.cpu_job_cpus > most then most = cores.cpu_job_cpus end
         names[#names + 1] = name
@@ -1688,6 +1726,8 @@ local function job_submit(job_desc, part_list, submit_uid)
     end
 
     local has_partition = is_nonempty(job_desc.partition)
+    if has_partition then job_desc.partition = renamed(job_desc.partition, TWIN_OF) end
+    settle_twins(part_list)
     local req = gpu_request(job_desc)
 
     -- An administrator's job over every model of a node: each GPU has its type already, and
@@ -1706,6 +1746,9 @@ local function job_submit(job_desc, part_list, submit_uid)
     if not req.want then
         if not has_partition and CPU_PARTITIONS ~= "" then
             job_desc.partition = CPU_PARTITIONS
+        elseif not has_partition then  -- Slurm's default partition, where such a job has a twin
+            local default = default_partition(part_list)
+            if default ~= nil and open_twin[default] ~= nil then job_desc.partition = default end
         end
         if CPU_JOBS_USE_DEFAULT_MEMORY then
             job_desc.partition = part_partition(job_desc, job_desc.partition, nil)
@@ -1724,6 +1767,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         rc = check_qos(job_desc, job_desc.partition, "cpu", admin)
         if rc ~= slurm.SUCCESS then return rc end
         settle_job(job_desc, job_desc.partition, "cpu", admin)
+        job_desc.partition = renamed(job_desc.partition, open_twin)
         settle_step_environment(job_desc)
         return slurm.SUCCESS
     end
@@ -1893,7 +1937,7 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
             -- would leave it pending forever.
             local partition = job_desc.partition
             if not is_nonempty(partition) then
-                partition = job_rec ~= nil and job_rec.partition or nil
+                partition = job_rec ~= nil and renamed(job_rec.partition, TWIN_OF) or nil
             end
             if is_nonempty(partition) then
                 gpu_type = gpu_type_of_partition(partition)
@@ -1910,10 +1954,13 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     if modify_uid == 0 then
         return slurm.SUCCESS
     end
-    settle_core(is_nonempty(job_desc.partition) and job_desc.partition or (job_rec ~= nil and job_rec.partition or nil))
+    if is_nonempty(job_desc.partition) then job_desc.partition = renamed(job_desc.partition, TWIN_OF) end
+    local rec_partition = job_rec ~= nil and renamed(job_rec.partition, TWIN_OF) or nil
+    settle_twins(part_list)
+    settle_core(is_nonempty(job_desc.partition) and job_desc.partition or rec_partition)
     -- The account, the QoS by time and the license follow the job as it will be.
     if job_rec ~= nil then
-        local partition = is_nonempty(job_desc.partition) and job_desc.partition or job_rec.partition
+        local partition = is_nonempty(job_desc.partition) and job_desc.partition or rec_partition
         if #TIME_TIERS > 0 and is_set(job_desc.time_limit, slurm.NO_VAL) and not is_nonempty(job_desc.qos) and
            TIME_TIER_OF[job_rec.qos or ""] and partition_kind(partition) == "cpu" then
             local tier = time_tier(job_desc.time_limit)
@@ -1944,13 +1991,14 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         round_task_cpus(job_desc, false)
         if is_nonempty(job_desc.qos) and job_rec ~= nil then
             local rc = check_qos({qos = job_desc.qos, account = job_rec.account},
-                                 is_nonempty(job_desc.partition) and job_desc.partition or job_rec.partition,
+                                 is_nonempty(job_desc.partition) and job_desc.partition or rec_partition,
                                  "cpu", false)
             if rc ~= slurm.SUCCESS then return rc end
         end
         local partition = job_desc.partition
-        if not is_nonempty(partition) then
-            partition = job_rec ~= nil and job_rec.partition or nil
+        if not is_nonempty(partition) then return check_cpu_on_gpu_nodes(job_desc, rec_partition) end
+        if partition == rec_partition then  -- its own nodes, by either name
+            job_desc.partition = renamed(partition, open_twin)
             return check_cpu_on_gpu_nodes(job_desc, partition)
         end
         -- Moved into another partition: the job as it will be is this update's values
@@ -1970,6 +2018,7 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
                            "node to itself.", gpu_partition)
             return slurm.ERROR
         end
+        job_desc.partition = renamed(partition, open_twin)
         return slurm.SUCCESS
     end
 
@@ -2032,7 +2081,7 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         local rc = check_gpu_partition(job_desc.partition)
         if rc ~= slurm.SUCCESS then return rc end
         -- Sized when it was submitted, it moves only where its GPUs bring the same.
-        local before = job_rec ~= nil and job_rec.partition or ""
+        local before = rec_partition or ""
         if GPU_JOBS_USE_DEFAULTS and is_nonempty(before) then
             settle_core(before .. "," .. job_desc.partition)
             if core_cpus > 1 and not same_defaults(before .. "," .. job_desc.partition) then

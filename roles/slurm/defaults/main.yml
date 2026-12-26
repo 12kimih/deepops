@@ -363,7 +363,8 @@ slurm_conf_defaults:
   # day left a longer job never planned for, "to prevent job starvation". It goes on
   # through its list after releasing its locks (bf_continue), so a busy queue is planned
   # to its end, not only its head, between job and node changes.
-  SchedulerParameters: "{{ (slurm_partitions | slurm_backfill_parameters(slurm_partition_conf_defaults | combine(slurm_partition_conf)) or []) + ['bf_continue'] }}"
+  SchedulerParameters: "{{ (slurm_partitions | slurm_backfill_parameters(slurm_partition_conf_defaults | combine(slurm_partition_conf)) or []) + ['bf_continue']
+    + (['bf_min_age_reserve=' ~ (slurm_queue_reserve_after | int)] if slurm_queue_reserve_after | int > 0 else []) }}"
   # A job whose dependency can never be satisfied (the job it waits on failed, or was
   # cancelled, with afterok) is cancelled, not left pending for ever with reason
   # DependencyNeverSatisfied, holding its place in the queue and its user's job limits.
@@ -427,6 +428,17 @@ slurm_partitions:
     # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
     # has in place of OverSubscribe=EXCLUSIVE).
     Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
+# The order of the queue on nodes GPU and CPU jobs share. Slurm plans by whole nodes: a job
+# that waits for one holds back every later job that would still run on it when the first is
+# planned to start, whatever the two need of it, so a GPU job may stand beside free GPUs
+# behind a CPU job that waits for cores, and the other way round. Both change who waits, so
+# both are off (docs/slurm-cluster/slurm-conf.md, "Who waits for whom", with what each costs):
+# true puts a partition's CPU jobs one PriorityTier below its GPU jobs, which then never
+# wait behind them.
+slurm_gpu_jobs_first: false
+# Seconds a job waits before it holds back others (bf_min_age_reserve, slurm.conf(5)); 0,
+# Slurm's own, from the start. Until then whatever fits starts, past a larger job too.
+slurm_queue_reserve_after: 0
 # cgroup.conf(5)
 slurm_cgroup_conf_defaults:
   # v2 named, not Slurm's default autodetect: a node booted on cgroup v1 fails at once

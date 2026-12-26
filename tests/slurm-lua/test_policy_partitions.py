@@ -38,7 +38,11 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
             "_slurm_gpu_defaults": {},
-            **{k: DEFAULTS[k] for k in ("_slurm_conf_partitions", "_slurm_conf_licenses")},
+            "_slurm_cpu_partitions": {},
+            **{
+                k: DEFAULTS[k]
+                for k in ("_slurm_partitions", "_slurm_conf_partitions", "_slurm_conf_licenses")
+            },
             **(variables or {}),
         },
     )

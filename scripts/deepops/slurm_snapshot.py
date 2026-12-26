@@ -1388,6 +1388,10 @@ class Draft:
             s = self.settings_of("slurm.conf", "partition", fields, f"partition {name}")
             if "Nodes" in s:
                 s["Nodes"] = self.hostlist(str(s["Nodes"]).split(","))
+            if name.endswith(
+                self.conf.TWIN
+            ):  # the role's own, for a partition's CPU jobs (slurm_cpu_partitions)
+                continue
             if name == "DEFAULT":
                 pdefault = {k: v for k, v in s.items() if k != "PartitionName"}
             else:

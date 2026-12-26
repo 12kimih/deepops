@@ -377,6 +377,16 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_partition_cores, roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_cpu_job_fits, roles/slurm/vars/main.yml#_slurm_partition_cores]
         verdict: conforms
+      - id: cpu-jobs-on-gpu-nodes
+        text: 'MaxCPUsPerNode is the "Maximum number of CPUs on any node available to all jobs from this partition. This can be especially useful to schedule GPUs": of two partitions over a node the CPU jobs'' "could be limited to only a subset of the node''s CPUs, ensuring that one or more CPUs would be available to jobs in the "gpu" partition/queue". So a GPU partition CPU-only jobs may use has a twin for them, limited to what the node''s GPUs leave. RestrictedCoresPerGPU, which names the cores ("The node''s GPUs must either be autodetected or have valid cores configured"), set a node of one socket''s GPUs INVAL and left cores idle beside jobs over two sockets (measured, 26.11.1). A job of a partition that is no longer in slurm.conf is ended ("Killing JobId=%u on defunct partition"), so the deploy refuses to take the twin out.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_conf.py#slurm_cpu_partitions, roles/slurm/vars/main.yml#_slurm_cpu_partitions, roles/slurm/templates/etc/slurm/job_submit.lua.j2#settle_twins, roles/cluster_tools_lib/files/cluster_tools/slurm.py#_one_pool]
+        verdict: conforms
+      - id: whole-node-plan
+        text: 'bf_min_age_reserve: "The backfill and main scheduling logic will not reserve resources for pending jobs until they have been pending and runnable for at least the specified number of seconds"; without it (0) a job waiting for a node holds back later ones there, in every partition with that node (job_scheduler.c). slurm_queue_reserve_after sets it, slurm_gpu_jobs_first gives a twin a lower PriorityTier; both are off.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_queue_reserve_after, plugins/filter/slurm_conf.py#slurm_cpu_partitions]
+        verdict: conforms
       - id: node-list-and-shape
         text: 'A NodeName may be a host list, its values the same for each node; Sockets and SocketsPerBoard are mutually exclusive and Sockets is read as SocketsPerBoard where Boards is used; CPUs left out is the product of Boards, Sockets, CoresPerSocket and ThreadsPerCore; Boards, Sockets, CoresPerSocket and ThreadsPerCore default to 1 and a node''s State to UNKNOWN.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
@@ -647,6 +657,7 @@ upstreams:
       - {command: "seff JOBID", needs: [apt-together]}
       - {command: "ssh NODE (with a job of the user's on it)", needs: [adopt-config, adopt-last, pam-systemd-off, adopt-deny]}
     own_settings:
+      slurm_gpu_jobs_first: The PriorityTier of the CPU jobs' partition deepops derives (cpu-jobs-on-gpu-nodes), below its GPU partition's; the site's order of the queue, no Slurm capability.
       slurm_force_rebuild: Rebuilds deepops' own package build when the repository already holds the version; no Slurm capability.
       slurm_upgrade: Set only by deepops' upgrade playbook to let the role change the installed version in its order; no Slurm capability.
       slurm_dbd_converting: Set only by the controllers' step of deepops' upgrade playbook, where its failover lease is stopped; no Slurm capability.
