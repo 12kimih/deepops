@@ -241,7 +241,7 @@ tests:
     interval: 1h
     input_series:
       # n1 (its inventory name with a domain) sent its last line at 0; n2 sends on; n3 is
-      # down; old left the inventory
+      # down; old left the inventory; m, the log server, was a client of another one before
       - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="n1"}'
         values: '0x40'
       - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="n2"}'
@@ -250,6 +250,10 @@ tests:
         values: '0x40'
       - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="old"}'
         values: '0x40'
+      - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="m"}'
+        values: '0x40'
+      - series: 'up{host="m", instance="m:9100"}'
+        values: '1x40'
       - series: 'up{host="n1.example.org", instance="n1.example.org:9100"}'
         values: '1x40'
       - series: 'up{host="n2.example.org", instance="n2.example.org:9100"}'
