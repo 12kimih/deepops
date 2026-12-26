@@ -23,11 +23,16 @@ fh:close()
 local load_chunk = loadstring or load   -- 5.1 vs 5.2+
 local LOG = {}
 
--- Replace the [1] site block, then load the result as a fresh plugin instance.
-local function with_site(site_block)
+-- Replace the [1] site block, then load the result as a fresh plugin instance. NAMES: the
+-- order the site has its partitions and GPU types in, as a Lua list's text; none when nil.
+local function with_site(site_block, names)
     local body, n = PLUGIN:gsub("%-%- %[1%] Site configuration.-local GPU_JOBS_USE_DEFAULTS%s*=%s*%a+",
                                 function() return site_block end, 1)
     assert(n == 1, "could not locate the [1] site block in " .. plugin_path)
+    if names then
+        body, n = body:gsub("local NAMES_SHOWN%s*=%s*{[^}]*}", "local NAMES_SHOWN = {" .. names .. "}", 1)
+        assert(n == 1, "could not locate NAMES_SHOWN in " .. plugin_path)
+    end
     LOG = {}
     slurm = {
         SUCCESS = 0,
@@ -164,6 +169,11 @@ t = {partition = "gpu-a100", gres = "gpu:v100:4"}
 check("D1 unknown GPU type", submit(t), slurm.ERROR)
 check("D1 message lists valid types", LOG[1],
       "Unknown GPU type 'v100'. Valid types: a100, h100.")
+with_site(TWO_TYPES, [["gpu-h100", "gpu-a100", "h100"]])
+submit({partition = "gpu-a100", gres = "gpu:v100:4"})
+check("D1 in the site's order, one it does not name last", LOG[1],
+      "Unknown GPU type 'v100'. Valid types: h100, a100.")
+with_site(TWO_TYPES)
 t = {gres = "gpu:a100:1", tres_per_node = "gres/gpu:h100=1"}
 check("D2 two GPU types in one job", submit(t), slurm.ERROR)
 t = {partition = "cpu,gpu-a100,gpu-h100", gres = "gpu:1"}

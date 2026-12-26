@@ -16,8 +16,8 @@
       {{ slurm_upgrade_versions.stdout_lines | reject('search', ' ' ~ slurm_version ~ '$')
          | map('split') | map('first') | unique | list }}
   ansible.builtin.set_fact:
-    slurm_upgrade_failed: "{{ _old | intersect(groups | machines('slurm-upgrade-nodes')) | sort }}"
-    slurm_upgrade_left: "{{ _old | difference(groups | machines('slurm-upgrade-nodes')) | sort }}"
+    slurm_upgrade_failed: "{{ _old | intersect(groups | machines('slurm-upgrade-nodes')) }}"
+    slurm_upgrade_left: "{{ _old | difference(groups | machines('slurm-upgrade-nodes')) }}"
 
 - name: Name the nodes left to upgrade
   ansible.builtin.debug:
