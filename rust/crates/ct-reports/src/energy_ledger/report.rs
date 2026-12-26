@@ -2,9 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
+use ct_text::text::natural;
 use indexmap::IndexMap;
 use jiff::civil::Date;
 
@@ -401,17 +403,16 @@ impl Report {
     }
 
     fn pool_text(&self, out: &mut Vec<String>) {
-        let sorted = |of: &IndexMap<String, f64>| {
-            let mut pairs: Vec<(String, f64)> =
-                of.iter().map(|(key, kwh)| (key.clone(), *kwh)).collect();
-            pairs.sort_by(|a, b| a.0.cmp(&b.0));
-            pairs
-        };
+        let site = Site::load();
+        let mut idle: Vec<_> = self.pool.idle.iter().collect();
+        idle.sort_by_cached_key(|(partition, _)| natural(partition));
+        let mut shared: Vec<_> = self.pool.shared_hosts.iter().collect();
+        shared.sort_by_cached_key(|(host, _)| site.host_key(host));
         out.extend([String::new(), "Common pool:".to_owned()]);
-        for (partition, kwh) in sorted(&self.pool.idle) {
+        for (partition, kwh) in idle {
             out.push(format!("  idle {partition}: {kwh:.1} kWh"));
         }
-        for (host, kwh) in sorted(&self.pool.shared_hosts) {
+        for (host, kwh) in shared {
             out.push(format!("  shared host {host}: {kwh:.1} kWh"));
         }
         out.push(format!("  maintenance: {:.1} kWh", self.pool.maintenance));

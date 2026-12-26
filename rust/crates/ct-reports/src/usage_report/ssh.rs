@@ -44,7 +44,9 @@ impl Reports<'_> {
         let windows = of_hosts("ssh_rate_window_seconds")?;
         let mut starts = of_people("ssh_rate_block_start_seconds")?;
         let untils = of_people("ssh_rate_blocked_until_seconds")?;
-        starts.sort_keys();
+        let place =
+            |(host, [user]): &(String, [String; 1])| (self.site.host_key(host), user.clone());
+        starts.sort_by_cached_key(|who, _| place(who));
         let local = |at: f64| time::local(truncate(at));
         let each = starts.into_iter().map(|(who, start)| {
             let until = untils.get(&who).copied().unwrap_or(float(truncate(start)));

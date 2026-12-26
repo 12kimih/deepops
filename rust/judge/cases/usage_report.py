@@ -1081,6 +1081,10 @@ def ssh(add):
             }
         },
     )
+    many = [
+        (h, u, 75, NOW - 60, NOW + 540) for h in ("login2", "login10", "n9", "n2") for u in ("bob", "ann")
+    ]
+    refused("many hosts", many)
     for nth in (1, 2, 3):
         refused(f"three people, stopped at {nth}", some, stopped=("ssh.json", nth))
     refused("no DM opens", some, faults=[Fault("conversations.open", 0, error="cannot_dm_bot")])
@@ -1760,6 +1764,7 @@ BREAKS = [
     (U, '    for key in set(kept) - set(seen):\n        del kept[key]\n', ''),
     (U, '    if not cfg["ssh_rate"]:\n', '    if False:\n'),
     (U, 'if not k.startswith("ssh warn ")', 'if True'),
+    (U, 'sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
     (U, 'kind=kinds.pop() if len(kinds) == 1 else "alerts"', 'kind=kinds.pop()'),
     (U, '        if not is_told:', '        if False:'),

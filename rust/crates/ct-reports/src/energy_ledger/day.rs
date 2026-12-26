@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, round_to};
@@ -433,8 +434,9 @@ pub(super) fn compute(
         maintenance,
     };
     let (mut incomplete, mut measured) = (Vec::new(), Vec::new());
+    let site = Site::load();
     let mut hosts: Vec<&String> = power.wall.keys().collect();
-    hosts.sort();
+    hosts.sort_by_cached_key(|host| site.host_key(host));
     let mut shared = Map::new();
     for host in hosts {
         if config.compute_nodes.contains(host) {
@@ -456,7 +458,9 @@ pub(super) fn compute(
         shared.insert(host.as_str(), said);
     }
     let mut nodes = Map::new();
-    for name in &config.compute_nodes {
+    let mut names: Vec<&String> = config.compute_nodes.iter().collect();
+    names.sort_by_cached_key(|name| site.host_key(name));
+    for name in names {
         let partition = partitions.get(name).map_or("", String::as_str);
         let node = ledger.node(name, partition, runs, power);
         if node.wall_missing > 0 {
@@ -473,8 +477,10 @@ pub(super) fn compute(
         }
         nodes.insert(name.as_str(), node_row(&node));
     }
-    incomplete.sort();
-    measured.sort();
+    // Each line begins with its host.
+    let place = |line: &String| site.host_key(line.split(':').next().unwrap_or_default());
+    incomplete.sort_by_cached_key(place);
+    measured.sort_by_cached_key(place);
     let mut accounts: Vec<_> = ledger.accounts.values().collect();
     accounts.sort_by_key(|account| (account.run.time.start, &account.run.job_id));
     let jobs = accounts.into_iter().map(job_row).collect();

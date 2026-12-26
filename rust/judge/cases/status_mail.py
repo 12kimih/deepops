@@ -80,6 +80,7 @@ KINDS = (
     ),
 )
 # The cases whose mail goes out.
+ORDERED = json.dumps({"service_uids": [], "hosts": ["n10", "ctl", "g10"]})
 SENT = (
     "a cluster that is well",
     "many alerts",
@@ -137,6 +138,17 @@ def cases():
         "alerts nobody need act on",
         {"instant": WELL, **alerts(alert("Own", "info", "x"), alert("Other", "none", "x"))},
     )
+    # Hosts go by the site's order, the others by their numbers.
+    names = ("n2", "n10", "n1", "ctl", "bare", "x3")
+    of_many = {
+        "node_filesystem_size_bytes" + PICK: [({"host": h, "mountpoint": m}, 2e11) for h in names for m in ("/var", "/")],
+        "node_filesystem_avail_bytes" + PICK: [({"host": h, "mountpoint": m}, 1e11) for h in names for m in ("/var", "/")],
+        'max by (host) (up{module="node-exporter"})': on(host=dict.fromkeys(names, 1)),
+        "host:gpus_expected:max": on(host=dict.fromkeys(("g2", "g10", "g1"), 8)),
+        "count by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)": on(host={"g3": 4, "g20": 4}),
+    }  # fmt: skip
+    for name, facts in {"by their numbers": {}, "by the site's order": {"files": {"site.json": ORDERED}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}}.items():  # fmt: skip
+        add(f"many hosts {name}", {"instant": {**WELL, **of_many}, **alerts()}, None, "--dry-run", **facts)
     of_a_person = alert("Leftovers", "warning", "kim leaves 3 processes", **{"class": "user"})
     add("a person's own state alone", {"instant": WELL, **alerts(of_a_person)})
     add("the heartbeat alone", {"instant": WELL, **alerts(alert("Watchdog", "none"))})
@@ -223,6 +235,9 @@ def cases():
 
 S = "status_mail"
 BREAKS = [
+    (S, "sorted(total, key=lambda k: (host_key(k[0]), k[1]))", "sorted(total)"),
+    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up) - set(nodes))"),
+    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected) | set(seen))"),
     (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if severity == \"none\":"),
     (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if a.get(\"state\") != \"firing\":"),
     (S, " or a[\"labels\"].get(\"class\") == \"user\":", ":"),
@@ -232,9 +247,9 @@ BREAKS = [
     (S, "if len(said) > EXAMPLES else []", "if len(said) >= EXAMPLES else []"),
     (S, "if same in seen or k not in free or total[k] <= 0:", "if k not in free or total[k] <= 0:"),
     (S, "key=lambda k: (len(k[1]), k[1])", "key=lambda k: k[1]"),
-    (S, "sorted(set(up) - set(nodes))", "sorted(set(up))"),
+    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up), key=host_key)"),
     (S, "if h in load and h in cpus else NONE", "if h in load else NONE"),
-    (S, "sorted(set(expected) | set(seen))", "sorted(set(expected))"),
+    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected), key=host_key)"),
     (S, "    if model[\"broken\"]:\n        model[\"level\"] = \"critical\"\n", ""),
     (S, "mode=0o600", "mode=0o644"),
     (S, "e(detail).replace(\"\\n\", \"<br>\")", "e(detail)"),

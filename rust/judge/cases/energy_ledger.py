@@ -290,6 +290,20 @@ def cases():
     }.items():  # fmt: skip
         add(name, day, WHOLE, {"prometheus": power(name.replace(" ", "-"), ALL, **series)})
     add("two meters of one host", day, slurm(run(1, "alice", 0, 60)), {"prometheus": power("meters", {("g1", "hwmon"): steady(100, [(5, 9)]), ("g1", "dcmi"): steady(90), ("", ""): steady(5)})})  # fmt: skip
+    # Hosts go by the site's order, the others by their numbers.
+    lacking = steady(100, [(5, 40)])
+    many = {(h, "x"): lacking for h in ("g2", "g10", "g1", "nas2", "nas10", "login")}
+    ordered = {"files": {"site.json": '{"service_uids": [], "hosts": ["g10", "nas10"]}'}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}  # fmt: skip
+    parts = partitions([{"name": n, "nodes": {"configured": c}, "groups": {"allowed": ""}, "flags": []} for n, c in (("p10", "g1"), ("p2", "g2"), ("p1", "g10"))])  # fmt: skip
+    for name, facts in {"by their numbers": {}, "by the site's order": ordered}.items():
+        given = {
+            "prometheus": power("many-hosts", many),
+            "compute_nodes": ["g2", "g10", "g1"],
+            "ratings": dict.fromkeys(("g2", "g10", "g1"), GPUS),
+        }
+        add(f"many hosts {name}", day, {**slurm(run(1, "alice", 0, 60, "g[1-2],g10", 4, 0), parts=parts), **facts.get("files", {})}, given, env=facts.get("env", {}))  # fmt: skip
+        kept = {"ledger/days/2026-11-30.json": day_file("2026-11-30", nodes={n: node(5, 5, 9, p) for n, p in (("g1", "p10"), ("g2", "p2"), ("g10", "p1"))}, shared={h: {"wall_kwh": 2} for h in ("nas2", "nas10", "login")})}  # fmt: skip
+        add(f"report of many hosts {name}", ("report", "{dir}/c.json", "--from", "2026-11-30", "--to", "2026-11-30"), {**kept, **facts.get("files", {})}, env=facts.get("env", {}))  # fmt: skip
     add("no host at all", day, WHOLE, {"prometheus": power("none")})
     add("ratings of nothing", day, WHOLE, {**usual, "ratings": {"g1": {"gpu_watts": 0, "cpu_watts": 0, "gpus": 0, "cpus": 0}, "g2": {**GPUS, "gpus": 2.7, "cpus": 63.9}, "more": 1} if False else {"g1": {"gpu_watts": 0, "cpu_watts": 0, "gpus": 0, "cpus": 0}, "g2": {**GPUS, "gpus": 2.7, "cpus": 63.9}}})  # fmt: skip
     add(
@@ -373,6 +387,10 @@ BREAKS = [
     (F, 'if r["open"] and r["job"]["job_id"] not in known', 'if r["open"]'),
     (F, "if today.day == 1 and not (args.date or args.first):", "if today.day == 1 and args.date:"),
     (F, "return 1 if failed else 0", "return 0"),
+    (F, "        key=_of_host,\n", ""),
+    (F, "sorted(measured, key=_of_host)", "sorted(measured)"),
+    (F, "key=lambda r: natural(r[0])", "key=lambda r: r[0]"),
+    (F, "key=lambda r: host_key(r[0])", "key=lambda r: r[0]"),
     (F, "failed += [first] if _began(cfg) <= first else []", "pass"),
     (F, "failed += [first] if _began(cfg) <= first else []", "failed += [first]"),
     (F, "_began(cfg) <= first", "_began(cfg) < first"),
