@@ -66,5 +66,7 @@ slurm_backup_metrics_file_before: "{{ slurm_backup_work_dir }}/slurm-backup.prom
 # Seconds one step (the dump, one copy to a destination, a listing) may take before it
 # is abandoned, and the whole run before systemd stops it. A hung NFS destination then
 # fails that destination, recorded as last_status 0, instead of blocking every backup.
+# The run's own limit stays above cluster_tools.slurm_backup's LOCK_WAIT, for which a backup
+# waits for a restore test and the other way round.
 slurm_backup_step_timeout: 3600
 slurm_backup_timeout: 21600

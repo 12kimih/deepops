@@ -5,6 +5,7 @@ for it (never without an end: the run says who has it instead). A new one goes i
 import ast
 import contextlib
 import fcntl
+import functools
 import os
 import re
 import signal
@@ -16,9 +17,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files")]
 sys.path.insert(0, str(ROOT / "tests/lib"))
+import ansible_yaml  # noqa: E402
+import in_tree  # noqa: E402
 import repo_scan  # noqa: E402
 import swaps  # noqa: E402
 from cluster_bot import notices as docs_notices  # noqa: E402
@@ -245,6 +250,97 @@ class Locks(unittest.TestCase):
             ):
                 found.append(str(path.relative_to(ROOT)))
         self.assertEqual(found, [])
+
+
+# {a lock whose module others import for more than the lock: the one program that takes it, itself
+# imported for its parts too}
+TAKEN_BY = {"the bill": "usage_report"}
+PACKAGE, BOT = (
+    ROOT / "roles/cluster_tools_lib/files/cluster_tools",
+    ROOT / "roles/cluster_bot/files/cluster_bot",
+)
+MODULES = {
+    **{f"cluster_tools.{p.stem}": p for p in PACKAGE.glob("*.py")},
+    **{f"cluster_bot.{p.stem}": p for p in BOT.glob("*.py")},
+}
+
+
+@functools.cache
+def imported(module):
+    """The modules of the two packages that MODULE imports."""
+    out, own = set(), module.partition(".")[0]
+    for node in ast.walk(ast.parse(MODULES[module].read_text())):
+        if isinstance(node, ast.ImportFrom):
+            of = f"{own}.{node.module or ''}".rstrip(".") if node.level else node.module or ""
+            out |= {of} | {f"{of}.{name.name}" for name in node.names}
+    return out & set(MODULES)
+
+
+def reached(module):
+    seen, todo = set(), [module]
+    while todo:
+        if (one := todo.pop()) not in seen:
+            seen.add(one)
+            todo += imported(one)
+    return seen
+
+
+def seconds(span):
+    """A systemd time span ("5min", "110s", "1200") in seconds."""
+    of = {"": 1, "s": 1, "min": 60, "h": 3600, "d": 86400}
+    return sum(int(n) * of[unit] for n, unit in re.findall(r"(\d+)([a-z]*)", str(span)))
+
+
+def units():
+    """{unit's template: (the modules it runs, its TimeoutStartSec in seconds)} of every service
+    of the roles that runs a module of the two packages and has a limit."""
+    settings, commands, out = {}, {}, {}
+    for path in repo_scan.tracked("roles/*/defaults/main.yml"):
+        settings.update(yaml.safe_load(path.read_text()) or {})
+    command = re.compile(r'dest: "\{\{ (\w+) \}\}"[^}]*?module: (cluster_tools\.\w+)', re.S)
+    for path in repo_scan.tracked("roles/*/tasks/*.yml"):
+        commands.update(command.findall(path.read_text()))
+    for path in repo_scan.tracked("roles/*/templates/*.service.j2"):
+        text = path.read_text()
+        starts = " ".join(re.findall(r"^ExecStart\w*=(.*)$", text, re.M))
+        runs = {commands[word] for word in re.findall(r"\w+", starts) if word in commands}
+        runs |= set(re.findall(r"-m (cluster_bot\.\w+)", starts))
+        limit = re.search(r"^TimeoutStartSec=(.*)$", text, re.M)
+        if runs and limit:
+            out[path.name] = runs, seconds(ansible_yaml.render(limit[1], settings))
+    return out
+
+
+class Limits(unittest.TestCase):
+    """A run whose unit's time is over before its wait is, is ended by systemd without a word of
+    who has the lock: the backups waited six hours in a unit of six."""
+
+    def test_no_wait_is_as_long_as_its_units_own_limit(self):
+        found = units()
+        self.assertGreater(len(found), 30, "the services are found by their commands")
+        asked = set()
+        for unit, (runs, limit) in found.items():
+            modules = set().union(*map(reached, runs))
+            for name, (_, _, (owner, constant)) in LOCKS.items():
+                program = f"cluster_tools.{TAKEN_BY.get(name)}"
+                if program in runs if name in TAKEN_BY else owner.__name__ in modules:
+                    asked.add(name)
+                    with self.subTest(unit=unit, lock=name):
+                        self.assertLess(getattr(owner, constant), limit)
+        self.assertEqual(set(LOCKS) - asked, set(), "a lock no unit is found to take is not asked about")
+
+    def test_a_lock_said_to_be_taken_by_one_module_is(self):
+        for name, taker in TAKEN_BY.items():
+            owner = LOCKS[name][2][0].__name__.rpartition(".")[2]
+            takes = {m for m, path in MODULES.items() if re.search(rf"\b{owner}\.(run|settle)\(", path.read_text())}  # fmt: skip
+            self.assertEqual(takes, {f"cluster_tools.{taker}"}, name)
+
+    def test_the_change_of_sides_waits_within_its_unit(self):
+        """It waits for another change before and after the one run it starts."""
+        side = in_tree.load("roles/cluster_tools_lib/files/side.py")
+        unit = (ROOT / "roles/cluster_tools_lib/templates/cluster-tools-side@.service.j2").read_text()
+        limit = seconds(re.search(r"^TimeoutStartSec=(.*)$", unit, re.M)[1])
+        self.assertLess(2 * side.LOCK_WAIT + side.START_LIMIT, limit)
 
 
 if __name__ == "__main__":

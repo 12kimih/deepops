@@ -76,8 +76,10 @@ PREFIX = "slurm_backup_"
 # has its own): the dated names alone cannot tell whose a set is.
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
-# How long a backup or a restore test waits for the other: the longest a unit of theirs runs.
-LOCK_WAIT = 6 * 3600
+# How long a backup or a restore test waits for the other: half an hour less than their units
+# give them (slurm_backup_timeout, ldap-backup@.service), or systemd ended the run before it
+# could say who has the lock.
+LOCK_WAIT = 330 * 60
 FSTAB = "/etc/fstab"
 # What the directory of a run in work_dir begins with (workspace).
 WORKSPACES = ("backup-", "restore-")
