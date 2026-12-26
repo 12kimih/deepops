@@ -563,6 +563,13 @@ class Run(unittest.TestCase):
             told = report.cancel_jobs(items, cfg, kept, NOW + minutes * 60, failures)
         return len(told), sorted(kept["asked"]), failures, said
 
+    def test_the_rules_on_enforce_are_kept_in_one_order(self):
+        """A set's order is another in every run: the same state gave another file each time."""
+        self.assertEqual(set(report.JOB_CANCELS.values()), {"gpu_per_node", "unrunnable"})
+        kept = {}
+        report.cancel_jobs([], {"unrunnable": "enforce", "gpu_per_node": "enforce"}, kept, NOW, [])
+        self.assertEqual(list(kept["enforced"]), ["gpu_per_node", "unrunnable"])
+
     def test_a_job_slurm_takes_back_goes_on_and_is_counted(self):
         """A slurm.conf wrong for a moment leaves a good job at priority 0 for good."""
         with tempfile.TemporaryDirectory() as d:

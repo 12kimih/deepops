@@ -873,6 +873,13 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
+    def test_a_sites_day_is_read_in_the_order_it_is_written(self):
+        """Read back otherwise, the state of an unchanged day was another file."""
+        day = {"date": "2026-12-26", "samples": [1], "kept": None}
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/s").write_text(json.dumps({"site_day": day}))
+            self.assertEqual(json.dumps(report.load_state(f"{d}/s")["site_day"]), json.dumps(day))
+
     def test_a_damaged_state_file_is_a_fresh_start(self):
         with tempfile.TemporaryDirectory() as d:
             for text in ("[1]", "{bad", '{"idle": [], "users": 3}',
@@ -1267,6 +1274,29 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn("What to do", shown)
         self.assertIn("- week 1: 90 idle of 120 GPU-hours", shown)
         self.assertIn("50 idle GPU-hours and 50%", rich.read(blocks[-1:]))
+
+    def test_the_weeks_are_kept_in_one_order(self):
+        """A set's order is another in every run: the same weeks gave another file each time."""
+        weeks, rows = {}, [{"user": f"u{n}", "held": 1.0, "idle": 0.0} for n in (5, 3, 9, 1, 7, 2)]
+        report.remember_week(weeks, rows, 0)
+        self.assertEqual(list(weeks), ["u1", "u2", "u3", "u5", "u7", "u9"])
+
+    def test_the_notice_of_repeaters_asks_slurm_for_the_jobs_alone(self):
+        """A node list no line of it reads failed the weekly run while Slurm was slow."""
+        asked = []
+
+        def load(kind, *_):
+            asked.append(kind)
+            return {"jobs": []}
+
+        week = {"end": 0, "held": 120.0, "idle": 90.0}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report, "load", load), \
+                mock.patch.object(report, "client", lambda *_: mock.Mock()), \
+                mock.patch.object(report, "week_message", lambda *_: [{"user": "bob", "held": 120.0, "idle": 90.0}]):  # fmt: skip
+            Path(f"{d}/weekly.json").write_text(json.dumps({"weeks": {"bob": [week]}}))
+            cfg = {**CONFIG, **self.CFG, "admin_channel": "#a", "state_file": f"{d}/state.json"}
+            report.weekly(cfg, mock.Mock(dry_run=False, to=None))
+        self.assertEqual(asked, ["jobs_detail"])
 
 
 class OutsideSlurm(unittest.TestCase):

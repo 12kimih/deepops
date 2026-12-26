@@ -1359,8 +1359,9 @@ def load_state(path):
     return {
         "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
         "site_day": {
-            **{k: site_day[k] for k in ("date", "kept")},
+            "date": site_day["date"],
             "samples": site_day["samples"] if isinstance(site_day.get("samples"), list) else [],
+            "kept": site_day["kept"],
         }
         if site_whole
         else {},
@@ -1568,7 +1569,7 @@ def remember_week(weeks, rows, now):
     GPU jobs this week get a zero week, so a streak needs consecutive weeks. A run within
     six days of the last (run again by hand) replaces that week instead of adding one."""
     seen = {r["user"]: r for r in rows}
-    for user in set(weeks) | set(seen):
+    for user in sorted(set(weeks) | set(seen)):
         r = seen.get(user, {"held": 0.0, "idle": 0.0})
         entry = {"end": int(now), "held": r["held"], "idle": r["idle"]}
         past = weeks.get(user, [])
@@ -1674,7 +1675,8 @@ def weekly(cfg, args):
     heavy = repeaters(weeks, cfg)
     if heavy and (cfg["admin_channel"] or args.to):
         text, blocks = mentioning(
-            cfg["admin_mention"], *render_repeaters(heavy, weeks, collect_slurm(now)["jobs"], cfg)
+            cfg["admin_mention"],
+            *render_repeaters(heavy, weeks, parse_jobs(load("jobs_detail"), now)[0], cfg),
         )
         week = dates.week(now)
         to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
@@ -2372,7 +2374,7 @@ def cancel_jobs(items, cfg, state, now, failures):
     for key in set(enforced) - on:
         del enforced[key]
     begins = on - set(enforced)
-    enforced.update(dict.fromkeys(begins, int(now)))
+    enforced.update(dict.fromkeys(sorted(begins), int(now)))
     if JOB_CANCELS["unrunnable-job"] not in on:
         asked.clear()
 
