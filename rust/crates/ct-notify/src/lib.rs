@@ -1,4 +1,4 @@
-//! What the cluster says in Slack, and what it keeps of it: the one client, the look of
+//! What the cluster says in Slack and by mail, and what it keeps of it: the one client, the look of
 //! every message, when a person is told, and each person's record of what the rules did.
 
 pub mod actions;
@@ -12,6 +12,8 @@ pub mod cards;
 #[rustfmt::skip]
 mod earlier_titles;
 pub mod emoji;
+mod job_notice;
+pub mod mail;
 pub mod notices;
 mod random;
 pub mod rich;
@@ -33,6 +35,10 @@ pub const PROGRAMS: &[Program] = &[
     Program {
         name: "alert_notices",
         main: alert_notices::main,
+    },
+    Program {
+        name: "job_notice",
+        main: job_notice::main,
     },
     Program {
         name: "slack_apps",
