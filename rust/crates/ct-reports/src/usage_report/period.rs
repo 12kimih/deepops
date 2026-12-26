@@ -1,6 +1,7 @@
 //! The week's and the month's GPU usage, and the administrators' notice of the people who leave
 //! GPUs idle week after week. No job is touched.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ct_notify::cards::{self, Report};
@@ -65,15 +66,11 @@ fn weeks_running(weeks: i64) -> String {
 /// Adds a week's hours to each person's; one with none gets a week of nothing, so a streak needs
 /// weeks in a row. A run within six days of the last takes that week's place.
 fn remember(weeks: &mut Map, rows: &[Hours], now: f64) {
-    let people = per_person(rows);
-    let known = weeks.keys().map(str::to_owned);
-    let mut users: Vec<String> = known.collect();
-    users.extend(people.iter().map(|(user, ..)| (*user).to_owned()));
-    users.sort();
-    users.dedup();
-    for user in users {
-        let own = people.iter().find(|(own, ..)| *own == user);
-        let (held, idle) = own.map_or((0.0, 0.0), |(_, held, idle)| (*held, *idle));
+    let known = weeks.keys().map(|user| (user.to_owned(), (0.0, 0.0)));
+    let mut people: BTreeMap<String, (f64, f64)> = known.collect();
+    let own = per_person(rows).into_iter();
+    people.extend(own.map(|(user, held, idle)| (user.to_owned(), (held, idle))));
+    for (user, (held, idle)) in people {
         let mut past = weeks
             .get(&user)
             .map(|past| past.items().to_vec())
