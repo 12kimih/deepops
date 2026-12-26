@@ -170,6 +170,9 @@ _JOB_FIELDS = (
     "cpus_per_tres",
     "licenses",
     "job_resources",
+    "end_time",
+    "suspend_time",
+    "admin_comment",
 )
 FIELDS = {
     "nodes": (
@@ -191,6 +194,9 @@ FIELDS = {
         "reason",
         "reason_set_by_user",
         "reason_changed_at",
+        "address",
+        "boot_time",
+        "reservation",
     ),
     "partitions": ("name", "partition", "nodes", "qos", "maximums"),
     "jobs": _JOB_FIELDS,

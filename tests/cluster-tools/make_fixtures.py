@@ -48,6 +48,9 @@ NODE_FIELDS = (
     "reason",
     "reason_set_by_user",
     "reason_changed_at",
+    "address",
+    "boot_time",
+    "reservation",
 )
 JOB_FIELDS = (
     "job_id",
@@ -80,6 +83,9 @@ JOB_FIELDS = (
     "cpus_per_tres",
     "licenses",
     "job_resources",
+    "end_time",
+    "suspend_time",
+    "admin_comment",
 )
 QOS_FIELDS = ("name", "description", "priority", "preempt", "flags", "limits")
 CONFIG_FIELDS = ("SelectTypeParameters", "PreemptType", "PreemptMode")
@@ -209,7 +215,13 @@ def main(src, dst):
     kept += [j for j in jobs if j not in kept][: max(0, JOBS_KEPT - len(kept))]
 
     build = {
-        "nodes": lambda d: {"nodes": [pick(n, NODE_FIELDS) for n in d["nodes"]]},
+        # Each node's address and reservation, and a job's administrators' comment, are the site's.
+        "nodes": lambda d: {
+            "nodes": [
+                dict(pick(n, NODE_FIELDS), address=n["name"], reservation="resv1" if n["reservation"] else "")
+                for n in d["nodes"]
+            ]
+        },
         "partitions": lambda d: {
             "partitions": [
                 {
@@ -224,7 +236,12 @@ def main(src, dst):
         },
         "jobs": lambda d: {
             "jobs": [
-                dict(pick(j, JOB_FIELDS), name=f"job{i + 1}", job_resources=job_resources(j))
+                dict(
+                    pick(j, JOB_FIELDS),
+                    name=f"job{i + 1}",
+                    job_resources=job_resources(j),
+                    admin_comment="admin note" if j["admin_comment"] else "",
+                )
                 for i, j in enumerate(kept)
             ]
         },
