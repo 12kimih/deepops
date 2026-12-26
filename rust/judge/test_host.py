@@ -5,6 +5,7 @@ done to the disk, and what a run never came by failed by the judge."""
 import json
 import os
 import pwd
+import signal
 import subprocess
 import sys
 import tempfile
@@ -246,6 +247,21 @@ with open("y") as f: say([f.read(), open("seen").read().split()])
         found = judge.judge(runner, case, runner.top / "case", argv, argv)
         self.assertEqual([what for what, _ in found], ["host", "host"])
         self.assertTrue(all("'euid\\t0'" in how for _, how in found), found)
+
+
+class Ended(unittest.TestCase):
+    def test_what_the_program_ended_goes_though_the_program_was_gone_first(self):
+        """A process takes its signal when the kernel next runs it: a program that ended one and
+        was gone at once left its directory in the host, in four of five runs."""
+        host, went = world.World.__new__(world.World), []
+        host.ended = lambda pid, status, one: went.append((pid, os.waitstatus_to_exitcode(status), one))
+        stays, goes = (subprocess.Popen(["sleep", "60"]) for _ in range(2))
+        self.addCleanup(stays.wait)
+        self.addCleanup(stays.kill)
+        goes.kill()
+        host.settle({stays.pid: "stays", goes.pid: "goes"})
+        goes.returncode = -signal.SIGKILL  # it was waited for there
+        self.assertEqual(went, [(goes.pid, -signal.SIGKILL, "goes")])
 
 
 class Pipes(unittest.TestCase):

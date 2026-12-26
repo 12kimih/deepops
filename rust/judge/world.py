@@ -351,6 +351,7 @@ class World:
         while True:
             pid, status = os.waitpid(-1, 0)
             if pid == program:
+                self.settle(processes)
                 self.sort_asked()
                 if self.spec.get("root"):
                     put(self.at("left"), self.left())
@@ -358,6 +359,22 @@ class World:
                 return code if code >= 0 else 128 - code
             if pid in processes:
                 self.ended(pid, status, processes[pid])
+
+    def settle(self, processes):
+        """What the program ended goes, too, where the program was gone first: a process takes its
+        signal when the kernel next runs it, and the host was left with one that had been ended.
+        A tenth of a second in which none goes is the end of it."""
+        until = time.monotonic() + 0.1
+        while processes and time.monotonic() < until:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if pid in processes:
+                self.ended(pid, status, processes[pid])
+                until = time.monotonic() + 0.1
+            elif not pid:
+                time.sleep(0.01)
 
     def sort_asked(self):
         """What was asked, by the thing it was asked of: several are asked at a time. A program
