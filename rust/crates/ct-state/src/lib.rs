@@ -13,7 +13,7 @@ use ct_sys::proc::{Call, How};
 use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
-use ct_text::text::{lines, of_file, repr, strip};
+use ct_text::text::{hex, lines, of_file, repr, strip};
 
 /// How long the database may take over a statement.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -86,12 +86,7 @@ impl Database {
 
 /// A text as a literal of a statement: hex, so none of it is ever SQL.
 pub fn hexed(text: &str) -> String {
-    let digits: String = text
-        .bytes()
-        .flat_map(|b| [b >> 4, b & 15])
-        .filter_map(|half| char::from_digit(half.into(), 16))
-        .collect();
-    format!("UNHEX('{digits}')")
+    format!("UNHEX('{}')", hex(text.as_bytes()))
 }
 
 fn unhexed(digits: &str) -> Option<String> {

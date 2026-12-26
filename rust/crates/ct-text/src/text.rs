@@ -109,6 +109,15 @@ pub fn all_digits(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| decimal(c).is_some())
 }
 
+/// Bytes in hexadecimal, lower case, as `bytes.hex()` writes them.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0xf])
+        .filter_map(|half| char::from_digit(half.into(), 16))
+        .collect()
+}
+
 /// `repr(text)`.
 pub fn repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
@@ -338,6 +347,11 @@ mod tests {
         assert!(!glob_matches("gpu10", "gpu?"));
         assert!(glob_matches("a]b", "a[]x]b"));
         assert!(glob_matches("[a", "[a"));
+    }
+
+    #[test]
+    fn a_byte_is_two_digits() {
+        assert_eq!(hex(&[0, 0xa, 0xf0, 0xff]), "000af0ff");
     }
 
     #[test]
