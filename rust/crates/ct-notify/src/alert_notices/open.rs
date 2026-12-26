@@ -115,17 +115,24 @@ impl Group {
     }
 }
 
-/// The pinned list of what is open, the critical first, then by name; nothing in it changes but
+/// The pinned list of what is open, the critical first, then by name and hosts; nothing in it changes but
 /// with the alerts.
-pub(super) fn open_card(groups: &[Group]) -> Page {
+pub(super) fn open_card(groups: &[Group], site: &Site) -> Page {
     const NOTE: &str =
         "Each alert is said in this channel once, when it starts; it stays here until it resolves.";
-    let mut rows: Vec<(bool, &str, String)> = groups
+    let hosts = |group: &Group| -> Vec<_> {
+        let hosts = group.hosts.iter();
+        hosts.map(|host| site.host_key(host)).collect()
+    };
+    let mut rows: Vec<_> = groups
         .iter()
-        .map(|group| (!group.any_critical, group.name.as_str(), group.row()))
+        .map(|group| {
+            let first = (!group.any_critical, group.name.as_str(), hosts(group));
+            (first, group.row())
+        })
         .collect();
     rows.sort();
-    let mut lines: Vec<&str> = rows.iter().map(|(.., row)| row.as_str()).collect();
+    let mut lines: Vec<&str> = rows.iter().map(|(_, row)| row.as_str()).collect();
     lines.truncate(OPEN_ROWS);
     let more = format!("{} more are open.", rows.len().saturating_sub(OPEN_ROWS));
     if rows.len() > OPEN_ROWS {

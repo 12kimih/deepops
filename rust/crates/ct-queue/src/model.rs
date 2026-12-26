@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use ct_prom::live::{Figures, Gpus};
 use ct_site::Site;
-use ct_site::rules::Order;
 use ct_slurm::Reply;
 use ct_slurm::gres::Held;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::pools::By;
 use ct_slurm::states::OUTSIDE_SLURM;
 use ct_text::Json;
@@ -56,7 +56,7 @@ pub(crate) struct View<'a> {
     pub(crate) pool_order: By,
     pub(crate) now: i64,
     pub(crate) site: &'a Site,
-    pub(crate) order: &'a Order,
+    pub(crate) order: &'a SiteOrder,
     pub(crate) live: Live,
 }
 

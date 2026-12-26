@@ -26,11 +26,13 @@ def by_gpu(values):
 
 
 def seen(jobs):
-    """The jobs as the calls show them: every time a float, as the Rust counts it."""
+    """The jobs as the calls show them: every time a float, as the Rust counts it, and no key they
+    are sorted by (jobs() shows what it does)."""
     return [
-        {**j, **{k: float(j[k]) for k in ("runtime", "awake")}, "run": [float(at) for at in j["run"]]}
+        {**{k: v for k, v in j.items() if k != "order"},
+         **{k: float(j[k]) for k in ("runtime", "awake")}, "run": [float(at) for at in j["run"]]}
         for j in jobs
-    ]
+    ]  # fmt: skip
 
 
 def listed(data):
@@ -43,6 +45,7 @@ def jobs(data, now):
     return [
         seen(running),
         {user: {**w, "wait": float(w["wait"]), "reasons": dict(w["reasons"])} for user, w in waiting.items()},
+        [j["id"] for j in sorted(running, key=lambda j: j["order"])],
     ]
 
 

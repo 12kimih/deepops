@@ -340,7 +340,7 @@ BREAKS = [
     ("alert_notices", "for k, v in a.items() if k not in ASSIGNED}", "for k, v in a.items()}"),
     ("alert_notices", 'if m.get("reply_count") and any(', "if any("),
     ("alert_notices", "OPEN_ROWS, OPEN_HOSTS = 40, 8", "OPEN_ROWS, OPEN_HOSTS = 40, 9"),
-    ("alert_notices", '- {""}, key=host_key)', '- {""})'),
+    ("alert_notices", '- {""}, key=order.host)', '- {""})'),
     ("alert_notices", "return (\n        not critical,", "return (\n        critical,"),
     ("alert_notices", "since = dates.minute(min(", "since = dates.minute(max("),
     ("alert_notices", "for ts in sorted(standing, key=float, reverse=True):", "for ts in sorted(standing, key=float):"),

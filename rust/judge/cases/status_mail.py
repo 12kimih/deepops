@@ -235,9 +235,9 @@ def cases():
 
 S = "status_mail"
 BREAKS = [
-    (S, "sorted(total, key=lambda k: (host_key(k[0]), k[1]))", "sorted(total)"),
-    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up) - set(nodes))"),
-    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected) | set(seen))"),
+    (S, "sorted(total, key=lambda k: (order.host(k[0]), k[1]))", "sorted(total)"),
+    (S, "sorted(set(up) - set(nodes), key=order.host)", "sorted(set(up) - set(nodes))"),
+    (S, "sorted(set(expected) | set(seen), key=order.host)", "sorted(set(expected) | set(seen))"),
     (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if severity == \"none\":"),
     (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if a.get(\"state\") != \"firing\":"),
     (S, " or a[\"labels\"].get(\"class\") == \"user\":", ":"),
@@ -247,9 +247,9 @@ BREAKS = [
     (S, "if len(said) > EXAMPLES else []", "if len(said) >= EXAMPLES else []"),
     (S, "if same in seen or k not in free or total[k] <= 0:", "if k not in free or total[k] <= 0:"),
     (S, "key=lambda k: (len(k[1]), k[1])", "key=lambda k: k[1]"),
-    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up), key=host_key)"),
+    (S, "sorted(set(up) - set(nodes), key=order.host)", "sorted(set(up), key=order.host)"),
     (S, "if h in load and h in cpus else NONE", "if h in load else NONE"),
-    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected), key=host_key)"),
+    (S, "sorted(set(expected) | set(seen), key=order.host)", "sorted(set(expected), key=order.host)"),
     (S, "    if model[\"broken\"]:\n        model[\"level\"] = \"critical\"\n", ""),
     (S, "mode=0o600", "mode=0o644"),
     (S, "e(detail).replace(\"\\n\", \"<br>\")", "e(detail)"),

@@ -10,7 +10,7 @@ crates = "ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk,
 why = "what more than one package uses, ported once and judged function by function"
 modules = [
   "accounts", "blockdev", "cleanup", "cli", "config", "dates", "enforcement", "exits", "files", "fstypes",
-  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "pools", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
+  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "order", "pools", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
   "slurm", "state", "vocab",
 ]
 
@@ -173,12 +173,14 @@ modules = [
   "nfsd_usage",
   "node_recovery",
   "notices",
+  "order",
   "package_copies",
   "package_files",
   "package_mirror",
   "people_renumber",
   "person_alerts",
   "pin_watch",
+  "pools",
   "power_policy",
   "private_dirs",
   "proc",

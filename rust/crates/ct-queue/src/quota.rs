@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_slurm::Reply;
-use ct_slurm::order::{GpuOrder, qos_place};
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_slurm::states::JobState;
 use ct_slurm::tres::{Tres, listed};
@@ -15,7 +15,6 @@ use ct_term::theme::{NONE, Style, Theme, piece};
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
-use ct_text::text::natural;
 use indexmap::IndexMap;
 
 /// The column of a quota on GPUs of every type together.
@@ -215,7 +214,7 @@ impl<'a> Accounts<'a> {
 pub fn teams_of_people(
     associations: &Reply,
     classes: &IndexMap<String, Class>,
-    order: &[String],
+    order: &SiteOrder,
 ) -> BTreeMap<String, Vec<String>> {
     let accounts = Accounts::of(associations);
     let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -230,7 +229,7 @@ pub fn teams_of_people(
     }
     let sorted = |accounts: BTreeSet<String>| {
         let mut accounts: Vec<String> = accounts.into_iter().collect();
-        accounts.sort_by_key(|account| ct_site::facts::place(account, order));
+        accounts.sort_by_key(|account| order.account(account));
         accounts
     };
     found
@@ -270,8 +269,7 @@ pub fn of_teams(
     associations: &Reply,
     classes: &IndexMap<String, Class>,
     used: &GpusUsed,
-    order: &[String],
-    gpus: &GpuOrder,
+    order: &SiteOrder,
 ) -> Vec<Team> {
     let accounts = Accounts::of(associations);
     let mut team_of: IndexMap<&str, &str> = IndexMap::new();
@@ -286,7 +284,7 @@ pub fn of_teams(
     }
     let teams = || classes.iter().filter(|(_, class)| class.team);
     let mut columns: Vec<&String> = teams().flat_map(|(_, class)| class.limits.keys()).collect();
-    columns.sort_by_cached_key(|column| gpus.place(column));
+    columns.sort_by_cached_key(|column| order.gpu_type(column));
     columns.dedup();
     let quota = |qos: &str, class: &Class, column: &String| {
         let used = used
@@ -315,6 +313,6 @@ pub fn of_teams(
             })
         })
         .collect();
-    rows.sort_by_cached_key(|row| (qos_place(&row.qos, order), natural(&row.team)));
+    rows.sort_by_cached_key(|row| (order.qos(&row.qos), order.account(&row.team)));
     rows
 }

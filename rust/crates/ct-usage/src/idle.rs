@@ -7,10 +7,10 @@
 use std::collections::{HashMap, HashSet};
 
 use ct_prom::api::{At, Error, Prometheus, host_of, value};
-use ct_site::facts::Site;
+use ct_site::facts::{Place, Site};
 use ct_slurm::gres;
 use ct_slurm::jobs::{label, waiting};
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::{JobPlace, SiteOrder};
 use ct_slurm::read::{Kind, Reply, num};
 use ct_slurm::states::JobState;
 use ct_text::Json;
@@ -54,6 +54,8 @@ pub struct Job {
     pub gpus: Vec<Gpu>,
     /// The types of its GPUs, "" for a type Slurm does not name.
     pub gpu_type: String,
+    /// Where lists of jobs have it; None where Slurm's record of it is not at hand.
+    pub place: Option<JobPlace<Place>>,
 }
 
 /// What a person's jobs wait for.
@@ -67,7 +69,11 @@ pub struct Waiting {
 }
 
 /// The jobs that hold an allocation and, by person, those that wait, of Slurm's detailed list.
-pub fn jobs(records: &[Json], now: f64, gpus: &GpuOrder) -> (Vec<Job>, IndexMap<String, Waiting>) {
+pub fn jobs(
+    records: &[Json],
+    now: f64,
+    order: &SiteOrder,
+) -> (Vec<Job>, IndexMap<String, Waiting>) {
     let mut holding = Vec::new();
     let mut queued: IndexMap<String, Waiting> = IndexMap::new();
     for job in records {
@@ -79,7 +85,7 @@ pub fn jobs(records: &[Json], now: f64, gpus: &GpuOrder) -> (Vec<Job>, IndexMap<
             let held = gres::of_job(job);
             let mut types: Vec<&str> = held.iter().map(|gpu| gpu.kind.as_str()).collect();
             types.retain(|kind| !kind.is_empty());
-            types.sort_by_key(|kind| gpus.place(kind));
+            types.sort_by_key(|kind| order.gpu_type(kind));
             types.dedup();
             let gpu_type = types.join(",");
             let start = time("start_time").unwrap_or(now);
@@ -90,6 +96,7 @@ pub fn jobs(records: &[Json], now: f64, gpus: &GpuOrder) -> (Vec<Job>, IndexMap<
                 index: gpu.index,
             };
             holding.push(Job {
+                place: Some(order.record(job)),
                 id: job.get("job_id").repr(),
                 label: label(job),
                 user: text("user_name"),
@@ -388,8 +395,8 @@ pub fn measure(asked: &Asked<'_>, listed: Option<&Reply>) -> Result<Row, Unread>
         own = asked.slurm.load(Kind::JobsDetail)?;
         &own
     };
-    let gpus = GpuOrder::of(asked.site.get("gpu_order"));
-    let (mut mine, _) = jobs(listed.records(), asked.now, &gpus);
+    let order = SiteOrder::of(asked.site);
+    let (mut mine, _) = jobs(listed.records(), asked.now, &order);
     mine.retain(|job| job.user == asked.user && !job.gpus.is_empty());
     let limit = words(hours, threshold, language);
     if mine.is_empty() {

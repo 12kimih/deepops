@@ -257,6 +257,6 @@ BREAKS = [
     ("disk_report", 'found.sort(key=lambda p: (-p["bytes"], p["part"]))', 'found.sort(key=lambda p: p["part"])'),
     ("disk_report", '(-(c["bytes"] * c["unused_days"]), c["path"])', '(-c["bytes"], c["path"])'),
     ("disk_report", "if owner is None or who == owner", "if True"),
-    ("disk_report", '(host_key(key[0]), *key[1:])', "tuple(key)"),
+    ("disk_report", '(order.host(key[0]), *key[1:])', "tuple(key)"),
     ("disk_report", "f\"({metric} or (last_over_time({metric}[1d]) unless on (instance) {metric}))\"", "metric"),
 ]  # fmt: skip

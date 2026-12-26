@@ -228,7 +228,7 @@ impl Service {
         self.listed = Some(self.slack.keep(&Keep {
             channel: &self.config.channel,
             key: OPEN_KEY,
-            card: &open_card(&groups),
+            card: &open_card(&groups, &self.site),
             thread: None,
             record: self.listed.clone(),
             legacy: None,

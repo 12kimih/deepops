@@ -118,7 +118,7 @@ BREAKS = [
     ("io_load", 'hot = d["share"] >= share', "hot = False"),
     ("io_load", 'and "RUNNING" in (j.get("job_state") or [])', ""),
     ("io_load", 'or {"share": 1}', 'or {"share": 0.5}'),
-    ("io_load", 'out["nodes"].sort(key=lambda n: (-n["share"], n["host"]))', "pass"),
+    ("io_load", 'out["nodes"].sort(key=lambda n: (-n["share"], order.host(n["host"])))', "pass"),
     ("io_load", "if args.hours < 1 or args.top < 1:", "if args.hours < 1:"),
     ("io_load", "if mount in totals:", "if totals.setdefault(mount, 1):"),
     ("rules", 'if p["now"] and p["held"] >= held_minimum:', 'if p["now"] and p["held"] > held_minimum:'),

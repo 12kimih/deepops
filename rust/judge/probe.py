@@ -23,6 +23,7 @@ from collections import Counter
 from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import (
@@ -39,6 +40,7 @@ from cluster_tools import (
     job_cgroup,
     live,
     mariadb,
+    order,
     pools,
     procfs,
     prom,
@@ -307,6 +309,15 @@ def _rename(directory, other, missing):
     return [moved, _listing(base / "from"), _listing(base / "to")]
 
 
+def _jobs_in_order(jobs, facts, rules):
+    """The ids of JOBS as a site of these FACTS and usage RULES has them."""
+    with (
+        mock.patch.object(site, "info", lambda *_: facts),
+        mock.patch.object(order, "_rules", lambda _: rules),
+    ):
+        return [j["job_id"] for j in sorted(jobs, key=order.record)]
+
+
 FUNCTIONS = {
     "failed": _failed,
     "people": _people,
@@ -391,7 +402,7 @@ FUNCTIONS = {
     "moment": dates.moment,
     "expand_ranges": slurm.expand_ranges,
     "hostnames": slurm.hostnames,
-    "hostlist": slurm.hostlist,
+    "hostlist": lambda names: slurm.hostlist(names, site.natural),
     "id_lists": lambda ids: list(slurm.id_lists(ids)),
     "size_parse": sizes.parse,
     "size_text": sizes.text,
@@ -405,6 +416,7 @@ FUNCTIONS = {
     "gpu_order": lambda kinds, order: sorted(kinds, key=lambda kind: vocab.gpu_order(kind, order)),
     "pools_ordered": lambda on, types, by: pools.ordered(on, types, by, site.natural),
     "pools_partitions": pools.partitions,
+    "jobs_in_order": _jobs_in_order,
     "pools_gpu_types": lambda nodes, by: pools.gpu_types(nodes, by, site.natural),
     "qos_order": lambda names, order: sorted(names, key=lambda q: vocab.qos_order(q, order)),
     "array_tasks": slurm.array_tasks,
@@ -521,6 +533,27 @@ class MadeUp:
             if r.random() < 0.2:
                 found[name] = sorted({n for own in found.values() for n in own} | set(found[name]))
         return found
+
+    def queue(self, qos):
+        """Jobs over a few pools and nodes, held and waiting, and what the site says of their order."""
+        r, pools, nodes, jobs = (
+            self.r,
+            ("gpu", "cpu", "a-10", "a-9", "all"),
+            ("n1", "n2", "n9", "n10", "x"),
+            [],
+        )
+        for _ in range(r.randint(0, 12)):
+            on = r.sample(nodes, r.choice((1, 1, 2)))
+            first = r.randint(0, 7)
+            jobs.append({"job_id": r.choice((r.randint(1, 30), r.randint(1, 10**6))), "partition": ",".join(r.sample(pools, r.choice((0, 1, 1, 2)))), "qos": r.choice(qos),
+                         "job_state": [r.choice(("RUNNING", "PENDING", "SUSPENDED", "COMPLETED"))], "priority": self.num(0, 1, 100, 4000), "nodes": ",".join(on),
+                         "gres_detail": r.choice(([], [f"gpu:a:1(IDX:{first})" for _ in on], [f"gpu:a:2(IDX:{first}-{first + 1})" for _ in on]))})  # fmt: skip
+        facts = {
+            "hosts": r.sample(nodes, r.randint(0, 4)),
+            "pools": r.sample(pools, r.randint(0, 5)),
+            "job_order": r.choice(("qos", "gpus", "")),
+        }
+        return [jobs, facts, {"qos_order": r.sample(list(qos), r.randint(0, len(qos)))}]
 
     def typed(self, kinds):
         """What GPUs a few nodes have."""
@@ -1166,6 +1199,7 @@ class MadeUp:
                                                 "DependencyNeverSatisfied", "BurstBufferStageIn", "QOSMinGRES", "AssociationResourceLimit", "MaxMemPerLimit"))],
             "qos_tier": lambda: [r.choice(qos)], "gpu_rank": lambda: [sample(kinds)], "gpu_order": lambda: [sample(kinds), sample(kinds)],
             "pools_ordered": lambda: [self.pools(), self.typed(kinds), r.choice(("gpus", "nodes"))], "pools_gpu_types": lambda: [self.typed(kinds), r.choice(("gpus", "nodes"))],
+            "jobs_in_order": lambda: self.queue(qos),
             "pools_partitions": lambda: self.pooled(kinds), "qos_order": lambda: [sample(qos), sample(qos)],
             "array_tasks": lambda: [self.spec()], "array_task_ids": lambda: [self.spec()], "array_has": lambda: [self.spec(), r.randint(0, 40)],
             "job_label": lambda: [self.job()], "expected_cpus": lambda: [self.job(), r.choice((0, 1, 2, 4)),

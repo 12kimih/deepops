@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use ct_prom::Prometheus;
 use ct_prom::api::{At, Error, value};
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::number::truncate;
 use indexmap::IndexMap;
@@ -43,11 +44,14 @@ pub fn answers(source: &Source) -> bool {
 }
 
 /// The names of the sources that did not answer, by what is said of them ("name: why").
-pub fn silent(failures: &[String]) -> BTreeSet<&str> {
+pub fn silent(failures: &[String]) -> Vec<&str> {
     let names = failures
         .iter()
         .map(|failure| failure.split(':').next().unwrap_or_default());
-    names.collect()
+    let names: BTreeSet<&str> = names.collect();
+    let (site, mut names) = (Site::load(), names.into_iter().collect::<Vec<_>>());
+    names.sort_by_cached_key(|name| site.host_key(name));
+    names
 }
 
 /// A source's GPUs now.

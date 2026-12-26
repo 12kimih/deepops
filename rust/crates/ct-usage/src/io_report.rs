@@ -10,6 +10,7 @@ mod sources;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ct_prom::api::{At, Error, Prometheus, host_of, value};
+use ct_site::Site;
 use ct_site::enforcement::REPORT_ONLY;
 use ct_slurm::states::{IO_OVER, IO_SHARE};
 use ct_term::measure::span;
@@ -197,6 +198,7 @@ impl Report {
         minutes: i64,
         window: i64,
         user: Option<&str>,
+        site: &Site,
     ) -> Result<Self, Error> {
         let pick = user.filter(|user| !user.is_empty());
         let asked = Asked {
@@ -252,7 +254,7 @@ impl Report {
             .iter()
             .map(|(sample, share)| (who(sample), *share))
             .collect();
-        asked.mounts(&mut mounts)?;
+        asked.mounts(&mut mounts, site)?;
         let (held, lately) = if window == 0 {
             (HashMap::new(), HashMap::new())
         } else {
@@ -315,7 +317,7 @@ impl Report {
 type Fill = fn(&mut Mount, f64);
 
 impl Asked<'_> {
-    fn mounts(&self, mounts: &mut BTreeMap<String, Mount>) -> Result<(), Error> {
+    fn mounts(&self, mounts: &mut BTreeMap<String, Mount>, site: &Site) -> Result<(), Error> {
         let fields: [(&str, Fill); 3] = [
             (TOTAL, |mount, value| mount.total = value),
             (BUSY, |mount, value| mount.busy = Some(value)),
@@ -337,7 +339,7 @@ impl Asked<'_> {
             }
         }
         for mount in mounts.values_mut() {
-            mount.slow.sort();
+            mount.slow.sort_by_cached_key(|host| site.host_key(host));
         }
         Ok(())
     }
@@ -510,7 +512,14 @@ pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
     let minutes = truncate(rule.get("minutes").as_float().unwrap_or(0.0));
     let window = truncate(levels.window * 3600.0);
     let mut mounts = texts("mounts");
-    let report = Report::collect(prometheus, &mounts, minutes, window, Some(asked.user))?;
+    let report = Report::collect(
+        prometheus,
+        &mounts,
+        minutes,
+        window,
+        Some(asked.user),
+        asked.site,
+    )?;
     let unnamed: BTreeSet<String> = texts("login_hosts").into_iter().collect();
     mounts.sort();
     let part = |mount: String| {

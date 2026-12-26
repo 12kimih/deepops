@@ -155,7 +155,7 @@ def made_up(report, add, seed, r):
 
 
 BREAKS = [
-    ("io_report", 'sorted(got["hosts"], key=host_key)', 'sorted(got["hosts"])'),
+    ("io_report", 'sorted(got["hosts"], key=order.host)', 'sorted(got["hosts"])'),
     ("io_report", "MATERIAL = 0.2", "MATERIAL = 0.25"),
     ("io_report", "if left < share or source[by]", "if left <= share or source[by]"),
     ("io_report", "source[by] < MATERIAL * share", "source[by] <= MATERIAL * share"),
@@ -172,7 +172,7 @@ BREAKS = [
     ("io_report", "or seconds <= 0:", ":"),
     ("io_report", "bool(proven_rows) or not job_rows", "bool(proven_rows)"),
     ("io_report", 'and host_of(r["metric"]) not in slow', ""),
-    ("io_report", '"job" not in s, str(', "str("),
+    ("io_report", '"job" not in s,', '"job" in s,'),
     ("io_report", "if rows else 1}", "if rows else 2}"),
     ("io_report", '.replace("\\\\", "\\\\\\\\")', ""),
     ("io_report", 'max(item["share"] - sum(j["share"] for j in jobs), 0.0)', 'item["share"] - sum(j["share"] for j in jobs)'),
