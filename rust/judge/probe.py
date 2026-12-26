@@ -82,7 +82,14 @@ def _config(path):
     return config.require(
         path,
         {"url": str, "days": int},
-        {"share": (int, float), "on": bool, "names": list},
+        {
+            "share": (int, float),
+            "part": float,
+            "level": (int, float, type(None)),
+            "marks": (list, type(None)),
+            "on": bool,
+            "names": list,
+        },
         {"old": "2026-12-01"},
     )
 
@@ -157,7 +164,7 @@ def _plain(spec, words):
 def _folders(bases, files, stale, top):
     folders = cleanup.Folders(bases)
     for path, owner, size, used in files:
-        folders.touch(path, used) if owner is None else folders.add(path, owner, size, used)
+        folders.touch(path, used) if size is None else folders.add(path, owner, size, used)
     values = cleanup.values("home", folders.ranked(2e9, stale, top), 2e9, folders.sized(top))
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
@@ -316,6 +323,7 @@ FUNCTIONS = {
     "lines": str.splitlines,
     "glob": fnmatchcase,
     "shell_words": lambda s: __import__("shlex").split(s),
+    "reason": os.strerror,
     "natural": lambda names: sorted(names, key=site.natural),
     "width": render.width,
     "truncated": render.trunc,
@@ -769,7 +777,7 @@ class MadeUp:
             "/home/7",
             "/home/ab/q/8",
         )
-        return [[r.choice(names) + r.choice(("", "b")), r.choice(("a", "b", "김", None)), r.choice((0, 10, 5000, 10**12)), r.choice((0, 1e9, 1.99e9, 1.9e9 + 0.5, 2.1e9))]
+        return [[r.choice(names) + r.choice(("", "b")), r.choice(("a", "b", "김", None)), r.choice((0, 10, 5000, 10**12, None)), r.choice((0, 1e9, 1.99e9, 1.9e9 + 0.5, 2.1e9))]
                 for _ in range(r.randint(0, 14))]  # fmt: skip
 
     def parser(self, subs=True):
@@ -856,6 +864,9 @@ class MadeUp:
         good = {"url": "http://x", "days": 3}
         extra = {
             "share": r.choice((0.5, 1, True, "1")),
+            "part": r.choice((0.5, 1, 0.0)),
+            "level": r.choice((None, 1, 0.5, False)),
+            "marks": r.choice((None, [], "x")),
             "on": r.choice((True, 0)),
             "names": r.choice(([], {})),
             "old": 1,
@@ -951,6 +962,7 @@ class MadeUp:
             "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
             "strip": lambda: [self.text()], "words": lambda: [self.text()], "lines": lambda: [self.text().replace("x", r.choice(("\r\n", "\r", "\x0b", "\x85", " ")))],
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
+            "reason": lambda: [r.randint(1, 140)],
             "shell_words": lambda: [self.text().replace("#", "")], "natural": lambda: [self.hosts() + sample(kinds)],
             "width": lambda: [self.text()], "truncated": lambda: [self.text(), r.randint(0, 20)],
             "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(1, 40)], "balanced": lambda: [self.line(), r.randint(1, 40)],

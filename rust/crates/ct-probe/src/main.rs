@@ -275,6 +275,10 @@ fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         "words" => strings(&text::words(call.text(0))),
         "lines" => strings(&text::lines(call.text(0))),
         "glob" => text::glob_matches(call.text(0), call.text(1)).into(),
+        "reason" => {
+            let code = i32::try_from(call.int(0)).unwrap_or(0);
+            ct_sys::exits::reason(&std::io::Error::from_raw_os_error(code)).into()
+        }
         "shell_words" => {
             return Some(
                 text::shell_words(call.text(0))
@@ -499,6 +503,9 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             let needed = [("url", ConfigKind::Text), ("days", ConfigKind::Whole)];
             let optional = [
                 ("share", ConfigKind::Number),
+                ("part", ConfigKind::Fraction),
+                ("level", ConfigKind::NumberOrNull),
+                ("marks", ConfigKind::ListOrNull),
                 ("on", ConfigKind::Flag),
                 ("names", ConfigKind::List),
             ];
@@ -769,15 +776,10 @@ fn tree_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             for file in call.at(1).items() {
                 let [path, owner, size, used] =
                     [0, 1, 2, 3].map(|i| file.items().get(i).unwrap_or(&Json::Null));
-                if *owner == Json::Null {
-                    folders.touch(path.text(), used.as_float().unwrap_or(0.0));
-                } else {
-                    folders.add(
-                        path.text(),
-                        owner.text(),
-                        size.as_int().unwrap_or(0),
-                        used.as_float().unwrap_or(0.0),
-                    );
+                let used = used.as_float().unwrap_or(0.0);
+                match size.as_int() {
+                    None => folders.touch(path.text(), used),
+                    Some(size) => folders.add(path.text(), owner.as_str(), size, used),
                 }
             }
             let ranked = folders.ranked(2e9, call.int(2), call.size(3));

@@ -113,6 +113,7 @@ class Case:
     tty: tuple = ()
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
+    unread: bool = False  # nobody reads its standard output: a pipe closed from the start
     masks: tuple = ()
     prepare: object = None
     host: object = None
@@ -264,7 +265,22 @@ def cleared(place):
     shutil.rmtree(place, ignore_errors=True)
 
 
+def unread(argv, env, cwd):
+    ours, theirs = os.pipe()
+    os.close(ours)
+    try:
+        done = subprocess.run(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=theirs, stderr=subprocess.PIPE,
+                              start_new_session=True, timeout=LIMIT, check=False)  # fmt: skip
+    except subprocess.TimeoutExpired as e:
+        return b"", e.stderr or b"", "hung"
+    finally:
+        os.close(theirs)
+    return b"", done.stderr, done.returncode
+
+
 def plainly(argv, env, cwd, case):
+    if case.unread:
+        return unread(argv, env, cwd)
     with subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as child:  # fmt: skip
         if not case.signal:

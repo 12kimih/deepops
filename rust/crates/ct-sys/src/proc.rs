@@ -6,6 +6,7 @@
 //! one answers in one locale, whatever the host's or the person's is, since its words are read.
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write as _};
@@ -616,7 +617,7 @@ fn still_runs(child: Pid) -> bool {
 }
 
 /// Becomes the program, in exactly this environment; returns only where it cannot.
-pub fn become_program(argv: &[String], environment: &[(&str, &str)]) -> io::Error {
+pub fn become_program(argv: &[String], environment: &[(&str, &OsStr)]) -> io::Error {
     let Some((program, arguments)) = argv.split_first() else {
         return io::ErrorKind::InvalidInput.into();
     };
