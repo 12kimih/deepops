@@ -37,6 +37,7 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_partitions": PARTITIONS,
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
+            "_slurm_gpu_defaults": {},
             **{k: DEFAULTS[k] for k in ("_slurm_conf_partitions", "_slurm_conf_licenses")},
             **(variables or {}),
         },
@@ -135,11 +136,13 @@ class PolicyPartitions(unittest.TestCase):
         def shares(core, long, **policy):
             return check(
                 variables={
-                    "_slurm_core_cpus": core,
                     "_slurm_gpu_defaults": {
-                        "a100": {"cpus": 4, "memory": 1},
-                        "h100": {"cpus": 8, "memory": 2},
-                        **long,
+                        p: {**d, "core_cpus": core, "mixed": False}
+                        for p, d in {
+                            "a100": {"cpus": 4, "memory": 1},
+                            "h100": {"cpus": 8, "memory": 2},
+                            **long,
+                        }.items()
                     },
                 },
                 **{"gpu_jobs_use_defaults": True, **policy},
@@ -159,6 +162,33 @@ class PolicyPartitions(unittest.TestCase):
             code, out = shares(2, long)
             self.assertNotEqual(code, 0, out)
             self.assertRegex(out, r"different CPUs or memory.*named_partitions: h100\.")
+
+    def test_a_gpu_partition_says_what_a_gpu_brings(self):
+        """2026-12-26: a GPU partition added without a DefCpuPerGPU gave a job of any number of
+        GPUs one CPU, where the policy lets nobody ask for more, and the watch of the jobs'
+        sizes, which compares with that default, had nothing to say."""
+        one = {"cpus": 8, "memory": 2, "core_cpus": 2, "mixed": False}
+        given = {"a100": one, "h100": one, "h100-long": one}
+        for lacks, use, good in (
+            (None, True, True), ("h100-long", True, False), ("h100-long", False, True)
+        ):  # fmt: skip
+            with self.subTest(lacks=lacks, gpu_jobs_use_defaults=use):
+                code, out = check(
+                    variables={"_slurm_gpu_defaults": {p: d for p, d in given.items() if p != lacks}},
+                    gpu_jobs_use_defaults=use,
+                )
+                self.assertEqual(code == 0, good, out)
+                if not good:
+                    self.assertRegex(out, r"each would get one CPU: h100-long\.")
+
+    def test_nodes_of_other_threads_in_one_gpu_partition_are_refused(self):
+        one = {"cpus": 8, "memory": 2, "core_cpus": 2, "mixed": False}
+        for mixed, good in (("a100", False), ("cpu", True)):
+            given = {p: {**one, "mixed": p == mixed} for p in ("a100", "h100", "h100-long", "cpu")}
+            code, out = check(variables={"_slurm_gpu_defaults": given}, gpu_jobs_use_defaults=True)
+            self.assertEqual(code == 0, good, out)
+            if not good:
+                self.assertIn("give each kind its own partition: a100.", out)
 
     def test_the_named_and_the_approved_partitions_must_exist(self):
         code, out = check(named_partitions=["h100-long"], partition_access={"a100": [{"user": "alice"}]})

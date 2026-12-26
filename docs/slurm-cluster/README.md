@@ -217,7 +217,14 @@ job) has none, so its ranks share the job's CPUs unless its `srun` names `-c`. W
 holds two (`CR_ONE_TASK_PER_CORE`), Slurm counts `DefCpuPerGPU` and memory per CPU otherwise
 for a job that names tasks, so the policy works out the share itself, once, as
 `--cpus-per-task` and memory per CPU; the role refuses partitions of one type that bring its
-GPUs different shares there. On both, the task prolog clears the CPU options the policy
+GPUs different shares there, and the policy a job that names such partitions together, one
+moved to such a partition while it waits, and `--overcommit` (Slurm would then give the job
+one task's share). Threads per core are each partition's own, so nodes of one thread a core
+may stand beside nodes of two, in partitions of their own. A GPU partition without a
+`DefCpuPerGPU` is refused, as its jobs would get one CPU. A part of a heterogeneous job is
+offered one partition where a type's differ in memory per CPU: Slurm gives such a part the
+memory of the last one it was tried in. A CPU-only job of one thread a core
+(`--threads-per-core=1`, `--hint=nomultithread`) gets the memory of the whole cores it holds. On both, the task prolog clears the CPU options the policy
 dropped from the batch script's environment, so the nodes have that part before the
 controller has the policy (`roles/slurm/tasks/job_scripts.yml`).
 

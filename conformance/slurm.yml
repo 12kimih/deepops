@@ -352,6 +352,21 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#def_mem_per_gpu, plugins/filter/slurm_conf.py#slurm_partition_gpu_defaults, roles/slurm/tasks/job_submit.yml#Check the submit policy against the partitions]
         verdict: conforms
+      - id: overcommit-one-task-a-node
+        text: 'With --overcommit slurmctld counts one task a node for the job''s CPUs, whatever tasks it names (job_test.c, "specifications with -O/--overcommit option"), so a GPU job the submit policy sizes by its tasks got one task''s share: measured on 26.05.6 and 26.11.1, 24 CPUs of 96 for four tasks. job_submit.lua is given no overcommit field; the command fills min_cpus with the node count then, else with at least the tasks (slurm_opt.c slurm_opt_create_job_desc), which the policy refuses by.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/common/slurm_opt.c
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_overcommit]
+        verdict: conforms
+      - id: het-default-memory
+        text: 'A part of a heterogeneous job offered several partitions holds, when it starts, the DefMemPerCPU of the last one it was tried in, while its CPUs per GPU are those of the one it runs in (measured, 26.05.6 and 26.11.1); the submit policy offers it one partition where they differ.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#part_partition]
+        verdict: conforms
+      - id: memory-per-used-cpu
+        text: 'DefMemPerCPU is per "usable allocated CPU", so a job of --threads-per-core=1 on cores of two threads holds both and gets the memory of one; the submit policy, where a CPU-only job''s memory follows from its CPUs, asks for its cores'' whole memory.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#settle_cpu_memory]
+        verdict: conforms
       - id: job-submit-environment
         text: A job_submit.lua plugin may read and set job_desc.environment of a batch job (job_submit_plugins.html; job_submit_lua.c _set_job_env_field); an srun or salloc request has none.
         source: https://slurm.schedmd.com/job_submit_plugins.html

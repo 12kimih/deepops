@@ -364,16 +364,21 @@ class Cluster(unittest.TestCase):
         ]
         got = sc.slurm_partition_gpu_defaults(records, partitions, shared, {}, core_cpus=1)
         a, b = ((512000 - 32768) // cpus // 32 * 32 for cpus in (96 - 4, 144 - 4))
-        self.assertEqual(got["a"], {"cpus": 10, "memory": 10 * a})
-        self.assertEqual(got["b"], {"cpus": 16, "memory": 16 * b})
-        self.assertEqual(got["own"], {"cpus": 16, "memory": 60000}, "DefMemPerGPU as given")
-        self.assertEqual(got["node"], {"cpus": 16, "memory": 0}, "per node: unknown per GPU")
-        self.assertEqual(got["unknown"], {"cpus": 4, "memory": 0}, "no record of its node")
+        one = {"core_cpus": 1, "mixed": False}
+        self.assertEqual(got["a"], {"cpus": 10, "memory": 10 * a, **one})
+        self.assertEqual(got["b"], {"cpus": 16, "memory": 16 * b, **one})
+        self.assertEqual(got["own"], {"cpus": 16, "memory": 60000, **one}, "DefMemPerGPU as given")
+        self.assertEqual(got["node"], {"cpus": 16, "memory": 0, **one}, "per node: unknown per GPU")
+        self.assertEqual(got["unknown"], {"cpus": 4, "memory": 0, **one}, "no record of its node")
         self.assertNotIn("cpu", got, "no DefCpuPerGPU")
         # DefCpuPerGPU in cores of two CPUs each: memory for every CPU, DefMemPerGPU as it is.
-        whole = sc.slurm_partition_gpu_defaults(records, partitions, shared, {}, core_cpus=2)
-        self.assertEqual(whole["a"], {"cpus": 10, "memory": 20 * a})
-        self.assertEqual(whole["own"], got["own"])
+        two = {n: {"slurm_node_conf": {**h["slurm_node_conf"], "CoresPerSocket": h["slurm_node_conf"]["CPUs"] // 4,
+                                       "ThreadsPerCore": 2, "CoreSpecCount": 2}} for n, h in hosts.items()}  # fmt: skip
+        whole = sc.slurm_partition_gpu_defaults(
+            sc.slurm_node_records(two, list(two), complete=False), partitions, shared, {}, core_cpus=2
+        )
+        self.assertEqual(whole["a"], {"cpus": 10, "memory": 20 * a, "core_cpus": 2, "mixed": False})
+        self.assertEqual(whole["own"], {**got["own"], "core_cpus": 2})
         cluster = sc.slurm_partition_gpu_defaults(
             records,
             [{"PartitionName": "c", "Nodes": "a1"}],
@@ -381,7 +386,45 @@ class Cluster(unittest.TestCase):
             {"DefCPUPerGPU": 8, "DefMemPerGPU": 4096},
             core_cpus=2,
         )
-        self.assertEqual(cluster, {"c": {"cpus": 8, "memory": 4096}}, "slurm.conf's own, for every partition")
+        self.assertEqual(
+            cluster, {"c": {"cpus": 8, "memory": 4096, **one}}, "slurm.conf's own, for every partition"
+        )
+
+    def test_a_partition_of_one_thread_a_core_beside_one_of_two(self):
+        """2026-12-26: the most threads of any node were taken for every partition's, so a GPU of a
+        partition of one thread a core was given twice its CPUs and memory (Slurm 26.05.6 and
+        26.11.1: 80 CPUs for four GPUs of 10)."""
+        node = {"CPUs": 96, "Sockets": 2, "RealMemory": 512000, "Gres": "gpu:4"}
+        hosts = {
+            "t1": {"slurm_node_conf": {**node, "CoresPerSocket": 24, "ThreadsPerCore": 2}},
+            "u1": {"slurm_node_conf": {**node, "CoresPerSocket": 48, "ThreadsPerCore": 1}},
+            "v1": {"slurm_node_conf": {**node, "CoresPerSocket": 48}},  # none said: one
+        }
+        records = sc.slurm_node_records(hosts, list(hosts), complete=False)
+        partitions = [
+            {"PartitionName": p, "Nodes": n, "DefCpuPerGPU": 10, "DefMemPerCPU": 1000}
+            for p, n in (
+                ("two", "t1"),
+                ("one", "u1"),
+                ("unsaid", "v1"),
+                ("both", "t1,u1"),
+                ("elsewhere", "z9"),
+            )
+        ]
+        got = sc.slurm_partition_gpu_defaults(records, partitions, core_cpus=2)
+        self.assertEqual(
+            {p: (d["core_cpus"], d["memory"], d["mixed"]) for p, d in got.items()},
+            {"two": (2, 20000, False), "one": (1, 10000, False), "unsaid": (1, 10000, False),
+             "both": (2, 20000, True), "elsewhere": (2, 20000, False)},
+        )  # fmt: skip
+        cores = sc.slurm_partition_cores(records, partitions, core_cpus=2)
+        self.assertEqual(
+            {p: c["core_cpus"] for p, c in cores.items()}, {"two": 2, "one": 1, "unsaid": 1, "both": 2}
+        )
+        self.assertEqual({c["cpu_memory"] for c in cores.values()}, {1000})
+        # Where no task takes whole cores, a core is one CPU everywhere.
+        got = sc.slurm_partition_gpu_defaults(records, partitions, core_cpus=1)
+        self.assertEqual({(d["core_cpus"], d["mixed"]) for d in got.values()}, {(1, False)})
 
     def test_a_cpu_job_gets_the_cores_neither_the_system_nor_the_gpus_keep(self):
         """2026-12-15: a CPU job of 17 CPUs on a GPU node with 16 left over got only
@@ -402,12 +445,15 @@ class Cluster(unittest.TestCase):
             {"PartitionName": "any", "Nodes": "c1,u1"},
             {"PartitionName": "all", "Nodes": "ALL"},
         ]
-        got = sc.slurm_partition_cores(sc.slurm_node_records(hosts, list(hosts), complete=False), partitions)
-        self.assertEqual(got["gpu8"], {"cpu_job_cpus": (112 - 8 - 96) * 2, "restricted": True})
+        got = sc.slurm_partition_cores(
+            sc.slurm_node_records(hosts, list(hosts), complete=False), partitions, core_cpus=2
+        )
+        rest = {"core_cpus": 2, "cpu_memory": 0}
+        self.assertEqual(got["gpu8"], {"cpu_job_cpus": (112 - 8 - 96) * 2, "restricted": True, **rest})
         self.assertEqual(
             got["gpu"]["cpu_job_cpus"], (112 - 2 - 48) * 2, "the largest node's; 4 CPUs are 2 cores"
         )
-        self.assertEqual(got["cpu"], {"cpu_job_cpus": 104, "restricted": False})
+        self.assertEqual(got["cpu"], {"cpu_job_cpus": 104, "restricted": False, **rest})
         self.assertNotIn("any", got, "a node of unknown shape: no limit")
         self.assertNotIn("all", got)
 
