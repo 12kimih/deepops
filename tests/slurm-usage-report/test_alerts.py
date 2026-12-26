@@ -867,6 +867,28 @@ class Run(unittest.TestCase):
                              [(True, False, 1), (False, True, 1)])  # fmt: skip
             self.assertEqual(self.stopped(d, ended, Controller(), NOW + 600)[0], [], "told once")
 
+    def test_a_cancel_nobody_can_tell_the_outcome_of_is_told_once_it_is_known(self):
+        """Its alert was written into the administrators' record meanwhile, which took it for told:
+        the owner of a job that had gone never heard of it."""
+        ctld, silent = Controller(record(77, "RUNNING", user_name="kim")), []
+
+        def slurm_of(*cmd):
+            if silent and "jobs" in cmd:
+                raise slurm.Failed("timed out")
+            if cmd[0] == "scancel":
+                silent.append(True)
+            return ctld(*cmd)
+
+        with tempfile.TemporaryDirectory() as d:
+            self.on(d)
+            told, noted, _, why = self.stopped(d, self.HOG, slurm_of)
+            self.assertEqual((told, len(noted), "timed out" in why), ([], 1, True))
+            self.assertEqual(list(json.loads(Path(d, "alerts.json").read_text())["begun"]), ["77"])
+            silent.clear()
+            told, *_ = self.stopped(d, [], ctld, NOW + 300)
+            self.assertEqual(told, ["`n4` 잡 `77` 자동 취소: GPU 할당"])
+            self.assertEqual(self.stopped(d, [], ctld, NOW + 600)[0], [], "told once")
+
     def test_one_slurm_forgot_is_looked_up_in_its_accounting(self):
         """Also the tasks not started, whose list a cancel empties."""
         for name, label, note, went in (

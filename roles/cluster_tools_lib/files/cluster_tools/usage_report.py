@@ -2601,7 +2601,11 @@ def alerts(cfg, args):
     # thing cleared, and a new one is told (clear 0).
     due = set(notices.due(keys, told, now, clear=0))
     by_user = {}
-    new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i), i["labels"].get("job_id"))
+    # Only a cancel that went is told of here: one whose outcome nobody can tell yet stays in
+    # BEGUN for the next run, though its alert is recorded.
+    went_now = {job for job, r in begun.items() if r.get("went")}
+    new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i),
+            job if (job := i["labels"].get("job_id")) in went_now else None)
            for i, k in zip(items, keys) if k in due]  # fmt: skip
     # Those of a run that was killed, as it would have told them.
     new += [(r["rule"], r["user"], r["said"], r.get("key") or job,
