@@ -965,6 +965,22 @@ class JobsOnly(unittest.TestCase):
         path.write_text(json.dumps(cfg))
         self.assertNotIn("jobs_only", he.load_config(str(path)))
 
+    def test_a_mode_nobody_knows_is_refused(self):
+        # It was read as report: the rule ended nothing and no run said why.
+        import json
+
+        h = Host(self)
+        path = h.d / "config.json"
+        for key in ("outside_mode", "gpu_outside_mode"):
+            for value in ("enforce", "report", "off", "enforced"):
+                path.write_text(json.dumps({**h.cfg(), "people_uids": [1000, 60000], key: value}))
+                with self.subTest(key=key, value=value):
+                    if value == "enforced":
+                        with self.assertRaisesRegex(he.config.ConfigError, f"{key} is one of"):
+                            he.load_config(str(path))
+                    else:
+                        self.assertEqual(he.load_config(str(path))[key], value)
+
     def test_a_host_that_is_no_login_node_loads_empty_login_leftovers(self):
         # roles/host_evidence writes {} there; 2026-12-15 it failed every compute node.
         import json

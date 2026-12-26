@@ -297,6 +297,10 @@ def load_config(path):
         )
         if len(cfg.get("people_uids", ())) != 2:
             raise config.ConfigError(f"{path}: gpu_outside_mode needs people_uids: [first, last]")
+    if "outside_mode" in cfg:
+        cfg["outside_mode"] = enforcement.mode(
+            cfg["outside_mode"], "outside_mode", path, enforcement.SETTINGS
+        )
     if "docker" in cfg:
         docker = cfg["docker"]
         if set(docker) != DOCKER_KEYS or not all(isinstance(v, str) for v in docker.values()):
