@@ -5,6 +5,7 @@ login) and a colonless daemon name failed on every Ubuntu node, so NHC drained
 healthy idle nodes. Asking systemd also fails a node whose systemd hangs.
 """
 
+import base64
 from pathlib import Path
 import re
 import sys
@@ -15,6 +16,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
 from ansible_yaml import render, role_defaults  # noqa: E402
 
 ROLE = ROOT / "roles" / "nhc"
@@ -28,6 +30,9 @@ FACTS = {
         "topology": {"cpu_topology": {"sockets": 2, "physical_cores": 8, "logical_cpus": 16}},
     },
 }
+
+
+ROLE_VARS = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())
 
 
 def conf(varfile, family, gpus=0, record=None, **overrides):
@@ -46,7 +51,7 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
         "ansible_managed": "",
         "ansible_facts": {**FACTS, "os_family": family, "ansible_local": local},
         "component_record_read": {} if record is None else {"components": components},
-        "_nhc_hosts": yaml.safe_load((ROLE / "vars" / "main.yml").read_text())["_nhc_hosts"],
+        **{k: ROLE_VARS[k] for k in ("_nhc_hosts", "_nhc_infiniband")},
         "deepops_image_build": False,
         **overrides,
     }
@@ -109,8 +114,8 @@ class NhcConf(unittest.TestCase):
         self.assertIn(" node1 || check_hw_eth eth0\n node1 || check_hw_eth ib0\n", text)
 
     def test_infiniband_ports_up_when_read_are_checked_at_their_rate(self):
-        """A port that drops or trains at a lower rate drains the node; one down when the
-        facts were read (unused, uncabled) and RoCE ports are not checked."""
+        """A port that drops or trains at a lower rate drains the node; one never found up
+        (unused, uncabled) and RoCE ports are not checked."""
         ports = [
             {"port": "mlx5_0:1", "state": "ACTIVE", "phys_state": "LinkUp", "rate": "200", "link_layer": "InfiniBand"},
             {"port": "mlx5_1:1", "state": "DOWN", "phys_state": "Disabled", "rate": "10", "link_layer": "InfiniBand"},
@@ -127,6 +132,72 @@ class NhcConf(unittest.TestCase):
             "check_hw_ib", conf("redhat.yml", "RedHat", ansible_facts=facts, nhc_check_infiniband=False)
         )
         self.assertNotIn("check_hw_ib", conf("redhat.yml", "RedHat"), "a host without the fact's ports")
+
+    def test_a_port_once_up_stays_expected_whatever_a_deploy_finds(self):
+        """2026-12-26: a deploy while a port was down, or trained low, wrote the file without it,
+        and the node it had drained went back to its jobs with the fault."""
+
+        def port(name, rate="200", state="ACTIVE", phys="LinkUp"):
+            return {
+                "port": name,
+                "state": state,
+                "phys_state": phys,
+                "rate": rate,
+                "link_layer": "InfiniBand",
+            }
+
+        def deploy(ports, before="", unused=()):
+            """(the file's lines, what the deploy warns of, what it names unchecked)."""
+            local = {**FACTS["ansible_local"], "infiniband": {"present": True, "ports": ports}}
+            facts = {**FACTS, "os_family": "RedHat", "ansible_local": local}
+            installed = {"content": base64.b64encode(before.encode()).decode()} if before else {"msg": "none"}
+            given = {"nhc_infiniband_unused": list(unused), "nhc_conf_installed": installed}
+            text = conf("redhat.yml", "RedHat", ansible_facts=facts, **given)
+            hosts = [{"name": "node1", "local": local}]
+            seen = in_tree.load("plugins/filter/infiniband_ports.py").infiniband_ports(
+                hosts, before, {"node1": given["nhc_infiniband_unused"]}
+            )["node1"]
+            return text, re.findall(r"check_hw_ib (\S+ \S+)$", text, re.M), seen["down"], seen["unseen"]
+
+        a, b, c = "mlx5_0:1", "mlx5_1:1", "mlx5_2:1"
+        never = port(c, "10", "DOWN", "Disabled")
+        first, lines, down, unseen = deploy([port(a), port(b, "400"), never])
+        self.assertEqual((lines, down), ([f"200 {a}", f"400 {b}"], []))
+        self.assertEqual(unseen, [f"{c}: DOWN, Disabled, 10 Gb/s"])
+        for what, now, said in (
+            ("down", [port(a), port(b, "10", "DOWN", "Polling")], "DOWN, Polling, 10 Gb/s"),
+            ("trained low", [port(a), port(b, "100")], "ACTIVE, LinkUp, 100 Gb/s"),
+            ("its adapter gone", [port(a)], "the host has no such port"),
+        ):
+            with self.subTest(what=what):
+                text, lines, down, _ = deploy(now, first)
+                self.assertEqual(lines, [f"200 {a}", f"400 {b}"])
+                self.assertEqual(down, [f"{b}: {said} (expected up at 400 Gb/s)"])
+                self.assertEqual(deploy(now, text)[1:3], (lines, down), "nor by the deploy after")
+                _, lines, down, unseen = deploy(now, first, [b])
+                self.assertEqual((lines, down, unseen), ([f"200 {a}"], [], []), "given up by the site")
+        self.assertEqual(deploy([port(a, "400"), port(b, "400")], first)[1:3], ([f"400 {a}", f"400 {b}"], []))
+        # One repaired comes back, one new to the host is added.
+        self.assertEqual(deploy([port(a), port(b, "400"), port(c)], first)[1][-1], f"200 {c}")
+
+    def test_a_node_image_remembers_each_nodes_ports(self):
+        """The image's own file has every node's lines; the play reads the nodes, not a chroot."""
+        up = {
+            "port": "mlx5_0:1",
+            "state": "ACTIVE",
+            "phys_state": "LinkUp",
+            "rate": "200",
+            "link_layer": "InfiniBand",
+        }
+        low = {**up, "state": "DOWN", "phys_state": "Polling", "rate": "10"}
+        before = " n1 || check_hw_ib 200 mlx5_0:1\n n2 || check_hw_ib 200 mlx5_0:1\n"
+        nodes = {n: {"hostname": n, "memtotal_mb": 1000,
+                     "local": {**FACTS["ansible_local"], "infiniband": {"present": True, "ports": [p]}}}
+                 for n, p in (("n1", low), ("n2", low), ("n3", up))}  # fmt: skip
+        text = conf("redhat.yml", "RedHat", deepops_image_build=True, deepops_image_nodes=nodes,
+                    hostvars={"n1": {}, "n2": {"nhc_infiniband_unused": ["mlx5_0:1"]}, "n3": {}},
+                    nhc_conf_installed={"content": base64.b64encode(before.encode()).decode()})  # fmt: skip
+        self.assertEqual(re.findall(r"^ (n\d) \|\| check_hw_ib", text, re.M), ["n1", "n3"])
 
     def test_each_gpu_check_turns_off(self):
         text = conf("debian.yml", "Debian", gpus=8, nhc_gpu_drain_xids=[], nhc_gpu_check_remapped_rows=False)

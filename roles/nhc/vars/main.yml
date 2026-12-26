@@ -8,13 +8,25 @@ _nhc_hosts: >-
   {%-   set out = [] -%}
   {%-   for node, seen in deepops_image_nodes | dictsort -%}
   {%-     set _ = out.append({'name': seen.hostname, 'local': seen.local, 'memtotal_mb': seen.memtotal_mb,
-                              'interfaces': hostvars[node]['nhc_check_interfaces'] | default(nhc_check_interfaces)}) -%}
+                              'interfaces': hostvars[node]['nhc_check_interfaces'] | default(nhc_check_interfaces),
+                              'infiniband_unused': hostvars[node]['nhc_infiniband_unused'] | default(nhc_infiniband_unused)}) -%}
   {%-   endfor -%}
   {{ out }}
   {%- else -%}
   {{ [{'name': ansible_facts.hostname, 'local': ansible_facts.ansible_local,
-       'memtotal_mb': ansible_facts.memtotal_mb, 'interfaces': nhc_check_interfaces}] }}
+       'memtotal_mb': ansible_facts.memtotal_mb, 'interfaces': nhc_check_interfaces,
+       'infiniband_unused': nhc_infiniband_unused}] }}
   {%- endif %}
+
+# Each of those hosts' InfiniBand ports (plugins/filter/infiniband_ports.py): the ones its check
+# expects, from the facts and from the nhc.conf installed (tasks/present.yml reads it), and
+# what is wrong with them now.
+_nhc_infiniband: >-
+  {%- set unused = {} -%}
+  {%- for host in _nhc_hosts -%}
+  {%-   set _ = unused.update({host.name: host.infiniband_unused}) -%}
+  {%- endfor -%}
+  {{ _nhc_hosts | infiniband_ports((nhc_conf_installed | default({})).content | default('') | b64decode, unused) }}
 
 # The configuration this role writes beside what the build installs (the build's own
 # files go with its manifest: roles/source_build), for its record.
@@ -23,6 +35,7 @@ nhc_items:
   - "file:{{ nhc_config_dir }}/nhc/nhc.conf"
   - "file:{{ nhc_sysconfig_dir }}/nhc"
   - "file:{{ nhc_tmpfiles }}"
+  - "file:{{ deepops_state_dir }}/boots.json"  # cluster_tools.boots RECORD, check_unclean_boots'
 
 # NHC's run directory (RUNDIR, $STATEDIR/run/nhc: its PID file, which keeps two runs from
 # overlapping, and a detached run's result): `make install` creates it once, but /run is

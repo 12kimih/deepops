@@ -546,7 +546,27 @@ groups:
           # evidence: rows('Servers of the host (1 answers)', 'host_evidence_dns_server_up{host=%q}', '{server} {value:count}', by='host')
           evidence: "Servers of the host (1 answers): {{ with printf `host_evidence_dns_server_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"server\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.server }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      # A host that went down without shutting down (its login records have no shutdown
+      # A host whose journal is in memory (host_evidence_boots_judged 0) forgets each boot, so
+      # neither its health check (roles/nhc check_unclean_boots) nor HostBootedAfterCrash tells
+      # a crash from a reboot: its boots are counted here, whatever began them.
+      - alert: HostRebootsOften
+        expr: |
+          resets((time() - max by (host) (node_boot_time_seconds))[1d:5m]) >= 3
+          and on (host) (host_evidence_boots_judged == 0)
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} booted {{ $value }} times within a day"
+          description: >-
+            Its journal is in memory, so nothing on {{ $labels.host }} says whether it shut
+            down before. If nobody rebooted it, it crashes over and over and takes new jobs each
+            time: `scontrol update nodename={{ $labels.host }} state=drain reason=<why>`, then
+            `ipmitool sel elist` there and what log search has of it before each boot.
+          # evidence: rows('Last boot', 'max by (host) (node_boot_time_seconds{host=%q})', '{value:time}', by='host')
+          evidence: "Last boot: {{ with printf `max by (host) (node_boot_time_seconds{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A host that went down without shutting down (its journal has no shutdown
       # before this boot: power lost, a crash, a reset) and is back: HostDown resolves
       # and nothing kept what happened. For an hour after the boot, with what the BMC
       # logged, the power drawn and the jobs held before it. A reboot anyone asks for,
