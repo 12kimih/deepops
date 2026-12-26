@@ -41,6 +41,25 @@ pub enum SendError {
     /// It lacks what the site's setting asks for.
     #[error("{0}")]
     Unable(&'static str),
+    /// It had the mail, or part of it, and did not say whether it took it: with what came instead.
+    /// After every other error the mail did not go.
+    #[error("the mail server did not say whether it took the mail ({0})")]
+    Unknown(String),
+}
+
+impl SendError {
+    /// What an error means once the server is being given the mail: only its own no says that it
+    /// did not take it, not a connection that ended nor an answer that says nothing.
+    fn of_the_mail(self) -> Self {
+        let kind = match &self {
+            SendError::Lost(_) => "SMTPServerDisconnected",
+            SendError::Unable(_) => "SMTPResponseException",
+            SendError::Answered(reply) if reply.code < 0 => "SMTPDataError",
+            SendError::Sender(reply, _) if reply.code < 0 => "SMTPSenderRefused",
+            _ => return self,
+        };
+        SendError::Unknown(format!("{kind}: {self}"))
+    }
 }
 
 impl From<SendError> for Failure {
@@ -347,13 +366,17 @@ impl Session {
     }
 
     fn deliver(&mut self, mail: &Mail) -> Result<Vec<Refusal>, SendError> {
+        self.greet()?;
+        self.give(mail).map_err(SendError::of_the_mail)
+    }
+
+    fn give(&mut self, mail: &Mail) -> Result<Vec<Refusal>, SendError> {
         let (sender, recipients) = mail.addresses()?;
         let mut bytes = Vec::new();
         for line in mail.to_bytes()?.split_inclusive(|&b| b == b'\n') {
             bytes.extend_from_slice(line.strip_suffix(b"\n").unwrap_or(line));
             bytes.extend_from_slice(b"\r\n");
         }
-        self.greet()?;
         let size = match self.has("size") {
             Some(_) => format!(" size={}", bytes.len()),
             None => String::new(),
@@ -466,8 +489,7 @@ pub fn send(smtp: &Smtp, mail: &Mail) -> Result<Vec<Refusal>, SendError> {
     if session.closed {
         return done;
     }
-    match session.ask("QUIT") {
-        Ok(reply) if reply.code != 221 && done.is_ok() => Err(SendError::Answered(reply)),
-        _ => done,
-    }
+    // A goodbye that fails says nothing of the mail.
+    _ = session.ask("QUIT");
+    done
 }

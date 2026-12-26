@@ -12,7 +12,7 @@ use std::fmt;
 use ct_site::config::Error as ConfigError;
 use ct_text::Json;
 
-pub use message::{Attachment, BadHeader, Mail};
+pub use message::{Attachment, BadHeader, Mail, mailbox};
 pub use smtp::{Refusal, Refused, Reply, SendError, send};
 
 /// How the connection to the server is made private.

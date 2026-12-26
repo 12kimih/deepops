@@ -51,6 +51,9 @@ pub struct Mail {
     /// The same as HTML, "" for none.
     pub page: String,
     pub attachments: Vec<Attachment>,
+    /// Its Message-ID, with its <>, for one that may go out twice: the same for both. "" for the
+    /// server to give one.
+    pub message_id: String,
 }
 
 /// A part: its headers, each folded, and its body.
@@ -150,7 +153,20 @@ fn is_broken(value: &str) -> bool {
     lines(value).len() > 1
 }
 
+/// The address in a line that may have a name before it, "" where it has none.
+pub fn mailbox(line: &str) -> &str {
+    Address::read(line).map_or("", |address| address.mailbox)
+}
+
 impl Mail {
+    /// Whether it can be written: its subject and its ID one line each, its addresses addresses.
+    pub fn check(&self) -> Result<(), BadHeader> {
+        if is_broken(&self.subject) || is_broken(&self.message_id) {
+            return Err(BadHeader::Broken);
+        }
+        self.addresses().map(drop)
+    }
+
     /// The addresses its headers name, the sender's first.
     pub(super) fn addresses(&self) -> Result<(Address<'_>, Vec<Address<'_>>), BadHeader> {
         if is_broken(&self.sender) || is_broken(&self.recipients.join(", ")) {
@@ -163,15 +179,16 @@ impl Mail {
 
     /// The mail, each line ended by a newline.
     pub fn to_bytes(&self) -> Result<Vec<u8>, BadHeader> {
-        if is_broken(&self.subject) {
-            return Err(BadHeader::Broken);
-        }
+        self.check()?;
         let (from, to) = self.addresses()?;
         let mut headers = vec![
             fold::text("Subject", &self.subject),
             fold::addresses("From", &[from]),
             fold::addresses("To", &to),
         ];
+        if !self.message_id.is_empty() {
+            headers.push(format!("Message-ID: {}", self.message_id));
+        }
         let mut whole = Part::text("plain", &self.text);
         let mut several = false;
         if !self.page.is_empty() {

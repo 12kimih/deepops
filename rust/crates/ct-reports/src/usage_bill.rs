@@ -6,6 +6,11 @@
 //! administrators' maintenance is in nobody's figure and has a line of its own, so that the totals
 //! still add up. Billed by energy, each group's last figure is its share of what the energy
 //! ledger measured, and a day the ledger lacks refuses the bill.
+//!
+//! No bill is mailed twice by itself. The record says "sending" before a mail goes and "sent" once
+//! the server took it, each on the disk before the next step. A run that finds a period only
+//! "sending" cannot know whether that mail arrived: it sends nothing and fails, every time, until
+//! a person looked in a recipient's mailbox and said it, by [`settle`] or by sending it again.
 
 mod book;
 mod config;
@@ -20,10 +25,12 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use ct_notify::mail::{Attachment, Mail, Refusal, Refused, SendError, Smtp};
+use ct_notify::mail::{Attachment, Mail, Refusal, Refused, SendError, Smtp, mailbox};
+use ct_site::Site;
 use ct_slurm::Slurm;
+use ct_sys::digest::{Algorithm, hex};
 use ct_sys::exits::Failure;
-use ct_sys::files::write_atomic;
+use ct_sys::files::{Hold, hold, set_aside, write_atomic};
 use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
@@ -60,23 +67,22 @@ const KEPT: Style = Style {
 };
 const WORKBOOK: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/// The record of the bills sent: when, by the period's key.
-struct Sent {
+/// The record of the bills, each by its period's key with when: those whose mail was begun and not
+/// seen to its end, and those the mail server took.
+struct Record {
     path: PathBuf,
-    periods: Map,
+    sending: Map,
+    sent: Map,
 }
 
-impl Sent {
+impl Record {
     /// The record; none yet where there is no file. A file that does not say is a failure: a bill
     /// that went out would be mailed again.
     fn read(path: PathBuf) -> Result<Self, Failure> {
         let text = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(Sent {
-                    path,
-                    periods: Map::new(),
-                });
+                return Ok(Record::none(path));
             }
             Err(error) => {
                 let kind = words::kind(&error);
@@ -114,13 +120,26 @@ impl Sent {
         if let Some(why) = why {
             return Err(Self::unread(&path, "TypeError", why));
         }
-        match kept.find("sent") {
-            Some(Json::Map(periods)) => Ok(Sent {
-                periods: periods.clone(),
+        let none = Json::Map(Map::new());
+        match (kept.find("sent"), kept.find("sending").unwrap_or(&none)) {
+            (Some(Json::Map(sent)), Json::Map(sending)) => Ok(Record {
+                sending: sending.clone(),
+                sent: sent.clone(),
                 path,
             }),
-            Some(_) => Err(Self::unread(&path, "TypeError", "its sent is no object")),
-            None => Err(Self::unread(&path, "KeyError", "'sent'")),
+            (Some(_), _) => {
+                let why = "its sent or sending is no object";
+                Err(Self::unread(&path, "TypeError", why))
+            }
+            (None, _) => Err(Self::unread(&path, "KeyError", "'sent'")),
+        }
+    }
+
+    fn none(path: PathBuf) -> Self {
+        Record {
+            path,
+            sending: Map::new(),
+            sent: Map::new(),
         }
     }
 
@@ -133,15 +152,102 @@ impl Sent {
     }
 
     fn write(&self) -> Result<(), Failure> {
-        let whole = object([("sent", Json::Map(self.periods.clone()))]);
+        let whole = object([
+            ("sending", Json::Map(self.sending.clone())),
+            ("sent", Json::Map(self.sent.clone())),
+        ]);
         write_atomic(&self.path, &dumps(&whole, KEPT), 0o600)
     }
+
+    /// Names the bills whose mail nobody saw to its end, none of them this run's.
+    fn all_known(&self) -> Result<(), Failure> {
+        if self.sending.is_empty() {
+            return Ok(());
+        }
+        let mut open: Vec<_> = self.sending.iter().collect();
+        open.sort_by_key(|&(key, _)| key);
+        let said = open.iter().map(|(key, at)| unknown(key, at));
+        Err(Failure::CannotRun(said.collect::<Vec<_>>().join("; ")))
+    }
+}
+
+/// What is said of a bill whose mail was begun, and how a person ends it.
+fn unknown(key: &str, at: &Json) -> String {
+    format!(
+        "the mail of {key} was being sent at {} and no run saw whether it went; look in a \
+         recipient's mailbox. It arrived: slurm-usage-report --bill --settle {key}",
+        moment(at)
+    )
+}
+
+const IT_DID_NOT: &str = "it did not: slurm-usage-report --bill --force";
+
+/// A time of the record as a text shows it.
+fn moment(at: &Json) -> String {
+    at.as_str().map_or_else(|| at.repr(), str::to_owned)
+}
+
+/// The time a record gives a bill sent now.
+fn stamp(now: f64) -> Json {
+    time::iso_second(time::local(ct_text::number::truncate(now))).into()
+}
+
+/// The bills' directory, made, and their record held by this run alone: two at once would both
+/// find a period not sent.
+fn held(bill: &Bill, who: &str) -> Result<(PathBuf, Hold), Failure> {
+    make_directory(&bill.directory)?;
+    let path = bill.directory.join("state.json");
+    let hold = hold(&path, who, None)?;
+    Ok((path, hold))
+}
+
+/// Notes the bill of a period, which was being sent, as sent: a person saw that it arrived.
+pub fn settle(bill: &Bill, key: &str) -> Result<(), Failure> {
+    let (path, _held) = held(bill, "slurm-usage-report --bill --settle")?;
+    let mut record = Record::read(path)?;
+    if record.sending.remove(key).is_none() {
+        let mut open: Vec<&str> = record.sending.iter().map(|(key, _)| key).collect();
+        open.sort_unstable();
+        let open = if open.is_empty() {
+            "none".to_owned()
+        } else {
+            open.join(", ")
+        };
+        return Err(Failure::CannotRun(format!(
+            "no bill of {} is being sent (being sent: {open})",
+            text::repr(key)
+        )));
+    }
+    record.sent.insert(key, stamp(time::now()));
+    record.write()?;
+    output::write(&format!("usage bill: {key} is noted as sent\n"))
+}
+
+/// The same for the same figures of the same period of this cluster's bill, whenever and wherever
+/// it is sent, so that a mail server or a reader sees that a second one is the first again; a bill
+/// corrected in between is another mail.
+fn message_id(bill: &Bill, model: &Model, key: &str) -> String {
+    let sender = mailbox(&bill.sender);
+    let what = format!(
+        "{}\n{sender}\n{}",
+        Site::load().get("name").text(),
+        page(model, "")
+    );
+    let digest = hex(Algorithm::Sha256, what.as_bytes());
+    let digest = digest.get(..16).unwrap_or_default();
+    let domain = sender.rsplit_once('@').map_or("", |(_, domain)| domain);
+    let domain = if domain.is_empty() {
+        "localhost"
+    } else {
+        domain
+    };
+    format!("<usage-bill.{key}.{digest}@{domain}>")
 }
 
 /// Makes the bills' own directory, which nobody else may enter.
 fn make_directory(path: &Path) -> Result<(), Failure> {
     let failed = |error| Failure::file(path, error);
-    if let Some(above) = path.parent() {
+    if let Some(above) = path.parent().filter(|above| !above.exists()) {
         fs::create_dir_all(above).map_err(failed)?;
     }
     match DirBuilder::new().mode(0o700).create(path) {
@@ -180,22 +286,24 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
     let slurm = Slurm::from_env();
     let now = time::now();
     let period = Period::ended_by(days::today(), bill.start_day);
-    let path = bill.directory.join("state.json");
-    let mut sent = match Sent::read(path.clone()) {
-        Err(_) if asked.force || asked.dry_run => Sent {
-            path,
-            periods: Map::new(),
-        },
-        read => read?,
+    let key = period.key();
+    let (path, _held) = held(bill, "slurm-usage-report --bill")?;
+    let (mut record, is_broken) = match Record::read(path.clone()) {
+        Err(_) if asked.force || asked.dry_run => (Record::none(path), true),
+        read => (read?, false),
     };
-    if let Some(at) = sent.periods.get(&period.key())
-        && !asked.force
-        && !asked.dry_run
-    {
-        let at = at.as_str().map_or_else(|| at.repr(), str::to_owned);
-        return output::write(&format!(
-            "usage bill: {period} was sent at {at}; --force sends it again\n"
-        ));
+    if !asked.force && !asked.dry_run {
+        if let Some(at) = record.sending.get(&key) {
+            let said = format!("nothing sent: {}; {IT_DID_NOT}", unknown(&key, at));
+            return Err(Failure::CannotRun(said));
+        }
+        if let Some(at) = record.sent.get(&key) {
+            output::write(&format!(
+                "usage bill: {period} was sent at {}; --force sends it again\n",
+                moment(at)
+            ))?;
+            return record.all_known();
+        }
     }
     let maintenance = Maintenance::of_period(
         &slurm,
@@ -235,10 +343,7 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
         power.as_ref().map(|now| (now, power_before.as_ref())),
     );
     let page = page(&model, host);
-    make_directory(&bill.directory)?;
-    let base = bill
-        .directory
-        .join(format!("cluster_report_{}", period.key()));
+    let base = bill.directory.join(format!("cluster_report_{key}"));
     let named = |ending: &str| PathBuf::from(format!("{}{ending}", base.display()));
     write_atomic(&named(".html"), &page, 0o600)?;
     let (partial, whole) = (named(".xlsx.tmp"), named(".xlsx"));
@@ -253,7 +358,7 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
             base.display()
         ));
     }
-    let name = format!("cluster_report_{}", period.key());
+    let name = format!("cluster_report_{key}");
     let org = if model.org.is_empty() {
         "cluster"
     } else {
@@ -277,13 +382,37 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
             },
         ],
         page,
+        message_id: message_id(bill, &model, &key),
     };
-    // BUG(port): what is sent is written down only afterwards. A run that ends in between, or cannot
-    // write, leaves the next one to mail the same bill again.
-    let refused = post(&bill.smtp, &mail)?;
-    let at = time::iso_second(time::local(ct_text::number::truncate(now)));
-    sent.periods.insert(period.key(), at.into());
-    sent.write()?;
+    mail.check().map_err(SendError::from)?;
+    if is_broken {
+        output::write(&format!(
+            "usage bill: the record that did not say which bills were sent is kept as {}\n",
+            set_aside(&record.path)?.display()
+        ))?;
+    }
+    let at = stamp(now);
+    let earlier = record.sending.insert(key.clone(), at.clone());
+    record.write()?;
+    let refused = match post(&bill.smtp, &mail) {
+        Ok(refused) => refused,
+        Err(error @ SendError::Unknown(_)) => {
+            let said = format!("{error}: {}; {IT_DID_NOT}", unknown(&key, &at));
+            return Err(Failure::CannotRun(said));
+        }
+        Err(error) => {
+            // It did not go: the next run sends it, unless an earlier one's is still not known.
+            match earlier {
+                Some(earlier) => record.sending.insert(key, earlier),
+                None => record.sending.remove(&key),
+            };
+            record.write()?;
+            return Err(error.into());
+        }
+    };
+    record.sending.remove(&key);
+    record.sent.insert(key, at);
+    record.write()?;
     if !refused.is_empty() {
         return Err(Refused(refused).into());
     }
@@ -292,5 +421,6 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
         bill.recipients.len(),
         model.people,
         model.groups
-    ))
+    ))?;
+    record.all_known()
 }

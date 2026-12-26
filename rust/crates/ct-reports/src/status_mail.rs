@@ -252,6 +252,7 @@ fn run(config: &Config, dry_run: bool) -> Result<(), Failure> {
         text: text(&model, &title, &when),
         page,
         attachments: Vec::new(),
+        message_id: String::new(),
     };
     let refused = mail::send(&config.smtp, &mail)?;
     if !refused.is_empty() {

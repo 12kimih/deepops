@@ -98,9 +98,9 @@ def due(current, told, now, clear, seen):
     return [notices.due(current, told, now, clear, seen), told]
 
 
-def built(subject, sender, recipients, text, page, attachments):
+def built(subject, sender, recipients, text, page, attachments, message_id=""):
     files = [(name, kind, sub, base64.b64decode(data)) for name, kind, sub, data in attachments]
-    return mail.build(subject, sender, recipients, text, page, files)
+    return mail.build(subject, sender, recipients, text, page, files, message_id)
 
 
 def mail_send(smtp, *args):

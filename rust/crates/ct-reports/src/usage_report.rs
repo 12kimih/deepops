@@ -91,6 +91,8 @@ struct Asked {
     /// The time a storage message is of.
     at: Option<f64>,
     force: bool,
+    /// The period of a bill a person saw arrive.
+    settle: Option<String>,
 }
 
 impl Asked {
@@ -433,6 +435,9 @@ impl Reports<'_> {
         let Some(bill) = &self.config.bill else {
             return Ok(());
         };
+        if let Some(period) = &self.asked.settle {
+            return usage_bill::settle(bill, period);
+        }
         let host = nix::unistd::gethostname().unwrap_or_default();
         let asked = AskedBill {
             dry_run: self.asked.dry_run,

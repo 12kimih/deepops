@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
 from cluster_tools import (
@@ -31,15 +32,21 @@ date = datetime.date.fromisoformat
 
 
 def letter(refused):
-    """A sender that keeps the letter as a file, its parts apart, and refuses these recipients.
-    How long a packed workbook is, is the compressor's own."""
+    """A sender that keeps the letter as a file, its parts apart, with the bills' record as it
+    stands then, and refuses these recipients, or fails: "no" before the mail, "silent" over it. How long a packed workbook is, is the compressor's own."""
 
     def send(smtp, parts):
-        subject, sender, recipients, text, page, attachments = parts
+        subject, sender, recipients, text, page, attachments, message_id = parts
+        record = Path("bills/state.json")
         with open("letter.json", "w") as f:
             json.dump({"smtp": [smtp["host"], smtp["port"], smtp["user"]], "subject": subject, "from": sender, "to": recipients, "text": text, "page": page,
-                       "attachments": [[name, "/".join(kind), "" if name.endswith(".xlsx") else data.decode()] for name, *kind, data in attachments]},
+                       "attachments": [[name, "/".join(kind), "" if name.endswith(".xlsx") else data.decode()] for name, *kind, data in attachments],
+                       "id": message_id, "record": record.read_text() if record.exists() else ""},
                       f, indent=1, sort_keys=True, ensure_ascii=False)  # fmt: skip
+        if refused == "no":
+            raise ConnectionRefusedError(111, "Connection refused")
+        if refused == "silent":
+            raise mail.Unknown(TimeoutError("timed out"))
         return {who: (550, b"no such user") for who in refused}
 
     return send
@@ -134,7 +141,7 @@ FUNCTIONS = {
     "fs_rule": {"act": fs_act, "busiest": busiest},
     "status_mail": {"sizes": lambda *of: [status_mail.size(n) for n in of]},
     "site_usage": {"read": site_read, "disks": lambda *of: [site_usage.disk_of(d) for d in of], "shares": lambda *of: [site_usage.share(*s) for s in of]},
-    "usage_bill": {"run": bill_run, "model": bill_model, "periods": periods, "check": lambda bill: usage_bill.check(bill, "here")},
+    "usage_bill": {"run": bill_run, "settle": usage_bill.settle, "model": bill_model, "periods": periods, "check": lambda bill: usage_bill.check(bill, "here")},
     "xlsx": {
         "write": lambda sheets: xlsx.write("book.xlsx", [tuple(sheet) for sheet in sheets]),
         "columns": lambda *numbers: [xlsx.column(n) for n in numbers],

@@ -369,7 +369,7 @@ def configs(add):
         add(f"config: {name}", ("--dry-run",), config=change, slurm={"jobs": []})
     add("config: none", ("--config", "{dir}/none.json"))
     for args in (
-        ("--at", "2026-12-20 09:00"), ("--at", "yesterday", "--disk"), ("--force",), ("--bill",), ("--weekly", "--disk"), ("--nothing",), ("--help",), ("--bill", "--to", "#x"), ("--to", "UX"), ("extra",), ("--to",),
+        ("--at", "2026-12-20 09:00"), ("--at", "yesterday", "--disk"), ("--force",), ("--settle", "x"), ("--settle", "x", "--weekly"), ("--settle", "x", "--bill", "--force"), ("--settle", "x", "--bill", "--dry-run"), ("--bill",), ("--weekly", "--disk"), ("--nothing",), ("--help",), ("--bill", "--to", "#x"), ("--to", "UX"), ("extra",), ("--to",),
     ):  # fmt: skip
         add(f"asked {args}", args, slurm={"jobs": []})
     quiet = {"notify_medium": "none", "channel": "", "slack_token": ""}
@@ -1774,4 +1774,5 @@ BREAKS = [
     (U, 'if cfg["idle_hours"] <= 0:', 'if cfg["idle_hours"] < 0:'),
     (U, 'if cfg["io_minutes"] < 5 or', 'if cfg["io_minutes"] < 4 or'),
     (U, 'if cfg["fs_minutes"] < 1:', 'if False:'),
+    (U, 'if args.settle is not None and (not args.bill or args.force or args.dry_run):', 'if args.settle is not None and not args.bill:'),
 ]  # fmt: skip
