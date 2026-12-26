@@ -9,7 +9,7 @@ use std::time::Duration;
 use ct_notify::cards::{self, Column, Fact};
 use ct_prom::Prometheus;
 use ct_prom::api::Error;
-use ct_slurm::states::OUTSIDE_SLURM;
+use ct_slurm::states::{OUTSIDE_SLURM, PAST};
 use ct_text::Json;
 use ct_text::number::{grouped, round, round_to};
 use indexmap::IndexMap;
@@ -128,12 +128,36 @@ pub(super) fn outside_fact(rows: &[Hours]) -> Option<(String, String)> {
     let outside = rows.iter().filter(|row| row.qos == OUTSIDE_SLURM);
     let (held, idle) = total(outside);
     is_shown(held).then(|| {
-        let value = format!("{} ({} idle)", text(held), idle_share(held, idle));
+        let value = format!(
+            "{} outside Slurm ({} idle)",
+            text(held),
+            idle_share(held, idle)
+        );
         (format!("{} GPU hours", outside_title()), value)
     })
 }
 
 impl Reports<'_> {
+    /// Rows with only `QoS` the site has: the hours of a past job stay, under one word, when its
+    /// `QoS` is gone, so no message shows a name nobody can use. A site that names none keeps them.
+    fn of_site(&self, rows: &[Hours]) -> Vec<Hours> {
+        let site = self.order.site_qos();
+        let none = |name: &str| name.is_empty() || name == OUTSIDE_SLURM;
+        let names_any = site.iter().any(|name| !none(name));
+        let is_known = |name: &str| none(name) || site.iter().any(|known| known == name);
+        let one = |row: &Hours| {
+            if names_any && !is_known(&row.qos) {
+                Hours {
+                    qos: PAST.to_owned(),
+                    ..row.clone()
+                }
+            } else {
+                row.clone()
+            }
+        };
+        rows.iter().map(one).collect()
+    }
+
     /// The people who held the most, and on what: a row for each type a person held and a column
     /// for each `QoS` anyone listed held one under.
     fn people_part(&self, rows: &[Hours]) -> Result<Vec<Json>, Failure> {
@@ -165,6 +189,10 @@ impl Reports<'_> {
         let names: BTreeSet<&str> = mine.iter().map(|row| row.qos.as_str()).collect();
         let mut names: Vec<&str> = names.into_iter().collect();
         names.sort_by_key(|name| self.order.qos(name));
+        // No QoS here: its one column would say the total again.
+        if names == [""] {
+            names.clear();
+        }
         let types = summed(&mine, |row| (row.user.as_str(), row.gpu_type.as_str()));
         let mut body = Vec::new();
         for (person, held, _) in &people {
@@ -238,19 +266,29 @@ impl Reports<'_> {
         if body.is_empty() {
             return Ok(Vec::new());
         }
-        let columns = ["gpu", "qos", "hours", "idle", "top"].map(Column::Of);
-        let title = cards::titled("by_kind", "");
+        let mut columns = ["gpu", "qos", "hours", "idle", "top"]
+            .map(Column::Of)
+            .to_vec();
+        let mut title = cards::titled("by_kind", "");
+        // No QoS here.
+        if body
+            .iter()
+            .all(|row| row.get(1).is_some_and(|qos| qos == "-"))
+        {
+            columns.remove(1);
+            for row in &mut body {
+                row.remove(1);
+            }
+            title = cards::titled("by_type", "");
+        }
         cards::part(&title, &[cards::grid(&columns, &body)]).map_err(label)
     }
 
     /// What every GPU status message shows of the hours of its window, after its figures.
     pub(super) fn usage_parts(&self, rows: &[Hours]) -> Result<Vec<Json>, Failure> {
-        let mut blocks = self.people_part(rows)?;
-        blocks.extend(self.kinds_part(rows)?);
-        if outside_fact(rows).is_some() {
-            let what = outside_title();
-            blocks.push(cards::note(&format!("{what}: GPUs used outside Slurm.")));
-        }
+        let rows = self.of_site(rows);
+        let mut blocks = self.people_part(&rows)?;
+        blocks.extend(self.kinds_part(&rows)?);
         Ok(blocks)
     }
 

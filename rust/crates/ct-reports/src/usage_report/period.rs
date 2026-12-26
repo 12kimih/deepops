@@ -11,10 +11,9 @@ use ct_notify::slack::{Class, Page, Post, Slack, mentioning};
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::Json;
-use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, general, grouped, round, truncate};
-use ct_usage::idle::{Job, at_most};
+use ct_usage::idle::Job;
 use jiff::civil::Date;
 
 use super::day::Fact;
@@ -24,7 +23,7 @@ use super::{MONTH_KEY, Reports, WEEK_KEY, label};
 use crate::days;
 
 const DAY: f64 = 86400.0;
-const WEEK: f64 = 7.0 * DAY;
+const WEEK_DAYS: i64 = 7;
 /// How many weeks of each person's hours are remembered.
 const WEEKS_KEPT: usize = 8;
 /// How long a week's or a month's query may take: Prometheus ends each at its own bound and says
@@ -40,6 +39,14 @@ pub(super) fn day_span(date: &str, now: Option<f64>) -> (f64, f64) {
         float(time::midnight(day)),
         now.map_or(end, |now| end.min(now)),
     )
+}
+
+/// The Unix times of the seven whole days before the day of a time: run on a Monday morning, the
+/// calendar week that ended.
+fn last_week(now: f64) -> (Date, Date) {
+    let end = time::local(truncate(now)).date();
+    let back = jiff::Span::new().days(WEEK_DAYS);
+    (end.checked_sub(back).unwrap_or(end), end)
 }
 
 /// The Unix times of the calendar month before the one of a time.
@@ -146,27 +153,26 @@ impl Reports<'_> {
             let count = cards::counted(own.len(), "job", "jobs");
             lines.push(format!("  - running now: {count}"));
             for job in own {
-                let gpus = job.gpus.len();
-                lines.push(format!("    - `{}` ({gpus} GPU)", escape(&job.label)));
+                let gpus = cards::counted(job.gpus.len(), "GPU", "GPUs");
+                lines.push(format!("    - `{}` ({gpus})", escape(&job.label)));
             }
         }
         let steps = [
-            "- Message them with these numbers and ask what the jobs wait on.",
-            "- Check their jobs (`sq`, the Grafana job panels) for GPUs held while the work runs on CPU \
-             or waits for input; suggest splitting CPU and GPU stages (--dependency) or fewer GPUs.",
-            "- If it goes on, agree a limit with them (their QoS) or cancel the jobs that hold GPUs idle.",
+            "- Send them these numbers and ask what the jobs wait for.",
+            "- See with `sq` and the dashboard whether the GPUs are held while the work runs on the CPU \
+             or waits for input. Suggest a job of its own for each stage (`--dependency`), or fewer GPUs.",
+            "- If it goes on, agree on a limit with them or cancel the jobs that leave GPUs idle.",
         ];
-        let note = format!(
-            "Thresholds: {} idle GPU-hours and {} of the hours held, each week.",
+        let since = format!(
+            "{running}, each with over {} idle GPU-hours and {} of the hours held",
             general(repeats.gpu_hours, 6),
             percent(repeats.share)
         );
         let names: Vec<&str> = people.iter().map(|(user, _)| *user).collect();
         let mut blocks = vec![cards::title(REPEATERS, "").map_err(label)?];
-        blocks.extend(rich::blocks(&running));
+        blocks.extend(rich::blocks(&since));
         blocks.extend(cards::part("People", &[lines.join("\n")]).map_err(label)?);
-        blocks.extend(cards::part("What to do", &[steps.join("\n")]).map_err(label)?);
-        blocks.push(cards::note(&note));
+        blocks.extend(cards::part("To do", &[steps.join("\n")]).map_err(label)?);
         Ok(Page {
             text: format!("{REPEATERS}: {}, {running}", names.join(", ")),
             blocks,
@@ -204,10 +210,6 @@ impl Reports<'_> {
         }
         let mut blocks = vec![cards::status(report, period), facts(&figures)?];
         blocks.extend(self.usage_parts(rows)?);
-        blocks.push(cards::note(&format!(
-            "Idle: an allocated GPU at {} utilization, counted by the minute.",
-            at_most(self.config.threshold, Language::English)
-        )));
         Ok(Page { text: line, blocks })
     }
 
@@ -221,7 +223,7 @@ impl Reports<'_> {
         rows: &[Hours],
         missing: &[String],
     ) -> Result<(), Failure> {
-        card.blocks.extend(super::site::missing_note(missing));
+        card.blocks.extend(super::site::missing_part(missing));
         let thread = if self.config.sources.is_empty() {
             Vec::new()
         } else {
@@ -231,8 +233,8 @@ impl Reports<'_> {
             return self.post_thread(slack, &card, &thread).map(drop);
         }
         let about = super::site::lacks(missing);
-        self.keep(slack, key, &card, Some(&thread), None, about)
-            .map(drop)
+        let kept = self.keep(slack, key, &card, Some(&thread), None, about)?;
+        self.pin_reports(slack, &kept)
     }
 
     fn span_hours(
@@ -249,11 +251,12 @@ impl Reports<'_> {
     /// The status message of the week that ended at a time, one a day it was run; its hours.
     pub(super) fn week_message(&self, slack: &mut Slack, now: f64) -> Result<Vec<Hours>, Failure> {
         let mut missing = Vec::new();
-        let rows = self.span_hours((now - WEEK, now), &mut missing)?;
+        let (first, after) = last_week(now);
+        let span = [first, after].map(|day| float(time::midnight(day)));
+        let rows = self.span_hours(span.into(), &mut missing)?;
         if !self.channel().is_empty() || self.asked.to.is_some() {
             let local = |at: f64| time::local(truncate(at));
-            // From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
-            let period = time::period(local(now - WEEK), local(now));
+            let period = time::days(local(span[0]), local(span[1]));
             let card = self.period_card(Report::Weekly, &rows, &period)?;
             let key = format!("{WEEK_KEY} {}", time::day(local(now)));
             self.post_period(slack, &key, card, &rows, &missing)?;

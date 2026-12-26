@@ -246,6 +246,17 @@ impl SiteOrder {
         qos_place(name, &self.qos)
     }
 
+    /// The `QoS` the site has, none where it names none: a list of the past shows one that is gone
+    /// since as [`crate::states::PAST`].
+    pub fn site_qos(&self) -> &[String] {
+        &self.qos
+    }
+
+    /// The partitions the site has, as [`SiteOrder::site_qos`].
+    pub fn site_pools(&self) -> &[String] {
+        &self.pools
+    }
+
     /// A job on nodes in this pool.
     pub fn job<P>(&self, pool: P, held: Held<'_>, id: &str) -> JobPlace<P> {
         let hosts = held

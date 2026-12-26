@@ -295,7 +295,12 @@ def cases():
     many = {(h, "x"): lacking for h in ("g2", "g10", "g1", "nas2", "nas10", "login")}
     ordered = {"files": {"site.json": '{"service_uids": [], "hosts": ["g10", "nas10"], "pools": ["p2", "p1", "p10"]}'}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}  # fmt: skip
     parts = partitions([{"name": n, "nodes": {"configured": c}, "groups": {"allowed": ""}, "flags": []} for n, c in (("p10", "g[1-2]"), ("p2", "g2"), ("p1", "g10"))])  # fmt: skip
-    for name, facts in {"by their numbers": {}, "by the site's order": ordered}.items():
+    gone = {**ordered, "files": {"site.json": '{"service_uids": [], "pools": ["p2"]}'}}
+    for name, facts in {
+        "by their numbers": {},
+        "by the site's order": ordered,
+        "of partitions since gone": gone,
+    }.items():
         given = {
             "prometheus": power("many-hosts", many),
             "compute_nodes": ["g2", "g10", "g1"],
@@ -396,6 +401,8 @@ BREAKS = [
     (F, "        key=_of_host,\n", ""),
     (F, "sorted(measured, key=_of_host)", "sorted(measured)"),
     (F, '"+".join(sorted(set(names), key=order.pool))', '"+".join(sorted(set(names)))'),
+    (F, 'if not have or p in have) or vocab.PAST', ") or vocab.PAST"),
+    (F, "if not have or p in have) or vocab.PAST", "if not have or p in have)"),
     (F, 'order.first_pool(r[0].split("+"))', "order.pool(r[0])"),
     (F, "key=lambda r: order.host(r[0])", "key=lambda r: r[0]"),
     (F, "failed += [first] if _began(cfg) <= first else []", "pass"),

@@ -304,27 +304,6 @@ impl Slack {
         self.pinned("pins.remove", channel, ts, &done)
     }
 
-    /// Pins a message as the one standing of its family (a key's first word) and takes the pins off
-    /// the bot's others of it since a Unix time, so that a channel's pins show today's.
-    pub fn pin_only(
-        &mut self,
-        channel: &str,
-        ts: &str,
-        family: &str,
-        oldest: f64,
-    ) -> Result<(), Error> {
-        self.pin(channel, ts)?;
-        let own = self.own()?;
-        for message in self.history(channel, Some(oldest))? {
-            let key = message.key().unwrap_or_default();
-            let of_family = key.split(' ').next() == Some(family);
-            if message.ts() != ts && message.is_pinned() && message.is_own(&own) && of_family {
-                self.unpin(channel, message.ts())?;
-            }
-        }
-        Ok(())
-    }
-
     /// The one rule of what a channel's pins show: of each kind the bot's newest kept message since a
     /// Unix time is pinned, and no pin the bot set on another of it stays; a kind that is off has
     /// none. The kinds in the order they are to stand, the top one first.

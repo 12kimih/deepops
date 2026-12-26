@@ -24,7 +24,7 @@ use super::hours::{Hours, facts, outside_title};
 use super::idle::{Gone, by_owner};
 use super::kept::{Day, Kept};
 use super::period::day_span;
-use super::{DAY_KEY, PIN_LOOKBACK, Reports, Seen, State, UNKNOWN, label, went_on};
+use super::{DAY_KEY, Reports, Seen, State, UNKNOWN, label, went_on};
 
 const ENGLISH: Language = Language::English;
 /// How many of a card's facts its first line says.
@@ -65,6 +65,11 @@ fn percent(use_: Option<f64>) -> String {
     use_.map_or_else(|| UNKNOWN.to_owned(), |use_| format!("{use_:.0}%"))
 }
 
+/// What a message says it lacks when Prometheus gave no GPU-hours.
+const NO_HOURS: &str = "GPU hours: no answer from Prometheus";
+/// The hours of a day, a record each.
+const DAY_HOURS: usize = 24;
+
 impl Moment {
     pub(super) fn facts(&self) -> Vec<Fact> {
         let allocated = if self.all == 0 {
@@ -95,7 +100,7 @@ impl Moment {
         ];
         if self.outside != 0 {
             let outside = format!("{} GPUs", outside_title());
-            facts.push((outside, self.outside.to_string(), ""));
+            facts.push((outside, format!("{} outside Slurm", self.outside), ""));
         }
         facts
     }
@@ -269,20 +274,19 @@ impl Reports<'_> {
             let lines = lines.collect::<Vec<_>>().join("\n");
             blocks.extend(cards::part(&title("idle_jobs"), &[lines]).map_err(label)?);
         }
-        let more = "Updated hourly. Hourly records in the thread.".to_owned();
-        blocks.push(cards::note(&(more + &self.dashboard())));
+        if hours.is_none() {
+            blocks.extend(cards::missing(&[NO_HOURS]));
+        }
+        blocks.extend(cards::dashboard(self.dashboard()));
         Ok(Page {
             text: first_line(&now, &moment),
             blocks,
         })
     }
 
-    /// The link to the dashboard after a note, where the site has one.
-    fn dashboard(&self) -> String {
-        match self.site.get("dashboard_url").text() {
-            "" => String::new(),
-            url => format!(" <{url}|Grafana>"),
-        }
+    /// The page with the same figures, "" for a site without one.
+    fn dashboard(&self) -> &str {
+        self.site.get("dashboard_url").text()
     }
 
     /// The hour's record in full: its line, the jobs that leave their GPUs idle, the nodes that are
@@ -348,12 +352,11 @@ impl Reports<'_> {
         hours: Option<&[Hours]>,
     ) -> Result<Page, Failure> {
         let Some(last) = samples.len().checked_sub(1) else {
+            let mut blocks = vec![cards::status(Report::Usage, date)];
+            blocks.extend(cards::missing(&["The whole day: no hourly record"]));
             return Ok(Page {
                 text: format!("{} {date}: no records", Report::Usage.title()),
-                blocks: vec![
-                    cards::status(Report::Usage, date),
-                    cards::note("No records."),
-                ],
+                blocks,
             });
         };
         let whole = |key: &str| -> Vec<i64> {
@@ -412,8 +415,22 @@ impl Reports<'_> {
             let lines = lines.collect::<Vec<_>>().join("\n");
             blocks.extend(cards::part(&title("cancelled"), &[lines]).map_err(label)?);
         }
-        let records = cards::counted(last + 1, "hourly record", "hourly records");
-        blocks.push(cards::note(&format!("From {records}.{dashboard}")));
+        let mut lacks = Vec::new();
+        if hours.is_none() {
+            lacks.push(NO_HOURS.to_owned());
+        }
+        let hour =
+            |one: &Json| time::local(truncate(one.get("t").as_float().unwrap_or(0.0))).hour();
+        let seen: BTreeSet<i8> = samples.iter().map(hour).collect();
+        if let Some(unseen) = DAY_HOURS
+            .checked_sub(seen.len())
+            .filter(|&unseen| unseen > 0)
+        {
+            let unseen = cards::counted(unseen, "hour", "hours");
+            lacks.push(format!("{unseen} of the day without a record"));
+        }
+        blocks.extend(cards::missing(&lacks));
+        blocks.extend(cards::dashboard(dashboard));
         Ok(Page {
             text: first_line(date, &moment),
             blocks,
@@ -439,7 +456,7 @@ impl Reports<'_> {
             let date = day.date.clone();
             let found = self.hours_or_none(day_span(&date, None), &date, Some(failures))?;
             let summary =
-                self.day_summary(&date, &day.samples, &self.dashboard(), found.as_deref())?;
+                self.day_summary(&date, &day.samples, self.dashboard(), found.as_deref())?;
             let key = format!("{DAY_KEY} {date}");
             let done = self.keep(slack, &key, &summary, None, day.record(), Map::new());
             went_on(done.map(drop), failures, |why| {
@@ -459,11 +476,7 @@ impl Reports<'_> {
         }
         day.put(kept, "day");
         let record = done?;
-        let since = state.now - PIN_LOOKBACK;
-        let pinned = slack.pin_only(&record.channel, &record.ts, DAY_KEY, since);
-        went_on(pinned.map_err(Failure::from), failures, |why| {
-            format!("pinning the day message: {why}")
-        })?;
+        self.pin_reports(slack, &record)?;
         let replies = self.hour_record(state, gone, hot)?;
         let replies: Vec<Reply> = replies
             .into_iter()

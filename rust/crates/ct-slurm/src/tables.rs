@@ -3,6 +3,9 @@
 /// The state and QoS of a GPU a process outside any job uses.
 pub const OUTSIDE_SLURM: &str = "unmanaged";
 
+/// What a list of the past calls a `QoS` or a partition the site no longer has.
+pub const PAST: &str = "earlier";
+
 /// NVIDIA's generations, the oldest first, the models of each in order.
 pub const GPU_GENERATIONS: &[&[&str]] = &[
     &["titan", "k80"], // sensitive-guard: allow (NVIDIA's models, not a site's)

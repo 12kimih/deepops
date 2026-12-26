@@ -20,7 +20,7 @@ use ct_usage::disk_report::{
 use indexmap::IndexMap;
 
 use super::kept::Kept;
-use super::{DISK_KEY, PIN_LOOKBACK, PROGRAM, Reports, STANDING, joined, journal, label, went_on};
+use super::{DISK_KEY, PROGRAM, Reports, STANDING, joined, journal, label, went_on};
 use crate::words;
 
 const RULE: &str = "scratch-purge";
@@ -105,8 +105,7 @@ impl Reports<'_> {
         joined(&failures)
     }
 
-    /// Keeps a day's one storage message; one posted before the marks is known by its title. Only
-    /// today's is pinned.
+    /// Keeps a day's one storage message; one posted before the marks is known by its title.
     pub(super) fn keep_disk(
         &self,
         slack: &mut Slack,
@@ -123,11 +122,7 @@ impl Reports<'_> {
         };
         let key = format!("{DISK_KEY} {stamp}");
         let record = self.keep_with(slack, &key, card, Some(thread), None, about, Some(&legacy))?;
-        if stamp == time::day(time::local(time::seconds_now())) {
-            let since = now - PIN_LOOKBACK;
-            slack.pin_only(&record.channel, &record.ts, DISK_KEY, since)?;
-        }
-        Ok(())
+        self.pin_reports(slack, &record)
     }
 
     /// Tells each person once per date of the files a scratch cleanup lists for removal, and again

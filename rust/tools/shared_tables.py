@@ -118,6 +118,12 @@ def ct_slurm():
         text(vocab.OUTSIDE_SLURM),
         "The state and QoS of a GPU a process outside any job uses.",
     )
+    out += const(
+        "PAST",
+        "&str",
+        text(vocab.PAST),
+        "What a list of the past calls a `QoS` or a partition the site no longer has.",
+    )
     out += const("GPU_GENERATIONS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(models)}, // {ALLOWED}\n" for _, models in vocab._GPU_GENERATIONS) + "]",  # noqa: SLF001
                  "NVIDIA's generations, the oldest first, the models of each in order.")  # fmt: skip
     out += const("GPU_LOOKUP", "&[&str]", "&[\n    " + texts(vocab._GPU_LOOKUP)[2:-1] + f", // {ALLOWED}\n]",  # noqa: SLF001

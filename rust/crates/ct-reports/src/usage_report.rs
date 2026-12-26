@@ -66,8 +66,9 @@ const DAY_KEY: &str = "gpu-day";
 const DISK_KEY: &str = "disk-day";
 const WEEK_KEY: &str = "gpu-week";
 const MONTH_KEY: &str = "gpu-month";
-/// How far back an earlier pin of a family is looked for.
-const PIN_LOOKBACK: f64 = 31.0 * 86400.0;
+/// How far back the newest of each family is looked for: a monthly one stands for 31 days, and one
+/// that was missed for as long again.
+const PIN_LOOKBACK: f64 = 70.0 * 86400.0;
 /// The most a run spends on Slack: half its unit's time, so one that hangs leaves the run time to
 /// write its state.
 const SLACK_BUDGET: Duration = Duration::from_secs(600);
