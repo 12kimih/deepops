@@ -58,6 +58,10 @@ pub const PROGRAMS: &[Program] = &[
         main: |arguments| package_copies::main(&arguments),
     },
     Program {
+        name: unix_http::NAME,
+        main: |arguments| unix_http::main(&arguments),
+    },
+    Program {
         name: "units_kept",
         main: |arguments| units_kept::main(&arguments),
     },

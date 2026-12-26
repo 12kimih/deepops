@@ -83,7 +83,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from . import dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
+from . import accounts, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
 from .config import ConfigError
 from .procfs import read as _read
 
@@ -218,10 +218,8 @@ def is_ide(p, home):
     """Whether P is an editor's or a notebook's server: its executable inside one of
     IDE_DIRS of HOME (the exe link's path, which a program cannot rename), or Jupyter's
     command."""
-    if home and p.exe:
-        roots = {os.path.join(h, d) + "/" for h in (home, os.path.realpath(home)) for d in IDE_DIRS}
-        if any(p.exe.startswith(r) for r in roots):
-            return True
+    if home and accounts.in_home(p.exe, home, IDE_DIRS):
+        return True
     return any(JUPYTER.search(a) for a in p.argv[:3])
 
 

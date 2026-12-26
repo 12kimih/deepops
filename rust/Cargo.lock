@@ -368,6 +368,7 @@ name = "ct-walk"
 version = "0.0.0"
 dependencies = [
  "ct-prom",
+ "ct-sys",
  "ct-text",
  "nix",
 ]

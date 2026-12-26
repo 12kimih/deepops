@@ -15,6 +15,12 @@ pub fn records(slurm: &Slurm, job_id: &str) -> Result<Vec<Json>, Error> {
     Ok(slurm.load_some(Kind::Jobs, &[job_id])?.records().to_vec())
 }
 
+/// The same, each with the GPUs it holds.
+pub fn records_in_detail(slurm: &Slurm, job_id: &str) -> Result<Vec<Json>, Error> {
+    let reply = slurm.load_some(Kind::JobsDetail, &[job_id])?;
+    Ok(reply.records().to_vec())
+}
+
 /// The record whose own id this is.
 pub fn with_id<'a>(job_id: &str, jobs: &'a [Json]) -> Option<&'a Json> {
     jobs.iter().find(|job| job.get("job_id").repr() == job_id)

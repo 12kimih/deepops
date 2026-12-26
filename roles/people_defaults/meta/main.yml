@@ -6,5 +6,6 @@ galaxy_info:
   description: The people roster and the account settings its roles share
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-dependencies:
-  - role: deploy_defaults  # cluster_user_stale_days
+# Reads cluster_user_stale_days of deploy_defaults, which the role that uses this one
+# names (docs/deepops/ansible.md, What a task costs the controller).
+dependencies: []

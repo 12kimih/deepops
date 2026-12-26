@@ -98,21 +98,23 @@ def main(argv=None):
         print(f"directory-shadow-mirror: {e}", file=sys.stderr)
         return 2
     common = ["-Q", "-Y", "EXTERNAL", "-H", cfg["uri"]]
+    asked = "ldapsearch"  # what failed, where the error itself does not say (a program not there)
     try:
         found = proc.run(
-            ["ldapsearch", "-LLL", "-o", "ldif-wrap=no", *common, "-s", "one",
+            [asked, "-LLL", "-o", "ldif-wrap=no", *common, "-s", "one",
              "-b", f"ou=people,{cfg['suffix']}", "(uid=*)", "uid", "userPassword"],
             timeout=TIMEOUT, capture_output=True, text=True,
         ).stdout  # fmt: skip
+        asked = SHADOW
         todo = changes(cfg["logins"], shadow_passwords(SHADOW.read_text()), directory_passwords(found))
         if todo:
-            proc.run(["ldapmodify", *common], timeout=TIMEOUT, capture_output=True, text=True,
+            asked = "ldapmodify"
+            proc.run([asked, *common], timeout=TIMEOUT, capture_output=True, text=True,
                      input=ldif(todo, cfg["suffix"]))  # fmt: skip
     except (proc.CalledProcessError, proc.TimeoutExpired, OSError) as e:
         # Its command line holds no hash; its input and output might.
         why = f"exit {e.returncode}" if isinstance(e, proc.CalledProcessError) else type(e).__name__
-        command = e.cmd[0] if hasattr(e, "cmd") else SHADOW
-        print(f"directory-shadow-mirror: {command}: {why}", file=sys.stderr)
+        print(f"directory-shadow-mirror: {asked}: {why}", file=sys.stderr)
         return 1
     for login, password in todo:
         print(f"{login}: {'the password set' if password else 'no password'} in the directory")

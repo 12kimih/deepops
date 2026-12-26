@@ -10,6 +10,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import json
+import os
 
 import world
 
@@ -38,6 +39,17 @@ def manager(uid, unit="init.scope"):
     return f"0::/user.slice/user-{uid}.slice/user@{uid}.service/{unit}"
 
 
+def mountinfo(mounts):
+    """A /proc/PID/mountinfo of {mount ID: ("MAJ:MIN", mount point)}."""
+    told = {" ": "\\040", "\t": "\\011", "\\": "\\134"}
+    return "".join(f"{n} 1 {device} / {''.join(told.get(c, c) for c in point)} rw,relatime shared:1 - xfs /dev/x rw\n"
+                   for n, (device, point) in mounts.items())  # fmt: skip
+
+
+# What a process of a made-up host sees mounted; a longer path has the higher number.
+MOUNTS = {20: ("8:1", "/"), 21: ("0:5", "/dev"), 22: ("0:21", "/proc"), 23: ("8:16", "/run/disk")}
+
+
 class Host:
     def __init__(self, uptime=UPTIME):
         self.uptime = uptime
@@ -45,7 +57,7 @@ class Host:
             "uptime": uptime,
             "mounts": {"/etc": "etc", "/proc": "proc", "/sys": "sys", "/run": "run", "/var": "var"},
             "dirs": ["proc/net", "sys/fs/cgroup", "run/prom", "var/lib", "var/log"],
-            "links": {}, "modes": {}, "processes": [], "programs": {}, "series": {}, "sockets": {}, "udp": {},
+            "links": {}, "modes": {}, "processes": [], "programs": {}, "series": {}, "sockets": {}, "udp": {}, "dead": [],
         }  # fmt: skip
         self.files = {
             "etc/passwd": ACCOUNTS,
@@ -73,9 +85,11 @@ class Host:
         return pid
 
     def process(self, pid, uid=2001, comm="python", cgroup=None, state="S", ppid=1, tty=0, session=None, cpu=0,
-                age=6000.0, start=None, exe=None, argv=None, cwd=None, fds=(), io=None, ids=None, task=None):  # fmt: skip
+                age=6000.0, start=None, exe=None, argv=None, cwd=None, fds=(), io=None, ids=None, task=None,
+                mounts=MOUNTS):  # fmt: skip
         """The files /proc/PID has; the key ("pid:start") a rule knows it by. TASK: {tid:
-        (state, stack)} of its threads."""
+        (state, stack)} of its threads. FDS: where each descriptor leads, (path, "file") for
+        one that is no directory; each on the mount of MOUNTS its path is under."""
         d = f"proc/{pid}"
         start = int((self.uptime - age) * TICKS) if start is None else start
         rest = [state, ppid, pid, pid if session is None else session, tty, -1, 0, 0, 0, 0, 0, int(cpu * TICKS), 0, 0,
@@ -96,7 +110,18 @@ class Host:
             self.link(f"{d}/cwd", cwd)
         self.spec["dirs"].append(f"{d}/fd")
         for number, target in enumerate(fds):
+            target, kind = (target, "directory") if isinstance(target, str) else target
             self.link(f"{d}/fd/{number}", target)
+            above = [
+                m for m, (_, point) in mounts.items() if f"{target}/".startswith(f"{point.rstrip('/')}/")
+            ]
+            flags = os.O_DIRECTORY if kind == "directory" else os.O_APPEND
+            self.put(
+                f"{d}/fdinfo/{number}",
+                f"pos:\t0\nflags:\t0{flags:o}\nmnt_id:\t{max(above, default=9)}\nino:\t1\n",
+            )
+        if cwd or fds:
+            self.put(f"{d}/mountinfo", mountinfo(mounts))
         if io is not None:
             self.put(f"{d}/io", f"rchar: 1\nwchar: 1\nread_bytes: {io}\nwrite_bytes: 0\n")
         for tid, (how, stack) in (task or {}).items():
@@ -113,6 +138,11 @@ class Host:
         self.put(f"proc/{pid}/comm", comm + "\n")
         self.put(f"proc/{pid}/stat", f"{pid} ({comm}) {state} 2 0 0 0 -1 2129984 0 0\n")
         self.put(f"proc/{pid}/stack", stack)
+
+    def dead(self, path):
+        """A filesystem at PATH, as the program sees it, that takes questions and never answers."""
+        self.spec["dirs"].append(path.lstrip("/"))
+        self.spec["dead"].append(path)
 
     def changes(self, path, *texts):
         """The file PATH says each of TEXTS in turn, one a reading."""

@@ -205,6 +205,27 @@ def cases():
                 h.spec["sockets"][f"proc/{pid}/root/tmp/t.sock"] = [{"asked": "GET /localapi/v0/serve-config", "body": json.dumps(more["serve"])}, {"asked": "GET", "body": "null"}]
             out.add(f"a tailscaled with {name}, on enforce", config(h, tunnel_mode="enforce"))
             out.add(f"a tailscaled with {name}, on enforce, said to nobody", h, unread=True)
+    # On a filesystem that never answers a child of the run waits in the kernel, and is left.
+    h = Host()
+    h.dead("/proc/800/root/away")
+    tailscaled(h, 800, argv=("--socket=/away/t.sock",))
+    out.add("a tailscaled on a filesystem that does not answer", config(h, tunnel_mode="report"))
+
+    def left(whose, *more, uid=0):
+        """A tailscaled that shares nothing, and children an earlier run may have left."""
+        h = Host()
+        tailscaled(h, 800, {}, {}, argv=("-socket", "/tmp/t.sock"))
+        for pid, one in enumerate((whose, *more), 900):
+            h.process(pid, uid=uid, comm="python3", argv=["python3", "x", "GET", "/", "5", "--for", one], cgroup="0::/system.slice/x.service")
+        return config(h)
+
+    start = Host().key(800).split(":")[1]
+    out.add("a child left for this tailscaled", left(f"2001:800:{start}"))
+    out.add("a child left for one before it", left(f"2001:800:{int(start) - 1}"))
+    out.add("words of somebody else's", left(f"2001:800:{start}", uid=2002))
+    out.add("three children left for the user's", left(*(f"2001:{n}:1" for n in range(3))))
+    out.add("four children left for the user's", left(*(f"2001:{n}:1" for n in range(4))))
+    out.add("four children left for another's", left(*(f"2002:{n}:1" for n in range(4))))
     for argv, path in ((("--state=x",), "/var/run/tailscale/tailscaled.sock"), (("--socket=/a",), "/a"), (("--socketx=/d",), "/var/run/tailscale/tailscaled.sock"), (("--socket",), "/var/run/tailscale/tailscaled.sock"),
                        (("--socket=run/r.sock",), "/home/user1/run/r.sock"), (("socket=/a", "-socket", "/b"), "/b"), (("--socket=" + "/long" * 25,), "/long" * 25)):
         h = Host()
@@ -227,6 +248,11 @@ def cases():
 
 
 BREAKS = [
+    ("egress_metrics", "if whose in left or ", "if "),
+    ("egress_metrics", ">= MOST_WAITING", "> MOST_WAITING"),
+    ("egress_metrics", "one.startswith(f\"{uid}:\")", "True"),
+    ("egress_metrics", "if ours and procfs.uid(procfs.read(f\"{proc_root}/{pid}/status\")) == os.getuid():", "if ours:"),
+    ("unix_http", "if child.returncode or not newline:", "if not newline:"),
     ("egress_metrics", "if proto == \"tcp\" and state != TCP_LISTEN:", "if False:"),
     ("egress_metrics", "or ephemeral[0] <= port <= ephemeral[1]", ""),
     ("egress_metrics", "if name.startswith(\"rejected_\"):", "if True:"),

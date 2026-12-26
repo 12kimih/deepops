@@ -1115,6 +1115,17 @@ def left_behind(out):
     h = Host()
     h.program("loginctl", "")
     out.add("left: nobody on the host", config(h, login_leftovers=leftovers()))
+    # A home on a filesystem that does not answer: its editor's server is one by the home's name.
+    h = Host()
+    h.dead("/run/dead")
+    h.put("etc/passwd", h.files["etc/passwd"] + "away:x:2009:2009::/run/dead/away:/bin/bash\n")
+    h.program("loginctl", "")
+    keys = [
+        h.process(970 + n, uid=2009, comm="node", cgroup=login(2009), exe=exe, cwd="/run/dead")
+        for n, exe in enumerate(("/run/dead/away/.vscode-server/node", "/run/dead/other/.vscode-server/node"))
+    ]
+    remembered(h, keys, seen_ago=13 * HOUR, busy_ago=13 * HOUR, uids=(2009,))
+    out.add("left: a home on a filesystem that does not answer", config(h, login_leftovers=leftovers()))
 
 
 def left_behind_ended(out):
@@ -1244,7 +1255,12 @@ def loads(out):
         "a du with a file open",
         lambda h: (
             h.put("run/data/file", ""),
-            h.process(900, comm="du", exe="/usr/bin/du", fds=("/run/data/file", "/run/data/gone")),
+            h.process(
+                900,
+                comm="du",
+                exe="/usr/bin/du",
+                fds=(("/run/data/file", "file"), ("/run/data/gone", "file")),
+            ),
         ),
         mounts=shared,
     )
@@ -1259,6 +1275,11 @@ def loads(out):
         mounts=shared,
     )
     host("no shared storage", du, mounts="")
+    host(
+        "a du on a filesystem that does not answer",
+        lambda h: (h.dead("/run/dead"), du(h, where="/run/dead/x")),
+        mounts="srv:/x /run/dead nfs4 rw 0 0\n",
+    )
     host("its own seconds", lambda h: du(h, age=8), mounts=shared, size_seconds=7.5)
     host("off", du, {"tree-size": "off"}, mounts=shared, state={"900:1": {"since": 1, "last": NOW}})
 
@@ -1469,6 +1490,7 @@ BREAKS = [
     ("login_leftovers", "return day if day and day <= today else None", "return day if day and day < today else None"),
     ("login_load", "unescape_mount(fields[1])", "fields[1].replace(\"\\\\040\", \" \")"),
     ("host_evidence", " + count.get(\"hugetlb\", 0)", ""),
+    ("login_load", "if said and said[0] & os.O_DIRECTORY:", "if said:"),
     ("login_load", "count <= ALLOWED", "count < ALLOWED"),
     ("login_load", "if now - before.get(\"last\", 0) <= GAP else now", ""),
     ("login_load", "if p.tty == 0 and OWN_SERVICE.search(p.cgroup):", "if OWN_SERVICE.search(p.cgroup):"),

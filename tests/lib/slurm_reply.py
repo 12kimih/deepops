@@ -41,11 +41,22 @@ def partitions_reply(*partitions):
     return json.dumps(dict(json.loads(PARTITIONS.read_text()), partitions=list(partitions)))
 
 
-def job_reply(job_id, *state, user=None):
+def holding(gpus, start=0, resumed=0):
+    """The fields of a job started at START and last RESUMED then (0: never), that holds
+    GPUS ({host: [index, ...]})."""
+    return {
+        "nodes": ",".join(gpus),
+        "gres_detail": [f"gpu:a10:{len(i)}(IDX:{','.join(map(str, i))})" for i in gpus.values()],
+        "start_time": value(start),
+        "suspend_time": value(resumed),
+    }
+
+
+def job_reply(job_id, *state, user=None, **more):
     """The reply naming JOB_ID in STATE (job_state flags, e.g. "CANCELLED", "COMPLETING"),
-    USER's when given (the fixture's own user otherwise); no state at all: a reply without
-    its record."""
-    return reply([record(job_id, *state, **({"user_name": user} if user else {}))] if state else [])
+    USER's when given (the fixture's own user otherwise), with the fields MORE (holding);
+    no state at all: a reply without its record."""
+    return reply([record(job_id, *state, **({"user_name": user} if user else {}), **more)] if state else [])
 
 
 class Controller:
@@ -74,8 +85,8 @@ class Controller:
         self.calls.append(cmd)
         if cmd == ("scontrol", "show", "config"):
             return self.config
-        if cmd[:5] == ("scontrol", "--all", "--json", "show", "jobs"):
-            return reply(self.selected(cmd[5].split("_")[0].split("+")[0]))
+        if cmd[-3:-1] == ("show", "jobs"):
+            return reply(self.selected(cmd[-1].split("_")[0].split("+")[0]))
         if cmd[:2] == ("scontrol", "update"):
             for j in self.selected(cmd[2].partition("=")[2]):
                 j["admin_comment"] = cmd[3].partition("=")[2]

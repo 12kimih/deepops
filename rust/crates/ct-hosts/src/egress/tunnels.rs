@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use ct_sys::{output, procfs};
 use ct_text::Json;
 use ct_text::json::{self, Map};
 use ct_text::text::partition;
+use nix::unistd::getuid;
 use regex::Regex;
 
 use super::policy::User;
@@ -17,7 +18,7 @@ use super::{Config, NAME, ended_labels};
 use crate::fixed;
 use crate::forbidden::{self, Item, Judged, Labels, Refusal, Stat};
 use crate::host::{self, base};
-use crate::unix_http::{self, Request};
+use crate::unix_http::{self, Reply, Request};
 
 pub(super) const RULE: &str = "tunnel";
 /// Programs whose script names the tool (node lt, python3 pagekite.py).
@@ -81,6 +82,45 @@ impl Share {
 const SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 const LOCALAPI_HOST: &str = "local-tailscaled.sock";
 const LOCALAPI_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Of each person's programs, the time of a run's asks and the children that may still wait in
+/// the kernel: past either no more are asked, and each counts as silent. A person who runs many
+/// on a filesystem that never answers costs a run so much and no more, and others' programs
+/// nothing.
+const ASK_TIME: Duration = Duration::from_secs(10);
+const MOST_WAITING: usize = 4;
+
+/// What this run's asks of each user's programs took so far.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Spent(Arc<Mutex<BTreeMap<i64, Duration>>>);
+
+impl Spent {
+    fn is_over(&self, uid: i64) -> bool {
+        let spent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        spent.get(&uid).is_some_and(|time| *time >= ASK_TIME)
+    }
+
+    fn add(&self, uid: i64, time: Duration) {
+        let mut spent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = spent.entry(uid).or_default();
+        *own = own.saturating_add(time);
+    }
+}
+
+/// The tailscaleds ("uid:pid:start") that a child of ours still waits for in the kernel, of this
+/// run or an earlier one: their sockets are on a filesystem that does not answer. By /proc alone:
+/// a child is of this account and ends its words with whose it is.
+pub(super) fn waiting(proc_root: &Path) -> Vec<String> {
+    let of = |pid| {
+        let words = host::of(proc_root, pid, "cmdline")?;
+        let mut words = words.trim_end_matches('\0').rsplit('\0');
+        let whose = words.next()?.to_owned();
+        words.next().filter(|word| *word == unix_http::FOR)?;
+        let uid = procfs::uid(&host::of(proc_root, pid, "status")?)?;
+        (uid == i64::from(getuid().as_raw())).then_some(whose)
+    };
+    host::pids(proc_root).into_iter().filter_map(of).collect()
+}
 
 /// A user's process.
 #[derive(Debug, Clone)]
@@ -233,7 +273,7 @@ impl Person {
     /// Whether this tailscaled shares, asked at its socket as the process sees it (its own
     /// mounts: a job's private /tmp). One whose configuration cannot be read is held to: a
     /// person can hide a socket, not make a share safe.
-    fn shares(&self, share: Share, proc_root: &Path) -> bool {
+    fn shares(&self, share: Share, spent: &Spent, proc_root: &Path) -> bool {
         let own = proc_root.join(self.pid.to_string());
         let mut socket = socket_of(&self.argv).to_owned();
         if !socket.starts_with('/') {
@@ -249,11 +289,35 @@ impl Person {
             timeout: LOCALAPI_TIMEOUT,
         };
         let path = format!("{}/root{socket}", own.display());
-        let Ok(reply) = unix_http::call(Path::new(&path), request) else {
+        let Some(reply) = self.asked(Path::new(&path), request, spent, proc_root) else {
             return true;
         };
         let text = String::from_utf8(reply.body).unwrap_or_default();
         json::parse(&text).map_or(true, |answer| reply.status != 200 || share.is_in(&answer))
+    }
+}
+
+impl Person {
+    /// What this tailscaled answers. One that a child still waits for is not asked again.
+    fn asked(
+        &self,
+        path: &Path,
+        request: Request<'_>,
+        spent: &Spent,
+        proc_root: &Path,
+    ) -> Option<Reply> {
+        let stat = host::of(proc_root, self.pid, "stat")?;
+        let theirs = format!("{}:", self.uid);
+        let whose = format!("{theirs}{}:{}", self.pid, Stat::new(&stat)?.start());
+        let left = waiting(proc_root);
+        let many = left.iter().filter(|one| one.starts_with(&theirs)).count() >= MOST_WAITING;
+        if left.contains(&whose) || many || spent.is_over(self.uid) {
+            return None;
+        }
+        let began = Instant::now();
+        let reply = unix_http::ask(path, request, &whose);
+        spent.add(self.uid, began.elapsed());
+        reply.ok()
     }
 }
 
@@ -266,7 +330,7 @@ pub(super) fn hits(person: &Person, config: &Config, proc_root: &Path) -> Vec<Hi
     if person.names.contains("tailscaled") {
         for share in Share::ALL {
             let watched = config.programs.iter().any(|own| own == share.program());
-            if watched && person.shares(share, proc_root) {
+            if watched && person.shares(share, &config.spent, proc_root) {
                 found.push(share.program());
             }
         }

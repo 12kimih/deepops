@@ -3,9 +3,10 @@ idle, people holding the shared disk while others wait).
 
     track(ids, state, now, forget, stale, back=0, held=None)  each record: since, seen
     cancel_due(record, now, after)                            it is cancelled this run
-    cancel(job_id, rule_id, failures, run, label=None, user=None)
-                                                              find it, check whose it is, mark it,
-                                                              cancel it, read it back
+    cancel(job_id, rule_id, failures, run, label=None, user=None, same=None)
+                                                              find it, check whose it is and that
+                                                              it is as judged, mark it, look once
+                                                              more, cancel it, read it back
 
 A record (a job, or a person on a disk) enters a rule when its condition first holds
 (since) and is cancelled in the run that finds AFTER passed since then. Nothing else
@@ -28,8 +29,7 @@ _job_signal). Python 3.9 or newer, standard library only.
 """
 
 from . import slurm
-from .slurm import Failed
-from .vocab import job_holds, rule_cancel_comment
+from .vocab import job_holds, rule_cancel_comment, rule_cancelled
 
 
 def track(ids, state, now, forget, stale, back=0, held=None):
@@ -71,51 +71,96 @@ def at(record, after):
     return record["since"] + after
 
 
-def cancel(job_id, rule_id, failures, run, label=None, user=None):
+def _look(job_id, run, label, user, same):
+    """(record, go) of the job JOB_ID as Slurm has it now: GO false for one a cancel leaves
+    alone, since it no longer runs or SAME says it is not what was judged. slurm.Error when it
+    is not the job meant, or a cancel of it would end others."""
+    job = slurm.with_id(job_id, slurm.job_records(job_id, run, "jobs_detail" if same else "jobs"))
+    if job is None:
+        raise slurm.NotOneJob("Slurm has no record of it")
+    if label is not None and slurm.job_label(job) != label:
+        raise slurm.NotOneJob(f"it is {slurm.job_label(job)} now, not {label}")
+    if user is not None and job.get("user_name") != user:
+        raise slurm.NotOneJob(f"it is {job.get('user_name') or 'nobody'}'s, not {user}'s")
+    slurm.address(job)  # refuses the record of tasks not started
+    if not {"RUNNING", "SUSPENDED"} & set(job["job_state"]) or (same and not same(job)):
+        return job, False
+    more = slurm.cancel_takes(job, run)
+    if more:
+        raise slurm.NotOneJob(f"Slurm would end {', '.join(more)} of the same heterogeneous job with it")
+    return job, True
+
+
+def _unmark(job, failures, run):
+    """Take the mark of a cancel that was not made off the job of the record JOB: with it,
+    its owner's own cancel of the job later would go untold (job_notice). What an
+    administrator had written there before is put back, never an earlier cancel's mark."""
+    before = job.get("admin_comment") or ""
+    try:
+        slurm.comment(job, "" if rule_cancelled(before) else before, run)
+    except slurm.Error as e:
+        failures.append(f"taking the mark of a cancel off {job['job_id']}: {e}")
+
+
+def cancel(job_id, rule_id, failures, run, label=None, user=None, same=None):
     """Mark the job whose own id is JOB_ID as cancelled under RULE_ID, then cancel it,
     through RUN (cluster_tools.slurm.run, the caller's). It is named to Slurm by its record
     (slurm.address), read here just before: nothing is done, and FAILURES says so, when
     Slurm does not answer, has no record of it, names it other than LABEL (slurm.job_label,
     when the caller knows it), says it is not USER's (the person the rule judged: a job id
     taken from a measure may be another job's after Slurm's ids start again) or would end
-    other jobs with it. One that no longer runs is
-    left alone. A mark that fails is said and the cancel goes on: the rule acts either way.
-    Whether this cancel ended it: Slurm's record of it says CANCELLED afterwards. One that
-    had ended by itself is not; one still holding its allocation, or whose record cannot
-    be read, is said in FAILURES."""
+    other jobs with it. One that no longer runs is left alone, and so is one that SAME,
+    called with its record (its GPUs in it), says is not as it was judged: a job requeued
+    has the same id, label and person.
+
+    The record is read once more after the mark, right before the scancel: a slurmctld slow
+    to take the mark leaves the job time to change. A mark that fails is said and the cancel
+    goes on: the rule acts either way.
+
+    True once Slurm's record of it says CANCELLED, whatever scancel said: one that timed out
+    may have reached slurmctld. False when it was not cancelled: one that had ended by
+    itself, and one still holding its allocation, which is said in FAILURES. None when
+    nobody can tell, which is said too: scancel was asked and the record cannot be read."""
     try:
-        job = slurm.with_id(job_id, slurm.job_records(job_id, run))
-        if job is None:
-            raise slurm.NotOneJob("Slurm has no record of it")
-        if label is not None and slurm.job_label(job) != label:
-            raise slurm.NotOneJob(f"it is {slurm.job_label(job)} now, not {label}")
-        if user is not None and job.get("user_name") != user:
-            raise slurm.NotOneJob(f"it is {job.get('user_name') or 'nobody'}'s, not {user}'s")
-        slurm.address(job)  # refuses the record of tasks not started
-        if not {"RUNNING", "SUSPENDED"} & set(job["job_state"]):
-            return False
-        more = slurm.cancel_takes(job, run)
-        if more:
-            raise slurm.NotOneJob(f"Slurm would end {', '.join(more)} of the same heterogeneous job with it")
+        job, go = _look(job_id, run, label, user, same)
     except slurm.Error as e:
         failures.append(f"{job_id} is not cancelled: {e}")
         return False
+    if not go:
+        return False
     try:
         slurm.comment(job, rule_cancel_comment(rule_id), run)
-    except Failed as e:
+    except slurm.Error as e:
         failures.append(f"marking {job_id} before its cancel: {e}")
     try:
-        slurm.cancel([job], run)
-    except Failed as e:
-        failures.append(f"scancel {job_id}: {e}")
-        return False
-    try:
-        state = (slurm.with_id(job_id, slurm.job_records(job_id, run)) or {}).get("job_state") or []
+        now, go = _look(job_id, run, label, user, same)
     except slurm.Error as e:
-        failures.append(f"reading {job_id} after its scancel, so it is not counted as cancelled: {e}")
+        failures.append(f"{job_id} is not cancelled: {e}")
+        _unmark(job, failures, run)
         return False
-    if "CANCELLED" in state:
+    if not go:
+        # One that ended keeps the mark: its end notice is made already, and nobody reads it.
+        if job_holds(now["job_state"]) or "PENDING" in now["job_state"]:
+            _unmark(job, failures, run)
+        return False
+    refused = ""
+    try:
+        slurm.cancel([now], run)
+    except slurm.Error as e:
+        refused = f"scancel {job_id}: {e}"
+    try:
+        # Slurm forgets no job this soon after its end (MinJobAge): no record is no answer.
+        after = slurm.with_id(job_id, slurm.job_records(job_id, run))
+        if after is None:
+            raise slurm.NotOneJob("Slurm has no record of it")
+    except slurm.Error as e:
+        failures += [refused] if refused else []
+        failures.append(f"reading {job_id} after its scancel, so it is not counted as cancelled: {e}")
+        return None
+    if "CANCELLED" in after["job_state"]:
         return True
-    if job_holds(state):
-        failures.append(f"scancel {job_id} exited 0 and the job is {'+'.join(state)}")
+    if job_holds(after["job_state"]):
+        state = "+".join(after["job_state"])
+        failures.append(refused or f"scancel {job_id} exited 0 and the job is {state}")
+        _unmark(job, failures, run)
     return False

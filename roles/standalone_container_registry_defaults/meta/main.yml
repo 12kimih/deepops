@@ -1,6 +1,8 @@
 ---
-dependencies:
-  - role: deploy_defaults  # deepops_component_registry, deepops_component_removals (its hosts)
+# Reads deepops_component_registry, deepops_component_removals of deploy_defaults, which
+# the role that uses this one names (docs/deepops/ansible.md, What a task costs the
+# controller).
+dependencies: []
 
 galaxy_info:
   namespace: deepops
