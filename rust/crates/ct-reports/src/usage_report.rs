@@ -9,6 +9,7 @@
 //! the administrators' record has the notices.
 
 mod alerts;
+mod begun;
 mod config;
 mod day;
 mod disk;

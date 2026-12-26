@@ -565,8 +565,8 @@ looks at a job it judged never to run no more (priority 0), so a good job judged
 `slurm.conf` wrong for a moment would wait for good: it is asked to judge the job anew
 (`slurm.judge_again`, an update of the job that changes nothing), and the run ten minutes
 or more later cancels only what it judged so again. A job back in the queue is told nobody
-and counted (`slurm_usage_report_jobs_rejudged_total`): many at once mean a `slurm.conf`
-that was wrong for a while.
+and counted (`slurm_usage_report_jobs_rejudged_total`): more than five within an hour mean a
+`slurm.conf` that was wrong for a while, and warn the administrators (`SlurmJobsRejudgedMany`).
 
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
@@ -961,10 +961,12 @@ nothing is cancelled and nobody told: the unit's journal says once per job what 
 have been. The day message names them either way. A run makes its cancels
 first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20
 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
-unit's journal on every cluster. Each cancel is in the state file before its `scancel`
-and out of it before its DM: a run killed between the two leaves it to the next, which
-asks Slurm (its accounting once Slurm forgot the job) whether the rule's cancel went and
-tells the owner then, once. Each run writes its last success
+unit's journal on every cluster. Each cancel, the I/O rule's and the alerts' too, is in
+the run's state file before its `scancel` and out of it before its DM: a run killed between
+the two leaves it to the next, which asks Slurm (its accounting once Slurm forgot the job)
+whether the rule's cancel went and tells the owner then, once. Whether a login process was
+ended only its own run knows: one killed before it wrote that down leaves a line in the
+journal and no DM. Each run writes its last success
 (`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
 
 Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`

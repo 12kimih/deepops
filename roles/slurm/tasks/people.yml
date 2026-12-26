@@ -1,0 +1,26 @@
+---
+# What the role has of the people roster, whole (playbooks/slurm-cluster/slurm-people.yml,
+# for playbooks/roster.yml): the associations, and who may log in to a node. The same task
+# files the role's own run includes, without its walk through everything else on every
+# host: that took two minutes of an account change (2026-12-26).
+# tests/people/test_people_tag.py finds a task of the role that reads the roster and is in
+# none of them.
+- name: Converge Slurm accounting
+  ansible.builtin.include_tasks:
+    file: accounting.yml
+    apply:
+      tags: [people]
+  vars:
+    slurm_accounting_new_qos_only: false
+  when:
+    - slurm_accounting_file | length > 0
+    - is_cluster_primary
+  tags: [people]
+
+- name: List who may log in to a node without a job
+  ansible.builtin.include_tasks:
+    file: localusers.yml
+    apply:
+      tags: [people]
+  when: is_compute
+  tags: [people]

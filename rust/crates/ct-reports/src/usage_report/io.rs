@@ -21,6 +21,7 @@ use ct_text::number::{round_to, truncate};
 use ct_usage::io_report::{Cancelled, Judged, Person, Report, Source, Targets, What, percent};
 use indexmap::IndexMap;
 
+use super::begun::{self, Begun};
 use super::kept::Kept;
 use super::logins;
 use super::{RECENT, Reports, joined, journal, moment, went_on};
@@ -115,6 +116,54 @@ struct Holder<'p> {
     is_due: bool,
 }
 
+/// What the runs of the rule keep between them.
+struct State {
+    file: Kept,
+    /// The member IDs looked up.
+    users: Map,
+    /// The disks whose load was heavy lately, for the hour's line.
+    recent: Map,
+    /// Since when each holder holds a disk.
+    holders: Map,
+    cancelled: Map,
+    begun: Map,
+    /// What each login process had moved at the last run.
+    processes: Map,
+    /// What a cancel on report only would have taken, and the day the list of it is of.
+    would: Map,
+    day: Map,
+}
+
+impl State {
+    fn read(mut file: Kept) -> Self {
+        State {
+            users: file.take("users"),
+            recent: file.take("recent"),
+            holders: file.take("holders"),
+            cancelled: file.take("cancelled"),
+            begun: begun::of(&mut file),
+            processes: file.take("procs"),
+            would: file.take("would"),
+            day: file.take("would_day"),
+            file,
+        }
+    }
+
+    fn save(&self) -> Result<(), Failure> {
+        let map = |map: &Map| Json::Map(map.clone());
+        self.file.save_as([
+            ("users", map(&self.users)),
+            ("recent", map(&self.recent)),
+            ("holders", map(&self.holders)),
+            ("cancelled", map(&self.cancelled)),
+            ("begun", map(&self.begun)),
+            ("procs", map(&self.processes)),
+            ("would", map(&self.would)),
+            ("would_day", map(&self.day)),
+        ])
+    }
+}
+
 /// What a run knows of the disks.
 struct Seen<'p> {
     report: &'p Report,
@@ -148,20 +197,19 @@ impl Reports<'_> {
         }
     }
 
-    /// Cancels a job, or ends a login process of this host; whether it went.
+    /// Cancels a job, or ends a login process of this host.
     fn take(
         &self,
         source: &Source,
         person: &Person,
         failures: &mut Vec<String>,
-    ) -> Result<bool, Failure> {
+    ) -> Result<Outcome, Failure> {
         self.mode_of_source(source)
             .require(&format!("cancel {}", source.id()))?;
-        match &source.what {
+        Ok(match &source.what {
             What::Job(job) => {
                 let target = Target::of(job, &person.user);
-                let done = ladder::cancel(self.slurm, target, RULE, failures);
-                Ok(done == Outcome::Cancelled)
+                ladder::cancel(self.slurm, target, RULE, failures)
             }
             What::Process { key, pid, comm, .. } => {
                 let what = format!("{}'s process {pid} ({comm})", person.user);
@@ -170,14 +218,14 @@ impl Reports<'_> {
                     None => Ok(false),
                 };
                 match ended {
-                    Ok(true) => return Ok(true),
+                    Ok(true) => return Ok(Outcome::Cancelled),
                     Ok(false) => failures.push(format!("ending {what}: still there after SIGKILL")),
                     Err(why) => failures.push(format!("ending {what}: {why}")),
                 }
-                Ok(false)
+                Outcome::Left
             }
-            What::Login { .. } | What::Node => Ok(false),
-        }
+            What::Login { .. } | What::Node => Outcome::Left,
+        })
     }
 
     /// The jobs of the holders that Slurm runs no more: a cancel of one would say the rule ended
@@ -219,14 +267,24 @@ impl Reports<'_> {
             None,
         )?;
         let mut slack = self.client();
-        let mut kept = Kept::beside(self, "io.json");
-        let mut users = kept.take("users");
-        let (mut clocks, mut cancelled) = (kept.take("holders"), kept.take("cancelled"));
-        cancelled.retain(|_, record| now - record.get("t").as_float().unwrap_or(0.0) < RECENT);
-        let mut processes = kept.take("procs");
+        let mut state = State::read(Kept::beside(self, "io.json"));
+        let recent = |record: &Json| now - record.get("t").as_float().unwrap_or(0.0) < RECENT;
+        state.cancelled.retain(|_, record| recent(record));
+        let is_preview = self.asked.is_preview();
+        let mut failures = Vec::new();
+        // What a run that was killed cancelled is told now, and in the hour's record.
+        let late = if is_preview {
+            Vec::new()
+        } else {
+            self.left_over(&mut state.begun, now, &mut failures)
+        };
+        for (key, record) in &late {
+            let record = Json::Map(begun::as_cancelled(record));
+            state.cancelled.insert(key.as_str(), record);
+        }
         // Everyone who held a mount within the window: a holder first sampled in the run of their
         // cancel would have no figure in it.
-        logins::name(&mut report.people, &rule.login_host, &mut processes);
+        logins::name(&mut report.people, &rule.login_host, &mut state.processes);
         let report = report;
         let holding: Vec<&Person> = report.people.iter().filter(|person| person.now).collect();
         let held: BTreeMap<String, f64> = holding
@@ -237,9 +295,8 @@ impl Reports<'_> {
             forget: window,
             stale: window,
         };
-        ladder::track(&held, &mut clocks, now, memory, Clock::AddedUp);
-        let mut failures = Vec::new();
-        let mut gone: BTreeSet<String> = cancelled.keys().map(str::to_owned).collect();
+        ladder::track(&held, &mut state.holders, now, memory, Clock::AddedUp);
+        let mut gone: BTreeSet<String> = state.cancelled.keys().map(str::to_owned).collect();
         let mut cancels = after > 0.0;
         if cancels && !holding.is_empty() {
             match self.ended(&holding) {
@@ -268,7 +325,8 @@ impl Reports<'_> {
             } else {
                 Targets::default()
             };
-            let since = clocks
+            let since = state
+                .holders
                 .get(&person.key())
                 .unwrap_or(&Json::Null)
                 .get("since");
@@ -322,32 +380,52 @@ impl Reports<'_> {
             }
             return Ok(());
         }
-        let is_preview = self.asked.is_preview();
-        let mut would = kept.take("would");
         let mut told: IndexMap<&str, Vec<(String, Vec<String>)>> = IndexMap::new();
+        for (key, record) in &late {
+            let said = record.get("said").text().to_owned();
+            let own = told.entry(record.get("user").text()).or_default();
+            own.push((said, vec![key.clone()]));
+        }
         for (key, holder) in &holders {
             if is_preview || !holder.is_due {
                 continue;
             }
             let person = holder.person;
-            self.note_reports(&holder.take, person, &mut would, now);
+            self.note_reports(&holder.take, person, &mut state.would, now);
             let mut went = Vec::new();
             for source in self.enforced(&holder.take) {
-                if self.take(&source, person, &mut failures)? {
-                    went.push(source);
+                let (id, name) = (source.id(), short(&source));
+                let begun = Begun {
+                    user: &person.user,
+                    rule: RULE,
+                    label: &name,
+                    said: seen.message(person, std::slice::from_ref(&source)),
+                    key: None,
+                    is_process: !is_job(&source),
+                };
+                state.begun.insert(id.as_str(), begun.record(now));
+                state.save()?;
+                match self.take(&source, person, &mut failures)? {
+                    Outcome::Cancelled => {
+                        begun::went(&mut state.begun, &id);
+                        went.push(source);
+                    }
+                    Outcome::Left => drop(state.begun.remove(&id)),
+                    Outcome::Unknown => {}
                 }
+                state.save()?;
             }
             if went.is_empty() {
                 continue;
             }
-            clocks.remove(key);
+            state.holders.remove(key);
             for source in &went {
                 let record = object([
                     ("t", truncate(now).into()),
                     ("user", person.user.as_str().into()),
                     ("label", short(source).into()),
                 ]);
-                cancelled.insert(source.id(), record);
+                state.cancelled.insert(source.id(), record);
                 journal(&format!(
                     "cancelled {} of {} ({RULE}): {} of {}, held {}",
                     named(source),
@@ -357,11 +435,16 @@ impl Reports<'_> {
                     span(truncate(person.held), Language::Korean)
                 ));
             }
-            if self.config.sends_notices() {
-                let ids = went.iter().map(Source::id).collect();
-                let text = seen.message(person, &went);
-                told.entry(&person.user).or_default().push((text, ids));
-            }
+            let ids = went.iter().map(Source::id).collect();
+            let text = seen.message(person, &went);
+            told.entry(&person.user).or_default().push((text, ids));
+        }
+        if !told.is_empty() {
+            begun::told(&mut state.begun);
+            state.save()?;
+        }
+        if !self.config.sends_notices() {
+            told.clear();
         }
         for (user, got) in told {
             let texts: Vec<&str> = got.iter().map(|(text, _)| text.as_str()).collect();
@@ -373,7 +456,7 @@ impl Reports<'_> {
                 parts.iter().map(|(rule, text)| (*rule, &**text)).collect();
             let done = self.dm(
                 &mut slack,
-                &mut users,
+                &mut state.users,
                 user,
                 "io-cancelled",
                 &parts,
@@ -386,17 +469,10 @@ impl Reports<'_> {
         if is_preview {
             return joined(&failures);
         }
-        let recent = self.recent(kept.take("recent"), &report, now);
-        let day = self.list_would(&mut slack, &kept, &mut would, now, &mut failures)?;
-        kept.save_as([
-            ("users", Json::Map(users)),
-            ("recent", Json::Map(recent)),
-            ("holders", Json::Map(clocks)),
-            ("cancelled", Json::Map(cancelled)),
-            ("procs", Json::Map(processes)),
-            ("would", Json::Map(would)),
-            ("would_day", object([("day", day.into())])),
-        ])?;
+        state.recent = self.recent(std::mem::take(&mut state.recent), &report, now);
+        let day = self.list_would(&mut slack, &mut state, now, &mut failures)?;
+        state.day = Map::from_iter([("day", Json::from(day))]);
+        state.save()?;
         joined(&failures)
     }
 
@@ -467,24 +543,19 @@ impl Reports<'_> {
     fn list_would(
         &self,
         slack: &mut Slack,
-        kept: &Kept,
-        would: &mut Map,
+        state: &mut State,
         now: f64,
         failures: &mut Vec<String>,
     ) -> Result<String, Failure> {
         let today = time::day(time::local(truncate(now)));
-        let before = kept
-            .state
-            .get("would_day")
-            .unwrap_or(&Json::Null)
-            .get("day");
+        let before = state.day.get("day").unwrap_or(&Json::Null);
         let before = match before.text() {
             "" => return Ok(today),
             before if before == today => return Ok(today),
             before => before.to_owned(),
         };
         let channel = &self.config.admin_channel;
-        if let Some(text) = would_text(would, &before)
+        if let Some(text) = would_text(&state.would, &before)
             && !channel.is_empty()
             && (self.config.medium == ct_notify::notices::Medium::Slack || slack.has_token())
         {
@@ -501,7 +572,7 @@ impl Reports<'_> {
                 return Ok(before);
             }
         }
-        would.retain(|_, record| day_of(record) >= today);
+        state.would.retain(|_, record| day_of(record) >= today);
         Ok(today)
     }
 }

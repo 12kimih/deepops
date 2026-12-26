@@ -388,15 +388,15 @@ and finds a directory's account through NSS on each. A build for musl does not f
 <!-- port_map.py: begin -->
 | Wave | Package | Lines | Crates | Stands on | Why Rust helps |
 |---|---|---|---|---|---|
-| 0 | base | 5,576 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
+| 0 | base | 5,580 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
 | 1 | queue | 1,629 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
 | 1 | notify | 4,192 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
 | 1 | storage | 6,387 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
-| 1 | hosts | 6,093 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
+| 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,832 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,565 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
 | 2 | operations | 5,576 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
-| 3 | reports | 5,838 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
+| 3 | reports | 5,962 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
 
 | Module | Lines | Package | Uses | Python that stays needs it | State |
 |---|---|---|---|---|---|
@@ -462,7 +462,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | log_search | 56 | devices | cli, exits, files, prom | - | ported |
 | login_leftovers | 565 | hosts | accounts, config, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom | `people.py` | ported |
 | login_load | 290 | hosts | cleanup, config, enforcement, files, forbidden, job_cgroup, login_leftovers, procfs, prom, slurm | - | ported |
-| login_procs | 260 | hosts | accounts, blockdev, forbidden, job_cgroup, procfs | - | ported |
+| login_procs | 261 | hosts | accounts, blockdev, forbidden, job_cgroup, procfs | - | ported |
 | login_reserve | 206 | devices | cli, exits, files, proc, service_budget, sizes | `slurm_conf.py` | ported |
 | login_usage | 44 | usage | cli, rules, usage | - | ported |
 | logins | 117 | storage | - | - | ported |
@@ -505,7 +505,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | sizes | 282 | base | - | `byte_sizes.py`, `config_lint.py`, `validate_user_paths.py` | ported |
 | slack | 1,525 | notify | cards, dates, files, prom, render, rich | `validate_monitoring.py` | ported |
 | slack_apps | 299 | notify | cli, config, exits, files, prom, slack | - | ported |
-| slurm | 941 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
+| slurm | 945 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
 | slurm_backup | 596 | operations | cleanup, config, files, proc, prom | - | ported |
 | slurm_share | 133 | operations | exits, slurm | - | ported |
 | sq | 1,629 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
@@ -523,7 +523,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | unix_http | 134 | hosts | proc | - | ported |
 | usage | 240 | usage | cli, config, exits, prometheus, render, rules, site | - | ported |
 | usage_bill | 549 | reports | accounting, config, dates, energy_ledger, files, mail, site, slurm, xlsx | - | ported |
-| usage_report | 2,967 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | ported |
+| usage_report | 3,091 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | ported |
 | user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | ported |
 | user_quota | 52 | usage | - | - | ported |
 | vocab | 468 | base | - | `slurm_node.py`, `site_facts.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_slurm.py` | ported |

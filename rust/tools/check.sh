@@ -54,9 +54,8 @@ judge | whole)
         export JUDGE_PYTHON
     fi
     python="${JUDGE_PYTHON:-/usr/bin/python3}"
-    # The map is TOML, which Python reads from 3.11 on.
-    newer=python3
-    python3 -c 'import tomllib' 2>/dev/null || newer="${root}/.venv/bin/python"
+    # The tools and the tests run by the checkout's own Python, as in scripts/check.sh.
+    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
     names=()
     told="$(mktemp)"
     trap 'rm -f "${told}"' EXIT
@@ -65,7 +64,7 @@ judge | whole)
     else
         # What a push changes, against what is on main already.
         since="$(git merge-base HEAD "${DEEPOPS_JUDGE_SINCE:-origin/main}")"
-        touched="$("${newer}" tools/port_map.py affected "${since}")"
+        touched="$(python3 tools/port_map.py affected "${since}")"
         if [ -z "${touched}" ]; then
             echo "summary: no program judged: neither its Python, its Rust nor its cases changed since ${since:0:12}"
             exit 0
@@ -78,7 +77,7 @@ judge | whole)
             echo "summary: every program judged: what all are built on or judged with changed"
         else
             mapfile -t names <<<"${touched}"
-            left="$(find judge/cases -name '*.py' -printf '%f\n' | sed 's/\.py$//' | grep -vxF "${touched}" | sort | tr '\n' ' ' || true)"
+            left="$(find judge/cases -name '[a-z]*.py' -printf '%f\n' | sed 's/\.py$//' | grep -vxF "${touched}" | sort | tr '\n' ' ' || true)"
             echo "summary: judged ${names[*]}; left out, for nothing of theirs changed: ${left:-none}"
         fi
     fi
@@ -88,7 +87,7 @@ judge | whole)
         "${python}" tools/unicode_tables.py | cmp - crates/ct-text/src/unicode.rs
         "${python}" judge/test_host.py
         "${python}" judge/test_judge.py
-        "${newer}" judge/test_judged.py
+        python3 judge/test_judged.py
         "${python}" judge/test_shadow.py
         "${python}" judge/judge.py run "${names[@]}"
         for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}"; done

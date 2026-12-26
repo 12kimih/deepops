@@ -4645,6 +4645,35 @@ tests:
               summary: "The usage report's io run on ctl has not come through for a while"
               description: "Its rule goes unenforced (the idle GPU or the I/O cancels) or its notices unsent: `journalctl -u 'slurm-usage-report*'` on the host names the failure."
 
+  # Five are a node or a partition changed for a while; more within the hour were judged by a
+  # slurm.conf that was wrong. Counted over the hour, in one run or in several.
+  - name: many jobs back in the queue once judged anew warn, a few do not
+    interval: 1m
+    input_series:
+      - series: 'slurm_usage_report_jobs_rejudged_total{host="a", instance="a:9100"}'
+        values: '0x60 5x120'
+      - series: 'slurm_usage_report_jobs_rejudged_total{host="b", instance="b:9100"}'
+        values: '0x60 3x19 7x100'
+      - series: 'slurm_usage_report_jobs_rejudged_total{host="c", instance="c:9100"}'
+        values: '0x20 4x70 8x90'
+      - series: 'slurm_job_unrunnable{job_id="9", user="kim"}'
+        values: '1x180'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: SlurmJobsRejudgedMany
+        exp_alerts: []
+      - eval_time: 95m
+        alertname: SlurmJobsRejudgedMany
+        exp_alerts:
+          - exp_labels: {severity: warning, host: b, instance: "b:9100"}
+            exp_annotations:
+              evidence: "7 jobs in 1h. Still judged so: 1."
+              summary: "7 jobs Slurm had judged never to run were back in its queue within an hour"
+              description: "slurm.conf was probably wrong for a while (nodes, partitions or GPU types that were not there): compare it with its last change, and slurmctld's log of that time. The jobs wait or run again. The usage report's alerts run counts them on b (slurm_usage_report_jobs_rejudged_total)."
+      - eval_time: 170m
+        alertname: SlurmJobsRejudgedMany
+        exp_alerts: []
+
   - name: a scratch cleanup that cannot read whom it told warns
     interval: 1m
     input_series:

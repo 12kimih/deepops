@@ -14,7 +14,7 @@ ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from fake_slack import FakeDM  # noqa: E402
-from slurm_reply import job_reply  # noqa: E402
+from slurm_reply import Controller, job_reply, record  # noqa: E402
 from cluster_tools import cards, io_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
@@ -800,6 +800,81 @@ class IoCancel(unittest.TestCase):
                                 io_login_host="srv")  # fmt: skip
             saved = json.loads(Path(f"{d}/io.json").read_text())
             self.assertEqual(saved["cancelled"], {})
+
+    def stopped(self, d, now, ctld, at=None, minutes=60):
+        """(DMs, whether it ended) of a run against CTLD that is killed AT: "the scancel", before
+        it is asked; "the answer", once it is done; "the DM", while Slack is told."""
+        told, prom = [], self.held(minutes)
+        prom.judged = self.CFG["io_share"]
+
+        def run(*cmd):
+            if cmd[0] == "squeue":
+                return "".join(f"{j['job_id']}\n" for j in ctld.jobs if "RUNNING" in j["job_state"])
+            if cmd[0] == "scancel" and at == "the scancel":
+                raise KeyboardInterrupt
+            out = ctld(*cmd)
+            if cmd[0] == "scancel" and at == "the answer":
+                raise KeyboardInterrupt
+            return out
+
+        class Slack(FakeDM):
+            token = "t"
+
+            def __init__(self, *_, **__):
+                pass
+
+            def dm(self, member, text, *_, **__):
+                told.append(text)
+                if at == "the DM":
+                    raise KeyboardInterrupt
+
+        with mock.patch.object(report, "Prometheus", lambda url: prom), mock.patch.object(report, "Slack", Slack), \
+                mock.patch.object(report.time, "time", lambda: now), mock.patch.object(report, "run", run), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            try:
+                report.io(dict(self.CFG, state_file=f"{d}/state.json"), mock.Mock(dry_run=False, to=None))
+            except KeyboardInterrupt:
+                return told, False
+        return told, True
+
+    def test_a_cancel_whose_run_was_killed_is_told_by_the_next_and_once(self):
+        """The mark holds the job's own end notice back: without this nobody ever said it."""
+        for at in ("the answer", "the scancel", "the DM"):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as d:
+                ctld = Controller(*(record(100 + n, "RUNNING", user_name="alice") for n in range(1, 6)))
+                told, ended = self.stopped(d, NOW, ctld, at)
+                self.assertFalse(ended)
+                first = ctld.cancelled()
+                self.assertEqual(
+                    first, {"the answer": [101], "the scancel": [], "the DM": [101, 102, 103]}[at]
+                )
+                self.assertEqual(len(told), 1 if at == "the DM" else 0)
+                later, ended = self.stopped(d, NOW + 300, ctld, minutes=0)
+                self.assertTrue(ended)
+                self.assertEqual(ctld.cancelled(), first, "a holder no more: nothing else goes")
+                self.assertEqual(["`101`" in text for text in later], [True] if at == "the answer" else [])
+                saved = json.loads(Path(f"{d}/io.json").read_text())
+                self.assertEqual(saved["begun"], {})
+                if at == "the answer":
+                    self.assertEqual(saved["cancelled"]["101"], {"t": NOW, "user": "alice", "label": "101"},
+                                     "the hour's record names it")  # fmt: skip
+                self.assertEqual(self.stopped(d, NOW + 600, ctld, minutes=0), ([], True), "told once")
+
+    def test_of_a_process_only_its_own_run_knew(self):
+        """No record of the kernel's says who ended a process: told only where the run that did it
+        still wrote that down."""
+        left = {"t": NOW - 60, "user": "carol", "rule": "io-heavy", "label": "process rsync", "said": "x", "process": True}  # fmt: skip
+        for went, told in ((True, ["x"]), (None, [])):
+            with self.subTest(went=went), tempfile.TemporaryDirectory() as d:
+                entry = {**left, **({"went": went} if went else {})}
+                Path(d, "io.json").write_text(
+                    json.dumps({"begun": {"srv 7:1": entry, "bad": 5, "odd": {"t": 1}}})
+                )
+                self.assertEqual(self.stopped(d, NOW, Controller(), minutes=0), (told, True))
+                saved = json.loads(Path(f"{d}/io.json").read_text())
+                self.assertEqual(
+                    (saved["begun"], sorted(saved["cancelled"])), ({}, ["srv 7:1"] if went else [])
+                )
 
     def test_the_hour_records_each_cancel_once(self):
         with tempfile.TemporaryDirectory() as d:

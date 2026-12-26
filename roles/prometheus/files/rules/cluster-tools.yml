@@ -112,3 +112,23 @@ groups:
             `journalctl -u 'slurm-usage-report*'` on the host names the failure.
           # evidence: stale('slurm-usage-report.*')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-usage-report.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # A job Slurm judged never to run is judged anew before its rule cancels it
+      # (cluster_tools.usage_report judged_again), and one that comes back to the queue is
+      # told nobody. One or a few are a node or a partition changed for a while. Many within
+      # the hour were judged by a slurm.conf that was wrong: the jobs are mended, whatever
+      # made it wrong may not be. The increase is rounded, for Prometheus stretches it to the
+      # edges of the hour and five jobs would read as a little more.
+      - alert: SlurmJobsRejudgedMany
+        expr: round(increase(slurm_usage_report_jobs_rejudged_total[1h])) > 5
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} jobs Slurm had judged never to run were back in its queue within an hour"
+          description: >-
+            slurm.conf was probably wrong for a while (nodes, partitions or GPU types that
+            were not there): compare it with its last change, and slurmctld's log of that time.
+            The jobs wait or run again. The usage report's alerts run counts them on
+            {{ $labels.host }} (slurm_usage_report_jobs_rejudged_total).
+          # evidence: fact('{value:count} jobs in 1h');
+          #   rows('Still judged so', 'count(slurm_job_unrunnable)', '{value:count}', none='none')
+          evidence: "{{ printf \"%.0f\" $value }} jobs in 1h. Still judged so: {{ with query `count(slurm_job_unrunnable)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."

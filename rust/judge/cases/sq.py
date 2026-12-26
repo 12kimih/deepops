@@ -351,6 +351,9 @@ def cases():
     }.items():  # fmt: skip
         for args in ((), ("--color", "always", "-a", "--start"), ("--json", "-m")):
             add(f"{name} {' '.join(args)}", args, env=env)
+    # A service whose unit allows no socket of the host's own kind, where the share is there.
+    for args in ((), ("--json", "-m")):
+        add(f"no socket allowed {' '.join(args)}", args, env={"CLUSTER_TOOLS_SLURM_SHARE": "{dir}/slurm/nodes.json"}, host=["sockets\t97"])  # fmt: skip
     add("silent Slurm", (), env={"FAKE_SLURM_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
     add("silent Slurm --json", ("--json",), env={"FAKE_SLURM_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
     add("silent database", (), env={"FAKE_DBD_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
