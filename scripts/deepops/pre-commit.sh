@@ -20,6 +20,10 @@ mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=d -z)
 clear_git_env
 
 local_caches
+# The one environment pre-commit makes for its hooks stays with the clone: a batch job has a
+# /tmp of its own, and made it anew for each commit.
+PRE_COMMIT_HOME="$(git -C "${repo}" rev-parse --path-format=absolute --git-common-dir)/deepops-pre-commit"
+export PRE_COMMIT_HOME
 work=""
 scratch_dir work hook
 on_exit 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"'
