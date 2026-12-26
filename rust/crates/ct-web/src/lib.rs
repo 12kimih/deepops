@@ -3,7 +3,10 @@
 //! The one crate that knows the HTTP library: its errors come out in the words Python's
 //! urllib has for the same failure, which the programs print.
 
+mod download;
 pub mod tls;
+
+pub use download::Download;
 
 use std::env;
 use std::fs;
@@ -22,6 +25,9 @@ const BUNDLES: [&str; 2] = [
     "/etc/pki/tls/certs/ca-bundle.crt",
     "/etc/ssl/certs/ca-certificates.crt",
 ];
+
+/// What Python says of a connection that ended before the first line of an answer.
+const NO_ANSWER: &str = "Remote end closed connection without response";
 
 /// No answer came; its text says why in one line.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -134,15 +140,19 @@ impl Client {
             .user_agent("deepops")
             .proxy(proxy(url));
         if secure(url) {
-            let tls = TlsConfig::builder()
-                .unversioned_rustls_crypto_provider(Arc::new(
-                    rustls::crypto::aws_lc_rs::default_provider(),
-                ))
-                .root_certs(self.authority.clone().unwrap_or_else(trusted));
-            config = config.tls_config(tls.build());
+            config = config.tls_config(safely(self.authority.clone()));
         }
         config.build().into()
     }
+}
+
+/// How a connection is made safe: with these certificates trusted, or the host's.
+fn safely(authority: Option<RootCerts>) -> TlsConfig {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(provider)
+        .root_certs(authority.unwrap_or_else(trusted))
+        .build()
 }
 
 fn secure(url: &str) -> bool {
@@ -241,8 +251,7 @@ fn answered(
     let mut body = Vec::new();
     let mut reader = response.body_mut().with_config().limit(LARGEST).reader();
     if let Err(error) = reader.read_to_end(&mut body) {
-        let cut = error.kind() == io::ErrorKind::UnexpectedEof
-            || error.to_string().contains("disconnected");
+        let cut = is_cut(&error);
         let why = match promised.and_then(|promised| promised.checked_sub(body.len())) {
             Some(rest) if cut => format!(
                 "IncompleteRead({} bytes read, {rest} more expected)",
@@ -259,6 +268,11 @@ fn answered(
         body,
         headers,
     })
+}
+
+/// Whether the connection ended before the answer did.
+fn is_cut(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::UnexpectedEof || error.to_string().contains("disconnected")
 }
 
 /// Whether a request may have reached the other end before it failed.
@@ -293,6 +307,7 @@ fn words(error: &ureq::Error, secure: bool) -> String {
             "The read operation timed out".to_owned()
         }
         ureq::Error::Timeout(_) => "timed out".to_owned(),
+        ureq::Error::Io(error) if is_cut(error) => NO_ANSWER.to_owned(),
         ureq::Error::HostNotFound => "[Errno -2] Name or service not known".to_owned(),
         ureq::Error::ConnectionFailed => "[Errno 111] Connection refused".to_owned(),
         ureq::Error::Io(error) if error.kind() == io::ErrorKind::TimedOut => "timed out".to_owned(),
