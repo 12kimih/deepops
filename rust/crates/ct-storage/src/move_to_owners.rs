@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use ct_cli::run_main;
 use ct_site::config::{self, Keys, Kind};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
-use ct_sys::{accounts, output};
+use ct_sys::{accounts, output, shares};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
 use ct_text::text::{all_digits, repr};
@@ -165,6 +165,7 @@ impl Config {
 
     /// The source open, and what is to become of each entry in it, by name; None where it is gone.
     fn survey(&self) -> Result<Option<(Directory, Plan)>, Failure> {
+        shares::require([&self.source, &self.home_root])?;
         let Some(look) = handles::look(&self.source).unwrap_or_default() else {
             return Ok(None);
         };

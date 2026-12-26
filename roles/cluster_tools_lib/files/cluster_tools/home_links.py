@@ -121,7 +121,8 @@ def load_config(path):
 def people(first=None, last=None):
     """[(login, uid, gid, home)]: the people (cluster_tools.accounts, the directory's too)
     with a home on this host's own disk: one on a share is not looked at, as a stat there waits
-    for its file server."""
+    for its file server. The directories of homes on a share are listed all the same (a home
+    there may be a disk of this host's), so while one is silent this ends with its name."""
     return [
         (e.pw_name, e.pw_uid, e.pw_gid, e.pw_dir)
         for e in accounts.people(first, last)
@@ -322,9 +323,15 @@ def metrics(counts, now):
     return "\n".join(lines) + "\n"
 
 
-def run(cfg, out=sys.stdout, lock=LOCK):
+def require_root(cfg):
+    """The place of the entries is this host's own: asked before anything is looked at below
+    it, which would wait for a share whose file server is gone."""
     if not local(cfg["root"]) or not os.path.isdir(cfg["root"]):
         raise CannotRun(f"{cfg['root']}: not a directory on a local filesystem")
+
+
+def run(cfg, out=sys.stdout, lock=LOCK):
+    require_root(cfg)
     with held_alone(lock, "home-links run", wait=0) as holder:
         if holder:
             raise CannotRun(f"another run is moving entries: {holder}")
@@ -334,6 +341,8 @@ def run(cfg, out=sys.stdout, lock=LOCK):
 
 
 def plan(cfg, out=sys.stdout):
+    """What run would do, refused where run is."""
+    require_root(cfg)
     print(json.dumps(apply(cfg, plan_only=True, out=out), sort_keys=True), file=out)
 
 

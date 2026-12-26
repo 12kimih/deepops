@@ -58,7 +58,7 @@ def cases():
             add(f"{name}, {action}", (action, "{dir}/c.json"), files={"c.json": config(**change)})
     add("from standard input", ("plan", "-"), stdin=config())
     add("nothing on standard input", ("plan", "-"))
-    return out + list(trees())
+    return [*out, *gone(), *trees()]
 
 
 # The people of the moves below; UID 9000 has a login in the config and no account here.
@@ -139,6 +139,20 @@ TREES = {
 }  # fmt: skip
 
 
+# What of the config is on a file server that is gone (world.py, dead).
+GONE = {"the source": {"source": "/dead/data"}, "the homes": {"home_root": "/dead/home"}, "both": {"source": "/dead/data", "home_root": "/gone/home"}}  # fmt: skip
+
+
+def gone():
+    """Nothing is looked at there: a run says which server it is."""
+    for name, changes in GONE.items():
+        spec = {"ids": "range", "root": True, "etc": {"passwd": PASSWD}, "tree": [*HOMES, one()], "dead": ["/dead", "/gone"]}  # fmt: skip
+        files = world.files(spec, **{"c.json": config(**{"logins": PEOPLE, **changes})})
+        for action in ("plan", "apply"):
+            yield Case(f"{name} on a server that is gone, {action}", "move_to_owners", (action, "{dir}/c.json"), files=files, fakes="",
+                       through=world.THROUGH, env={**TOOLS, "JUDGE_PACE": "10"})  # fmt: skip
+
+
 def trees():
     """A plan, then the moves, of each tree, on a host of its own."""
     for name, (tree, changes, meanwhile) in TREES.items():
@@ -160,6 +174,7 @@ def trees():
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ("move_to_owners", 'r"/.*[^/]"', 'r"/.*"'),
     ("move_to_owners", 'r"0[0-7]{3}"', 'r"[0-7]{3,4}"'),
     ("move_to_owners", "if len(argv) != 2 or argv[0] not in commands:", "if len(argv) < 2 or argv[0] not in commands:"),

@@ -26,7 +26,7 @@ import re
 import stat
 import sys
 
-from . import config, logins
+from . import config, logins, shares
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
 from .files import held_open, made_directory, rename_seen
@@ -81,6 +81,7 @@ def plan(cfg):
     directory of the owner's own (a link, another person's): the move runs as root in a
     place its owner writes in, and goes nowhere that owner could point it."""
     source, home_root = cfg["source"], cfg["home_root"]
+    shares.require(source, home_root)
     out = {"move": [], "kept": [], "blocked": []}
     if not os.path.lexists(source):
         return out

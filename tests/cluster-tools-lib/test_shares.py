@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import pwd
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,9 +20,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "roles/cluster_tools_lib/files/cluster_tools"
 sys.path[:0] = [str(PACKAGE.parent), str(ROOT / "tests/lib")]
-from cluster_tools import (blockdev, cleanup, container_gc, disk_quota, disk_usage, home_links, package_mirror,  # noqa: E402
+from cluster_tools import (accounts, blockdev, cleanup, container_gc, disk_quota, disk_usage, home_links, move_to_owners, package_mirror, people_renumber,  # noqa: E402
                            path_placement, record_archive, scratch_space, shared_data, shares, slurm_backup)  # fmt: skip
-from cluster_tools.exits import NoAnswer  # noqa: E402
+from cluster_tools.exits import CannotRun, NoAnswer  # noqa: E402
 import dead_mount  # noqa: E402
 
 SECONDS = 1
@@ -86,6 +87,13 @@ class Dead(unittest.TestCase):
                     refusal(lambda: package_mirror.main(["sync"])),
                     refusal(lambda: disk_quota.main(["disk-quota", "c", "metrics"])),
                     refusal(lambda: record_archive.run({"dir": f"{directory}/records", "records": {}})),
+                    refusal(
+                        lambda: move_to_owners.plan({"source": directory, "home_root": "/tmp", "logins": {}})
+                    ),
+                    refusal(lambda: people_renumber.places_taken([f"{directory}/run/{{uid}}"], {1000: 2000})),
+                    refusal(
+                        lambda: slurm_backup.fetch_newest({"path": f"{directory}/b"}, Path("/tmp"), 60, "x")
+                    ),
                 ]
 
         got = self.on_dead(look)
@@ -93,6 +101,64 @@ class Dead(unittest.TestCase):
         for said, bounded in got:
             self.assertIn("no answer within 1 s", said)
             self.assertTrue(bounded, said)
+
+    @staticmethod
+    def people_with(home, root, call):
+        """CALL with one account whose home is HOME, and homes looked for in ROOT."""
+        far = pwd.struct_passwd(("far", "x", 5000, 5000, "", home, "/bin/sh"))
+        with mock.patch.object(accounts, "service_uids", return_value=set()), \
+                mock.patch.object(accounts.pwd, "getpwall", return_value=[far]), \
+                mock.patch.object(accounts, "HOME_ROOT", root):  # fmt: skip
+            return call()
+
+    def homes_there(self, directory, call):
+        """CALL with a listed home on the share, then with HOME_ROOT itself there."""
+        return [
+            self.people_with(f"{directory}/home/far", "/nowhere", call),
+            self.people_with("/tmp/shares-none/far", directory, call),
+        ]
+
+    def test_people_says_which_share_is_silent(self):
+        # Never the people it can see: who is not among them would pass for gone.
+        def look(directory):
+            said = self.homes_there(directory, lambda: refusal(lambda: accounts.people(1000, 60000)))
+            return [[f"{directory}: no answer" in words, bounded] for words, bounded in said]
+
+        self.assertEqual(self.on_dead(look), [[True, True]] * 2)
+
+    def test_home_links_ends_naming_it(self):
+        def look(directory):
+            with tempfile.TemporaryDirectory(dir="/tmp") as root:
+                cfg = {"root": root, "entries": [".cache"], "textfile": f"{root}/x.prom"}
+                said = []
+                for act in (lambda: home_links.plan(cfg), lambda: home_links.run(cfg, lock=f"{root}/lock")):
+                    said += self.homes_there(directory, lambda act=act: refusal(act))
+            return [[f"{directory}: no answer" in words, bounded] for words, bounded in said]
+
+        self.assertEqual(self.on_dead(look), [[True, True]] * 4)
+
+    def test_a_home_of_this_hosts_disk_below_a_live_share_is_seen(self):
+        with tempfile.TemporaryDirectory() as homes:
+            os.mkdir(f"{homes}/near")
+            near = pwd.struct_passwd(("near", "x", 5001, 5001, "", f"{homes}/near", "/bin/sh"))
+            on_share = {"place": homes, "mount": homes, "fstype": "nfs4", "network": True}
+            with mock.patch.object(accounts.pwd, "getpwnam", return_value=near), \
+                    mock.patch.object(shares, "at", return_value=on_share), \
+                    mock.patch.object(path_placement, "silent", return_value=[]):  # fmt: skip
+                seen = self.people_with("/nowhere/far", homes, lambda: accounts.people(1000, 60000))
+        self.assertEqual([e.pw_name for e in seen], ["far", "near"])
+
+    def test_home_links_with_its_root_there_ends_at_once(self):
+        def look(directory):
+            out = []
+            for act in (home_links.run, home_links.plan):
+                try:
+                    act({"root": directory, "entries": [".cache"]})
+                except CannotRun as e:
+                    out.append(str(e).endswith("not a directory on a local filesystem"))
+            return out
+
+        self.assertEqual(self.on_dead(look), [True, True])
 
     def test_the_backups_other_destination_gets_its_copy(self):
         def look(directory):
@@ -165,7 +231,68 @@ LOOKS = {
 }
 
 
+LISTS = {"listdir", "scandir", "iterdir", "walk", "fwalk", "glob", "rglob"}
+HOMES = re.compile(r"HOME_ROOT|home_root|pw_dir|['\"]/home\b")
+# The settings that hand a program a place a site may mount from another host.
+PLACES = {"root", "home_root", "source", "destinations", "dir", "stores", "filesystems", "scan", "records",
+          "uid_dirs", "paths", "mounts", "disk_mounts", "io_mounts", "works", "raw_dir"}  # fmt: skip
+# Given one and asking none of its own, with why.
+OWN_PLACES = {
+    "home_links": "goes on only where its root and a home are on this host's own disk (local, by the mount table)",
+    "ldap_backup": "slurm_backup's deliver and fetch_newest, which ask each destination (mounted)",
+    "maintenance_window": "each work's own program asks",
+    "private_dirs": "/tmp and /var/tmp, whose instances pam_namespace makes on this host",
+    "energy_ledger": "its own state, /var/lib",
+    "gpu_diag_idle": "its own state, /var/lib",
+    "status_mail": "its own state, /var/lib; the mounts are labels in Prometheus",
+    "host_drift": "the host's own component record",
+    "usage_report": "labels in Prometheus, no path of this host",
+    "fs_usage": "types, by the mount table",
+    "login_load": "types, by the mount table",
+    "nfsd_usage": "by the mount table",
+    "io_usage": "by the mount table (blockdev)",
+}
+
+
 class OneWay(unittest.TestCase):
+    def test_homes_are_listed_in_one_place(self):
+        """accounts.people() asks the share homes are on, and says so where it is silent."""
+        found = []
+        for path, node in self.calls(PACKAGE, ROOT / "roles/cluster_bot/files/cluster_bot"):
+            said = ast.unparse(node)
+            if node.func.attr == "getpwall" or (node.func.attr in LISTS and HOMES.search(said)):
+                found.append(f"{path.stem}: {said}")
+        self.assertEqual(found, ["accounts: pwd.getpwall()"], "accounts.people()")
+
+    def test_a_program_given_a_place_asks_before_it_looks(self):
+        given, unasked = set(), []
+        for path in sorted(PACKAGE.glob("*.py")):
+            text = path.read_text()
+            keys = set()
+            for node in ast.parse(text).body:
+                if (
+                    isinstance(node, ast.Assign)
+                    and isinstance(node.value, ast.Dict)
+                    and "CONFIG_" in ast.unparse(node.targets[0])
+                ):
+                    keys |= {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
+            if not keys & PLACES:
+                continue
+            given.add(path.stem)
+            if not re.search(r"\bshares\.(require|answers|own)\(", text):
+                unasked.append(path.stem)
+        self.assertGreater(len(given), 10, "the scan has lost its way")
+        self.assertEqual(
+            sorted(set(unasked) ^ set(OWN_PLACES)), [], "shares.require(place) first, or why in OWN_PLACES"
+        )
+
+    @staticmethod
+    def calls(*directories):
+        for path in sorted(p for d in directories for p in d.rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    yield path, node
+
     def test_no_module_resolves_a_path_by_looking_at_it(self):
         found = {}
         for path in sorted(PACKAGE.glob("*.py")):
