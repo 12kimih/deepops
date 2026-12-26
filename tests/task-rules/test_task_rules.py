@@ -1356,6 +1356,27 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "install with repo_package (plugins/action/repo_package.py)")
         scan.check(self)
 
+    def test_no_task_needs_a_python_library_for_docker(self):
+        # community.docker's modules need the library docker or requests on the host. A role
+        # that did not install it worked where another had: the removal of a container stopped
+        # on twenty nodes, and the Slurm build had it from the registry's role alone
+        # (2026-12-27). Docker's own command is there wherever Docker is (roles/docker,
+        # roles/container_service tasks_from: removed).
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                name, args = module(task)
+                short = str(name).rpartition(".")[2]
+                wants = str(args.get("name", "")) if isinstance(args, dict) else ""
+                if any(str(k).startswith("community.docker.") for k in task) or short.startswith("docker_"):
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+                elif re.search(r"python3?-(docker|requests)\b", wants) or (
+                    short == "pip" and "docker" in wants
+                ):
+                    offenders.append(f"{rel(path)}: {task.get('name')} (the library)")
+        self.assertEqual(offenders, [], "use Docker's own command")
+        scan.check(self)
+
     def test_a_docker_command_waits_for_docker_in_a_preview(self):
         # A preview installs nothing: on a host without Docker every task that asks it failed
         # the preview of a first deploy. Each that runs in a preview too is skipped under
