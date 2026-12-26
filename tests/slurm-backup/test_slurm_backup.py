@@ -327,6 +327,26 @@ class Backup(Controller):
         self.assertEqual(sb.restore_test(self.cfg), 1)
         self.assertIn("slurm_backup_restore_test_status{} 0", self.prom())
 
+    def test_an_archive_damaged_inside_fails_the_restore_test(self):
+        """Its names were listed and nothing else of it read: a state nobody could restore had
+        passed every month."""
+        extra = self.base / "ledger"
+        extra.mkdir()
+        (extra / "day.json").write_text("x " * 3000 + "end")
+        (self.base / "slurmctld" / "job_state").write_text("jobs and nodes " * 9000)
+        self.cfg["dirs"] = [str(extra)]
+        self.run_on("2026-11-21", 6)
+        made = self.base / "primary" / "slurm" / "daily" / "2026-11-21"
+        for name in (sb.STATE_FILE, sb.DIRS_FILE):
+            whole = (made / name).read_bytes()
+            for at in (len(whole) // 2, len(whole) - 6):  # in what it holds, and in its checksum
+                with self.subTest(name=name, at=at):
+                    replace(made, name, whole[:at] + bytes([whole[at] ^ 0x55]) + whole[at + 1 :])
+                    self.assertEqual(sb.restore_test(self.cfg), 1)
+            replace(made, name, whole)
+        problems = sb.fetch_newest(self.cfg["destinations"][0], self.base, 60, sb.PRODUCER)[1]
+        self.assertEqual(problems, [], "whole again")
+
     def test_a_set_appears_only_when_complete(self):
         stale = self.base / "primary" / "slurm" / "daily" / ".2026-11-20.partial"
         stale.mkdir(parents=True)
