@@ -738,6 +738,14 @@ def boots(out):
     }.items():  # fmt: skip
         for uptime in (60.5, 90000.5):
             out.add(f"boot: a journal {name}, up {uptime}", config(lost(Host(uptime), **more)))
+    for says in (
+        "Journal file x is truncated, ignoring file.\n",
+        "Journal file x corrupted\nJournal file y corrupted\n",
+        "\n",
+    ):
+        for uptime in (60.5, 90000.5):
+            out.add(f"boot: files of the journal left out, {says.split()}, up {uptime}", config(lost(Host(uptime), says=says)))  # fmt: skip
+    out.add("boot: files of the journal left out, no earlier boot", config(journal(Host(60.5), (NOW - 60, False), says="x\n")))  # fmt: skip
     for name, record in {
         "one the journal lost": {"x": day + 9, "b0": 5, "y": 5, "z": NOW}, "nothing": {}, "no JSON": "{", "no object": "[1]", "odd values": {"x": "1", "y": None, "z": True, "v": day + 1.5}, "nobody can read": unreadable,
     }.items():  # fmt: skip
@@ -1525,8 +1533,9 @@ def made_up(out):
 BREAKS = [
     ("host_evidence", "if judged and uptime < 86400", "if uptime < 86400"),
     ("host_evidence", "if judged and uptime < 86400", "if judged and uptime <= 86400"),
-    ("host_evidence", "return not ends[-1][1] if ends else None", "return not ends[0][1] if ends else None"),
+    ("host_evidence", "return (not ends[-1][1], len(told)) if ends else None", "return (not ends[0][1], len(told)) if ends else None"),
     ("host_evidence", 'cfg.get("journal", boots.JOURNAL)', "boots.JOURNAL"),
+    ("host_evidence", 'values[prom.key("host_evidence_journal_files_left_out")] = left_out', 'values[prom.key("host_evidence_journal_files_left_out")] = int(bool(left_out))'),
     ("boots", "if k not in began and first < v < began[this]", "if False"),
     ("login_leftovers", "if gap <= GAP:", "if gap < GAP:"),
     ("login_leftovers", "min(now, float(times[name]) + gap)", "float(times[name]) + gap"),

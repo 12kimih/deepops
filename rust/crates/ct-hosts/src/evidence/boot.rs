@@ -30,15 +30,16 @@ const EVENT: &str = "host_evidence_sel_event_info";
 static SUPPLY: LazyLock<Regex> =
     LazyLock::new(|| fixed(r"Power Supply (.+?), Presence detected\b.*, Asserted\n?$"));
 
-/// Whether the host went down without a shutdown before its last boot; None where its journal
-/// cannot tell, which is said, or has no earlier boot.
-fn is_unclean(journal: Journal<'_>) -> Option<bool> {
-    let boots = journal.read().inspect_err(|failure| {
+/// Whether the host went down without a shutdown before its last boot, and how many files of its
+/// journal were left out; None where that cannot tell, which is said, or has no earlier boot.
+fn is_unclean(journal: Journal<'_>) -> Option<(bool, usize)> {
+    let told = journal.read().inspect_err(|failure| {
         output::say(&format!("host-evidence: {}", os_words(failure)));
     });
-    let boots = boots.ok()?;
-    let (_, before) = boots.split_last()?;
-    before.last()?.clean.map(|clean| !clean)
+    let told = told.ok()?;
+    let (_, before) = told.boots.split_last()?;
+    let clean = before.last()?.clean?;
+    Some((!clean, told.left_out.len()))
 }
 
 /// A field of a date or a clock: one or two digits, at most `most`.
@@ -126,10 +127,11 @@ pub(super) fn report(config: &Config, answers: &mut Answers, uptime: f64, report
     if !judged || uptime >= DAY {
         return;
     }
-    let Some(unclean) = is_unclean(journal) else {
+    let Some((unclean, left_out)) = is_unclean(journal) else {
         return;
     };
     report.put("host_evidence_boot_unclean", &[], u8::from(unclean));
+    report.put("host_evidence_journal_files_left_out", &[], left_out);
     let in_time = (LOG_AFTER..LOG_UNTIL).contains(&uptime);
     if !unclean || !in_time || !Path::new(&config.ipmi_device).exists() {
         return;

@@ -10,8 +10,16 @@ use nix::unistd::{AccessFlags, access};
 
 /// A program's standard output; any end but status 0 is no answer.
 pub(crate) fn answer(argv: &[&str], timeout: Duration) -> Result<String, Failed> {
-    let done = Call::new(argv.iter().copied(), timeout).check()?;
-    Ok(done.text().stdout)
+    answer_and_errors(argv, timeout).map(|(answer, _)| answer)
+}
+
+/// [`answer`], and what the program said on standard error beside it.
+pub(crate) fn answer_and_errors(
+    argv: &[&str],
+    timeout: Duration,
+) -> Result<(String, String), Failed> {
+    let done = Call::new(argv.iter().copied(), timeout).check()?.text();
+    Ok((done.stdout, done.stderr))
 }
 
 /// Why a program was not even started: the time for all of them is over.

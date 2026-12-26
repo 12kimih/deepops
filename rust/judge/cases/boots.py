@@ -65,6 +65,17 @@ def cases():
         "two hundred and more": {f"n{n}": NOW - 8 * HOUR + n for n in range(260)}, "just two hundred": {f"n{n}": 1000 - n for n in range(200)}, "one less": {f"n{n}": n for n in range(199)},
     }.items():  # fmt: skip
         out.add(f"a record of {name}", host((9, True), (1.5, False), record=record))
+    # A file of the journal that journalctl leaves out: it says so and succeeds.
+    gone = "Journal file /var/log/journal/x/system.journal is truncated, ignoring file.\n"
+    for name, says in {
+        "one": gone, "two": gone + "Journal file /y corrupted, ignoring file.\n", "one, told twice": gone * 2, "none, but for blanks": "\n\n", "one with blanks about it": f"\n  {gone}\n",
+        "one of an odd name": "Journal file /a\x0bb\x1cc 가\r\n is truncated\rx\n", "one without its line's end": gone.strip(),
+    }.items():  # fmt: skip
+        out.add(
+            f"files left out: {name}", host((9, True), (1.5, False), record={"x": NOW - 5 * HOUR}, says=says)
+        )
+    out.add("files left out, and no boot in the rest", host(says=gone, listed="echo '[]'"))
+    out.add("files left out, and then it fails", host((9, False), says=gone, down="exit 1"))
     h = host((9, False))
     h.put("var/lib/deepops", "a file")
     out.add("a file for the record's directory", h)
@@ -140,6 +151,10 @@ def cases():
 
 
 BREAKS = [
+    ("boots", "if line and line not in told]", "if line]"),
+    ("boots", "if line and line not in told]", "if line not in told]"),
+    ("boots", "dict.fromkeys(done.stderr.splitlines())", "done.stderr.splitlines()"),
+    ("boots", 'print(f"boots: {line}", file=sys.stderr)', "pass"),
     ("boots", "if clean is False and back >= since]", "if clean is False and back > since]"),
     ("boots", "if clean is False and back >= since]", "if clean is True and back >= since]"),
     ("boots", "for (_, clean), (back, _) in zip(boots, boots[1:])", "for back, clean in boots"),
@@ -155,7 +170,7 @@ BREAKS = [
     ("boots", "known = recorded(path, holding=True)", "known = recorded(path)"),
     ("boots", "if isinstance(v, (int, float))}", "if isinstance(v, int)}"),
     ("boots", "        write_down()\n", ""),
-    ("boots", 'journal("--list-boots", command=command) or "[]"', 'journal("--list-boots", command=command)'),
+    ("boots", 'journal("--list-boots", command=command, told=told) or "[]"', 'journal("--list-boots", command=command, told=told)'),
     ("boots", "args.hours * 3600", "args.hours * 3601"),
     ("boots", "this: round(began)", "this: int(began)"),
 ]  # fmt: skip

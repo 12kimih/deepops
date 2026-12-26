@@ -53,6 +53,14 @@ pub(crate) struct Boot {
     pub(crate) clean: Option<bool>,
 }
 
+/// What the journal told: the boots, oldest first, and what journalctl said of the files of it
+/// that it left out. A boot of one counts as a crash where it was written down.
+#[derive(Debug, Default)]
+pub(crate) struct Told {
+    pub(crate) boots: Vec<Boot>,
+    pub(crate) left_out: Vec<String>,
+}
+
 /// What the journal is asked with, and where it is kept.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Journal<'a> {
@@ -83,21 +91,32 @@ impl Journal<'_> {
         machine.is_ok_and(|id| Path::new(self.kept).join(strip(&id)).is_dir())
     }
 
-    fn ask(self, arguments: &[&str]) -> Result<String, Failure> {
+    /// What journalctl prints; what it says beside it goes to `left_out`, once: it leaves out a
+    /// file it cannot read, and succeeds.
+    fn ask(self, arguments: &[&str], left_out: &mut Vec<String>) -> Result<String, Failure> {
         let mut argv = vec![self.command, "--quiet", "--no-pager", "--output=json"];
         argv.extend(arguments);
         let failed = |error| Failure::NoAnswer(format!("the journal was not read: {error}"));
-        ask::answer(&argv, TIMEOUT).map_err(failed)
+        let (answer, errors) = ask::answer_and_errors(&argv, TIMEOUT).map_err(failed)?;
+        for line in lines(&errors) {
+            if !line.is_empty() && !left_out.iter().any(|known| known == line) {
+                left_out.push(line.to_owned());
+            }
+        }
+        Ok(answer)
     }
 
     /// When each boot the journal has began, by its number, in its order; and the boots that
     /// have their shutdown.
-    fn boots(self) -> Result<(IndexMap<String, f64>, HashSet<String>), Failure> {
-        let text = self.ask(&["--list-boots"])?;
+    fn boots(
+        self,
+        left_out: &mut Vec<String>,
+    ) -> Result<(IndexMap<String, f64>, HashSet<String>), Failure> {
+        let text = self.ask(&["--list-boots"], left_out)?;
         let text = if text.is_empty() { "[]" } else { &text };
         let listed = json::parse(text).map_err(unread)?;
         let mut ended = HashSet::new();
-        for line in lines(&self.ask(&SHUT_DOWN)?) {
+        for line in lines(&self.ask(&SHUT_DOWN, left_out)?) {
             let entry = json::parse(line).map_err(unread)?;
             ended.insert(field(&entry, "_BOOT_ID")?.text().to_owned());
         }
@@ -119,12 +138,13 @@ impl Journal<'_> {
     /// The boots the journal has or this program wrote down, oldest first; the last is this one.
     /// One written down from before the journal's first is left out: the journal has let go of
     /// it. No answer where the journal is not kept, or does not answer.
-    pub(crate) fn read(self) -> Result<Vec<Boot>, Failure> {
+    pub(crate) fn read(self) -> Result<Told, Failure> {
         if !self.is_on_disk() {
             let why = "no boot before this one can be judged: the journal is not kept on disk";
             return Err(Failure::NoAnswer(format!("{why} ({})", self.kept)));
         }
-        let (began, ended) = self.boots()?;
+        let mut left_out = Vec::new();
+        let (began, ended) = self.boots(&mut left_out)?;
         let Some((this, now)) = began.last().map(|(id, at)| (id.clone(), *at)) else {
             return Err(Failure::NoAnswer("the journal has no boot".to_owned()));
         };
@@ -151,7 +171,7 @@ impl Journal<'_> {
             began: now,
             clean: None,
         });
-        Ok(boots)
+        Ok(Told { boots, left_out })
     }
 }
 
@@ -232,9 +252,12 @@ pub(crate) fn main(arguments: &[String]) -> ExitCode {
         let given = parser.parse(arguments)?;
         let hours = given.text("hours").and_then(parse_float).unwrap_or(24.0);
         write_down()?;
-        let boots = OWN.read()?;
+        let told = OWN.read()?;
+        for line in &told.left_out {
+            output::say(&format!("{NAME}: {line}"));
+        }
         let since = time::now() - hours * float(3600);
-        output::write(&format!("{}\n", unclean(&boots, since)))?;
+        output::write(&format!("{}\n", unclean(&told.boots, since)))?;
         Ok(OK)
     })
 }
