@@ -6,13 +6,15 @@ prints, nothing when no rule acted, and nothing either when Prometheus fails."""
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+LIBRARY = Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"
+sys.path.insert(0, str(LIBRARY))
 from cluster_tools import action_usage, actions, i18n, notices, prom, rules, slack  # noqa: E402
 
 DAY = 86400
@@ -164,6 +166,24 @@ class UsageActionsTests(unittest.TestCase):
         self.assertEqual(self.run_brief(FakeProm(0, {}, {})), (0, ""))
         self.assertEqual(self.run_brief(FakeProm(7 * DAY, {}, {}, fail=True)), (0, ""))
         self.assertEqual(self.run_brief(None), (0, ""))
+
+    def test_a_login_nobody_reads_shows_no_trace(self):
+        """The interpreter said "Exception ignored in ... BrokenPipeError" at its end: the
+        closed pipe was passed over as a slow Prometheus is."""
+        code = (
+            "import sys, time; from unittest import mock; from cluster_tools import action_usage, cli\n"
+            "cli.line_output()\n"
+            "prom = mock.Mock(query=lambda e: [{'metric': {'rule': 'disk'}, 'value': [0, str(time.time())]}])\n"
+            "with mock.patch('cluster_tools.usage.context', return_value=('kim', 1000, {}, prom)):\n"
+            "    sys.exit(action_usage.main(['--brief']))\n"
+        )
+        reader, writer = os.pipe()
+        os.close(reader)
+        env = {**os.environ, "PYTHONPATH": str(LIBRARY)}
+        with os.fdopen(writer, "wb") as closed:
+            done = subprocess.run([sys.executable, "-c", code], stdout=closed, stderr=subprocess.PIPE,
+                                  env=env, text=True, check=False)  # fmt: skip
+        self.assertEqual(done.stderr, "")
 
     def test_where_nothing_is_kept_it_says_so_and_names_no_window(self):
         theme = mock.Mock(note=lambda pieces, indent=0: "".join(t for t, _ in pieces))
