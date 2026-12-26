@@ -34,8 +34,8 @@ pub(super) struct Due {
 }
 
 impl Due {
-    pub(super) fn save(self) -> Result<(), Failure> {
-        self.kept.save_as([("told", Json::Map(self.told))])
+    pub(super) fn save(&self) -> Result<(), Failure> {
+        self.kept.save_as([("told", Json::Map(self.told.clone()))])
     }
 }
 
@@ -60,21 +60,22 @@ impl Reports<'_> {
         let makes = self.config.makes_notices();
         let quiet = self.asked.is_preview() || again || !makes;
         let mut failures = Vec::new();
-        // The cleanup waits on the record of its notices, which nothing of the card holds back.
-        if makes && !again {
-            let marks = (&mut purge_told, &mut missed);
-            self.purge_notices(&mut slack, &mut users, marks, now, &mut failures)?;
-        }
-        let save = |users: Map, purge_told: Map, missed: Map| {
+        let save = |users: &Map, purge_told: &Map, missed: &Map| {
             if quiet {
                 return Ok(());
             }
+            let map = |map: &Map| Json::Map(map.clone());
             kept.save_as([
-                ("users", Json::Map(users)),
-                ("purge_told", Json::Map(purge_told)),
-                ("purge_missed", Json::Map(missed)),
+                ("users", map(users)),
+                ("purge_told", map(purge_told)),
+                ("purge_missed", map(missed)),
             ])
         };
+        // The cleanup waits on the record of its notices, which nothing of the card holds back.
+        if makes && !again {
+            let marks = (&mut purge_told, &mut missed);
+            self.purge_notices(&mut slack, &mut users, marks, now, &mut failures, &save)?;
+        }
         let (card, thread, about) = if !self.config.sources.is_empty() {
             self.site_disks(now)?
         } else if let Some(report) = report {
@@ -89,7 +90,7 @@ impl Reports<'_> {
             output::write(&format!(
                 "{PROGRAM}: no disk usage is counted anywhere (roles/disk_quota); nothing to post\n"
             ))?;
-            save(users, purge_told, missed)?;
+            save(&users, &purge_told, &missed)?;
             return joined(&failures);
         };
         if self.asked.is_preview() {
@@ -100,7 +101,7 @@ impl Reports<'_> {
                 format!("posting the disk report: {why}")
             })?;
         }
-        save(users, purge_told, missed)?;
+        save(&users, &purge_told, &missed)?;
         joined(&failures)
     }
 
@@ -131,7 +132,8 @@ impl Reports<'_> {
 
     /// Tells each person once per date of the files a scratch cleanup lists for removal, and again
     /// a week apart when their list grew: it removes a file only once a notice reached its owner.
-    /// One nobody got is tried again each run.
+    /// One nobody got is tried again each run. `save` writes the record as each is told, so that a
+    /// run that ends in between tells nobody again.
     fn purge_notices(
         &self,
         slack: &mut Slack,
@@ -139,6 +141,7 @@ impl Reports<'_> {
         (told_at, missed): (&mut Map, &mut Map),
         now: f64,
         failures: &mut Vec<String>,
+        save: &dyn Fn(&Map, &Map, &Map) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         let listed = Purge::collect(&self.prometheus())?;
         // A cleanup on report removes nothing, so nobody is told of it.
@@ -185,17 +188,18 @@ impl Reports<'_> {
                 } else {
                     Some(&mut send)
                 };
-            let Some(error) = attempt(&mut marks, &truncate(now).into(), send, When::Delivered)
-            else {
-                continue;
+            let error = attempt(&mut marks, &truncate(now).into(), send, When::Delivered);
+            let error = match error {
+                Some(stop) if stop.is_stop() => return Err(stop.into()),
+                error => error,
             };
-            if error.is_stop() {
-                return Err(error.into());
-            }
-            if let Some(earlier) = earlier {
+            if let Some(earlier) = earlier.filter(|_| error.is_some()) {
                 told_at.insert(key.as_str(), earlier);
             }
-            if !matches!(error, SlackError::NotDelivered { .. }) {
+            save(users, told_at, missed)?;
+            if let Some(error) = error
+                && !matches!(error, SlackError::NotDelivered { .. })
+            {
                 failures.push(format!("scratch cleanup notice {key}: {error}"));
             }
         }

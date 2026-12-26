@@ -50,6 +50,17 @@ impl Reports<'_> {
         )
     }
 
+    /// Who a person is on Slack.
+    pub(super) fn member(
+        &self,
+        slack: &mut Slack,
+        users: &mut Map,
+        login: &str,
+    ) -> Result<String, SlackError> {
+        let config = self.config;
+        slack.member(login, &config.members, &config.email_domain, users)
+    }
+
     /// Tells a person of what rules did, in one message; an error for one it did not reach.
     pub(super) fn send(
         &self,
@@ -60,15 +71,25 @@ impl Reports<'_> {
         parts: &[(&str, &str)],
         events: &[(String, String)],
     ) -> Result<(), SlackError> {
-        let config = self.config;
-        let member = slack.member(login, &config.members, &config.email_domain, users)?;
+        let member = self.member(slack, users, login)?;
+        Self::send_to(slack, (login, &member), kind, parts, events)
+    }
+
+    /// [`Reports::send`], to a login whose member is known.
+    pub(super) fn send_to(
+        slack: &mut Slack,
+        (login, member): (&str, &str),
+        kind: &str,
+        parts: &[(&str, &str)],
+        events: &[(String, String)],
+    ) -> Result<(), SlackError> {
         let rules: Vec<(&Rule, &str)> = parts
             .iter()
             .filter_map(|(rule, text)| Some((by_id(rule)?, *text)))
             .collect();
         let (text, blocks) = cards::notices(&rules);
         slack.dm(&Dm {
-            member: &member,
+            member,
             login,
             kind,
             text: &text,
@@ -77,22 +98,6 @@ impl Reports<'_> {
             ..Dm::default()
         })?;
         Ok(())
-    }
-
-    /// [`Reports::send`], where one that reached nobody is no failure.
-    pub(super) fn dm(
-        &self,
-        slack: &mut Slack,
-        users: &mut Map,
-        login: &str,
-        kind: &str,
-        parts: &[(&str, &str)],
-        events: &[(String, String)],
-    ) -> Result<(), Failure> {
-        match self.send(slack, users, login, kind, parts, events) {
-            Ok(()) | Err(SlackError::NotDelivered { .. }) => Ok(()),
-            Err(why) => Err(why.into()),
-        }
     }
 
     pub(super) fn keep(

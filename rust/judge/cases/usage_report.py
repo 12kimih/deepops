@@ -47,9 +47,10 @@ class Cases:
         self.found = []
 
     def add(self, name, args=(), config=None, series=None, slurm=None, state=None, files=None, site=None, now=NOW,
-            env=None, abrupt="", sites=None, broken=None, on=None, **slack):  # fmt: skip
+            env=None, abrupt="", sites=None, broken=None, on=None, stopped=None, **slack):  # fmt: skip
         """CONFIG over CONFIG (None: without the key); SLURM {jobs, nodes, events, ...}; STATE {name:
-        what a run of before left}; ON the made-up host (hosts.Host) it runs on, with its processes."""
+        what a run of before left}; STOPPED (file, n): the run is killed as it writes that state for the
+        n-th time; ON the made-up host (hosts.Host) it runs on, with its processes."""
         here = Cluster(series, sites, broken, channels=("status", "admin", "log"), users=USERS, **slack)
         given = {
             **CONFIG,
@@ -77,6 +78,11 @@ class Cases:
             more = on.case(env=env or {})
             made, env = {**more.pop("files"), **made}, more.pop("env")
             more = {"through": more["through"], "prepare": a_disk_there, "host": on_a_disk}
+        if stopped is not None:
+            abrupt = "the run is killed between two people"
+            # What it was writing has a name of chance.
+            left_ = f"/usr/bin/rm {{dir}}/state/.{stopped[0]}-*; kill -KILL $PPID"
+            more = {"host": [f"at\trename\t{stopped[0]}\t{stopped[1]}\trun\t{left_}"]}
         self.found.append(Case(name, "usage_report", ("--config", "{dir}/config.json", *args), fakes="cluster", server=here, files=made, abrupt=abrupt, masks=MASKS, **more,
                                env={**here.env, "CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json", **(env or {})}))  # fmt: skip
 
@@ -687,6 +693,11 @@ def killed(run, rule, **more):
     # Two of one person and one of another, in one message each.
     several = {**begun_by(rule, "9", user="bob", went=True), **begun_by(rule, "8", went=True), **left_}
     run("several cancels begun", {"jobs": [job]}, several)
+    run("a cancel begun, of nobody on Slack", {"jobs": [job]}, begun_by(rule, user="zed", went=True, **more))
+    # Stopped before the first is told, and between the two: the next run tells who is left.
+    kept = "alerts.json" if more else "io.json"
+    for nth in range(1, 5 if more else 3):
+        run(f"several cancels begun, stopped at {nth}", {"jobs": [job]}, several, stopped=(kept, nth))
     damaged = {
         "1": 5,
         "2": {"t": NOW},
@@ -1066,6 +1077,8 @@ def ssh(add):
             }
         },
     )
+    for nth in (1, 2, 3):
+        refused(f"three people, stopped at {nth}", some, stopped=("ssh.json", nth))
     refused("no DM opens", some, faults=[Fault("conversations.open", 0, error="cannot_dm_bot")])
     refused("a cluster that tells nobody", some, config={"notify_medium": "none", "dm_log_channel": "#log"})
 
@@ -1112,6 +1125,14 @@ def disks(add):
         series={**quiet, **purge("ann")},
         faults=[Fault("chat.postMessage", 1, error="channel_not_found")],
     )
+    for nth in (1, 2, 3):
+        two = {k: v + purge("bob")[k] for k, v in purge("ann").items()}
+        add(
+            f"disk: files of two to go, stopped at {nth}",
+            ("--disk",),
+            series={**quiet, **two},
+            stopped=("disk.json", nth),
+        )
     add("disk: Prometheus away", ("--disk",), broken={"": (503, "x")})
     date = "2026-12-29"
     for name, more, state, slack in (
@@ -1642,7 +1663,7 @@ BREAKS = [
     (U, '        ends = []\n', '        pass\n'),
     (U, '        cancels[j["id"]] = begun(j, now)\n', ''),
     (U, '        if gone is False:\n            del cancels[j["id"]]\n', ''),
-    (U, '    for j in cancelled:\n        del cancels[j["id"]]\n', ''),
+    (U, '        for j in cancelled:\n            del cancels[j["id"]]\n', ''),
     (U, 'BEGUN_DAYS = 2', 'BEGUN_DAYS = 1'),
     (U, '"since": r["since"] + now - r["t"]', '"since": r["since"]'),
     (U, 'if isinstance(v, dict) and set(v) == set(BEGUN)', 'if isinstance(v, dict)'),
@@ -1655,9 +1676,19 @@ BREAKS = [
     (U, 'kept = name.split("_")[0] if tasks else name', 'kept = name'),
     (U, 'r.get("went") or (not r.get("process") and went(', '(not r.get("process") and went('),
     (U, 'r.get("went") or (not r.get("process") and went(key, r["rule"]))', 'r.get("went") or went(key, r["rule"])'),
-    (U, '            if now - r["t"] < BEGUN_DAYS * 86400:\n                continue\n            gone = False\n        del begun[key]', '            gone = False\n        del begun[key]'),
-    (U, '            gone = False\n        del begun[key]\n', '            gone = True\n        del begun[key]\n'),
-    (U, '        del begun[key]\n        if gone:\n            out[key] = r\n', '        if gone:\n            out[key] = r\n'),
+    (U, '            if now - r["t"] < BEGUN_DAYS * 86400:\n                continue\n            gone = False\n        if gone:', '            gone = False\n        if gone:'),
+    (U, '            gone = False\n        if gone:', '            gone = True\n        if gone:'),
+    (U, '            continue\n        del begun[key]\n', '            continue\n'),
+    (U, '            continue\n        del begun[key]\n', '        del begun[key]\n'),
+    (U, '    if [begun.pop(k) for k in keys if k in begun]:\n        save()\n', '    pass\n'),
+    (U, '    if [begun.pop(k) for k in keys if k in begun]:\n        save()\n', '    [begun.pop(k) for k in keys if k in begun]\n'),
+    (U, '        telling(begun, [k for _, keys in got for k in keys], save)\n    recent', '    recent'),
+    (U, '        telling(begun, [job for *_, job in got], save)\n    if not', '    if not'),
+    (U, '            save()  # as each is told, so a run that ends here tells nobody again\n        except', '        except'),
+    (U, '            save()  # as each is told, so a run that ends here tells nobody again\n            save_others()\n', '            save_others()\n'),
+    (U, '        save()\n        if error is not None and not isinstance', '        if error is not None and not isinstance'),
+    (U, 'not in {n[5] for n in new}]', ']'),
+    (U, 'if args.settle is not None and (not args.bill or args.force or args.dry_run):', 'if args.settle is not None and not args.bill:'),
     (U, '        and all(isinstance(v.get(n), str) for n in texts)\n', ''),
     (U, '        and isinstance(v.get("t"), (int, float))\n', ''),
     (U, 'late = {} if preview else left_over(begun, now, failures)', 'late = left_over(begun, now, failures)'),
@@ -1669,7 +1700,6 @@ BREAKS = [
     (U, '                begun[one]["went"] = True\n', ''),
     (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            save()\n'),
     (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            else:\n                del begun[one]\n            save()\n'),
-    (U, '    if cancels:  # out of the record before anyone hears of it: none is told twice\n        for key in [k for k, r in begun.items() if r.get("went")]:\n            del begun[key]\n        save()\n', ''),
     (U, '            del begun[key]\n        save()\n', '            del begun[key]\n'),
     (U, '        failures.append(f"the level of {rule}: {e}")\n', '        raise\n'),
     (U, '    save()\n    gone = ladder.cancel(', '    gone = ladder.cancel('),
@@ -1774,5 +1804,4 @@ BREAKS = [
     (U, 'if cfg["idle_hours"] <= 0:', 'if cfg["idle_hours"] < 0:'),
     (U, 'if cfg["io_minutes"] < 5 or', 'if cfg["io_minutes"] < 4 or'),
     (U, 'if cfg["fs_minutes"] < 1:', 'if False:'),
-    (U, 'if args.settle is not None and (not args.bill or args.force or args.dry_run):', 'if args.settle is not None and not args.bill:'),
 ]  # fmt: skip

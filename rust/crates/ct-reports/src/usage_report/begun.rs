@@ -1,6 +1,9 @@
 //! What a run began to cancel and has not told yet: in its state before the cancel, and out of it
-//! before its message is tried. A run that is killed in between leaves it to the next, which asks
-//! whether it went and tells then; nobody is told twice.
+//! right before its own person's message is tried. A run that is killed in between leaves it to the
+//! next, which asks whether it went and tells then; nobody is told twice, and everybody a run did
+//! not come to is told by the next.
+
+use std::collections::BTreeSet;
 
 use ct_slurm::acting;
 use ct_slurm::jobs::{accounting_label, label};
@@ -57,9 +60,19 @@ pub(super) fn went(begun: &mut Map, key: &str) {
     }
 }
 
-/// Takes out those that went, before anyone hears of them.
-pub(super) fn told(begun: &mut Map) {
-    begun.retain(|_, record| !record.get("went").truthy());
+/// Takes out those that went and that nobody is to be told of, all but these.
+pub(super) fn told_but(begun: &mut Map, left: &BTreeSet<&str>) {
+    begun.retain(|key, record| !record.get("went").truthy() || left.contains(key));
+}
+
+/// Takes out what one person is told of now; whether any was there, for the state to be saved. Again
+/// after the message, for a person who could not be looked up: that is not tried again.
+pub(super) fn telling<'k>(begun: &mut Map, keys: impl IntoIterator<Item = &'k str>) -> bool {
+    let mut any = false;
+    for key in keys {
+        any |= begun.remove(key).is_some();
+    }
+    any
 }
 
 /// What a state has of cancels begun, without a damaged record.
@@ -135,7 +148,7 @@ impl Reports<'_> {
     }
 
     /// What an earlier run began and did not come to tell that did go, in the order of its keys.
-    /// What Slurm does not answer for stays for some days.
+    /// What Slurm does not answer for stays for some days, and what went until its person is told.
     pub(super) fn left_over(
         &self,
         begun: &mut Map,
@@ -177,11 +190,14 @@ impl Reports<'_> {
                     false
                 }
             };
-            begun.remove(&key);
             if gone {
+                went(begun, &key);
                 journal(&format!("cancelled {what}: told now"));
                 out.push((key, record));
-            } else if is_process {
+                continue;
+            }
+            begun.remove(&key);
+            if is_process {
                 journal(&format!(
                     "nobody can tell whether the rule ended {what}: its run was killed"
                 ));

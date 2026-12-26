@@ -8,13 +8,14 @@ use ct_prom::api::{At, Error};
 use ct_sys::exits::Failure;
 use ct_sys::time::{self, OtherDay};
 use ct_text::Json;
+use ct_text::json::Map;
 use ct_text::number::{float, truncate};
 use ct_usage::disk_report::series;
 use ct_usage::ssh_rate::refused_text;
 use indexmap::IndexMap;
 
 use super::kept::Kept;
-use super::{Reports, STANDING, joined, told_one};
+use super::{Reports, STANDING, joined, reached, went_on};
 
 const RULE: &str = "ssh-rate";
 
@@ -93,6 +94,10 @@ impl Reports<'_> {
             people.entry(&one.user).or_default().push(one);
         }
         let mut failures = Vec::new();
+        let save = |users: &Map, told: &Map| {
+            let map = |map: &Map| Json::Map(map.clone());
+            kept.save_as([("users", map(users)), ("told", map(told))])
+        };
         for (user, own) in people {
             let texts: Vec<&str> = own.iter().map(|one| one.text.as_str()).collect();
             let events: Vec<(String, String)> = own
@@ -102,15 +107,21 @@ impl Reports<'_> {
             let text = texts.join("\n");
             let parts = [(RULE, text.as_str())];
             let sent = self.send(&mut slack, &mut users, user, "ssh", &parts, &events);
-            if told_one(sent, &mut failures, |why| {
-                format!("notifying {user}: {why}")
-            })? {
-                for one in own {
-                    told.insert(one.key.as_str(), truncate(now).into());
+            let done = reached(sent).and_then(|sent| {
+                if sent.is_some() {
+                    for one in own {
+                        told.insert(one.key.as_str(), truncate(now).into());
+                    }
+                    // As each is told, so that a run that ends here tells nobody again.
+                    save(&users, &told)?;
                 }
-            }
+                Ok(())
+            });
+            went_on(done, &mut failures, |why| {
+                format!("notifying {user}: {why}")
+            })?;
         }
-        kept.save_as([("users", Json::Map(users)), ("told", Json::Map(told))])?;
+        save(&users, &told)?;
         joined(&failures)
     }
 }

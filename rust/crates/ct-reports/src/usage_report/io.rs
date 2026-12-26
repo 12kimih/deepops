@@ -24,7 +24,7 @@ use indexmap::IndexMap;
 use super::begun::{self, Begun};
 use super::kept::Kept;
 use super::logins;
-use super::{RECENT, Reports, joined, journal, went_on};
+use super::{RECENT, Reports, joined, journal, reached, went_on};
 use crate::ladder::{self, Clock, Memory, Outcome, Target};
 
 const RULE: &str = "io-heavy";
@@ -95,6 +95,15 @@ struct State {
 }
 
 impl State {
+    /// Takes the cancels of a message out of those begun ([`begun::telling`]).
+    fn telling(&mut self, got: &[(String, Vec<String>)]) -> Result<(), Failure> {
+        let ids = got.iter().flat_map(|(_, ids)| ids);
+        if begun::telling(&mut self.begun, ids.map(String::as_str)) {
+            self.save()?;
+        }
+        Ok(())
+    }
+
     fn read(file: Kept) -> Self {
         State {
             users: file.map("users"),
@@ -399,11 +408,9 @@ impl Reports<'_> {
             let text = seen.message(person, &went);
             told.entry(&person.user).or_default().push((text, ids));
         }
-        if !told.is_empty() {
-            begun::told(&mut state.begun);
+        if !told.is_empty() && !self.config.sends_notices() {
+            begun::told_but(&mut state.begun, &BTreeSet::new());
             state.save()?;
-        }
-        if !self.config.sends_notices() {
             told.clear();
         }
         for (user, got) in told {
@@ -414,17 +421,20 @@ impl Reports<'_> {
             let parts = [(RULE, texts.join("\n"))];
             let parts: Vec<(&str, &str)> =
                 parts.iter().map(|(rule, text)| (*rule, &**text)).collect();
-            let done = self.dm(
-                &mut slack,
-                &mut state.users,
-                user,
-                "io-cancelled",
-                &parts,
-                &events,
-            );
-            went_on(done, &mut failures, |why| {
+            let mut tell = || {
+                let member = self.member(&mut slack, &mut state.users, user);
+                let Some(member) = reached(member)? else {
+                    return Ok(());
+                };
+                state.telling(&got)?;
+                let whom = (user, member.as_str());
+                let sent = Self::send_to(&mut slack, whom, "io-cancelled", &parts, &events);
+                reached(sent).map(drop)
+            };
+            went_on(tell(), &mut failures, |why| {
                 format!("telling {user} of the cancel: {why}")
             })?;
+            state.telling(&got)?;
         }
         if is_preview {
             return joined(&failures);

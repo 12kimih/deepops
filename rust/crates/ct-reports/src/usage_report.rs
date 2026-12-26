@@ -195,16 +195,13 @@ fn went_on<T>(
     }
 }
 
-/// Whether a person was told. One not linked to Slack was not, which is counted elsewhere.
-fn told_one<T>(
-    sent: Result<T, SlackError>,
-    failures: &mut Vec<String>,
-    words_for: impl FnOnce(&str) -> String,
-) -> Result<bool, Failure> {
-    match sent {
-        Ok(_) => Ok(true),
-        Err(SlackError::NotDelivered { .. }) => Ok(false),
-        Err(why) => went_on(Err::<(), _>(why.into()), failures, words_for).map(|_| false),
+/// What Slack gave for a person, None for one it cannot reach: that is no failure, and counted
+/// elsewhere.
+fn reached<T>(given: Result<T, SlackError>) -> Result<Option<T>, Failure> {
+    match given {
+        Ok(given) => Ok(Some(given)),
+        Err(SlackError::NotDelivered { .. }) => Ok(None),
+        Err(why) => Err(why.into()),
     }
 }
 
