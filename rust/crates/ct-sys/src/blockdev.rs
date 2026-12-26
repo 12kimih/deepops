@@ -6,15 +6,27 @@ use std::path::{Path, PathBuf};
 
 use nix::sys::stat::{major, minor};
 
+use crate::mounts::{Mounts, Table};
+
 /// A mount a disk's own settings cannot be made for; its text says why.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct Unusable(String);
 
+/// The device of what is at a path, a share's by the mount table: a stat even of its mount point
+/// may wait for its file server.
+fn number_of(path: &Path) -> Option<u64> {
+    let placed = Table::read().ok()?.at(path);
+    if placed.is_own() {
+        return Some(fs::metadata(path).ok()?.dev());
+    }
+    Mounts::of(Path::new("/proc"), "self").above(&placed.place.to_string_lossy())
+}
+
 /// The directory in sysfs of the whole block device a mount's filesystem lives on (a
 /// partition's disk: sdb1 is sdb's); None for one with no block device of its own.
 fn whole(mount: &Path, sys: &Path) -> Option<PathBuf> {
-    let device = fs::metadata(mount).ok()?.dev();
+    let device = number_of(mount)?;
     let node = sys
         .join("dev/block")
         .join(format!("{}:{}", major(device), minor(device)));

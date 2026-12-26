@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt as _;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_prom::api::{At, Prometheus, value};
@@ -12,10 +11,11 @@ use ct_prom::textfile::{Series, render};
 use ct_sys::at_once;
 use ct_sys::exits::Failure;
 use ct_sys::files::{write_atomic, write_textfile};
+use ct_sys::mounts::{MOUNTINFO, Table};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
 use ct_text::number::{float, truncate};
-use ct_walk::{Clock, clock_known, last_use, table, walk};
+use ct_walk::{Clock, clock_known, last_use, walk};
 
 use super::config::{Config, Watch};
 use super::ledger::{Ledger, is, time_of, whole};
@@ -234,7 +234,7 @@ fn use_clock(config: &Config, now: f64) -> UseClock {
     if let Some(watch) = &config.watch {
         return watched(watch, now);
     }
-    let (known, how) = match table() {
+    let (known, how) = match Table::read() {
         Ok(table) => {
             let clock = clock_known(&config.root, Clock::Access, &table);
             (clock.known, clock.why)
@@ -303,25 +303,6 @@ pub(super) fn listing(config: &Config, now: f64) -> Result<Json, Failure> {
     ]))
 }
 
-/// The mount point a path is on.
-fn mount_point(path: &Path) -> PathBuf {
-    let mut path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let own = |path: &Path| {
-        fs::symlink_metadata(path)
-            .map(|entry| (entry.dev(), entry.ino()))
-            .ok()
-    };
-    while let Some(above) = path.parent().map(Path::to_owned) {
-        if let (Some((device, _)), Some((up, _))) = (own(&path), own(&above))
-            && device != up
-        {
-            break;
-        }
-        path = above;
-    }
-    path
-}
-
 /// The series of a run.
 #[derive(Default)]
 struct Values(BTreeMap<Series, String>);
@@ -387,7 +368,9 @@ pub(super) fn metrics(config: &Config, now: f64) -> Result<(), Failure> {
         &[],
         whole(now),
     );
-    let filesystem = names::text(mount_point(&config.root).as_os_str());
+    let table = Table::read().map_err(|error| Failure::file(MOUNTINFO, error))?;
+    let mount = table.at(&config.root).mount;
+    let filesystem = mount.map_or_else(String::new, |mount| names::text(mount.point.as_os_str()));
     let own = [
         ("filesystem", filesystem.as_str()),
         ("project", &config.project),

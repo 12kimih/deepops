@@ -27,12 +27,12 @@ use ct_slurm::read::ASK_SECONDS;
 use ct_sys::exits::Failure;
 use ct_sys::files;
 use ct_sys::kept::{self, Leave};
+use ct_sys::mounts::unescaped;
 use ct_sys::procfs::{self, Opened};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
 use ct_text::number::{float, round, truncate};
 use ct_text::text::words;
-use ct_walk::unescaped;
 use regex::Regex;
 
 use crate::fixed;
@@ -205,9 +205,11 @@ fn shared_mounts(proc_root: &Path, filesystems: &[String]) -> Result<Vec<Vec<u8>
     let path = proc_root.join("self/mounts");
     let table = fs::read(&path).map_err(|error| Failure::file(&path, error))?;
     let table = String::from_utf8_lossy(&table);
+    let fields = |line| str::split(line, ' ').collect::<Vec<_>>();
+    // Cut as the kernel writes it (ct_sys::mounts::mounts).
     let mounts = table
-        .lines()
-        .filter_map(|line| match words(line).as_slice() {
+        .split('\n')
+        .filter_map(|line| match fields(line).as_slice() {
             [_, place, kind, ..] if filesystems.iter().any(|own| own == kind) => {
                 Some(unescaped(place).into_bytes())
             }

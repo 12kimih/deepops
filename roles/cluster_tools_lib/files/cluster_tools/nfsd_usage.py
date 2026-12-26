@@ -42,7 +42,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import config, proc
+from . import config, path_placement, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .files import write_textfile
@@ -92,11 +92,9 @@ def devices(mounts, mountinfo="/proc/self/mountinfo"):
     """{"MAJ:MIN": mount} of each of MOUNTS that is a mount point here."""
     out = {}
     try:
-        with open(mountinfo) as f:
-            for line in f:
-                fields = line.split()
-                if len(fields) > 4 and (point := unescape_mount(fields[4])) in mounts:
-                    out[fields[2]] = point
+        for fields, _ in path_placement.rows(path_placement.mount_text(mountinfo)):
+            if (point := unescape_mount(fields[4])) in mounts:
+                out[fields[2]] = point
     except OSError:
         pass
     return out

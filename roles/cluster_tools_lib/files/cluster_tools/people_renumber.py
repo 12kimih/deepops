@@ -62,7 +62,8 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cleanup, config, files, procfs
+from . import cleanup, config, files, path_placement, procfs
+from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CannotRun
 from .files import write_atomic
@@ -258,21 +259,14 @@ def filesystems(mountinfo="/proc/self/mountinfo"):
     """[(device, path)] the local filesystems to walk, one path each: the mount of its root
     (a bind mount of a directory in it shows the same files again)."""
     by_device = {}
-    with open(mountinfo) as f:
-        for line in f:
-            left, _, right = line.partition(" - ")
-            fields, fstype = left.split(), right.split()[0]
-            if fstype not in LOCAL_FSTYPES:
-                continue
-            device, root, path = fields[2], fields[3], _unescape(fields[4])
-            best = by_device.get(device)
-            if best is None or len(root) < len(best[0]):
-                by_device[device] = (root, path)
+    for fields, after in path_placement.rows(path_placement.mount_text(mountinfo)):
+        if after[0] not in LOCAL_FSTYPES:
+            continue
+        device, root, path = fields[2], fields[3], unescape_mount(fields[4])
+        best = by_device.get(device)
+        if best is None or len(root) < len(best[0]):
+            by_device[device] = (root, path)
     return sorted((device, path) for device, (root, path) in by_device.items())
-
-
-def _unescape(path):
-    return path.encode().decode("unicode_escape").encode("latin-1").decode("utf-8", "surrogateescape")
 
 
 def acl_renumbered(value, uid, gid):

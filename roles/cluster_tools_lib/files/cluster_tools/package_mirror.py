@@ -34,7 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import config, dates, proc, prom
+from . import config, dates, proc, prom, shares
 from .cli import run_main
 from .exits import CannotRun
 from .files import held, write_textfile
@@ -294,6 +294,7 @@ def main(argv=None):
 
     def body():
         cfg = load_config(args.config)
+        shares.require(cfg["root"])
         return sync(cfg) if args.action == "sync" else show(cfg)
 
     return run_main("package-mirror", body)

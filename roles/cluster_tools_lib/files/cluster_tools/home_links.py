@@ -44,7 +44,7 @@ import stat
 import sys
 import time
 
-from . import accounts, config, proc, procfs
+from . import accounts, config, path_placement, proc, procfs, shares
 from .cleanup import Disk, mount_of, unescape_mount, walk
 from .cli import run_main
 from .exits import CannotRun
@@ -120,11 +120,12 @@ def load_config(path):
 
 def people(first=None, last=None):
     """[(login, uid, gid, home)]: the people (cluster_tools.accounts, the directory's too)
-    with a home here."""
+    with a home on this host's own disk: one on a share is not looked at, as a stat there waits
+    for its file server."""
     return [
         (e.pw_name, e.pw_uid, e.pw_gid, e.pw_dir)
         for e in accounts.people(first, last)
-        if os.path.isdir(e.pw_dir)
+        if e.pw_dir.startswith("/") and local(e.pw_dir) and os.path.isdir(e.pw_dir)
     ]
 
 
@@ -138,8 +139,7 @@ def local(path, mounts=None):
 def mount_table(text):
     """[(device, root, mount point)] of a mountinfo TEXT: ROOT is the directory of the
     filesystem that is mounted there."""
-    fields = [line.split() for line in text.splitlines()]
-    return [(f[2], unescape_mount(f[3]), unescape_mount(f[4])) for f in fields if len(f) > 4]
+    return [(f[2], unescape_mount(f[3]), unescape_mount(f[4])) for f, _ in path_placement.rows(text)]
 
 
 def _below(path, top):
@@ -211,7 +211,7 @@ def open_paths(proc_root="/proc"):
 
 def users(path, holds):
     """The PIDs of HOLDS (open_paths) at or below PATH."""
-    path = os.path.realpath(path)
+    path = shares.lands(path)
     return sorted(
         {pid for pid, target in holds if target == path or target.startswith(path.rstrip("/") + "/")}
     )
@@ -255,7 +255,7 @@ def judge(cfg, login, uid, home, entry, holds):
         busy = users(src + OLD, holds)
         return ("waiting", f"used by {busy}") if busy else ("moved", "a move cut short is finished")
     if os.path.islink(src):
-        if os.path.realpath(src) == os.path.realpath(dst):
+        if shares.lands(src) == shares.lands(dst):  # a link may lead to a share that is gone
             return ("linked", "") if _own_dir(dst, uid) else ("made", "the link's directory is made")
         return "conflict", f"a link to {os.readlink(src)}"
     if not os.path.lexists(src):
@@ -323,7 +323,7 @@ def metrics(counts, now):
 
 
 def run(cfg, out=sys.stdout, lock=LOCK):
-    if not os.path.isdir(cfg["root"]) or not local(cfg["root"]):
+    if not local(cfg["root"]) or not os.path.isdir(cfg["root"]):
         raise CannotRun(f"{cfg['root']}: not a directory on a local filesystem")
     with held_alone(lock, "home-links run", wait=0) as holder:
         if holder:

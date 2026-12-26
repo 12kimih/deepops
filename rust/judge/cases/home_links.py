@@ -33,6 +33,8 @@ PLACE = [mine("/disk/alice", "dir", mode=0o700), mine("/disk/alice/.cache", "dir
 MOUNTS = (
     "22 1 259:2 / / rw,relatime - ext4 /dev/a rw\n90 22 0:51 / /home rw,relatime - nfs4 server:/home rw\n"
 )
+# A directory's account, which no list names: found by its home beside the others.
+UNLISTED = "carol:x:1005:2005::/home/carol:/bin/bash\n"
 SETPRIV = "/usr/bin/setpriv"
 TOOLS = {"PATH": "/usr/sbin:/usr/bin"}  # for what is run between two steps
 
@@ -98,6 +100,8 @@ SCENES = {
     "another filesystem in it": ([HOME, *CACHE, mine("/home/alice/.cache/m", "mount"), mine("/home/alice/.cache/m/x", text="x" * 100000)], {}, {}, ()),
     "a home on another host's disk": ([HOME, *CACHE, ["/etc/mounts", "file", {"text": MOUNTS}]], {}, {}, ["path /proc/self/mountinfo /etc/mounts"]),
     "the root on another host's disk": ([HOME, *CACHE, ["/etc/mounts", "file", {"text": MOUNTS}]], {"root": "/home"}, {}, ["path /proc/self/mountinfo /etc/mounts"]),
+    "a home that no list names": ([HOME, *CACHE, mine("/home/carol", "dir", 1005), mine("/home/carol/.cache/x", uid=1005), mine("/home/carol/.cache", "dir", 1005), ["/etc/all", "file", {"text": PASSWD + UNLISTED}]], {}, {}, ["?passwd /etc/all"]),
+    "that one's own disk, the homes beside it another host's": ([HOME, *CACHE, mine("/home/carol", "dir", 1005), mine("/home/carol/.cache/x", uid=1005), mine("/home/carol/.cache", "dir", 1005), ["/etc/all", "file", {"text": PASSWD + UNLISTED}], ["/etc/mounts", "file", {"text": MOUNTS + "91 90 259:3 / /home/carol rw,relatime - ext4 /dev/c rw\n"}]], {}, {}, ["path /proc/self/mountinfo /etc/mounts", "?passwd /etc/all"]),
     "no root": ([HOME, *CACHE], {"root": "/nowhere"}, {}, ()),
     "the root is a file": ([HOME, *CACHE, ["/file", "file", {}]], {"root": "/file"}, {}, ()),
     "nowhere for the metrics": ([HOME], {"textfile": "/nowhere/x.prom"}, {}, ()),
@@ -182,6 +186,8 @@ def cases():
 
 
 BREAKS = [
+    # Homes on another host's disk left out unseen, and with them one's own disk among them.
+    ("accounts", "names = os.listdir(parent)", 'names = os.listdir(parent) if __import__("cluster_tools.shares").shares.own(parent) else []'),
     ("home_links", "if own and space and space != own:", "if False:"),
     ("home_links", "if own and space and space != own:", "if space != own:"),
     ("home_links", "            paths |= {point for _, _, point in theirs}\n", ""),

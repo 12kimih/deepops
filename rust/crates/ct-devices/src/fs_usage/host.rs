@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use ct_slurm::cgroup::scopes;
 use ct_sys::exits::Failure;
+use ct_sys::mounts::mounts;
 use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, procfs, signals};
 use ct_text::text::{lines, strip, words};
-use ct_walk::unescaped;
 use indexmap::IndexMap;
 
 use super::NAME;
@@ -158,27 +158,18 @@ impl Mounts {
     /// else the first.
     pub(super) fn read(table: &Path, watched: &[String]) -> Self {
         // Without a mount table every filesystem is one no longer mounted.
-        let text = fs::read_to_string(table).unwrap_or_default();
+        let text = fs::read(table).unwrap_or_default();
         let mut found: IndexMap<String, (Mount, bool)> = IndexMap::new();
-        for line in text.split('\n') {
-            let (head, tail) = line.split_once(" - ").unwrap_or((line, ""));
-            let Some(fstype) = words(tail).first().copied() else {
-                continue;
-            };
-            let [_, _, number, root, point, ..] = words(head)[..] else {
-                continue;
-            };
-            if !watched.iter().any(|kind| kind == fstype) {
+        for mount in mounts(&text) {
+            if !watched.contains(&mount.fstype) {
                 continue;
             }
-            let whole = root == "/";
-            let kept = found.get(number);
+            let whole = mount.root == Path::new("/");
+            let kept = found.get(&mount.device);
             if kept.is_none_or(|(_, kept_whole)| whole && !kept_whole) {
-                let mount = Mount {
-                    point: unescaped(point),
-                    fstype: fstype.to_owned(),
-                };
-                found.insert(number.to_owned(), (mount, whole));
+                let point = mount.point.to_string_lossy().into_owned();
+                let fstype = mount.fstype;
+                found.insert(mount.device, (Mount { point, fstype }, whole));
             }
         }
         let each = found.into_iter();

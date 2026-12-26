@@ -14,7 +14,7 @@ use nix::errno::Errno;
 use nix::fcntl::OFlag;
 use nix::sys::stat::Mode;
 
-use crate::mounts::{is_network, mount_of};
+use ct_sys::mounts::{MOUNTINFO, Table};
 
 /// By what a cleanup judges when a file was last used. Both count the status change time: a
 /// move from another filesystem keeps the times the data had there, and only that one says it
@@ -142,7 +142,7 @@ pub struct Known {
 /// Whether the filesystem a path is on records what the clock reads, by the text of the mount
 /// table. The modification clock always is; the access clock is not on a noatime mount, nor on
 /// a network filesystem, whose server keeps the times.
-pub fn clock_known(path: &Path, clock: Clock, table: &str) -> Known {
+pub fn clock_known(path: &Path, clock: Clock, table: &Table) -> Known {
     let unknown = |why: String| Known { known: false, why };
     if clock == Clock::Modification {
         return Known {
@@ -150,16 +150,16 @@ pub fn clock_known(path: &Path, clock: Clock, table: &str) -> Known {
             why: "modification and change times".to_owned(),
         };
     }
-    let Some(mount) = mount_of(path, table) else {
+    let Some(mount) = table.at(path).mount else {
         return unknown(format!(
             "{} is on no mount in {}",
             path.display(),
-            crate::mounts::MOUNTINFO
+            MOUNTINFO
         ));
     };
     let has = |option: &str| mount.options.iter().any(|own| own == option);
-    let point = &mount.point;
-    if is_network(&mount.fstype) || mount.fstype.starts_with("fuse") {
+    let point = mount.point.display();
+    if mount.is_share() || mount.fstype.starts_with("fuse") {
         let fstype = &mount.fstype;
         return unknown(format!(
             "{point} is {fstype}: its access times are kept by its server, whose options are not seen here"

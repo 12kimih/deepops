@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
+use ct_sys::mounts::mounts;
 use ct_sys::{output, procfs, signals};
 use ct_text::number::{float_repr, round_to};
 use ct_text::text::{strip, words};
@@ -204,22 +205,14 @@ fn mount_of(proc_root: &Path, device: &str) -> String {
                 }
                 _ => None,
             });
-    let mounts = read("self/mountinfo");
-    let place = |line: &str| {
-        let (before, after) = line.split_once(" - ").unwrap_or((line, ""));
-        let fields = words(before);
-        let [_, _, own, _, place, ..] = fields.as_slice() else {
-            return None;
-        };
-        let source = words(after).get(1).copied();
-        let same =
-            number.as_deref() == Some(own) || source.is_some_and(|source| base(source) == device);
-        same.then(|| (*place).to_owned())
-    };
-    filled(&mounts)
-        .into_iter()
-        .find_map(place)
-        .unwrap_or_default()
+    let table = read("self/mountinfo");
+    let here = mounts(table.as_bytes()).into_iter().find(|mount| {
+        number.as_ref() == Some(&mount.device)
+            || (!mount.source.is_empty() && base(&mount.source) == device)
+    });
+    here.map_or_else(String::new, |mount| {
+        mount.point.to_string_lossy().into_owned()
+    })
 }
 
 /// What each journal thread waited on and who held one open, as the share of this run's looks;

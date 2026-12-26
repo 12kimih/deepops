@@ -100,9 +100,10 @@ fn reason(error: &Error) -> String {
 /// One daily run. First of all the file system must record what the clock reads: where it does
 /// not, nothing is listed or removed, every list goes, and every clock starts again once it does.
 fn purge(config: &Config, now: f64, check: bool) -> Result<(), Error> {
-    let known = ct_walk::table().map_or_else(
+    ct_sys::shares::require([names::path(&config.root)])?;
+    let known = ct_sys::mounts::Table::read().map_or_else(
         |error| {
-            let error = Error::at(ct_walk::MOUNTINFO, error);
+            let error = Error::at(ct_sys::mounts::MOUNTINFO, error);
             let why = format!("the mount table cannot be read: {error}");
             ct_walk::Known { known: false, why }
         },

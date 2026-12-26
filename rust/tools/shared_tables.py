@@ -246,26 +246,15 @@ def ct_prom():
 
 
 def ct_sys():
-    out = HEAD.format("exits and dates")
+    out = HEAD.format("exits, dates and fstypes")
     out += const("NOTE", "&str", text(exits.note()), "The exit statuses, as a command's help states them.")
     out += const("NOTE_JUDGES", "&str", text(exits.note(True)), "The same for a command that judges risk.")
     out += const("WEEKDAYS", "&[&str]", texts(dates.WEEKDAYS), "The days from Monday, in Korean.")
-    return out + const(
-        "WEEKDAYS_EN", "&[&str]", texts(dates.WEEKDAYS_EN), "The days from Monday, in English."
-    )
-
-
-def ct_walk():
-    out = HEAD.format("fstypes")
-    out += const(
-        "NETWORK_FSTYPES",
-        "&[&str]",
-        texts(fstypes.NETWORK_FSTYPES),
-        "Types whose data another host serves or many mount.",
-    )
-    return out + const(
-        "PARALLEL_FSTYPES", "&[&str]", texts(fstypes.PARALLEL_FSTYPES), "Those many hosts mount at once."
-    )
+    out += const("WEEKDAYS_EN", "&[&str]", texts(dates.WEEKDAYS_EN), "The days from Monday, in English.")
+    shared = "Types whose data another host serves or many mount."
+    out += const("NETWORK_FSTYPES", "&[&str]", texts(fstypes.NETWORK_FSTYPES), shared)
+    many = "Those many hosts mount at once."
+    return out + const("PARALLEL_FSTYPES", "&[&str]", texts(fstypes.PARALLEL_FSTYPES), many)
 
 
 def ct_cli():
@@ -335,7 +324,7 @@ def ct_notify_earlier_titles():
     )
 
 
-CRATES = (ct_cli, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text, ct_walk)
+CRATES = (ct_cli, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text)
 
 
 FILES = {

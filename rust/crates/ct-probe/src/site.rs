@@ -18,7 +18,7 @@ use ct_sys::{blockdev, files};
 use ct_text::Json;
 use ct_text::json::{Map, object};
 
-use super::on_disk::{hold, process, rename_seen, state};
+use super::on_disk::{hold, mount_at, process, rename_seen, state};
 use super::{Answer, Call, in_order};
 
 pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
@@ -193,6 +193,7 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             reason(&io::Error::from_raw_os_error(code.unwrap_or_default())).into()
         }
         "rename_seen" => return Some(rename_seen(call).map_err(|error| error.to_string())),
+        "mount_at" => return Some(mount_at(call).map_err(|error| error.to_string())),
         "count_series" => {
             // A file of its own, beside the one the Python wrote.
             let path = PathBuf::from(format!("{}.rust", call.text(0)));

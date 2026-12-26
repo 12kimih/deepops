@@ -146,7 +146,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import bot_serve, cleanup, config, enforcement, proc, slurm, vocab
+from . import bot_serve, cleanup, config, enforcement, proc, shares, slurm, vocab
 from .cleanup import dir_use, last_use
 from .cli import run_main
 from .exits import CANNOT_RUN
@@ -1162,6 +1162,7 @@ def purge(host, cfg, now, check=False, say=print, clock_known=cleanup.clock_know
     all the filesystem must record what the clock reads (cleanup.clock_known): where it
     does not, nothing is listed or removed, every list goes and every clock starts again
     once it does."""
+    shares.require(cfg["root"])
     known, how = clock_known(cfg["root"], cfg["clock"])
     say(f"clock: {cfg['clock']} ({how}); mode: {cfg['mode']}")
     state = load_state(cfg["state"])

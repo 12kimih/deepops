@@ -5,9 +5,9 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use ct_sys::mounts::{MOUNTINFO, Table, unescaped};
 use ct_sys::proc::Call;
 use ct_text::text::{lines, lstrip, of_file, strip, words};
-use ct_walk::{MOUNTINFO, mount_of, table, unescaped};
 
 use super::Error;
 
@@ -48,8 +48,9 @@ pub(super) fn mounted(path: &str, time: Duration) -> Result<(), Error> {
         return Ok(());
     };
     let there = || -> Result<bool, Error> {
-        let table = table().map_err(|error| Error::file(Path::new(MOUNTINFO), error))?;
-        Ok(mount_of(Path::new(&point), &table).is_some_and(|mount| mount.point == point))
+        let table = Table::read().map_err(|error| Error::file(Path::new(MOUNTINFO), error))?;
+        let mount = table.at(Path::new(&point)).mount;
+        Ok(mount.is_some_and(|mount| mount.point.as_os_str() == point.as_str()))
     };
     if there()? {
         return Ok(());

@@ -5,7 +5,7 @@ use std::fs;
 
 use ct_sys::accounts;
 use ct_text::number;
-use ct_text::text::{all_digits, lines, repr, words};
+use ct_text::text::{all_digits, repr};
 use indexmap::IndexMap;
 
 use super::commands::run;
@@ -55,13 +55,14 @@ impl Mount {
 
 /// The mount in use at a mount point: the last of several.
 fn mount_in(table: &str, point: &str) -> Option<Mount> {
-    lines(table).into_iter().rev().find_map(|line| {
-        let fields = words(line);
+    // Cut as the kernel writes it (ct_sys::mounts::mounts).
+    table.split('\n').rev().find_map(|line| {
+        let fields: Vec<&str> = line.split(' ').collect();
         let [device, own, fstype, options, ..] = fields.as_slice() else {
             return None;
         };
-        (ct_walk::unescaped(own) == point).then(|| Mount {
-            device: ct_walk::unescaped(device),
+        (ct_sys::mounts::unescaped(own) == point).then(|| Mount {
+            device: ct_sys::mounts::unescaped(device),
             kind: match *fstype {
                 "ext4" => Some(Kind::Ext4),
                 "xfs" => Some(Kind::Xfs),

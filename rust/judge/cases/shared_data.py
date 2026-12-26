@@ -501,6 +501,12 @@ def cases():
         out.append(Case(name, "shared_data", args, fakes=""))
     for name, changes in WRONG.items():
         add(f"config: {name}", ("serve",), [], changes, env={"SSH_ORIGINAL_COMMAND": "touch"})
+    for name, args in {
+        "a listing": ("serve",),
+        "the metrics": ("metrics",),
+        "a check": ("verify", "datasets", "set"),
+    }.items():
+        add(f"{name}, the data's file server gone", args, [], None, {"dead": ["/shared"]}, env={"SSH_ORIGINAL_COMMAND": "list", "JUDGE_PACE": "10"})  # fmt: skip
     for name, (asked, tree, changes, spec) in SERVED.items():
         add(
             name,
@@ -645,6 +651,8 @@ def cases():
 
 
 BREAKS = [
+    ("path_placement", "if child.wait(max(end - time.monotonic(), 0.01)):", "if False:"),
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ("shared_data", 'parts.scheme != "https" or not host or parts.username or parts.password', 'parts.scheme != "https" or not host'),
     ("shared_data", 'host == h or host.endswith("." + h)', "host.endswith(h)"),
     ("shared_data", "if not found or not all(map(public_address, found)):", "if not found or not any(map(public_address, found)):"),

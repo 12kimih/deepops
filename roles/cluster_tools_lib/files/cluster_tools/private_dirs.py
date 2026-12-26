@@ -66,7 +66,7 @@ import stat
 import sys
 from functools import partial
 
-from . import config, proc
+from . import config, path_placement, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
@@ -471,13 +471,12 @@ def _merge(source, target, src, dst, out, skip=()):
         _each(entry, out, partial(held_open, name, dir_fd=source), partial(move, name, entry))
 
 
-def covers(line, theirs, path):
-    """Whether the mountinfo LINE is the instance THEIRS mounted on PATH. proc(5): field 5
+def covers(fields, theirs, path):
+    """Whether the mountinfo line of FIELDS is the instance THEIRS mounted on PATH. proc(5): field 5
     is the mount point, field 4 the mounted directory within its own filesystem, so where
     the instances' parent is on a filesystem of its own (a separate /var) the instance
     /var/tmp-inst/alice is /tmp-inst/alice there: the end of THEIRS, never all of it."""
-    fields = line.split()
-    if len(fields) < 5 or unescape_mount(fields[4]) != path:
+    if unescape_mount(fields[4]) != path:
         return False
     root = unescape_mount(fields[3])
     return root != "/" and (theirs == root or theirs.endswith(root))
@@ -491,9 +490,9 @@ def lookers(theirs, path, proc_root="/proc"):
             space = os.readlink(f"{proc_root}/{pid}/ns/mnt")
             if space in out:
                 continue
-            with open(f"{proc_root}/{pid}/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
-                if any(covers(line, theirs, path) for line in f):
-                    out[space] = pid
+            table = path_placement.rows(path_placement.mount_text(f"{proc_root}/{pid}/mountinfo"))
+            if any(covers(fields, theirs, path) for fields, _ in table):
+                out[space] = pid
         except OSError:  # gone meanwhile
             continue
     return sorted(out.values(), key=int)

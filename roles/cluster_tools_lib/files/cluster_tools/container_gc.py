@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import cleanup, config, enforcement, proc, procfs
+from . import cleanup, config, enforcement, proc, procfs, shares
 from .cli import run_main
 from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
@@ -315,6 +315,10 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             log(f"{name}: no per-user path in {store['config']}; skipped")
             continue
         parent, regex = found
+        if not shares.answers(parent):  # the other stores are still cleaned
+            log(f"{name}: {parent} is on a share that does not answer; skipped")
+            ok = False
+            continue
         for leftover in () if look else leftover_trash(parent):
             remove_trash(leftover)
         removed = {"left": 0, "unused": 0, "full": 0}
