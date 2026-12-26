@@ -109,6 +109,10 @@ def cases():
     cancel("the person's own", [record(100, "RUNNING", user_name="alice")], [gone], user="alice")
     cancel("another person's", [record(100, "RUNNING", user_name="bob")], user="alice")
     cancel("nobody's", [record(100, "RUNNING", user_name="")], user="alice")
+    for unnamed in ("2004", ""):
+        cancel(
+            f"of one without a name ({unnamed})", [record(100, "RUNNING", user_name=unnamed)], user=unnamed
+        )
     # What the caller judged, told by the record: the same run, or no longer.
     cancel("one still as judged", [plain], [gone], same=True)
     cancel("one not as judged", [plain], [gone], same=False)
@@ -157,6 +161,7 @@ BREAKS = [
     (L, "return after > 0 and now", "return now"),
     (L, "now - record[\"since\"] >= after", "now - record[\"since\"] > after"),
     (L, "if label is not None and slurm.job_label(job) != label:", "if False:"),
+    (L, "if user is not None and unnamed(user):", "if False:"),
     (L, "if user is not None and job.get(\"user_name\") != user:", "if False:"),
     (L, "    slurm.address(job, waiting)  # refuses the record of tasks not started\n", ""),
     (L, "    if more:\n", "    if False:\n"),

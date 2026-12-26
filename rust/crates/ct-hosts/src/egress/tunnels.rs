@@ -382,6 +382,7 @@ pub(super) fn end(config: &Config, proc_root: &Path) -> Vec<Labels> {
         if let Some((uid, program)) = barred(pid) {
             found.push(Item {
                 user: User::Number(uid).name(),
+                listed: false,
                 what: format!("tunnel program {program} (pid {pid})"),
                 thing: (pid, stat.start().to_owned(), program),
             });

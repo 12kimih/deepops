@@ -25,7 +25,7 @@ use ct_walk::Mounts;
 use nix::sys::stat::major;
 
 use crate::forbidden::{self, Judged, Refusal, Stat};
-use crate::host::{self, base, home_of};
+use crate::host::{self, base, home_of, name_of};
 
 /// The programs a login session stands on, by the process's name, a name or a shell pattern:
 /// code-* is the VS Code CLI that runs its server.
@@ -42,6 +42,8 @@ const NEVER: [&str; 10] = [
     "code-*",
 ];
 /// Where in a user's home an editor's server is installed, and its program there.
+// BUG(port): the rule of what is left behind knows four more (`leftovers::editors`). The server
+// of one of these is ended here by its I/O, as any program.
 const EDITORS: [&str; 2] = [".vscode-server", ".vscode-server-insiders"];
 const EDITOR: &str = "node";
 
@@ -100,11 +102,15 @@ pub fn describe(proc_root: &Path, pid: u32) -> Option<Process> {
 }
 
 /// Whether a process is an editor's server. One whose program cannot be read is judged as any
-/// other.
+/// other; an editor's program of an account whose home the host cannot tell may be one.
 fn is_editor(process: &Path, uid: i64) -> bool {
     let exe = procfs::link(&process.join("exe")).unwrap_or_default();
     let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
-    base(exe) == EDITOR && home_of(uid).is_some_and(|home| accounts::in_home(exe, &home, &EDITORS))
+    let may_be = || {
+        accounts::is_unnamed(&name_of(uid))
+            || home_of(uid).is_some_and(|home| accounts::in_home(exe, &home, &EDITORS))
+    };
+    base(exe) == EDITOR && may_be()
 }
 
 /// The device of the filesystem a path is on, by this process's mount table: a stat would wait

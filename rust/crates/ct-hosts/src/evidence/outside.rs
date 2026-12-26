@@ -177,7 +177,7 @@ pub(super) fn end<R: Row>(
     proc_root: &Path,
     uptime: f64,
 ) -> (Vec<(R, String)>, Vec<R>) {
-    let mut items: Vec<Item<(u32, String)>> = Vec::new();
+    let mut items: Vec<Item<(u32, String, String)>> = Vec::new();
     for row in &rows {
         let pid = row.pid();
         let (stat, user) = (
@@ -191,9 +191,10 @@ pub(super) fn end<R: Row>(
             continue;
         }
         let item = Item {
-            user,
+            user: user.clone(),
+            listed: false,
             what: row.what(),
-            thing: (pid, stat.start().to_owned()),
+            thing: (pid, stat.start().to_owned(), user),
         };
         // A process on two cards is one process.
         match items.iter_mut().find(|known| known.thing.0 == pid) {
@@ -201,11 +202,11 @@ pub(super) fn end<R: Row>(
             None => items.push(item),
         }
     }
-    let end_one = |(pid, start): &(u32, String)| {
+    let end_one = |(pid, start, user): &(u32, String, String)| {
         let judge = || match barred(*pid) {
-            Some(_) => Ok(()),
-            None => Err(Refusal::Spared(format!(
-                "process {pid} is a job's or an exempt account's now"
+            Some(now) if now == *user => Ok(()),
+            _ => Err(Refusal::Spared(format!(
+                "process {pid} is a job's, an exempt or another account's now"
             ))),
         };
         forbidden::end(Judged { pid: *pid, start }, proc_root, judge)

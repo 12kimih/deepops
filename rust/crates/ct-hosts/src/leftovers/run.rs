@@ -163,8 +163,11 @@ pub(crate) fn end_login<K: ToString>(
     proc_root: &Path,
 ) -> bool {
     let kind = one.kind.to_string();
+    // Whose login has ended is on the site's list by number: the directory may know it no more.
+    let listed = kind == Kind::Former.to_string();
     let items = one.members.iter().rev().map(|process| Item {
         user: user.to_owned(),
+        listed,
         what: format!(
             "{kind}: {} (pid {}), {}",
             process.comm, process.pid, one.reason

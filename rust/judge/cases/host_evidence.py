@@ -4,7 +4,7 @@ forbidden, which it alone runs)."""
 
 import random
 
-from hosts import JOB, SERVICE, WAITING, Host, login, manager
+from hosts import ACCOUNTS, JOB, SERVICE, WAITING, Host, login, manager
 from judge import NOW, Case, unreadable
 
 NAME = "host_evidence"
@@ -373,6 +373,17 @@ def forbidden_ends(out):
         "twenty at once",
         lambda h: [h.real("die" if n % 3 else "exit", uid=2001 + n % 3, comm=f"p{n}") for n in range(20)],
     )
+
+    def unnamed(h, *lost):
+        """The directory names nobody of LOST: the exempt administrator, or a person."""
+        h.put(
+            "etc/passwd",
+            "".join(f"{row}\n" for row in ACCOUNTS.splitlines() if row.split(":")[0] not in lost),
+        )
+        return [h.real(uid=uid, comm=f"of{uid}") for uid in (2001, 2002, 2004)]
+
+    both("while the directory names not the exempt", lambda h: unnamed(h, "admin1"))
+    both("while it names nobody", lambda h: unnamed(h, "admin1", "user1", "user2"))
 
     def moved(h, path, *texts, **what):
         pid = h.real(uid=2001, **what)
@@ -1160,6 +1171,14 @@ def left_behind_ended(out):
         return [top, below, h.real(comm="worker", ppid=below, **more)]
 
     add("a tree of someone long gone", tree)
+
+    def of_nobody(h):
+        h.put("etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+        return tree(h)
+
+    add("a tree of one the directory does not name", of_nobody)
+    ended = {"ended_logins": {"2001": "2026-01-01"}}
+    add("a tree of one it does not name, whose login has ended", of_nobody, spec=ended)
     add("a tree whose top ignores SIGTERM", lambda h: tree(h, "ignore"))
     add("a tree whose top no signal ends", lambda h: tree(h, end="stay"))
     add("a tree whose top becomes a zombie", lambda h: tree(h, end="zombie"))
@@ -1460,6 +1479,9 @@ def made_up(out):
 
 
 BREAKS = [
+    ('forbidden', '(spared if accounts.unnamed(item["user"]) and not item.get("listed") else found)', 'found'),
+    ('forbidden', ' and not item.get("listed")', ''),
+    ('host_evidence', 'if barred(item["pid"]) != item["user"]:', 'if not barred(item["pid"]):'),
     ("forbidden", ' or stat_fields(stat)[0] in ("Z", "X")', ""),
     ("forbidden", "start_of(stat) != str(start) or", ""),
     ("procfs", 'text or "").split("\\n")', 'text or "").splitlines()'),
