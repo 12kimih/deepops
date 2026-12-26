@@ -47,7 +47,8 @@ ran a job in the period (users), or by their direct energy (direct).
 Gaps: a minute without a sample is interpolated between its neighbours when the gap is
 max_gap_minutes or shorter, a gap at the day's edge from the minutes beyond it too; a longer
 one is not guessed: its energy goes to no one and
-the day is marked incomplete (with the minutes missing per node). The report charges a
+the day is marked incomplete (with the minutes missing per node; those only the measured
+figure lacks, measured_incomplete, are apart, for no bill uses it). The report charges a
 run on such a node its rated figure instead (charged()) and says how much that was. A node whose GPUs
 report nothing has no measured figure that day (rated and allocated stand).
 
@@ -81,6 +82,9 @@ J_PER_KWH = 3.6e6
 UNASSIGNED = "(unassigned)"
 FIGURES = ("measured", "rated", "allocated")
 SPLITS = ("equal", "users", "direct")
+# Which GPU a run holds is in Prometheus this many seconds after its start at the latest:
+# written once a minute (slurm_metrics_interval), then scraped.
+HOLDER_KNOWN = 2 * MINUTE
 # Slurm's word for a time it does not know (a run that never started): NO_VAL.
 UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
 WALL = "avg_over_time(host:wall_power_watts[1m])"
@@ -337,7 +341,7 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
         out = {
             "partition": partitions.get(node, ""), "wall_j": 0.0, "gpu_j": 0.0, "idle_measured_j": 0.0,
             "idle_allocated_j": 0.0, "rated_capacity_j": capacity * (end - start), "wall_missing_minutes": wall_missing,
-            "gpu_missing_minutes": 0, "unmapped_minutes": 0, "gpus_reported": gpus_reported, "gpus_rated": n_gpus,
+            "gpu_missing_minutes": 0, "unmapped_minutes": 0, "unmapped_start_minutes": 0, "gpus_reported": gpus_reported, "gpus_rated": n_gpus,
             "unheld_gpu_j": 0.0,
         }  # fmt: skip
         for i in range(count):
@@ -401,6 +405,9 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for r in unmapped:
                 row_of(r)["measured_complete"] = False
             out["unmapped_minutes"] += bool(unmapped)
+            out["unmapped_start_minutes"] += bool(unmapped) and all(
+                t0 - r["start"] < HOLDER_KNOWN for r in unmapped
+            )
             rest = max(0.0, e - gpu_e)
             cpu_shares = [
                 cpus * overlap / MINUTE / n_cpus if n_cpus else 0.0 for r, overlap, cpus, _ in active
@@ -430,20 +437,18 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for n, o in nodes_out.items()
             if o["wall_missing_minutes"]
         ]
-        + [
-            f"{n}: gpus {o['gpu_missing_minutes']} min"
-            for n, o in nodes_out.items()
-            if o["gpu_missing_minutes"]
-        ]
-        + [
-            f"{n}: gpu holders {o['unmapped_minutes']} min"
-            for n, o in nodes_out.items()
-            if o["unmapped_minutes"]
-        ]
         + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]]
     )
+    measured = [
+        f"{n}: gpus {o['gpu_missing_minutes']} min" for n, o in nodes_out.items() if o["gpu_missing_minutes"]
+    ]
+    measured += [
+        f"{n}: gpu holders {o['unmapped_minutes']} min ({o['unmapped_start_minutes']} at a run's start)"
+        for n, o in nodes_out.items()
+        if o["unmapped_minutes"]
+    ]
     return {"version": VERSION, "start": start, "end": end, "complete": not incomplete, "incomplete": incomplete,
-            "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+            "measured_incomplete": sorted(measured), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
 
 
 def labs_active(members, day):
@@ -569,8 +574,21 @@ def report(days, cfg, exclude=()):
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
         "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
                          "kwh": unknown["kwh"], "job_ids": sorted({j for j, _ in unknown["runs"]})},
-        "incomplete_days": {d.isoformat(): led["incomplete"] for d, led in sorted(days.items()) if not led["complete"]},
+        "incomplete_days": gaps(days, wall=True), "measured_incomplete_days": gaps(days, wall=False),
     }  # fmt: skip
+
+
+def gaps(days, wall):
+    """{day: what it lacks}: the hosts' WALL power, which the allocated figure and the pool
+    stand on, or what the measured figure alone needs. A day computed before the two were
+    kept apart has both in one list."""
+    out = {}
+    for d, led in sorted(days.items()):
+        said = [*led["incomplete"], *led.get("measured_incomplete", [])]
+        mine = [x for x in said if (": wall " in x) == wall]
+        if mine:
+            out[d.isoformat()] = mine
+    return out
 
 
 def _pct(value, total):
@@ -621,6 +639,9 @@ def render_text(model):
     if model["incomplete_days"]:
         out += ["", "Incomplete days (minutes not measured, not guessed):"]
         out += [f"  {d}: {'; '.join(why)}" for d, why in model["incomplete_days"].items()]
+    if model["measured_incomplete_days"]:
+        out += ["", "Minutes the measured figure alone lacks (a GPU's metrics, or the run holding it):"]
+        out += [f"  {d}: {'; '.join(why)}" for d, why in model["measured_incomplete_days"].items()]
     return "\n".join(out) + "\n"
 
 

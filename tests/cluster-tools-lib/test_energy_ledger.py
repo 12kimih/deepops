@@ -137,14 +137,14 @@ class Figures(unittest.TestCase):
         self.assertFalse(j["measured_complete"])
         self.assertTrue(j["allocated_complete"])
         self.assertAlmostEqual(j["allocated_kwh"], kwh(1500, 10), places=5)
-        self.assertFalse(led["complete"])
-        self.assertIn("g1: gpus 10 min", led["incomplete"])
+        self.assertEqual(led["measured_incomplete"], ["g1: gpus 10 min"])
 
     def test_a_gpu_run_no_gpu_is_mapped_to_is_short_and_says_so(self):
         gpu = {"g1": {"0": [600.0 * 60] * 10, "1": [100.0 * 60] * 10}}
         led = day([run(13, 0, 10, ["g1"], 50, 1)], {"g1": [3000.0] * 10}, gpu, {}, compute_nodes=["g1"])
         self.assertFalse(job(led, 13)["measured_complete"])
-        self.assertEqual(led["incomplete"], ["g1: gpu holders 10 min"])
+        self.assertEqual(led["measured_incomplete"], ["g1: gpu holders 10 min (2 at a run's start)"])
+        self.assertEqual((led["complete"], led["incomplete"]), (True, []), "no bill uses the measured figure")
         self.assertAlmostEqual(led["nodes"]["g1"]["unheld_gpu_kwh"], kwh(700, 10), places=5)
 
     def test_a_shared_host_reports_its_wall_energy(self):
@@ -298,6 +298,18 @@ class Report(unittest.TestCase):
         model = el.report({self.D1: ledger(jobs=[row("a1", 4.0), row("b1", 6.0)])}, config(), {"b1"})
         self.assertEqual(model["pool"]["maintenance_kwh"], 6.0)
         self.assertEqual({r["lab"]: r["total_kwh"] for r in model["labs"]}, {"A": 7.0, "B": 3.0})
+
+    def test_a_day_is_incomplete_only_where_wall_power_is_missing(self):
+        """With a GPU job some minutes of each day name no holder: the month's incomplete
+        days were all of them."""
+        old = {**ledger(), "complete": False, "incomplete": ["g1: gpu holders 4 min", "g2: gpus 9 min"]}
+        both = {**ledger(), "complete": False, "incomplete": ["g1: gpu holders 4 min", "g1: wall 7 min"]}
+        new = {**ledger(), "measured_incomplete": ["g1: gpu holders 3 min (3 at a run's start)"]}
+        model = el.report({self.D1: old, self.D2: both, self.D2 + datetime.timedelta(days=1): new}, config())
+        self.assertEqual(list(model["incomplete_days"].values()), [["g1: wall 7 min"]])
+        self.assertEqual([len(why) for why in model["measured_incomplete_days"].values()], [2, 1, 1])
+        text = el.render_text(model)
+        self.assertLess(text.index("g1: wall 7 min"), text.index("measured figure alone"))
 
     def test_a_lab_active_part_of_the_period_shares_by_its_days(self):
         days = {self.D1: ledger({"n": node(30, 30)}, labs=("A", "B", "C")),

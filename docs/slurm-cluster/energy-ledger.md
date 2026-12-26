@@ -97,7 +97,10 @@ report charges a run whose nodes were not measured the whole time its rated figu
 instead, and says how many kWh that was. A
 GPU node whose GPU metrics are missing has no measured figure that day; the rated and
 allocated figures stand. A GPU run that no GPU names as its own (the mapping above is
-missing) is marked as well.
+missing) is marked as well. Neither makes the day incomplete, since no bill uses the
+measured figure: the report has a line of its own for them. Which GPU a run holds is written
+once a minute, so each run's first minute or two name no holder; the line says how many of a
+node's minutes were those.
 
 ## Files and commands
 
