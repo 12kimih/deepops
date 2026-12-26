@@ -227,7 +227,8 @@ And can make use of variables in your `config` directory like other playbooks.
 We recommend creating a separate Git repository for managing your cluster configuration, so that you can track changes to your cluster independently of DeepOps changes and upgrades.
 (The DeepOps [`.gitignore` file](../../.gitignore) is set up to facilitate this by ignoring directories that start with the string `config`, except for `config.example`.)
 
-A good practice is to start a new Git repository from the configuration `scripts/setup.sh` creates (the inventory, `group_vars` and `host_vars` of config.example; every other file of config.example is a default the tools read while the site has none, so copy one into `config/` only to change it):
+A good practice is to start a new Git repository from the configuration `scripts/setup.sh` creates (the inventory, `group_vars` and `host_vars` of config.example; every other file of config.example is a default the tools read while the site has none, so copy one into `config/` only to change it).
+`setup.sh` also writes the repository's `.gitignore`, which keeps the vault password (`.vault-pass`) out of it; in a configuration made another way, write that file before the first `git add` ([its lines](managing-cluster-config.md#2-make-config-its-own-private-git-repo)):
 
 ```bash
 ./scripts/setup.sh
@@ -284,16 +285,18 @@ deploy preview, the component digests `deploy.py` judges by), so a change there 
 reach no host.
 
 So that you don't have to type the vault password on every run,
-[`ansible.cfg`](../../ansible.cfg) already points Ansible at a password file, read only
-when a vaulted value is used:
+[`ansible.cfg`](../../ansible.cfg) already points Ansible at a password file. Ansible
+does not start without that file, whether or not a run reads a vaulted value;
+`scripts/setup.sh` makes one, with a random password, for the configuration it creates:
 
 ```ini
 vault_password_file = ./config/.vault-pass
 ```
 
-The `.vault-pass` file (and any `*.vault-pass` file) is ignored by Git, so the
-password itself is never committed. Keep it out of your config repository too --
-store it in a password manager and recreate it on each admin workstation.
+DeepOps' own Git ignores `.vault-pass` (and any `*.vault-pass` file), and so does the
+`.gitignore` `setup.sh` writes in the configuration, whose repository is another one.
+Store the password in a password manager and recreate the file on each admin
+workstation: a configuration cloned there comes without it.
 
 ## Using multiple configuration directories for separate clusters
 

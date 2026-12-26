@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import bounds  # noqa: E402
+import swaps  # noqa: E402
 from cluster_tools import container_gc as gc  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
@@ -35,6 +36,23 @@ VARS = ROOT / "roles/container_storage_gc/vars/main.yml"
 
 ME = os.getuid()
 DAY = 86400
+
+
+class Remove(unittest.TestCase):
+    def test_a_store_that_changed_hands_after_the_look_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, other = Path(tmp, f"user-{ME}"), Path(tmp, "another's")
+            for path in (store, other):
+                path.mkdir()
+                (path / path.name).write_text("x")
+
+            def act(*_):
+                os.rename(store, Path(tmp, "aside"))
+                os.rename(other, store)
+
+            with swaps.anothers(other), swaps.after("mkdir", act):  # the trash, made before the move
+                self.assertFalse(gc.remove(str(store), ME, True, False))
+            self.assertEqual(os.listdir(store), ["another's"])
 
 
 class Paths(unittest.TestCase):

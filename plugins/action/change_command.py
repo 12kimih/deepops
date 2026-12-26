@@ -44,11 +44,15 @@ class ActionModule(ActionBase):
 
     def run(self, tmp=None, task_vars=None):
         del tmp  # tmp no longer has any effect
-        args = self._task.args
+        task, args = self._task, dict(self._task.args)
+        # Command knows no unless. The task itself keeps it: a retry (until) runs this
+        # plugin again on the same task, and asks again.
         unless = args.pop("unless", None)
         if unless is not None:
             if not isinstance(unless, list) or not unless:
                 return {"failed": True, "msg": "unless takes an argv: a non-empty list"}
+            task = self._task.copy()
+            task.args = args
             probe = self._task.copy()
             probe.args = {"argv": [str(word) for word in unless]}
             probe.check_mode = False  # it only reads, so it runs in a preview too
@@ -71,4 +75,4 @@ class ActionModule(ActionBase):
                 "msg": f"would run: {line}",
                 "diff": {"prepared": f"would run: {line}\n"},
             }
-        return self._command(self._task).run(task_vars=task_vars)
+        return self._command(task).run(task_vars=task_vars)

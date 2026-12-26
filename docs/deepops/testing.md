@@ -13,6 +13,17 @@ DeepOps Testing, CI/CD, and Validation
 
 ## Linting
 
+`scripts/deepops/land.py -m MESSAGE PATH...` takes edits to origin's main in one command:
+the commit with its hooks, the check, the rebase and the push. Its commit hook runs the
+whole check (`DEEPOPS_CHECK_WHOLE`) and records it for the tree committed, so the push finds
+it proved; after a rebase only the steps whose inputs it changed run. Where the host
+submits to Slurm and the checkout is on shared storage, both run in a batch job (`--here`:
+on this host), the push always here, through the queue below. It says of each stage what
+ran, what the step cache had and how long it took. What a site's jobs need besides is the
+clone's to say: `git config deepops.landJob "OPTIONS"` (for `sbatch`, which also reads its
+own `SBATCH_*` variables) and `git config deepops.landSetup FILE` (a shell file the job
+reads first, for a toolchain the nodes lack).
+
 `scripts/push.sh` pushes a checkout's commits to origin's main the safe way: it takes
 its place in a queue in the clone's shared git directory, and when it is first it holds
 the lock through its rebase onto origin/main, the full check and the push, so worktrees

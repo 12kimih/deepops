@@ -706,7 +706,11 @@ class States(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             git(tmp, "init", "-q")
             places = cc.Places.of(tmp, str(Path(tmp) / "logs"))
-            for path in ("/var/lib/sss/mc/group", "/var/tmp/dnf-someone-abc/metadata_lock.pid"):
+            for path in (
+                "/var/lib/sss/mc/group",
+                "/var/tmp/dnf-someone-abc/metadata_lock.pid",
+                "/run/log/journal/ab/system.journal",
+            ):
                 self.assertIsNone(places.place(path), path)
             self.assertEqual(places.place("/var/lib/sss/db"), ("O", "/var/lib/sss/db"))
 
@@ -787,8 +791,8 @@ class Packs(unittest.TestCase):
         first, second = sorted(self.root.glob("*.pack"))
         first.write_bytes(first.read_bytes()[:-3])
         self.assertEqual(sorted(self.store().entries), ["b"])
-        with unittest.mock.patch.object(cc, "FORMAT", 0):
-            self.assertEqual(self.store().entries, {})
+        second.rename(self.root / "1-1-0.v0.pack")
+        self.assertEqual(self.store().packs, [first], "not read, so not known to be another's by reading it")
 
     def test_many_packs_become_one_of_what_is_still_good(self):
         for n in range(cc.MAX_PACKS + 1):

@@ -74,6 +74,7 @@ from .config import ConfigError, require
 from .files import write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
+from .site import host_key, natural
 
 VERSION = 1
 MINUTE = 60
@@ -324,11 +325,11 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             }  # fmt: skip
         return rows[k]
 
-    for host in sorted(set(wall) - compute):
+    for host in sorted(set(wall) - compute, key=host_key):
         row, missing = fill_gaps(wall[host], max_gap)
         shared[host] = {"wall_j": sum(w * MINUTE for w in row if w is not None), "missing_minutes": missing}
 
-    for node in sorted(compute):
+    for node in sorted(compute, key=host_key):
         rating = ratings.get(node) or {}
         gw, cw = float(rating.get("gpu_watts", 0)), float(rating.get("cpu_watts", 0))
         n_gpus, n_cpus = int(rating.get("gpus", 0)), int(rating.get("cpus", 0))
@@ -437,7 +438,8 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             for n, o in nodes_out.items()
             if o["wall_missing_minutes"]
         ]
-        + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]]
+        + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]],
+        key=_of_host,
     )
     measured = [
         f"{n}: gpus {o['gpu_missing_minutes']} min" for n, o in nodes_out.items() if o["gpu_missing_minutes"]
@@ -448,7 +450,12 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
         if o["unmapped_minutes"]
     ]
     return {"version": VERSION, "start": start, "end": end, "complete": not incomplete, "incomplete": incomplete,
-            "measured_incomplete": sorted(measured), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+            "measured_incomplete": sorted(measured, key=_of_host), "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+
+
+def _of_host(line):
+    """The order of the "HOST: what it lacks" lines: the hosts' own (site.host_key)."""
+    return host_key(line.partition(":")[0])
 
 
 def labs_active(members, day):
@@ -617,8 +624,14 @@ def render_text(model):
         )
     pool = model["pool"]
     out += ["", "Common pool:"]
-    out += [f"  idle {p}: {v:.1f} kWh" for p, v in sorted(pool["idle_by_partition_kwh"].items())]
-    out += [f"  shared host {h}: {v:.1f} kWh" for h, v in sorted(pool["shared_hosts_kwh"].items())]
+    out += [
+        f"  idle {p}: {v:.1f} kWh"
+        for p, v in sorted(pool["idle_by_partition_kwh"].items(), key=lambda r: natural(r[0]))
+    ]
+    out += [
+        f"  shared host {h}: {v:.1f} kWh"
+        for h, v in sorted(pool["shared_hosts_kwh"].items(), key=lambda r: host_key(r[0]))
+    ]
     out.append(f"  maintenance: {pool['maintenance_kwh']:.1f} kWh")
     if pool["unshared_kwh"]:
         out.append(f"  not shared (no lab to share it): {pool['unshared_kwh']:.1f} kWh")

@@ -36,6 +36,7 @@ from .i18n import tr
 from . import enforcement
 from .disk_report import host_of
 from .render import span
+from .site import host_key
 from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
 
@@ -342,7 +343,7 @@ def parts(item, gone=()):
     for host, job, seconds in item.get("proven", ()):
         if job in jobs:
             jobs[job]["proven"] += seconds
-    out = [{"job": job, "hosts": sorted(got["hosts"]), "share": got["seconds"] * scale,
+    out = [{"job": job, "hosts": sorted(got["hosts"], key=host_key), "share": got["seconds"] * scale,
             "proven": min(got["proven"], got["seconds"]) * scale} for job, got in jobs.items()]  # fmt: skip
     for host, seconds in item["logins"]:
         named = [p for p in item.get("procs", ()) if p[0] == host]

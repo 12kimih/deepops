@@ -15,7 +15,8 @@ The mark of a file of cases stands for three things: every module of cluster_too
 load, with their content; the crates its package stands on, with Cargo.lock and the toolchain; and the
 cases. A change of any of them puts it behind, and nothing else does: main's Python moves without
 asking the Rust, and what it moved runs in Python on every host until its port is judged. A program is
-judged when its own mark is in a record, and that of each module it can load that has cases.
+judged when its own mark is in a record, and that of each module it can load that has cases and whose
+Rust it stands on: sq loads the energy ledger's Python and nothing of its Rust.
 
 A break that is right to go is said beside the others, in the program's file of judge/cases, as
 FEWER = (BEFORE, NOW, "why"); it holds for that one step.
@@ -55,11 +56,10 @@ def git(*words, given=None):
 # --- what stands now
 
 
-def crates_of(modules, plan):
-    """The crates that the packages of MODULES are written in, and all these stand on."""
+def crates_in(modules, plan):
+    """The crates that the packages of MODULES are written in."""
     packages = [entry for entry in plan["packages"].values() if set(entry["modules"]) & modules]
-    own = {crate for entry in packages for crate in entry["crates"].split(", ")}
-    return port_map.reached(own, port_map.stands_on()) | {"cluster-tools"}
+    return {crate for entry in packages for crate in entry["crates"].split(", ")}
 
 
 @cache
@@ -77,7 +77,7 @@ def present():
     for case, judges in port_map.judged_by(modules).items():
         loads = sorted(port_map.reached({"__init__", *(judges & set(modules))}, loads_of))
         python = sorted(str(modules[name].relative_to(ROOT)) for name in loads)
-        crates = crates_of(judges, plan)
+        crates = port_map.reached(crates_in(judges, plan), port_map.stands_on()) | {"cluster-tools"}
         rust = sorted([*(f"rust/crates/{name}" for name in crates), *BUILD, f"rust/judge/cases/{case}.py"])
         said = json.dumps([(path, ids.get(path)) for path in (*python, *rust)])
         out[case] = {
@@ -85,6 +85,7 @@ def present():
             "ids": {path: ids.get(path) for path in python},
             "rust": rust,
             "modules": loads,
+            "own": sorted(f"rust/crates/{name}" for name in crates_in({case}, plan)),
         }
     return out
 
@@ -124,9 +125,12 @@ def moved(case):
 
 def programs():
     """{file of cases: "" where it is judged with all it can load, else what put it behind}."""
-    known, out = verdicts(), {}
-    for case, now in present().items():
-        behind = [name for name in (case, *now["modules"]) if name in known and not known[name]]
+    known, all_now, out = verdicts(), present(), {}
+    for case, now in all_now.items():
+        needs = [
+            name for name in now["modules"] if name in known and set(all_now[name]["own"]) <= set(now["rust"])
+        ]
+        behind = [name for name in (case, *needs) if not known[name]]
         if not behind:
             out[case] = ""
         elif behind[0] == case:

@@ -130,6 +130,9 @@ import cli  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
 FORMAT = 5
+# A pack says its format in its name: another version's was read whole, a hundred megabytes,
+# to be told so.
+SUFFIX = f".v{FORMAT}.pack"
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -168,9 +171,9 @@ CACHE_PART = re.compile(r"/(" + "|".join(re.escape(n) for n in CACHE_NAMES) + r"
 # memory cache of users and groups (rewritten every few minutes; its answers are the
 # directory's, as NAME_SERVICES' are), dnf's metadata and locks for an ordinary account,
 # Go's telemetry counters, the shared memory file of rpm's database (made again by every
-# query; the database itself is an input). Each kept thirty-odd steps from being kept, run after run.
+# query; the database itself is an input), and the journal every program writes to. Each kept thirty-odd steps from being kept, run after run.
 HOST_CACHES = re.compile(
-    r"^(/var/lib/sss/mc/|/var/tmp/dnf-[^/]+(/|$)|/.+/\.config/go/telemetry(/|$)"
+    r"^(/(run|var)/log/journal/|/var/lib/sss/mc/|/var/tmp/dnf-[^/]+(/|$)|/.+/\.config/go/telemetry(/|$)"
     r"|/.+/rpmdb\.sqlite-shm$)"
 )
 # Bytes the packs of the store may take; past them the least recently used passes go. A
@@ -1680,7 +1683,7 @@ class Store:
 
     def load(self):
         for _ in range(5):
-            seen = sorted(self.root.glob("*.pack")) if self.root.is_dir() else []
+            seen = sorted(self.root.glob(f"*{SUFFIX}")) if self.root.is_dir() else []
             if all([self._read(p) for p in seen if p not in self.packs]):
                 break  # none went meanwhile
         for ident, entry in self.entries.items():
@@ -1700,8 +1703,6 @@ class Store:
             if _sha(data) != path.name.split(".")[0].rpartition("-")[2]:
                 raise ValueError
             pack = _load(zlib.decompress(data))
-            if pack["format"] != FORMAT:
-                raise ValueError
             for entry in pack["entries"].values():
                 entry["pairs"] = pack["pairs"]  # not looked up before it is asked for (named)
         except (ValueError, KeyError, zlib.error):
@@ -1741,12 +1742,12 @@ class Store:
             packed_entries[ident] = {k: v for k, v in entry.items() if k != "pairs"} | {"chunks": places}
         named, digests_named = {name for name, _ in at}, {digest for _, digest in at}
         pack = {
-            "format": FORMAT, "entries": packed_entries, "used": used, "pairs": list(at),
+            "entries": packed_entries, "used": used, "pairs": list(at),
             "chunks": {k: v for k, v in chunks.items() if k in named},
             "states": {k: v for k, v in states.items() if k in digests_named},
         }  # fmt: skip
         data = zlib.compress(_dump(pack), 3)
-        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}.pack", data)
+        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}{SUFFIX}", data)
 
     def add(self, entries, chunks, states, used):
         """What a run proved, as a pack of its own; what another pack holds is not said again."""
@@ -1790,6 +1791,12 @@ class Store:
         self.write(kept, self.chunks, self.states, used)
         for path in self.packs:
             path.unlink(missing_ok=True)
+        for path in self.root.glob("*.pack"):  # another version's of this file, no longer added to
+            try:
+                if not path.name.endswith(SUFFIX) and now - path.stat().st_mtime > 2 * 86400:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                continue
 
 
 def days(now=None):

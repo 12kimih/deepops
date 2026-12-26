@@ -1,6 +1,7 @@
 """rust/tools/release_build.py: what is delivered for a deploy, and when. The judgement and the
 compiler are stand-ins; the record is judged.py's own, in a repository made here."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -47,6 +48,7 @@ class Made(unittest.TestCase):
         self.behind = {"sq": "", "pin_watch": "", "slack": "it was never judged"}
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(release_build, "ROOT", self.tree),
                       mock.patch.object(judged, "ROOT", self.tree), mock.patch.object(judged, "programs", lambda: self.behind),
+                      mock.patch.object(judged, "present", lambda: dict.fromkeys(self.behind, {"ids": {"rust/crates/x.rs": "a blob"}})),
                       mock.patch.object(release_build, "python_release", lambda: self.release)):  # fmt: skip
             patch.start()
             self.addCleanup(patch.stop)
@@ -89,6 +91,8 @@ class Deliver(Made):
         self.assertEqual((said["commit"], said["python"]), (commit, "r1"))
         self.assertEqual(said["programs"], ["sq", "pin_watch"])
         self.assertEqual(said["behind"], {"unix_http": "it has no cases"}, "slack is none of the binary's")
+        files = {"x.rs": hashlib.sha256((self.tree / "rust/crates/x.rs").read_bytes()).hexdigest()}
+        self.assertEqual(said["files"], {"sq": files, "pin_watch": files}, "what a shadow holds a host to")
         self.assertEqual(sorted(path.name for path in self.builds.iterdir()), ["r1"])
         self.assertTrue(os.access(place / "cluster-tools", os.X_OK))
 

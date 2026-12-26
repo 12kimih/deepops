@@ -1065,10 +1065,14 @@ def sources(config_dir, rev=None, config_rev=None, hosts=None, names=None):
 
 
 def _state_key(config_dir):
-    """A key for the trees as they are: both HEADs and their uncommitted changes; None
-    when either cannot be read (then nothing is cached)."""
+    """A key for the trees as they are: both HEADs and their uncommitted changes, a config
+    in no repository of its own (settings.Tree.unversioned) by every file's content; None
+    when a repository cannot be read (then nothing is cached)."""
     h = hashlib.sha256()
-    for repo in (ROOT, Path(config_dir)):
+    config = settings.site_tree(config_dir)
+    if config.unversioned:
+        h.update(json.dumps(config.blob_ids(), sort_keys=True).encode())
+    for repo in (ROOT,) if config.unversioned else (ROOT, Path(config_dir)):
         for args in (
             ["rev-parse", "HEAD"],
             ["diff", "HEAD", "--binary"],
@@ -1085,7 +1089,7 @@ def _state_key(config_dir):
                 if path.is_file():
                     h.update(hashlib.sha256(path.read_bytes()).digest())
     # the config's ignored files, which a digest counts by their size (Sources.config_blobs)
-    for rel in settings.Tree(config_dir, tracked_only=False).ignored():
+    for rel in config.ignored():
         h.update(f"{rel} {(Path(config_dir) / rel).stat().st_size}\0".encode())
     return h.hexdigest()
 
@@ -1111,7 +1115,7 @@ def cached(config_dir, names=None):
     cache: a deploy asks at the end of every play, and the trees do not move under it
     (scripts/deepops/deploy_lock.py). The key is worked out each time all the same: a play
     that makes a site's missing secrets changes the config. Where nothing can be cached (a
-    config outside git), only the digests of NAMES (default: every one)."""
+    repository git cannot read), only the digests of NAMES (default: every one)."""
     key = _state_key(config_dir)
     path = CACHE / f"{key}.json" if key else None
     if path and path.is_file():

@@ -27,8 +27,9 @@
 # as the new in every usage report (an entry may go once no report reaches back to it).
 #slurm_gpu_types_renamed: {}
 
-# Slurm is installed from SchedMD's Debian packages, built on slurm-master[0] and
-# published to a signed apt repository on shared storage that host writes as root.
+# Slurm is installed from SchedMD's own packages (.deb on Ubuntu, .rpm on Rocky Linux),
+# built on slurm-master[0] and published to a signed repository on shared storage that
+# host writes as root.
 # The MUNGE key and the repository key pair are files here, created vaulted by the
 # first play when missing (roles/site_secrets); commit them.
 #slurm_repo_dir: "{{ sm_prefix }}/.slurm-repo"
@@ -244,9 +245,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_fs_end_processes: "off"
 
 # AI coding agents (roles/ai_agent_rules): the site's agent rules file (Markdown
-# starting with <!-- cluster-agent-rules -->), installed for Claude Code
-# (/etc/claude-code/CLAUDE.md) and Codex (/etc/codex/requirements.toml); users' own
-# agent files are not touched. Only the version whose SHA-256 is pinned here installs:
+# starting with <!-- cluster-agent-rules -->), installed for each agent that reads rules
+# for a whole machine (Claude Code, Codex, Gemini CLI, OpenCode, GitHub Copilot CLI,
+# Aider), in its own system-wide place; users' own agent files are not touched. Only the version whose SHA-256 is pinned here installs:
 # review a new version, put its hash here and redeploy. Empty = off.
 #ai_agent_rules_url: "https://docs.example.org/agents/AGENTS.md"  # example
 #ai_agent_rules_sha256: ""

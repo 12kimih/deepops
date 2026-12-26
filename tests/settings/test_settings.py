@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -203,6 +205,38 @@ class Compare(unittest.TestCase):
         )
 
 
+class AConfigInNoRepositoryOfItsOwn(unittest.TestCase):
+    """setup.sh makes config/ and deepops' git ignores it: until the site makes it a
+    repository, git lists none of its files and calls that success. Every setting read as
+    unset: the linter found nothing, and deploy.py judged each host by the defaults."""
+
+    def test_its_files_are_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            clone, config = Path(d, "clone"), Path(d, "clone", "config")
+            subprocess.run(["git", "init", "-q", str(clone)], check=True)
+            (clone / ".gitignore").write_text("/config*/\n")
+            (config / "group_vars").mkdir(parents=True)
+            (config / "inventory").write_text("[slurm-master]\nh1\n")
+            (config / "group_vars" / "all.yml").write_text("x: 1\n")
+            own = Path(d, "own")
+            for path in (config, own):
+                with self.subTest(path=path.name):
+                    if path == own:  # in no repository at all
+                        shutil.copytree(config, own)
+                    tree = S.site_tree(path)
+                    self.assertTrue(tree.unversioned)
+                    self.assertEqual(tree.files(), ["group_vars/all.yml", "inventory"])
+                    self.assertEqual(tree.ignored(), [], "read, so none is left out")
+                    self.assertEqual(S.Config(tree).resolve("h1", {})["x"], (1, "group_vars/all.yml"))
+            subprocess.run(["git", "init", "-q", str(config)], check=True)
+            (config / ".gitignore").write_text("secret\n")
+            (config / "secret").write_text("s\n")
+            tree = S.site_tree(config)
+            self.assertFalse(tree.unversioned)
+            self.assertEqual(tree.files(), [".gitignore", "group_vars/all.yml", "inventory"])
+            self.assertEqual(tree.ignored(), ["secret"])
+
+
 class Revisions(unittest.TestCase):
     def test_a_tree_reads_a_revision_and_the_working_tree(self):
         with tempfile.TemporaryDirectory() as d:
@@ -309,6 +343,62 @@ class DeployRecords(unittest.TestCase):
         with mock.patch.object(S.subprocess, "run", return_value=done):
             with self.assertRaisesRegex(SystemExit, r"could not read the deploy records.*exit 2.*boom"):
                 S.deployed("cfg", ["h1"])
+
+    def diff_from(self, base, record):
+        out = io.StringIO()
+        with mock.patch.object(S, "deployed", lambda config, hosts: {"h1": record}):
+            with contextlib.redirect_stdout(out):
+                S.main(["--config", str(base), "diff"])
+        return out.getvalue()
+
+    def test_a_commit_this_clone_lacks_is_said(self):
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True,
+                              text=True, env=ENV).stdout.strip()  # fmt: skip
+        record = {"deepops": head, "config": "f" * 40, "time": "2026-01-01T00:00:00Z", "tags": ["all"]}
+        with tempfile.TemporaryDirectory() as d:
+            write(d, {"inventory": "[slurm-master]\nh1\n"})
+            git(d, "init", "-q")
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "c")
+            said = self.diff_from(d, record)
+            self.assertIn("h1: last deployed 2026-01-01T00:00:00Z", said)
+            self.assertIn("a change of the config since is not shown", said)
+            said = self.diff_from(d, {**record, "deepops": "e" * 40})
+            self.assertIn("from deepops eeeeeeee, a commit this clone does not have", said)
+            self.assertNotIn("no setting changes", said)
+
+    def test_the_config_s_commit_is_its_own_repository_s(self):
+        """A config/ that is no repository yet lies in deepops', and the record named
+        deepops' commit as the config's, unchanged since."""
+        sys.path.insert(0, str(ROOT / "tests" / "lib"))
+        import role_tasks
+
+        with tempfile.TemporaryDirectory() as d:
+            write(d, {"playbooks/p.yml": "", "config/inventory": "h1\n", ".gitignore": "/config/\n"})
+            git(d, "init", "-q")
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "c")
+            heads = {}
+            for case in ("ignored", "own"):
+                if case == "own":
+                    git(f"{d}/config", "init", "-q")
+                    git(f"{d}/config", "add", "-A")
+                    git(f"{d}/config", "commit", "-qm", "c")
+                code, out = role_tasks.run(
+                    "roles/deploy_record/tasks/main.yml",
+                    ["Read the commits this deploy ran from"],
+                    {"playbooks": f"{d}/playbooks", "config_dir": f"{d}/config"},
+                    replace={"playbook_dir": "playbooks", "inventory_dir": "config_dir"},
+                    more=[{"name": "Say", "ansible.builtin.debug": {
+                        "msg": "heads=[{{ deploy_record_head.results | map(attribute='stdout') | join(',') }}]"}}],
+                )  # fmt: skip
+                self.assertEqual(code, 0, out)
+                heads[case] = re.search(r"heads=\[(.*?)\]", out).group(1).split(",")
+            self.assertTrue(heads["ignored"][0])
+            self.assertEqual(heads["ignored"][1], "", "deepops' commit is not the config's")
+            self.assertEqual(heads["own"][0], heads["ignored"][0])
+            self.assertEqual(len(heads["own"][1]), 40)
+            self.assertNotEqual(heads["own"][0], heads["own"][1])
 
     def test_every_deploy_ends_by_recording(self):
         for name in ("slurm-cluster", "k8s-cluster"):

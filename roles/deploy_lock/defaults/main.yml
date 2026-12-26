@@ -8,6 +8,11 @@ deploy_lock_state: present
 # deploy_lock.py's SYSTEM_SHARED (a test keeps the two equal). Under /run (tmpfs, a local
 # filesystem for flock); systemd-tmpfiles makes it again at every boot.
 deploy_lock_dir: /run/deepops-locks
+# Where scripts/deepops/deploy.py notes each run until it ended well, so one that failed is
+# run again whichever administrator deploys next (scripts/deepops/deploy_runs.py). On the
+# disk: a note outlives a reboot, which a lock must not. deploy_lock.py's SYSTEM_RUNS (the
+# same test). Without it each account's deploys know their own runs only, and say so.
+deploy_lock_runs_dir: "{{ deepops_state_dir }}/deploy-runs"
 # Who may take the locks: the administrators, deepops_admin_group (roles/deepops_paths),
 # the group the stock sudo rule grants. Only they can enter the directory: whoever can
 # open a lock file can hold it (flock(2)) and stop every deploy. Resolvable at early boot

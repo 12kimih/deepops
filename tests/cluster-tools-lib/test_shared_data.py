@@ -3,11 +3,13 @@ kept as published within what was asked and the budget (downloads still running
 count), checked by its sha256, started as the writer; the ledger records it and the uses
 people report; the usage is the budget's project series."""
 
+import fcntl
 import hashlib
 import http.client
 import io
 import json
 import os
+import signal
 import socket
 import ssl
 import sys
@@ -263,9 +265,68 @@ class SharedData(unittest.TestCase):
             mock.patch.object(shared_data, "LIST_LIMIT", 1),
             open(self.cfg["ledger"] + ".list.lock", "a") as other,
         ):
-            shared_data.fcntl.flock(other, shared_data.fcntl.LOCK_EX)
+            fcntl.flock(other, fcntl.LOCK_EX)
             with self.assertRaisesRegex(shared_data.Unanswered, "no listing within 1 s"):
                 shared_data.serve(self.cfg, "list", 0)
+
+    def test_a_place_is_on_the_disk_before_the_ledger_says_done(self):
+        """A power cut keeps what was synced: the ledger is, so the rename before it has to be."""
+        steps, fsync, rename = [], os.fsync, os.rename
+        kind = Path(self.root, "datasets")
+
+        def synced(fd):
+            steps.append(("sync", os.readlink(f"/proc/self/fd/{fd}")))
+            return fsync(fd)
+
+        def renamed(src, dst, **kw):
+            steps.append(("rename", str(dst)))
+            return rename(src, dst, **kw)
+
+        with mock.patch.object(os, "fsync", synced), mock.patch.object(os, "rename", renamed):
+            self.fetch("a")
+            page = lambda req, timeout: Page(b"y", "https://data.example/set.tar")  # noqa: E731
+            shared_data.download(
+                self.cfg, "datasets", "a", now=lambda: 2000, opener=page, resolve=self.resolve
+            )
+        kind = os.path.realpath(kind)
+        at = steps.index(("rename", str(Path(self.root, "datasets/a"))))
+        ledger = [i for i, (_, path) in enumerate(steps) if i > at and "ledger.json" in path]
+        self.assertIn(("sync", kind), steps[at : ledger[0]])
+        self.assertIn(("sync", f"{kind}/.a.partial"), steps[:at])
+
+    def test_nobody_else_may_open_the_ledgers_locks(self):
+        """Whoever can open a lock can hold it: one from before, open to all, is closed too."""
+        locks = [Path(self.cfg["ledger"] + end) for end in (".lock", ".list.lock")]
+        for before in (None, 0o644):
+            for lock in locks:
+                lock.unlink(missing_ok=True)
+                if before:
+                    lock.touch()
+                    lock.chmod(before)
+            with shared_data.one_listing(self.cfg), shared_data.ledger(self.cfg):
+                pass
+            self.assertEqual([lock.stat().st_mode & 0o777 for lock in locks], [0o600, 0o600], before)
+
+    def test_a_ledger_in_use_is_waited_for_so_long_and_left_as_it_is(self):
+        with shared_data.ledger(self.cfg) as doc:
+            doc["models/a"] = {"state": "done"}
+        before = Path(self.cfg["ledger"]).read_text()
+
+        def late(*_):
+            raise AssertionError("it waits without end")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, late))
+        self.addCleanup(signal.alarm, 0)
+        with open(self.cfg["ledger"] + ".lock", "a") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            signal.alarm(5)
+            with (
+                mock.patch.object(shared_data, "LEDGER_WAIT", 0.3, create=True),
+                self.assertRaisesRegex(shared_data.Unanswered, "in use for 0.3 s"),
+                shared_data.ledger(self.cfg) as doc,
+            ):
+                doc.clear()
+        self.assertEqual(Path(self.cfg["ledger"]).read_text(), before)
 
     def test_the_bot_may_no_longer_record_a_use(self):
         with self.assertRaises(bot_serve.Error):

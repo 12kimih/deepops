@@ -49,7 +49,7 @@ from .cleanup import Disk, mount_of, unescape_mount, walk
 from .cli import run_main
 from .exits import CannotRun
 from .files import held as held_alone
-from .files import write_atomic
+from .files import made_directory, write_atomic
 from .fstypes import network_fstype
 
 PATH = "/etc/cluster-tools/home-links.json"
@@ -284,12 +284,10 @@ def as_person(uid, gid, action, src, dst):
 
 def make_personal(root, login, uid, gid):
     """<root>/<login>, made the person's own (mode 0700) where it is missing."""
-    path = os.path.join(root, login)
     try:
-        os.mkdir(path, 0o700)
+        os.close(made_directory(os.path.join(root, login), uid, gid))
     except FileExistsError:
-        return
-    os.chown(path, uid, gid, follow_symlinks=False)
+        pass
 
 
 def apply(cfg, plan_only=False, homes=None, proc_root="/proc", out=sys.stdout):

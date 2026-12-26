@@ -103,6 +103,33 @@ def cases():
         run(f"many rounds, {seed}", *(dated + answer for answer in rounds), config={**CONFIG, "interval": r.choice((5, 5, 3)), "place": r.randint(0, 2)}, last=r.choice((MINE, THEIRS)),
             replies={"replies/systemctl": 'echo "$(<now) systemctl $*" >>log\n'}, files={"now": str(NOW)}, env={"JUDGE_NOW": "{dir}/now"})  # fmt: skip
 
+    # The metrics as each round finds them, five seconds after the one before: when the lease was
+    # last seen held, and that they are written each minute while nothing changes.
+    def watched(name, *rounds, config=None, **kw):
+        shows = 'echo "$(<now)" >>log\ncat metrics/failover_lease.prom >>log 2>/dev/null\n'
+        run(f"the metrics, {name}", *(shows + answer for answer in rounds), config={**CONFIG, "interval": 5, **(config or {})}, last=shows + kw.pop("last", NOBODY),
+            files={"now": str(NOW), **kw.pop("files", {})}, env={"JUDGE_NOW": "{dir}/now"}, **kw)  # fmt: skip
+
+    watched("standing by", *[THEIRS] * 30, last=THEIRS)
+    watched(
+        "standing by, a minute no multiple of the rounds", *[THEIRS] * 24, config={"interval": 7}, last=THEIRS
+    )
+    watched("holding", *[MINE] * 30, last=MINE)
+    watched("nobody ever", *[NOBODY] * 26)
+    watched("held by another, then by nobody", *[THEIRS] * 3, *[NOBODY] * 26)
+    watched("held by another, then no database", *[THEIRS] * 3, *[GONE] * 26, last=GONE)
+    watched("held by this one, then no database", *[MINE] * 3, *[GONE] * 26, last=GONE)
+    watched("held by another, then nonsense", *[THEIRS] * 3, *["echo\n"] * 26)
+    watched("held with nothing left of it", held(ME, 9000), *[held(OTHER, 0)] * 26)
+    watched("held with too little left to take", *[held(ME, 9000)] * 26)
+    watched("nobody, with time left", *[held("", 5000)] * 14)
+    watched(
+        "taken and lost within a minute", THEIRS, THEIRS, MINE, MINE, THEIRS, THEIRS, MINE, NOBODY, NOBODY
+    )
+    watched("a file that cannot be written", *[THEIRS] * 13, *[MINE] * 14, files={"metrics": "a file"})
+    watched("a file that can be written again", THEIRS, MINE, "rm metrics\n" + THEIRS, *[THEIRS] * 3, files={"metrics": "a file"})  # fmt: skip
+    watched("a target that does not stop", MINE, THEIRS, replies={"replies/systemctl.3": 'echo "systemctl $*" >>log\nexit 3\n'}, uncaught="failover-lease")  # fmt: skip
+
     # A target that does not do as it is told.
     word = 'echo "systemctl $*" >>log\n'
     fails = word + "echo 'Job for x failed.' >&2; exit 3\n"
@@ -121,7 +148,7 @@ def cases():
     )
     run("a target that does not stop at the start", MINE, replies={"replies/systemctl.1": fails}, **gone)
     run("a target killed", MINE, replies={"replies/systemctl.2": word + "kill -TERM $$\n"}, **gone)
-    run("a textfile that cannot be written", MINE, files={"metrics": "a file"}, **gone)
+    run("a textfile that cannot be written", MINE, files={"metrics": "a file"})
     run("the stop asked for again while it stops", MINE, last=MINE, replies={"replies/systemctl.3": word + STOP + STOP})  # fmt: skip
     run("ended by Ctrl-C", MINE, "kill -INT $PPID; sleep 0.2\n" + MINE, last=MINE,
         masks=((r"(?s)Traceback .*\nKeyboardInterrupt\n", "", "where Ctrl-C found the Python"),), abrupt="Ctrl-C ends it")  # fmt: skip
@@ -178,10 +205,21 @@ BREAKS = [
     ("failover_lease", "WHERE place < {int(place)} AND", "WHERE place <= {int(place)} AND"),
     ("failover_lease", "AND (holder = {me} OR until <= NOW(3)) AND NOT {before}", "AND (holder = {me} OR until <= NOW(3))"),
     ("failover_lease", "except (mariadb.Error, ValueError, IndexError):", "except mariadb.Error:"),
-    ("failover_lease", "return self.holding()\n        margin", "self.deadline = 0.0\n            return False\n        margin"),
+    ("failover_lease", "return self.holding()\n        self.held", "self.deadline = 0.0\n            return False\n        self.held"),
+    ("failover_lease", "            self.held = False\n", ""),
+    ("failover_lease", "self.held = bool(holder) and left > 0", "self.held = bool(holder)"),
+    ("failover_lease", "self.held = bool(holder) and left > 0", "self.held = left > 0"),
+    ("failover_lease", "self.held = bool(holder) and left > 0", 'self.held = holder == cfg["host"] and left > 0'),
+    ("failover_lease", "seen = now() if lease.held else seen", "seen = now() if lease.held else 0"),
+    ("failover_lease", "PUBLISH_EVERY = 60", "PUBLISH_EVERY = 61"),
+    ("failover_lease", ">= PUBLISH_EVERY", "> PUBLISH_EVERY"),
+    ("failover_lease", "running, said = holding, 0", "running = holding"),
+    ("failover_lease", "                said = now()\n", ""),
+    ("failover_lease", "    except OSError as e:\n", "    except ValueError as e:\n"),
+    ("failover_lease", 'print(f"failover-lease: {path}: {e}", file=sys.stderr)', "pass"),
     ("failover_lease", "            if with_lease:\n", "            if True:\n"),
     ("failover_lease", 'apply("stop", cfg["target"])\n            publish', "publish"),
-    ("failover_lease", "publish(cfg, False)", "pass"),
+    ("failover_lease", "publish(cfg, False, seen)", "pass"),
     ("failover_lease", "if holding != running:", "if holding != bool(running):"),
     ("failover_lease", "holder, left = rows[-1]", "holder, left = rows[0]"),
     ("failover_lease", "stopping.append(True)", "sys.exit(0)"),

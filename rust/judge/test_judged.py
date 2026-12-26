@@ -28,6 +28,12 @@ crates = "ct-one"
 why = "x"
 modules = ["alone", "asks", "asked"]
 
+[packages.two]
+wave = 2
+crates = "ct-two"
+why = "x"
+modules = ["far"]
+
 [splits]
 
 [ported]
@@ -35,12 +41,12 @@ modules = ["alone", "asks", "asked"]
 """
 FILES = {
     f"{PYTHON}/__init__.py": "", f"{PYTHON}/cli.py": "", f"{PYTHON}/shared.py": "", f"{PYTHON}/alone.py": "from . import shared\n",
-    f"{PYTHON}/asks.py": "def main():\n    from .asked import x\n", f"{PYTHON}/asked.py": "from . import shared\n", f"{PYTHON}/unported.py": "",
+    f"{PYTHON}/asks.py": "def main():\n    from .asked import x\n", f"{PYTHON}/asked.py": "from . import shared\n", f"{PYTHON}/far.py": "from . import alone\n", f"{PYTHON}/unported.py": "",
     "roles/cluster_tools_lib/vars/main.yml": "_cluster_tools_lib_shared_modules: []\n", "rust/port.toml": MAP,
     "rust/Cargo.toml": "", "rust/Cargo.lock": "", "rust/rust-toolchain.toml": "", "rust/PAGE.md": "",
     "rust/crates/ct-text/Cargo.toml": "", "rust/crates/ct-one/Cargo.toml": "[dependencies]\nct-text = {}\n", "rust/crates/ct-one/src.rs": "",
     "rust/crates/ct-text/src.rs": "", "rust/crates/ct-two/Cargo.toml": "", "rust/crates/cluster-tools/Cargo.toml": "",
-    **{f"rust/judge/cases/{name}.py": f'BREAKS = [\n    ("{name}", "a", "b"),\n    ("{name}", "c", "d"),\n]\n' for name in ("alone", "asks", "asked")},
+    **{f"rust/judge/cases/{name}.py": f'BREAKS = [\n    ("{name}", "a", "b"),\n    ("{name}", "c", "d"),\n]\n' for name in ("alone", "asks", "asked", "far")},
 }  # fmt: skip
 TOLD = "summary: 3 functions, 9 of 9 calls answered, 0 differ\n"
 
@@ -77,7 +83,8 @@ class Judged(unittest.TestCase):
             return judged.record(run)[1]
 
     def behind(self):
-        return sorted(name for name, why in judged.programs().items() if why)
+        """Of the three of one package; the fourth has a test of its own."""
+        return sorted(name for name, why in judged.programs().items() if why and name != "far")
 
     def test_nothing_is_judged_at_first_and_each_by_itself(self):
         self.assertEqual(self.behind(), ["alone", "asked", "asks"])
@@ -86,6 +93,12 @@ class Judged(unittest.TestCase):
         self.assertEqual(self.behind(), ["asked", "asks"], "one it loads is not judged")
         self.judge(asked=0)
         self.assertEqual(self.behind(), [], "a second run of the commit adds to the first")
+
+    def test_a_program_needs_no_judgement_of_rust_it_does_not_stand_on(self):
+        self.judge(far=0, asks=0)
+        self.assertEqual((judged.programs()["far"], self.behind()), ("", ["alone", "asked", "asks"]))
+        self.commit({f"{PYTHON}/alone.py": ""}, "fix(x): alone")
+        self.assertRegex(judged.programs()["far"], r"its Python moved with \w+ \(fix\(x\): alone\): alone$")
 
     def test_what_differs_is_told_and_not_recorded(self):
         self.assertEqual(self.judge(alone=0, asks=0, asked=1), ["asked"])

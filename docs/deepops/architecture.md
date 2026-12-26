@@ -355,11 +355,12 @@ Contains some source material such as GPU Dashboard for Grafana.
 <!-- END GENERATED: tree:src -->
 
 ## submodules
-Submodules linked/versioned as part of KubeSpray and Packer-mass setup.
+The repositories pinned at a commit: Kubespray (Kubernetes) and packer-maas (MAAS images).
 <!-- BEGIN GENERATED: tree:submodules -->
 ```text
 ├── submodules
-
+│   ├── kubespray
+│   └── packer-maas
 ```
 <!-- END GENERATED: tree:submodules -->
 

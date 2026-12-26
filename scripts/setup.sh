@@ -21,7 +21,6 @@ KUBESPRAY_PYTHON="${KUBESPRAY_PYTHON:-3.13}"    # Newest Python the pinned Kubes
 . /etc/os-release
 DEPS_DEB=(git curl sshpass wget)
 DEPS_EL=(git curl python3-libselinux sshpass wget)
-PROXY_FILE="${SCRIPT_DIR}/deepops/proxy.sh"
 
 # Disable interactive prompts from Apt
 export DEBIAN_FRONTEND=noninteractive
@@ -32,22 +31,14 @@ if [ "$(id -u)" -eq 0 ] ; then
     exit 1
 fi
 
-# Run a command (its words as given, never re-parsed) as root or as this user, with the
-# proxy settings of deepops/proxy.sh when it sets any.
-proxy_in_use() { grep -qvE '^[[:space:]]*(#|$)' "${PROXY_FILE}" 2>/dev/null; }
+# Run a command as root, with the proxy of the shell that runs this (docs/deepops/
+# proxy-k8s-cluster.md), which sudo drops from the environment.
+PROXY=()
+for name in http_proxy https_proxy no_proxy ; do
+    if [ -n "${!name:-}" ] ; then PROXY+=("${name}=${!name}") ; fi
+done
 as_sudo() {
-    if proxy_in_use ; then
-        sudo -H bash -c '. "$0" && exec "$@"' "${PROXY_FILE}" "$@"
-    else
-        sudo "$@"
-    fi
-}
-as_user() {
-    if proxy_in_use ; then
-        bash -c '. "$0" && exec "$@"' "${PROXY_FILE}" "$@"
-    else
-        "$@"
-    fi
+    if [ "${#PROXY[@]}" -gt 0 ] ; then sudo -H env "${PROXY[@]}" "$@" ; else sudo "$@" ; fi
 }
 
 # Every package transaction of deepops carries its mark (roles/deepops_paths
@@ -95,7 +86,7 @@ export PATH="${HOME}/.local/bin:${PATH}"
 UV_VERSION="$(sed -n 's/^required-version = "==\(.*\)"/\1/p' "${REPO_DIR}/pyproject.toml" 2>/dev/null)"
 if ! command -v uv >/dev/null 2>&1 || { [ -n "${UV_VERSION}" ] && [ "$(uv --version | awk '{print $2}')" != "${UV_VERSION}" ]; } ; then
     # shellcheck disable=SC2016  # $0 is the URL, expanded by the inner shell
-    as_user bash -c 'set -o pipefail; curl -LsSf "$0" | sh' "https://astral.sh/uv/${UV_VERSION:+${UV_VERSION}/}install.sh"
+    bash -c 'set -o pipefail; curl -LsSf "$0" | sh' "https://astral.sh/uv/${UV_VERSION:+${UV_VERSION}/}install.sh"
 fi
 command -v uv >/dev/null 2>&1 || { echo "ERROR: Unable to install uv" >&2; exit 1; }
 cd "${REPO_DIR}" || exit 1
@@ -131,8 +122,18 @@ if grep -i deepops README.md >/dev/null 2>&1 ; then
             cp -Rp "${ROOT_DIR}/config.example/${part}" "${CONFIG_DIR}/"
         done
         echo "Created ${CONFIG_DIR} from config.example (inventory, group_vars, host_vars)"
+        # Ansible starts nothing without the password file ansible.cfg names. A config made
+        # here holds nothing vaulted yet, so any password does, and the config's own git
+        # never takes it (docs/deepops/managing-cluster-config.md).
+        printf '%s\n' .vault-pass '*.vault-pass' 'vault-password*' > "${CONFIG_DIR}/.gitignore"
+        (umask 077 && head -c 32 /dev/urandom | base64 > "${CONFIG_DIR}/.vault-pass")
+        echo "Created ${CONFIG_DIR}/.vault-pass, which its secrets will be vaulted with: keep a copy in a password manager"
     else
         echo "Configuration directory '${CONFIG_DIR}' exists, not overwriting"
+        # Never made here: its secrets are vaulted with a password someone holds.
+        if [ ! -e "${CONFIG_DIR}/.vault-pass" ] ; then
+            echo "WARNING: ${CONFIG_DIR}/.vault-pass is missing, and Ansible does not start without it: put the password this configuration's secrets are vaulted with there (chmod 600)" >&2
+        fi
     fi
 fi
 
@@ -148,7 +149,7 @@ DEEPOPS_CONFIG_DIR="${CONFIG_DIR}" uv run scripts/deepops/galaxy.py >/dev/null |
 
 # Update submodules
 if command -v git &> /dev/null ; then
-    as_user git submodule update --init
+    git submodule update --init
 else
     echo "ERROR: Unable to update Git submodules, 'git' command not found"
 fi

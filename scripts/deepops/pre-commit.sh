@@ -20,11 +20,16 @@ mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=d -z)
 clear_git_env
 
 local_caches
+# The one environment pre-commit makes for its hooks stays with the clone: a batch job has a
+# /tmp of its own, and made it anew for each commit.
+PRE_COMMIT_HOME="$(git -C "${repo}" rev-parse --path-format=absolute --git-common-dir)/deepops-pre-commit"
+export PRE_COMMIT_HOME
 work=""
 scratch_dir work hook
 on_exit 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"'
 export_tree "${repo}" "${tree}" "${work}/tree"
 cd "${work}/tree"
+export DEEPOPS_CHECK_TREE="${tree}"  # what a whole check's pass is recorded under (check.sh)
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,
 # every file is checked.
 if [ "${#files[@]}" -gt 0 ]; then args=(--files "${files[@]}"); else args=(--all-files); fi

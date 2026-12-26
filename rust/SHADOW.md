@@ -91,9 +91,12 @@ write in a config.
 
 Every report has the version of both sides: the release of the live Python, which is the name of its
 directory and made from its content, and the commit of the binary with the release that was judged
-against (`cluster-tools --version`; `rust/tools/release_build.py` builds a binary that says so). Where
-the two releases differ, or a side cannot say, nothing is run: a difference between two versions of
-the Python would be read as one of the port.
+against (`cluster-tools --version`; `rust/tools/release_build.py` builds a binary that says so). A
+difference between two versions of the Python would be read as one of the port, so each program is held
+to the Python it was judged with: `release_build.py` writes the digests of the files it can load beside
+the binary (`cluster-tools-COMMIT.json`, which goes to the host with it), and where one of them is
+another on the host the program is not run and the report names the file. What else moved in the
+release does not matter. Without that file the two releases have to be the same.
 
 ## What leaves the host
 
@@ -136,8 +139,8 @@ processes and files are real in a namespace, and on the first live host.
 
 ## Before the first run
 
-1. Build the binary with `rust/tools/release_build.py` from the commit that was judged against the live
-   Python, and put it on a disk of the host, not a home, where any account may run it. Read `READS`:
+1. Build the binary with `rust/tools/release_build.py` and put it, with the `.json` beside it, on a disk
+   of the host, not a home, where any account may run it. Read `READS`:
    each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
    Every `run` is a unit: `systemd-run --pipe --wait --collect --quiet -- /usr/bin/python3 -I -B

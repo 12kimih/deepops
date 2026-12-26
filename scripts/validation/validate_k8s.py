@@ -250,8 +250,11 @@ def main():
                 "%d of %d GPU stack pods are not ready" % (pods_total - pods_ready, pods_total)
             )
 
-    if args.cuda_smoke and result["api_reachable"] and result["gpus_allocatable"] > 0:
-        run_cuda_smoke(result, args.cuda_image, args.smoke_timeout)
+    if args.cuda_smoke and result["api_reachable"]:
+        if result["gpus_allocatable"] > 0:
+            run_cuda_smoke(result, args.cuda_image, args.smoke_timeout)
+        elif args.allow_no_gpus:  # else said above
+            result["failures"].append("no allocatable GPU, so the CUDA smoke pod asked for did not run")
 
     result["ok"] = not result["failures"]
 

@@ -104,9 +104,8 @@ def unread(errors):
     groups = {}
     for host, e in errors.items():
         groups.setdefault((str(e), getattr(e, "fix", "")), []).append(host)
-    return sorted(
-        ((hosts_text(hosts), reason, fix) for (reason, fix), hosts in groups.items()), key=lambda g: g[0]
-    )
+    first = sorted(groups.items(), key=lambda g: (min(map(host_key, g[1])), g[0]))
+    return [(hosts_text(hosts), reason, fix) for (reason, fix), hosts in first]
 
 
 def by_reason(errors):

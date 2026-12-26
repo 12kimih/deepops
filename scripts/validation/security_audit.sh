@@ -13,7 +13,7 @@ t() { timeout 20 "$@" 2>/dev/null; }
 # CMD did not finish or failed; a check that did not run must not read as zero.
 count() {
   label=$1 pattern=$2; shift 2
-  out=$(timeout 60 "$@" 2>/dev/null); rc=$?
+  out=$(timeout 60 "$@" 2>/dev/null </dev/null); rc=$?
   if [ "$rc" -eq 124 ]; then echo "$label: unknown (timed out)"
   elif [ "$rc" -ne 0 ]; then echo "$label: unknown (rc=$rc)"
   else printf '%s\n' "$out" | grep -c -E "$pattern" | sed "s/^/$label: /"; fi
@@ -33,7 +33,7 @@ h() { echo "### $*"; }
 SHARED=(/home)
 while read -r path _; do
   case "$path" in /*) SHARED+=("$path");; esac
-done < <(grep -vE '^\s*(#|$)' /etc/exports 2>/dev/null)
+done < <(cat /etc/exports /etc/exports.d/*.exports 2>/dev/null | grep -vE '^\s*(#|$)')
 PRUNE=(-path /var/lib/docker -o -path /var/lib/containerd -o -path /var/lib/containers -o -path /var/snap)
 for path in "${SHARED[@]}"; do PRUNE+=(-o -path "$path"); done
 
@@ -54,7 +54,8 @@ h "4 lingering users (systemd --user services survive logout)"
 ls /var/lib/systemd/linger 2>/dev/null | tr '\n' ' '; echo
 
 h "5 user crontabs present"
-ls /var/spool/cron/crontabs 2>/dev/null | tr '\n' ' '; echo
+# The Debian family's directory, else the RHEL family's, which has no level below it.
+{ ls /var/spool/cron/crontabs 2>/dev/null || ls /var/spool/cron 2>/dev/null; } | tr '\n' ' '; echo
 
 h "6 uid 0 accounts other than root / accounts with empty password field (counts and names only)"
 awk -F: '$3==0 && $1!="root"{print "uid0:", $1}' /etc/passwd
@@ -110,9 +111,21 @@ h "15 /home top-level directories other users can enter or read (stat only)"
 stat -c '%A %U %n' /home/* 2>/dev/null | awk 'substr($1, 8, 3) != "---" {c++; print "  " $0} END {print (c+0) " homes open to other users"}' | tail -6
 
 h "16 pending updates: security / total, reboot required, kernel"
-count security '^Inst.*-security' apt-get -s -o Debug::NoLocking=1 dist-upgrade
-count total '^Inst' apt-get -s -o Debug::NoLocking=1 dist-upgrade
-[ -f /var/run/reboot-required ] && echo "reboot-required: $(cat /var/run/reboot-required.pkgs 2>/dev/null | tr '\n' ' ')"
+if command -v apt-get >/dev/null; then
+  count security '^Inst.*-security' apt-get -s -o Debug::NoLocking=1 dist-upgrade
+  count total '^Inst' apt-get -s -o Debug::NoLocking=1 dist-upgrade
+  [ -f /var/run/reboot-required ] && echo "reboot-required: $(cat /var/run/reboot-required.pkgs 2>/dev/null | tr '\n' ' ')"
+else
+  # From the package lists the host has (-C): one line an update.
+  count security . dnf -q -C repoquery --upgrades --security --latest-limit=1 --qf '%{name}\n'
+  count total . dnf -q -C repoquery --upgrades --latest-limit=1 --qf '%{name}\n'
+  # Its words, not its exit code: 1 is also a dnf without this command (dnf-plugins-core).
+  case "$(LC_ALL=C timeout 60 dnf -q -C needs-restarting -r 2>/dev/null </dev/null)" in
+    *"Reboot is required"*) echo "reboot-required" ;;
+    *"should not be necessary"*) ;;
+    *) echo "reboot-required: unknown" ;;
+  esac
+fi
 uname -r
 
 h "17 auth failures last 24h (sshd) and fail2ban"

@@ -3,19 +3,20 @@
 
 Run this from the DeepOps repository root on the provisioning machine before
 running cluster playbooks. It verifies the local environment (Ansible, Galaxy
-dependencies, Kubespray submodule, configuration directory, inventory) and,
-with ``--remote``, host reachability and GPU visibility over the configured
-inventory.
+dependencies, Kubespray submodule, configuration directory, vault password file,
+inventory) and, with ``--remote``, host reachability and GPU visibility over the
+configured inventory.
 
 The default output is one line per check. With ``--json`` the script prints a
-single JSON object with a stable ``checks`` list so automation and AI agents
-can consume the result directly.
+single JSON object with a stable ``checks`` list, and what failed of it in
+``failures``, so automation and AI agents can consume the result directly.
 
 Exit codes: 0 = all checks passed, 1 = one or more checks failed,
 2 = not run from a DeepOps repository root.
 """
 
 import argparse
+import configparser
 import functools
 import json
 import os
@@ -61,6 +62,38 @@ def ad_hoc(inventory, module, args=None):
 def reached(results):
     """The hosts that answered: neither unreachable nor failed."""
     return [h for h, r in results.items() if not r.get("unreachable") and not r.get("failed")]
+
+
+def missing_ansible(root):
+    """What to do where no `ansible` is on PATH: setup.sh puts it in .venv, on no PATH."""
+    if os.path.exists(os.path.join(root, ".venv", "bin", "ansible")):
+        return "it is in .venv, not on PATH: uv run python scripts/validation/deepops_doctor.py"
+    return "install Ansible via ./scripts/setup.sh"
+
+
+def vault_password_file(root, environ=os.environ):
+    """The file Ansible reads the vault password from, or "" for none: the environment's,
+    else the ansible.cfg of ROOT's (a relative one from there)."""
+    cfg = configparser.RawConfigParser()
+    cfg.read(os.path.join(root, "ansible.cfg"))
+    named = environ.get("ANSIBLE_VAULT_PASSWORD_FILE") or cfg.get(
+        "defaults", "vault_password_file", fallback=""
+    )
+    return os.path.join(root, os.path.expanduser(named)) if named else ""
+
+
+def kubespray(root):
+    """(whether submodules/kubespray is checked out at the commit this checkout records,
+    what to say). git's word for it; a tree without git is judged by its files alone."""
+    if not os.path.exists(os.path.join(root, "submodules", "kubespray", "cluster.yml")):
+        return False, "run: git submodule update --init --recursive"
+    rc, out, _ = run(["git", "-C", root, "submodule", "status", "--", "submodules/kubespray"])
+    if rc == 0 and out.startswith("+"):
+        return False, (
+            "submodules/kubespray is at another commit than this checkout records: "
+            "git submodule update, then ./scripts/setup.sh"
+        )
+    return True, "submodules/kubespray present"
 
 
 def count_positive_stdout_hosts(results):
@@ -135,7 +168,7 @@ def main():
         checks,
         "ansible_installed",
         rc == 0,
-        out.splitlines()[0] if rc == 0 and out else "install Ansible via ./scripts/setup.sh",
+        out.splitlines()[0] if rc == 0 and out else missing_ansible(root),
     )
     check(
         checks,
@@ -158,15 +191,7 @@ def main():
         else ((err or out).splitlines() or ["galaxy.py --check failed"])[0] + "; run ./scripts/setup.sh",
     )
 
-    kubespray_marker = os.path.join(root, "submodules", "kubespray", "cluster.yml")
-    check(
-        checks,
-        "kubespray_submodule_initialized",
-        os.path.exists(kubespray_marker),
-        "submodules/kubespray present"
-        if os.path.exists(kubespray_marker)
-        else "run: git submodule update --init --recursive",
-    )
+    check(checks, "kubespray_submodule_initialized", *kubespray(root))
 
     config_dir = os.environ.get("DEEPOPS_CONFIG_DIR", os.path.join(root, "config"))
     config_ok = check(
@@ -174,6 +199,20 @@ def main():
         "config_dir_exists",
         os.path.isdir(config_dir),
         config_dir if os.path.isdir(config_dir) else "copy config.example/ to config/ and edit the inventory",
+    )
+
+    # Ansible starts nothing without it, a run that reads no vaulted value too.
+    password = vault_password_file(root)
+    password_ok = not password or os.path.isfile(password)
+    check(
+        checks,
+        "vault_password_file",
+        password_ok,
+        password or "none configured"
+        if password_ok
+        else f"{password} is missing, and Ansible does not start without it: put the password this "
+        "config's secrets are vaulted with there, or for a new config make one "
+        "(docs/deepops/managing-cluster-config.md, Secrets)",
     )
 
     inventory = args.inventory or os.path.join(config_dir, "inventory")
@@ -219,11 +258,11 @@ def main():
         check(
             checks,
             "hosts_reachable",
-            rc == 0,
+            rc == 0 and reachable == hosts_total,
             "%d/%d host(s) reachable" % (reachable, hosts_total)
             + (
                 ""
-                if rc == 0
+                if rc == 0 and reachable == hosts_total
                 else "; for hosts that still ask for a password, run once:"
                 " ansible-playbook -k playbooks/bootstrap/bootstrap-ssh.yml -l <hosts>"
             ),
@@ -255,7 +294,8 @@ def main():
     )
 
     ok = all(c["ok"] for c in checks)
-    result = {"ok": ok, "checks": checks, "info": info}
+    failures = [f"{c['name']}: {c['detail']}" for c in checks if not c["ok"]]
+    result = {"ok": ok, "checks": checks, "failures": failures, "info": info}
 
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))

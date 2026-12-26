@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import types
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -24,6 +25,10 @@ import component_expected  # noqa: E402
 import deploy  # noqa: E402
 import unrecorded  # noqa: E402
 import yaml_load  # noqa: E402
+
+
+# What main() reads of the Monitoring it asked, with no run of an earlier deploy unfinished.
+ASKED = types.SimpleNamespace(cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}))
 
 
 def behind(host, component, playbook):
@@ -227,7 +232,7 @@ class Monitor(unittest.TestCase):
             return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
 
         with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
-            behind, found, _, _ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+            behind, found, *_ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
         self.assertEqual(found, [{"component": "people", "reason": "r"}])
 
     def test_an_argument_holding_a_template_is_refused(self):
@@ -321,13 +326,16 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
+            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual([h for h, _ in asked], [["s2"]] * 4)
         self.assertEqual(unreported, ["s3"], "a new host exports no record yet")
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
         self.assertIn({"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}, behind)
         new = {s["component"]: s["playbook"] for s in behind if s["host"] == "s3"}
         self.assertEqual(new.get("prometheus"), "playbooks/slurm-cluster/prometheus.yml")
+        # The config cannot say whether s3 has GPUs or a BMC: its playbooks look there.
+        self.assertEqual(new.get("dcgm_exporter"), "playbooks/slurm-cluster/nvidia-dcgm-exporter.yml")
+        self.assertIn("ipmi_exporter", new)
         # As the rule has it: what the deploy only keeps where it is (a server role the
         # site does not switch on) is nobody's to deploy.
         self.assertNotIn("nfs", new)
@@ -353,7 +361,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
+            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual(unreported, ["s1", "s3"])
         # judged here as a new host is: a Prometheus whose rules predate the record says
         # nothing of them
@@ -615,7 +623,7 @@ class Images(unittest.TestCase):
 
     def main(self, *argv, behind=(), samples=SAMPLES):
         said, built, ran = io.StringIO(), [], []
-        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples)]), \
+        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples), ASKED]), \
                 mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
                 mock.patch.object(deploy, "unsynced", list), \
                 mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \
@@ -668,7 +676,19 @@ class Names(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(deploy.playbook_names(text), ("roster",))
         self.assertEqual(deploy.playbook_names("nhc,fail2ban"), ("nhc", "fail2ban"))
-        self.assertEqual(deploy.playbook_names(""), ())
+        self.assertEqual(deploy.playbook_names(None), ())
+
+    def test_an_option_given_with_no_name_in_it_is_refused(self):
+        # deploy.py -l "$HOST" with HOST unset went to every host.
+        for option in ("-l", "--only", "--skip"):
+            for text in ("", " , "):
+                with (
+                    self.subTest(option=option, text=text),
+                    mock.patch("sys.stderr", io.StringIO()) as said,
+                    self.assertRaises(SystemExit),
+                ):
+                    deploy.main([option, text])
+                self.assertIn("or are left out", said.getvalue())
 
     def test_one_that_names_nothing_is_refused_with_what_is_near(self):
         with self.assertRaisesRegex(deploy.Unknown, r"host_baseline \(.*host-baseline"):
@@ -681,7 +701,7 @@ class Names(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "inventory").write_text("n1\nn2\n[gpu]\nn1\nn2\n")
             self.assertEqual(deploy.limited("gpu,n1", Path(tmp)), ("n1", "n2"))
-            self.assertEqual(deploy.limited("", Path(tmp)), ())
+            self.assertEqual(deploy.limited(None, Path(tmp)), ())
             with self.assertRaisesRegex(deploy.Unknown, "n3"):
                 deploy.limited("n3", Path(tmp))
 
@@ -693,10 +713,16 @@ class Unsynced(unittest.TestCase):
             for repo in (root, root / "config"):
                 (repo / ".git").mkdir(parents=True)
             words = {"deepops": "deepops: up to date at a", "config": "config: would move a -> b"}
+            pinned = ["collection a.b: want 2, have 1: uv run scripts/deepops/galaxy.py"]
             with mock.patch.object(deploy.sync, "fetch", lambda repo: ""), \
+                    mock.patch.object(deploy.sync, "uninstalled", lambda: list(pinned)), \
                     mock.patch.object(deploy.sync, "forward", lambda repo, dry: (words[repo.name], "", "")):  # fmt: skip
-                self.assertEqual(deploy.unsynced(root / "config", root), ["config: would move a -> b"])
-            with mock.patch.object(deploy.sync, "fetch", lambda repo: "fatal: no route\n"):
+                self.assertEqual(
+                    deploy.unsynced(root / "config", root),
+                    [*pinned, "config: would move a -> b (uv run scripts/deepops/sync.py)"],
+                )
+            with mock.patch.object(deploy.sync, "fetch", lambda repo: "fatal: no route\n"), \
+                    mock.patch.object(deploy.sync, "uninstalled", lambda: []):  # fmt: skip
                 self.assertEqual(len(deploy.unsynced(root / "config", root)), 2)
 
 

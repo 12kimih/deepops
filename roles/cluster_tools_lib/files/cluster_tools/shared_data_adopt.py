@@ -51,7 +51,7 @@ import zipfile
 import zlib
 
 from .exits import CannotRun
-from .files import rename_seen, write_atomic
+from .files import made_directory, made_link, rename_seen, write_atomic
 
 CHUNK = 4 << 20
 # Bytes a second verify reads: a fraction of what the shared disks give, as people work on them.
@@ -148,27 +148,37 @@ def open_dir(path):
 
 
 class Tree:
-    """The directories below an open one, each opened once and as itself; MAKE: made,
-    UID's and GID's, when missing."""
+    """The directories below an open one, each opened as itself; MAKE: made, UID's and
+    GID's, when missing. Open are the one asked for last and those above it, however many
+    there are: the paths come sorted, so few are opened twice."""
 
     def __init__(self, fd, make=None):
-        self.fds, self.make = {"": fd}, make
+        self.open, self.make = [("", fd)], make
 
     def dir(self, rel):
-        if rel not in self.fds:
-            up, _, name = rel.rpartition("/")
-            above = self.dir(up)
-            if self.make:
-                try:
-                    os.mkdir(name, 0o755, dir_fd=above)
-                    made = os.open(name, _DIR, dir_fd=above)
-                    os.fchown(made, *self.make)
-                    os.fchmod(made, 0o2755)  # mkdir's mode passes the umask
-                    os.close(made)
-                except FileExistsError:
-                    pass
-            self.fds[rel] = os.open(name, _DIR, dir_fd=above)
-        return self.fds[rel]
+        """REL's descriptor, open until another directory is asked for."""
+        while not (rel + "/").startswith(self.open[-1][0] + "/") and self.open[-1][0]:
+            os.close(self.open.pop()[1])
+        at, fd = self.open[-1]
+        for name in rel[len(at) :].split("/"):
+            if name:
+                at = f"{at}/{name}" if at else name
+                fd = self.below(fd, name)
+                self.open.append((at, fd))
+        return fd
+
+    def below(self, above, name):
+        """The directory NAME of the open one ABOVE, open."""
+        if self.make:
+            try:
+                return made_directory(name, *self.make, 0o2755, dir_fd=above)
+            except FileExistsError:
+                pass
+        fd = os.open(name, _DIR, dir_fd=above)
+        if self.make and os.fstat(fd).st_uid != self.make[0]:  # made by a run cut short right there
+            os.fchown(fd, *self.make)
+            os.fchmod(fd, 0o2755)
+        return fd
 
     def at(self, path):
         """(the open directory of PATH, its last name)."""
@@ -176,7 +186,7 @@ class Tree:
         return self.dir(up), name
 
     def close(self):
-        for fd in self.fds.values():
+        for _, fd in self.open:
             os.close(fd)
 
 
@@ -219,8 +229,7 @@ def take(source, staged, path, want, uid, dev, writer, link):
         _hand_over(fd, writer)
     finally:
         os.close(fd)
-    os.symlink(link, name, dir_fd=up)
-    os.chown(name, uid, st.st_gid, dir_fd=up, follow_symlinks=False)
+    made_link(link, name, uid, st.st_gid, dir_fd=up)
 
 
 def _hand_over(fd, writer):
@@ -244,10 +253,9 @@ def finish(source, staged, path, owner, writer, link):
         os.close(fd)
     try:
         up, name = source.at(path)
-        os.symlink(link, name, dir_fd=up)
+        made_link(link, name, *owner, dir_fd=up)
     except (FileExistsError, FileNotFoundError, NotADirectoryError):
-        return  # the link, or what its owner did there since
-    os.chown(name, *owner, dir_fd=up, follow_symlinks=False)
+        pass  # the link, or what its owner did there since
 
 
 def _not_as_published(wrong, total):
@@ -319,6 +327,7 @@ def adopt(where, partial, source, manifest, requester, writer):
         for path in todo:
             take(src, at, path, files[path], uid, dev, writer, os.path.join(where, path))
         os.rename(os.path.basename(partial), os.path.basename(where), src_dir_fd=above, dst_dir_fd=above)
+        os.fsync(above)  # before the ledger, which is synced, says so; the renames before it go with it
     finally:
         for tree in (src, out):
             if tree:

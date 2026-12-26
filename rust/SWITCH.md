@@ -180,12 +180,17 @@ last one it was not held back, failed on no host, and the shadow in reverse foun
 
 | Step | Days | And at least |
 |---|---|---|
-| one host, whose loss costs least; never a login node or a controller first | 2 | 3 runs by its timer |
+| one host, whose loss costs least; never a login node or a controller first, but for a program that runs there alone | 2 | 3 runs by its timer |
 | every host of its kind | 5 | |
 | the whole cluster | 14 | one deploy of the package and one reboot of a host |
 | the other clusters, one after the other, each with one host first | 2 and 14 each | |
 
 The days alone would pass a program that runs once a day after two runs; so the runs count too.
+
+A program that has its unit on the controller alone has no lesser host to begin on. For the first group
+that is so on the clusters seen so far (`journald`, `log_search`, `pin_watch`, `raid_metrics`,
+`tls_expiry`; `neighbour_metrics` runs nowhere there). In place of the first host it has a day of
+shadows on the controller, some hours apart, all "same", before it goes over there.
 
 **Which.** By what a fault would cost, and by whether it would show. A group starts when the one
 before it has finished its 5 days on a kind of host.
