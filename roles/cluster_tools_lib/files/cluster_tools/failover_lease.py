@@ -23,14 +23,17 @@ daemon stops them and gives the lease up.
 
 That the lease is another's does not say that the services are gone: they take their time to
 stop. So the host that starts them writes that down first (running), and takes it away once it
-saw every one of them ended. The next holder waits for that, and for no longer than END_SECONDS
-past the lease: within those the services of a host that was cut off have ended, by SIGKILL
-where they did not end by themselves (end), so no two hosts run them at once. A host that lost
-its power says nothing either, so its services start elsewhere that much later.
+saw every one of them ended. The next holder waits for that, and for no longer than the time written
+with it, past the lease: the longest a service of the target gives itself to stop (its unit's
+TimeoutStopSec, systemd's 90 s where it names none) and what end() takes around it. Within that
+the services of a host that was cut off have ended, by SIGKILL where they did not end by
+themselves, so no two hosts run them at once. A host that lost its power says nothing either, so
+its services start elsewhere that much later.
 """
 
 import argparse
 import json
+import re
 import signal
 import sys
 import time
@@ -43,13 +46,18 @@ LEASE = "lease"
 RUNNING = "running"
 # Intervals a holder stops its services before its lease runs out: stopping them takes time.
 MARGIN = 2
-# How long the services get to end: by themselves, and then killed (seconds). STEP_SECONDS is for
-# each of systemd's own answers on the way.
-STOP_SECONDS, KILLED_SECONDS, STEP_SECONDS = 30, 10, 5
-# After the end of a lease the services of the host that held it are gone, however it lost it:
-# all of end(), begun up to a second and an interval after the moment it was due (step, run),
-# which MARGIN covers.
-END_SECONDS = 60
+# How long systemd gets for each of its own answers on the way to an end, and for the end of what
+# was killed (seconds).
+STEP_SECONDS, KILLED_SECONDS = 5, 10
+# All of end() but what the services give themselves: two questions, the stop's own answer, the
+# kill, and the end after it. It begins up to a second and an interval after the moment it was
+# due (step, run), which MARGIN covers.
+AROUND_SECONDS = 4 * STEP_SECONDS + KILLED_SECONDS
+# What a service gets that gives itself no end (TimeoutStopSec=infinity): with none here either,
+# the services would wait for ever after a host that lost its power.
+ENDLESS_SECONDS = 300
+# A time span as systemctl writes one ("1min 30s"), in seconds; a month and a year are its own.
+SPAN = {"us": 1e-6, "ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400, "w": 604800, "month": 2629800, "y": 31557600}  # fmt: skip
 # How often the metrics are written while nothing changes (seconds).
 PUBLISH_EVERY = 60
 SCHEMA = (
@@ -65,11 +73,11 @@ SCHEMA = (
 )
 
 
-def step_sql(host, place, ttl):
+def step_sql(host, place, ttl, own):
     """One round's statements: HOST (at PLACE in the order) is alive; gives the lease up
     while a host before it is alive, else renews or takes it when it ran out; writes down,
-    while it holds it, that its services may be running, once no other host's are; then
-    HELD. Each statement commits on its own; a
+    while it holds it, that its services may be running, once no other host's are, and until
+    when at the longest where they get OWN seconds to stop (end); then HELD. Each statement commits on its own; a
     take two hosts race for commits on one of them (Galera certifies the row)."""
     me = mariadb.hexed(host)
     before = f"EXISTS (SELECT 1 FROM {HOSTS} WHERE place < {int(place)} AND seen > NOW(3) - INTERVAL {int(ttl)} SECOND)"
@@ -79,7 +87,7 @@ def step_sql(host, place, ttl):
             f"UPDATE {LEASE} SET holder = '', until = NOW(3) WHERE id = 1 AND holder = {me} AND {before}",
             f"UPDATE {LEASE} SET holder = {me}, until = NOW(3) + INTERVAL {int(ttl)} SECOND"
             f" WHERE id = 1 AND (holder = {me} OR until <= NOW(3)) AND NOT {before}",
-            f"UPDATE {RUNNING} SET host = {me}, until = NOW(3) + INTERVAL {int(ttl) + END_SECONDS} SECOND"
+            f"UPDATE {RUNNING} SET host = {me}, until = NOW(3) + INTERVAL {int(ttl + own + AROUND_SECONDS)} SECOND"
             f" WHERE id = 1 AND (host IN ('', {me}) OR until <= NOW(3))"
             f" AND EXISTS (SELECT 1 FROM {LEASE} WHERE id = 1 AND holder = {me} AND until > NOW(3))",
             HELD,
@@ -116,8 +124,9 @@ class Lease:
     it and returns its rows (mariadb.run of the lease's database), or fails once SECONDS
     have passed; CLOCK is monotonic."""
 
-    def __init__(self, cfg, sql, clock=time.monotonic):
+    def __init__(self, cfg, sql, own=0, clock=time.monotonic):
         self.cfg, self.sql, self.clock = cfg, sql, clock
+        self.own = own  # how long its services give themselves to stop (own_seconds)
         self.deadline = 0.0  # this host runs the services until then (CLOCK)
         self.held = False  # whether the database named a holder, this host or another, last round
         self.silent = False  # whether the database gave no answer last round
@@ -132,7 +141,9 @@ class Lease:
         asked = self.clock()
         patience = min(max(self.deadline - asked, 1), mariadb.TIMEOUT) if self.holding() else mariadb.TIMEOUT
         try:
-            holder, left, running = read(self.sql(step_sql(cfg["host"], cfg["place"], cfg["ttl"]), patience))
+            holder, left, running = read(
+                self.sql(step_sql(cfg["host"], cfg["place"], cfg["ttl"], self.own), patience)
+            )
         except (mariadb.Error, ValueError, IndexError) as e:
             self.held = False
             if not self.silent:
@@ -156,7 +167,8 @@ class Lease:
         return self.clock() < self.deadline
 
     def ended(self):
-        """Told to the other hosts: the services here are gone. Unsaid, they wait END_SECONDS."""
+        """Told to the other hosts: the services here are gone. Unsaid, they wait for the time
+        written before."""
         try:
             self.sql(ended_sql(self.cfg["host"]), STEP_SECONDS)
         except mariadb.Error as e:
@@ -178,18 +190,43 @@ def begin(target, seconds):
     proc.run(["systemctl", "--no-block", "start", target], timeout=max(seconds, 1))
 
 
-def end(target):
-    """Stop TARGET and what is part of it, and return once all of it is gone, within
-    STOP_SECONDS + KILLED_SECONDS and a few STEP_SECONDS; else it raises. Each unit is named:
-    systemctl waits for the units it is given alone, and a target is gone at once, its
-    services still stopping behind it (systemd 252, 2026-12-26: 0.02 s for a service that took
-    6). What does not end by itself is killed."""
-    show = ["systemctl", "show", "--property=ConsistsOf", "--value", target]
-    units = proc.run(show, timeout=STEP_SECONDS, capture_output=True, text=True).stdout.split()
+def shown(name, *units):
+    """The property NAME of each of UNITS, a line each, as systemctl shows it."""
+    show = ["systemctl", "show", f"--property={name}", "--value", *units]
+    return proc.run(show, timeout=STEP_SECONDS, capture_output=True, text=True).stdout
+
+
+def parts(target):
+    """The units that stop with TARGET (PartOf=)."""
+    return shown("ConsistsOf", target).split()
+
+
+def own_seconds(target):
+    """The longest a service that is part of TARGET gives itself to stop: after that systemd
+    kills it. slurmdbd "will shutdown cleanly, waiting for in-progress rollups to finish"
+    (slurmdbd(8)): neither says how long that may take, so what its unit has counts."""
+    units = parts(target)
+    spans = shown("TimeoutStopUSec", *units).split("\n") if units else []  # none of a timer
+    return max((seconds(span) for span in spans if span.strip()), default=0)
+
+
+def seconds(span):
+    if span.strip() == "infinity":
+        return ENDLESS_SECONDS
+    return sum(float(n) * SPAN[unit] for n, unit in re.findall(r"([\d.]+)([a-z]+)", span))
+
+
+def end(target, own):
+    """Stop TARGET and what is part of it, and return once all of it is gone, within OWN
+    seconds (own_seconds, as told to the other hosts) and AROUND_SECONDS; else it raises. Each
+    unit is named: systemctl waits for the units it is given alone, and a target is gone at
+    once, its services still stopping behind it (systemd 252, 2026-12-26: 0.02 s for a service
+    that took 6). What does not end in its time is killed, by systemd or here."""
+    units = parts(target)
     try:
-        proc.run(["systemctl", "stop", target, *units], timeout=STOP_SECONDS)
+        proc.run(["systemctl", "stop", target, *units], timeout=own + STEP_SECONDS)
     except proc.TimeoutExpired:
-        say(f"{target}: not stopped in {STOP_SECONDS} s: killed")
+        say(f"{target}: not stopped in {own + STEP_SECONDS:.0f} s: killed")
         # One of them that is gone already has nothing to kill, which is no failure.
         proc.run(["systemctl", "kill", "--signal=SIGKILL", *units], timeout=STEP_SECONDS, check=False)
         proc.run(["systemctl", "stop", target, *units], timeout=KILLED_SECONDS)
@@ -219,10 +256,11 @@ def publish(cfg, holding, seen):
         say(f"{path}: {e}")
 
 
-def run(cfg, sql, start=begin, stop=end, sleep=time.sleep, rounds=None, now=time.time):
-    """The daemon: a round each interval; the target follows the lease. ROUNDS: how many
-    (None: until stopped)."""
-    lease, running = Lease(cfg, sql), None
+def run(cfg, sql, own, start=begin, stop=end, sleep=time.sleep, rounds=None, now=time.time):
+    """The daemon: a round each interval; the target follows the lease. OWN: own_seconds() of
+    the target, by which it stops for as long as it runs. ROUNDS: how many (None: until
+    stopped)."""
+    lease, running = Lease(cfg, sql, own), None
     seen = said = 0
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
@@ -235,7 +273,7 @@ def run(cfg, sql, start=begin, stop=end, sleep=time.sleep, rounds=None, now=time
                 if holding:
                     start(cfg["target"], lease.deadline - lease.clock())
                 else:
-                    stop(cfg["target"])
+                    stop(cfg["target"], own)
                     lease.ended()
                 running, said = holding, 0
             if now() - said >= PUBLISH_EVERY:
@@ -248,7 +286,7 @@ def run(cfg, sql, start=begin, stop=end, sleep=time.sleep, rounds=None, now=time
         if running:
             with_lease = lease.holding()
             lease.deadline = 0.0
-            stop(cfg["target"])
+            stop(cfg["target"], own)
             lease.ended()
             publish(cfg, False, seen)
             if with_lease:
@@ -282,16 +320,17 @@ def main(argv=None):
         return mariadb.run(cfg["database"], cfg["socket"], statement, seconds)
 
     if args.action == "end":
-        end(cfg["target"])
+        end(cfg["target"], own_seconds(cfg["target"]))
         Lease(cfg, sql).ended()
         return OK
     if args.action == "run":
         # A daemon that was killed left the services running, on a lease that runs out;
         # and a database that does not answer ends this one at its first statement.
-        end(cfg["target"])
+        own = own_seconds(cfg["target"])
+        end(cfg["target"], own)
         for statement in SCHEMA:
             sql(statement)
-        run(cfg, sql)
+        run(cfg, sql, own)
         return OK
     try:
         holder, left, _ = read(sql(HELD))
