@@ -41,8 +41,8 @@ def promql(types, fuse=False):
     return "|".join(tuple(types) + ((FUSE_PATTERN,) if fuse else ()))
 
 
-# The fstype matchers of the alert rules: a shared filesystem (fstype=~), and what is
-# not a host's own disk (fstype!~).
+# The fstype matchers of the alert rules: a shared filesystem (fstype=~; the pattern
+# path_placement tells a share by, too), and what is not a host's own disk (fstype!~).
 SHARED_PROMQL = promql(NETWORK_FSTYPES, fuse=True)
 NOT_OWN_PROMQL = promql(VIRTUAL_FSTYPES + NETWORK_FSTYPES, fuse=True)
 

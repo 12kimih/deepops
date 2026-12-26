@@ -1,5 +1,7 @@
 """Which filesystem a path is on, asked of the mount table and of the links on the way, never
-of the path itself. Python 3.9+, standard library only.
+of the path itself; and whether a share answers, asked for a bounded time. The one way both
+are asked: by the roles, the last-resort proof and cluster_tools (shares.py). Python 3.9+,
+standard library only.
 
 Anything that looks at a path below a hard NFS mount whose server is gone waits for that
 server: stat, [ -e ], os.path.realpath, and findmnt --target too, which walks up from the
@@ -7,22 +9,33 @@ path with a stat of each step (measured on util-linux 2.37 to 2.41, 2026-12-26: 
 came back, while findmnt --mountpoint and --kernel answered at once). So the mount table
 is read as text, and a link is followed only where its own directory is this host's.
 
-Run on a host by plugins/action/path_filesystem.py (for roles), and installed beside
-break-glass-check, which imports it (roles/break_glass).
+What has to read a share asks first whether it answers (silent): statfs(2) goes to the
+server each time, where a stat may be told from the client's cache, and it is asked by a
+process of its own that is left behind when the kernel does not let go of it.
 
-    python3 path_placement.py PATTERN PATH...
-        {PATH: {place, mount, fstype, network}} as JSON: where PATH leads, the mount that is
-        on, its type, and whether PATTERN (the network types, as alternatives each matched
-        whole: 'network' | fstype_patterns) names it. A PATH that does not exist is placed
-        where it would be.
+Run on a host by plugins/action/path_filesystem.py (for roles), shipped in cluster_tools
+(roles/cluster_tools_lib), and installed beside break-glass-check, which imports it
+(roles/break_glass).
+
+    python3 path_placement.py PATTERN SECONDS PATH...
+        {"paths": {PATH: {place, mount, fstype, network}}, "silent": [mount, ...]} as JSON:
+        where PATH leads, the mount that is on, its type, and whether PATTERN (the network
+        types, as alternatives each matched whole: 'network' | fstype_patterns) names it. A
+        PATH that does not exist is placed where it would be. silent: with SECONDS above 0,
+        the network mounts among them that did not answer in that time.
 """
 
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 
 MOUNTINFO = "/proc/self/mountinfo"
+# How long a share may take to answer one statfs: a busy server takes milliseconds, one that
+# comes back from a restart some seconds.
+ANSWER_SECONDS = 20
 
 
 def mounts(text):
@@ -96,11 +109,46 @@ def placement(path, table, network, root=""):
     return {"place": place, "mount": point, "fstype": kind, "network": network.fullmatch(kind) is not None}
 
 
+def silent(points, seconds):
+    """Which of the mount POINTS give no answer within SECONDS, sorted: all asked at once, so
+    several dead ones cost the time of one. An error is no answer (a server that knows the
+    mount no more). A child the kernel holds past SIGKILL is left: it ends once the
+    filesystem answers or goes."""
+    asked = {
+        point: subprocess.Popen(
+            ["stat", "-f", "--", point],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        for point in set(points)
+    }  # fmt: skip
+    end, out = time.monotonic() + seconds, []
+    for point, child in asked.items():
+        try:
+            if child.wait(max(end - time.monotonic(), 0.01)):
+                out.append(point)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            out.append(point)
+            try:
+                child.wait(0.5)
+            except subprocess.TimeoutExpired:
+                pass
+    return sorted(out)
+
+
+def said(points, seconds):
+    """What a tool or a task says of the mount POINTS that were silent for SECONDS."""
+    return f"{', '.join(points)}: no answer within {seconds:g} s; its file server is gone or unreachable"
+
+
 def main(argv):
     with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
         table = mounts(f.read())
-    network = network_types(argv[0])
-    print(json.dumps({path: placement(path, table, network) for path in argv[1:]}))
+    network, seconds = network_types(argv[0]), float(argv[1])
+    paths = {path: placement(path, table, network) for path in argv[2:]}
+    shares = {at["mount"] for at in paths.values() if at["network"]} if seconds > 0 else ()
+    print(json.dumps({"paths": paths, "silent": silent(shares, seconds)}))
 
 
 if __name__ == "__main__":

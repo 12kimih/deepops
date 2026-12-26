@@ -10,12 +10,18 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts" / "deepops"), str(ROOT / "plugins" / "module_utils")]
+sys.path[:0] = [
+    str(ROOT / "scripts" / "deepops"),
+    str(ROOT / "plugins" / "module_utils"),
+    str(ROOT / "tests" / "lib"),
+]
+import dead_mount  # noqa: E402
 import path_placement as pp  # noqa: E402
 import unrecorded  # noqa: E402
 
@@ -74,10 +80,10 @@ class Placement(unittest.TestCase):
 
 
 class Action(unittest.TestCase):
-    def run_it(self, paths, *options):
+    def run_it(self, paths, *options, **more):
         with tempfile.TemporaryDirectory() as tmp:
             play = [{"hosts": "localhost", "gather_facts": False, "connection": "local",
-                     "tasks": [{"name": "place", "path_filesystem": {"paths": paths}}]}]  # fmt: skip
+                     "tasks": [{"name": "place", "path_filesystem": {"paths": paths, **more}}]}]  # fmt: skip
             (Path(tmp) / "play.yml").write_text(json.dumps(play))
             env = unrecorded.env(
                 ANSIBLE_ACTION_PLUGINS=str(ROOT / "plugins" / "action"),
@@ -97,6 +103,26 @@ class Action(unittest.TestCase):
             self.assertFalse(got["changed"])
             self.assertEqual(got["paths"]["/"]["mount"], "/")
             self.assertEqual({got["paths"][p]["fstype"] for p in ("/proc/1", "/proc/none/such")}, {"proc"})
+
+    def test_a_share_that_does_not_answer_fails_the_task_naming_it(self):
+        def look(directory, fds):
+            os.chdir("/")
+            for fd in fds:
+                os.close(fd)
+            began = time.monotonic()
+            named = self.run_it(["/etc", f"{directory}/x"])
+            return [named["paths"][f"{directory}/x"]["network"], self.run_it([f"{directory}/x"], answering=True),
+                    time.monotonic() - began, directory]  # fmt: skip
+
+        placed, asked, took, directory = dead_mount.run(look, seconds=90)
+        self.assertTrue(placed, "where it is is told without asking it")
+        self.assertTrue(asked["failed"])
+        self.assertIn(f"{directory}: no answer within {pp.ANSWER_SECONDS:g} s", asked["msg"])
+        self.assertIn(f"Nothing was done below {directory}/x", asked["msg"])
+        self.assertGreater(took, pp.ANSWER_SECONDS)
+
+    def test_a_disk_of_the_hosts_own_is_asked_nothing(self):
+        self.assertNotIn("failed", self.run_it(["/etc"], answering=True))
 
     def test_no_path_is_no_question(self):
         self.assertEqual(self.run_it([])["paths"], {})
