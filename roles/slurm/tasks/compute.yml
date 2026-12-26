@@ -174,16 +174,19 @@
           directories.
       when: not (_free | bool or _starts | bool)
 
-# state: started (not restarted) keeps re-runs idempotent; the "Restart slurmd"
-# handlers (configuration, binaries, unit files) restart it only when something
-# changed, flushed here so a new slurmd runs before the checks below.
+# The "Restart slurmd" handlers (configuration, binaries, unit files) restart it for what
+# this run changed, flushed here so a new slurmd runs before the checks below. For what an
+# earlier run changed and never restarted it for, the host is asked at the start.
 - name: Apply a pending slurmd restart
   ansible.builtin.meta: flush_handlers
 
 - name: Start slurmd
   systemd_unit:
     name: slurmd
-    state: started
+    state: current
+    # The entry's directory: its time tells of one that went.
+    reads: ["{{ slurm_sysconf_dir }}/slurmd", "{{ slurm_pyxis_entry | dirname }}"]
+    own_files: false  # its drop-in is systemd's alone (service-files.yml)
     enabled: true
     daemon_reload: due
 

@@ -50,7 +50,9 @@
 - name: Start sackd
   systemd_unit:
     name: sackd
-    state: started
+    state: current
+    reads: "{{ slurm_sysconf_dir }}/sackd"
+    own_files: false  # its drop-in is systemd's alone (service-files.yml)
     enabled: true
     daemon_reload: due
 

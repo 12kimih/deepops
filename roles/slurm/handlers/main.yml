@@ -50,10 +50,3 @@
     state: restarted
     daemon_reload: due
   when: not (is_compute or is_controller)
-
-- name: Restart logind
-  systemd_unit:
-    name: systemd-logind.service
-    state: restarted
-    enabled: true
-  when: is_compute or is_login_node

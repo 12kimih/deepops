@@ -42,13 +42,13 @@
     regexp: "^RemoveIPC=no$"
     line: "#RemoveIPC=yes"
     backrefs: true  # no such line: the file is left as it is
-  register: slurm_logind_main
   when: slurm_logind_conf.stat.exists
 
-# A move of the same setting from the file to the drop-in changes nothing logind runs with.
-- name: Restart logind when its setting changed
-  ansible.builtin.debug:
-    msg: RemoveIPC={{ 'no' if is_compute else 'yes' }} is new to logind; it restarts.
-  changed_when: true
-  notify: Restart logind
-  when: slurm_logind_dropin is changed and slurm_logind_main is not changed
+# The sessions stay (logind keeps them in /run/systemd).
+- name: Run logind on the setting
+  systemd_unit:
+    name: systemd-logind.service
+    state: current
+    reads: "{{ _slurm_logind_dropin }}"
+    own_files: false
+    written: "{{ slurm_logind_dropin is changed }}"
