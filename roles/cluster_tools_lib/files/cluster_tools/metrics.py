@@ -125,7 +125,11 @@ def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
     """The slurm_job_off_default series of the jobs, where the submit POLICY (site.info's
     submit_policy) sizes them by the partitions' defaults; PARTITIONS: `scontrol show
     partition -o`. One submitted before SINCE is of an earlier policy, and is told so: left
-    out, a job a faulty policy sized was seen no more once the fault was mended."""
+    out, a job a faulty policy sized was seen no more once the fault was mended. So is one
+    that was requeued: Slurm gives it a new submit time then, and keeps the size it was
+    submitted with where the policy sets it (two threads a core; measured, 26.05.6 and
+    26.11.1), so an old job a preemption started anew blamed the policy of today. What that
+    does wrong shows at a job that never was."""
     lines = [
         "# HELP slurm_job_off_default The share of its default CPUs or memory a job has, where not all of it.",
         "# TYPE slurm_job_off_default gauge",
@@ -136,7 +140,8 @@ def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
     }
     defaults = slurm.partition_defaults(partitions)
     for job in jobs_data["jobs"]:
-        of = "earlier" if (slurm.num(job.get("submit_time")) or 0) < since else "current"
+        old = (slurm.num(job.get("submit_time")) or 0) < since or slurm.num(job.get("restart_cnt"))
+        of = "earlier" if old else "current"
         for what, share in slurm.off_default(job, defaults, nodes_data, config, **rules).items():
             lines.append(
                 series("slurm_job_off_default", {**job_labels(job), "what": what, "policy": of}, share)
