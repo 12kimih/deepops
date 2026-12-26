@@ -281,6 +281,9 @@ def outside(argv):
         os.execve(sys.executable, [sys.executable, "-I", "-B", os.path.abspath(__file__), *argv], env)
     with open(argv[0]) as f:
         spec = json.load(f)
+    if spec.get("dead") and not dead_mounts().in_a_vm():
+        print(f"{REFUSED}a filesystem that answers nothing, outside a virtual machine", file=sys.stderr)
+        return 2
     try:
         {"one": map_one, "range": map_range}[spec.get("ids", "one")]()
         called(libc.unshare(NEWNS | NEWPID | NEWTIME | (0 if spec.get("beside") else NEWNET)))
@@ -305,6 +308,15 @@ def outside(argv):
     os.write(said, b".")
     status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
     return status if status >= 0 else 128 - status
+
+
+def dead_mounts():
+    """The tests' own module of filesystems that answer nothing."""
+    if os.path.join(SOURCES, "tests/lib") not in sys.path:
+        sys.path.append(os.path.join(SOURCES, "tests/lib"))
+    import dead_mount
+
+    return dead_mount
 
 
 class World:
@@ -421,9 +433,7 @@ class World:
                 os.symlink(os.path.join(real, "self"), self.at(f"{ours}/self"))
             mount(self.at(ours), "/proc", BIND)
         if self.spec.get("dead"):
-            sys.path.append(os.path.join(SOURCES, "tests/lib"))
-            import dead_mount
-
+            dead_mount = dead_mounts()
             for path in self.spec["dead"]:
                 os.makedirs(path, exist_ok=True)
                 threading.Thread(

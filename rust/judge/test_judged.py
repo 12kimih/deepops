@@ -109,6 +109,16 @@ class Judged(unittest.TestCase):
         self.judge(asked=0)
         self.assertEqual(self.behind(), [], "a second run of the commit adds to the first")
 
+    def test_a_record_says_of_how_many_cases_nothing_is_known(self):
+        self.judge(alone=0, asks=0, asked=0)
+        self.assertEqual(judged.left_out(), {})
+        with tempfile.TemporaryDirectory() as run:
+            Path(run, "told").write_text(f"{judged.begin(['alone'])}\n{TOLD}")
+            Path(run, "cases.json").write_text('{"alone": [3, 0, 0, 2]}')
+            judged.record(run)
+        self.assertEqual(judged.left_out(), {"alone": 2})
+        self.assertEqual(self.behind(), [])
+
     def test_a_program_needs_no_judgement_of_rust_it_does_not_stand_on(self):
         self.judge(far=0, asks=0)
         self.assertEqual((judged.programs()["far"], self.behind()), ("", ["alone", "asked", "asks"]))

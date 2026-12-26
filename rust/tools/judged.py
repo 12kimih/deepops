@@ -22,6 +22,9 @@ Rust it stands on: sq loads the energy ledger's Python and nothing of its Rust.
 A break that is right to go is said beside the others, in the program's file of judge/cases, as
 FEWER = (MOST, NOW, "why"): the most there ever were, and how many are left.
 
+A case with a filesystem that answers nothing runs in a virtual machine alone (judge.py --dead): a record
+says how many a run left out of each file, and so does judged.json. They were not judged there.
+
 A record is a blob under refs/rust-judged/COMMIT of this repository, so it goes nowhere with a push and
 is gone with the clone. Run by the checkout's own Python (tomllib, PyYAML).
 """
@@ -142,6 +145,15 @@ def verdicts():
     return {case: marks.get((case, now["mark"])) for case, now in present().items()}
 
 
+def left_out():
+    """{file of cases judged as it is now: how many of its cases that judgement left out}."""
+    known = records()
+    found = {
+        name: known[commit].get("left", {}).get(name, 0) for name, commit in verdicts().items() if commit
+    }
+    return {name: number for name, number in found.items() if number}
+
+
 def moved(case):
     """What put CASE behind, in words."""
     now = present()[case]
@@ -240,7 +252,7 @@ def record(directory):
     before, now = records().get(commit, {}), present()
     equal = sorted(
         name
-        for name, (count, differ, _) in cases.items()
+        for name, (count, differ, *_) in cases.items()
         if count and not differ and not parted & set(now[name]["modules"])
     )
     if not equal:
@@ -251,6 +263,8 @@ def record(directory):
         "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "marks": {**before["marks"], **{name: now[name]["mark"] for name in equal}},
         "cases": {**before["cases"], **{name: cases[name][0] for name in equal}},
+        # Cases no run on a node has: with a filesystem that answers nothing (judge.py --dead).
+        "left": {**before.get("left", {}), **{name: sum(cases[name][3:]) for name in equal}},
         "files": {path: blob for one in now.values() for path, blob in one["ids"].items()},
         "functions": int(functions[0][0]),
         "calls": sum(int(answered) for _, answered, *_ in functions),
@@ -304,8 +318,10 @@ def main(argv):
         elif action == "begin":
             print(begin(rest))
         elif action == "programs":
+            left = left_out()
             for case, why in sorted(programs().items()):
-                print(f"{case}: {why or 'judged'}")
+                but = f", but for {left[case]} cases with a dead filesystem" if case in left else ""
+                print(f"{case}: {why or 'judged' + but}")
         elif action == "record":
             said, differ = record(rest[0])
             print(f"summary: {len(said['marks'])} files of cases judged at {said['commit'][:12]}")

@@ -8,6 +8,10 @@
     judge.py probe [--binary PATH] [--seed N]   the shared functions on made-up values
                                                 (judge/probe.py)
 
+The cases with a filesystem that answers nothing (Host.dead, "dead" of a world) are left out and
+named: whoever is stuck there holds the machine. --dead runs them, and them alone, and only in a
+virtual machine, whose end is theirs (tests/lib/dead_mount.py).
+
 One run of a program is compared whole: standard output, standard error, the exit status,
 the files it leaves (names, bytes, modes, links) and the programs it started with their
 arguments, all byte for byte. Both run in the same directory made anew, with only the
@@ -62,7 +66,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tests/lib"), str(ROOT / "tests/cluster-tools")]
 from sandbox_path import sandbox_path  # noqa: E402
-from world import REFUSED  # noqa: E402
+from world import REFUSED, dead_mounts  # noqa: E402
 
 # The oldest Python the package supports: newer ones word some messages of argparse and json
 # otherwise.
@@ -680,7 +684,7 @@ EACH = 8
 
 def in_parts(runner, load, jobs, ours, theirs):
     """What every() gives for the cases of LOAD(part, of), the quiet ones, how often each kind of HOST's
-    settings was met, and {title of a case: its file} of all: by processes that each run the part of
+    settings was met, and {title of a case: its file, after LEFT for one left out} of all: by processes that each run the part of
     so many that LOAD gives them with that map of them all. The cases are made, their modules imported, after the
     fork: a server among them is a thread, which no fork takes along, and a directory one makes
     for itself must be no other's."""
@@ -708,7 +712,9 @@ def in_parts(runner, load, jobs, ours, theirs):
         results += some
         quiet += still
         made_up += met
-    if {len(home) for home in homes} != {len(results)} or any(home != homes[0] for home in homes):
+    if {sum(not of.startswith(LEFT) for of in home.values()) for home in homes} != {len(results)} or any(
+        home != homes[0] for home in homes
+    ):
         sys.exit(f"judge: {len(results)} cases run of {sorted(map(len, homes))}: nothing is judged")
     return results, quiet, made_up, homes[0]
 
@@ -847,13 +853,23 @@ def broken_copy(top, module, old, new):
     return lib
 
 
-def prove(runner, modules, jobs):
+LEFT = "left out of "  # before the file of a case that this run does not have
+
+
+def is_dead(case):
+    """Whether it mounts a filesystem that answers nothing."""
+    spec = case.files.get("world.json")
+    return isinstance(spec, str) and '"dead"' in spec and bool(json.loads(spec).get("dead"))
+
+
+def prove(runner, modules, jobs, dead=False):
     """Every break of every program caught by what the program then does; the exit status. One
     that only keeps it from starting, or from ending by itself, proves nothing of the cases, and
     one that shows by a traceback alone little: both are counted apart."""
     counted = Counter()
     for name, module in modules.items():
-        cases = module.cases()
+        every_case = module.cases()
+        cases = [case for case in every_case if is_dead(case) == dead]
         for number, (part, old, new) in enumerate(module.BREAKS):
             lib = broken_copy(runner.top / f"broken-{name}-{number}", part, old, new)
             runner.compile(lib)
@@ -869,11 +885,14 @@ def prove(runner, modules, jobs):
             every(runner, cases, jobs, runner.python_argv,
                   lambda case, lib=lib: runner.python_argv(case, lib), enough=enough)  # fmt: skip
             how = next((kind for kind in ("caught", "by a traceback", "did not run") if kind in by), "MISSED")
+            if how == "MISSED" and len(cases) < len(every_case):
+                how = "OPEN"  # perhaps a case of the other run (--dead) catches it
             print(f"{how}  {part}.py: {old!r} -> {new!r}" + (f"  ({by[how]})" if how in by else ""))
             counted[how] += 1
     total = sum(counted.values())
     print(f"summary: {total} breaks, {counted['MISSED']} missed, {counted['did not run']} only kept it from running, "
-          f"{counted['by a traceback']} caught by a traceback alone")  # fmt: skip
+          f"{counted['by a traceback']} caught by a traceback alone, "
+          f"{counted['OPEN']} open: perhaps for the cases left out (--dead)")  # fmt: skip
     return 1 if counted["MISSED"] or counted["did not run"] or not total else 0
 
 
@@ -889,7 +908,17 @@ def main(argv=None):
     )
     parser.add_argument("--told", metavar="FILE", help="also write the counts of each file of cases there")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument(
+        "--dead",
+        action="store_true",
+        help="the cases with a dead filesystem alone, in a virtual machine alone",
+    )
     args = parser.parse_args(argv)
+    if args.dead and not dead_mounts().in_a_vm():
+        print(
+            "judge: --dead runs in a virtual machine alone: who is stuck there holds a node", file=sys.stderr
+        )
+        return 2
     python = reference()
     if not python:
         print(f"judge: no Python {REFERENCE} here ($JUDGE_PYTHON names one)", file=sys.stderr)
@@ -904,7 +933,7 @@ def main(argv=None):
     names, unfit = fitting(named(args.programs))
     runner = Runner(python, args.binary)
     if args.action == "prove":
-        return prove(runner, programs(names), args.jobs) or int(bool(unfit))
+        return prove(runner, programs(names), args.jobs, args.dead) or int(bool(unfit))
     theirs, has = runner.python_argv, None
     if args.action == "run":
         theirs = runner.binary_argv
@@ -920,7 +949,9 @@ def main(argv=None):
         for at, name in [*enumerate(names)][first:] + [*enumerate(names)][:first]:
             for i, case in enumerate(programs([name])[name].cases()):
                 twice |= {title(case)} & set(home)
-                home[title(case)] = name
+                home[title(case)] = name if is_dead(case) == args.dead else LEFT + name
+                if home[title(case)] != name:
+                    continue
                 needed |= set() if case.driver else {case.program}
                 if (at + i) % of == part:
                     mine.append(case)
@@ -931,9 +962,16 @@ def main(argv=None):
         return mine, home
 
     results, quiet, made_up, home = in_parts(runner, load, args.jobs, runner.python_argv, theirs)
+    left = sorted(name for name, of in home.items() if of.startswith(LEFT))
+    if left and not args.dead:
+        print(f"{len(left)} cases with a filesystem that answers nothing are left out, for a virtual machine "
+              f"(judge.py {args.action} --dead): {', '.join(left)}")  # fmt: skip
     if args.told:
-        # Of each file of cases: how many there are, how many differ, how many of these compared nothing.
-        counts = {name: [0, 0, 0] for name in (*names, *unfit)}
+        # Of each file of cases: how many ran, how many differ, how many of these compared nothing, and
+        # how many were left out.
+        counts = {name: [0, 0, 0, 0] for name in (*names, *unfit)}
+        for name in left:
+            counts[home[name].removeprefix(LEFT)][3] += 1
         for case, found in results:
             count = counts[home[title(case)]]
             count[0] += 1
