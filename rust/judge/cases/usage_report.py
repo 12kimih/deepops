@@ -18,6 +18,7 @@ from slack_stub import Fault, message
 
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import usage_report  # noqa: E402
+from cluster_tools.person_alerts import COUNTS_MASK  # noqa: E402
 
 H = 3600
 DAY = 86400
@@ -763,6 +764,12 @@ def alerts(add):
         state={"alerts": {**on, "begun": begun_by("gpu-per-node")}},
         slurm={"events": [{"on": "jobs", "at": 1, "fail": "timed out"}]},
     )
+    fired(
+        "a level Prometheus does not give",
+        both,
+        state={"alerts": on},
+        series={COUNTS_MASK: (503, "busy")},
+    )
     fired("nothing", [])
     fired("the first run on enforce", both)
     fired("the next one", both, state={"alerts": on})
@@ -1238,10 +1245,12 @@ def shared(add):
         begun_by("io-heavy"),
         faults=[Fault("chat.postMessage", 0, status=500)],
     )
+    refused = {"on": "scancel", "at": 1, "fail": "timed out"}
+    run("a scancel that fails", rows(), slurm={"events": [refused]})
     run(
         "a cancel nobody can tell the outcome of",
         rows(),
-        slurm={"events": [{"on": "scancel", "at": 1, "fail": "timed out"}]},
+        slurm={"events": [refused, {"on": "jobs", "at": 2, "fail": "timed out"}]},
     )
     add("io: no mounts", ("--io",))
     run("nobody", [])
@@ -1382,7 +1391,7 @@ def logins(add):
             ("total", at(mount="/run/disk"), 0.9), ("busy", at(mount="/run/disk"), 0.97), *(("slow", at(h, mount="/run/disk", operation="READ"), 0.3) for h in ("n1", "n2"))]  # fmt: skip
     series = {"max(deepops_io_heavy_share)": [stub.sample("0.4")], **io_report.series_of(rows, window=10800)}
 
-    def run(name, made=None, args=(), seen=0, config=None, slice_before=0):
+    def run(name, made=None, args=(), seen=0, config=None, slice_before=0, series=series, slurm=None):
         h, key = made or host()
         before = (
             {"procs": {"user1 /run/disk": {"bytes": {key: seen}, "slice": slice_before}}}
@@ -1403,9 +1412,20 @@ def logins(add):
             config=rule,
             series=series,
             state={"io": before},
+            slurm=slurm,
             on=h,
         )
 
+    # Its job goes after it: what the state then holds of the process is seen at the scancel.
+    job = at("n1", "user1", "/run/disk", job_id="7")
+    whose = at(user="user1", mount="/run/disk")
+    parts = (("login", at("n1", "user1", "/run/disk"), 0.6), ("job", job, 0.4), ("proven", job, 0.4))
+    beside = [*parts, ("share", whose, 1.0), *rows[2:]]
+    run(
+        "that goes, and a job after it",
+        series={**series, **io_report.series_of(beside, window=10800)},
+        slurm={"jobs": [idle.job(7, "user1")]},
+    )
     run("that goes")
     run("that ignores SIGTERM", host(term="ignore"))
     run("no signal ends", host(end="stay"))
