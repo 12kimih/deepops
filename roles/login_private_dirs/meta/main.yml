@@ -6,7 +6,8 @@ dependencies:
   - role: cluster_tools_lib  # cluster_tools.private_dirs
   # system_accounts, through cluster_tools_lib: login_private_dirs_excluded
   - role: enroot_defaults  # enroot_user_dirs (login_private_dirs_nested)
-  - role: people_defaults  # people_admins (login_private_dirs_admins)
+  - role: people_defaults  # people_admins (node_access_defaults)
+  - role: node_access_defaults  # login_private_dirs_admins
 
 galaxy_info:
   namespace: deepops

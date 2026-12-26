@@ -18,10 +18,21 @@ def _platforms():
 
 
 def refusals(
-    look, unset, account, people, services, ssh_users, outside_users, reserve, ports, masked
+    look,
+    unset,
+    account,
+    people,
+    services,
+    ssh_users,
+    outside_users,
+    shared_dirs_users,
+    reserve,
+    ports,
+    masked,
 ):  # one argument a question
-    """LOOK is the module host_look's; SSH_USERS and OUTSIDE_USERS are None where the host has
-    no such list; PORTS {component: [port, ...]} are those it gets for the first time."""
+    """LOOK is the module host_look's; SSH_USERS, OUTSIDE_USERS and SHARED_DIRS_USERS are None
+    where the host has no such list; PORTS {component: [port, ...]} are those it gets for the
+    first time."""
     out = [
         f"{name} is not set in config/group_vars, or still the placeholder "
         f"(encrypted: ansible-vault encrypt_string --name {name})"
@@ -44,13 +55,21 @@ def refusals(
                 f"Ansible connects as {account}, which is not in node_user_policy_jobs_only_users: the "
                 "host would end the deploy's own connection as a process outside every job"
             )
+    services = {int(s) for s in services}
+    # root's logins and the services' keep the host's own (login_private_dirs_excluded)
+    keeps = account == "root" or uid in services
+    if shared_dirs_users is not None and account not in shared_dirs_users and not keeps:
+        out.append(
+            f"Ansible connects as {account}, which is not in login_private_dirs_admins: its next login "
+            "would have a /tmp and mounts of its own, and a run from there would not act on the host "
+            "(for a roster, give the person the admin role)"
+        )
     if reserve and look["reserve_too_much"]:
         out.append(
             f"cluster_tools_system_reserve keeps {look['kept_cpus']} CPUs and {look['reserve_memory']} "
             f"bytes of memory for the system, more than half of the host's {look['cpus']} CPUs or "
             f"{look['memory']} bytes: set it for this host"
         )
-    services = {int(s) for s in services}
     for component, wanted in sorted(ports.items()):
         for port in sorted({int(p) for p in wanted} - {0}):
             for holder in look["ports"].get(str(port), []):

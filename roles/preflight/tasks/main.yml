@@ -36,6 +36,7 @@
            services=system_account_uids,
            ssh_users=slurm_allow_ssh_user if _preflight_ssh_listed | bool else none,
            outside_users=node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none,
+           shared_dirs_users=login_private_dirs_admins if deepops_components.login_private_dirs == 'present' else none,
            reserve=deepops_components.cluster_tools == 'present',
            ports=_preflight_ports,
            masked=host_baseline_masks | default([]))

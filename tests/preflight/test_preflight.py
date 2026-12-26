@@ -35,14 +35,14 @@ def asked(**over):
     look = {"account_uid": 1000, "reserve_too_much": False, "kept_cpus": 4, "cpus": 4, "memory": 8,
             "reserve_memory": 32, "ports": {}, **over.pop("look", {})}  # fmt: skip
     given = {"unset": [], "account": "ops", "people": [1000, 60000], "services": [2000], "ssh_users": None,
-             "outside_users": None, "reserve": True, "ports": {}, "masked": []}  # fmt: skip
+             "outside_users": None, "shared_dirs_users": None, "reserve": True, "ports": {}, "masked": []}  # fmt: skip
     return pre.refusals(look, **{**given, **over})
 
 
 class Refusals(unittest.TestCase):
     def test_a_deploy_that_goes_through_is_told_nothing(self):
         self.assertEqual(asked(), [])
-        self.assertEqual(asked(ssh_users=["ops"], outside_users=["ops"]), [])
+        self.assertEqual(asked(ssh_users=["ops"], outside_users=["ops"], shared_dirs_users=["ops"]), [])
 
     def test_each_thing_that_would_stop_it_is_named(self):
         for given, words in (
@@ -50,6 +50,7 @@ class Refusals(unittest.TestCase):
             ({"ssh_users": ["alice"]}, "not in slurm_allow_ssh_user"),
             ({"outside_users": ["alice"]}, "not in node_user_policy_jobs_only_users"),
             ({"outside_users": []}, "node_user_policy_jobs_only_users is empty"),
+            ({"shared_dirs_users": ["alice"]}, "not in login_private_dirs_admins"),
             ({"look": {"reserve_too_much": True}}, "cluster_tools_system_reserve keeps 4 CPUs"),
             ({"ports": {"prometheus": [9090]}, "look": {"ports": {"9090": [holder("nginx.service")]}}},
              "port 9090, which prometheus serves, is held by held (pid 7, nginx.service)"),
@@ -61,6 +62,10 @@ class Refusals(unittest.TestCase):
     def test_an_account_that_is_no_persons_may_connect(self):
         self.assertEqual(asked(outside_users=["alice"], look={"account_uid": 990}), [])
         self.assertEqual(asked(account="root", ssh_users=["alice"], outside_users=["alice"], look={"account_uid": 0}), [])  # fmt: skip
+
+    def test_root_and_the_services_keep_the_hosts_own_tmp(self):
+        self.assertEqual(asked(account="root", shared_dirs_users=["alice"], look={"account_uid": 0}), [])
+        self.assertEqual(asked(shared_dirs_users=["alice"], look={"account_uid": 2000}), [])
 
     def test_a_port_the_deploy_frees_itself_is_no_refusal(self):
         """What it masks (Cockpit's socket held Prometheus's port on Rocky's images), and a
