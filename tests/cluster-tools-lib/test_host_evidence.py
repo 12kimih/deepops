@@ -498,6 +498,15 @@ class Boot(unittest.TestCase):
                 self.assertEqual((facts[judged], facts.get(unclean)), want)
                 self.assertNotIn(unclean, he.boot_facts(cfg, 90000), "the first day's alone")
 
+    def test_the_journal_files_left_out_are_counted_beside_it(self):
+        left_out = prom.key("host_evidence_journal_files_left_out")
+        for says, want in (("", 0), ("Journal file x is truncated, ignoring file.", 1)):
+            host = test_boots.Host(self, (5, False), (1, False), says=says)
+            cfg = {"journalctl": host.command, "journal": str(host.kept), "machine_id": str(host.machine),
+                   "ipmi_device": "/nonexistent"}  # fmt: skip
+            self.assertEqual(he.boot_facts(cfg, 60)[left_out], want)
+            self.assertNotIn(left_out, he.boot_facts(cfg, 90000))
+
     def test_every_program_answers_in_one_locale(self):
         """2026-12-21: a host whose locale is Korean had its BMC's dates in Korean in an alert."""
         seen = "import os; print(os.environ.get('LC_ALL'), os.environ.get('LANGUAGE'))"

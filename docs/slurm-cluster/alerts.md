@@ -1238,7 +1238,7 @@ Effect: Its jobs were lost. It lost power, crashed or was reset.
 
 To do: `journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel elist` what its hardware recorded.
 
-Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
+Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Files of its journal that could not be read (a boot in one counts as a crash), Booted the same way in the last hour.
 
 Why: A host that went down without shutting down (its journal has no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 

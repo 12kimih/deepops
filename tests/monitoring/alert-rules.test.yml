@@ -4443,6 +4443,8 @@ tests:
         values: '_x10 600x110'
       - series: 'host_evidence_boot_unclean{host="n1", instance="n1:9100"}'
         values: '_x10 1x110'
+      - series: 'host_evidence_journal_files_left_out{host="n1", instance="n1:9100"}'
+        values: '_x10 1x110'
       - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
         values: '_x10 600x110'
       - series: 'host_evidence_boot_unclean{host="n2", instance="n2:9100"}'
@@ -4473,7 +4475,7 @@ tests:
               summary: "n1 went down without shutting down and came back at 1970-01-01 00:10"
               description: "Its jobs were lost. It lost power, crashed or was reset."
               action: "`journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel elist` what its hardware recorded."
-              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Power supplies the BMC detected anew (all of them: it lost the mains): 2. Power supplies it has: 2. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Booted the same way in the last hour: n1."
+              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Power supplies the BMC detected anew (all of them: it lost the mains): 2. Power supplies it has: 2. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Files of its journal that could not be read (a boot in one counts as a crash): 1. Booted the same way in the last hour: n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
       - eval_time: 95m
         alertname: HostBootedAfterCrash

@@ -97,6 +97,9 @@ read them. Node_exporter textfile series, every minute:
       In the first day after a boot: 1 when the host went down without shutting down
       (power lost, a crash, a reset), 0 after a shutdown, by its journal
       (cluster_tools.boots). No series where that does not reach back to the boot before.
+  host_evidence_journal_files_left_out
+      Beside that: how many files of its journal could not be read. A boot whose file that is
+      counts as one without a shutdown (cluster_tools.boots), so the alert says it.
   host_evidence_boots_judged
       1 where the journal outlives a boot, 0 where it does not (a root filesystem in
       memory): nothing on such a host can tell a crash from a reboot, and its health check
@@ -813,14 +816,16 @@ def boot_units(systemctl):
 
 
 def boot_unclean(cfg):
-    """Whether the host went down without a shutdown before its last boot (cluster_tools.boots);
-    None where its journal cannot tell, or has no earlier boot."""
+    """(whether the host went down without a shutdown before its last boot, how many files of its
+    journal were left out) by cluster_tools.boots; None where that cannot tell, or has no earlier
+    boot."""
+    told = []
     try:
-        ends = boots.read(cfg.get("journalctl", "journalctl"), *journal_paths(cfg))[:-1]
+        ends = boots.read(cfg.get("journalctl", "journalctl"), *journal_paths(cfg), told=told)[:-1]
     except (boots.NoAnswer, OSError) as e:
         print(f"host-evidence: {e}", file=sys.stderr)
         return None
-    return not ends[-1][1] if ends else None
+    return (not ends[-1][1], len(told)) if ends else None
 
 
 def journal_paths(cfg):
@@ -861,10 +866,12 @@ def boot_facts(cfg, uptime):
     """{series: value} of how the host came to this boot (see the module's text)."""
     judged = boots.on_disk(*journal_paths(cfg))
     values = {prom.key("host_evidence_boots_judged"): int(judged)}
-    unclean = boot_unclean(cfg) if judged and uptime < 86400 else None
-    if unclean is None:
+    found = boot_unclean(cfg) if judged and uptime < 86400 else None
+    if found is None:
         return values
+    unclean, left_out = found
     values[prom.key("host_evidence_boot_unclean")] = int(unclean)
+    values[prom.key("host_evidence_journal_files_left_out")] = left_out
     ipmitool = cfg.get("ipmitool", "ipmitool")
     if unclean and SEL_AFTER <= uptime < SEL_UNTIL and os.path.exists(cfg.get("ipmi_device", IPMI_DEVICE)):
         name = "host_evidence_sel_event_info"
