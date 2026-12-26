@@ -1096,6 +1096,29 @@ class Cli(Base):
         self.assertEqual(files, 3)
         self.assertTrue(first)
 
+    def test_a_slash_at_the_end_of_the_root_changes_nothing(self):
+        """With it the walk followed links and an emptied folder stayed."""
+        path = os.path.join(self.tmp.name, "c.json")
+        slashed = {**self.cfg, "root": self.root + "/", "projects": self.projects + "//"}
+        Path(path).write_text(json.dumps(slashed))
+        cfg = ss.load_config(path)
+        self.assertEqual((cfg["root"], cfg["projects"]), (self.root, self.projects))
+        old = self.file("alice/run/deep/x", 70)
+        self.file("alice/run/deep/y", 70)
+        self.file("alice/live", 1)
+        self.cfg = cfg
+        self.run_at(NOW)
+        host = Host()
+        host.root = cfg["root"]
+        os.rename(os.path.dirname(old), self.path("alice/run/real"))
+        os.symlink("real", os.path.dirname(old))
+        with self.assertRaises(OSError):
+            host.scandir(os.path.dirname(old))
+        for root in ("/", "//", "scratch/"):
+            Path(path).write_text(json.dumps({**self.cfg, "root": root}))
+            with self.subTest(root=root), self.assertRaises(ss.config.ConfigError):
+                ss.load_config(path)
+
     def test_config_is_checked(self):
         path = os.path.join(self.tmp.name, "c.json")
         for bad in ({"stale_days": 0}, {"mode": "off"}, {"mode": "dry"}, {"clock": "ctime"}, {"mixed": "x"},

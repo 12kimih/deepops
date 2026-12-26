@@ -220,8 +220,11 @@ def load_config(path):
     cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
     if cfg["stale_days"] < 1 or cfg["grace_days"] < 1:
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
+    # A slash at the end is no part of the name: with it no path was below the root, so the
+    # walk opened directories by path, through a link too, and a stranger's file was nobody's.
+    cfg["root"], cfg["projects"] = (cfg[key].rstrip("/") for key in ("root", "projects"))
     if not (cfg["root"].startswith("/") and cfg["projects"].startswith("/")):
-        raise config.ConfigError(f"{path}: root and projects are absolute paths")
+        raise config.ConfigError(f"{path}: root and projects are absolute paths below /")
     if cfg["removed"] and not cfg["removed"].startswith("/"):
         raise config.ConfigError(f"{path}: removed is an absolute path or empty")
     cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
