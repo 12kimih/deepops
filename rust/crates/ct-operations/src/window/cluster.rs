@@ -14,6 +14,7 @@ use super::host;
 use super::jobs::{Job, Need, by_owner, covered, in_order};
 use super::moment::Moment;
 use super::run::{Leave, Run};
+use super::state::Key;
 use super::stop::Stop;
 
 /// The rule the `AdminComment` of a cancelled job names: Slurm's end mail then stays out of it.
@@ -206,7 +207,7 @@ impl Run<'_> {
                 return Ok(false);
             }
         }
-        self.state.set("end", until);
+        self.state.set(Key::End, until);
         self.save()?;
         Ok(true)
     }

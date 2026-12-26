@@ -9,6 +9,7 @@ use ct_text::text::strip;
 
 use crate::window::config::check_settings;
 use crate::window::run::Run;
+use crate::window::state::Edge;
 use crate::window::stop::Stop;
 
 pub(super) const KIND: &str = "by_hand";
@@ -30,7 +31,7 @@ impl Hand {
 
     pub(super) fn carry(run: &mut Run<'_>, label: &str) -> Result<(), Stop> {
         run.take("record the administrators' work as done", None)?;
-        run.mark(label, "begin")?;
-        run.mark(label, "end")
+        run.mark(label, Edge::Begin)?;
+        run.mark(label, Edge::End)
     }
 }

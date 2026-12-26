@@ -19,6 +19,7 @@ use super::config::Config;
 use super::jobs::{affected, in_order};
 use super::moment::Moment;
 use super::run::Run;
+use super::state::Key;
 use super::stop::Stop;
 use super::text;
 
@@ -140,7 +141,7 @@ impl Run<'_> {
 
     /// The Slack members looked up so far have their place in the state, whether one is or not.
     fn know_members(&mut self) {
-        self.state.change("members", |_| ());
+        self.state.change(Key::Members, |_| ());
     }
 
     /// Tells a person, and records under the key that they were, only once Slack confirmed it: the
@@ -153,7 +154,7 @@ impl Run<'_> {
         blocks.extend(cards::title(about.title, "").ok());
         blocks.extend(rich::blocks(text));
         let config = self.config;
-        let sent = self.state.change("members", |known| {
+        let sent = self.state.change(Key::Members, |known| {
             let member = slack.member(login, &config.members, &config.email_domain, known)?;
             slack.dm(&Dm {
                 member: &member,
@@ -168,7 +169,7 @@ impl Run<'_> {
             Ok(_) => {
                 let now = Moment::now().0;
                 self.state
-                    .change("told", |told| told.insert(key, now.into()));
+                    .change(Key::Told, |told| told.insert(key, now.into()));
                 Ok(())
             }
             Err(error) => self.heard(&format!("{login}: "), error),
@@ -189,7 +190,7 @@ impl Run<'_> {
         owners.sort_unstable();
         for (login, jobs) in owners {
             let key = format!("{}|cancelled|{login}", self.config.start);
-            if self.state.get("told").find(&key).is_none() {
+            if self.state.get(Key::Told).find(&key).is_none() {
                 let text = text::cancelled(self.start, &in_order(jobs.iter().cloned()));
                 self.tell(login, &CANCELLED, &text, &key)?;
             }
@@ -201,7 +202,7 @@ impl Run<'_> {
     /// window that will run. One stated or confirmed late gets the one line that still fits.
     pub(super) fn remind(&mut self) -> Result<(), Failure> {
         let left = self.start.0 - Moment::now().0;
-        let reminded = self.state.get("reminded").items().to_vec();
+        let reminded = self.state.get(Key::Reminded).items().to_vec();
         let due = REMINDED.into_iter().map(Json::from);
         let due: Vec<Json> = due
             .filter(|before| before.as_float().is_some_and(|before| left <= before))
@@ -212,7 +213,7 @@ impl Run<'_> {
         }
         self.say(&text::ahead(&self.config.title, self.start, self.end()))?;
         for before in due {
-            self.state.push("reminded", before);
+            self.state.push(Key::Reminded, before);
         }
         self.save()
     }
@@ -226,14 +227,14 @@ impl Run<'_> {
         if !self.config.acts() || !self.makes_notices() || now >= self.start {
             return Ok(());
         }
-        let looked = self.state.get("looked").as_float().unwrap_or(0.0);
+        let looked = self.state.get(Key::Looked).as_float().unwrap_or(0.0);
         if now.0 - looked < LOOKED {
             return Ok(());
         }
         let Some(jobs) = self.jobs()? else {
             return Ok(());
         };
-        self.state.set("looked", now.0);
+        self.state.set(Key::Looked, now.0);
         self.know_members();
         let point = if now.0 >= self.start.0 - self.config.told_again {
             "day"
@@ -274,7 +275,7 @@ impl Run<'_> {
         };
         let keys: Vec<&str> = messages.keys().map(String::as_str).collect();
         let time = Json::from(number::truncate(now.0));
-        let due = self.state.change("told", |told| {
+        let due = self.state.change(Key::Told, |told| {
             let due = due(&keys, told, &time, memory).into_iter();
             due.map(str::to_owned).collect::<Vec<String>>()
         });
