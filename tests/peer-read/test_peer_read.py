@@ -400,7 +400,8 @@ class HostBased(Run):
         for line in ("127.0.0.1 -root", "127.0.0.1", f"{card[0]} -root", card[0], "localhost"):
             self.assertIn(line, equiv)
         host = next(line[1:] for line in done.stdout.splitlines() if line.startswith("+Host "))  # a new file
-        self.assertEqual(host.split()[1:], names.split(","))
+        # h3, not read in this run, is offered host-based logins as before.
+        self.assertEqual(host.split()[1:], [*names.split(","), "h3", "127.0.0.3"])
 
     def test_converged_files_change_nothing(self):
         first = self.run_role().stdout

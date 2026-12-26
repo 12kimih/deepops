@@ -1,8 +1,9 @@
 # {{ ansible_managed }}
 # roles/sshd: host-based authentication to the members of {{ sshd_hostbased_group }}
 # (sshd_hostbased_group), by any name or address they are reached by. ssh-keysign signs
-# with this host's key, which only it can read.
+# with this host's key, which only it can read. A member that could not be read when this
+# was written is named too, as its trust lines stay (tasks/hostbased.yml).
 EnableSSHKeysign yes
 
-Host {{ sshd_hostbased_members | dictsort | map(attribute='1') | flatten | join(' ') }}
+Host {{ sshd_hostbased_names | dictsort | map(attribute='1') | flatten | unique | join(' ') }}
     HostbasedAuthentication yes

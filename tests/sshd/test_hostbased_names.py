@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
+from ansible_yaml import render  # noqa: E402
 
 networks = in_tree.load("plugins/filter/networks.py")
 ssh_trust = in_tree.load("plugins/filter/ssh_trust.py")
@@ -83,6 +84,19 @@ class Names(unittest.TestCase):
             ssh_trust.ssh_lines_naming(text, names["n3"], names["n1"]),
             ["n3,127.0.0.3,localhost ssh-ed25519 K3"],
         )
+
+    def test_a_member_not_read_stays_in_the_clients_file(self):
+        # Its trust lines stayed, and the clients no longer offered host-based logins to it:
+        # back up, it was reached by nobody until a deploy that read it.
+        text = (ROOT / "roles/sshd/templates/ssh_config_hostbased.conf.j2").read_text()
+        names = {"n1": ["n1", "10.0.0.1"], "n2": ["n2", "10.0.0.2"]}
+        settings = {
+            "ansible_managed": "test",
+            "sshd_hostbased_group": "cluster",
+            "sshd_hostbased_names": names,
+            "sshd_hostbased_members": {"n1": names["n1"]},
+        }
+        self.assertIn("\nHost n1 10.0.0.1 n2 10.0.0.2\n", render(text, settings))
 
     def test_a_source_a_read_host_has_too_keeps_nothing(self):
         text = 'from="10.0.0.9" ssh-ed25519 KA\nfrom="10.0.0.3" ssh-ed25519 KB\n'
