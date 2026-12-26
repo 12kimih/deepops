@@ -13,15 +13,15 @@ default from /etc/docker/registry to /etc/distribution). So each file in config_
 must be:
 
   passed     named in the container's arguments, as a word of its own or as the value
-             of one (--config.file=PATH): the program reads that path whatever the
-             image's default is
+             of one (--config.file=PATH, or file://PATH where the program takes a URL):
+             the program reads that path whatever the image's default is
   mounted    under the destination of one of the service's mounts, and in the running
              container that destination comes from the mount's own source
 """
 
 
 def _named(path, args):
-    return any(str(a) == path or str(a).endswith("=" + path) for a in args or [])
+    return any(str(a) == path or str(a).endswith(("=" + path, "=file://" + path)) for a in args or [])
 
 
 def _covering(path, mounts):
