@@ -362,6 +362,13 @@ class Backup(Controller):
         self.assertEqual(members["ours"], members["tar's"])
         self.assertEqual(len(members["ours"]), 7)
 
+    def test_a_state_directory_that_is_a_link_is_archived_with_all_in_it(self):
+        kept, state = self.base / "elsewhere", self.base / "slurmctld"
+        state.rename(kept)
+        state.symlink_to(kept)
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        self.assertEqual(self.archived(), {"slurmctld": tarfile.SYMTYPE, "slurmctld/job_state": b"jobs"})
+
     def left(self):
         return [n for n in os.listdir(self.base / "state") if n.startswith(sb.WORKSPACES)]
 
