@@ -37,12 +37,12 @@ import re
 import sys
 import tempfile
 import threading
-import time
 from contextlib import contextmanager, suppress
 
 from . import mariadb
 from .config import ConfigError
 from .exits import NoAnswer
+from .files import set_aside
 
 _LOCKS = {}
 _GUARD = threading.Lock()
@@ -196,7 +196,5 @@ def _current(path, default):
         why = "not a JSON object"
     if isinstance(doc, dict):
         return doc
-    aside = f"{path}.bad.{int(time.time())}"
-    os.replace(path, aside)
-    print(f"cluster-bot: {path}: {why}; set aside as {aside}, starting afresh", file=sys.stderr)
+    print(f"cluster-bot: {path}: {why}; set aside as {set_aside(path)}, starting afresh", file=sys.stderr)
     return default
