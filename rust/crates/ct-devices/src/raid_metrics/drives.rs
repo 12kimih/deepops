@@ -57,6 +57,11 @@ pub(super) fn virtual_drives(
 pub(super) struct Details(HashMap<String, Json>);
 
 impl Details {
+    /// Whether no drive was read.
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Takes the drives of a `/cN/eall/sall show all`.
     pub(super) fn add(&mut self, data: Option<&Json>) {
         for (name, about) in data.and_then(Json::as_map).into_iter().flatten() {

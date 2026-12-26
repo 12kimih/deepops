@@ -164,6 +164,10 @@ fn collect(config: &Config, mut last_runs: Option<&mut LastRuns>) -> Result<Valu
                 details.add(part.data.as_ref());
             }
         }
+        // With no error count of any drive the alert on them is blind.
+        if data.get("PD LIST").truthy() && details.is_empty() {
+            unread(&mut values, id, "/eall/sall show all");
+        }
         drives::physical_drives(&mut values, id, data, &details);
         cache_protection(&mut values, storcli, id)?;
         values.put(
