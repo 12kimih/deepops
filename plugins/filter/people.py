@@ -30,7 +30,7 @@ A roster file declares the roles a site uses and the people:
                                   # filesystem the folder lives on
     people:
       alice:
-        uid: 1001                 # required, unique, >= 1000
+        uid: 1001                 # required, unique, people_uid_min to people_uid_max
         gid: 1001                 # optional, their own group's GID (default: the uid);
                                   # a migrated site's, where it differs (people_gid)
         name: Alice Example       # optional, the account's comment (GECOS)
@@ -584,7 +584,7 @@ def _sorted_keys(keys):
 def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_caps=None):
     """Problems in a roster document, as a list of messages; empty means valid. Any
     shape of document is reported, never raised on. UID_MIN and UID_MAX bound a person's
-    IDs (a gid must lie between them); RESERVED_IDS holds the IDs no person's own group may
+    IDs (each uid and gid lies between them: every rule about people finds them by that range); RESERVED_IDS holds the IDs no person's own group may
     take (the system accounts' and groups', people_reserved_ids). EXCEPTION_CAPS (the
     site's disk_quota_exception_bounds) holds the disk quota exceptions to their caps too;
     without them only their shape is checked (quota_exception_problems)."""
@@ -665,8 +665,8 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
                     f"{where}.{key}: {p[key]} is not one of attributes.{key}: {', '.join(map(str, allowed))}"
                 )
         uid = p.get("uid")
-        if not isinstance(uid, int) or isinstance(uid, bool) or uid < uid_min:
-            problems.append(f"{where}.uid: must be an integer >= {uid_min}")
+        if not isinstance(uid, int) or isinstance(uid, bool) or not uid_min <= uid <= uid_max:
+            problems.append(f"{where}.uid: must be an integer from {uid_min} to {uid_max}")
         elif uid in uids:
             problems.append(f"{where}.uid: {uid} is also {uids[uid]}'s")
         else:

@@ -763,6 +763,16 @@ class OwnGroup(unittest.TestCase):
             ["people.alice.gid: must be an integer from 2000 to 4000"],
         )
 
+    def test_a_uid_is_one_of_a_persons_range_too(self):
+        # Above it every rule by the range (egress, lingering, the homes) missed the person.
+        for uid in (999, 60001, True, "2001"):
+            with self.subTest(uid=uid):
+                self.assertIn(
+                    "people.alice.uid: must be an integer from 1000 to 60000",
+                    self.problems({"alice": {"uid": uid}}),
+                )
+        self.assertEqual(self.problems({"alice": {"uid": 60001}}, uid_max=70000), [])
+
     def test_two_people_never_share_a_group(self):
         roster = {"alice": {"uid": 2001, "gid": 2005}, "bob": {"uid": 2002, "gid": 2005}}
         self.assertEqual(self.problems(roster), ["people.bob.gid: GID 2005 is also alice's own group's"])
