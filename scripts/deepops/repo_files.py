@@ -56,4 +56,5 @@ def tracked(*pathspecs, root=ROOT):
         errors="surrogateescape",
         check=True,
     ).stdout
-    return [root / name for name in sorted(filter(None, out.split("\0"))) if (root / name).is_file()]
+    # A file in conflict is listed once for each of its stages.
+    return [root / name for name in sorted(set(filter(None, out.split("\0")))) if (root / name).is_file()]
