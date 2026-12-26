@@ -366,9 +366,11 @@ class Walk:
             self.counts["seen"] += seen
             self.counts["changed"] += changed
 
-    def moves(self, path, st):
-        """What of PATH moves, as ST (its stat) and its ACLs say: (UID, GID, [(ACL, value)])."""
-        acls = [] if stat.S_ISLNK(st.st_mode) else self.acls(path, stat.S_ISDIR(st.st_mode))
+    def moves(self, path, st, held=False):
+        """What of PATH moves, as ST (its stat) and its ACLs say: (UID, GID, [(ACL, value)]).
+        PATH is never followed, but where it is an entry HELD open: its name in /proc is a
+        link to the entry, and of that link itself there is no ACL to read."""
+        acls = [] if stat.S_ISLNK(st.st_mode) else self.acls(path, stat.S_ISDIR(st.st_mode), held)
         return self.uid(st.st_uid), self.gid(st.st_gid), acls
 
     def fix(self, name, st, dir_fd=None):
@@ -392,7 +394,7 @@ class Walk:
     def fix_held(self, fd, st):
         """fix() of the entry open as FD (O_PATH), whose stat is ST."""
         path = f"/proc/self/fd/{fd}"  # the entry itself, whatever has its name by now
-        uid, gid, acls = self.moves(path, st)
+        uid, gid, acls = self.moves(path, st, held=True)
         if uid is None and gid is None and not acls:
             return 0
         if uid is not None or gid is not None:
@@ -417,11 +419,11 @@ class Walk:
                 return None
             raise
 
-    def acls(self, path, directory):
+    def acls(self, path, directory, follow=False):
         out = []
         for name in (ACL_ACCESS, ACL_DEFAULT) if directory else (ACL_ACCESS,):
             try:
-                value = os.getxattr(path, name, follow_symlinks=False)
+                value = os.getxattr(path, name, follow_symlinks=follow)
             except OSError as e:
                 if e.errno in (errno.ENODATA, errno.ENOTSUP):
                     continue

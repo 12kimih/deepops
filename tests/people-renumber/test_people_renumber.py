@@ -35,6 +35,8 @@ pr = importlib.import_module("cluster_tools.people_renumber")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import swaps  # noqa: E402
 
+SETXATTR = os.setxattr  # the real one: the tests of the walk stand in for it
+
 sys.path.remove(str(PACKAGE))
 
 UID, GID = os.getuid(), os.getgid()
@@ -297,6 +299,36 @@ class Walking(unittest.TestCase):
         on_s = [c for c in self.calls if c[1] == "s"]
         self.assertEqual([c[0] for c in on_s], ["give", "chmod", "setxattr"])
         self.assertEqual(on_s[-1][2:], (pr.CAPABILITY, b"caps"))
+
+    def test_the_numbers_in_a_real_acl_move(self):
+        """Read of the file itself, however it is held: of a file with nothing else to move, of a
+        directory's two, and beside a new owner."""
+        named = struct.pack("<I", 2) + b"".join(
+            struct.pack("<HHI", *entry)
+            for entry in ((1, 7, 0xFFFFFFFF), (2, 4, 70001), (4, 4, 0xFFFFFFFF), (16, 4, 0xFFFFFFFF), (32, 0, 0xFFFFFFFF))
+        )  # fmt: skip
+        for path, name in (("s", pr.ACL_ACCESS), ("d", pr.ACL_ACCESS), ("d", pr.ACL_DEFAULT)):
+            try:
+                SETXATTR(self.tmp / path, name, named)
+            except OSError as e:
+                self.skipTest(f"no ACLs on this filesystem: {e}")
+        for owner in ({}, {UID: UID + 1}):
+            with self.subTest(owner=owner):
+                self.calls.clear()
+                walk = pr.Walk(
+                    "0:0", str(self.tmp), pr.mapper({**owner, 70001: 70002}, []), pr.mapper({}, []), workers=1
+                )
+                walk.run()
+                wanted = pr.acl_renumbered(named, {70001: 70002}.get, {}.get)
+                found = sorted(c[1:] for c in self.calls if c[0] == "setxattr")
+                self.assertEqual(
+                    found,
+                    [
+                        ("d", pr.ACL_ACCESS, wanted),
+                        ("d", pr.ACL_DEFAULT, wanted),
+                        ("s", pr.ACL_ACCESS, wanted),
+                    ],
+                )
 
     def test_a_file_put_in_anothers_place_is_judged_itself(self):
         """The one looked at moves; what has its name by the time it is given keeps its own."""
