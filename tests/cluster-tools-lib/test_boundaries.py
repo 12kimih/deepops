@@ -198,7 +198,11 @@ class BoundaryTests(unittest.TestCase):
             for f in ast.walk(ast.parse(READER.read_text()))
             if isinstance(f, ast.FunctionDef) and list(self.job_calls(f))
         }
-        self.assertEqual(acting, {"cancel", "comment"}, "each takes a record and names it by address()")
+        self.assertEqual(
+            acting,
+            {"cancel", "cancel_marked", "comment", "judge_again"},
+            "each takes a record and names it by address()",
+        )
 
     def test_the_check_sees_each_way_to_name_a_job(self):
         tree = ast.parse(

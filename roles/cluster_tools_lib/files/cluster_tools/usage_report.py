@@ -117,7 +117,7 @@ from . import (
     vocab,
 )
 from .config import ConfigError
-from .files import write_atomic, write_textfile
+from .files import count_in_textfile, write_atomic, write_textfile
 from .prom import key as prom_key
 from .prom import render as prom_render
 from .prometheus import Prometheus
@@ -1210,6 +1210,7 @@ CONFIG_KEYS = {
 # No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
 # No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
+# No rejudged_textfile: the jobs Slurm took back into its queue are not counted (judged_again).
 # No bill: no usage bill is mailed (--bill refuses).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
@@ -1219,7 +1220,7 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "idle_cancel": "report", "scratch_removed": {}, "bill": {},
                    "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
                    "sources": [], "disk_mounts": "/", "posts_with": "",
-                   "actions_file": "", "actions_textfile": "", "actions_days": 7}  # fmt: skip
+                   "actions_file": "", "actions_textfile": "", "actions_days": 7, "rejudged_textfile": ""}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
@@ -1227,7 +1228,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "unrunnable": str, "idle_cancel": str,
                    "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
                    "sources": list, "disk_mounts": str, "posts_with": str,
-                   "actions_file": str, "actions_textfile": str, "actions_days": int}  # fmt: skip
+                   "actions_file": str, "actions_textfile": str, "actions_days": int, "rejudged_textfile": str}  # fmt: skip
 # No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
 # With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
 # storage message are the site's, each source in their thread; disk_mounts, a regex of
@@ -2275,34 +2276,139 @@ def ssh(cfg, args):
 JOB_CANCELS = {"gpu-per-node": "gpu_per_node", "unrunnable-job": "unrunnable"}
 
 
-def cancel_jobs(items, cfg, cancelled, now, failures):
-    """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
-    CFG: each job its alert names is cancelled (cluster_tools.ladder, marked first) and
-    recorded in CANCELLED ({job: {t, user, label, rule}}). ITEMS as they are told: a cancelled
-    job's with that outcome and its rule's level, and without the ones of jobs that had
-    ended (their alert stands for a while) or were cancelled by an earlier run."""
-    out, levels = [], {}
-    for item in items:
-        job = item["labels"].get("job_id")
-        key = JOB_CANCELS.get(item["rule"])
-        if key is None or not job or not enforcement.acts(cfg[key]):
-            out.append(item)
+# A job Slurm judged never to run is judged anew before it is cancelled (slurm.judge_again):
+# a slurm.conf wrong for a moment leaves a good job so for good, since Slurm looks at none of
+# them again. The run ASKED_FOR seconds or more after it asked cancels the job if Slurm
+# found the same again; past ASKED_UNTIL (the runs between were held back) it asks once more.
+ASKED_FOR, ASKED_UNTIL = 600, 7200
+# How long after slurmctld started no job is cancelled by what an alert says of it.
+STARTED = 3600
+REJUDGED = "slurm_usage_report_jobs_rejudged_total"
+
+
+def held_back(now):
+    """Why no job is cancelled now by what an alert says of it, or "": slurmctld started less
+    than STARTED seconds ago, or a reservation of every node, or one of maintenance over more
+    than one (the diagnosis of idle nodes holds them one by one), is on. What cannot be read
+    holds back too."""
+    try:
+        start = re.search(r"^BOOT_TIME\s*=\s*(\S+)", run("scontrol", "show", "config"), re.M)
+        booted = datetime.fromisoformat(start[1]).timestamp() if start else None
+        reserved = load("reservations")["reservations"]
+        nodes = {n["name"] for n in load("nodes")["nodes"]} if reserved else set()
+    except (slurm.Error, ValueError) as e:
+        return f"Slurm was not read: {e}"
+    if booted is None or now - booted < STARTED:
+        return "slurmctld started less than an hour ago" if booted else "nobody knows when slurmctld started"
+    for r in reserved:
+        held = set(slurm.hostnames(r["node_list"]))
+        maintenance = "MAINT" in (r.get("flags") or []) and len(held) > 1
+        if (num(r["start_time"]) or 0) <= now < (num(r["end_time"]) or now + 1) and (
+            maintenance or held >= nodes
+        ):
+            return f"the reservation {r['name']} is on"
+    return ""
+
+
+def judged_again(asked, cfg, cancelled, now, failures):
+    """What became of the jobs ASKED ({job: {t, user, host}}, updated) Slurm to judge anew:
+    the items (person_alerts.collect) of those it found never to run again, cancelled now. One
+    it put back in its queue is told nobody and counted (REJUDGED): many at once mean a
+    slurm.conf that was wrong for a while."""
+    out, back = [], 0
+    for job, a in sorted(asked.items()):
+        if now - a["t"] < ASKED_FOR:
             continue
-        before = len(failures)
-        if job not in cancelled and ladder.cancel(job, item["rule"], failures, run, user=item["user"]):
-            cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": item["rule"]}
-            journal(f"cancelled job {job} of {item['user']} ({item['rule']}) on {item['host']}")
-            if item["rule"] not in levels:
-                levels[item["rule"]] = person_alerts.limit(item["rule"], Prometheus(cfg["prometheus_url"]))
-            out.append(
-                dict(
-                    item,
-                    labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED},
-                    limit=levels[item["rule"]],
-                )
-            )
-        elif len(failures) > before:
-            out.append(item)  # it could not be cancelled: it still waits or runs, the administrators' record
+        try:
+            record = slurm.named(job, slurm.job_records(job, run))
+        except slurm.Error as e:
+            failures.append(f"asking what Slurm judged of {job}: {e}")
+            if now - a["t"] > ASKED_UNTIL:
+                del asked[job]
+            continue
+        del asked[job]
+        if record is None or now - a["t"] > ASKED_UNTIL:
+            continue
+        if not slurm.job_unrunnable(record):
+            back += "CANCELLED" not in record["job_state"]
+            continue
+        item = {"rule": "unrunnable-job", "user": a["user"], "host": a["host"], "labels": {"job_id": job}}
+        # Right before the scancel it is read again: Slurm's reason still the same.
+        gone = ladder.cancel(job, item["rule"], failures, run, user=a["user"], same=slurm.job_unrunnable, waiting=True)  # fmt: skip
+        out += [cancelled_item(item, cfg, cancelled, now)] if gone else []
+    if cfg.get("rejudged_textfile") and (back or not os.path.exists(cfg["rejudged_textfile"])):
+        try:
+            count_in_textfile(cfg["rejudged_textfile"], {prom_key(REJUDGED): back})
+        except OSError as e:
+            failures.append(f"counting the jobs back in the queue: {e}")
+    return out
+
+
+def cancelled_item(item, cfg, cancelled, now):
+    """ITEM, whose job was cancelled, as it is told, with that outcome and its rule's level;
+    recorded in CANCELLED."""
+    job, rule = item["labels"]["job_id"], item["rule"]
+    cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": rule}
+    journal(f"cancelled job {job} of {item['user']} ({rule}) on {item['host']}")
+    level = person_alerts.limit(rule, Prometheus(cfg["prometheus_url"]))
+    return dict(item, labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED}, limit=level)
+
+
+def cancel_jobs(items, cfg, state, now, failures):
+    """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
+    CFG: each job its alert names is cancelled (cluster_tools.ladder) and recorded in
+    STATE's "cancelled" ({job: {t, user, label, rule}}); one Slurm judged never to run once
+    Slurm, asked to judge it anew (STATE's "asked"), found the same (judged_again). ITEMS as
+    they are told: a cancelled job's with that outcome and its rule's level, and without the
+    ones of jobs that had ended (their alert stands for a while), were cancelled by an
+    earlier run or are being judged anew.
+
+    Nothing is cancelled while held_back() says why. The run that first finds a rule on
+    enforce (STATE's "enforced": {config key: since}) says in the journal what it would
+    cancel, and the next one cancels."""
+    cancelled, asked, enforced = (state.setdefault(k, {}) for k in ("cancelled", "asked", "enforced"))
+    on = {key for key in JOB_CANCELS.values() if enforcement.acts(cfg[key])}
+    for key in set(enforced) - on:
+        del enforced[key]
+    begins = on - set(enforced)
+    enforced.update(dict.fromkeys(begins, int(now)))
+    if JOB_CANCELS["unrunnable-job"] not in on:
+        asked.clear()
+
+    def ours(item):
+        return JOB_CANCELS.get(item["rule"]) in on and item["labels"].get("job_id")
+
+    why = held_back(now) if asked or any(map(ours, items)) else ""
+    if why:
+        journal(f"no job is cancelled for an alert now: {why}")
+    out = [] if why else judged_again(asked, cfg, cancelled, now, failures)
+    for item in items:
+        job, rule = item["labels"].get("job_id"), item["rule"]
+        if not ours(item):
+            out.append(item)
+        elif job in cancelled or job in asked:
+            pass
+        elif why or JOB_CANCELS[rule] in begins:
+            if not why:
+                journal(f"would cancel job {job} of {item['user']} ({rule}) on {item['host']}: "
+                        "the rule is on enforce since this run, the next one cancels")  # fmt: skip
+            out.append(item)
+        elif rule == "unrunnable-job":
+            try:
+                record = slurm.named(job, slurm.job_records(job, run))
+                if record and record.get("user_name") == item["user"] and slurm.job_unrunnable(record):
+                    slurm.judge_again(record, run)
+                    asked[job] = {"t": int(now), "user": item["user"], "host": item["host"]}
+                    journal(f"asked Slurm to judge job {job} of {item['user']} anew ({rule})")
+            except slurm.Error as e:
+                failures.append(f"asking Slurm to judge {job} anew: {e}")
+                out.append(item)
+        else:
+            before = len(failures)
+            if ladder.cancel(job, rule, failures, run, user=item["user"]):
+                out.append(cancelled_item(item, cfg, cancelled, now))
+            elif len(failures) > before:
+                out.append(item)  # it could not be cancelled: it still runs, the administrators' record
     return out
 
 
@@ -2328,11 +2434,11 @@ def alerts(cfg, args):
     # A kind no rule has any more: its notices are dropped here.
     cache = state.get("users", {})
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
-    cancelled = {k: v for k, v in state.get("cancelled", {}).items()
-                 if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
+    state["cancelled"] = {k: v for k, v in state.get("cancelled", {}).items()
+                          if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     failures = []
     if not args.dry_run:
-        items = cancel_jobs(items, cfg, cancelled, now, failures)
+        items = cancel_jobs(items, cfg, state, now, failures)
     # What else the run tells, each with a record of its own: [(path, record, {login:
     # [(rule, key, text)]})].
     others = []
@@ -2386,7 +2492,8 @@ def alerts(cfg, args):
     for record_path, record, _ in others:
         write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
     if not args.dry_run:
-        write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
+        kept = {k: state.get(k, {}) for k in ("cancelled", "asked", "enforced")}
+        write_atomic(path, json.dumps({"users": cache, "told": told, **kept}), mode=0o600)
     if failures:
         raise RuntimeError("; ".join(failures))
 
@@ -2746,11 +2853,10 @@ def begun(j, now):
     return {k: known[k] if k in known else j[k] for k in BEGUN}
 
 
-def went(record, failures):
+def went(record):
     """Whether the run of a job that RECORD (begun) names was cancelled by the rule, whose
     mark it carries then (ladder.cancel): by Slurm's own record of it, or its accounting's
-    once Slurm forgot it. A mark on one that still runs is taken off (FAILURES says one that
-    stays): its cancel was never asked."""
+    once Slurm forgot it."""
 
     def by_the_rule(state, start, comment):
         return (
@@ -2759,9 +2865,6 @@ def went(record, failures):
 
     job = slurm.with_id(record["id"], slurm.job_records(record["id"], run))
     if job is not None:
-        marked, states = vocab.rule_cancelled(job["admin_comment"]), job["job_state"]
-        if marked and "CANCELLED" not in states and (job_holds(states) or "PENDING" in states):
-            ladder.unmark(job, failures, run)
         return by_the_rule(job["job_state"], job["start_time"], job["admin_comment"])
     jobs = slurm.parse("accounting", run(*slurm.QUERIES["accounting"][0], record["id"]))["jobs"]
     return any(
@@ -2782,7 +2885,7 @@ def unfinished(cancels, now, failures):
     out = []
     for key, r in sorted(cancels.items()):
         try:
-            if went(r, failures):
+            if went(r):
                 # The clock as it stood at the cancel, for a DM of a later hour.
                 state = {"since": r["since"] + now - r["t"]}
                 out.append({**{k: r[k] for k in BEGUN if k not in ("t", "since")}, "state": state})

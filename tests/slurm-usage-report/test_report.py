@@ -927,7 +927,7 @@ class CancelTests(unittest.TestCase):
 
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
-                gone.update(cmd[1:])
+                gone.add(cmd[-1])
             if cmd[-3:-1] != ("show", "jobs"):
                 return ""
             state = after if cmd[-1] in gone else ("RUNNING",)
@@ -939,7 +939,7 @@ class CancelTests(unittest.TestCase):
                 report_data, dict(self.CFG, **cfg), self.slack, {}, NOW, self.failures
             )
         self.slurm_calls = [c.args for c in run.call_args_list]
-        return [c.args[1] for c in run.call_args_list if c.args[0] == "scancel"]
+        return [c.args[-1] for c in run.call_args_list if c.args[0] == "scancel"]
 
     def test_cancelled_in_the_run_that_finds_it_and_nobody_told_before(self):
         """No notice comes before a cancel."""
@@ -966,35 +966,19 @@ class CancelTests(unittest.TestCase):
         self.assertEqual(len(texts), 2, "one DM to u, one to v")
         self.assertTrue(texts[0].startswith("자동 취소된 잡: 2개\n- `7`"), texts[0])
 
-    def test_marked_where_only_an_administrator_writes_then_cancelled(self):
-        """The job's AdminComment carries the rule's mark before its scancel: the MailProg
+    def test_marked_where_only_an_administrator_writes_by_the_scancel(self):
+        """The job's AdminComment carries the rule's mark once it ends: the MailProg
         (job_notice) then sends no end notice of its own."""
         from cluster_tools import vocab
 
         self.assertEqual(self.run_act([self.job("7")]), ["7"])
         look = ("scontrol", "--all", "-d", "--json", "show", "jobs", "7")
-        mark = f"AdminComment={vocab.rule_cancel_comment('gpu-idle')}"
-        self.assertEqual(self.slurm_calls, [look, ("scontrol", "update", "JobId=7", mark), look,
-                                            ("scancel", "7"), ("scontrol", "--all", "--json", "show", "jobs", "7")],
-                         "looked at again right before the scancel")  # fmt: skip
+        mark = f"--admin-comment={vocab.rule_cancel_comment('gpu-idle')}"
+        self.assertEqual(self.slurm_calls, [look, ("scancel", mark, "7"),
+                                            ("scontrol", "--all", "--json", "show", "jobs", "7")],
+                         "nothing between the look and the scancel")  # fmt: skip
         self.assertTrue(vocab.rule_cancelled(vocab.rule_cancel_comment("gpu-idle")))
         self.assertFalse(vocab.rule_cancelled("a note of an admin"))
-
-    def test_a_mark_that_fails_is_said_and_the_cancel_goes_on(self):
-        def run(*cmd):
-            if cmd[:2] == ("scontrol", "update"):
-                raise slurm.Failed("scontrol: Access/permission denied")
-            asked.append(cmd[0])
-            state = "CANCELLED" if "scancel" in asked else "RUNNING"
-            return job_reply(cmd[-1], state, user="u", **HELD) if cmd[0] == "scontrol" else ""
-
-        asked = []
-        with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
-            failures = []
-            done = report.act({"idle": [self.job("7")]},
-                              dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
-        self.assertEqual([j["id"] for j in done], ["7"])
-        self.assertTrue([f for f in failures if f.startswith("marking 7")], failures)
 
     def test_a_cancel_counts_only_once_slurms_record_says_cancelled(self):
         """scancel exits 0 for a job that had ended by itself or that Slurm does not
@@ -1031,8 +1015,7 @@ class CancelTests(unittest.TestCase):
 
     def test_only_the_run_that_was_judged_is_cancelled(self):
         """A job requeued keeps its id, name and person, and one suspended, resumed or
-        resized its id: what it is now nobody measured. Each before the first look and,
-        while a slow slurmctld takes the mark, before the second."""
+        resized its id: what it is now nobody measured."""
         now = {
             "requeued": (("RUNNING",), holding({"n": [0]}, start=NOW - 5)),
             "waiting again": (("PENDING",), holding({})),
@@ -1042,23 +1025,13 @@ class CancelTests(unittest.TestCase):
             "ended": (("COMPLETED",), HELD),
         }
         for what, (state, fields) in now.items():
-            for change in ("before", "during the mark"):
-                with self.subTest(what=what, change=change), mock.patch("sys.stderr"):
-                    ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
-
-                    def run(*cmd, ctld=ctld, state=state, fields=fields, change=change):
-                        if change == "before" or cmd[:2] == ("scontrol", "update"):
-                            ctld.jobs[0].update(fields, job_state=list(state))
-                        return ctld(*cmd)
-
-                    failures, slack = [], mock.Mock(token="t")
-                    with mock.patch.object(report, "run", run):
-                        done = report.act({"idle": [self.job("7")]}, dict(self.CFG), slack, {}, NOW, failures)
-                    self.assertEqual((done, failures), ([], []))
-                    self.assertNotIn("scancel", [c[0] for c in ctld.calls])
-                    slack.dm.assert_not_called()
-                    if what != "ended":
-                        self.assertEqual(ctld.marked(), [], "its owner's own cancel is told by its notice")
+            with self.subTest(what=what), mock.patch("sys.stderr"):
+                ctld = Controller(record(7, *state, user_name="u", **fields))
+                failures, slack = [], mock.Mock(token="t")
+                with mock.patch.object(report, "run", ctld):
+                    done = report.act({"idle": [self.job("7")]}, dict(self.CFG), slack, {}, NOW, failures)
+                self.assertEqual((done, failures, len(ctld.calls), ctld.marked()), ([], [], 1, []))
+                slack.dm.assert_not_called()
 
     def killed(self, at, ctld):
         """What a run killed AT ("before the scancel", "after it") on CTLD leaves in its
@@ -1099,10 +1072,9 @@ class CancelTests(unittest.TestCase):
             self.assertIn("1장 중 1장, 1일 6시간", dms[0], "idle as long as it was at the cancel")
         self.assertEqual(self.after(left, ctld), ([], [], []), "told once")
 
-    def test_a_cancel_never_asked_is_not_told_and_its_mark_goes(self):
+    def test_a_cancel_never_asked_is_not_told(self):
         ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
         cancels = self.killed("before the scancel", ctld)
-        self.assertEqual(ctld.marked(), [7])
         self.assertEqual((self.after(cancels, ctld), cancels), (([], [], []), {}))
         self.assertEqual(ctld.marked(), [], "its owner's own cancel is told by its notice")
 

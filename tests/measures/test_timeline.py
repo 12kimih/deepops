@@ -178,7 +178,7 @@ class SharedDiskIo(Timeline):
         for minute in range(0, 180, 5):
             posted, calls, _ = rule.run_io(rule.held(minute), self.d, test_io.NOW + minute * MIN)
             told += [(minute, c) for c, _ in posted]
-            acted += [(minute, c[1]) for c in calls if c[0] == "scancel"]
+            acted += [(minute, c[-1]) for c in calls if c[0] == "scancel"]
         self.assertEqual(acted, [(after, j) for j in ("101", "102", "103")], "each once")
         self.assertEqual([t for t in told if t[0] <= after], [(after, "UALICE")])
 

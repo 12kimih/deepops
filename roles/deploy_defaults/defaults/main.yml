@@ -361,8 +361,10 @@ cluster_cancel_idle_gpus: enforce
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
 # A job Slurm judged never to run as asked (BadConstraints at priority 0, as after a
-# change of nodes, partitions or GPU types): cancelled an hour after, without a DM
-# (roles/slurm_usage_report; the JobUnrunnable alert). Slurm cancels a job whose
+# change of nodes, partitions or GPU types): after an hour of it Slurm is asked to judge
+# it anew, which gives a good job its place in the queue back (counted,
+# slurm_usage_report_jobs_rejudged_total), and one judged so again ten minutes later is
+# cancelled, without a DM (roles/slurm_usage_report; the JobUnrunnable alert). Slurm cancels a job whose
 # dependency can never be met itself (DependencyParameters kill_invalid_depend).
 cluster_cancel_unrunnable_jobs: enforce
 # What people leave on a login node over time (roles/host_evidence,

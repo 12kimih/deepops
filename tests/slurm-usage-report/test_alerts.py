@@ -2,6 +2,7 @@
 from the alerts Prometheus holds firing (cluster_tools.person_alerts; no cluster
 needed)."""
 
+import contextlib
 import json
 import sys
 import tempfile
@@ -14,7 +15,8 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
 from repo_scan import tracked  # noqa: E402
-from cluster_tools import notices, person_alerts, rules  # noqa: E402
+from slurm_reply import Controller, record, value  # noqa: E402
+from cluster_tools import notices, person_alerts, rules, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
 NOW = 1_800_000_000
@@ -462,12 +464,13 @@ class Run(unittest.TestCase):
                    person_alerts.COUNTS_MASK: [gauge(2**1 + 2**2)]}  # fmt: skip
         done = []
 
-        def cancel(job, rule, failures, run, label=None, user=None):
+        def cancel(job, rule, failures, run, label=None, user=None, **_):
             done.append((job, rule, user))
             return True
 
         with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
-                mock.patch("sys.stderr"):  # fmt: skip
+                self.slurm(Controller()):  # fmt: skip
+            self.run_alerts([], d, NOW - 300, gpu_per_node="enforce")  # the first on enforce only says it
             told = self.run_alerts(off, d, figures=figures, gpu_per_node="enforce")
             self.assertEqual(done, [("77", "gpu-per-node", "kim")])
             self.assertEqual(told, [("UKIM", "gpu-per-node", "`n4` 잡 `77` 자동 취소: GPU 3장 할당")])
@@ -477,41 +480,182 @@ class Run(unittest.TestCase):
             self.assertEqual(report.rule_cancelled(cfg, {}), [{"user": "kim", "label": "77", "gpus": []}],
                              "the hour's record names it")  # fmt: skip
 
-    def test_a_job_slurm_judged_never_to_run_is_cancelled_once_and_nobody_sent_a_dm(self):
+    # What Slurm is on a day like any other: slurmctld up for long, one node in diagnosis.
+    CTLD = {
+        "config": "BOOT_TIME               = 2026-11-01T00:00:00\n",
+        "nodes": [{"name": n} for n in ("n1", "n2", "n3")],
+        "reservations": [{"name": "diag-n1", "node_list": "n1", "start_time": value(1), "end_time": value(0),
+                          "flags": ["MAINT", "SPEC_NODES"]}],
+    }  # fmt: skip
+    NEVER = {"state_reason": "BadConstraints", "priority": value(0), "user_name": "kim"}
+
+    @contextlib.contextmanager
+    def slurm(self, ctld, **state):
+        """Slurm as CTLD's jobs and STATE over CTLD; what the runs say in the journal."""
+        state, said = {**self.CTLD, **state}, []
+
+        def run(*cmd):
+            return state["config"] if cmd == ("scontrol", "show", "config") else ctld(*cmd)
+
+        def load(kind):
+            if isinstance(state[kind], Exception):
+                raise state[kind]
+            return {kind: state[kind]}
+
+        with mock.patch.object(report, "run", run), mock.patch.object(report, "load", load), \
+                mock.patch.object(report, "journal", said.append):  # fmt: skip
+            yield said
+
+    def test_a_job_slurm_judged_never_to_run_is_judged_anew_then_cancelled_and_nobody_sent_a_dm(self):
         """The administrators' record has the cancel once; its person gets no DM
-        (person_alerts.QUIET), the cancel included. On report nothing is cancelled."""
+        (person_alerts.QUIET), the cancel included. On report nothing is done."""
+        ctld, records = Controller(record(88, "PENDING", **self.NEVER)), []
         waits = [alert("unrunnable-job", "kim", host="ctl", job_id="88")]
-        done, records = [], []
 
-        def cancel(job, rule, failures, run, label=None, user=None):
-            done.append((job, rule, user))
-            return True
+        def run_(minutes, **settings):
+            self.assertEqual(self.run_alerts(waits, d, NOW + minutes * 60, records=records, **settings), [])
+            return ctld.jobs[0]["job_state"], ctld.jobs[0]["state_reason"], len(records)
 
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
-                mock.patch("sys.stderr"):  # fmt: skip
-            self.assertEqual(self.run_alerts(waits, d, records=records), [], "on report: no DM")
-            self.assertEqual(done, [], "on report: not cancelled")
-            self.assertEqual(records, [("kim", "unrunnable-job", "`ctl` 잡 `88` 대기 중")])
-        records = []
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
-                mock.patch("sys.stderr"):  # fmt: skip
-            self.assertEqual(self.run_alerts(waits, d, records=records, unrunnable="enforce"), [])
-            self.assertEqual(done, [("88", "unrunnable-job", "kim")])
-            self.assertEqual(records, [("kim", "unrunnable-job", "`ctl` 잡 `88` 자동 취소")])
-            again = []
-            self.assertEqual(self.run_alerts(waits, d, NOW + 300, records=again, unrunnable="enforce"), [])
-            self.assertEqual((len(done), again), (1, []), "cancelled and recorded once")
+        on = {"unrunnable": "enforce"}
+        with tempfile.TemporaryDirectory() as d, self.slurm(ctld) as said:
+            on["rejudged_textfile"] = f"{d}/r.prom"
+            self.assertEqual(run_(0), (["PENDING"], "BadConstraints", 1), "on report: recorded")
+            self.assertEqual(ctld.calls, [])
+            self.assertEqual(
+                run_(5, **on), (["PENDING"], "BadConstraints", 1), "the first on enforce says it"
+            )
+            self.assertEqual(said.pop(), "would cancel job 88 of kim (unrunnable-job) on ctl: "
+                                         "the rule is on enforce since this run, the next one cancels")  # fmt: skip
+            self.assertEqual(ctld.calls, [])
+            self.assertEqual(run_(10, **on), (["PENDING"], "None", 1), "Slurm judges it anew")
+            self.assertEqual(said.pop(), "asked Slurm to judge job 88 of kim anew (unrunnable-job)")
+            ctld.jobs[0].update(self.NEVER)
+            self.assertEqual(run_(15, **on), (["PENDING"], "BadConstraints", 1), "not before ten minutes")
+            self.assertEqual(run_(20, **on), (["CANCELLED"], "BadConstraints", 2), "it judged the same")
+            self.assertEqual(ctld.marked(), [88])
+            self.assertEqual(records, [("kim", "unrunnable-job", "`ctl` 잡 `88` 대기 중"),
+                                       ("kim", "unrunnable-job", "`ctl` 잡 `88` 자동 취소")])  # fmt: skip
+            self.assertEqual(
+                run_(25, **on), (["CANCELLED"], "BadConstraints", 2), "cancelled and recorded once"
+            )
+            self.assertIn("slurm_usage_report_jobs_rejudged_total{} 0\n", Path(f"{d}/r.prom").read_text())
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
             self.assertEqual(report.rule_cancelled(cfg, {}), [], "not in the hourly status record")
+
+    def asked(self, ctld, after, items=None, minutes=10, cancelled=None, **state):
+        """(what is told, STATE's asked, failures, the journal) MINUTES after Slurm was asked to
+        judge job 88 anew, which did AFTER to CTLD."""
+        items = items or [
+            {"rule": "unrunnable-job", "user": "kim", "host": "ctl", "labels": {"job_id": "88"}}
+        ]
+        kept, failures = {"enforced": {"unrunnable": 1, "gpu_per_node": 1}}, []
+        cfg = {
+            "unrunnable": "enforce",
+            "gpu_per_node": "enforce",
+            "prometheus_url": "",
+            "rejudged_textfile": self.file,
+        }
+        with self.slurm(ctld) as said:
+            self.assertEqual(report.cancel_jobs(items, cfg, kept, NOW, failures), [])
+            self.assertEqual((sorted(kept["asked"]), len(said)), (["88"], 1))
+        after(ctld)
+        with self.slurm(ctld, **state) as said:
+            told = report.cancel_jobs(items, cfg, kept, NOW + minutes * 60, failures)
+        return len(told), sorted(kept["asked"]), failures, said
+
+    def test_a_job_slurm_takes_back_goes_on_and_is_counted(self):
+        """A slurm.conf wrong for a moment leaves a good job at priority 0 for good."""
+        with tempfile.TemporaryDirectory() as d:
+            self.file = f"{d}/r.prom"
+
+            def count():
+                return Path(self.file).read_text().split()[-1]
+
+            for what, after, counted in (
+                ("waiting for its turn", lambda c: None, "1"),
+                ("running", lambda c: c.jobs[0].update(job_state=["RUNNING"]), "2"),
+                ("held by its owner", lambda c: c.jobs[0].update(state_reason="JobHeldUser", priority=value(0)), "3"),
+                ("held by an administrator", lambda c: c.jobs[0].update(state_reason="JobHeldAdmin", priority=value(0)), "4"),
+                ("cancelled by its owner", lambda c: c.jobs[0].update(job_state=["CANCELLED"]), "4"),
+                ("forgotten", lambda c: c.jobs.clear(), "4"),
+            ):  # fmt: skip
+                with self.subTest(what=what):
+                    ctld = Controller(record(88, "PENDING", **self.NEVER))
+                    items = [
+                        {"rule": "unrunnable-job", "user": "kim", "host": "ctl", "labels": {"job_id": "88"}}
+                    ]
+                    told, asked, failures, said = self.asked(ctld, after, items)
+                    self.assertEqual((told, asked, failures, said), (0, [], [], []))
+                    self.assertNotIn("scancel", [c[0] for c in ctld.calls])
+                    self.assertEqual(count(), counted)
+
+    def test_what_holds_a_cancel_back(self):
+        """A window's reservation, a slurmctld started within the hour, and what cannot be read."""
+        self.file = ""
+        booted = report.datetime.fromtimestamp(NOW - 2000).isoformat(timespec="seconds")
+        window = {"name": "w", "node_list": "n[2-3]", "start_time": value(1), "end_time": value(int(NOW + 9999)),
+                  "flags": ["MAINT", "IGNORE_JOBS"]}  # fmt: skip
+        never = lambda c: c.jobs[0].update(self.NEVER)  # noqa: E731
+        for state, why in (
+            ({"config": f"BOOT_TIME   = {booted}\n"}, "slurmctld started less than an hour ago"),
+            ({"config": ""}, "nobody knows when slurmctld started"),
+            ({"config": "BOOT_TIME = soon\n"}, "Slurm was not read: Invalid isoformat string: 'soon'"),
+            ({"reservations": [window]}, "the reservation w is on"),
+            ({"reservations": [dict(window, node_list="n[1-3]", flags=[])]}, "the reservation w is on"),
+            ({"reservations": slurm.Failed("no answer")}, "Slurm was not read: no answer"),
+        ):
+            with self.subTest(why=why, state=state):
+                ctld = Controller(record(88, "PENDING", **self.NEVER))
+                told, asked, failures, said = self.asked(ctld, never, **state)
+                self.assertEqual((told, asked, failures), (0, ["88"], []))
+                self.assertEqual(said, [f"no job is cancelled for an alert now: {why}"])
+                self.assertNotIn("scancel", [c[0] for c in ctld.calls])
+        for state in (
+            {"reservations": [dict(window, start_time=value(int(NOW + 9000)))]},
+            {"reservations": [dict(window, end_time=value(int(NOW)))]},
+            {"reservations": [dict(window, flags=[])]},
+            {"reservations": []},
+        ):
+            with self.subTest(state=state):
+                ctld = Controller(record(88, "PENDING", **self.NEVER))
+                self.assertEqual(self.asked(ctld, never, **state)[:3], (1, [], []))
+                self.assertEqual(ctld.cancelled(), [88])
+
+    def test_asked_too_long_ago_it_is_asked_again(self):
+        self.file, ctld = "", Controller(record(88, "PENDING", **self.NEVER))
+        told, asked, failures, said = self.asked(ctld, lambda c: c.jobs[0].update(self.NEVER), minutes=121)
+        self.assertEqual((told, asked, failures), (0, ["88"], []))
+        self.assertEqual(said, ["asked Slurm to judge job 88 of kim anew (unrunnable-job)"])
+
+    def test_the_cancel_reaches_the_job_the_alert_names(self):
+        """Through Slurm's own forms, not a stand-in for the cancel: a series names an array's
+        task ARRAY_TASK and those not started ARRAY_[TASKS] (slurm.job_label)."""
+        self.file = ""
+        tasks = record(100, "PENDING", array=100, tasks="1-9%2", **self.NEVER)
+        ctld = Controller(tasks, record(101, "RUNNING", array=100, task=0, user_name="kim"),
+                          record(103, "RUNNING", array=100, task=3, user_name="kim"),
+                          record(88, "PENDING", **self.NEVER))  # fmt: skip
+        items = [{"rule": rule, "user": "kim", "host": "n", "labels": {"job_id": job}}
+                 for rule, job in (("unrunnable-job", "100_[1-9%2]"), ("gpu-per-node", "100_3"))]  # fmt: skip
+        cfg = {"unrunnable": "enforce", "gpu_per_node": "enforce", "prometheus_url": ""}
+        kept, failures = {"enforced": {"unrunnable": 1, "gpu_per_node": 1}}, []
+        with self.slurm(ctld), mock.patch.object(report.person_alerts, "limit", lambda *_: None):
+            told = report.cancel_jobs(items, cfg, kept, NOW, failures)
+            self.assertEqual(([i["labels"]["job_id"] for i in told], ctld.cancelled()), (["100_3"], [103]))
+            tasks.update(self.NEVER)
+            told = report.cancel_jobs(items, cfg, kept, NOW + 600, failures)
+            self.assertEqual([i["labels"]["job_id"] for i in told], ["100_[1-9%2]"])
+        self.assertEqual((ctld.cancelled(), ctld.marked(), failures), ([100, 103], [100, 103], []))
 
     def test_a_job_that_had_ended_is_not_told_and_one_that_could_not_be_cancelled_is(self):
         off = [alert("gpu-per-node", "kim", host="n4", node="n4", job_id="77")]
 
-        def fails(job, rule, failures, run, label=None, user=None):
+        def fails(job, rule, failures, run, label=None, user=None, **_):
             failures.append("scancel 77: no answer")
             return False
 
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, self.slurm(Controller()):
+            self.run_alerts([], d, NOW - 300, gpu_per_node="enforce")
             with mock.patch.object(report.ladder, "cancel", lambda *_, **__: False):
                 self.assertEqual(self.run_alerts(off, d, gpu_per_node="enforce"), [])
             with (

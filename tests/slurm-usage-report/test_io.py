@@ -420,8 +420,8 @@ class IoCancel(unittest.TestCase):
 
     CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
-        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
-        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scancel", (job,)), ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
+        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scancel", ("--admin-comment=cluster-rule-cancel io-heavy", job)),
+        ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
 
     def run_io(self, prom, d, now, member=True, fail=False, to=None, **cfg):
         posted, calls = [], []
@@ -449,7 +449,11 @@ class IoCancel(unittest.TestCase):
             if argv[0] != "squeue":
                 calls.append(argv)
                 # Slurm's record of a job, before and after its scancel (ladder.cancel reads both).
-                state = ("CANCELLED", "COMPLETING") if ("scancel", argv[-1]) in calls else ("RUNNING",)
+                state = (
+                    ("CANCELLED", "COMPLETING")
+                    if ("scancel", argv[-1]) in [(c[0], c[-1]) for c in calls]
+                    else ("RUNNING",)
+                )
                 return (
                     job_reply(argv[-1], *state, user="alice")
                     if argv[:3] == ("scontrol", "--all", "--json")
