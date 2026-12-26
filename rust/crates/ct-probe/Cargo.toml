@@ -13,6 +13,7 @@ ct-prom.workspace = true
 ct-site.workspace = true
 ct-slurm.workspace = true
 ct-state.workspace = true
+ct-storage.workspace = true
 ct-sys.workspace = true
 ct-term.workspace = true
 ct-text.workspace = true

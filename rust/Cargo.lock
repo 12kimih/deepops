@@ -138,6 +138,7 @@ dependencies = [
  "ct-site",
  "ct-slurm",
  "ct-state",
+ "ct-storage",
  "ct-sys",
  "ct-term",
  "ct-text",
@@ -203,6 +204,17 @@ name = "ct-storage"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-state",
+ "ct-sys",
+ "ct-term",
+ "ct-text",
+ "ct-walk",
+ "indexmap",
+ "nix",
+ "thiserror",
 ]
 
 [[package]]

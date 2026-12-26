@@ -4,6 +4,8 @@
 //! `{"ok": value}`, or `{"no": why}` where the function refuses. `rust/judge/probe.py` has the
 //! same names for the Python's functions, and the values both are asked with.
 
+mod storage;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, stdin};
@@ -819,7 +821,8 @@ fn answer(line: &str) -> Answer {
         .or_else(|| term_answer(name, &call))
         .or_else(|| slurm_answer(name, &call))
         .or_else(|| site_answer(name, &call))
-        .or_else(|| tree_answer(name, &call));
+        .or_else(|| tree_answer(name, &call))
+        .or_else(|| storage::answer(name, &call));
     found.unwrap_or_else(|| Err(format!("probe: no function {name}")))
 }
 

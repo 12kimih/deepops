@@ -48,6 +48,8 @@ from cluster_tools import (
     vocab,
 )  # noqa: E402, F401
 
+import probe_storage  # noqa: E402
+
 ROUNDS = 400  # calls of each function with made-up values, beside those written down
 
 
@@ -375,6 +377,7 @@ FUNCTIONS = {
     "prom_render": lambda text: prom.render(prom.parse(text)),
     "label_value": prom.label_value,
 }
+FUNCTIONS.update(probe_storage.FUNCTIONS)
 # Functions whose refusal is a fact without words of its own: only that both refuse counts.
 WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges"}
 
@@ -995,6 +998,7 @@ class MadeUp:
             "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],
             "prom_parse": lambda: [self.metrics()], "count_series": self.counting,
             "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
+            **probe_storage.calls(self),
         }  # fmt: skip
 
 
