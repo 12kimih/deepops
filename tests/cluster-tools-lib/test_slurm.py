@@ -441,5 +441,11 @@ class StepTests(unittest.TestCase):
         self.assertEqual(slurm.step("no-such-slurm-client", timeout=5)[0], 127)
 
 
+class NearestDefault(unittest.TestCase):
+    def test_of_two_defaults_as_near_it_is_the_smaller_in_any_order(self):
+        for wants in ([2000, 4000], [4000, 2000]):
+            self.assertEqual(slurm._off("memory", 3000, wants), {"memory": 1.5})
+
+
 if __name__ == "__main__":
     unittest.main()

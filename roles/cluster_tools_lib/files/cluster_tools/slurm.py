@@ -856,10 +856,11 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
 
 def _off(what, got, wants):
     """{WHAT: GOT's share of the nearest of WANTS} unless it is one of them to 1 % (Slurm
-    prints memory rounded); {} without any."""
+    prints memory rounded); {} without any. Of two as near, the smaller: the partitions
+    come from a set, whose order changes with every run."""
     if not wants:
         return {}
-    near = min(wants, key=lambda w: abs(got - w))
+    near = min(wants, key=lambda w: (abs(got - w), w))
     return {} if abs(got - near) <= near * 0.01 else {what: round(got / near, 3)}
 
 
