@@ -77,12 +77,15 @@ def due(deadlines, stages, sent, now):
 def remind(sources, dms, slack_of, state, now):
     """Send what is due for each source in SOURCES ({name: source}); SLACK_OF(user) is a
     cluster user's Slack member ID or None (nothing to send, the stage is passed). A
-    failed message is tried again next round; one failing never stops the others."""
+    failed message is tried again next round (and counted by its sender); one failing never
+    stops the others. What could not be read, a line each: a round with any did not do all
+    it had to (its caller records no success)."""
+    unread = []
     for name, source in sources.items():
         try:
             items = source.deadlines()
         except Exception as e:  # noqa: BLE001 - one source's failure must not stop the rest
-            print(f"cluster-bot: {name} reminders: {e}", file=sys.stderr)
+            unread.append(f"{name} reminders: {e}")
             continue
         sent = state.setdefault(name, {})
         for key, left, stage in due({k: v[0] for k, v in items.items()}, source.stages, sent, now):
@@ -96,18 +99,20 @@ def remind(sources, dms, slack_of, state, now):
                 print(f"cluster-bot: {name} reminder {key}: {e}", file=sys.stderr)
                 continue
             sent[key][1] = stage
+    return unread
 
 
 def tell_done(events, dms, slack_of, state, now):
     """One DM for each event of each source in EVENTS ({name: Events}) whose time has come,
     once (STATE: per source, the keys told or passed, as when); one found more than LATE
     after its time is passed untold. SLACK_OF as remind's; a failed message is tried again
-    next round. Keys no longer listed leave STATE."""
+    next round. Keys no longer listed leave STATE. Returns what remind does."""
+    unread = []
     for name, source in events.items():
         try:
             items = source.events()
         except Exception as e:  # noqa: BLE001 - one source's failure must not stop the rest
-            print(f"cluster-bot: {name}: {e}", file=sys.stderr)
+            unread.append(f"{name}: {e}")
             continue
         sent = state.setdefault(name, {})
         for key in set(sent) - set(items):
@@ -125,3 +130,4 @@ def tell_done(events, dms, slack_of, state, now):
                     print(f"cluster-bot: {name} {key}: {e}", file=sys.stderr)
                     continue
             sent[key] = int(now)
+    return unread
