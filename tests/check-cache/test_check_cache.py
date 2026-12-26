@@ -9,6 +9,7 @@ a traced process cannot be traced again."""
 
 import concurrent.futures
 import datetime
+import io
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -433,6 +435,51 @@ class Steps(unittest.TestCase):
         (self.tree / "a.txt").chmod(0o755)  # the same blob, another mode
         self.assertEqual(self.plan("cat a.txt; ls sub >/dev/null")[0], "trace")
 
+    def why(self, command, name="step", now=None):
+        """What plan says of COMMAND, of the step and in the one line."""
+        said = io.StringIO()
+        self.runs += 1
+        state = self.tmp / f"logs{self.runs}" / "cache"
+        cc.plan(state, [(name, command)], tree=self.tree, now=now, why=said)
+        line = (state / "why").read_text() if (state / "why").exists() else ""
+        return said.getvalue().strip(), line.strip()
+
+    def test_it_says_why_a_step_has_no_pass_to_take(self):
+        """A check that ran everything said nothing: which of a variable, a config a commit
+        further or another tree it was had to be guessed (2026-12-26)."""
+        command = f"cat a.txt {self.outside} no-such; ls d; true"
+        self.assertEqual(self.why(command)[0], "step: no pass of it yet")
+        self.assertKept(command)
+        self.assertEqual(self.why(command), ("", ""))
+        (self.tree / "a.txt").write_text("changed\n")
+        each, line = self.why(command)
+        self.assertEqual(each, "step: a.txt")
+        self.assertRegex(line, r"^Not taken from the store \(1 steps\).*: 1 a\.txt$")
+        git(self.tree, "checkout", "--", "a.txt")
+        self.outside.write_text("changed\n")
+        self.assertEqual(self.why(command)[0], f"step: {self.outside}")
+        (self.tree / "no-such").write_text("")
+        self.assertEqual(self.why(command)[0], f"step: {self.outside} and 1 more")
+        (self.tree / "no-such").unlink()
+        self.outside.write_text("outside\n")
+        with unittest.mock.patch.dict(os.environ, LANG="tlh", DEEPOPS_X="1"):
+            self.assertEqual(self.why(command)[0], "step: another DEEPOPS_X, LANG")
+        self.assertEqual(self.why(command + " "), ("step: another command", unittest.mock.ANY))
+        tomorrow = time.time() + 86400
+        self.assertEqual(self.why(command, now=tomorrow)[0], "step: its pass is of another day")
+        with unittest.mock.patch.object(cc, "runner_key", lambda places: ["another"]):
+            self.assertIn("another check.sh", self.why(command)[0])
+        with unittest.mock.patch.object(cc, "host_key", lambda: ["another"]):
+            self.assertEqual(self.why(command)[0], "step: another kernel")
+        with unittest.mock.patch.dict(os.environ, DEEPOPS_X="hunter2"):
+            self.assertKept(command)
+        store = b"".join(p.read_bytes() for p in cc.store_dir(self.tree).iterdir())
+        self.assertNotIn(
+            b"hunter2",
+            store
+            + b"".join(map(zlib.decompress, [p.read_bytes() for p in cc.store_dir(self.tree).iterdir()])),
+        )
+
     def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
         """A test that gathers facts read this host's name, and ran again on every other."""
         name, other = self.tmp / "hostname", self.tmp / "other"
@@ -444,6 +491,7 @@ class Steps(unittest.TestCase):
                 self.assertKept(command)
             name.write_text("two\n")
             self.assertEqual(self.plan(command)[0], "trace", "it may hang on the name")
+            self.assertEqual(self.why(command)[0], f"step: {cc.WHICH_HOST}")
             with unittest.mock.patch.object(cc.platform, "node", lambda: "two"):
                 self.assertKept(command)
             name.write_text("three\n")
@@ -797,7 +845,7 @@ class Packs(unittest.TestCase):
 
     def entry(self, key, made, days="today", kept=True, chunk=None, runner="r"):
         chunk = chunk or f"c-{key}"
-        return {"key": key, "name": f"step {key}", "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
+        return {"key": key, "name": f"step {key}", "why": "", "asked": {}, "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
                 "names": "", "made": made, "kept": kept}  # fmt: skip
 
     def add(self, ident, entry, used=None, hosts=None):

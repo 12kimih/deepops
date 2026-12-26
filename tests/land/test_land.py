@@ -23,7 +23,7 @@ CHECK = """
 . scripts/deepops/scratch.sh
 echo "${DEEPOPS_CHECK_WHOLE:+whole }$*" >>"$CHECKS"
 [ ! -e fail ] || { echo "FAILED 1s a step"; exit 1; }
-printf '3\\t2\\t40\\t0\\t2 a slow step\\n' >>"$DEEPOPS_CHECK_SUMMARY"
+printf '3\\t2\\t40\\t0\\t2 a slow step\\tNot taken: 2 a.txt\\n' >>"$DEEPOPS_CHECK_SUMMARY"
 key="$(check_pass_key . none "${DEEPOPS_CHECK_TREE:-}")"
 mkdir -p "$(dirname "$(check_pass_file "$key")")"; date >"$(check_pass_file "$key")"
 """
@@ -85,7 +85,8 @@ class Land(test_push.Base):
         self.assertEqual(self.ran(), ["whole --fast"])
         self.assertIn("a", self.origin_files())
         self.assertRegex(
-            said, r"commit ok in \d+ s: 2 steps ran, 40 from the cache; longest 2 s, a slow step"
+            said,
+            r"commit ok in \d+ s: 2 steps ran, 40 from the cache; longest 2 s, a slow step\n +Not taken: 2 a.txt",
         )
         self.assertRegex(said, r"check ok in \d+ s: nothing to run")
         self.assertRegex(said, r"fix: a is on main, \d+ s in all")

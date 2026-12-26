@@ -63,7 +63,7 @@ class Tree(unittest.TestCase):
         """The record of a step NAME that read ITEMS while the index held NAMES."""
         chunks, texts, states = check_cache.packed(items)
         made = time.time()
-        entry = {"key": name, "name": name, "runner": "", "days": "", "chunks": chunks, "notes": [], "names": names,
+        entry = {"key": name, "name": name, "why": "", "asked": {}, "runner": "", "days": "", "chunks": chunks, "notes": [], "names": names,
                  "made": made, "kept": False}  # fmt: skip
         store = check_cache.Store(check_cache.store_dir(self.tree)).load()
         store.add({f"{name}-{made}": entry}, texts, states, {}, {})

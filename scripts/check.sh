@@ -593,9 +593,10 @@ for i in "${!names[@]}"; do
 done
 
 if [ -n "${summary}" ]; then
-    # seconds, steps run, steps cached, failed ones, the longest step that ran
-    printf '%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
-        "$(cat "${logs}"/*.time 2>/dev/null | sort -rn | head -1 | tr '\t' ' ')" >>"${summary}"
+    # seconds, steps run, steps cached, failed ones, the longest step that ran, why they ran
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
+        "$(cat "${logs}"/*.time 2>/dev/null | sort -rn | head -1 | tr '\t' ' ')" \
+        "$(cat "${logs}/cache/why" 2>/dev/null || true)" >>"${summary}"
 fi
 if [ "${#failed[@]}" -gt 0 ]; then
     printf 'Failed: %s\n' "${failed[@]}" >&2

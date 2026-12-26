@@ -198,11 +198,10 @@ midnight in the host's zone or in the zone the unit tests run in: a check that
 reads the date (a conformance requirement past its date) passes today and may fail
 tomorrow, and the trace does not show the clock. The linters (`TIMELESS`) read no date:
 their passes stay until their inputs change. A step's result line says why its pass
-was not kept (`not kept: ...`); with `CHECK_CACHE_WHY=1` the run also says, for each
-step with a pass it does not take, where the step's inputs changed. Today two kinds of
-step are never kept: the alert rule tests where no `promtool` of the pinned version is
-on the host (they run it in a container, through the Docker socket), and the validation
-tests that look a name up through the host's resolver.
+was not kept (`not kept: ...`); a run says in one line why its
+steps have no pass to take, by how many: another day, another `check.sh`, a variable that
+differs, an input by its name. `CHECK_CACHE_WHY=1` has it say that of each step. What asks
+this host's session list or its resolver is never kept.
 
 `CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
 ([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):

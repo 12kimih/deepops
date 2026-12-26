@@ -92,7 +92,8 @@ def counts(summary):
     if longest:
         seconds, _, name = longest.partition(" ")
         longest = f"; longest {seconds} s, {name}"
-    return f"{ran} steps ran, {cached} from the cache{longest}"
+    why = "".join(f"\n      {line[5]}" for line in lines if len(line) > 5 and line[5])
+    return f"{ran} steps ran, {cached} from the cache{longest}{why}"
 
 
 def stage(name, argv, folder, env):
@@ -155,14 +156,15 @@ def in_job(folder, message, cpus):
         ident = job.stdout.readline().strip().partition(";")[0]
         if ident:
             say(f"batch job {ident}, {cpus} CPUs")
-        while job.poll() is None:
+        # The result is there before sbatch, which asks for the job's state now and then, returns.
+        while job.poll() is None and not result.exists():
             time.sleep(0.5)
             if not started and log.exists():
                 started = time.monotonic() - began
     finally:
-        if job.poll() is None:  # stopped: the job is no use to anybody
+        if job.poll() is None:
             job.terminate()
-            if ident:
+            if ident and not result.exists():  # stopped: the job is no use to anybody
                 subprocess.run(["scancel", ident], check=False)
         job.stdout.close()
         job.wait()
