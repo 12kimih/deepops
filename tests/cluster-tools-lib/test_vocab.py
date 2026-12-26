@@ -226,8 +226,8 @@ class Order(unittest.TestCase):
         )
 
     def test_a_model_is_found_in_a_longer_name_and_never_within_another(self):
-        self.assertEqual(vocab.gpu_order("nvidia_a100-sxm4-80gb")[:3], vocab.gpu_order("a100")[:3])
-        self.assertNotEqual(vocab.gpu_order("a100")[:3], vocab.gpu_order("a10")[:3])
+        self.assertEqual(vocab.gpu_rank("nvidia_a100-sxm4-80gb")[:3], vocab.gpu_rank("a100")[:3])
+        self.assertNotEqual(vocab.gpu_rank("a100")[:3], vocab.gpu_rank("a10")[:3])
 
     def test_qos_stand_by_their_tier_the_use_outside_slurm_after_them(self):
         names = [vocab.OUTSIDE_SLURM, "", "low", "gone", "high_b", "medium", "high_a", "urgent"]

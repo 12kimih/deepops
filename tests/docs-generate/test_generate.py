@@ -253,6 +253,7 @@ class SiteTests(unittest.TestCase):
                 {"name": "cpu", "nodes": "c[1-3]", "max_time": ""},
                 {"name": "gpu", "nodes": "g[1-2]", "max_time": "1:00:00"},
             ],
+            "gpu_order": ["t"],
         }
         site = mock.Mock(facts={"cluster": cluster})
         table = gen.gen_partitions("", gen.Page("ko", site))

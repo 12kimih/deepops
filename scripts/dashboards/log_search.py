@@ -4,6 +4,8 @@ VictoriaLogs in LogsQL, not Prometheus, and roles/grafana puts it in the logs' o
 of grafana_dashboard_sets and builds its own panels.
 """
 
+from grafana import NATURAL
+
 PATH = "src/dashboards/log-search.json"
 SOURCE = {"type": "victoriametrics-logs-datasource", "uid": "victorialogs"}
 LEVELS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"]
@@ -67,7 +69,7 @@ def values(name, label, field, query):
         "allValue": "*",
         "current": ALL,
         "refresh": 2,
-        "sort": 1,
+        "sort": NATURAL,  # VictoriaLogs knows no host's place in the site's order
     }
 
 

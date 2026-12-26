@@ -517,10 +517,10 @@ def gen_group(group, page=None):
     return ", ".join(code(h) for h in sorted(site.config.group_hosts[group], key=natural)) + "\n"
 
 
-def gpu_kinds(counts):
+def gpu_kinds(counts, listed=()):
     """{type: count} (cluster_tools.slurm node_gpus, "" for GPUs of no type) as the table
-    shows them: `type` N, in the order every table has, untyped GPUs as `gpu`."""
-    order = sorted(counts.items(), key=lambda kc: vocab.gpu_order(kc[0]))
+    shows them: `type` N, as LISTED has them (the site's order), untyped GPUs as `gpu`."""
+    order = sorted(counts.items(), key=lambda kc: vocab.gpu_order(kc[0], listed))
     return ", ".join(f"{code(k or 'gpu')} {c}" for k, c in order)
 
 
@@ -551,13 +551,13 @@ def gen_partitions(_arg, page=None):
         for n in names:
             for kind, c in nodes.get(n, {}).items():
                 total[kind] = total.get(kind, 0) + c
-        types = gpu_kinds(total) or "-"
+        types = gpu_kinds(total, cluster["gpu_order"]) or "-"
         rows.append(f"| {code(part['name'])} | {shown} | {types} | {part['max_time'] or '-'} |")
     every_gpu = {}
     for kinds in nodes.values():
         for kind, c in kinds.items():
             every_gpu[kind] = every_gpu.get(kind, 0) + c
-    summary = gpu_kinds(every_gpu)
+    summary = gpu_kinds(every_gpu, cluster["gpu_order"])
     last = f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}" if summary else ""
     return "\n".join(rows) + last + "\n"
 

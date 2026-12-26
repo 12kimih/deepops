@@ -182,7 +182,7 @@ SOURCES = {
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
     # The hosts' order, the same run's (roles/prometheus): always written.
-    "host_order": r"deepops_host_order",
+    "host_order": r"deepops_(host|gpu_type)_order",
     # Each measured disk's cost model, the textfile each prometheus.yml run writes from
     # io_fairness_models (rules io-usage.yml: disk time): one series per measured mount,
     # none on a cluster that measures none (no NFS server's disks).

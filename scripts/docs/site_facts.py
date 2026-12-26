@@ -167,7 +167,7 @@ import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
-from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import cards, disk_quota, pools, ssh_rate, submit_holds  # noqa: E402
 import sizes  # noqa: E402  (plugins/module_utils)
 from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm, vocab  # noqa: E402
 from repo_files import tracked  # noqa: E402
@@ -865,19 +865,42 @@ def cluster(config):
     template while it has one (config/files/slurm/slurm.conf), else from the settings
     roles/slurm renders (slurm_cluster): the inventory's slurm-node hosts, each with its
     own settings (host_settings) over the cluster's, and slurm_partitions. Nothing is measured
-    here, so a node shows the CPUs and memory its settings declare."""
-    site = Path(config) / "files/slurm/slurm.conf" if config else None
-    if site and site.exists():
-        return _slurm_conf.slurm_conf_cluster(site.read_text())
+    here, so a node shows the CPUs and memory its settings declare. The partitions are in the
+    site's order (in_pool_order)."""
     if not config:
-        return {"nodes": [], "partitions": []}
+        return {"nodes": [], "partitions": [], "gpu_order": []}
+    site = Path(config) / "files/slurm/slurm.conf"
     group = settings(config)
-    nodes = _inventory(config).group_hosts.get("slurm-node", [])
-    hosts = {name: {**group, **host_settings(config, name)} for name in nodes}
-    return _slurm_conf.slurm_cluster(
-        hosts, nodes, group.get("slurm_partitions") or [], partition_layer(group),
-        bool(group.get("slurm_manage_gpus", True)),
-    )  # fmt: skip
+    if site.exists():
+        found = _slurm_conf.slurm_conf_cluster(site.read_text())
+    else:
+        nodes = _inventory(config).group_hosts.get("slurm-node", [])
+        hosts = {name: {**group, **host_settings(config, name)} for name in nodes}
+        found = _slurm_conf.slurm_cluster(
+            hosts, nodes, group.get("slurm_partitions") or [], partition_layer(group),
+            bool(group.get("slurm_manage_gpus", True)),
+        )  # fmt: skip
+    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).group_hosts)
+
+
+def in_pool_order(found, order, groups):
+    """FOUND (cluster()'s nodes and partitions) with its partitions in the site's ORDER
+    (slurm_pool_order), as the commands list them (cluster_tools.pools), and gpu_order, its
+    GPU types in it. A NodeName may be a host list, a partition's Nodes ALL."""
+    types = {h: pools.typed(n["gres"]) for n in found["nodes"] for h in cluster_slurm.hostnames(n["name"])}
+    hosts = _filter("machines").failover_order(list(types), groups)
+
+    def on(p):
+        listed = hosts if str(p["nodes"]).upper() == "ALL" else cluster_slurm.hostnames(str(p["nodes"]))
+        return [h for h in listed if h in types]
+
+    order = order or pools.ORDERS[0]
+    shown = pools.ordered({p["name"]: on(p) for p in found["partitions"]}, types, order, hosts.index)
+    return {
+        **found,
+        "partitions": sorted(found["partitions"], key=lambda p: shown.index(p["name"])),
+        "gpu_order": pools.gpu_types(types, order, hosts.index),
+    }
 
 
 def names(s):
@@ -1006,7 +1029,7 @@ GPU_TYPE = re.compile(r"(?:^|,)gpu:([^:,(]+):\d+")
 
 
 def partitions(config):
-    """The partitions people see, in slurm.conf's order, Hidden ones left out: name,
+    """The partitions people see, in the site's order (cluster()), Hidden ones left out: name,
     whether it is the default, MaxTime in seconds (None: UNLIMITED, or none set), its
     PriorityTier (Slurm's 1 where unset), its node count, the most GPUs one of its nodes
     has, and whether its jobs may be preempted where partitions preempt by tier
@@ -1026,7 +1049,8 @@ def partitions(config):
     by_tier = "partition_prio" in str(conf.get("preempttype") or "")
     never = str(conf.get("preemptmode") or "").upper().startswith("OFF")
     # A NodeName line may name a host list (n[1-4]): each of its hosts.
-    nodes = {h: n for n in cluster(config)["nodes"] for h in cluster_slurm.hostnames(n["name"])}
+    whole = cluster(config)
+    nodes = {h: n for n in whole["nodes"] for h in cluster_slurm.hostnames(n["name"])}
 
     def gpus(name):
         return sum(int(n) for n in GPU_GRES.findall(str((nodes.get(name) or {}).get("gres") or "")))
@@ -1034,12 +1058,13 @@ def partitions(config):
     def gpu_types(hosts):
         return sorted(
             {t for h in hosts for t in GPU_TYPE.findall(str((nodes.get(h) or {}).get("gres") or ""))},
-            key=vocab.gpu_order,
+            key=lambda t: vocab.gpu_order(t, whole["gpu_order"]),
         )
 
     def most(hosts, key):
         return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
 
+    shown = {p["name"]: i for i, p in enumerate(whole["partitions"])}
     every, hidden = [], admins_qos(config)
     ranked = qos_shown((accounting_spec(config) or {}).get("qos") or {}, config)
     for i, name in enumerate(names):
@@ -1087,7 +1112,7 @@ def partitions(config):
                 else None
             ),
         }
-        for p in every
+        for p in sorted(every, key=lambda p: shown.get(p["name"], len(shown)))
         if not p["hidden"]
     ]
 
@@ -1441,9 +1466,14 @@ def qos_shown(qos, config):
     """The names of QOS (the accounting file's) in the site's order (slurm_qos_order), as
     roles/cluster_tools gives it to the commands."""
     s = settings(config)
-    return _accounts.qos_in_order(
-        qos, s.get("slurm_partitions") or [], s.get("slurm_qos_order") or "priority"
-    )
+    shown = [p["name"] for p in cluster(config)["partitions"]]
+
+    def place(partition):
+        name = next((str(v) for k, v in partition.items() if str(k).lower() == "partitionname"), "")
+        return shown.index(name) if name in shown else len(shown)
+
+    parts = sorted(s.get("slurm_partitions") or [], key=place)
+    return _accounts.qos_in_order(qos, parts, s.get("slurm_qos_order") or "priority")
 
 
 def _names_of(value):

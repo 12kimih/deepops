@@ -545,7 +545,7 @@
     {
       "type": "table",
       "title": "Open alerts",
-      "description": "Critical first.",
+      "description": "Critical first, then by host, the longest open first.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -626,7 +626,7 @@
       },
       "targets": [
         {
-          "expr": "max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=~\"critical|warning\"})",
+          "expr": "sort(((max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"critical\"}) * 0 or max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"warning\"}) * 1e13) + on (host) group_left () max by (host) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))) * 1e10 or (max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"critical\"}) * 0 or max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"warning\"}) * 1e13) + 999e10) + on (severity, alertname, host) min by (severity, alertname, host) (ALERTS_FOR_STATE) or ((max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"critical\"}) * 0 or max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"warning\"}) * 1e13) + on (host) group_left () max by (host) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))) * 1e10 or (max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"critical\"}) * 0 or max by (severity, alertname, host) (ALERTS{alertstate=\"firing\", severity=\"warning\"}) * 1e13) + 999e10))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -660,16 +660,6 @@
                 "host"
               ]
             }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "severity"
-              }
-            ]
           }
         }
       ],

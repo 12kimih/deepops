@@ -235,7 +235,8 @@ class Slurm(unittest.TestCase):
     def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
-        too, unless its PreemptMode is OFF; a hidden partition is never listed."""
+        too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
+        in the commands' order: one that spans another's nodes and more comes last."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files/slurm").mkdir(parents=True)
@@ -250,7 +251,7 @@ class Slurm(unittest.TestCase):
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
             )
             got = {p["name"]: p for p in sf.partitions(config)}
-            self.assertEqual(list(got), ["top", "low", "calm", "cpu"])
+            self.assertEqual(list(got), ["top", "calm", "cpu", "low"])
             self.assertEqual(
                 {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
                 {

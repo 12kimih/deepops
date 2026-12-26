@@ -7,6 +7,8 @@ in sq, qos and the usage report. Python 3.9 or newer, standard library only.
 import re
 from fnmatch import fnmatchcase
 
+from . import site
+
 
 def _flags(state):
     """A node or partition state as an upper-case flag list. Slurm's JSON gives a list
@@ -25,7 +27,8 @@ def _flags(state):
 OUTSIDE_SLURM = "unmanaged"
 
 # --- The order GPU types and QoS are shown in ---------------------------------------
-# One order in every table, whoever's row it is: what reads down a column stays put. The
+# One order in every table, whoever's row it is: what reads down a column stays put. A site
+# chooses it (slurm_pool_order, cluster_tools.pools): by the nodes, or as here. The
 # cards for datacenters and workstations first, then the consumer ones, each the newest
 # first by NVIDIA's release; a type is a site's own name for a card (Slurm's gres type:
 # rtx_8000, 2080_ti), so a model is looked for within it. One this table does
@@ -49,9 +52,18 @@ def _gpu_rank(gpu_type):
     return len(_GPU_MODELS), 0
 
 
-def gpu_order(gpu_type):
-    """The sort key of GPU_TYPE among the types shown (_GPU_MODELS), one without a name last."""
+def gpu_rank(gpu_type):
+    """GPU_TYPE's sort key by its model alone (_GPU_MODELS), one without a name last."""
     return (not gpu_type, *_gpu_rank(gpu_type or ""), gpu_type or "")
+
+
+def gpu_order(gpu_type, order=None):
+    """The sort key of GPU_TYPE in every list of types: as ORDER has them (none given: the
+    site facts' gpu_order, the site's types in slurm_pool_order, cluster_tools.pools), one it
+    does not name after them by its model, one without a name last."""
+    order = list((site.info().get("gpu_order") or ()) if order is None else order)
+    place = order.index(gpu_type) if gpu_type in order else len(order)
+    return (not gpu_type, place, *gpu_rank(gpu_type))
 
 
 # The tiers a QoS is shown by, the first to be served first: a QoS is of the tier its
