@@ -86,6 +86,7 @@ pub(super) fn judge(
     state: &mut State,
     now: f64,
 ) -> Vec<Found> {
+    state.leave_out_gap(now);
     let (low, high) = config.people;
     let people: Vec<&Process> = all
         .values()
