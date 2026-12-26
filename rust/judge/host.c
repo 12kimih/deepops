@@ -1,7 +1,7 @@
 /* A host of the case's own, for programs that act on files: preloaded beside clock.c where a
    case has HOST, whose settings $JUDGE_HOST names, one a line, its words apart by a tab:
 
-     path FROM TO            what is opened or started at FROM, or below it, is at TO instead
+     path FROM TO            what is opened, started or removed at FROM, or below it, is at TO instead
                              (/proc/self/mounts, /etc/login.defs, a command by its whole path)
      owner INODE UID         who owns an inode
      device INODE            the inode is on another filesystem; with MAJ:MIN after it, on
@@ -268,7 +268,8 @@ int symlinkat(const char *text, int fd, const char *to) {
 }
 int unlink(const char *path) {
     OWN(unlink);
-    return event("unlink", path) ? -1 : own(path);
+    char into[PATH_MAX];
+    return event("unlink", path) ? -1 : own(read_at(path, into));
 }
 int rmdir(const char *path) {
     OWN(rmdir);
@@ -276,7 +277,8 @@ int rmdir(const char *path) {
 }
 int unlinkat(int fd, const char *path, int flags) {
     OWN(unlinkat);
-    return event("unlink", path) ? -1 : own(fd, path, flags);
+    char into[PATH_MAX];
+    return event("unlink", path) ? -1 : own(fd, read_at(path, into), flags);
 }
 int rename(const char *from, const char *to) {
     OWN(rename);

@@ -423,7 +423,7 @@ def unpacked(data):
         held = gzip.decompress(data)
     except (OSError, EOFError, zlib.error) as e:
         return f"[judge: no whole gzip file: {e}]\n".encode() + data
-    name = data[10:].split(b"\0")[0] if data[3] & 8 else b""
+    name = data[10:].split(b"\0")[0] if len(data) > 3 and data[3] & 8 else b""
     return f"[gzip {data[:10].hex()} {name!r}]\n".encode() + held
 
 

@@ -15,8 +15,8 @@ use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
 use ct_text::text::{lines, of_file, repr, strip};
 
-/// Seconds the database may take over a statement.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the database may take over a statement.
+pub const TIMEOUT: Duration = Duration::from_secs(30);
 const TABLE: &str = "documents";
 
 /// The state could not be read or written.
@@ -54,6 +54,11 @@ impl Database {
     /// The rows of a statement. It goes on the client's standard input: an argument is bounded,
     /// and any account of the host reads it.
     pub fn run(&self, statement: &str) -> Result<Vec<Vec<String>>, String> {
+        self.run_within(statement, TIMEOUT)
+    }
+
+    /// The same for a caller who has less time than that.
+    pub fn run_within(&self, statement: &str, time: Duration) -> Result<Vec<Vec<String>>, String> {
         let socket = format!("--socket={}", self.socket);
         let argv = [
             "mariadb",
@@ -62,7 +67,7 @@ impl Database {
             &socket,
             &self.name,
         ];
-        let done = Call::new(argv, TIMEOUT)
+        let done = Call::new(argv, time)
             .input(format!("{statement};\n"))
             .check();
         let why = match done {

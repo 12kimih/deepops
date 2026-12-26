@@ -278,6 +278,13 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 Not judged: a live Slurm of thousands of jobs, a shared read's socket that answers, HTTPS and proxies,
 Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 
+Only a run on a live host can show, before its program is switched:
+
+| Package | What |
+|---|---|
+| storage | a quota set on a real filesystem (`setquota`, `xfs_quota`, Storage Scale's commands); a removal on a large tree; the forced command behind a real `sshd` |
+| devices | what `bpftrace` prints and that it lets go of a real kernel (fs_usage, nfsd_usage); real answers of `storcli`, `mmpmon`, `mmdiag`, `nvidia-smi` with its power limits, `dcgmi`; a real BMC's timing; writes the kernel refuses in sysfs, cgroupfs and PCI config space (power_policy, io_fairness, service_budget) |
+
 Written in the shared crates, but not judged and without a test of their own, for `sq` does not use them:
 `ct_state` with a database (its files are judged), `ct_sys::proc::Stream`, `ct_slurm::accounting` and
 `ct_slurm::acting`, and of `ct_site::people` `home_owner` and `all`. The first package that uses one puts
@@ -338,7 +345,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | banner | 110 | usage | render | - | Python |
 | bans | 139 | operations | bot_serve, cli, exits, proc | `tool_modules.py` | Python |
 | blockdev | 70 | base | - | - | ported |
-| bmc_reachability | 161 | devices | cli, config, exits, files, prom | `validate_monitoring.py` | Python |
+| bmc_reachability | 161 | devices | cli, config, exits, files, prom | `validate_monitoring.py` | ported |
 | bot_serve | 136 | storage | exits, proc | - | ported |
 | cards | 356 | notify | earlier_titles, emoji, i18n, rich, rules, site, slack | `terms.py`, `site_facts.py` | Python |
 | cleanup | 361 | base | fstypes, prom | `storage_person.py`, `validate_monitoring.py` | ported |
@@ -346,9 +353,9 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | config | 158 | base | exits | `enforcement.py` | ported |
 | container_conf | 71 | hosts | - | - | Python |
 | container_gc | 430 | hosts | cleanup, cli, config, container_conf, enforcement, exits, files, proc, procfs, prom | `blocks.py` | Python |
-| cpus | 127 | devices | - | `user_environment.py`, `molecule.py`, `test_user_paths.py`, `validate_user_paths.py` | Python |
+| cpus | 127 | devices | - | `user_environment.py`, `molecule.py`, `test_user_paths.py`, `validate_user_paths.py` | ported |
 | dates | 80 | base | i18n | - | ported |
-| dcgm_diag | 137 | devices | cli, exits, proc | - | Python |
+| dcgm_diag | 137 | devices | cli, exits, proc | - | ported |
 | deepops_marks | 49 | hosts | - | `host_audit.py`, `component_record.py`, `marked_file.py` | Python |
 | disk_increase | 261 | storage | bot_serve, config, exits, state | - | ported |
 | disk_quota | 1,195 | storage | cleanup, cli, config, disk_increase, exits, files, proc, prom, sizes, state, storage_scale | `mounts.py`, `sizes.py`, `site_facts.py` | ported |
@@ -366,24 +373,24 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | files | 146 | base | dates, prom | - | ported |
 | forbidden | 138 | hosts | enforcement, procfs, prom | `validate_monitoring.py` | Python |
 | fs_rule | 190 | reports | enforcement, ladder, login_procs, procfs | - | Python |
-| fs_usage | 492 | devices | config, files, io_usage, job_cgroup, nfsd_usage, proc, procfs, prom | - | Python |
+| fs_usage | 492 | devices | config, files, io_usage, job_cgroup, nfsd_usage, proc, procfs, prom | - | ported |
 | fstypes | 60 | base | - | `mounts.py`, `validate_user_paths.py` | ported |
 | gpu_diag_idle | 727 | operations | cli, config, dates, exits, files, prom, slurm, vocab | - | Python |
 | gpu_live | 106 | base | prometheus | - | ported |
 | gpu_usage | 348 | usage | cli, exits, prometheus, render, rules, site, slurm, usage, usage_report | - | Python |
-| gres_topology | 276 | devices | exits, slurm | `slurm_gres.py` | Python |
+| gres_topology | 276 | devices | exits, slurm | `slurm_gres.py` | ported |
 | home_links | 296 | storage | accounts, cleanup, cli, config, exits, files, fstypes, proc | `validate_user_paths.py` | Python |
 | host_audit | 827 | hosts | deepops_marks, dpkg_status, package_files | `host_audit.py`, `component_record.py`, `stale_files.py` | Python |
 | host_drift | 337 | hosts | cli, config, exits, files, host_audit, package_files, proc, prom | `host_audit.py` | Python |
 | host_evidence | 1,195 | hosts | accounts, cli, config, dates, docker_containers, enforcement, exits, files, forbidden, gres_topology, job_cgroup, login_leftovers, login_load, proc, procfs, prom, unit_guard | - | Python |
 | i18n | 216 | base | - | `site_facts.py` | ported |
-| io_fairness | 168 | devices | blockdev, config, files, prom | `io_fairness.py` | Python |
+| io_fairness | 168 | devices | blockdev, config, files, prom | `io_fairness.py` | ported |
 | io_load | 238 | usage | cli, disk_report, exits, io_report, render, rules, slurm, usage | `storage_person.py` | Python |
 | io_report | 358 | usage | disk_report, enforcement, i18n, render, slack, vocab | `nfs_stalls.py` | Python |
-| io_usage | 539 | devices | blockdev, config, files, job_cgroup, proc, procfs, prom | - | Python |
+| io_usage | 539 | devices | blockdev, config, files, job_cgroup, proc, procfs, prom | - | ported |
 | job_cgroup | 149 | base | procfs | - | ported |
 | job_notice | 231 | notify | config, files, notices, render, slack, slurm, vocab | - | Python |
-| journald | 85 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | Python |
+| journald | 85 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | ported |
 | ladder | 121 | reports | slurm, vocab | - | Python |
 | ldap_backup | 260 | operations | config, proc, slurm_backup | - | Python |
 | ldap_replication | 87 | operations | config, files, proc, prom | - | Python |
@@ -391,16 +398,16 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | login_leftovers | 567 | hosts | config, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom | `people.py` | Python |
 | login_load | 286 | hosts | config, enforcement, files, forbidden, job_cgroup, login_leftovers, procfs, prom, slurm | - | Python |
 | login_procs | 254 | hosts | blockdev, forbidden, job_cgroup, procfs | - | Python |
-| login_reserve | 206 | devices | cli, exits, files, proc, service_budget, sizes | `slurm_conf.py` | Python |
+| login_reserve | 206 | devices | cli, exits, files, proc, service_budget, sizes | `slurm_conf.py` | ported |
 | login_usage | 44 | usage | cli, rules, usage | - | Python |
 | logins | 117 | storage | - | - | Python |
 | mail | 65 | notify | config | - | Python |
 | maintenance_window | 1,689 | operations | accounts, cards, cli, config, dates, enforcement, exits, files, i18n, job_cgroup, move_to_owners, notices, private_dirs, proc, prom, rich, slack, slurm, vocab | `maintenance_window.py` | Python |
 | mariadb | 30 | base | proc | - | ported |
-| metrics | 261 | devices | cli, exits, files, gres_topology, prom, site, slurm, vocab | `slurm_gpu_allocation.py`, `validate_monitoring.py` | Python |
+| metrics | 261 | devices | cli, exits, files, gres_topology, prom, site, slurm, vocab | `slurm_gpu_allocation.py`, `validate_monitoring.py` | ported |
 | move_to_owners | 225 | storage | cli, config, exits, files, logins | - | Python |
 | neighbour_metrics | 167 | hosts | cli, config, exits, files, proc, prom | - | Python |
-| nfsd_usage | 220 | devices | config, files, proc, prom | - | Python |
+| nfsd_usage | 220 | devices | config, files, proc, prom | - | ported |
 | node_recovery | 411 | operations | cli, config, enforcement, exits, files, proc, prom, slurm, vocab | - | Python |
 | notices | 170 | notify | config, slack | `blocks.py`, `site_facts.py` | Python |
 | package_copies | 68 | hosts | cli, host_audit, package_files | - | Python |
@@ -408,23 +415,23 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | package_mirror | 287 | operations | cli, config, dates, exits, files, proc, prom | - | Python |
 | people_renumber | 586 | storage | cleanup, cli, config, exits, files, procfs | - | Python |
 | person_alerts | 443 | usage | disk_report, enforcement, i18n, io_report, render, rules, slack, vocab | `site_facts.py` | Python |
-| pin_watch | 109 | devices | files, prom | - | Python |
-| power_policy | 381 | devices | config, files, proc, prom | - | Python |
+| pin_watch | 109 | devices | files, prom | - | ported |
+| power_policy | 381 | devices | config, files, proc, prom | - | ported |
 | private_dirs | 440 | storage | accounts, cleanup, cli, config, exits, files, proc | - | Python |
 | proc | 164 | base | - | `deepops_doctor.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_finetune.py`, `validate_k8s.py`, `validate_runai.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
 | procfs | 50 | base | - | - | ported |
 | prom | 63 | base | - | `raid.py`, `user_paths_record.py` | ported |
 | prometheus | 71 | base | exits, render | `job_qos_history.py`, `validate_monitoring.py`, `validate_user_paths.py` | ported |
 | qos | 589 | usage | cli, config, render, rules, site, slurm, vocab | - | Python |
-| raid_metrics | 417 | devices | cli, config, exits, files, prom, storcli | `raid.py` | Python |
-| raid_policy | 475 | devices | cli, config, exits, raid_metrics, storcli | - | Python |
+| raid_metrics | 417 | devices | cli, config, exits, files, prom, storcli | `raid.py` | ported |
+| raid_policy | 475 | devices | cli, config, exits, raid_metrics, storcli | - | ported |
 | record_archive | 215 | reports | cleanup, config, dates, files | - | Python |
 | render | 834 | base | i18n | `blocks.py` | ported |
 | rich | 618 | notify | - | `notices.py` | Python |
 | rolling_updates | 526 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | Python |
 | rules | 1,206 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | Python |
 | scratch_space | 1,341 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | ported |
-| service_budget | 135 | devices | cli, exits, proc | - | Python |
+| service_budget | 135 | devices | cli, exits, proc | - | ported |
 | shadow_mirror | 123 | operations | config, proc | `directory.py` | Python |
 | shared_data | 836 | storage | bot_serve, cleanup, cli, config, enforcement, exits, files, logins, proc, prom, prometheus, shared_data_adopt | `shared-data-watch.py` | Python |
 | shared_data_adopt | 507 | storage | exits, files | `data_manifest.py` | Python |
@@ -441,18 +448,18 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | state | 202 | base | config, exits, mariadb | - | ported |
 | status_mail | 303 | reports | config, files, mail, prometheus, site | - | Python |
 | storage_scale | 101 | storage | - | `storage_scale.py` | ported |
-| storcli | 102 | devices | exits, proc | - | Python |
+| storcli | 102 | devices | exits, proc | - | ported |
 | submit_holds | 186 | usage | cli, config, dates, disk_report, exits, files, prom, prometheus | `site_facts.py` | Python |
 | submit_usage | 66 | usage | cli, rules, slurm, usage | - | Python |
-| tls_expiry | 162 | devices | files, prom | - | Python |
-| tmpfiles_age | 152 | devices | cleanup, prom | - | Python |
+| tls_expiry | 162 | devices | files, prom | - | ported |
+| tmpfiles_age | 152 | devices | cleanup, prom | - | ported |
 | unit_guard | 250 | hosts | - | `unit_guard.py` | Python |
 | units_kept | 116 | hosts | exits, files, proc, unit_guard | - | Python |
 | unix_http | 51 | hosts | - | - | Python |
 | usage | 240 | usage | cli, config, exits, prometheus, render, rules, site | - | Python |
 | usage_bill | 531 | reports | accounting, config, dates, energy_ledger, files, mail, site, slurm, xlsx | - | Python |
 | usage_report | 2,735 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | Python |
-| user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | Python |
+| user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | ported |
 | user_quota | 52 | usage | - | - | Python |
 | vocab | 468 | base | - | `slurm_node.py`, `site_facts.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_slurm.py` | ported |
 | xlsx | 132 | reports | - | - | Python |
