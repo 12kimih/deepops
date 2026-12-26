@@ -4,7 +4,7 @@ Scale's programs as stand-ins, and the counters an earlier run left."""
 import json
 import random
 
-from devices import ENV, answers, broken_configs, config, failing_writes
+from devices import ENV, NAMES, answers, broken_configs, config, failing_writes
 from judge import NOW, Case
 
 SCOPE = "/system.slice/slurmstepd.scope"
@@ -151,9 +151,11 @@ def cases():
         prepare=lambda top: (top / "proc/11/io").chmod(0),
     )
     add("a name with parentheses", task(10, 7, comm="a) b (c) 1 2", rchar=3, start=555))
-    # The kernel keeps 15 bytes of a name, and cuts one in Korean inside a character.
-    cut = "Name:\t학습작업시".encode()[:-1] + b"\nPPid:\t1\nUid:\t1001\n"
-    add("a name cut inside a character", {**job, "proc/10/status": cut}, uncaught="io-usage")
+    for name, comm in NAMES.items():
+        named = {k: v.encode().replace(b"python", comm) for k, v in task(10, 7, rchar=3, start=555).items()}
+        add(f"a name {name}", named)
+        login = process(10, "/user.slice/user-1001.slice/session-1.scope", rchar=3)
+        add(f"a login's name {name}", {k: v.encode().replace(b"python", comm) for k, v in login.items()})
     add("fewer counts", {**job, "proc/10/io": "rchar: 5\nodd line\nwchar:7\nread_bytes: 0\n"})
     add("more cancelled than written", task(10, 7, write_bytes=5, cancelled_write_bytes=9))
     add("large counts", task(10, 7, rchar=2**62, wchar=2**53 + 1), task(11, 7, rchar=2**60))
@@ -441,6 +443,8 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
+    ("procfs", '(text or "").split("\\n")', '(text or "").splitlines()'),
+    ("procfs", '.decode("utf-8", "replace")', '.decode("utf-8")'),
     ("io_usage", 'and kept[PPID] not in live_pids:', "and True:"),
     ("io_usage", "said.get(name, 0))", "0)"),
     ("io_usage", "max(int(fields.get(\"write_bytes\", 0)) - int(fields.get(\"cancelled_write_bytes\", 0)), 0)", "int(fields.get(\"write_bytes\", 0)) - int(fields.get(\"cancelled_write_bytes\", 0))"),

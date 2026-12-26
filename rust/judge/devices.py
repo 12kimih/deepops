@@ -40,6 +40,15 @@ def quoted(text):
     return "'" + str(text).replace("'", "'\\''") + "'"
 
 
+# Names a process gives itself: the kernel keeps 15 bytes, which end inside a Korean letter
+# here, and lets anything but a newline through to status, a vertical tab among them.
+NAMES = {
+    "cut inside a letter": "x학습작업시작".encode()[:15],
+    "that looks like another line": b"x\vUid:\t0",
+    "of a separator and a line's words": "x\x1cUid:\t0\x85".encode(),
+}
+
+
 def config(**keys):
     return {"config.json": json.dumps(keys, ensure_ascii=False)}
 

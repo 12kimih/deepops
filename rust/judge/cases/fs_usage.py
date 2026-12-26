@@ -5,7 +5,7 @@ import json
 import random
 import re
 
-from devices import ENV, STOPPED, answers, broken_configs, config, failing_writes, probe
+from devices import ENV, NAMES, STOPPED, answers, broken_configs, config, failing_writes, probe
 from judge import NOW, Case
 
 SCOPE = "system.slice/slurmstepd.scope"
@@ -139,6 +139,13 @@ def cases():
     add("two prints", two)
     add("stopped by the service manager", two, end=STOPPED)
     add("silent for too long", [(30, rows())], end="pause 1500", keys={"stall_seconds": 1})
+    for name, comm in NAMES.items():
+
+        def named(top, comm=comm):
+            for path in (top / "proc").glob("*/status"):
+                path.write_bytes(path.read_bytes().replace(b"x", comm, 1))
+
+        add(f"processes with a name {name}", two, prepare=named)
     add("no print at all", [])
     add("killed", [(30, rows())], end="kill -9 $$")
     add("no bpftrace", two, keys={"bpftrace": "/none/bpftrace"}, uncaught="fs-usage")
@@ -299,6 +306,8 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
+    ("procfs", '(text or "").split("\\n")', '(text or "").splitlines()'),
+    ("procfs", '.decode("utf-8", "replace")', '.decode("utf-8")'),
     ("fs_usage", "RESTART_AT = 0.75", "RESTART_AT = 0.7"),
     ("fs_usage", 'if dev not in out or (root == "/" and out[dev][2] != "/"):', "if dev not in out:"),
     ("fs_usage", 'replace("\\\\040", " ")', 'replace("\\\\041", " ")'),

@@ -25,10 +25,9 @@ use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{Style, dumps};
-use ct_text::text::of_file;
 
 use crate::accounts::Logins;
-use crate::said::{died, unforeseen};
+use crate::said::unforeseen;
 use carry::Kept;
 use text::Measured;
 
@@ -108,17 +107,6 @@ impl Config {
     }
 }
 
-/// The text of a file of /proc or of a cgroup; None for one that went meanwhile.
-fn read(path: &Path) -> Result<Option<String>, Failure> {
-    let Ok(bytes) = fs::read(path) else {
-        return Ok(None);
-    };
-    // BUG(port): a program whose name is no UTF-8 fails the run for the whole node.
-    of_file(bytes)
-        .map(Some)
-        .map_err(|error| died(NAME, &error.to_string()))
-}
-
 fn run(config: &Config) -> Result<u8, Failure> {
     let cgroup_root = Path::new(&config.cgroup_root);
     let sys = Path::new(&config.sys_root);
@@ -134,10 +122,10 @@ fn run(config: &Config) -> Result<u8, Failure> {
     let (counted, kept) = carry::carry(live, &kept, pids.as_ref());
     let disks = cgroups::device_mounts(&config.mounts, sys);
     let measured = Measured {
-        logins: cgroups::logins(cgroup_root, sys)?,
-        pressure: cgroups::pressure(cgroup_root, &config.slices)?,
-        local: cgroups::jobs(cgroup_root, sys, &counted)?,
-        services: cgroups::services(cgroup_root, sys, &disks)?,
+        logins: cgroups::logins(cgroup_root, sys),
+        pressure: cgroups::pressure(cgroup_root, &config.slices),
+        local: cgroups::jobs(cgroup_root, sys, &counted),
+        services: cgroups::services(cgroup_root, sys, &disks),
         filesystems: scale::filesystems(&config.mmpmon)?,
         waiters: scale::waiters(&config.mmdiag)?,
         counted,

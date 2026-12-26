@@ -10,8 +10,8 @@ use std::time::Duration;
 use ct_slurm::cgroup::scopes;
 use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, outcome};
-use ct_sys::{output, signals};
-use ct_text::text::{lines, of_file, strip, words};
+use ct_sys::{output, procfs, signals};
+use ct_text::text::{lines, strip, words};
 use indexmap::IndexMap;
 
 use super::NAME;
@@ -89,10 +89,8 @@ impl Host {
 
     /// Whose a process is; None for one that went.
     pub(super) fn owner(&self, pid: &str) -> Option<u32> {
-        let bytes = fs::read(Path::new(&self.proc_root).join(pid).join("status")).ok()?;
-        let text = of_file(bytes).ok()?;
-        let line = text.split('\n').find(|line| line.starts_with("Uid:"))?;
-        words(line).get(1)?.parse().ok()
+        let status = procfs::read(&Path::new(&self.proc_root).join(pid).join("status"))?;
+        procfs::uid(&status)?.try_into().ok()
     }
 
     /// The account and the partition of each of the jobs squeue knows; its failure is said.

@@ -5,11 +5,10 @@ use std::path::Path;
 
 use ct_slurm::cgroup::{Place, classify, job_path, owner};
 use ct_sys::exits::Failure;
+use ct_sys::procfs::{self, field, read};
 use ct_text::number::parse_int;
-use ct_text::text::{all_digits, lines, strip, words};
+use ct_text::text::{all_digits, words};
 use indexmap::IndexMap;
-
-use super::read;
 
 /// How many figures a process has.
 pub(super) const FIGURES: usize = 6;
@@ -65,52 +64,32 @@ fn login_slice(text: &str) -> Option<&str> {
     })
 }
 
-/// The value of a "name: value" line, the last of its name.
-fn value<'t>(text: &'t str, name: &str) -> Option<&'t str> {
-    let pairs = lines(text).into_iter().rev();
-    let mut found = pairs.filter_map(|line| line.split_once(':'));
-    found.find(|(own, _)| *own == name).map(|(_, value)| value)
-}
-
 /// A process in a job or a login; None for one in neither, or that went meanwhile.
-fn process(directory: &Path, pid: &str) -> Result<Option<Found>, Failure> {
-    let Some(cgroup) = read(&directory.join("cgroup"))? else {
-        return Ok(None);
-    };
+fn process(directory: &Path, pid: &str) -> Option<Found> {
+    let cgroup = read(&directory.join("cgroup"))?;
     let (group, is_login) = match classify(&cgroup) {
-        Place::Job(jobs) => match jobs.into_iter().next() {
-            Some(job) => (job, false),
-            None => return Ok(None),
-        },
-        Place::Outside => match login_slice(&cgroup) {
-            Some(slice) => (slice.to_owned(), true),
-            None => return Ok(None),
-        },
-        Place::Slurm | Place::Unreadable => return Ok(None),
+        Place::Job(jobs) => (jobs.into_iter().next()?, false),
+        Place::Outside => (login_slice(&cgroup)?.to_owned(), true),
+        Place::Slurm | Place::Unreadable => return None,
     };
     let io = read(&directory.join("io"))?;
     let status = read(&directory.join("status"))?;
     let stat = read(&directory.join("stat"))?;
-    let (Some(io), Some(status), Some(stat)) = (io, status, stat) else {
-        return Ok(None);
-    };
-    let count = |name| value(&io, name).and_then(parse_int).unwrap_or(0);
+    let count = |name| field(&io, name).and_then(parse_int).unwrap_or(0);
     // A page dirtied, then truncated or deleted before it was written back, reached no disk.
     let written = (count("write_bytes") - count("cancelled_write_bytes")).max(0);
-    let uid = value(&status, "Uid").and_then(|uids| words(uids).first()?.parse().ok());
+    let uid = procfs::uid(&status).and_then(|uid| uid.try_into().ok());
     // Field 22, counted after the command's name, which may hold spaces and parentheses.
     let after = stat.rsplit(')').next().unwrap_or_default();
-    let Some(start) = words(after).get(19).map(|&start| start.to_owned()) else {
-        return Ok(None);
-    };
-    Ok(Some(Found {
+    let start = words(after).get(19).copied()?;
+    Some(Found {
         group,
         is_login,
         path: job_path(&cgroup),
         uid: uid.unwrap_or(0),
         process: Process {
             key: format!("{pid}:{start}"),
-            parent: strip(value(&status, "PPid").unwrap_or("0")).to_owned(),
+            parent: field(&status, "PPid").unwrap_or("0").to_owned(),
             figures: [
                 count("rchar"),
                 count("wchar"),
@@ -120,7 +99,7 @@ fn process(directory: &Path, pid: &str) -> Result<Option<Found>, Failure> {
                 written,
             ],
         },
-    }))
+    })
 }
 
 /// Every job's and every login's processes, by the job's cgroup or the login's slice, in the
@@ -133,7 +112,7 @@ pub(super) fn all(root: &Path) -> Result<IndexMap<String, Group>, Failure> {
         let Some(pid) = name.to_str().filter(|name| all_digits(name)) else {
             continue;
         };
-        let Some(found) = process(&root.join(pid), pid)? else {
+        let Some(found) = process(&root.join(pid), pid) else {
             continue;
         };
         let (group, uids) = groups.entry(found.group).or_default();
