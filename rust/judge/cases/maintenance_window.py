@@ -83,6 +83,7 @@ elif word == "sshd": print("".join(f"listenaddress {x}\n" for x in w["listens"])
 elif word == "failed": print("failed" if any(f"user@{u}." in a[-1] for u in w["failed"]) else "active"); save(); sys.exit(0 if any(f"user@{u}." in a[-1] for u in w["failed"]) else 1)
 elif word == "runuser": sys.exit(int(any(login in a for login in w["unreadable"])))
 save()
+if fate.startswith("takes "): open("now", "w").write(str(now + int(fate.split()[1])))
 if fate == "killed after": os.kill(os.getppid(), signal.SIGKILL)
 if fate == "taken in silence": print(f"{a[0]}: error: no answer", file=sys.stderr); sys.exit(1)
 """  # noqa: E501
@@ -202,7 +203,7 @@ AFTER = ((LONG - 60, None), (LONG, None), (LONG + 60, None), (LONG + DAY, None))
 
 def lives(c):
     jobs = (job(1), job(2, "user2"), job(3, "user2", AT - HOUR), job(4, "user3", None, cwd="{dir}/data/set/run"), job(5, "user1", AT + DAY, out="{dir}/data/notes"), job(6, "user1", state="PENDING"), job(7, "user3", state="PENDING", command="{dir}/data/set/x.sh"),
-            job(8, "user2", state="SUSPENDED"), job(9, "nobody"), job(10, "user1", array=10, task=3), job(11, "user3", AT - 60, cwd="{dir}/data/set"))  # fmt: skip
+            job(8, "user2", state="SUSPENDED"), job(9, "nobody"), job(10, "user1", array=10, task=3), job(11, "user3", AT - 60, cwd="{dir}/data/set"), job(12, "user3", AT), job(13, "user2", AT + 1))  # fmt: skip
     works = {"a move": [move()], "by hand": [HAND], "a move, then by hand": [move(), HAND], "two moves": [move(), move(source="{dir}/other")], "nothing": []}  # fmt: skip
     for name, own in works.items():
         cfg = config(*own)
@@ -299,6 +300,19 @@ def hindered(c):
             for at, words in {60: "goes on", LONG + DAY: "is back days later"}.items():
                 state = {"phase": "idle", **cut, "confirmed": given(config(*own))}
                 c.rounds(f"{name}: cut short at {', '.join(cut)} {cut.get('phase', '')}, {words}", [(at, None), (at + 60, None), (at + 120, None, "works"), (at + 180, None)], config(*own), state=state, live=c.world(*jobs))  # fmt: skip
+
+
+def slow(c):
+    """A call so slow that the window is over once it answers: each step asks again."""
+    for name, own in {"a move": [move()], "by hand": [HAND], "two moves": [move(), move(source="{dir}/other")]}.items():  # fmt: skip
+        for word, calls in {"resv": 5, "jobs": 4, "mark": 2, "scancel": 1}.items():
+            for nth in range(1, calls + 1):
+                late = {word: [""] * (nth - 1) + [f"takes {LONG}"]}
+                c.rounds(f"{name}: {word}, call {nth}, takes the whole window", [GO, (0, {"opts": late}), (LONG + 60, None), (LONG + 120, None)], config(*own), live=c.world(job(1, cwd="{dir}/data/set"), job(2, "user2", cwd="{dir}/data")), files={"other/b": "b"})  # fmt: skip
+    later = config(HAND, end="2026-12-30T19:00")
+    c.rounds("a later end confirmed once the one before is past", [GO, (0, None), (HOUR, later), (LONG + 60, None, "confirm"), (LONG + 90, None)])  # fmt: skip
+    told = {"phase": "running", "confirmed": given(config(HAND)), "told": {f"{START}|cancelled|user1": AT}}
+    c.rounds("a start cut short once people were told", [(60, None), (120, None)], state=told, live=c.world(job(1), job(2, "user2")))  # fmt: skip
 
 
 def held(c):
@@ -476,7 +490,20 @@ def made_up(c):
 
 def cases():
     c = Cases()
-    for part in (lives, without, changed, hindered, held, moves, told, states, words, switched, made_up):
+    for part in (
+        lives,
+        without,
+        changed,
+        hindered,
+        slow,
+        held,
+        moves,
+        told,
+        states,
+        words,
+        switched,
+        made_up,
+    ):
         part(c)
     return c.out
 
