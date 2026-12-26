@@ -1,6 +1,7 @@
 //! What a window says in Slack: a line in the status channel, a call to the administrators, and a
 //! message to each person whose jobs it takes. A window never fails for it.
 
+use std::collections::HashSet;
 use std::fs;
 
 use ct_notify::cards;
@@ -248,12 +249,11 @@ impl Run<'_> {
             messages.insert(key, (login.to_owned(), about, text));
         };
         // What a work tells of its own jobs says their cancel too: one fact, told once.
-        let mut spoken: Vec<(String, String)> = Vec::new();
+        let mut spoken: HashSet<String> = HashSet::new();
         for work in &self.config.works {
             for told in work.tells(self, &jobs) {
                 add(&told.user, &MOVE, told.text);
-                let jobs = told.jobs.into_iter();
-                spoken.extend(jobs.map(|id| (told.user.clone(), id)));
+                spoken.extend(told.jobs);
             }
         }
         let mut owners: Vec<_> = affected(&jobs, &self.need(), self.start)
@@ -261,8 +261,7 @@ impl Run<'_> {
             .collect();
         owners.sort_unstable();
         for (login, ids) in owners {
-            let of_work = |id: &String| spoken.iter().any(|(own, job)| own == login && job == id);
-            let left = in_order(ids.into_iter().filter(|id| !of_work(id)));
+            let left = in_order(ids.into_iter().filter(|id| !spoken.contains(id)));
             if !left.is_empty() {
                 let text = text::notice(self.start, self.stated_end(), &left);
                 add(login, &CANCEL, text);

@@ -1,6 +1,9 @@
 //! What a window asks of Slurm: its jobs read and cancelled, and the reservation that keeps the
 //! cluster closed moved and removed.
 
+use std::collections::HashSet;
+use std::time::Duration;
+
 use ct_slurm::acting::On;
 use ct_slurm::states::rule_cancel_comment;
 use ct_slurm::{Kind, acting};
@@ -8,7 +11,6 @@ use ct_sys::exits::Failure;
 use ct_sys::proc::Done;
 use ct_sys::signals;
 use ct_text::text::{lines, strip, words};
-use std::time::Duration;
 
 use super::host;
 use super::jobs::{Job, Need, by_owner, covered, in_order};
@@ -115,9 +117,10 @@ impl Run<'_> {
 
     fn wait_for(&mut self, ids: &[String]) -> Result<(), Failure> {
         let until = Moment::now().plus(self.config.job_wait);
+        let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
         while Moment::now() < until {
             let left = self.jobs()?;
-            let going = |job: &Job| job.is_running() && ids.contains(&job.id);
+            let going = |job: &Job| job.is_running() && ids.contains(job.id.as_str());
             if left.is_some_and(|left| !left.iter().any(going)) {
                 return Ok(());
             }

@@ -33,6 +33,7 @@ mod metrics;
 mod probe;
 mod state;
 
+use std::collections::HashSet;
 use std::process::ExitCode;
 
 use ct_cli::run_main;
@@ -120,9 +121,8 @@ fn run(config: &Config, mode: Run) -> Result<(), Failure> {
         .map(|record| Node::of(&record))
         .collect();
     // A node gone from Slurm (renamed, removed) or from the targets is forgotten.
-    kept.retain(|name, _| {
-        config.targets.contains_key(name) && nodes.iter().any(|node| node.name == *name)
-    });
+    let there: HashSet<&str> = nodes.iter().map(|node| node.name.as_str()).collect();
+    kept.retain(|name, _| config.targets.contains_key(name) && there.contains(name.as_str()));
     let found = look::look(&nodes, &mut kept, config, now)?;
     act::act(found, &nodes, &mut kept, config, now, mode)?;
     if mode == Run::Real {
