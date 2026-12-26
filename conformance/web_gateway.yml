@@ -17,6 +17,7 @@ upstreams:
       - {url: https://nginx.org/en/docs/http/websocket.html, title: WebSocket proxying, read: 2026-12-13}
       - {url: https://nginx.org/en/docs/http/ngx_http_acme_module.html, title: Module ngx_http_acme_module, read: 2026-12-13}
       - {url: https://github.com/nginx/nginx-acme/blob/v0.4.2/README.md, title: nginx-acme 0.4.2 README, read: 2026-12-13}
+      - {url: https://github.com/nginx/nginx-acme/blob/v0.4.2/src/state/certificate.rs, title: nginx-acme 0.4.2 certificate state, read: 2026-12-26}
       - {url: https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability, title: 6-day and IP Address Certificates are Generally Available, read: 2026-12-13}
       - {url: https://www.rfc-editor.org/rfc/rfc8738, title: "RFC 8738: ACME IP Identifier Validation Extension", read: 2026-12-13}
       - {url: https://www.rfc-editor.org/rfc/rfc6066#section-3, title: "RFC 6066 section 3: Server Name Indication", read: 2026-12-13}
@@ -30,6 +31,11 @@ upstreams:
         text: 'The module is loaded (load_module, main context) and its issuer keeps state_path so restarts do not ask again; acme_certificate in the server with $acme_certificate and $acme_certificate_key; http-01 needs a listener on port 80; profile with require for the IP profile; a resolver is needed for the ACME server.'
         source: https://nginx.org/en/docs/http/ngx_http_acme_module.html
         code: [roles/nginx/tasks/main.yml#Load the modules, roles/web_gateway/templates/deepops-web-gateway.conf.j2#acme_issuer, roles/web_gateway/vars/main.yml#web_gateway_acme_state]
+        verdict: conforms
+      - id: acme-renewal
+        text: 'The module renews a certificate of more than ten days at two thirds of its lifetime and a shorter one at half (renewal_window_from_validity: "lifetime * 2 / 3", "lifetime / 2", each with 2 % of jitter), unless the ACME server names a window of its own (ARI); a failed renewal is tried again after a minute, ten, a hundred, then daily. So one with a quarter of its life left missed its renewal: what the expiry alert counts from.'
+        source: https://github.com/nginx/nginx-acme/blob/v0.4.2/src/state/certificate.rs
+        code: [roles/prometheus/files/rules/deadlines.yml]
         verdict: conforms
       - id: ip-certificate
         text: 'Let''s Encrypt issues an IP address certificate only on its shortlived profile (160 hours), validated by http-01 or tls-alpn-01 (RFC 8738); a client sends no server name for an address (RFC 6066), so the gateway reached by address is the port''s default server.'
