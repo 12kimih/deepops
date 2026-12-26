@@ -8,8 +8,9 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ct_sys::exits::Failure;
+use ct_sys::exits::{Failure, reason};
 use ct_sys::files::{self, Held};
+use ct_sys::output;
 
 use super::Error;
 use crate::folders;
@@ -17,11 +18,56 @@ use crate::folders;
 /// How long either waits for the other: the longest a unit of theirs runs.
 const LOCK_WAIT: Duration = Duration::from_hours(6);
 
-/// Holds the one lock the backup and the restore test share, until it is dropped. The directory it is in is made, private.
-pub(crate) fn locked(work: &Path) -> Result<Held, Error> {
+/// Holds the one lock the backup and the restore test share, until it is dropped. The directory it
+/// is in is made, private.
+fn locked(work: &Path) -> Result<Held, Error> {
     folders::make(work, 0o700)?;
     let lock = work.join("lock");
     Ok(files::alone_by(&lock, &lock, "backup", LOCK_WAIT)?)
+}
+
+/// What the directory of a run in the work directory begins with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Command {
+    Backup,
+    Restore,
+}
+
+impl Command {
+    const ALL: [Command; 2] = [Command::Backup, Command::Restore];
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Command::Backup => "backup-",
+            Command::Restore => "restore-",
+        }
+    }
+}
+
+/// An empty directory for a run, gone after it, and the lock it is held under. Those of earlier
+/// runs go first: under the lock no run has one, so each is of a run that was killed or cut off
+/// by a reboot, with a whole dump of the database in it.
+pub(crate) fn workspace(work: &Path, command: Command) -> Result<(Held, Temporary), Error> {
+    let turn = locked(work)?;
+    let failed = |error| Error::file(work, error);
+    for entry in fs::read_dir(work).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let name = entry.file_name();
+        let left = Command::ALL
+            .iter()
+            .any(|own| name.as_encoded_bytes().starts_with(own.prefix().as_bytes()));
+        if left && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let path = entry.path();
+            if let Err(error) = fs::remove_dir_all(&path) {
+                output::say(&format!(
+                    "{}: left by an earlier run and not removed: {}",
+                    path.display(),
+                    reason(&error)
+                ));
+            }
+        }
+    }
+    Ok((turn, Temporary::make(work, command.prefix())?))
 }
 
 /// A private directory of a name nobody can guess, removed with all in it when this goes.
@@ -81,8 +127,6 @@ fn made_up() -> String {
         .collect()
 }
 
-// BUG(port): a run that a signal other than Ctrl-C ends, or a reboot, leaves its directory, whole
-// dumps in it, and no later run removes it, though the lock says that nobody works there.
 impl Drop for Temporary {
     fn drop(&mut self) {
         // What stays behind is private, under a name of its own and in no other run's way.

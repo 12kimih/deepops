@@ -27,7 +27,7 @@ use ct_sys::proc::{Failed, How};
 
 use crate::ended::words;
 
-pub(crate) use work::{Temporary, locked};
+pub(crate) use work::Temporary;
 
 /// The list of a set's checksums, in sha256sum's form.
 pub(crate) const SUMS_FILE: &str = "SHA256SUMS";
