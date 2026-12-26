@@ -5469,6 +5469,8 @@ tests:
         values: '1x10'
       - series: 'node_recovery_status{host="m", instance="m:9100", node="n7", status="answers"}'
         values: '1x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n8", status="unasked"}'
+        values: '1x10'
       - series: 'node_recovery_last_success_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0x20'
     alert_rule_test:
@@ -5517,6 +5519,18 @@ tests:
               dashboard: "d/node-exporter-hosts?var-nodename=n5&"
               summary: "node-recovery would power-cycle n5: Slurm has it not responding and its operating system does not answer"
               description: "node-recovery runs on report (node_recovery_mode): nothing was cycled. Cycle it by hand with playbooks/utilities/power.yml, or set node_recovery_mode to enforce."
+      - eval_time: 4m
+        alertname: NodeRecoveryUnasked
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: NodeRecoveryUnasked
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", node: n8, status: unasked}
+            exp_annotations:
+              evidence: "Not responding since: no data. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n8&"
+              summary: "node-recovery cannot tell whether n8 is alive: its ping could not ask, so it is left alone"
+              description: "`journalctl -u node-recovery` on m has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC."
       - eval_time: 4m
         alertname: NodeRecoveryBmcFailed
         exp_alerts: []
