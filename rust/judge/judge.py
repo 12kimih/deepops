@@ -38,6 +38,7 @@ import gzip
 import hashlib
 import importlib
 import io
+import multiprocessing
 import os
 import pty
 import re
@@ -205,6 +206,7 @@ class Runner:
         self.python, self.binary = python, binary
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
+        self.part = ""  # what the directories of its cases begin with, each right below TOP (world.py)
         self.clock, self.host = self.top / "clock.so", self.top / "host.so"
         self.lib = package_copy(self.top / "package")
         self.compile(self.lib)
@@ -601,7 +603,9 @@ def every(runner, cases, jobs, ours, theirs, *, quiet=None, enough=None):
     results = []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         waiting = {
-            pool.submit(judge, runner, case, runner.top / f"case{i}", ours(case), theirs(case), quiet): case
+            pool.submit(
+                judge, runner, case, runner.top / f"{runner.part}case{i}", ours(case), theirs(case), quiet
+            ): case
             for i, case in enumerate(cases)
         }
         for done in concurrent.futures.as_completed(waiting):
@@ -613,13 +617,82 @@ def every(runner, cases, jobs, ours, theirs, *, quiet=None, enough=None):
     return results
 
 
-def programs(names):
-    """{program: its case module} of NAMES, or of every one there is."""
+# How many cases one process of the judge keeps going: what it does of its own for them, the
+# making and reading of trees and the comparing, is Python's, one thread at a time.
+EACH = 8
+
+
+def in_parts(runner, load, jobs, ours, theirs):
+    """What every() gives for the cases of LOAD(part, of), the quiet ones, and how often each kind
+    of HOST's settings was met: by processes that each run the part of so many that LOAD gives them
+    with how many cases there are in all. The cases are made, their modules imported, after the
+    fork: a server among them is a thread, which no fork takes along, and a directory one makes
+    for itself must be no other's."""
+    of = max(1, jobs // EACH)
+    fork, parts = multiprocessing.get_context("fork"), []
+    sys.stdout.flush()
+    for part in range(of):
+        got, given = fork.Pipe(duplex=False)
+        share = jobs // of + (part < jobs % of)
+        process = fork.Process(target=one_part, args=(given, runner, load, share, ours, theirs, part, of), daemon=True)  # fmt: skip
+        process.start()
+        given.close()
+        parts.append((process, got))
+    results, quiet, made_up, counts = [], [], Counter(), set()
+    for process, got in parts:
+        try:
+            said = got.recv()
+        except EOFError:
+            process.join()
+            sys.exit(f"judge: a part of the run died with {process.exitcode}: nothing is judged")
+        if isinstance(said, str):
+            sys.exit(said)
+        count, some, still, met = said
+        counts.add(count)
+        results += some
+        quiet += still
+        made_up += met
+    if counts != {len(results)}:
+        sys.exit(f"judge: {len(results)} cases run of {sorted(counts)}: nothing is judged")
+    return results, quiet, made_up
+
+
+def one_part(given, runner, load, jobs, ours, theirs, part, of):
+    """One process's part of a run, sent to the one that started it: a text where there is no run."""
+
+    def told(case):
+        """CASE as far as a result shows it: what makes its files need not pass between processes."""
+        return dataclasses.replace(case, files={}, prepare=None, host=None, paths={}, server=None)
+
+    # What a module of cases makes for itself goes with the runner's directory: a process that
+    # was forked removes nothing at its end.
+    runner.part = f"p{part}"
+    tempfile.tempdir = str(runner.top / runner.part)
+    os.mkdir(tempfile.tempdir)
+    try:
+        (cases, count), quiet = load(part, of), []
+        results = every(runner, cases, jobs, ours, theirs, quiet=quiet)
+        given.send((count, [(told(c), found) for c, found in results], [*map(told, quiet)], runner.made_up))
+    except SystemExit as e:
+        given.send(str(e.code))
+
+
+def named(names):
+    """NAMES, or every program there are cases for."""
     found = sorted(p.stem for p in (HERE / "cases").glob("*.py") if p.stem != "__init__")
     unknown = set(names) - set(found)
     if unknown:
         sys.exit(f"judge: no cases for {', '.join(sorted(unknown))} (judge/cases has {', '.join(found)})")
-    return {name: importlib.import_module(f"cases.{name}") for name in names or found}
+    return names or found
+
+
+def programs(names):
+    """{program: its case module} of NAMES. A break whose text its module no longer has ends it."""
+    modules = {name: importlib.import_module(f"cases.{name}") for name in names}
+    for module in modules.values():
+        for part, old, _ in module.BREAKS:
+            broken_place(part, old)
+    return modules
 
 
 def said(results, made_up, quiet):
@@ -732,31 +805,36 @@ def main(argv=None):
         import probe
 
         return probe.main(python, Path(args.binary).with_name("ct-probe"), args.seed)
-    modules = programs(args.programs)
-    for module in modules.values():
-        for part, old, _ in module.BREAKS:
-            broken_place(part, old)
+    names = named(args.programs)
     runner = Runner(python, args.binary)
     if args.action == "prove":
-        return prove(runner, modules, args.jobs)
-    cases = [case for module in modules.values() for case in module.cases()]
-    theirs = runner.python_argv
+        return prove(runner, programs(names), args.jobs)
+    theirs, has = runner.python_argv, None
     if args.action == "run":
         theirs = runner.binary_argv
         has = subprocess.run(
             [args.binary, "--list"], capture_output=True, text=True, errors="replace", check=True
         ).stdout.split()
-        lacking = sorted({case.program for case in cases if not case.driver} - set(has))
-        if lacking:
-            print(f"judge: the binary has no {', '.join(lacking)}", file=sys.stderr)
-            return 1
-    names = [f"{case.program}: {case.name}" for case in cases]
-    twice = {name for name in names if names.count(name) > 1}
-    if twice:
-        sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
-    quiet = []
-    results = every(runner, cases, args.jobs, runner.python_argv, theirs, quiet=quiet)
-    return said(results, runner.made_up, quiet)
+
+    def load(part, of):
+        """Program by program, each part beginning at another: thousands of cases listen at a port
+        of their own from when they are made, and those of the other parts are let go at once."""
+        mine, needed, said_as = [], set(), Counter()
+        first = part * len(names) // of
+        for at, name in [*enumerate(names)][first:] + [*enumerate(names)][:first]:
+            for i, case in enumerate(programs([name])[name].cases()):
+                said_as[f"{case.program}: {case.name}"] += 1
+                needed |= set() if case.driver else {case.program}
+                if (at + i) % of == part:
+                    mine.append(case)
+        if has is not None and (lacking := needed - set(has)):
+            sys.exit(f"judge: the binary has no {', '.join(sorted(lacking))}")
+        if twice := sorted(name for name, times in said_as.items() if times > 1):
+            sys.exit(f"judge: two cases of one name: {', '.join(twice)}")
+        return mine, sum(said_as.values())
+
+    results, quiet, made_up = in_parts(runner, load, args.jobs, runner.python_argv, theirs)
+    return said(results, made_up, quiet)
 
 
 if __name__ == "__main__":
