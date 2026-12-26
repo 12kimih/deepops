@@ -360,6 +360,18 @@ Evidence: Attempts refused, Destinations in 10m, Refused on.
 
 Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressConnectionsRejected above. The node's limit (connection_node) is everyone's together and names no one.
 
+## failover-lease.yml
+
+### FailoverLeaseStale
+
+{host} has seen no host hold the lease on the one-host services for 30 minutes (severity `warning`)
+
+Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or {host} is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on {host} says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed.
+
+Evidence: Runs them now, Last seen held, Units, Host up for.
+
+Why: The alerts on what those services keep alive hold off on a host standing by (deepops_failover_primary 0). With no holder every host reads so, none of the services runs and none of those alerts fires: this one says it. A host cut off from the database sees no holder either, and could not take the services over.
+
 ## fs-usage.yml
 
 ### FsUsageStale

@@ -149,7 +149,7 @@ SOURCES = {
     # cluster_tools.alert_acknowledged).
     "alert_acknowledged": r"deepops_alert_(acknowledged_\w+|silences_by_hand)",
     # Whether a host runs the one-host services, the lease's textfile (roles/failover_lease).
-    "failover_lease": r"deepops_failover_primary",
+    "failover_lease": r"deepops_failover_(primary|lease_\w+)",
     "disk_quota": r"disk_quota_\w+",
     "energy_ledger": r"energy_ledger_\w+",  # each job's energy, the month per lab (roles/energy_ledger)
     "scratch_space": r"scratch_space_\w+",  # the scratch cleanup (roles/scratch_space)

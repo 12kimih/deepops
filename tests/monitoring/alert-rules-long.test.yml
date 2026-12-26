@@ -234,6 +234,42 @@ tests:
               summary: "No Slurm backup to /b has succeeded for 36 hours"
               description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
 
+  # Nobody holds the lease: both hosts read as standing by, and every alert on the one-host
+  # services is quiet on both.
+  - name: one-host services no host runs are said, by the lease nobody holds
+    interval: 1h
+    input_series:
+      - series: 'deepops_failover_primary{host="c1", instance="c1:9100"}'
+        values: '1 1 0x100'
+      - series: 'deepops_failover_primary{host="c2", instance="c2:9100"}'
+        values: '0x102'
+      - series: 'deepops_failover_lease_last_success_timestamp_seconds{host="c1", instance="c1:9100"}'
+        values: '0 3600 7200x100'
+      - series: 'deepops_failover_lease_last_success_timestamp_seconds{host="c2", instance="c2:9100"}'
+        values: '0 3600 7200x100'
+      - series: 'cluster_bot_round_last_success_timestamp_seconds{host="c1", instance="c1:9100", round="bans"}'
+        values: '0x102'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: FailoverLeaseStale
+        exp_alerts: []
+      - eval_time: 9h
+        alertname: ClusterBotRoundStale
+        exp_alerts: []
+      - eval_time: 9h
+        alertname: FailoverLeaseStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: c1, instance: "c1:9100"}
+            exp_annotations: &no_holder
+              evidence: "Runs them now: no host. Last seen held: c1 7h 0m 0s ago, c2 7h 0m 0s ago. Units: no data. Host up for: no data."
+              summary: "c1 has seen no host hold the lease on the one-host services for 30 minutes"
+              description: "Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or c1 is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on c1 says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed."
+          - exp_labels: {severity: warning, host: c2, instance: "c2:9100"}
+            exp_annotations:
+              <<: *no_holder
+              summary: "c2 has seen no host hold the lease on the one-host services for 30 minutes"
+              description: "Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or c2 is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on c2 says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed."
+
   # The directory's dumps off the host keep the same series under ldap_backup_
   # (cluster_tools.ldap_backup), which no rule read: a destination that took nothing any
   # more was told to nobody (2026-12-26).

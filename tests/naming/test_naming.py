@@ -82,6 +82,7 @@ RULE_FILE_NOT_KEY = {"backup.yml": "slurm_backup", "container-storage.yml": "con
 GENERAL_RULE_FILES = {
     "components.yml",
     "deadlines.yml",
+    "failover-lease.yml",  # cluster_tools.failover_lease, the services of one host at a time
     "gpu.yml",
     "host.yml",
     "monitoring.yml",

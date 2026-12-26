@@ -65,6 +65,7 @@ DASHBOARDS = {
     "container-storage.yml": "hosts()",
     "disk-quota.yml": "person()",
     "egress-policy.yml": "hosts()",
+    "failover-lease.yml": None,
     "fs-usage.yml": "filesystems()",
     "gpu.yml": "gpus()",
     "host-drift.yml": None,
