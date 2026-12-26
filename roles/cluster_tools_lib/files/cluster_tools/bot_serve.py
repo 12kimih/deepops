@@ -49,10 +49,18 @@ class Error(CannotRun):
     """A request this host does not serve, said plainly."""
 
 
+def _words(original):
+    """The words of a request as a shell would split them, or an Error."""
+    try:
+        return shlex.split(original or "")
+    except ValueError as e:  # a quote left open
+        raise Error(f"not a request: {original!r}: {e}") from None
+
+
 def request(original, arity):
     """A service's request (SSH_ORIGINAL_COMMAND) as words, or an Error. ARITY maps
     each operation the bot may ask for to the argument counts it takes."""
-    words = shlex.split(original or "")
+    words = _words(original)
     if not words or len(words) - 1 not in arity.get(words[0], ()):
         raise Error(f"not a request this key may make: {original!r}")
     return words
@@ -61,7 +69,7 @@ def request(original, arity):
 def resolve(directory, original, owner=0):
     """(argv, the service's request) for a request over SSH, or an Error. OWNER is the
     only user the directory and the service file may belong to (root)."""
-    words = shlex.split(original or "")
+    words = _words(original)
     if not words or not NAME.fullmatch(words[0]):
         raise Error(f"not a request: {original!r}")
     path = os.path.join(directory, words[0] + ".json")
@@ -73,8 +81,15 @@ def resolve(directory, original, owner=0):
         if st.st_uid != owner or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or not kind(st.st_mode):
             raise Error(f"{each} must be root's, writable by root alone, and not a link")
     with open(path) as f:
-        argv = json.load(f).get("argv")
-    if not argv or not all(isinstance(a, str) for a in argv) or not os.path.isabs(argv[0]):
+        record = json.load(f)
+    argv = record.get("argv") if isinstance(record, dict) else None
+    # A text is no list of words: taken as one, it was a list of its letters.
+    if (
+        not argv
+        or not isinstance(argv, list)
+        or not all(isinstance(a, str) for a in argv)
+        or not os.path.isabs(argv[0])
+    ):
         raise Error(f"{path}: argv must be a list of words starting with an absolute path")
     return argv, shlex.join(words[1:])
 
@@ -123,7 +138,7 @@ def main(argv=None):
         print(json.dumps({OFFERS: [n for n in offers(args[0]) if not only or n in only]}))
         return 0
     try:
-        if only and (shlex.split(original) or [""])[0] not in only:
+        if only and (_words(original) or [""])[0] not in only:
             raise Error(f"not a request this key may make: {original!r}")
         command, request = resolve(args[0], original)
     except (Error, OSError, ValueError) as e:
