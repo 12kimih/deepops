@@ -1,4 +1,14 @@
 ---
+- name: Check that only administrators go without a password
+  ansible.builtin.assert:
+    that: cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) == []
+    fail_msg: >-
+      cluster_sudoers_nopasswd_logins names
+      {{ cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) | join(', ') }}, not among
+      the administrators (cluster_sudoers_local_members): nothing was changed.
+    quiet: true
+  tags: [people]
+
 # sudo itself, whose rules this role writes: every host deepops manages becomes root
 # through it (Ansible's become), and the distribution's rule for its administrators' group
 # (deepops_admin_group) grants through it. An installed OS ships it; a container image a
@@ -212,16 +222,6 @@
 - name: Keep the administrators' netgroup rule
   ansible.builtin.include_tasks: netgroup.yml
   when: cluster_sudoers_netgroup | length > 0
-
-- name: Check that only administrators go without a password
-  ansible.builtin.assert:
-    that: cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) == []
-    fail_msg: >-
-      cluster_sudoers_nopasswd_logins names
-      {{ cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) | join(', ') }}, not among
-      the administrators (cluster_sudoers_local_members): nothing was changed.
-    quiet: true
-  tags: [people]
 
 # sudo takes the last rule that matches: after the group's and the netgroup's, whose
 # password it waives (/etc/sudoers reads its drop-ins last, in the order of their names).
