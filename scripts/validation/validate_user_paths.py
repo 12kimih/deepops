@@ -1098,8 +1098,9 @@ def enroot_credentials(ctx):
 
 @step("web", "local")
 def web(ctx):
-    """The dashboards answer over TLS with a certificate that stays valid two weeks, show
-    the sign-in page, and tell a visitor who has not signed in nothing."""
+    """The dashboards answer over TLS with a certificate that is valid now, show the sign-in
+    page, and tell a visitor who has not signed in nothing. One near its end still serves
+    people: TlsCertificateExpiring speaks of it."""
     from urllib.parse import urlsplit
 
     url = (ctx.args.web_url or site.info().get("dashboard_url", "")).rstrip("/")
@@ -1112,8 +1113,6 @@ def web(ctx):
         with socket.create_connection((parts.hostname, parts.port or 443), timeout=15) as sock:
             with context.wrap_socket(sock, server_hostname=parts.hostname) as tls:
                 left = int((ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]) - time.time()) // 86400)
-        if left < 14:
-            raise Fail(f"the certificate of {parts.hostname} ends in {left} days")
     page, visitor = http_status(url + "/login"), http_status(url + "/api/search")
     ctx.output = f"/login {page}, /api/search without a sign-in {visitor}"
     if page != 200:

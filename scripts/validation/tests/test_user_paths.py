@@ -1170,6 +1170,26 @@ class Web(unittest.TestCase):
                     with self.assertRaisesRegex(vup.Fail, fails):
                         vup.docs_links(mock.Mock())
 
+    def web(self, left):
+        """The web step's answer with a certificate valid for LEFT more days."""
+        ends = time.strftime("%b %d %H:%M:%S %Y GMT", time.gmtime(time.time() + left * 86400 + 60))
+        context = mock.MagicMock()
+        tls = context.wrap_socket.return_value.__enter__.return_value
+        tls.getpeercert.return_value = {"notAfter": ends}
+        with (
+            mock.patch.object(vup, "tls_context", lambda url: context),
+            mock.patch.object(vup.socket, "create_connection", mock.MagicMock()),
+            mock.patch.object(vup, "http_status", lambda url: 200 if url.endswith("/login") else 401),
+        ):
+            return vup.web(mock.Mock(args=mock.Mock(web_url="https://dash.example.org")))
+
+    def test_a_certificate_near_its_end_still_serves_people(self):
+        # 2026-12-27: "a command people use does not work" while every page answered.
+        self.assertIn("certificate valid 4 days", self.web(4))
+        self.assertIn("certificate valid 0 days", self.web(0))
+        # One that has ended the handshake refuses: test_what_a_step_did_not_expect_is_its_failure.
+        self.assertEqual(vup.tls_context("https://dash.example.org").verify_mode, ssl.CERT_REQUIRED)
+
     def test_what_a_step_did_not_expect_is_its_failure(self):
         def broken(ctx):
             raise ssl.SSLCertVerificationError("certificate has expired")
