@@ -232,6 +232,7 @@ def parse_jobs(data, now):
                     "qos": job.get("qos", ""),
                     "runtime": max(0, now - start),
                     "awake": max(0, now - max(start, resumed)),
+                    "run": [start, resumed],  # which run of the id this is (as_judged)
                     "gpus": gpus,
                     "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
                 }
@@ -817,6 +818,22 @@ def gpus_text(gpus):
     for host, index in gpus:
         hosts.setdefault(host, []).append(str(index))
     return "; ".join(f"{escape(h)} GPU {', '.join(i)}" for h, i in hosts.items())
+
+
+def as_judged(j):
+    """What a cancel of J asks of the job's record right before it (ladder.cancel SAME): that
+    this is still the run the rule judged (its start, and its last resume), computing, and
+    holding the GPUs it left idle. A job requeued, suspended or resized since then keeps its
+    id, and nobody measured what it is now: it is left for the next run to judge."""
+
+    def same(record):
+        for found in parse_jobs({"jobs": [record]}, 0)[0]:
+            if found["running"] and found["run"] == j["run"] and set(j["idle_on"]) <= set(found["gpus"]):
+                return True
+        journal(f"left {j['label']} of {j['user']} alone (gpu-idle): it is not the run or the GPUs judged")
+        return False
+
+    return same
 
 
 def idle_measured(j, cfg, now):
@@ -2715,7 +2732,8 @@ def act(report, cfg, slack, cache, now, failures):
                         f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
         return cancelled
     for j in ends:
-        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]):
+        same = as_judged(j)
+        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"], same=same):
             cancelled.append(j)
             journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): {idle_of(j)} idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip

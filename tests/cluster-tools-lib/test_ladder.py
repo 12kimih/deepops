@@ -85,6 +85,50 @@ class OneJob(unittest.TestCase):
             self.assertFalse(self.cancel(ctld, 7))
             self.assertEqual((ctld.marked(), self.failures, len(ctld.calls)), ([], [], 1), state)
 
+    def test_one_not_as_judged_is_left_alone_and_its_mark_taken_back(self):
+        """SAME is asked again after the mark: slurmctld may be slow to take it."""
+        for note in ("", "a note of an admin", "cluster-rule-cancel io-heavy"):
+            with self.subTest(note=note):
+                ctld, answers = Controller(record(7, "RUNNING", admin_comment=note)), [True, False]
+                failures = []
+                self.assertFalse(
+                    ladder.cancel("7", "gpu-idle", failures, ctld, same=lambda _: answers.pop(0))
+                )
+                self.assertEqual((failures, answers), ([], []))
+                self.assertNotIn("scancel", [c[0] for c in ctld.calls])
+                left = "" if note.startswith("cluster-rule-cancel") else note
+                self.assertEqual(ctld.jobs[0]["admin_comment"], left)
+
+    def test_a_scancel_that_timed_out_may_have_cancelled(self):
+        """Its answer lost, the job's record says it: a cancel nobody counted would go
+        untold, its own end notice held back by the mark."""
+        for took, error in ((True, slurm.Failed), (False, slurm.Failed), (False, slurm.Missing)):
+            with self.subTest(took=took, error=error):
+                ctld = Controller(record(7, "RUNNING"))
+
+                def run(*cmd, ctld=ctld, took=took, error=error):
+                    out = ctld(*cmd) if took or cmd[0] != "scancel" else ""
+                    if cmd[0] == "scancel":
+                        raise error("no answer in 30 s")
+                    return out
+
+                self.assertEqual(self.cancel(run, 7), took)
+                self.assertEqual(self.failures, [] if took else ["scancel 7: no answer in 30 s"])
+                self.assertEqual(ctld.marked(), [7] if took else [], "a job still running is not marked")
+
+    def test_nobody_can_tell_whether_it_went(self):
+        ctld = Controller(record(7, "RUNNING"))
+
+        def run(*cmd):
+            if any(c[0] == "scancel" for c in ctld.calls):
+                raise slurm.Failed("no answer")
+            return ctld(*cmd)
+
+        self.assertIsNone(self.cancel(run, 7))
+        self.assertEqual(
+            self.failures, ["reading 7 after its scancel, so it is not counted as cancelled: no answer"]
+        )
+
     def test_nothing_is_cancelled_while_slurm_does_not_answer(self):
         def silent(*cmd):
             self.assertNotEqual(cmd[0], "scancel")

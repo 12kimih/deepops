@@ -421,7 +421,7 @@ class IoCancel(unittest.TestCase):
     CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
         ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
-        ("scancel", (job,)), ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
+        ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scancel", (job,)), ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
 
     def run_io(self, prom, d, now, member=True, fail=False, to=None, **cfg):
         posted, calls = [], []
