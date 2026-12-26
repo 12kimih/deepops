@@ -1,9 +1,10 @@
 ---
 # The DGX software stack on a stock OS (roles/nvidia-dgx). From the upstream conformance
 # audit of 2026-12-06 (NVIDIA group, section 12), judged against the documents only: the
-# audited site has no DGX. Only the DGX OS 7 guide (Ubuntu 24.04) was read; the DGX Red
-# Hat guide and the firmware container's release notes (roles/nvidia-dgx-firmware) were
-# not.
+# audited site has no DGX. Read: the DGX OS 7 guide (Ubuntu 24.04) and, on 2026-12-26, the
+# guides for Red Hat Enterprise Linux 9 and 10 and DGX OS 8 (Ubuntu 26.04), the last two
+# for what the role does not install yet; the firmware container's release notes
+# (roles/nvidia-dgx-firmware) were not.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
@@ -17,6 +18,9 @@ upstreams:
     release_notes: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
     documents:
       - {url: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html, title: DGX OS 7 User Guide (Installing on Ubuntu), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/dgx/dgx-el9-user-guide/installing_dgx_software.html, title: "DGX Software for Red Hat Enterprise Linux 9 (Installing the DGX Software; Rocky Linux 9)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/dgx/dgx-el10-user-guide/installing_dgx_software.html, title: "DGX Software for Red Hat Enterprise Linux 10 (BaseOS 8; Rocky Linux 10)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/baseos/dgx-os-8-user-guide/8.1.1/deploying-ubuntu-and-the-base-os-software, title: "DGX OS 8 User Guide 8.1.1 (Deploying Ubuntu and the BaseOS Software; Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: repo-files
         text: Unpack dgx-repo-files.tgz to /, apt update; apt upgrade is recommended.
@@ -75,12 +79,22 @@ upstreams:
         verdict: open
         finding: nvidia 12.2 (persistenced as root)
         until: 2027-01-05
-      - id: other-platforms
-        text: The Red Hat path installs and configures by these switches; its guide was not read.
-        source: "observed: roles/nvidia-dgx/defaults/main.yml; the DGX Red Hat user guide was not read"
-        code: [roles/nvidia-dgx/defaults/main.yml#dgx_redhat_manage_subscription_repos, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_docker_ce, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_cachefilesd, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_use_open_kernel_modules]
-        verdict: open
-        finding: "cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1)"
-        until: 2027-01-05
+      - id: el9
+        text: 'EL 9 and Rocky Linux 9: nvidia-repo-setup-25.02-1.el9, CRB, kernel-devel and kernel-headers of the running kernel, the group "DGX <model> Configurations", then on NVSwitch systems "dnf module install --nobest -y nvidia-driver:580-open/fm" with nv-persistence-mode and nvidia-fm-enable (nvlsm on B200 and B300), on Station A100 the default profile with libnvidia-nscq-580, nvidia-conf-xconfig and nv-docker-gpus, and "dnf group install -y --allowerasing ''NVIDIA Container Runtime''"; Docker CE or Podman, and nvidia-conf-cachefilesd "If you want to use your RAID array for caching".'
+        source: https://docs.nvidia.com/dgx/dgx-el9-user-guide/installing_dgx_software.html
+        code: [roles/nvidia-dgx/tasks/redhat-el8-plus.yml, roles/nvidia-dgx/vars/redhat.yml#dgx_redhat_platforms, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_manage_subscription_repos, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_docker_ce, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_cachefilesd, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_use_open_kernel_modules]
+        expect: {dgx_redhat_manage_subscription_repos: true, dgx_redhat_install_driver: true, dgx_redhat_install_container_runtime: true, dgx_redhat_install_docker_ce: false, dgx_redhat_install_cachefilesd: false}
+        verdict: conforms
+      - id: own-stack-per-release
+        text: 'NVIDIA has a stack for each release: DGX OS 8 for Ubuntu 26.04 (nvidia-repositories.deb and dgx-repositories.deb of baseos/10, the linux-nvidia kernel booted before any driver, TuneD, driver branch 620) and BaseOS 8 for RHEL and Rocky Linux 10 (its own repository packages, driver 580 locked to the qualified version). The role installs neither and refuses both releases.'
+        source: https://docs.nvidia.com/baseos/dgx-os-8-user-guide/8.1.1/deploying-ubuntu-and-the-base-os-software
+        code: [roles/nvidia-dgx/vars/main.yml#dgx_ubuntu_releases, roles/nvidia-dgx/vars/redhat.yml#dgx_redhat_repo_setup_rpms, roles/nvidia-dgx/tasks/ubuntu.yml#Check for a supported Ubuntu DGX Software Stack version]
+        verdict: conforms
+    assumptions:
+      - id: el9-names
+        kind: other
+        text: Every group of dgx_redhat_platforms, the 580 streams with an fm profile and the packages the role names are in the repositories nvidia-repo-setup adds; nvidia-driver:580-open/fm and the DGX H100 group resolve on Rocky Linux 9.9.
+        source: "observed: dnf group info, module list, repoquery and install --assumeno in rockylinux:9 with nvidia-repo-setup-25.02-1.el9, 2026-12-26"
+        code: [roles/nvidia-dgx/vars/redhat.yml#dgx_redhat_platforms]
     own_settings:
       dgx_configure_raid_array: deepops' own step that builds a RAID array on the DGX data disks once, on a drained node where nothing is mounted at the mount point yet (NVIDIA's configure_raid_array.py formats them).

@@ -12,12 +12,18 @@ upstreams:
     roles: [nvidia_hpc_sdk]
     release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
     documents:
-      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: HPC SDK Installation Guide (26.9), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: HPC SDK Installation Guide (26.9), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/release-notes/index.html, title: HPC SDK Release Notes (26.9; 3.1 the supported Linux distributions), read: 2026-12-26}
     requirements:
+      - id: distributions
+        text: 'x86_64: "RHEL/Rocky 9.2 - 9.6, 10.0 - 10.2", "Ubuntu 22.04, 24.04, 26.04" (3.1; 26.11 lists Rocky 9 up to 9.8). The tarball is one for every distribution; what it needs of the host is the GNU compilers.'
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/release-notes/index.html
+        code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_download_name, roles/nvidia_hpc_sdk/vars/main.yml#hpcsdk_compiler_packages]
+        verdict: conforms
       - id: compilers
-        text: gcc, g++ and gfortran in $PATH before the install.
+        text: '"Linux installations require some version of the GNU Compiler Collection (including gcc, g++, and gfortran compilers) to be installed and in your $PATH prior to installing HPC SDK software" (1.1).'
         source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
-        code: [roles/nvidia_hpc_sdk/tasks/present.yml#Install the compilers makelocalrc configures for (ubuntu), roles/nvidia_hpc_sdk/tasks/present.yml#Install the compilers makelocalrc configures for (rhel)]
+        code: [roles/nvidia_hpc_sdk/vars/main.yml#hpcsdk_compiler_packages, roles/nvidia_hpc_sdk/tasks/present.yml#Install the compilers makelocalrc configures for]
         verdict: conforms
       - id: silent-install
         text: 'Silent install: NVHPC_SILENT=true, NVHPC_INSTALL_DIR and NVHPC_INSTALL_TYPE (single, network or auto) required; NVHPC_DEFAULT_CUDA optional.'
@@ -35,6 +41,12 @@ upstreams:
         source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
         code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_checksums]
         verdict: conforms
+    assumptions:
+      - id: installs-and-builds
+        kind: other
+        text: 'The silent install of nvhpc_2026_269_Linux_x86_64_cuda_13.3 and makelocalrc finish on Ubuntu 26.04 (GCC 15.2.0), Rocky Linux 9.9 (GCC 11.5.0) and 10.3 (GCC 14.4.1); nvc, nvc++ (c++20 too), nvfortran and its nvcc then build programs that run. localrc''s G77DIR is the directory of the gfortran the guide asks for.'
+        source: "observed: the role's install steps in ubuntu:26.04, rockylinux:9 and rockylinux:10, without a GPU, 2026-12-26"
+        code: [roles/nvidia_hpc_sdk/tasks/present.yml#Run the installer, roles/nvidia_hpc_sdk/tasks/present.yml#Run the makelocalrc script]
     own_settings:
       hpcsdk_clean_up_temp_dir: deepops' own cleanup of its download directory after the install.
   - name: "NVIDIA HPC SDK (minor)"

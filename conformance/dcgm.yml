@@ -110,7 +110,7 @@ upstreams:
       - id: service
         kind: service
         text: DCGM 4's nv-hostengine package ships nvidia-dcgm.service (ExecStart=/usr/bin/nv-hostengine -n --service-account nvidia-dcgm, Alias=dcgm.service), the same unit on Ubuntu and the RHEL family.
-        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04, and 1:4.8.0-2, rhel9 and rhel10"
+        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04, and 1:4.8.0-2, rhel9 and rhel10; installed on Ubuntu 26.04 (1:4.8.0-2), where nv-hostengine -n --service-account nvidia-dcgm -d <socket> answers dcgmi discovery --host unix://<socket> -l, 2026-12-26"
         code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service, roles/nvidia_dcgm/vars/main.yml#dcgm_items]
       - id: no-maintainer-scripts
         kind: maintainer-script
@@ -136,21 +136,21 @@ upstreams:
   - name: "DCGM installation on each platform (CUDA repository, apt and dnf)"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [nvidia_dcgm]
     release_notes: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Linux Distributions; Package Repository and Privileges; Install Packages: Ubuntu LTS and Debian, RHEL, Rocky Linux, and Fedora)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux v13.5 (2.1 System Requirements, Table 1 codenames; 4.2 Red Hat Enterprise Linux / AlmaLinux / Rocky Linux / Oracle Linux; 4.7 Ubuntu)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Linux Distributions; Package Repository and Privileges; Install Packages: Ubuntu LTS and Debian, RHEL, Rocky Linux, and Fedora; Ubuntu 26.04 listed)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux v13.5 (2.1 System Requirements, Table 1 codenames; 4.2 Red Hat Enterprise Linux / AlmaLinux / Rocky Linux / Oracle Linux; 4.7 Ubuntu)", read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html, title: "NVIDIA Driver Installation Guide, Rocky Linux (Network Repository Installation)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: "NVIDIA Driver Installation Guide, Ubuntu (Network Repository Installation)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Clean Command: expire-cache; Makecache Command)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-10}
     requirements:
       - id: distributions
-        text: 'DCGM supports "RHEL 9.y/Rocky Linux 9.y", "RHEL 10.y/Rocky Linux 10.y" and "Ubuntu 24.04 LTS" on x86_64 and aarch64 (Linux Distributions).'
+        text: 'DCGM supports "RHEL 9.y/Rocky Linux 9.y", "RHEL 10.y/Rocky Linux 10.y" "Ubuntu 24.04 LTS" and "Ubuntu 26.04 LTS" on x86_64 and aarch64 (Linux Distributions).'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
-        code: [roles/platforms/vars/main.yml#rocky-9, roles/platforms/vars/main.yml#rocky-10, roles/platforms/vars/main.yml#ubuntu-24.04]
+        code: [roles/platforms/vars/main.yml#rocky-9, roles/platforms/vars/main.yml#rocky-10, roles/platforms/vars/main.yml#ubuntu-24.04, roles/platforms/vars/main.yml#ubuntu-26.04]
         verdict: conforms
       - id: repository-rhel
         text: '"Configure the system package manager to use the NVIDIA repository ... See the CUDA Installation Guide": dnf config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/<distro>/<arch>/cuda-<distro>.repo, <distro> rhel9 for Rocky Linux 9 and rhel10 for Rocky Linux 10 (Table 1), sbsa on aarch64; the role writes the .repo file''s baseurl, gpgcheck and gpgkey itself, the key of each release as NVIDIA''s .repo file names it.'
@@ -158,7 +158,7 @@ upstreams:
         code: [roles/package_repos/defaults/main.yml#package_repos_cuda_dir, roles/package_repos/defaults/main.yml#package_repos_cuda_rhel_gpgkeys, "roles/package_repos/tasks/cuda.yml#Add the CUDA repository (RHEL family)"]
         verdict: conforms
       - id: repository-ubuntu
-        text: 'Network repository on Ubuntu: install cuda-keyring_1.1-1_all.deb from the <distro>/<arch> directory (ubuntu2404), then apt update.'
+        text: 'Network repository on Ubuntu: install cuda-keyring_1.1-1_all.deb from the <distro>/<arch> directory (ubuntu2404, ubuntu2604), then apt update.'
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
         code: [roles/package_repos/tasks/cuda.yml#Install the CUDA keyring, roles/package_repos/tasks/cuda.yml#Point the CUDA repository source at package_repos_cuda_url]
         verdict: conforms

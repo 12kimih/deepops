@@ -6,8 +6,8 @@
 # the 620 one (versions1.json: preferred 620). The branch's packages were read from the
 # archives' indexes and from its unpacked Ubuntu packages (observed sources).
 # Rocky Linux (9 and 10) read 2026-12-10, with the 580.196.11 packages of NVIDIA's rhel9
-# and rhel10 repositories: the observed RPM sources below are 580's until a 620 install
-# on Rocky reads them again.
+# and rhel10 repositories: the observed RPM sources below are 580's but for the kernel
+# modules, built from 620.70.10 on both (rhel-620-builds). Loading them needs a GPU host.
 # Ubuntu 26.04 read and measured 2026-12-26 (kernel 7.0.0-56-generic, in a container: the
 # packages, the modules on disk for that kernel, a DKMS build; loading them and what the
 # driver does with a GPU need a GPU host of it).
@@ -361,6 +361,11 @@ upstreams:
         text: 'kmod-nvidia-open-dkms''s %post runs "dkms build -m nvidia -v <version> -q --force || :" and "dkms install -m nvidia -v <version> -q --force || :", no kernel named (dkms takes the running one): a failed build does not fail the install, and in a node image (a chroot) the running kernel is the build server''s. The role installs the module for the kernel the host boots by name (rhel-dkms-install-kernel) and requires it on disk for that kernel after the install.'
         source: "observed: rpm -qp --scripts kmod-nvidia-open-dkms-580.196.11-1.el9 and .el10, and kmod-nvidia-open-dkms-620.70.10-1.el9 (2026-12-12)"
         code: [roles/nvidia_driver/tasks/present.yml#Require an NVIDIA kernel module on disk after the install, "roles/nvidia_driver/tasks/redhat.yml#Build and install the NVIDIA module for the kernel the host boots (RHEL family)"]
+      - id: rhel-620-builds
+        kind: other
+        text: 'kmod-nvidia-open-dkms 620.70.10, from the 620-open stream on Rocky Linux 9.9 and under the role''s lock on 10.3, builds and installs its five modules with EPEL''s dkms 3.5.1 for kernels 5.14.0-741.35.1.el9_9 (gcc 11.5.0) and 6.12.0-264.29.1.el10_3 (gcc 14.4.1); modinfo gives nvidia.ko the license "Dual MIT/GPL".'
+        source: "observed: dnf install kmod-nvidia-open-dkms, dkms status and modinfo in rockylinux:9 and rockylinux:10, 2026-12-26"
+        code: ["roles/nvidia_driver/tasks/redhat.yml#Build and install the NVIDIA module for the kernel the host boots (RHEL family)"]
       - id: rhel-dkms-kernel
         kind: other
         text: 'EPEL''s dkms requires "(kernel-devel-matched if kernel-core)", which the booted kernel''s matched package installed first meets: the driver install brings no kernel (refused if it would).'

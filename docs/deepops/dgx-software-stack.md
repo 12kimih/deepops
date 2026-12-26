@@ -13,8 +13,14 @@ The role has two implementation paths:
 | Base OS | DGX software path | Notes |
 | ------- | ----------------- | ----- |
 | Ubuntu 24.04 | DGX OS 7 software stack | Uses the official DGX OS 7 repository archive and unified `nvidia-system-*` packages. |
-| Ubuntu 26.04 | DGX OS 7 software stack | No dedicated DGX OS yet; follows the DGX OS 7 (24.04) path. |
 | Red Hat Enterprise Linux 9 / Rocky Linux 9 | DGX Software for RHEL 9 | Uses the official NVIDIA repository setup RPM and DGX configuration groups. |
+
+NVIDIA publishes a stack of its own for two more platforms, which the role does not
+install yet: DGX OS 8 for Ubuntu 26.04
+([guide](https://docs.nvidia.com/baseos/dgx-os-8-user-guide/8.1.1/deploying-ubuntu-and-the-base-os-software))
+and BaseOS 8 for Red Hat Enterprise Linux 10 and Rocky Linux 10
+([guide](https://docs.nvidia.com/dgx/dgx-el10-user-guide/installing_dgx_software.html)).
+The role stops there; it never installs another release's stack.
 
 The DGX OS 4 to 6 (Ubuntu 18.04 to 22.04) and RHEL 7 and 8 paths have been removed
 ([Platforms](platforms.md)); the role stops on any release its tables do not name. The

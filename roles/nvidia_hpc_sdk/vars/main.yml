@@ -3,3 +3,8 @@
 # shared storage, on the host that installs it, and the profile scripts.
 _hpcsdk_profile_items: ["file:/etc/profile.d/{{ user_environment_files.hpcsdk }}"]
 hpcsdk_items: "{{ ['tree:' ~ hpcsdk_install_dir] + (_hpcsdk_profile_items if hpcsdk_install_in_path else []) }}"
+
+# The distribution's GNU compilers the installation guide asks for first, by family.
+hpcsdk_compiler_packages:
+  Debian: [gcc, g++, gfortran]
+  RedHat: [gcc, gcc-c++, gcc-gfortran]

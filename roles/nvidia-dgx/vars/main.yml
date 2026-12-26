@@ -1,7 +1,9 @@
 ---
 # The Ubuntu releases this role supports, each with the DGX OS task path it follows:
-# 24.04 is DGX OS 7; 26.04 has no DGX OS of its own yet and follows 7.
+# 24.04 is DGX OS 7. 26.04 is DGX OS 8, another stack this role does not install yet (its
+# own repository packages, the NVIDIA kernel booted before any driver, TuneD profiles,
+# driver branch 620), so a host of it is refused, never given 7's packages:
+# https://docs.nvidia.com/baseos/dgx-os-8-user-guide/8.1.1/deploying-ubuntu-and-the-base-os-software
 # One table: the role's check, its task choice and the docs' OS matrix read it.
 dgx_ubuntu_releases:
   "24.04": "24.04"
-  "26.04": "24.04"
