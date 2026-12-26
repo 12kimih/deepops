@@ -41,6 +41,8 @@ def _strings(blob):
         if i + 4 > len(blob):
             raise Invalid("공개키 형식이 올바르지 않습니다")
         (n,) = struct.unpack(">I", blob[i : i + 4])
+        if i + 4 + n > len(blob):  # cut short in the pasting
+            raise Invalid("공개키 형식이 올바르지 않습니다")
         out.append(blob[i + 4 : i + 4 + n])
         i += 4 + n
     return out
