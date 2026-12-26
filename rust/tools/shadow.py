@@ -47,6 +47,9 @@ PLACE = "/run"  # in memory, where the outputs are until the run ends
 LIMIT = 180  # seconds for one run of a program
 COMMAND_LIMIT = 60  # and for one command that reads
 SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
+# What each side is given: a program that is live in Rust is run in Python all the same (command.j2).
+ENV = {"rust": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8"}}
+ENV["python"] = {**ENV["rust"], "CLUSTER_TOOLS_SIDE": "python"}
 COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
@@ -472,7 +475,7 @@ class Shadow:
             instead[path] = str(self.private / "stand-ins" / os.path.basename(path))
         spec = {
             "account": ACCOUNT, "writable": writable, "instead": instead, "argv": self.argv(side),
-            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8"},
+            "env": ENV[side],
         }  # fmt: skip
         told = place / "spec.json"
         told.write_text(json.dumps(spec))

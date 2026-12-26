@@ -10,6 +10,9 @@ and switched to on each host (roles/cluster_tools_lib, tasks/release.yml).
                                              was in the release, follows LIVE from now on
     release.py preflight RELEASE_DIR UNIT_DIR...   start each importing program's code and
                                              config from RELEASE_DIR; exit 1 names those that fail
+    release.py rust RELEASE_DIR BINARY       RELEASE_DIR/cluster-tools, the Rust of its programs;
+                                             refused where BINARY was judged against another
+                                             release (rust/SWITCH.md)
     release.py switch LIVE RELEASE_DIR KEEP  LIVE -> RELEASE_DIR/cluster_tools, atomically
     release.py consumers UNIT_DIR...         the services that import the package
     release.py stale LIVE < SHOW             of those, the active ones on an older package
@@ -61,6 +64,7 @@ import time
 
 PACKAGE = "cluster_tools"
 PROGRAMS = ("cluster_bot",)
+RUST = "cluster-tools"  # the one binary, beside the package
 CONSUMER = "X-Imports-Cluster-Tools=yes"
 AT_FDCWD = -100
 RENAME_EXCHANGE = 2
@@ -118,6 +122,24 @@ def unpack(archive_path, release_dir):
     if not compileall.compile_dir(tmp, quiet=1):
         raise SystemExit(f"release.py: {archive_path} does not compile")
     os.rename(tmp, release_dir)
+    return 0
+
+
+def add_rust(release_dir, binary):
+    """BINARY beside the package of RELEASE_DIR, whose name is the package's content: it says
+    itself which release it was judged against, and starts on this host or is refused. The one
+    switch of LIVE then moves both sides, and a release without a binary runs the Python."""
+    proc = proc_of(os.path.join(release_dir, PACKAGE))
+    rc, out, err = proc.outcome([binary, "--version"], timeout=60)
+    said = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+    release = os.path.basename(os.path.normpath(release_dir))
+    if rc != 0 or said.get("python") != release:
+        raise SystemExit(f"release.py: {binary} was judged against release {said.get('python', 'unknown')}, "
+                         f"not {release}{': ' + err if err else ''}")  # fmt: skip
+    path = os.path.join(release_dir, RUST)
+    shutil.copyfile(binary, f"{path}.new")
+    os.chmod(f"{path}.new", 0o755)
+    os.rename(f"{path}.new", path)  # one that runs keeps the file it was started from
     return 0
 
 
@@ -301,6 +323,8 @@ def main(argv):
         return build(argv[1], argv[2:])
     if len(argv) == 3 and argv[0] == "unpack":
         return unpack(argv[1], argv[2])
+    if len(argv) == 3 and argv[0] == "rust":
+        return add_rust(argv[1], argv[2])
     if len(argv) == 4 and argv[0] == "switch":
         return switch(argv[1], argv[2], argv[3])
     if len(argv) == 3 and argv[0] == "adopt":
