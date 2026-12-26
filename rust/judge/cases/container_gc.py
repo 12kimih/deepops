@@ -102,6 +102,14 @@ def cases():
     add("a disk that cannot be asked", space=(5,))
     for options, fstype in (("noatime", "xfs"), ("relatime", "nfs4"), ("rw", "fuse.x"), ("strictatime", "ext4")):
         add(f"{fstype} mounted {options}", options=options, fstype=fstype)
+    # Enroot's stores are on a share: one that answers, and one that does not, while podman's are cleaned.
+    apart = {"proc/self/mountinfo": MOUNTINFO % ("relatime", "xfs") + "22 21 0:50 / {dir}/raid/enroot rw,relatime - nfs4 server:/x rw\n"}
+    last = "container_storage_gc_last_success_timestamp_seconds 5\n"
+    for name, more in {"answers": {}, "does not answer": {"silent": "/raid/enroot"}}.items():
+        for mode in ("enforce", "report"):
+            add(f"a share that {name}, {mode}", more={**apart, **more, "prom/gc.prom": last}, cfg=config(mode=mode, unused_days=0))
+        add(f"a share that {name}, looked at", more={**apart, **more}, args=("{dir}/gc.json", "--dry-run"))
+    add("every store on a share that does not answer", fstype="nfs4", more={"silent": "/raid"})
     add("no mount table", more={"proc/self/mountinfo": ""})
     for days in (1, 31):
         add(f"stores read {days} days ago", reads=days, cfg=config(unused_days=29))
@@ -157,7 +165,6 @@ def cases():
         os.link(store / "a", store / "b")
         os.link(store / "a", store / "overlay/c")
     add("one file by three names", stores=[*STORES, ("podman/2010", 2010, 1, {"x": 5000})], prepare=hard, cfg=config(mode="report", max_used_percent=20, unused_days=60), space=(4096, 200, 50, 50))
-    last = "container_storage_gc_last_success_timestamp_seconds 5\n"
     for name, host, more in (
         ("the trash cannot be made", ["at\tmkdir\t.gc-*\t1\terrno\t28"], {}), ("a move fails", ["at\trename\tstorage.lock\t1\terrno\t13"], {}), ("the store of one who left cannot be moved", ["at\trename\tstore\t1\terrno\t16"], {}),
         ("the store cannot be opened", ["at\tlist\t2001\t3\terrno\t13"], {}), ("a failure keeps the last success", ["at\trename\tstorage.lock\t1\terrno\t13"], {"prom/gc.prom": last + "x 1\n"}),
@@ -206,6 +213,8 @@ BREAKS = [
     ("container_gc", "if \"$\" in before + after:", "if False:"),
     ("container_gc", "return remove_trash(trash) and moved", "return moved"),
     ("container_gc", "line.startswith(\"container_storage_gc_last_success\")", "line"),
+    ("container_gc", "if not shares.answers(parent):", "if False:"),
+    ("container_gc", "does not answer; skipped\")\n            ok = False", "does not answer; skipped\")"),
     ("container_gc", "look = dry_run or not enforcement.acts(mode)", "look = dry_run"),
 ]
 # fmt: on

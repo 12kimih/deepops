@@ -18,6 +18,9 @@ def md5(text):
 def host(files, shipped=None, links=None, modes=None, rpm=False, owned=("/etc/owned.dpkg-old",), scripts=""):
     """A host with FILES under /etc; SHIPPED: what each package ships of them."""
     h = Host()
+    h.share("/run/net", "/etc/mounted")
+    h.put("etc/mounted/a", "x")
+    h.put("etc/mounted/a.dpkg-old", "y")
     for path, content in files.items():
         h.put(f"etc/{path}", content)
     for path, target in (links or {}).items():
@@ -62,6 +65,10 @@ def cases():
     out.add("no records", host({"role.conf": "a", "role.conf.dpkg-dist": "b"}), ())
     out.add("copies without their file", host({"a.dpkg-old": "x", "b.dpkg-dist": "x"}))
     out.add("links and directories", host({"a": "x", "real": "x", "b.dpkg-old": "x", "c.dpkg-old/x": "x", "c": "y", "d/x": "x", "d.dpkg-old": "x"}, links={"a.dpkg-old": "real", "b": "real"}))
+    h = host({"a": "x", "c.dpkg-old": "x"}, links={"a.dpkg-old": "/run/net/dead/a", "b.dpkg-old": "/run/net/dead/b", "c": "/run/net/directory", "d.dpkg-old": "/run/net/directory"})
+    h.dead("/run/net/dead")
+    h.put("run/net/directory/x", "x")
+    out.add("links into a share that does not answer", h)
     out.add("a copy of a copy", host({"a": "1\n", "a.dpkg-old": "2\n", "a.dpkg-old.dpkg-old": "3\n", "a.dpkg-dist.dpkg-old": "4", "a.dpkg-dist": "1\n"}))
     out.add("what not everyone may read", host({"a": "x", "a.dpkg-old": "y", "b": "x", "b.dpkg-old": "y", "s/c": "x", "s/c.dpkg-old": "y"}, modes={"a": 0o640, "b.dpkg-old": 0o600, "s": 0o750}))
     out.add("binary, empty and Korean", host({"a": b"a\0b", "a.dpkg-old": "y", "b": "", "b.dpkg-old": "y\n", "c": "가\n나\n", "c.dpkg-old": "가\n다\n", "d": b"\xff\n", "d.dpkg-old": b"\xfe\n", "e": "a\r\nb\x0cc\n", "e.dpkg-old": "a\nb\nc", "길 x": "a", "길 x.dpkg-old": "b"}))

@@ -54,9 +54,9 @@ import time
 # copies shipped beside this file.
 if __name__.startswith("ansible."):
     # module_utils.deepops_marks, module_utils.package_files: as the digests name them
-    from ansible.module_utils import deepops_marks, dpkg_status, package_files
+    from ansible.module_utils import deepops_marks, dpkg_status, fstypes, package_files, path_placement
 else:
-    from . import deepops_marks, dpkg_status, package_files
+    from . import deepops_marks, dpkg_status, fstypes, package_files, path_placement
 
 # A copy's name: the file it sits beside (group "beside"), then what left it. A package's
 # offer (group "offer") is the version dpkg, ucf or rpm would have installed over a
@@ -120,14 +120,57 @@ def text_matches(path, pattern):
         return False
 
 
-def labelled(path):
-    """path, marked "(deepops)" when its name or text says a deepops role wrote it."""
-    ours = deepops_marks.named_deepops(os.path.basename(path)) or deepops_marks.text_marked(path)
+def labelled(path, text=True):
+    """path, marked "(deepops)" when its name, or its TEXT where that is read, says a deepops
+    role wrote it."""
+    ours = deepops_marks.named_deepops(os.path.basename(path)) or (text and deepops_marks.text_marked(path))
     return f"{path}{DEEPOPS}" if ours else path
 
 
+def _shared():
+    """The mount table of now, and the types that are another host's or shared by many."""
+    return path_placement.mounts(path_placement.mount_text()), path_placement.network_types(
+        fstypes.SHARED_PROMQL
+    )
+
+
+def placing():
+    """What tells of a path where it leads and whether that is on another host's filesystem
+    (path_placement.placement), by the mount table of now. What a link leads to there is
+    never looked at: that waits for a file server that is gone, and the audit would find
+    another thing while it is."""
+    table, network = _shared()
+    return lambda path: path_placement.placement(path, table, network)
+
+
+def walk(root):
+    """(directory, the names in it that are no directory) of ROOT and what is below it. As
+    os.walk, no link is followed and one to a directory is no name; but os.walk looks at what
+    each leads to, and here one into another host's filesystem is a name (placing); such a
+    filesystem mounted below ROOT is not entered."""
+    place, left = placing(), [root]
+    shares = path_placement.below(root, *_shared())
+    while left:
+        top, names = left.pop(), []
+        try:
+            with os.scandir(top) as entries:
+                for entry in entries:
+                    if not entry.is_symlink():
+                        if entry.is_dir(follow_symlinks=False):
+                            left += [entry.path] if entry.path not in shares else []
+                        else:
+                            names.append(entry.name)
+                    elif place(entry.path)["network"] or not os.path.isdir(entry.path):
+                        names.append(entry.name)
+        except OSError:  # gone meanwhile
+            continue
+        yield top, names
+
+
 def unowned_config(config_dirs, owned, claimed):
-    found = []
+    """The files and links in CONFIG_DIRS that no package owns and no record CLAIMED; a link
+    into another host's filesystem by its name and its place alone (placing)."""
+    found, place = [], placing()
     for top in config_dirs:
         if not os.path.isdir(top):
             continue
@@ -135,10 +178,15 @@ def unowned_config(config_dirs, owned, claimed):
             path = os.path.join(top, name)
             if package_files.canonical(path) in owned or path.startswith(claimed):
                 continue
-            if os.path.isdir(path) and not os.path.islink(path):
-                continue
-            # A link to a package's own file is its maintainer script's (landscape's motd).
-            if os.path.islink(path) and package_files.canonical(os.path.realpath(path)) in owned:
+            if os.path.islink(path):
+                leads = place(path)
+                # A link to a package's own file is its maintainer script's (landscape's motd).
+                if package_files.canonical(leads["place"]) in owned:
+                    continue
+                if leads["network"]:
+                    found.append(labelled(path, text=False))
+                    continue
+            elif os.path.isdir(path):
                 continue
             if script_wrote(path) or snapd_wrote(path, owned):
                 continue
@@ -206,7 +254,7 @@ def script_left_empty(path):
 
 def unit_overrides(owned, root="/etc/systemd/system"):
     found = []
-    for top, _, names in os.walk(root):
+    for top, names in walk(root):
         if top != root and not top.endswith(".d"):
             continue  # .wants/.requires hold enable links
         for name in sorted(names):
@@ -226,7 +274,7 @@ SERVICE_COPIES = re.compile(r"/dirsrv/slapd-[^/]+/dse\.ldif\.bak")
 
 def prompt_copies(root="/etc"):
     found = []
-    for top, _, names in os.walk(root):
+    for top, names in walk(root):
         if (top + "/").startswith(PROMPT_COPY_SKIP):
             continue
         for name in names:

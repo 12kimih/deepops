@@ -24,7 +24,7 @@ use ct_cli::run_main;
 use ct_prom::textfile::line;
 use ct_site::enforcement::Mode;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, Failure, OK};
-use ct_sys::{files, output, procfs, time};
+use ct_sys::{files, output, procfs, shares, time};
 use ct_text::number::{float, float_repr, round_to, truncate};
 use ct_walk::{Clock, Known, clock_known};
 
@@ -233,12 +233,20 @@ fn collected(config: &Config, dry_run: bool, now: f64) -> Result<(Vec<String>, b
             ));
             continue;
         };
+        if !shares::answers(&template.parent, shares::ANSWER)? {
+            log(&format!(
+                "{name}: {} is on a share that does not answer; skipped",
+                template.parent.display()
+            ));
+            ok = false; // the other stores are still cleaned
+            continue;
+        }
+        let is_there = shares::is_dir(&template.parent)?;
         if !run.looks {
             for trash in leftover_trash(&template.parent) {
                 store::remove_trash(&trash)?;
             }
         }
-        let is_there = template.parent.is_dir();
         let known = if is_there {
             let table = ct_sys::mounts::Table::read();
             table.map_or_else(
@@ -277,7 +285,7 @@ fn collected(config: &Config, dry_run: bool, now: f64) -> Result<(Vec<String>, b
         lines.push(line("container_storage_gc_busy", &[own], &spared));
         let clock = u8::from(known.known).to_string();
         lines.push(line("container_storage_gc_clock_known", &[own], &clock));
-        if template.parent.is_dir() {
+        if is_there {
             let ratio = round_to(used_ratio(&template.parent, 0)?, 4);
             let ratio = float_repr(ratio);
             lines.push(line("container_storage_gc_used_ratio", &[own], &ratio));

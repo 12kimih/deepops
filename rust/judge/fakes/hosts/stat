@@ -1,0 +1,7 @@
+#!/bin/bash
+# Every filesystem answers, but for one whose place ends as the case's file "silent" says; what
+# is at a path there is asked of the disk.
+if [ -e silent ]; then
+    case "${*: -1}" in *"$(<silent)") exit 1 ;; esac
+fi
+[ "$1" != -L ] || exec /usr/bin/stat "$@"

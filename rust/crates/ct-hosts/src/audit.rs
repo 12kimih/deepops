@@ -23,6 +23,8 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use ct_sys::exits::Failure;
+use ct_sys::mounts::{MOUNTINFO, Table};
 use ct_sys::procfs;
 use ct_text::Json;
 use ct_text::json::{self, Map};
@@ -84,16 +86,28 @@ fn name_of(path: &Path) -> &OsStr {
 
 /// The path as an item: marked when its name or its text says a deepops role wrote it.
 pub(crate) fn labelled(path: &Path) -> String {
-    let named = name_of(path)
-        .to_string_lossy()
-        .to_lowercase()
-        .contains("deepops");
-    let mark = if named || matches(path, &MARK) {
-        DEEPOPS
-    } else {
-        ""
-    };
-    format!("{}{mark}", shown(path))
+    marked(path, is_named(path) || matches(path, &MARK))
+}
+
+/// [`labelled`] by the name alone, for a link whose text is another host's.
+fn labelled_by_name(path: &Path) -> String {
+    marked(path, is_named(path))
+}
+
+fn is_named(path: &Path) -> bool {
+    let name = name_of(path).to_string_lossy().to_lowercase();
+    name.contains("deepops")
+}
+
+fn marked(path: &Path, ours: bool) -> String {
+    format!("{}{}", shown(path), if ours { DEEPOPS } else { "" })
+}
+
+/// The mount table of now, which says where a link leads and whether that is on another host's
+/// filesystem. What a link leads to there is never looked at: that waits for a file server that
+/// is gone, and the audit would find another thing while it is.
+pub(crate) fn mount_table() -> Result<Table, Failure> {
+    Table::read().map_err(|error| Failure::file(MOUNTINFO, error))
 }
 
 /// The sorted names in a directory; None where it is none.
@@ -112,17 +126,29 @@ fn ends_with(path: &Path, end: &str) -> bool {
 }
 
 /// Every file under a directory that is no directory and no link to one, by the directory it is
-/// in. A directory that cannot be read has none.
-fn walked(root: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
+/// in; a link into another host's filesystem is one, whatever it leads to, and such a filesystem
+/// mounted there is not entered. A directory that cannot be read has none.
+fn walked(root: &Path, table: &Table) -> Vec<(PathBuf, Vec<PathBuf>)> {
+    let shares = table.below(root);
     let mut found = Vec::new();
     let mut left = vec![root.to_owned()];
     while let Some(top) = left.pop() {
-        let Some(paths) = listed(&top) else {
+        let Ok(entries) = std::fs::read_dir(&top) else {
             continue;
         };
-        let (directories, files): (Vec<_>, Vec<_>) =
-            paths.into_iter().partition(|path| path.is_dir());
-        left.extend(directories.into_iter().filter(|path| !path.is_symlink()));
+        let mut files = Vec::new();
+        for entry in entries.filter_map(Result::ok) {
+            // What the directory says of its entry: a look at the path waits for a dead share.
+            let (path, Ok(kind)) = (entry.path(), entry.file_type()) else {
+                continue;
+            };
+            if kind.is_dir() {
+                left.extend(Some(path).filter(|path| !shares.contains(path)));
+            } else if !kind.is_symlink() || table.at(&path).share().is_some() || !path.is_dir() {
+                files.push(path);
+            }
+        }
+        files.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
         found.push((top, files));
     }
     found

@@ -27,7 +27,9 @@ use ct_text::text::glob_matches;
 
 use crate::audit::files::{Scripts, orphan_modules, unit_overrides, unowned_config};
 use crate::audit::packages::{Owned, canonical, removed};
-use crate::audit::{Claims, DEEPOPS, conffiles, copies, history, labelled, pam, shown, sources};
+use crate::audit::{
+    Claims, DEEPOPS, conffiles, copies, history, labelled, mount_table, pam, shown, sources,
+};
 use crate::forbidden::Values;
 use config::{Allowance, Config};
 use state::{State, Times};
@@ -137,15 +139,19 @@ fn collect(config: &Config, now: f64, before: &State) -> Result<Collected, Failu
         let path = canonical(path);
         !claims.files.contains(&path) && !data.contains(&path)
     });
+    let table = mount_table()?;
     let mut found = Items::from([
         (
             Kind::UnownedConfig,
-            unowned_config(&config.directories, &owned, &claims),
+            unowned_config(&config.directories, &owned, &claims, &table),
         ),
-        (Kind::UnitOverrides, unit_overrides(&owned, &scripts)),
+        (
+            Kind::UnitOverrides,
+            unit_overrides(&owned, &scripts, &table),
+        ),
         (
             Kind::PromptCopies,
-            copies::found("/etc", &scripts)
+            copies::found("/etc", &scripts, &table)
                 .iter()
                 .map(|copy| shown(&copy.path))
                 .collect(),
