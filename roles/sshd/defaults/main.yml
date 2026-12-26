@@ -69,8 +69,9 @@ sshd_settings: {}
 # password). Let in: root, as PermitRootLogin and sshd_match allow, the members of
 # deepops_admin_group (roles/cluster_sudoers puts the administrators there), the
 # last-resort accounts (sshd_door_users) and sshd_admins_only_logins (a vendor's or a
-# service's account that logs in there). A deployer (people.yml role deployer) outside
-# that group on the host stops the run: it would lock out who runs the playbooks.
+# service's account that logs in there). A deployer (people.yml role deployer), or the
+# login the run itself comes in as, that is none of these on the host stops the run: it
+# would lock out who runs the playbooks.
 sshd_admins_only: false
 sshd_admins_only_logins: []
 sshd_admins_only_message: >-

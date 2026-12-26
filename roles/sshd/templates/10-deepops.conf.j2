@@ -52,7 +52,7 @@ Match LocalPort {{ sshd_door_port | int }}
 # sshd_admins_only: every account but root, the members of {{ deepops_admin_group }}, the
 # last-resort accounts and sshd_admins_only_logins is told {{ sshd_admins_only_banner }}
 # and refused, offered no way to authenticate (nothing to guess, one log line).
-Match Group *,!{{ deepops_admin_group }} User *,{{ (['root'] + sshd_door_users + sshd_admins_only_logins) | unique | map('regex_replace', '^', '!') | join(',') }}
+Match Group *,!{{ deepops_admin_group }} User *,{{ _sshd_let_in | map('regex_replace', '^', '!') | join(',') }}
 	Banner {{ sshd_admins_only_banner }}
 	DenyUsers *
 	PubkeyAuthentication no

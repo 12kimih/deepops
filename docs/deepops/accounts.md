@@ -625,8 +625,8 @@ sshd_match:
     settings: {PermitRootLogin: true}
 ```
 
-The run stops if a deployer (people.yml role `deployer`) is not in the administrators'
-group on the host. fail2ban's sshd jail (roles/fail2ban) counts no refusal by sshd's
+The run stops if a deployer (people.yml role `deployer`), or the login the run itself
+comes in as, is none of these on the host. fail2ban's sshd jail (roles/fail2ban) counts no refusal by sshd's
 policy (AllowUsers, DenyUsers, AllowGroups, DenyGroups) as a failure, nor a login PAM's
 account stage refuses after the password or key was accepted (the SSH rate limit,
 pam_slurm_adopt, nologin), which sshd logs as "Failed password" too. Before

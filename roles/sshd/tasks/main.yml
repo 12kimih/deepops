@@ -29,11 +29,20 @@
           {{ sshd_match_reserved | join(', ') or '-' }}.
         quiet: true
     # sshd_admins_only lets in the members of deepops_admin_group as the host sees them
-    # (local or the directory's), so each deployer is looked up here.
+    # (local or the directory's), so each deployer is looked up here, and the login this
+    # run came in as, which a site without a roster names nowhere.
+    - name: Read the login this run comes in as
+      ansible.builtin.command:
+        argv: [id, -un]
+      become: false
+      register: sshd_own_login
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      when: sshd_admins_only | bool
     - name: Read the deployers' groups here
       ansible.builtin.command:
         argv: [id, -nG, "{{ item }}"]
-      loop: "{{ people_deployers }}"
+      loop: "{{ (people_deployers + [sshd_own_login.stdout | default('root')]) | unique | reject('in', _sshd_let_in) | list }}"
       register: sshd_deployer_groups
       changed_when: false
       failed_when: false
@@ -43,15 +52,14 @@
       ansible.builtin.assert:
         that: _out | length == 0
         fail_msg: >-
-          sshd_admins_only lets in only root, the members of {{ deepops_admin_group }} and
-          the last-resort accounts; {{ _out | join(', ') }}, who run{{ 's' if _out | length == 1 else '' }}
-          the playbooks, would be locked out of this host. Put them in {{ deepops_admin_group }}
-          (roles/cluster_sudoers) first.
+          sshd_admins_only lets in only root, the members of {{ deepops_admin_group }}, the
+          last-resort accounts and sshd_admins_only_logins; {{ _out | join(', ') }}, who
+          run{{ 's' if _out | length == 1 else '' }} the playbooks, would be locked out of
+          this host. Put them in {{ deepops_admin_group }} (roles/cluster_sudoers) first.
         quiet: true
       vars:
         _out: >-
           {{ sshd_deployer_groups.results | default([]) | rejectattr('skipped', 'defined')
-             | rejectattr('item', 'in', sshd_door_users)
              | rejectattr('stdout', 'search', '(^| )' ~ (deepops_admin_group | regex_escape) ~ '( |$)')
              | map(attribute='item') | list }}
       when: sshd_admins_only | bool

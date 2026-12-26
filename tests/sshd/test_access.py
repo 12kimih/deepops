@@ -3,6 +3,8 @@ administrators' group and the last-resort accounts refused, told why first) and
 sshd_match (Match blocks after the role's own). The drop-in as the role renders it, then
 sshd itself (sshd -t, and sshd -T for a connection from a given user and address)."""
 
+import getpass
+import grp
 import json
 import os
 import shutil
@@ -16,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import bounds  # noqa: E402
+import role_tasks  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
 
 SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
@@ -135,6 +138,47 @@ class Checks(unittest.TestCase):
         )
         self.assertLess(text.index("Match LocalPort 2222"), text.index(f"Match Address {TRUSTED}"))
         self.assertIn(f"Match Address {TRUSTED}\n\tPermitRootLogin yes\n", text)
+
+
+class WhoRunsThePlaybooks(unittest.TestCase):
+    """sshd_admins_only refuses a host where it would lock out a deployer or the login the
+    run came in as: a site whose roster names no deployer (or has none) lost its way in."""
+
+    TASKS = [
+        "Read the login this run comes in as",
+        "Read the deployers' groups here",
+        "Refuse to lock out a deployer",
+    ]
+
+    def run_guard(self, deployers=(), **site):
+        settings = {
+            "sshd_admins_only": True,
+            "people_deployers": list(deployers),
+            "deepops_admin_group": "no-such-group",
+            "sshd_door_users": [],
+            "sshd_admins_only_logins": [],
+            **site,
+        }
+        let_in = role_variables("sshd")["_sshd_let_in"]
+        return role_tasks.run("roles/sshd/tasks/main.yml", self.TASKS, {**settings, "_sshd_let_in": let_in})
+
+    def test_the_runs_own_login_outside_the_group_is_refused(self):
+        me = getpass.getuser()
+        if me == "root":
+            self.skipTest("root is let in")
+        code, out = self.run_guard()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{me}, who", out)
+        group = grp.getgrgid(os.getgid()).gr_name
+        self.assertEqual(self.run_guard(deepops_admin_group=group)[0], 0)
+        self.assertEqual(self.run_guard(sshd_admins_only_logins=[me])[0], 0)
+
+    def test_a_deployer_let_in_by_name_is_no_fault(self):
+        me = getpass.getuser()
+        self.assertEqual(self.run_guard(["daemon"], sshd_admins_only_logins=["daemon", me])[0], 0)
+        code, out = self.run_guard(["daemon"], sshd_admins_only_logins=[me])
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("daemon, who", out)
 
 
 @unittest.skipUnless(os.access(SSHD, os.X_OK), "needs OpenSSH's sshd")
