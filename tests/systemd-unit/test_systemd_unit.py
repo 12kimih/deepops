@@ -98,7 +98,7 @@ class LinkChanges(unittest.TestCase):
 
             def execute(module_name, module_args, task_vars, said=said, ran=ran):
                 ran.append(module_args.get("argv"))
-                enabled = (module_args.get("argv") or [])[:2] == ["systemctl", "enable"]
+                enabled = "enable" in (module_args.get("argv") or [])
                 return {"rc": 0, "stdout": "", "stderr": said if enabled else ""}
 
             action = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
@@ -107,7 +107,10 @@ class LinkChanges(unittest.TestCase):
             action._execute_module = execute
             with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
                 result = action.run(task_vars={})
-            self.assertIn(["systemctl", "enable", "--no-reload", "x.service"], ran)
+            # Without the variable update-rc.d reloads it twice for a service with an init script.
+            self.assertIn(
+                ["env", "SYSTEMCTL_SKIP_SYSV=1", "systemctl", "enable", "--no-reload", "x.service"], ran
+            )
             self.assertEqual(ran.count(["systemctl", "daemon-reload"]), reloads)
             self.assertEqual(bool(result.get("changed")), bool(reloads))
 

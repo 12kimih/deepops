@@ -1,0 +1,32 @@
+---
+# both.service enabled (enabled_when): reloaded and changed but where there is nothing to do.
+- name: "Take its link away: {{ enabled_when }}"
+  ansible.builtin.file:
+    path: /etc/systemd/system/multi-user.target.wants/both.service
+    state: absent
+  when: enabled_when == 'with its link gone'
+
+- name: "Read when it read them before: {{ enabled_when }}"
+  ansible.builtin.command:
+    argv: &loaded [busctl, get-property, org.freedesktop.systemd1, /org/freedesktop/systemd1, org.freedesktop.systemd1.Manager, UnitsLoadTimestampMonotonic]
+  register: enabled_before
+  changed_when: false
+
+- name: "Enable the service: {{ enabled_when }}"
+  systemd_unit:
+    name: both.service
+    enabled: true
+  register: enabled_done
+
+- name: "Read when it read them after: {{ enabled_when }}"
+  ansible.builtin.command:
+    argv: *loaded
+  register: enabled_after
+  changed_when: false
+
+- name: "Check it was reloaded only for a link made: {{ enabled_when }}"
+  ansible.builtin.assert:
+    that:
+      - enabled_done.changed == (enabled_when != 'once more')
+      - (enabled_after.stdout != enabled_before.stdout) == (enabled_when != 'once more')
+    fail_msg: "changed {{ enabled_done.changed }}, {{ enabled_before.stdout }} then {{ enabled_after.stdout }}"

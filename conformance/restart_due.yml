@@ -15,6 +15,7 @@ upstreams:
     release_notes: https://github.com/systemd/systemd/blob/main/NEWS
     documents:
       - {url: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml, title: "systemctl(1) (255: daemon-reload, enable --no-reload)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v255/docs/ENVIRONMENT.md, title: "Known Environment Variables (255: SYSTEMCTL_SKIP_SYSV)", read: 2026-12-27}
       - {url: https://github.com/systemd/systemd/blob/v255/man/org.freedesktop.systemd1.xml, title: "org.freedesktop.systemd1(5) (255: NeedDaemonReload, the manager's timestamps)", read: 2026-12-26}
       - {url: https://github.com/systemd/systemd/blob/v252/src/core/unit.c, title: "unit.c (252, 255, 257, 259: unit_need_daemon_reload, fragment_mtime_newer)", read: 2026-12-26}
       - {url: https://github.com/systemd/systemd/blob/v252/src/core/load-dropin.h, title: "load-dropin.h (252 to 256 look for drop-ins through unit_path_cache; 257 and 259 do not)", read: 2026-12-26}
@@ -69,5 +70,11 @@ upstreams:
         code: ["plugins/action/systemd_unit.py#--no-reload"]
         verdict: conforms
         reason: An enabled unit is enabled again without a reload, and a link that made is followed by one.
+      - id: enable-init-script
+        text: '"$SYSTEMCTL_SKIP_SYSV=1 -- if set, do not call SysV compatibility hooks." Without it systemctl enable of a service that has an init script runs systemd-sysv-install, on Ubuntu update-rc.d twice, which reloads systemd each time, --no-reload or not.'
+        source: https://github.com/systemd/systemd/blob/v255/docs/ENVIRONMENT.md
+        code: ["plugins/action/systemd_unit.py#SYSTEMCTL_SKIP_SYSV", roles/restart_due/molecule/default/verify.yml]
+        verdict: conforms
+        reason: 'Set only where a service that is enabled is looked at for missing links; systemd_service enables one the first time, its init script with it. Tried with chrony and cron on Ubuntu 24.04 and 26.04 (2026-12-27): 2 reloads without it, none with it, the missing link made and the links of /etc/rc?.d the same.'
     own_settings:
       restart_due_reloads: Whether a reload of the caller's unit reads its files again and counts as a start; a caller's word on its own unit, no setting of systemd's.

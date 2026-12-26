@@ -55,3 +55,23 @@
         - {name: its scripts run after, unit: atd.service, do: "{{ _whole }}", due: false}
         - {name: a daemon-reexec meanwhile, unit: due.service,
            do: "echo '# 5' >> {{ _etc }}/due.service; sleep 0.1; systemctl daemon-reexec", due: false}
+
+    # On Ubuntu systemctl has update-rc.d enable the script too, which reloads systemd twice.
+    - name: Install a service that has an init script as well
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        content: "{{ item.text }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: /etc/systemd/system/both.service, mode: "0644",
+           text: "[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n"}
+        - {path: /etc/init.d/both, mode: "0755",
+           text: "#!/bin/sh\n### BEGIN INIT INFO\n# Provides: both\n# Required-Start:\n# Required-Stop:\n# Default-Start: 2 3 4 5\n# Default-Stop: 0 1 6\n### END INIT INFO\n"}
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Enable it, and read when systemd read its units
+      ansible.builtin.include_tasks: enabled.yml
+      loop: [the first time, once more, with its link gone]
+      loop_control:
+        loop_var: enabled_when

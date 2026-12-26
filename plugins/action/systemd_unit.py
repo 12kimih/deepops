@@ -17,7 +17,10 @@ what reports the change; a name it refuses (an alias) is left as systemd_service
 systemctl enable reloads systemd each time, a link made or not, so it is told not to
 (--no-reload) and systemd is reloaded for a new link alone: with the file server of a
 mounted share gone a reload takes 90 s, its generators' time limit, in which PID 1 answers
-nobody and a login waits (measured on systemd 255, 2026-12-26).
+nobody and a login waits (measured on systemd 255, 2026-12-26). For a service that also has an
+init script systemctl has update-rc.d enable that one, which reloads systemd twice whatever it
+is told; systemd_service had that done when it enabled the service, so it is left out
+(SYSTEMCTL_SKIP_SYSV): it was every reload of an unchanged run but one (2026-12-27).
 
 A unit one of its conditions keeps from starting (Condition*=, ExecCondition=: a GPU's unit
 on a node without one) is off before the start and after it: that is no change, where
@@ -107,6 +110,8 @@ from deepops_unit_age import JUDGE, judged, unit_name  # noqa: E402
 RELOAD = UTILS / "systemd_reload.py"
 
 MISSING = "Could not find the requested service"
+# The links of a unit that is enabled already, and no reload: systemd's, nor update-rc.d's.
+ENABLE = ("env", "SYSTEMCTL_SKIP_SYSV=1", "systemctl", "enable", "--no-reload")
 # systemd-analyze's report of a cycle: the cycle, each unit on it, the job it drops.
 CYCLE = ("Found ordering cycle", "Found dependency on", "to break ordering cycle")
 # How long a started service is watched: a program that fails at start (an import, its
@@ -415,7 +420,7 @@ class ActionModule(ActionBase):
         ):
             linked = self._execute_module(
                 module_name="ansible.legacy.command",
-                module_args={"argv": ["systemctl", "enable", "--no-reload", args["name"]]},
+                module_args={"argv": [*ENABLE, args["name"]]},
                 task_vars=task_vars,
             )
             created = [line for line in link_changes(linked) if line.startswith("Created symlink")]
