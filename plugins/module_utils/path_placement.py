@@ -99,15 +99,21 @@ def local(path, table, network):
     return network.fullmatch(kind) is None and kind != "unknown", kind
 
 
+def _names(path):
+    """The names on the way of PATH. A "." is none: left in what remains below a share, it hid
+    that another is mounted there ("/net/./x" was taken for /net's, not for /net/x's)."""
+    return [name for name in path.split("/") if name not in ("", ".")]
+
+
 def lands(path, table, network, root=""):
     """Where PATH leads once each link on its way is followed (/home may be a link to
     another filesystem, and a home one of its own), read from the links alone and never
     past a mount of NETWORK's types. ROOT: the links are read under it (tests)."""
-    todo, here, links = [p for p in path.split("/") if p], "/", 0
+    todo, here, links = _names(path), "/", 0
     while todo:
         name = todo.pop(0)
-        if name in (".", ".."):
-            here = os.path.dirname(here) if name == ".." else here
+        if name == "..":
+            here = os.path.dirname(here)
             continue
         here = os.path.join(here, name)
         if not local(here, table, network)[0] or links > 40:  # the kernel's own limit
@@ -118,7 +124,7 @@ def lands(path, table, network, root=""):
             continue
         links += 1
         here = "/" if link.startswith("/") else os.path.dirname(here)
-        todo = [p for p in link.split("/") if p] + todo
+        todo = _names(link) + todo
     return here
 
 

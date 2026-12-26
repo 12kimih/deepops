@@ -299,9 +299,6 @@ def _mount_at(directory, links, mounted, path):
         for n, (name, kind) in enumerate(mounted, 2)
     )
     found = shares.at(path.replace("@", top), table)
-    found["place"] = re.sub(
-        r"/\.(?=/|$)", "", found["place"]
-    )  # no other place, and a path of the Rust has none
     base = os.path.basename(directory)  # a way that leads above it names it again
     place, mount, *below = (
         each.replace(top, "@").replace(directory, "%").replace(base, "own")
