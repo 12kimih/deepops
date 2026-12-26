@@ -47,7 +47,7 @@ class Ledger:
 
     def add(self, login, events, now):
         """The actions of one notice to LOGIN: EVENTS, (rule, key) each, at NOW."""
-        with files.held(self.path, "actions"):
+        with self._held():
             people = self._load()
             mine = people.setdefault(login, [])
             for rule, key in events:
@@ -62,8 +62,14 @@ class Ledger:
 
     def publish(self, now):
         """The ledger without what left the window, and its counts written again."""
-        with files.held(self.path, "actions"):
+        with self._held():
             self._save(self._load(), now)
+
+    def _held(self):
+        """The ledger to this process alone (files.held), in a directory open to nobody else:
+        made here, for the lock, the first file in it, makes one with the default mode."""
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), mode=0o700, exist_ok=True)
+        return files.held(self.path, "actions")
 
     def _load(self):
         """{login: [action]}; a missing or damaged ledger, or a damaged entry, starts empty."""
@@ -86,7 +92,6 @@ class Ledger:
         since = now - self.window
         people = {login: kept for login, got in sorted(people.items())
                   if (kept := [a for a in got if a["t"] >= since])}  # fmt: skip
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), mode=0o700, exist_ok=True)
         files.write_atomic(self.path, json.dumps({"schema": SCHEMA, "people": people}), mode=0o600)
         files.write_textfile(self.textfile, textfile(people, self.window))
 
