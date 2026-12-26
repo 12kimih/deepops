@@ -57,7 +57,6 @@
   ansible.builtin.debug:
     msg: "would fetch {{ download_url }} to {{ download_dest }}"
   changed_when: true
-  register: download_fetch
   when: ansible_check_mode and not (download_dir.stat.exists and download_owner_id.rc == 0)
 
 - name: Fetch {{ download_url | basename }}
@@ -74,6 +73,11 @@
   retries: "{{ download_retries }}"
   delay: "{{ download_delay }}"
 
+# Under --check a file to be fetched is not there for the steps after it.
+- name: Note whether the file is here to use
+  ansible.builtin.set_fact:
+    download_here: "{{ not ansible_check_mode or (download_fetch is not skipped and download_fetch is not changed) }}"
+
 # tar runs the format's own program, which a bare host may not have: Ubuntu's cloud image
 # has no bzip2 (2026-12-26). gzip is in every platform's base system.
 - name: Install bzip2 for an archive packed with it
@@ -83,8 +87,7 @@
   when: download_unpack | length > 0 and download_dest is search('[.](bz2|tbz2?)$')
 
 - name: Unpack {{ download_url | basename }}
-  # Under --check a file not yet fetched is not there to unpack.
-  when: download_unpack | length > 0 and not (ansible_check_mode and download_fetch is changed)
+  when: download_unpack | length > 0 and download_here
   block:
     - name: Create the unpack directory
       ansible.builtin.file:

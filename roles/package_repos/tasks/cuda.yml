@@ -20,7 +20,7 @@
         deb: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
       register: package_repos_cuda_keyring_install
       # Under --check a keyring not yet fetched is not there to install.
-      when: not (ansible_check_mode and download_fetch is changed)
+      when: download_here
 
     # The keyring package writes this source with NVIDIA's URL; owned here, it follows
     # package_repos_cuda_base, so a mirror needs no step on the hosts. (A conffile: apt

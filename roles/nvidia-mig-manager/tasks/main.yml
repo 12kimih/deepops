@@ -75,4 +75,4 @@
     - name: Install MIG Manager from the release file
       repo_package:
         files: ["{{ mig_manager_file }}"]
-      when: not (ansible_check_mode and download_fetch is changed)
+      when: download_here

@@ -49,7 +49,7 @@
         use: apt
         deb: "{{ tigervnc_file }}"
         allow_downgrade: true
-      when: not (ansible_check_mode and download_fetch is changed)
+      when: download_here
 
 - name: Install the desktop
   ansible.builtin.include_tasks: desktop.yml

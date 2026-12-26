@@ -57,7 +57,7 @@
         deb: "{{ fail2ban_deb_path }}"
         update_cache: true
         cache_valid_time: 3600  # a fresh host has no package index for its dependencies yet
-      when: not (ansible_check_mode and download_fetch is changed)
+      when: download_here
 
     # Ubuntu's package shipped files fail2ban's own does not (jail.d/defaults-debian.conf,
     # whose settings its paths-debian.conf holds; the configs of other distributions),

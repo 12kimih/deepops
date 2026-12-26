@@ -258,6 +258,10 @@
    systemd's own account of when it last read what is on the disk
    (plugins/module_utils/systemd_reload.py). An exception stays with its reason in
    RELOAD_OK: what it reloads for is read by a generator from where nobody can know.
+53. A task with a condition never registers a name an earlier task of the same list
+   registered: skipped, it registers too, and what the first one found is gone. The fetch
+   --check cannot try was reported as changed, the fetch after it skipped, and the next
+   step went looking for the file: the first preview of a host stopped there (2026-12-27).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -282,6 +286,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import (  # noqa: E402
     CHANGES,
     NESTED,
+    PLAY_LISTS,
     COMMANDS,
     SERVICES,
     Scan,
@@ -679,9 +684,7 @@ RUN_ONCE_PROBE_OK = {
 INSTALL_GATED_OK = {
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
     "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
-    "roles/tigervnc/tasks/present.yml": "a preview has not downloaded the package yet",
-    "roles/fail2ban/tasks/present.yml": "a preview has not downloaded the package yet",
-    "roles/package_repos/tasks/cuda.yml": "a preview has not downloaded the keyring package yet",
+    "roles/tigervnc/tasks/present.yml": "tigervnc_items names the package in the record",
     "roles/quiet_install/tasks/main.yml": "installs what is missing under a start hold; its last task names all",
     "roles/storage_scale_client/tasks/install.yml": "what IBM's files require, read from the copies an install makes",
 }
@@ -2284,6 +2287,22 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(kept, set(RELOAD_OK), "an exception no task needs any more")
         scan.check(self)
 
+    def test_no_skipped_task_takes_a_registered_name(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            data = load(path)
+            for items in task_lists(data if isinstance(data, list) else []):
+                offenders += [f"{rel(path)}: {name}" for name in overwritten(items)]
+        self.assertEqual(offenders, [], "give the second result a name of its own (rule 53)")
+        scan.check(self)
+
+    def test_a_result_a_skipped_task_overwrites_is_found(self):
+        first, second = {"command": "a", "register": "x"}, {"command": "b", "register": "x"}
+        self.assertEqual(overwritten([first, {**second, "name": "b", "when": "y"}]), ["b"])
+        self.assertEqual(overwritten([{**first, "when": "y"}, second]), [], "it runs whenever the first does")
+        blocks = [{"block": [first], "when": "y"}, {"block": [second], "when": "not y"}]
+        self.assertEqual([overwritten(items) for items in task_lists(blocks)], [[]] * 3, "each on its own")
+
     def test_a_unit_that_writes_its_output_to_a_file_runs_one_command(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, tracked("roles/**", "playbooks/**", "config.example/**")):
@@ -2393,6 +2412,26 @@ def set_inside(task):
             if isinstance(inner.get("register"), str):
                 found.add(inner["register"])
             found |= set_inside(inner)
+    return found
+
+
+def task_lists(items):
+    """ITEMS and every list of tasks inside it: a play's, a block's, its rescue's and always'."""
+    yield items
+    for item in items:
+        for key in (*PLAY_LISTS, *NESTED):
+            if isinstance(item, dict) and item.get(key):
+                yield from task_lists(item[key])
+
+
+def overwritten(items):
+    """The tasks of the list ITEMS that register, on a condition, what one before them did."""
+    seen, found = set(), []
+    for task in items:
+        name = task.get("register") if isinstance(task, dict) else None
+        if name in seen and "when" in task:
+            found.append(task.get("name"))
+        seen |= {name} - {None}
     return found
 
 
