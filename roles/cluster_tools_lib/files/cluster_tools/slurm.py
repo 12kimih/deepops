@@ -848,16 +848,36 @@ def expected_cpus(job, threads, config):
 
 
 def partition_defaults(text):
-    """{partition: {DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU: int}} from `scontrol show
-    partition -o` (JobDefaults and DefMemPer*; Slurm 26.05's JSON leaves JobDefaults empty)."""
+    """{partition: {DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU, DefMemPerNode: int}} from
+    `scontrol show partition -o`, those it sets itself (JobDefaults and DefMemPer*; Slurm
+    26.05's JSON leaves JobDefaults empty)."""
     out = {}
     for line in text.splitlines():
         name = re.search(r"PartitionName=(\S+)", line)
         if name:
             out[name.group(1)] = {
-                k: int(v) for k, v in re.findall(r"\b(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=(\d+)", line)
+                k: int(v)
+                for k, v in re.findall(
+                    r"\b(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU|DefMemPerNode)=(\d+)", line
+                )
             }
     return out
+
+
+def _defaults_in(partition, defaults, config):
+    """What Slurm gives a job in PARTITION by default: what the partition sets (DEFAULTS,
+    partition_defaults) over slurm.conf's own for every partition (CONFIG), which `scontrol
+    show partition` does not show (JobDefaults=(null)). A default memory of the partition's,
+    per CPU, GPU or node, stands for every one of the cluster's."""
+    if partition not in defaults:
+        return {}
+    conf, own, out = (config or {}).get("slurm_conf") or {}, defaults[partition], {}
+    for item in conf.get("JobDefaults") or []:
+        out.update({kind: num(item.get("value")) for kind in item.get("type") or []})
+    out["DefMemPerCPU"] = num(conf.get("DefMemPerCPU"))
+    if any(k.startswith("DefMemPer") for k in own):
+        out = {k: v for k, v in out.items() if not k.startswith("DefMemPer")}
+    return {**{k: v for k, v in out.items() if v}, **own}
 
 
 def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
@@ -867,19 +887,21 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
     follow from its GPUs (GPU_JOBS) by the partition it runs in, that one alone: the same
     GPUs there bring the same, however the job asked for them, and one that waits has no
     partition yet. A CPU job's memory follows from its CPUs (CPU_JOBS) from its submission
-    on, so a waiting one is judged by any it is offered to."""
+    on, so a waiting one is judged by any it is offered to. A job of two GPU types is
+    root's alone (job_submit.lua names_a_mixed_node: a diagnosis of a node of two models),
+    which takes the node whole and is sized by no default."""
     holds = vocab.job_holds(job["job_state"])
     if not holds and "PENDING" not in {f.upper() for f in job["job_state"]}:
         return {}
     tres = tres_str(job.get("tres_alloc_str" if holds else "tres_req_str"))
     cpus, memory, gpus = int(tres.get("cpu") or 0), mem_mib(tres.get("mem")), int(tres.get("gres/gpu") or 0)
-    if not cpus or not memory:
+    if not cpus or not memory or sum(k.startswith("gres/gpu:") for k in tres) > 1:
         return {}
     named = [p for p in (job.get("partition") or "").split(",") if p]
     if not gpus:
-        wants = [cpus * d["DefMemPerCPU"] for p in named if (d := defaults.get(p, {})).get("DefMemPerCPU")]
-        return _off("memory", memory, wants) if cpu_jobs else {}
-    d = defaults.get(named[0], {}) if holds and len(named) == 1 else {}
+        each = [_defaults_in(p, defaults, config).get("DefMemPerCPU") for p in named]
+        return _off("memory", memory, [cpus * m for m in each if m]) if cpu_jobs else {}
+    d = _defaults_in(named[0], defaults, config) if holds and len(named) == 1 else {}
     if not gpu_jobs or not d.get("DefCpuPerGPU"):
         return {}
     threads = [int(n.get("threads") or 1) for n in nodes["nodes"] if named[0] in (n.get("partitions") or [])]
