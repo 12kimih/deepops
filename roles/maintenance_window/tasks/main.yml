@@ -171,6 +171,14 @@
     state: started
     daemon_reload: true
 
+# After the timer runs the new one.
+- name: Remove the command from where it stood
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command_moved
+  vars:
+    cluster_tools_lib_command_earlier: "{{ _maintenance_window_earlier_command }}"
+
 # What the role installs is claimed as its own: the hand-change report and stale_files
 # know it for deepops'.
 - name: Claim the window's files

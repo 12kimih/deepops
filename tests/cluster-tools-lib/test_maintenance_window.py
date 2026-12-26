@@ -272,7 +272,7 @@ class Base(unittest.TestCase):
             "name": "maintenance", "start": START, "end": END, "armed": True, "works": works,
             "state_file": str(self.w.dir / "state" / "state.json"), "textfile": str(self.w.dir / "mw.prom"),
             "title": "`/home` maintenance", "channel": "#status", "admin_channel": "#admin", "admin_group_id": "S1",
-            "command": ["/usr/local/libexec/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
+            "command": ["/usr/local/sbin/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
             "sshd_ports": [22], "login_users": [ME], "members": {"user1": "U1", "user2": "U2"}, **more,
         }  # fmt: skip
         path = self.w.dir / "config.json"
