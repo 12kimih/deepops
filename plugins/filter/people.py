@@ -51,7 +51,8 @@ A roster file declares the roles a site uses and the people:
             reason: paper deadline
         hosts: [srv5]             # optional: the only hosts (inventory names) they log
                                   # in to and whose Slurm takes their jobs (a guest, an
-                                  # intern); absent: every host
+                                  # intern); absent: every host. Never a last-resort
+                                  # account's (role break_glass), nor with NIS
         status: active            # active (default), left or purged
         ends: 2027-02-28          # optional: the last day of membership (graduation)
         ssh_keys:                 # optional: their OpenSSH public keys, one line each,
@@ -324,6 +325,26 @@ def _uses(person, hosts):
     the only ones they may use; without the key, every one."""
     own = (person or {}).get("hosts")
     return hosts is None or own is None or bool(set(own) & set(hosts))
+
+
+def people_elsewhere(people, host, inventory):
+    """Sorted logins of the active people whose `hosts` leave HOST out: they do not log in
+    here. A name in `hosts` that INVENTORY (every host's name) lacks is refused, as the
+    directory refuses it: misspelt, it would keep them out of the host that was meant."""
+    unknown = [
+        f"{n}: hosts names {', '.join(sorted(set(p['hosts']) - set(inventory)))}, no host of the inventory"
+        for n, p in sorted(_active(people).items())
+        if p.get("hosts") and set(p["hosts"]) - set(inventory)
+    ]
+    if unknown:
+        raise ValueError("people_elsewhere: " + "; ".join(unknown))
+    return sorted(n for n, p in _active(people).items() if not _uses(p, [host]))
+
+
+def people_of_some_hosts(people):
+    """Sorted logins of the active people with `hosts` of their own: whom a source of
+    accounts that knows no such thing (NIS) would let in everywhere."""
+    return sorted(n for n, p in _active(people).items() if p.get("hosts") is not None)
 
 
 def people_former(people, today=None, hosts=None):
@@ -692,6 +713,10 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
         hosts = p.get("hosts")
         if hosts is not None and not (_strings(hosts) and hosts):
             problems.append(f"{where}.hosts: a list of inventory hosts, one or more (absent: every host)")
+        if hosts is not None and "break_glass" in held:
+            problems.append(
+                f"{where}.hosts: a last-resort account (role break_glass) is every host's: no hosts"
+            )
         keys = p.get("ssh_keys")
         if keys is not None and not (
             isinstance(keys, list) and all(isinstance(k, str) and SSH_KEY.match(k.strip()) for k in keys)
@@ -2215,6 +2240,8 @@ class FilterModule:
             "people_purged_accounts": people_purged_accounts,
             "people_purge_trace_paths": people_purge_trace_paths,
             "people_former": people_former,
+            "people_elsewhere": people_elsewhere,
+            "people_of_some_hosts": people_of_some_hosts,
             "people_purge_dates": people_purge_dates,
             "people_purge_due": people_purge_due,
             "people_purge_undated": people_purge_undated,

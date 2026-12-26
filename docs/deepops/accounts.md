@@ -444,8 +444,15 @@ whoever has the attribute without that host in it (`ldap_access_filter`). The ac
 UID stay the same on every host, so files keep their owner. On the Slurm clusters of the other
 hosts they hold no association (`people_accounting` and `people_former` with the cluster's
 hosts), so `sbatch -M` does not lead there either. A local copy of the account answers before
-the directory and knows nothing of this: retire it first
-([Moving to LDAP](#moving-to-ldap)).
+the directory: `roles/people` ends its login on a host that is not theirs where it runs;
+elsewhere retire the copy first ([Moving to LDAP](#moving-to-ldap)).
+
+Without a directory (`directory_service: none`, `playbooks/generic/people.yml`) each host
+has their account, so files name their owner, but on a host not in the list it is expired:
+PAM refuses the login, by password or key. A name no host of the inventory has is refused.
+NIS serves one list of accounts to every host and cannot keep anyone to some of them:
+`authentication.yml` refuses such a roster with it. A last-resort account (role
+`break_glass`) has no `hosts`: it is every host's.
 
 ### The clients on Rocky Linux
 

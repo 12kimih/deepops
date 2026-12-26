@@ -12,3 +12,11 @@ people_items:
   - "file:{{ node_exporter_prom_dir }}/people-purge.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/people-purge.prom"
   - "file:/etc/tmpfiles.d/deepops-textfile-people-purge.conf"
+# The day each person's account here ends (shadow day, "" for none): people_login_ends, and
+# for whoever the roster keeps to other hosts (their `hosts`) a day long past, so PAM
+# refuses every login of theirs, by key too. Not day 1: that marks the lock of someone who
+# left, whose password comes back with them; a password locked by hand stays so.
+_people_ends_here: >-
+  {{ people_login_ends
+     | combine(dict(people | people_elsewhere(inventory_hostname, groups | machines('all')) | product([_people_elsewhere_day]))) }}
+_people_elsewhere_day: 2

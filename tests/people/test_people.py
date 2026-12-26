@@ -153,6 +153,28 @@ class Derive(unittest.TestCase):
         self.assertNotIn("carol", people.people_with_role(p, "admin"))
         self.assertNotIn("carol", people.people_accounting({"people": p}))
 
+    def test_who_does_not_log_in_here(self):
+        roster = {"ann": {"uid": 1001}, "guest": {"uid": 1002, "hosts": ["srv5"]},
+                  "gone": {"uid": 1003, "hosts": ["srv5"], "status": "left"}}  # fmt: skip
+        hosts = ["srv4", "srv5"]
+        self.assertEqual(people.people_elsewhere(roster, "srv4", hosts), ["guest"])
+        self.assertEqual(people.people_elsewhere(roster, "srv5", hosts), [])
+        self.assertEqual(people.people_of_some_hosts(roster), ["guest"])
+        with self.assertRaisesRegex(ValueError, "guest: hosts names srv5, no host of the inventory"):
+            people.people_elsewhere(roster, "srv4", ["srv4"])
+
+    def test_a_last_resort_account_is_every_hosts(self):
+        roster = {
+            "roles": {"break_glass": None},
+            "people": {"spare": {"uid": 1001, "roles": ["break_glass"]}},
+        }
+        self.assertEqual(people.check(roster), [])
+        roster["people"]["spare"]["hosts"] = ["srv5"]
+        self.assertEqual(
+            people.check(roster),
+            ["people.spare.hosts: a last-resort account (role break_glass) is every host's: no hosts"],
+        )
+
     def test_a_person_of_some_hosts_works_on_them_alone(self):
         roster = {"member_accounts": {"lab": {}},
                   "people": {"erin": {"uid": 1010}, "finn": {"uid": 1011, "hosts": ["srv5"]}}}  # fmt: skip

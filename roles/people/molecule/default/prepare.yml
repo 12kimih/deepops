@@ -1,7 +1,7 @@
 ---
 # The accounts the host has before deepops: dave's, made with the distribution's own
 # tools, carol's, with a password, before she left, and erin's, with a process still
-# running, before she was purged.
+# running, before she was purged; and gil's home as a run cut short leaves it.
 - name: Prepare
   hosts: all
   become: true
@@ -39,3 +39,11 @@
       ansible.builtin.file:
         path: /home/dave
         mode: "0755"
+
+    - name: Leave gil's home as a run that was cut short does
+      ansible.builtin.file:
+        path: /home/gil
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
