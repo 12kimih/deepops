@@ -108,6 +108,25 @@ class FirstPlay(unittest.TestCase):
                      if (registry[c] or {}).get("role", c) in starts}  # fmt: skip
         self.assertEqual(set(load("roles/preflight/vars/main.yml")["_preflight_port_components"]), with_port)
 
+    def test_a_role_its_own_default_switches_on_is_known(self):
+        """playbooks/nvidia-software/nvidia-ecc.yml runs its role by nvidia_ecc_mode, a default of
+        that role: the first play did not know it, and the deploy stopped there (2026-12-27)."""
+        play = [{"hosts": "n1", "gather_facts": False, "roles": ["deploy_defaults"], "tasks": [
+            {"site_roles": {"playbook": str(ROOT / "playbooks/nvidia-software/nvidia-ecc.yml"),
+                            "roles": ["nvidia_ecc"]}, "register": "found"},
+            {"debug": {"msg": "found {{ found.names | join(',') }}."}}]}]  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "inventory").write_text("[slurm-node]\nn1\n[slurm-cluster:children]\nslurm-node\n")
+            Path(d, "play.yml").write_text(json.dumps(play))
+            for extra, wanted in (({}, "nvidia_ecc"), ({"nvidia_ecc_mode": ""}, "")):
+                done = subprocess.run(
+                    ["ansible-playbook", "-c", "local", "-i", str(Path(d, "inventory")), "-e", json.dumps(extra),
+                     str(Path(d, "play.yml"))],
+                    cwd=ROOT, env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default"), capture_output=True,
+                    text=True, errors="replace", timeout=unrecorded.TIMEOUT,
+                )  # fmt: skip
+                self.assertIn(f"found {wanted}.", done.stdout, done.stdout[-2000:] + done.stderr[-500:])
+
     def test_a_bare_site_is_told_everything_at_once_and_nothing_is_made(self):
         with tempfile.TemporaryDirectory() as config:
             inventory = Path(config) / "inventory"

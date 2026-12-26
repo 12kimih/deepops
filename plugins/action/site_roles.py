@@ -7,8 +7,11 @@
 
 It reads the playbook and those it imports as text on the controller, in no time beside
 loading them: each play whose hosts name this one, its roles and the roles its tasks include,
-under the conditions around them. What only the run itself can say is left out, not guessed: a
-group a play makes on the way, a condition on something not set yet, a file of tasks. A
+under the conditions around them, each read with the defaults of the role it is on, as the
+play reads it (nvidia_ecc_mode decides whether its play runs nvidia_ecc: left out as not known,
+the role stopped a deploy two hours in, 2026-12-27). What only the run itself can say is left
+out, not guessed: a group a play makes on the way, a condition on something not set yet, a file
+of tasks. A
 component's role counts only where the component map gives it something to do here
 (deepops_components), as the check before each role reads it (check_platform).
 """
@@ -88,9 +91,21 @@ class ActionModule(ActionBase):
         inventory = self._task.get_variable_manager()._inventory
         templar = self._templar.copy_with_new_env(available_variables=task_vars)
 
-        def holds(condition):
+        defaults = {}
+
+        def reader(role):
+            """The templar that also has ROLE's own defaults and vars, under what the host has."""
+            if role not in defaults:
+                own = {}
+                for part in ("defaults", "vars"):
+                    path = HERE.parent / "roles" / role / part / "main.yml"
+                    own.update((load(str(path)) or {}) if path.is_file() else {})
+                defaults[role] = self._templar.copy_with_new_env(available_variables={**own, **task_vars})
+            return defaults[role]
+
+        def holds(condition, role):
             try:
-                return templar.evaluate_conditional(condition)
+                return reader(role).evaluate_conditional(condition)
             except AnsibleError:
                 return False  # not known beforehand
 
@@ -115,7 +130,7 @@ class ActionModule(ActionBase):
                 if role and (wanted == "all" or role in wanted) and role not in found
             ]
             if named and here(play.get("hosts") or ""):
-                found |= {role for role, whole in named if all(holds(c) for c in whole)}
+                found |= {role for role, whole in named if all(holds(c, role) for c in whole)}
         if found:
             components, registry = (
                 task_var(self._templar, task_vars, name)
