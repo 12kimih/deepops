@@ -1190,6 +1190,13 @@ class Web(unittest.TestCase):
         # One that has ended the handshake refuses: test_what_a_step_did_not_expect_is_its_failure.
         self.assertEqual(vup.tls_context("https://dash.example.org").verify_mode, ssl.CERT_REQUIRED)
 
+    def test_every_local_step_says_what_people_cannot_use(self):
+        for step in (s for s in vup.STEPS.values() if s.tier == "local"):
+            with self.subTest(step=step.name):
+                self.assertRegex(step.what, r"^[A-Za-z][^.:{}]{1,40}$")
+        with self.assertRaisesRegex(ValueError, "does not say what people cannot use"):
+            vup.step("nameless", "local")(lambda ctx: None)
+
     def test_what_a_step_did_not_expect_is_its_failure(self):
         def broken(ctx):
             raise ssl.SSLCertVerificationError("certificate has expired")

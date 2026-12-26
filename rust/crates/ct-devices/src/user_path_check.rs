@@ -4,8 +4,9 @@
 //! A deploy, a package update and a reboot each run as root and prove nothing about what a
 //! person's command does afterwards. Each look compares the host with the one of the last run;
 //! the suite runs when something changed and nothing further since the last look (a deploy still
-//! under way is not judged half done), when the last run failed (the alert speaks on the second
-//! failure in a row, so one lost answer is not a page), or when the last run is old.
+//! under way is not judged half done), when the last run failed (the alert speaks when a step
+//! fails twice in a row, so one lost answer is not a page), or when the last run is old. A suite
+//! that gives no result proves nothing: the look fails, and the next one runs it again.
 
 use std::fs;
 use std::io;
@@ -111,22 +112,25 @@ impl Config {
         };
         let seen = fingerprint(&self.watched);
         if let Some(why) = self.due(&state, now, &seen) {
-            let failed = self.run_suite()?;
-            let failures = state.get("failures").and_then(Json::as_int).unwrap_or(0);
-            let each = failed.iter();
-            let each: Vec<String> = each
-                .map(|(step, why)| format!("{step}: {}", said(why)))
-                .collect();
+            let before = state.get("steps").cloned().unwrap_or(Json::Null);
+            let mut steps = Map::new();
+            let mut each = Vec::new();
+            for (step, fault) in &self.run_suite()? {
+                each.push(format!("{step}: {}", field(fault, "why")));
+                let runs = before.dig(&[step, "runs"]).as_int().unwrap_or(0) + 1;
+                let [what, why] = ["what", "why"].map(|key| fault.get(key).clone());
+                let kept = json::object([("what", what), ("why", why), ("runs", runs.into())]);
+                steps.insert(step, kept);
+            }
             let result = if each.is_empty() {
                 "every step passed".to_owned()
             } else {
                 each.join("; ")
             };
-            let failures = if failed.is_empty() { 0 } else { failures + 1 };
+            state = Map::new();
             state.insert("ran_on", seen.as_str().into());
             state.insert("ran_at", truncate(now).into());
-            state.insert("failed", Json::Map(failed));
-            state.insert("failures", failures.into());
+            state.insert("steps", Json::Map(steps));
             output::write(&format!("ran ({why}): {result}\n"))?;
         }
         state.insert("seen", seen.into());
@@ -137,7 +141,7 @@ impl Config {
     /// Why the suite runs now; None when it does not.
     fn due(&self, state: &Map, now: f64, seen: &str) -> Option<String> {
         let text = |key| state.get(key).and_then(Json::as_str);
-        if state.get("failures").is_some_and(Json::truthy) {
+        if state.get("steps").is_some_and(Json::truthy) {
             return Some("the last run failed".to_owned());
         }
         if text("ran_on") != Some(seen) {
@@ -148,8 +152,7 @@ impl Config {
             .then(|| format!("the last run is {} days old", general(self.period_days, 6)))
     }
 
-    /// The steps that failed in one run, each with why. A suite that gave no result is a failure
-    /// of its own.
+    /// The steps that failed in one run, each with what people cannot use for it and why.
     fn run_suite(&self) -> Result<Map, Failure> {
         let textfile = self.place(SUITE_TEXTFILE).to_string_lossy().into_owned();
         let more = ["--json", "--textfile", &textfile].map(str::to_owned);
@@ -157,25 +160,36 @@ impl Config {
         let done = outcome(Call::new(argv, self.timeout));
         signals::check()?;
         let result = json::parse(&done.stdout).ok();
-        let Some(checks) = result.as_ref().and_then(|result| result.find("checks")) else {
+        result.as_ref().and_then(faults).ok_or_else(|| {
             let said = if done.stderr.is_empty() {
                 &done.stdout
             } else {
                 &done.stderr
             };
-            let why = format!(
-                "exit {}, no result: {}",
+            Failure::NoAnswer(format!(
+                "the suite gave no result, exit {}: {}",
                 done.status,
                 tail(strip(said), 300)
-            );
-            return Ok([("suite", Json::from(why))].into_iter().collect());
-        };
-        let checks = checks.items().iter();
-        let failed = checks.filter(|check| check.get("status").as_str() == Some("fail"));
-        Ok(failed
-            .map(|check| (field(check, "name"), check.get("reason").clone()))
-            .collect())
+            ))
+        })
     }
+}
+
+/// The steps that failed, of a suite's result; None where it is not one.
+fn faults(result: &Json) -> Option<Map> {
+    let mut found = Map::new();
+    for check in result.find("checks")?.items() {
+        if check.find("status")?.as_str() == Some("fail") {
+            let [step, what, why] = [
+                check.find("name")?,
+                check.find("what")?,
+                check.find("reason")?,
+            ];
+            let fault = json::object([("what", what.clone()), ("why", why.clone())]);
+            found.insert(said(step), fault);
+        }
+    }
+    Some(found)
 }
 
 /// The last so many characters.
@@ -226,16 +240,12 @@ fn failure_name(error: &io::Error) -> &'static str {
 
 fn metrics(state: &Map, now: f64) -> String {
     let mut values = Values::default();
-    let failed = state
-        .get("failed")
-        .and_then(Json::as_map)
-        .into_iter()
-        .flatten();
-    for (step, _) in failed {
-        values.put("deepops_user_path_failed", &[("step", step)], true);
+    let steps = state.get("steps").and_then(Json::as_map);
+    for (step, fault) in steps.into_iter().flatten() {
+        let what = field(fault, "what");
+        let labels = [("step", step), ("what", &*what)];
+        values.said("deepops_user_path_failed", &labels, field(fault, "runs"));
     }
-    let failures = state.get("failures").map_or_else(|| "0".to_owned(), said);
-    values.said("deepops_user_path_failures", &[], failures);
     values.put(
         "deepops_user_path_check_last_success_timestamp_seconds",
         &[],

@@ -3254,15 +3254,15 @@ Evidence: Certificates on the host.
 
 ### UserPathFailed
 
-**Command people use is broken.** A command people use on {host} does not work (severity `warning`)
+**People cannot use part of the cluster.** People on {host} cannot use {what} (severity `warning`)
 
-Effect: Everybody who uses it there gets an error. It failed twice, an hour apart, as an ordinary person would run it.
+Effect: Everybody who tries gets an error. It failed twice, an hour apart, as an ordinary person would run it.
 
-To do: `journalctl -u user-path-check` on the host names the command and the error. After the repair, `sudo systemctl start user-path-check.service` checks again.
+To do: `journalctl -u user-path-check` on the host names each step and its error. After the repair, `sudo systemctl start user-path-check.service` checks again.
 
 Evidence: Runs in a row that failed, Steps.
 
-Why: A step that failed is tried again an hour later: one lost answer is no alert.
+Why: A step that failed is tried again an hour later: one lost answer is no alert. One alert for each thing people cannot use, in the suite's own words (`what`).
 
 ### UserPathCheckStale
 

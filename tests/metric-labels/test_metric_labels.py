@@ -122,7 +122,7 @@ PLAIN = {
     "window": "a maintenance window name",
     "work": "a fixed work word",
     "write": "a RAID write policy word",
-    "what": "cpu or memory",
+    "what": "a fixed word or a few: cpu or memory, or what people cannot use when a step of the user-path suite fails",
     "policy": "current or earlier: which submit policy sized the job",
 }
 

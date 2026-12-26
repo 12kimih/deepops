@@ -11,7 +11,7 @@ disks) runs when
 
 - one of them changed and nothing changed further since the last look (a deploy or an
   update still under way is not judged half done);
-- the last run failed: the alert speaks on the second failure in a row, so one lost
+- the last run failed: the alert speaks when a step fails twice in a row, so one lost
   answer is not a page;
 - the last run is older than period_days.
 
@@ -19,10 +19,14 @@ It never runs as root: the suite refuses that, since root passes where people fa
 result goes to node_exporter as
 
     deepops_user_paths_*                          the suite's own (user_paths_record)
-    deepops_user_path_failed{step}                1 for each step the last run failed
-    deepops_user_path_failures                    how many runs in a row failed
+    deepops_user_path_failed{step,what}           for each step the last run failed, how many
+                                                  runs in a row did; what: what people cannot
+                                                  use for it, in the suite's own few words
     deepops_user_path_check_last_success_timestamp_seconds
                                                   the last look, whether the suite ran or not
+
+A suite that gives no result proves nothing about what people use: the look fails (its unit
+with it), the last result stands, and the next look runs the suite again.
 
 CONFIG: suite (the suite's argv, without --json and --record), state_dir (this account's),
 textfile (node_exporter's), watched (the files whose content or change tells a deploy or
@@ -40,7 +44,7 @@ from pathlib import Path
 from . import config, proc, prom
 from . import state as statefile
 from .cli import run_main
-from .exits import CANNOT_RUN, OK
+from .exits import CANNOT_RUN, OK, NoAnswer
 from .files import read_textfile, write_textfile
 
 CONFIG_KEYS = {
@@ -73,7 +77,7 @@ def fingerprint(watched, boot_id=BOOT_ID):
 
 def due(state, now, seen, period_days):
     """Why the suite runs now, or "" when it does not."""
-    if state.get("failures"):
+    if state.get("steps"):
         return "the last run failed"
     if state.get("ran_on") != seen:
         return "the host changed" if state.get("seen") == seen else ""
@@ -83,20 +87,22 @@ def due(state, now, seen, period_days):
 
 
 def run_suite(cfg):
-    """(the steps that failed, {step: why}) of one run; {"suite": why} when it gave no
-    result, which is a failure of the check and said as one."""
+    """The steps that failed in one run, {step: {"what", "why"}}; NoAnswer when it gave no
+    result."""
     argv = [*cfg["suite"], "--json", "--textfile", str(Path(cfg["state_dir"]) / SUITE_TEXTFILE)]
     rc, out, err = proc.outcome(argv, timeout=cfg["timeout"])
     try:
-        checks = json.loads(out)["checks"]
+        failed = [c for c in json.loads(out)["checks"] if c["status"] == "fail"]
+        return {c["name"]: {"what": c["what"], "why": c["reason"]} for c in failed}
     except (ValueError, KeyError, TypeError):
-        return {"suite": f"exit {rc}, no result: {(err or out).strip()[-300:]}"}
-    return {c["name"]: c["reason"] for c in checks if c["status"] == "fail"}
+        raise NoAnswer(f"the suite gave no result, exit {rc}: {(err or out).strip()[-300:]}") from None
 
 
 def metrics(state, now, suite_text):
-    values = {prom.key("deepops_user_path_failed", step=step): 1 for step in state.get("failed", {})}
-    values[prom.key("deepops_user_path_failures")] = state.get("failures", 0)
+    values = {
+        prom.key("deepops_user_path_failed", step=step, what=said["what"]): said["runs"]
+        for step, said in state.get("steps", {}).items()
+    }
     values[prom.key("deepops_user_path_check_last_success_timestamp_seconds")] = int(now)
     return suite_text + prom.render(values)
 
@@ -108,14 +114,12 @@ def look(cfg, now, run=run_suite, boot_id=BOOT_ID):
     seen = fingerprint(cfg["watched"], boot_id)
     why = due(state, now, seen, cfg["period_days"])
     if why:
-        failed = run(cfg)
-        state.update(
-            ran_on=seen,
-            ran_at=int(now),
-            failed=failed,
-            failures=state.get("failures", 0) + 1 if failed else 0,
-        )
-        print(f"ran ({why}): " + ("; ".join(f"{k}: {v}" for k, v in failed.items()) or "every step passed"))
+        before, failed = state.get("steps", {}), run(cfg)
+        for step, said in failed.items():
+            said["runs"] = before.get(step, {}).get("runs", 0) + 1
+        state = {"ran_on": seen, "ran_at": int(now), "steps": failed}
+        said = "; ".join(f"{step}: {said['why']}" for step, said in failed.items())
+        print(f"ran ({why}): {said or 'every step passed'}")
     state["seen"] = seen
     statefile.write(path, state)
     return state

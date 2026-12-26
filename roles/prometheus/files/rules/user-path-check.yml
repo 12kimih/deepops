@@ -4,24 +4,25 @@
 groups:
   - name: user-paths
     rules:
-      # A step that failed is tried again an hour later: one lost answer is no alert.
+      # A step that failed is tried again an hour later: one lost answer is no alert. One
+      # alert for each thing people cannot use, in the suite's own words (`what`).
       - alert: UserPathFailed
-        expr: max by (instance, host) (deepops_user_path_failures) >= 2
+        expr: max by (instance, host, what) (deepops_user_path_failed) >= 2
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          title: "Command people use is broken"
-          summary: "A command people use on {{ $labels.host }} does not work"
+          title: "People cannot use part of the cluster"
+          summary: "People on {{ $labels.host }} cannot use {{ $labels.what }}"
           description: >-
-            Everybody who uses it there gets an error. It failed twice, an hour apart,
-            as an ordinary person would run it.
+            Everybody who tries gets an error. It failed twice, an hour apart, as an
+            ordinary person would run it.
           action: >-
-            `journalctl -u user-path-check` on the host names the command and the
+            `journalctl -u user-path-check` on the host names each step and its
             error. After the repair, `sudo systemctl start user-path-check.service`
             checks again.
           # evidence: fact('Runs in a row that failed: {value:count}');
-          #   rows('Steps', 'deepops_user_path_failed{host=%q}', '{step}', by='host')
-          evidence: "Runs in a row that failed: {{ printf \"%.0f\" $value }}. Steps: {{ with printf `deepops_user_path_failed{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"step\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.step }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Steps', 'deepops_user_path_failed{host=%q, what=%q}', '{step}', by=('host', 'what'))
+          evidence: "Runs in a row that failed: {{ printf \"%.0f\" $value }}. Steps: {{ with printf `deepops_user_path_failed{host=%q, what=%q}` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"step\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.step }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # Nothing proves the commands of people there any more: the timer stopped, or the
       # program cannot run.

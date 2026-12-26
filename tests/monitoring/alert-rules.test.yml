@@ -5824,10 +5824,10 @@ tests:
   - name: a command people run that fails twice in a row alerts, once is retried
     interval: 1m
     input_series:
-      - series: 'deepops_user_path_failures{host="n", instance="n:9100"}'
-        values: '0x10 1x59 2x60'
-      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import"}'
-        values: '_x10 1x120'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import", what="enroot containers"}'
+        values: '_x10 1x59 2x60'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="web", what="the dashboards"}'
+        values: '_x70 1x60'
       - series: 'deepops_user_path_check_last_success_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0x200'
       - series: 'node_systemd_unit_state{host="m", instance="m:9100", name="user-path-check.service", state="inactive"}'
@@ -5841,12 +5841,12 @@ tests:
       - eval_time: 75m
         alertname: UserPathFailed
         exp_alerts:
-          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+          - exp_labels: {severity: warning, host: n, instance: "n:9100", what: "enroot containers"}
             exp_annotations:
-              title: "Command people use is broken"
-              summary: "A command people use on n does not work"
-              description: "Everybody who uses it there gets an error. It failed twice, an hour apart, as an ordinary person would run it."
-              action: "`journalctl -u user-path-check` on the host names the command and the error. After the repair, `sudo systemctl start user-path-check.service` checks again."
+              title: "People cannot use part of the cluster"
+              summary: "People on n cannot use enroot containers"
+              description: "Everybody who tries gets an error. It failed twice, an hour apart, as an ordinary person would run it."
+              action: "`journalctl -u user-path-check` on the host names each step and its error. After the repair, `sudo systemctl start user-path-check.service` checks again."
               evidence: "Runs in a row that failed: 2. Steps: enroot_import."
               dashboard: "d/node-exporter-hosts?var-nodename=n&"
       - eval_time: 181m
