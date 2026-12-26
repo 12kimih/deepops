@@ -2,6 +2,7 @@
 the registry: a state setting, both paths, the record in both, no switch-gated import."""
 
 import importlib.util
+import random
 import re
 import sys
 import unittest
@@ -523,6 +524,70 @@ class Desired(unittest.TestCase):
         self.assertEqual(hosts(self.REG, self.GROUPS, "srv"), ["m1"])
         self.assertEqual(hosts(self.REG, self.GROUPS, "dep"), hosts(self.REG, self.GROUPS, "top"))
         self.assertEqual(hosts(self.REG, self.GROUPS, "cli"), ["n1", "k1"], "inventory order, either deploy")
+
+    def test_component_hosts_is_the_map_of_each_host(self):
+        """component_hosts works out only the rules that bear on its component, for every
+        host at once; the answer is what the whole map of each host says of it."""
+        rng = random.Random(20261226)
+        groups = {"all": list("abcdef"), "g": list("abc"), "h": list("cde"), "i": ["f"], "none": []}
+        names = [f"c{i}" for i in range(9)]
+        kinds = {"gpus": {"count": 1}, "bmc": {"present": True}, "infiniband": {"present": True}}
+        for _ in range(400):
+            reg = {}
+            for i, name in enumerate(names):
+                c = reg[name] = {
+                    "rules": [
+                        {
+                            "switch": rng.random() < 0.6,
+                            "group": rng.choice(list(groups)),
+                            "first": rng.random() < 0.3,
+                        }
+                        for _ in range(rng.randrange(3))
+                    ],
+                    "needs": rng.sample(names[:i], min(i, rng.randrange(3))),
+                    "not_with": rng.sample(names, rng.randrange(2)),
+                }
+                if rng.random() < 0.3:
+                    c["removal"] = "explicit"
+                if rng.random() < 0.2:
+                    c["managed"] = False
+                if rng.random() < 0.3:
+                    c["hardware"] = rng.choice(list(kinds))
+            removals = [n for n in names if reg[n].get("removal") and rng.random() < 0.5]
+            facts = {h: {k: rng.choice([v, {}]) for k, v in kinds.items()} for h in groups["all"]}
+            for name in names:
+                hosts = components.component_hosts(reg, groups, name, removals, facts)
+                own = facts if "hardware" in reg[name] else {}
+                self.assertEqual(
+                    hosts,
+                    [h for h in groups["all"]
+                     if components.components_desired(reg, groups, h, removals, own.get(h))[name] in ("present", "kept")],
+                    (name, reg),
+                )  # fmt: skip
+
+    def test_component_hosts_reads_each_switch_that_bears_on_it_once(self):
+        """A switch is a template to Ansible, worked out at each read: the whole registry's
+        for each of 31 hosts took 0.3 s at each mention of a setting (2026-12-26)."""
+        read = []
+
+        class Rule(dict):
+            def __getitem__(self, key):
+                if key == "switch":
+                    read.append(self["group"])
+                return super().__getitem__(key)
+
+        def rule(group):
+            return Rule(switch=True, group=group)
+
+        reg = {
+            "asked": {"rules": [rule("a")], "not_with": ["rival"]},
+            "needs_it": {"rules": [rule("b")], "needs": ["asked"]},
+            "rival": {"rules": [rule("c")]},
+            "other": {"rules": [rule("d")]},
+        }
+        groups = {"a": ["h1", "h2"], "b": ["h3"], "c": ["h2"], "d": ["h1", "h4"]}
+        self.assertEqual(components.component_hosts(reg, groups, "asked"), ["h1", "h3"])
+        self.assertEqual(sorted(read), ["a", "b", "c"])
 
     def test_hardware_makes_a_component_present_only_where_the_host_has_it(self):
         # The IPMI exporter's role skipped a host without /dev/ipmi0 and the DCGM

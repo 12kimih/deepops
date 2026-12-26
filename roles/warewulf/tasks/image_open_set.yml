@@ -76,6 +76,14 @@
       loop_control:
         label: "{{ item.dest }}"
 
+- name: Make the image's dnf cache on the server
+  ansible.builtin.file:
+    path: "{{ _warewulf_image_dnf_cache }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 # Each only where nothing is mounted yet: a run that stopped halfway left them, and this
 # one closes them at its end.
 - name: Mount what the roles need in the image

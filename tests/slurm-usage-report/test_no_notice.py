@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 import test_io  # noqa: E402
 import test_report  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
-from slurm_reply import job_reply  # noqa: E402
+from slurm_reply import holding, job_reply  # noqa: E402
 from cluster_tools import ladder, notices  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
@@ -145,10 +145,10 @@ class Hourly(unittest.TestCase):
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
                 gone.update(cmd[1:])
-            if cmd[:5] != ("scontrol", "--all", "--json", "show", "jobs"):
+            if cmd[-3:-1] != ("show", "jobs"):
                 return ""
             return job_reply(cmd[-1], *(("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)),
-                             user="alice")  # fmt: skip
+                             user="alice", **holding({"gpu1": [0]}))  # fmt: skip
 
         def refused(*_, **__):
             raise AssertionError("no status message where nobody is told")
@@ -262,10 +262,10 @@ class StatusChannel(unittest.TestCase):
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
                 gone.update(cmd[1:])
-            if cmd[:5] != ("scontrol", "--all", "--json", "show", "jobs"):
+            if cmd[-3:-1] != ("show", "jobs"):
                 return ""
             states = ("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)
-            return job_reply(cmd[-1], *states, user="alice")
+            return job_reply(cmd[-1], *states, user="alice", **holding({"gpu1": [0]}))
 
         data = {"jobs": idle, "nodes": {"gpu1": 8}, "reasons": [], "pending": {}}
         fakes = {"collect_slurm": lambda now: dict(data), "collect_gpus": lambda *_: {},

@@ -18,6 +18,12 @@
 - name: Ready the image for its boot
   ansible.builtin.include_tasks: image_boot.yml
 
+# Before the exit script, which cleans dnf's cache: the image's is empty, the server's stays.
+- name: Take the server's dnf cache out of the image
+  change_command:
+    argv: [umount, "{{ _warewulf_image_rootfs }}/var/cache/dnf"]
+    unless: [sh, -c, '! mountpoint -q "$1"', sh, "{{ _warewulf_image_rootfs }}/var/cache/dnf"]
+
 - name: Look for the image's exit script
   ansible.builtin.stat:
     path: "{{ _warewulf_image_rootfs }}/etc/warewulf/image_exit.sh"

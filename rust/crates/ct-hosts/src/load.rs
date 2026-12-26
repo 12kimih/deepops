@@ -25,6 +25,7 @@ use ct_prom::textfile::Series;
 use ct_site::enforcement::Mode;
 use ct_slurm::read::ASK_SECONDS;
 use ct_sys::exits::Failure;
+use ct_sys::procfs::{self, Opened};
 use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
@@ -237,18 +238,22 @@ fn is_under(path: &[u8], mount: &[u8]) -> bool {
             .is_some_and(|rest| rest.starts_with(b"/"))
 }
 
-/// Whether a process has a directory under one of the mounts open now.
+/// Whether a process has a directory under one of the mounts open now, by the flag it was opened
+/// with: a stat of it would wait for a file server that does not answer.
 fn reads_shared(proc_root: &Path, pid: u32, mounts: &[Vec<u8>]) -> bool {
+    let pid = pid.to_string();
     // A process that went, or whose descriptors are not ours to see, reads nothing.
-    let Ok(entries) = fs::read_dir(proc_root.join(pid.to_string()).join("fd")) else {
+    let Ok(mut entries) = fs::read_dir(proc_root.join(&pid).join("fd")) else {
         return false;
     };
-    let mut links = entries.filter_map(Result::ok).map(|entry| entry.path());
-    links.any(|link| {
-        fs::read_link(&link).is_ok_and(|path| {
+    entries.any(|entry| {
+        let Ok(entry) = entry else { return false };
+        let is_shared = fs::read_link(entry.path()).is_ok_and(|path| {
             let path = path.as_os_str().as_bytes();
-            mounts.iter().any(|mount| is_under(path, mount)) && link.is_dir()
-        })
+            mounts.iter().any(|mount| is_under(path, mount))
+        });
+        let opened = || procfs::opened(proc_root, &pid, entry.file_name().to_str()?);
+        is_shared && opened().is_some_and(Opened::is_directory)
     })
 }
 

@@ -12,6 +12,22 @@ pub fn by_uid(uid: u32) -> Option<User> {
     User::from_uid(Uid::from_raw(uid)).ok().flatten()
 }
 
+/// Whether a program is in one of these directories of a home: below a directory named as the
+/// home is, by the text alone. A home that a link leads to, and an entry of it kept on another
+/// disk, are under the login's name too, as homes are named; nothing is read at the home, which
+/// may be on a server that does not answer.
+pub fn in_home(program: &str, home: &str, directories: &[&str]) -> bool {
+    let name = home.trim_end_matches('/').rsplit('/').next();
+    let name = name.filter(|name| !name.is_empty());
+    let is_in = |name: &str| {
+        let mut places = directories
+            .iter()
+            .map(|directory| format!("/{name}/{directory}/"));
+        places.any(|place| program.contains(&place))
+    };
+    name.is_some_and(is_in)
+}
+
 pub fn is_root() -> bool {
     geteuid().is_root()
 }
@@ -34,4 +50,26 @@ pub fn me() -> String {
     }
     let uid = getuid().as_raw();
     by_uid(uid).map_or_else(|| uid.to_string(), |user| user.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_home_is_known_by_its_name() {
+        for (path, home, own) in [
+            ("/home/user1/.vscode-server/node", "/home/user1", true),
+            ("/home/user1/.vscode-server/node", "/home/user1/", true),
+            ("/data/user1/.vscode-server/node", "/home/user1", true),
+            ("/home/user2/.vscode-server/node", "/home/user1", false),
+            ("/home/xuser1/.vscode-server/node", "/home/user1", false),
+            ("/home/user1/.vscode-server-old/node", "/home/user1", false),
+            ("/home/user1/x/.vscode-server/node", "/home/user1", false),
+            ("/.vscode-server/node", "/", false),
+            ("", "/home/user1", false),
+        ] {
+            assert_eq!(in_home(path, home, &[".vscode-server"]), own, "{path}");
+        }
+    }
 }

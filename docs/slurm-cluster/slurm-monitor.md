@@ -941,7 +941,10 @@ it: no notice comes before it and none is waited for
 for the run's jobs, and the hour's line names it;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well, and
-checks the job is still its owner's (an id Slurm reused names another job). On report
+checks the job is still its owner's (an id Slurm reused names another job) and still the
+run that was judged: the same start and last resume, computing, holding the GPUs found
+idle. It checks again right before the `scancel`; a job requeued, suspended or resized
+meanwhile keeps running and is judged anew by the next runs. On report
 nothing is cancelled and nobody told: the unit's journal says once per job what would
 have been. The day message names them either way. A run makes its cancels
 first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20

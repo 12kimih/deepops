@@ -46,6 +46,7 @@ import time
 
 CalledProcessError = subprocess.CalledProcessError
 TimeoutExpired = subprocess.TimeoutExpired
+DEVNULL = subprocess.DEVNULL
 # How long the pipes of a killed session are drained before giving up on them.
 REAP_TIMEOUT = 5
 # The locale of every program started: English, plain dates, and UTF-8 names whole.
@@ -86,6 +87,7 @@ def run(argv, *, timeout, check=True, input=None, capture_output=False, **kwargs
             for pipe in (child.stdin, child.stdout, child.stderr):
                 if pipe is not None:
                     pipe.close()
+            child.returncode = -signal.SIGKILL  # nobody waits for it: it is init's once we end
         raise
     if check and child.returncode:
         raise CalledProcessError(child.returncode, argv, out, err)

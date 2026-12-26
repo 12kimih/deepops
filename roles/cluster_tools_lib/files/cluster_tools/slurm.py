@@ -606,10 +606,11 @@ def accounting_runs(jobs, start, end, read=None):
 # Slurm, and they take its record (tests/cluster-tools-lib/test_boundaries.py).
 
 
-def job_records(job_id, run=run):
+def job_records(job_id, run=run, kind="jobs"):
     """What Slurm answers for JOB_ID, through RUN: the job, or every task of the array or
-    component of the heterogeneous job that has this id. [] when it knows none."""
-    return parse("jobs", run(*QUERIES["jobs"][0], str(job_id)))["jobs"]
+    component of the heterogeneous job that has this id. [] when it knows none. KIND
+    jobs_detail: with the GPUs each holds."""
+    return parse(kind, run(*QUERIES[kind][0], str(job_id)))["jobs"]
 
 
 def with_id(job_id, jobs):

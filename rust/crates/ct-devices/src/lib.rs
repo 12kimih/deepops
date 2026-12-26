@@ -13,6 +13,7 @@ mod gres_topology;
 mod io_fairness;
 mod io_usage;
 mod journald;
+mod log_search;
 mod login_reserve;
 mod metrics;
 mod nfsd_usage;
@@ -65,6 +66,10 @@ pub const PROGRAMS: &[Program] = &[
     Program {
         name: "journald",
         main: |words| journald::main(&words),
+    },
+    Program {
+        name: "log_search",
+        main: |words| log_search::main(&words),
     },
     Program {
         name: "login_reserve",

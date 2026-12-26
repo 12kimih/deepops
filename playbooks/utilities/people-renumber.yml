@@ -36,6 +36,7 @@
         name: facts
         tasks_from: mounts
   roles:
+    - role: deploy_defaults
     - role: people_defaults
     - role: enroot_defaults  # enroot_user_dirs
     - role: podman_defaults  # podman_storage_root
