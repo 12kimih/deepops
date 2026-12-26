@@ -620,8 +620,8 @@ group back to `""` removes the files.
 
 `sshd_admins_only` (roles/sshd) makes a host the administrators': a controller or a
 management host no person works on. Every account but root, the members of
-`deepops_admin_group`, the last-resort accounts (`people_break_glass`) and
-`sshd_admins_only_logins` (a vendor's or a service's account that logs in there) is shown
+`deepops_admin_group`, the last-resort accounts (`people_break_glass`), the cluster bot's
+account where there is a bot and `sshd_admins_only_logins` (a vendor's or a service's account that logs in there) is shown
 `sshd_admins_only_message` (sshd's `Banner`, sent before authentication; point it at the
 login nodes) and refused (`DenyUsers *` in a `Match Group`/`Match User` block), asked for
 no password or key. Root

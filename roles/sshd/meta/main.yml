@@ -9,8 +9,8 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: sshd}
-  - role: system_accounts  # sshd_hostbased_exclude_users
+  # system_accounts, through slack_defaults: sshd_hostbased_exclude_users
   - role: network_defaults  # cluster_networks, for sshd_hostbased_group; sshd_door_port
-  - role: people_defaults  # people, people_break_glass: the door's accounts and keys
-  # deepops_paths, through system_accounts: deepops_selinux
-  - role: deploy_defaults  # what people_defaults reads of it
+  # people_defaults, through slack_defaults: people, people_break_glass: the door's accounts and keys
+  - role: slack_defaults  # cluster_bot_access_logins (sshd_admins_only)
+  # deepops_paths, through slack_defaults: deepops_selinux
