@@ -48,8 +48,30 @@ class BannerTests(unittest.TestCase):
         self.assertIn(sq.COMMAND.summary, out)
         self.assertIn(usage.COMMAND.summary, out)
         self.assertIn("sinfo", out)
-        with self.assertRaises(ModuleNotFoundError):
+        with self.assertRaisesRegex(ValueError, "no command 'no-such-command'"):
             banner.script("t", ["no-such-command"], color=False)
+
+    def test_settings_it_cannot_draw_are_one_line(self):
+        """Each was a traceback in the deploy's output."""
+        row = {"name": "a", "text": "b"}
+        for given, why in (
+            ("{", "-: not JSON: "),
+            ("[]", "-: not a JSON object"),
+            ("{}", "-: title is missing or not a str"),
+            ({"title": "t", "colour": True}, "-: colour: not a setting of this tool"),
+            ({"title": "t", "form": "html"}, "form is one of script, text, not 'html'"),
+            ({"title": "t", "flavour": "solarized"}, "unknown flavour 'solarized'; choose one of mocha"),
+            ({"title": "a\nb"}, "banner title: 'a\\nb' holds a control character"),
+            ({"title": "t", "commands": ["render"]}, "banner: no command 'render'"),
+            ({"title": "t", "commands": [5]}, "banner: no command 5"),
+            ({"title": "t", "commands": [row, {"name": "x"}]}, "banner row {'name': 'x'}: it has a name"),
+        ):
+            with self.subTest(given=given), mock.patch.object(sys, "stderr", io.StringIO()) as err, \
+                    mock.patch.object(sys, "stdout", io.StringIO()) as out, \
+                    mock.patch.object(sys, "stdin", io.StringIO(given if isinstance(given, str) else json.dumps(given))):  # fmt: skip
+                self.assertEqual((banner.main(), out.getvalue()), (2, ""))
+                self.assertTrue(err.getvalue().startswith(f"banner: {why}"), err.getvalue())
+                self.assertEqual(err.getvalue().count("\n"), 1)
 
     def test_unknown_flavour_fails_loudly(self):
         with self.assertRaisesRegex(ValueError, "unknown flavour"):

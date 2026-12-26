@@ -12,8 +12,8 @@ Every line fits COLUMNS (80, the width a terminal opens at): a row's text that w
 run past it continues on the next line, under the text column, its lines balanced. A
 link is never broken (cluster_tools.render.wrap): one longer than the room runs past.
 
-main() reads the banner settings as JSON on stdin (and "form": "script", the default, or
-"text") and writes the banner in that form to stdout as a JSON string, for the
+main() reads the banner settings as JSON on stdin (SETTINGS, SETTINGS_OPTIONAL; form is
+"script", the default, or "text"), checked as every config is, and writes the banner in that form to stdout as a JSON string, for the
 cluster_tools role: Ansible strips the trailing newlines of a command's output, and the
 banner's last line is the blank one that sets "Last login" apart. Python 3.9 or newer,
 standard library only.
@@ -23,8 +23,11 @@ import importlib
 import json
 import sys
 
-from . import render
+from . import config, render
+from .cli import run_main
 
+SETTINGS = {"title": str}
+SETTINGS_OPTIONAL = {"commands": list, "links": list, "flavour": str, "color": bool, "form": str}
 COLUMNS = 80  # the width a terminal opens at; no login may assume more
 # Banner parts -> semantic roles of the shared palette.
 _ROLES = {"title": "acc", "name": "part", "link": "info", "text": "sub", "rule": "rule"}
@@ -35,8 +38,13 @@ def described(entry):
     its own definition says (cluster_tools.<name, - as _>.COMMAND.summary), so the banner
     never restates it; any other row is {name, text} as given."""
     if isinstance(entry, dict):
+        if not (isinstance(entry.get("name"), str) and isinstance(entry.get("text"), str)):
+            raise ValueError(f"banner row {entry!r}: it has a name and a text")
         return entry
-    command = importlib.import_module(f"{__package__}.{entry.replace('-', '_')}").COMMAND
+    try:
+        command = importlib.import_module(f"{__package__}.{entry.replace('-', '_')}").COMMAND
+    except (ImportError, AttributeError):  # no such module, none with a command, no name at all
+        raise ValueError(f"banner: no command {entry!r}") from None
     return {"name": entry, "text": command.summary}
 
 
@@ -101,9 +109,19 @@ FORMS = {"script": script, "text": text}
 
 
 def main():
-    settings = json.load(sys.stdin)
-    json.dump(FORMS[settings.pop("form", "script")](**settings), sys.stdout)
-    return 0
+    def body():
+        settings = config.require("-", SETTINGS, SETTINGS_OPTIONAL)
+        form = settings.pop("form", "script")
+        settings.pop("_comment", None)
+        if form not in FORMS:
+            raise config.ConfigError(f"form is one of {', '.join(FORMS)}, not {form!r}")
+        try:
+            drawn = FORMS[form](**settings)
+        except ValueError as e:
+            raise config.ConfigError(str(e)) from None
+        json.dump(drawn, sys.stdout)
+
+    return run_main("banner", body)
 
 
 if __name__ == "__main__":
