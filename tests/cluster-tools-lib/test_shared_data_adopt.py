@@ -10,6 +10,7 @@ import io
 import json
 import os
 import pwd
+import resource
 import subprocess
 import sys
 import tempfile
@@ -363,6 +364,18 @@ class Adopt(unittest.TestCase):
             self.adopt()
         self.assertIn(ino, given)
         self.assertEqual(self.place.stat().st_mode & 0o7777, 0o2755)
+
+    def test_more_directories_than_may_be_open_are_adopted(self):
+        files = {f"d{i:03}/e/f": b"%d" % i for i in range(150)}
+        for path, content in files.items():
+            (self.home / path).parent.mkdir(parents=True)
+            (self.home / path).write_bytes(content)
+        self.publish({path: {"size": len(content)} for path, content in files.items()})
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (100, hard))
+        self.assertEqual(self.adopt()["files"], 150)
+        self.assertEqual((self.place / "d149/e/f").read_bytes(), b"149")
 
     def test_an_account_that_is_not_there_is_a_refusal(self):
         with self.assertRaisesRegex(shared_data_adopt.Error, "no account 'nobody-by-this-name'"):
