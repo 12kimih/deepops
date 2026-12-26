@@ -6,7 +6,8 @@ channel (roles/status_mail, docs/slurm-cluster/status-mail.md).
 
 Everything comes from Prometheus, so the mail says what the alerts and the dashboards
 say and no host is logged in to: the alerts firing now (warning and critical; the info
-ones are a person's own affairs and only counted), the shared filesystems' space, the
+ones and a person's own state, class user, are only counted: the alert channel leaves
+those out too, and the mail may go to people outside), the shared filesystems' space, the
 Slurm nodes and jobs, the machines that are no compute node, and the nodes with GPUs. Its
 verdict is the alerts' alone, so a threshold lives in one place (roles/prometheus). When
 Prometheus gives no answer the mail goes out all the same and says so: no mail at all
@@ -87,14 +88,15 @@ def by(api, expr, *labels):
 
 
 def alerts(api):
-    """(level, rows, how many info alerts) of what fires now, the worst first, the alerts
-    of one name in one row with the first EXAMPLES of them."""
+    """(level, rows, how many are only counted) of what fires now, the worst first, the
+    alerts of one name in one row with the first EXAMPLES of them; the heartbeat (severity
+    none) is no alert."""
     found, info = defaultdict(list), 0
     for a in api.get("/api/v1/alerts")["data"]["alerts"]:
         severity = a["labels"].get("severity", "")
-        if a.get("state") != "firing":
+        if a.get("state") != "firing" or severity == "none":
             continue
-        if severity not in ("warning", "critical"):
+        if severity not in ("warning", "critical") or a["labels"].get("class") == "user":
             info += 1
             continue
         found[(severity != "critical", a["labels"]["alertname"])].append(

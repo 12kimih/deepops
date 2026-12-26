@@ -92,6 +92,15 @@ class Model(unittest.TestCase):
             model["alerts"], [("critical", "NodeDown", "n1 is down"), ("warning", "DiskFilling", "a\nb")]
         )
 
+    def test_what_a_person_did_is_counted_never_told(self):
+        """A person's own state is a warning too (a refused login, a process a rule ended),
+        with their name in it, and the mail may go to a vendor."""
+        own = alert("SshLoginRefused", "warning", "New SSH logins of alice on login1 are refused for now")
+        own["labels"]["class"] = "user"
+        beat = alert("Watchdog", "none", "Heartbeat of the alerting pipeline; not a problem")
+        model = self.collect(alerts=[own, beat])
+        self.assertEqual((model["level"], model["alerts"], model["info"]), ("ok", [], 1))
+
     def test_many_alerts_of_one_name_are_one_row_that_says_how_many_more(self):
         rows = self.collect(alerts=[alert("A", "warning", f"s{i}") for i in range(sm.EXAMPLES + 3)])["alerts"]
         self.assertEqual(len(rows), 1)
