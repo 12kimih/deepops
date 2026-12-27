@@ -1,19 +1,104 @@
 ---
+# NVIDIA Network Operator and Kubeflow's MPI Operator (roles/nvidia-network-operator). Of the
+# deployment guide the prerequisites, the installation and the secondary network, IPAM and
+# SR-IOV (Ethernet and InfiniBand) examples were read; not its RDMA shared device, host
+# device, IPoIB, DPDK, Open vSwitch and PKey examples, nor the DOCA driver, NIC
+# configuration, Spectrum-X, OpenShift and KubeVirt pages: the role deploys none of those.
 upstreams:
   - name: "Network Operator chart"
     pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"
     scheme: calendar
     version: "26.10.1"
-    release_notes: https://docs.nvidia.com/networking/display/kubernetes/release-notes
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    roles: [nvidia-network-operator]
+    release_notes: https://docs.nvidia.com/networking/network-operator/release-notes
+    documents:
+      - {url: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes, title: "Deployment Guide with Kubernetes (the parts named above)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support, title: Platform Support, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/networking/network-operator/v26.10.1/life-cycle-management, title: "Life Cycle Management (upgrade, removal)", read: 2026-12-28}
+      - {url: https://github.com/Mellanox/network-operator/blob/v26.10.1/deployment/network-operator/values.yaml, title: The chart's values, read: 2026-12-28}
+    requirements:
+      - id: pod-security
+        text: 'With Pod Security Admission the operator''s namespace is labelled pod-security.kubernetes.io/enforce=privileged.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Install the Network Operator"]
+        verdict: conforms
+      - id: one-nfd
+        text: '"If NFD is already running in the cluster, then you must disable deploying NFD"; "Deploying NFD from either NVIDIA Network Operator or NVIDIA GPU Operator will have the correct configurations for both Operators". The device plugin''s chart, the other GPU stack, brings one too, with network adapters (PCI class 02) in its list.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_deploy_nfd"]
+        expect: {nvidia_network_operator_deploy_nfd: false}
+        verdict: conforms
+      - id: helm-install
+        text: 'helm install --wait from https://helm.ngc.nvidia.com/nvidia with a values file; "After which an additional step is required to create a NicClusterPolicy", whose component versions are the release''s own.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Create the NicClusterPolicy", "roles/nvidia-network-operator/vars/main.yml#nvidia_network_operator_image_tag"]
+        verdict: conforms
+      - id: sriov
+        text: 'SR-IOV needs sriovNetworkOperator.enabled, a SriovNetworkNodePolicy per physical function and a SriovNetwork, or on InfiniBand a SriovIBNetwork with linkState enable, whose ipam names an nv-ipam pool.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Create the SR-IOV node policies", "roles/nvidia-network-operator/tasks/present.yml#Create the SR-IOV networks", "roles/nvidia-network-operator/tasks/present.yml#Create the IP pools"]
+        verdict: conforms
+      - id: rdma-core
+        text: '"rdma-core package should be installed when an inbox driver is used".'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: ["roles/deploy_defaults/defaults/main.yml#kube_enable_rdma_core", "playbooks/k8s-cluster.yml#Install the RDMA userspace on hosts with an InfiniBand adapter"]
+        verdict: conforms
+      - id: doca-ofed
+        text: 'The guide''s examples run the DOCA-OFED driver container (ofedDriver); on Ubuntu DOCA-Host on the hosts is as good, never both, and GPUDirect RDMA asks for one of them.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support
+        code: ["roles/nvidia-network-operator/templates/nicclusterpolicy.yaml", docs/k8s-cluster/nvidia-network-operator.md]
+        verdict: deviates
+        reason: >-
+          The role leaves the hosts' drivers alone: a driver container unloads and replaces the
+          network driver of running nodes. The guide names the choice and what it costs.
+      - id: subnet-manager
+        text: 'InfiniBand needs OpenSM from the same DOCA-OFED installation, with defmember=full on its partitions: the site''s fabric, named in the guide.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: [docs/k8s-cluster/nvidia-network-operator.md]
+        verdict: conforms
+      - id: control-plane
+        text: '"It is recommended to have dedicated control plane nodes"; the guide says so.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
+        code: [docs/k8s-cluster/nvidia-network-operator.md]
+        verdict: conforms
+      - id: upgrade
+        text: 'helm upgrade, then the component versions in the NicClusterPolicy, which Helm does not update; the page adds helm''s --force.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/life-cycle-management
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Create the NicClusterPolicy", "roles/helm_release/tasks/main.yml"]
+        verdict: deviates
+        reason: >-
+          Every run writes the release's versions into the policy. --force is left out: it
+          replaces resources a patch would change, their pods with them, and the page gives
+          no case that needs it.
+      - id: removal
+        text: The NicClusterPolicy is deleted first, then the release; the CRDs stay, as roles/helm_release leaves them everywhere.
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/life-cycle-management
+        code: ["roles/nvidia-network-operator/tasks/absent.yml#Delete the NicClusterPolicy", "roles/nvidia-network-operator/tasks/absent.yml#Remove the Network Operator release"]
+        verdict: conforms
+      - id: supported-release
+        text: 26.10.x is supported, 26.7.x deprecated.
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support
+        code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"]
+        verdict: conforms
   - name: "Kubeflow MPI Operator"
     pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_mpi_operator_version"
     scheme: semver
     version: "v0.8.2"
+    roles: [nvidia-network-operator]
     release_notes: https://github.com/kubeflow/mpi-operator/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/kubeflow/mpi-operator/v0.8.2/README.md, title: MPI Operator, read: 2026-12-28}
+    requirements:
+      - id: install
+        text: 'A release is installed with kubectl apply --server-side -f of its deploy/v2beta1/mpi-operator.yaml; the role applies the same manifest, the release''s asset, by its checksum.'
+        source: https://raw.githubusercontent.com/kubeflow/mpi-operator/v0.8.2/README.md
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Apply the MPI Operator release manifest", "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_mpi_operator_checksums"]
+        verdict: conforms
+      - id: platforms
+        text: The page names no operating system or Kubernetes version.
+        source: https://raw.githubusercontent.com/kubeflow/mpi-operator/v0.8.2/README.md
+        code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_mpi_operator_version"]
+        verdict: conforms
   - name: 'Network Operator on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro

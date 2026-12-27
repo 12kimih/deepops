@@ -633,6 +633,7 @@ deepops_component_registry:
     hardware: infiniband
     rules:
       - {switch: "{{ slurm_enable_rdma_core }}", group: slurm-cluster}
+      - {switch: "{{ kube_enable_rdma_core }}", group: k8s_cluster}
   # The login nodes' disks, the home server's /home, the scratch server's /scratch and
   # the IBM Storage Scale file systems, set from the node that administers them, each with
   # its own switch: a cluster may hold the limits on one kind alone

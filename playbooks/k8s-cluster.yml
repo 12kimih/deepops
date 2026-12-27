@@ -308,6 +308,12 @@
   tags:
     - nvidia
 
+- name: Install the RDMA userspace on hosts with an InfiniBand adapter
+  import_playbook: generic/rdma-core.yml
+  vars:
+    hostlist: k8s_cluster
+    deepops_phase: install
+
 - name: Install the NVIDIA Container Toolkit on GPU servers
   import_playbook: container/nvidia-container-toolkit.yml
   vars:
@@ -563,6 +569,12 @@
     deepops_phase: remove
   tags:
     - nvidia
+
+- name: Remove the RDMA userspace where it is no longer wanted
+  import_playbook: generic/rdma-core.yml
+  vars:
+    hostlist: k8s_cluster
+    deepops_phase: remove
 
 - name: Remove the NVIDIA driver where it is listed for removal
   import_playbook: nvidia-software/nvidia-driver.yml

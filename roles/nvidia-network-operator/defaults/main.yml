@@ -11,10 +11,12 @@ nvidia_network_operator_version: "26.10.1"
 nvidia_network_operator_repo: "https://helm.ngc.nvidia.com/nvidia"
 nvidia_network_operator_namespace: "network-operator"
 
-# Node Feature Discovery labels the nodes the operator selects (pci-15b3.present). The GPU
-# Operator deploys its own NFD, which also labels network adapters, so the chart's is
-# used only without it: two NFD instances fight over the same labels.
-nvidia_network_operator_deploy_nfd: "{{ not (deepops_gpu_operator_enabled | bool) }}"
+# Node Feature Discovery labels the nodes the operator selects (pci-15b3.present), and a
+# cluster has one: "If NFD is already running in the cluster, then you must disable
+# deploying NFD". The GPU stack brings it, whichever it is (the GPU Operator, or the device
+# plugin with GPU Feature Discovery), labelling network adapters too. true on a cluster
+# without either.
+nvidia_network_operator_deploy_nfd: false
 
 # The interfaces to give pods virtual functions of, one entry per physical function:
 #   - if_name: ibp12s0          # the network's name in pod annotations

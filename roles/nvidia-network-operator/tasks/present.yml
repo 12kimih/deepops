@@ -6,6 +6,8 @@
     helm_release:
       release: network-operator
       namespace: "{{ nvidia_network_operator_namespace }}"
+      # Its driver, CNI and SR-IOV pods are privileged (Prerequisites, Pod Security).
+      namespace_labels: {pod-security.kubernetes.io/enforce: privileged}
       chart: network-operator
       repo: "{{ nvidia_network_operator_repo }}"
       version: "{{ nvidia_network_operator_version }}"
@@ -117,4 +119,7 @@
       kubernetes.core.k8s:
         state: present
         src: "{{ nvidia_network_operator_mpi_operator_manifest }}"
+        # As its page installs a release: kubectl apply --server-side.
+        apply: true
+        server_side_apply: {field_manager: deepops}
       when: not ansible_check_mode

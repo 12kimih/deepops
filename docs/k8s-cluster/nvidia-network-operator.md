@@ -4,7 +4,7 @@ Deploy NVIDIA Network Operator with DeepOps
 
 - [NVIDIA Network Operator](#nvidia-network-operator)
   - [Overview](#overview)
-  - [Requirements and Tested Environment:](#requirements-and-tested-environment)
+  - [Requirements](#requirements)
   - [Deployment Steps](#deployment-steps)
   - [Running the Workload](#running-the-workload)
     - [Using SR-IOV interfaces](#using-sr-iov-interfaces)
@@ -26,17 +26,13 @@ This playbook also installs the Kubeflow MPI Operator (`nvidia_network_operator_
 
 Both InfiniBand (`nvidia_network_operator_link_type: ib`) and RoCE (`eth`, through an SR-IOV network) interfaces are supported.
 
-## Requirements and Tested Environment:
+## Requirements
 
-This playbook was first developed and tested (2021; the versions DeepOps deploys today are in the [version table](../deepops/versions.md)) in the following environment:
-
-- NVIDIA DGX servers with DGX OS 5.1
-- Mellanox ConnectX-6 VPI HCA
-- Ansible 2.9.27 (deployed by DeepOps)
-- Kubernetes v1.21.6 (deployed by DeepOps)
-- Helm version v3.6.3 (deployed by DeepOps)
-- NVIDIA network operator v1.1.0 (the role now deploys `nvidia_network_operator_version`, [version table](../deepops/versions.md))
-- InfiniBand networking
+- Ubuntu 24.04 or 26.04. NVIDIA validates the operator on Red Hat Enterprise Linux and names no Rocky Linux, so the playbook refuses it there before it changes anything.
+- containerd, Kubespray's default. NVIDIA lists CRI-O for Red Hat Enterprise Linux only.
+- Control-plane hosts of their own, which NVIDIA recommends for this operator.
+- An RDMA driver on the nodes. DeepOps does not run the operator's DOCA-OFED driver container: the nodes use the kernel's own driver with the distribution's `rdma-core`, which `playbooks/k8s-cluster.yml` installs on hosts with an InfiniBand adapter, or DOCA-OFED installed on the host. GPUDirect RDMA through this operator needs DOCA-OFED.
+- For InfiniBand: a subnet manager from the same DOCA-OFED installation, with `defmember=full` on its partitions.
 
 ## Deployment Steps
 
@@ -162,9 +158,9 @@ This playbook was first developed and tested (2021; the versions DeepOps deploys
        ...
    ```
 
-   Node Feature Discovery comes from the GPU Operator when it is deployed (the default)
-   and from the Network Operator's chart otherwise (`nvidia_network_operator_deploy_nfd`),
-   so the nodes are never labeled by two instances. `nvidia_network_operator_state: absent`
+   Node Feature Discovery comes with the GPU stack, the GPU Operator or the device plugin, so
+   the nodes are never labeled by two instances; on a cluster without either set
+   `nvidia_network_operator_deploy_nfd: true`. `nvidia_network_operator_state: absent`
    removes what the playbook created.
 
    Run the playbook:
