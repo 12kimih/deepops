@@ -16,19 +16,13 @@ _galera_packages:
        + (['MariaDB-server-galera'] if (galera_series or mariadb_installed_branch) is version('12.3', '>=') else [])
        if mariadb_from_vendor | bool else ['galera', 'mariadb-server-galera', 'mariadb-backup', 'socat'] }}
 _galera_datadir: /var/lib/mysql
-# What the SELinux policy lacks for a joining host's copy (tasks/selinux.yml): a module named
-# after its file, on every host with SELinux.
-_galera_policy_name: deepops_galera
-_galera_policy_file: "{{ deepops_state_dir }}/{{ _galera_policy_name }}.cil"
+# What the SELinux policy lacks for a joining host's copy (tasks/selinux.yml), on every host
+# with SELinux.
 # The server is in its own domain, or in initrc_t where the policy knows no label for its
 # program (MariaDB's packages on Enterprise Linux 10).
 _galera_policy: |
   (allow mysqld_t self (unix_stream_socket (connectto)))
   (allow mysqld_t initrc_t (unix_stream_socket (connectto)))
-# The checksum of the module that is loaded, one or none.
-_galera_policy_loaded: >-
-  {{ galera_policy_modules.stdout_lines | map('split')
-     | selectattr(1, 'equalto', _galera_policy_name) | map('last') | list }}
 galera_policy_state: "{{ 'present' if deepops_selinux | bool else 'absent' }}"
 # The servers marked safe to start the cluster from, of those that read their state
 # (galera_grastate) in this run: the last to leave an orderly stop of them all.
@@ -53,4 +47,4 @@ galera_items: >-
       'file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '.json']
      + (['file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '_ca.json']
         if inventory_hostname == _galera_ca_host else [])
-     + (['file:' ~ _galera_policy_file] if galera_policy_state == 'present' else []) }}
+     + (['file:' ~ deepops_state_dir ~ '/deepops_galera.cil'] if galera_policy_state == 'present' else []) }}

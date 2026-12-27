@@ -69,6 +69,21 @@
     - config
   when: slurm_enable_pam_slurm_adopt
 
+# Before the lines that need it: without it an enforcing node refuses everyone the module
+# decides about, a user with a job there too (deny on failure, below).
+- name: Let sshd reach the jobs' steps past SELinux
+  ansible.builtin.include_role:
+    name: selinux_module
+    apply:
+      tags: [config]
+  vars:
+    selinux_module_name: deepops_pam_slurm_adopt
+    selinux_module_policy: "{{ _slurm_sshd_policy }}"
+    selinux_module_state: present
+  tags:
+    - config
+  when: slurm_enable_pam_slurm_adopt
+
 # The account stack sshd runs: its own lines and includes (common-account), then this
 # block at the end, the order pam_slurm_adopt.html asks (the module last; the includes
 # before it). Within the block the operators' list comes first, sufficient: one listed
@@ -158,6 +173,19 @@
     path: /etc/pam.d/sshd
     marker: "# {mark} ANSIBLE MANAGED BLOCK (ansible-role-slurm)"
     state: absent
+  tags:
+    - config
+  when: not slurm_enable_pam_slurm_adopt
+
+- name: Take back what let sshd reach them
+  ansible.builtin.include_role:
+    name: selinux_module
+    apply:
+      tags: [config]
+  vars:
+    selinux_module_name: deepops_pam_slurm_adopt
+    selinux_module_policy: "{{ _slurm_sshd_policy }}"
+    selinux_module_state: absent
   tags:
     - config
   when: not slurm_enable_pam_slurm_adopt

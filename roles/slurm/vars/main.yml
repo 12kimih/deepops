@@ -417,13 +417,27 @@ slurm_pam_account_block: |-
   {%- else -%}
   -account sufficient {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so action_no_jobs=ignore {{ slurm_pam_adopt_options | join(' ') }}
   {%- endif %}
+# What the RHEL family's SELinux policy does not let sshd do for pam_slurm_adopt: read
+# slurmd's copy of the configuration, and find, ask and join the job's steps, whose sockets
+# lie in slurmd's spool and whose slurmstepd runs as slurmd does (each seen denied). The
+# part of sshd that runs PAM is sshd_t, on Enterprise Linux 10 sshd_session_t.
+_slurm_sshd_policy: |
+  {% for domain in ['sshd_t', 'sshd_session_t'] %}
+  (optional deepops_{{ domain }}
+    (allow {{ domain }} var_spool_t (file (getattr open read)))
+    (allow {{ domain }} var_spool_t (sock_file (getattr write)))
+    (allow {{ domain }} unconfined_service_t (unix_stream_socket (connectto)))
+    (allow {{ domain }} nsfs_t (file (getattr open read))))
+  {% endfor %}
 # What node access writes (tasks/node-access.yml, also run alone by playbooks/
 # slurm-cluster/node-access.yml), for its own claim: the operators' list, and the block
 # it puts in the sshd PAM file the package ships (no drop-in directory): an edit: item.
 # The lines it takes out of the stacks sshd includes are the PAM writer's (roles/pam_profile).
 slurm_node_access_items: >-
   {{ ['file:/etc/localusers', 'file:' ~ slurm_config_dir ~ '/localusers.backup']
-     + (['edit:/etc/pam.d/sshd'] if slurm_enable_pam_slurm_adopt | bool else []) }}
+     + (['edit:/etc/pam.d/sshd'] if slurm_enable_pam_slurm_adopt | bool else [])
+     + (['file:' ~ deepops_state_dir ~ '/deepops_pam_slurm_adopt.cil']
+        if slurm_enable_pam_slurm_adopt | bool and deepops_selinux | bool else []) }}
 # The Lua that checks job_submit.lua before it is installed: the release the
 # packages are built against (slurm_deb_lua_dev, liblua5.4-dev: lua5.4 and its luac5.4).
 _slurm_lua_package: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"

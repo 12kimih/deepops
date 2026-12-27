@@ -31,7 +31,7 @@ upstreams:
       - {url: https://slurm.schedmd.com/gres.conf.html, title: "gres.conf(5) (26.11.1; whole)", read: 2026-12-28}
       - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
       - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: "pam_slurm_adopt (26.11; whole)", read: 2026-12-28}
-      - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/cgroup_v2.html, title: "Control Group v2 plugin (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/configless_slurm.html, title: "Configless Slurm (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/prolog_epilog.html, title: "Prolog and Epilog Guide (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/network.html, title: "Network Configuration Guide (26.11), whole", read: 2026-12-28}
@@ -237,6 +237,16 @@ upstreams:
         text: cgroup v2 (autodetect recommended, forcing cgroup/v2 allowed); slurmd runs under systemd with Delegate=yes; dbus and eBPF at build time.
         source: https://slurm.schedmd.com/cgroup_v2.html
         code: [roles/slurm/defaults/main.yml#slurm_cgroup_conf_defaults, roles/slurm/tasks/cgroup-hierarchy.yml#Check for the unified cgroup v2 hierarchy]
+        verdict: conforms
+      - id: adopt-selinux
+        text: '"SELinux may conflict with pam_slurm_adopt, but it is generally possible for them to work side by side"; the page gives an example "to show what is required to get this working but may require additional modification", for namespace plugins with more. Under the targeted policy of Enterprise Linux 9 sshd may not open slurmd''s configuration cache, write to and connect to a step''s socket in its spool, or read the job''s mount namespace: with deny on failure a user with a job there was refused, and with those permissions alone is adopted, one without a job refused still (observed: Rocky Linux 9.9, selinux-policy 38.1.86, enforcing, 2026-12-28).'
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/vars/main.yml#_slurm_sshd_policy, "roles/slurm/tasks/node-access.yml#Let sshd reach the jobs' steps past SELinux", roles/selinux_module/tasks/main.yml#Load the policy module]
+        verdict: conforms
+      - id: systemd-run-escape
+        text: '"Processes started through systemd escape the job cgroup"; of the system manager "the default policy requires administrator authentication", and systemd-run --user "only needs a running user manager. Ensure that none exists on the compute nodes: do not enable lingering for regular users". A host for jobs alone starts no user manager and lets nobody but its deployers linger.'
+        source: https://slurm.schedmd.com/cgroup_v2.html
+        code: [roles/node_user_policy/defaults/main.yml#node_user_policy_manage_linger, roles/node_user_policy/defaults/main.yml#node_user_policy_linger_users]
         verdict: conforms
       - id: cgroup-sluid
         text: From 26.05 job cgroup directories are named by SLUID, not job_<id> (CgroupJobIdPaths); the epilog reads the structure, not the name.

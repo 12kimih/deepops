@@ -3,7 +3,6 @@
 which host starts one, and when they refuse; and the settings Galera requires."""
 
 import base64
-import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -133,28 +132,7 @@ class Packages(unittest.TestCase):
     def test_every_host_with_selinux_has_the_policy_module(self):
         """mariadb-backup, in the server's domain, may not connect to its socket: no joining host
         got its copy (enforcing, the distribution's 10.5 and MariaDB's 12.3 alike)."""
-        steps = load("roles/galera/tasks/selinux.yml")
-        role = role_variables("galera")
-        content = render(role["_galera_policy"], {})
-        ours = "400 deepops_galera       cil          sha256:" + hashlib.sha256(content.encode()).hexdigest()
-        earlier = ours[:-64] + "0" * 64  # another version of it, or a run that stopped before the load
-
-        def run(state, *loaded):
-            values = {
-                **role,
-                "galera_policy_state": state,
-                "galera_policy_modules": {"stdout_lines": ["100 mysql  pp  sha256:" + "1" * 64, *loaded]},
-            }
-            return [
-                t["change_command"]["argv"][1]
-                for t in steps
-                if "change_command" in t and condition(t["when"], values)
-            ]
-
-        self.assertEqual(
-            (run("present"), run("present", ours), run("present", earlier)), (["-i"], [], ["-i"])
-        )
-        self.assertEqual((run("absent", ours), run("absent")), (["-r"], []))
+        content = render(role_variables("galera")["_galera_policy"], {})
         for domain in ("self", "initrc_t"):  # the server's own, and where its program has no label
             self.assertIn(f"(allow mysqld_t {domain} (unix_stream_socket (connectto)))\n", content)
         for branch, selinux, state in (

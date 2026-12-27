@@ -138,7 +138,7 @@ upstreams:
         kind: other
         text: 'Under an enforcing SELinux mariadb-backup, started by the server for a joining host''s copy, runs as mysqld_t and may not connect to the server''s own socket (mysqld_t self:unix_stream_socket connectto, a dontaudit rule), with the policy of the RHEL family and with the module MariaDB''s packages bring alike: the donor''s backup ends with "Can''t connect to local server through socket (13 Permission denied)" and the joining server aborts. With that one permission it is copied. On Enterprise Linux 10 the policy has no label for MariaDB''s /usr/sbin/mariadbd (bin_t), so the server runs as initrc_t and mariadb-backup needs the permission towards that. semodule -lfull --checksum gives a CIL module''s own sha256.'
         source: "observed: three bare Rocky Linux 9.9 guests, enforcing, mariadb-server 10.5.29-5.el9 and MariaDB-server 12.3.4, and three of 10.3 with 12.3.4, each with and without the module, 2026-12-26"
-        code: [roles/galera/tasks/selinux.yml#Load the policy module]
+        code: [roles/galera/tasks/selinux.yml#Let the copy connect to the server's socket]
       - id: distribution-packages-rhel
         kind: path
         text: 'The RHEL family''s galera installs the provider at /usr/lib64/galera/libgalera_smm.so, and galera_new_cluster is in its mariadb-server-galera. A cluster of three on them goes to MariaDB''s packages by the role''s steps, one server at a time, every row and the table''s checksum the same: 10.5.29 to 10.6, 10.11, 11.4, 11.8 and 12.3.4.'

@@ -1,0 +1,18 @@
+---
+# selinux_module -- a policy module of ours, loaded or taken out, the one way roles do it:
+#
+#   - ansible.builtin.include_role:
+#       name: selinux_module
+#     vars:
+#       selinux_module_name: deepops_galera
+#       selinux_module_policy: |
+#         (allow mysqld_t self (unix_stream_socket (connectto)))
+#
+# For what the distribution's policy lacks for a program deepops sets up, one permission at a
+# time, each seen denied: SELinux stays enforcing. The policy is in the policy's own
+# language (CIL), which needs no compiler; a rule on a type only some releases have goes in
+# an (optional ...) block. The caller's record claims the file it is loaded from
+# (deepops_state_dir, NAME.cil). Nothing happens where SELinux is off (deepops_selinux).
+selinux_module_name: ""
+selinux_module_policy: ""
+selinux_module_state: present

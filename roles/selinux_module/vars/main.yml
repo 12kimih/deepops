@@ -1,0 +1,6 @@
+---
+_selinux_module_file: "{{ deepops_state_dir }}/{{ selinux_module_name }}.cil"
+# The checksum of the module that is loaded, one or none.
+_selinux_module_loaded: >-
+  {{ selinux_module_list.stdout_lines | map('split')
+     | selectattr(1, 'equalto', selinux_module_name) | map('last') | list }}

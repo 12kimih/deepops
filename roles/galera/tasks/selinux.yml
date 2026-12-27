@@ -4,36 +4,11 @@
 # connectto), neither under the RHEL family's policy (made for a copy by rsync) nor under the
 # one MariaDB's packages bring. The denial is not logged (dontaudit): the donor said
 # "Permission denied", the copy failed and no host joined. One permission, as a module of
-# its own, in the policy's language (CIL), which needs no compiler. What is loaded is told
-# by its checksum, the file's own: a run that stopped before the load leaves nothing undone.
-- name: Read which policy modules are loaded
-  ansible.builtin.command:
-    argv: [semodule, -lfull, --checksum]
-  register: galera_policy_modules
-  changed_when: false
-  check_mode: false  # read-only
-
-- name: Write the policy module
-  ansible.builtin.copy:
-    content: "{{ _galera_policy }}"
-    dest: "{{ _galera_policy_file }}"
-    owner: root
-    group: root
-    mode: "0644"
-  when: galera_policy_state == 'present'
-
-- name: Load the policy module
-  change_command:
-    argv: [semodule, -i, "{{ _galera_policy_file }}"]
-  when: galera_policy_state == 'present' and _galera_policy_loaded != ['sha256:' ~ (_galera_policy | hash('sha256'))]
-
-- name: Remove the policy module
-  change_command:
-    argv: [semodule, -r, "{{ _galera_policy_name }}"]
-  when: galera_policy_state == 'absent' and _galera_policy_loaded | length > 0
-
-- name: Remove its file
-  ansible.builtin.file:
-    path: "{{ _galera_policy_file }}"
-    state: absent
-  when: galera_policy_state == 'absent'
+# its own.
+- name: Let the copy connect to the server's socket
+  ansible.builtin.include_role:
+    name: selinux_module
+  vars:
+    selinux_module_name: deepops_galera
+    selinux_module_policy: "{{ _galera_policy }}"
+    selinux_module_state: "{{ galera_policy_state }}"

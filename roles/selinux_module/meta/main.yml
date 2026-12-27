@@ -1,0 +1,6 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: selinux_module
+dependencies:
+  - role: deepops_paths  # deepops_selinux, deepops_state_dir

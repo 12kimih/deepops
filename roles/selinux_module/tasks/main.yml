@@ -1,0 +1,39 @@
+---
+- name: Load or remove the policy module
+  when: deepops_selinux | bool
+  block:
+    - name: Read which policy modules are loaded
+      ansible.builtin.command:
+        argv: [semodule, -lfull, --checksum]
+      register: selinux_module_list
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Write the policy module
+      ansible.builtin.copy:
+        content: "{{ selinux_module_policy }}"
+        dest: "{{ _selinux_module_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: selinux_module_state == 'present'
+
+    # What is loaded is told by its checksum, the file's own: a run that stopped before the
+    # load leaves nothing undone.
+    - name: Load the policy module
+      change_command:
+        argv: [semodule, -i, "{{ _selinux_module_file }}"]
+      when:
+        - selinux_module_state == 'present'
+        - _selinux_module_loaded != ['sha256:' ~ (selinux_module_policy | hash('sha256'))]
+
+    - name: Remove the policy module
+      change_command:
+        argv: [semodule, -r, "{{ selinux_module_name }}"]
+      when: selinux_module_state == 'absent' and _selinux_module_loaded | length > 0
+
+    - name: Remove its file
+      ansible.builtin.file:
+        path: "{{ _selinux_module_file }}"
+        state: absent
+      when: selinux_module_state == 'absent'

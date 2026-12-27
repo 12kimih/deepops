@@ -30,7 +30,7 @@ spec.loader.exec_module(sc)
 JOBS = "roles/slurm/tasks/jobs.yml"
 # Every tasks file of roles/slurm it may reach; each new one is a decision.
 REACHED = {"jobs", "setup-role", "job_scripts", "prolog_epilog", "node-access", "localusers", "job_submit"}
-OTHER_ROLES = {"peer_read", "managed_dir", "pam_profile", "component_record"}
+OTHER_ROLES = {"peer_read", "managed_dir", "pam_profile", "component_record", "selinux_module"}
 # What starts, stops or reloads a daemon or writes its unit.
 SERVICES = {
     "systemd_unit",
@@ -74,6 +74,13 @@ class Held(unittest.TestCase):
                         self.assertIn(Path(file).stem, REACHED)
                 if role := task.get("include_role") or task.get("import_role"):
                     self.assertIn(role["name"], OTHER_ROLES)
+
+    def test_the_policy_module_touches_no_daemon_and_no_package(self):
+        """What lets sshd reach the jobs' steps goes with the PAM lines, held or not."""
+        for task in walk(load("roles/selinux_module/tasks/main.yml")):
+            with self.subTest(task=task.get("name")):
+                self.assertFalse((SERVICES | PACKAGES) & set(task))
+                self.assertNotIn("notify", task)
 
     def test_no_daemon_is_touched(self):
         for name, task in tasks():
