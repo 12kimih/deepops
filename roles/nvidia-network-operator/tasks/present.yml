@@ -26,6 +26,17 @@
     definition: "{{ lookup('template', 'nicclusterpolicy.yaml') | from_yaml }}"
   run_once: true
 
+# "notReady" is a component still being deployed, "expected to self-heal", and none of the
+# policy's (Multus, the CNI plugins, nv-ipam) needs an adapter: Ready is its end on every
+# cluster (Life Cycle Management, Ensuring Deployment Readiness).
+- name: Wait until the NicClusterPolicy is ready
+  ansible.builtin.command:
+    argv: ["{{ kubectl_bin }}", wait, nicclusterpolicies.mellanox.com, nic-cluster-policy,
+           --for=condition=Ready, "--timeout={{ helm_timeout }}"]
+  changed_when: false
+  when: not ansible_check_mode
+  run_once: true
+
 - name: Wait for the NVIDIA IPAM CRD
   kubernetes.core.k8s_info:
     api_version: apiextensions.k8s.io/v1

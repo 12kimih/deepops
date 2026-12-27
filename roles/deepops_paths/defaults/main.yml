@@ -172,6 +172,8 @@ deepops_container_label: deepops.unit
 # there only once roles/cluster_sudoers told it to, which no Kubernetes playbook runs.
 helm_bin: /usr/local/bin/helm
 kubectl_bin: /usr/local/bin/kubectl
+# How long either waits for what a chart or an operator starts, its image pulls included.
+helm_timeout: "20m"
 # One file per role waiting for a reboot (roles/maintenance reboot_request); the reboot
 # step runs those roles again, and a component removed meanwhile takes its file along
 # (roles/component_record).
