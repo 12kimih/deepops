@@ -63,6 +63,28 @@ def account_stack(text):
     return out
 
 
+class Sshd(unittest.TestCase):
+    """What pam_slurm_adopt.html asks of sshd ("SSH Configuration"), judged by sshd -T."""
+
+    def breaks(self, *lines):
+        name = "Refuse sshd settings that break the adoption of logins into jobs"
+        task = next(t for t in in_order() if t.get("name") == name)
+        return render(task["vars"]["_breaks"], {"slurm_sshd_settings": {"stdout_lines": list(lines)}})
+
+    def test_the_packages_settings_pass(self):
+        self.assertEqual(self.breaks("usepam yes", "kbdinteractiveauthentication no", "port 22"), [])
+
+    def test_what_breaks_the_adoption_is_named(self):
+        self.assertEqual(self.breaks("usepam no", "passwordauthentication yes"), ["usepam no"])
+        self.assertEqual(
+            self.breaks("usepam yes", "kbdinteractiveauthentication yes"),
+            ["kbdinteractiveauthentication yes"],
+        )
+
+    def test_an_sshd_that_says_nothing_is_not_judged(self):
+        self.assertEqual(self.breaks(), [])
+
+
 class Stack(unittest.TestCase):
     def test_the_bypass_comes_before_pam_slurm_adopt_on_every_path(self):
         for restrict in (True, False):

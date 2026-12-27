@@ -186,12 +186,10 @@ upstreams:
         code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/node_access_defaults/defaults/main.yml#slurm_allow_ssh_user]
         verdict: conforms
       - id: sshd-usepam
-        text: sshd has UsePAM on and keyboard-interactive removed from AuthenticationMethods ("SSH Configuration").
+        text: '"Verify that UsePAM is set to On in /etc/ssh/sshd_config"; "only publickey and password are supported. In particular keyboard-interactive is explicitly unsupported and must be removed from AuthenticationMethods", or "process adoption will be broken and SSH sessions will persist even after the job ends". The packages'' files have both so, roles/sshd puts them back, and node access refuses a node whose sshd -T says otherwise. Host-based logins, which the guide does not name, are adopted: the user-path step proves it in a job.'
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml]
-        verdict: open
-        finding: "cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable"
-        until: 2027-01-05
+        code: [roles/slurm/tasks/node-access.yml#Refuse sshd settings that break the adoption of logins into jobs, scripts/validation/validate_user_paths.py#job_ssh_adopt]
+        verdict: conforms
       - id: firewall-slurmd
         text: slurmd is reachable from where users ssh, and connections are rejected rather than dropped where no slurmd runs ("Firewalls").
         source: https://slurm.schedmd.com/pam_slurm_adopt.html

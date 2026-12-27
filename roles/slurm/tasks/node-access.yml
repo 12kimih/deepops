@@ -37,6 +37,38 @@
     - slurm_enable_pam_slurm_adopt
     - not slurm_pam_adopt_module.stat.exists or not (slurm_pam_adopt_module.stat.isreg | default(false))
 
+# pam_slurm_adopt.html, "SSH Configuration": UsePAM on, and "keyboard-interactive is
+# explicitly unsupported ... process adoption will be broken and SSH sessions will persist
+# even after the job ends". Every platform's package has both so; a host's own settings may
+# not. sshd says what it runs with. Where it cannot (an image without host keys, a socket's
+# host whose /run/sshd is not made yet) there is nothing to judge.
+- name: Read how sshd lets people in
+  ansible.builtin.command:
+    argv: [sshd, -T, -C, "user=nobody,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22"]
+  register: slurm_sshd_settings
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  tags:
+    - config
+  when: slurm_enable_pam_slurm_adopt
+
+- name: Refuse sshd settings that break the adoption of logins into jobs
+  ansible.builtin.assert:
+    that: _breaks | length == 0
+    fail_msg: >-
+      sshd on {{ inventory_hostname }} runs with {{ _breaks | join(' and ') }}: pam_slurm_adopt needs
+      UsePAM yes and KbdInteractiveAuthentication no, or logins stay outside their job and outlive it.
+      Set them in sshd_settings (roles/sshd) or in the host's sshd_config.
+    quiet: true
+  vars:
+    _breaks: >-
+      {{ (slurm_sshd_settings.stdout_lines | default([])) | map('lower')
+         | select('in', ['usepam no', 'kbdinteractiveauthentication yes']) | list }}
+  tags:
+    - config
+  when: slurm_enable_pam_slurm_adopt
+
 # The account stack sshd runs: its own lines and includes (common-account), then this
 # block at the end, the order pam_slurm_adopt.html asks (the module last; the includes
 # before it). Within the block the operators' list comes first, sufficient: one listed
