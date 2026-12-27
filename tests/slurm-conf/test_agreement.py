@@ -68,5 +68,28 @@ class Agreement(unittest.TestCase):
         self.assertEqual(problems(text), [])
 
 
+class WithSlurmdbd(unittest.TestCase):
+    """What slurmdbd.conf and slurm.conf must say alike (slurmdbd.conf(5))."""
+
+    def problems(self, dbd, conf):
+        return slurm_conf.slurm_dbd_conf_problems(dbd, conf)
+
+    def test_an_unset_key_is_slurms_default(self):
+        self.assertEqual(self.problems("", ""), [])
+        self.assertEqual(self.problems("AuthType=auth/munge", "HashPlugin=hash/k12"), [])
+
+    def test_the_way_messages_are_signed(self):
+        self.assertRegex(self.problems("", "AuthType=auth/slurm")[0], "^AuthType is auth/munge in slurmdbd")
+        self.assertRegex(self.problems("HashPlugin=hash/sha3", "")[0], "hash/k12 in slurm.conf$")
+        self.assertEqual(self.problems("AuthType=auth/slurm", "AuthType=auth/slurm"), [])
+
+    def test_the_protocol_they_meet_on(self):
+        both = "CommunicationParameters=NoCtldInAddrAny,EnableIPv6"
+        self.assertEqual(self.problems("CommunicationParameters=EnableIPv6", both), [])
+        self.assertEqual(
+            self.problems("", both), ["CommunicationParameters=EnableIPv6 is in slurm.conf alone"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -64,6 +64,9 @@ Slurm's documented default.
     MetricsType           without PrivateData or MetricsAuthUsers, which open its endpoints
                           to a token alone; Prometheus asks without one
 
+slurm_dbd_conf_problems(slurmdbd.conf, slurm.conf): what the two files must say alike
+(AuthType, HashPlugin, EnableIPv6 and DisableIPv4: slurmdbd.conf(5), the network guide).
+
 The time a job gets to stop cleanly (KillWait) also bounds a preempted job's grace:
 roles/slurm passes it to the slurm_accounting module (preempted_grace_time).
 """
@@ -1515,6 +1518,26 @@ def slurm_conf_problems(conf):
     return problems
 
 
+def slurm_dbd_conf_problems(dbd, conf):
+    """What slurmdbd.conf text DBD and slurm.conf text CONF must say alike and do not: the
+    daemons then refuse each other's messages, or look for each other on another protocol."""
+    d, c = slurm_conf_values(dbd, "slurmdbd.conf"), slurm_conf_values(conf)
+    problems = []
+    for key, default in (("AuthType", "auth/munge"), ("HashPlugin", "hash/k12")):
+        ours, theirs = d.get(key.lower(), default).lower(), c.get(key.lower(), default).lower()
+        if ours != theirs:
+            problems.append(f"{key} is {ours} in slurmdbd.conf and {theirs} in slurm.conf")
+    for option in ("EnableIPv6", "DisableIPv4"):
+        ours, theirs = (
+            option.lower() in v.get("communicationparameters", "").lower().split(",") for v in (d, c)
+        )
+        if ours != theirs:
+            problems.append(
+                f"CommunicationParameters={option} is in {'slurmdbd' if ours else 'slurm'}.conf alone"
+            )
+    return problems
+
+
 def _pairs(line):
     """KEY=VALUE words of a slurm.conf line, templates left out."""
     line = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", "", line)
@@ -1787,6 +1810,7 @@ class FilterModule:
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,
             "slurm_conf_problems": slurm_conf_problems,
+            "slurm_dbd_conf_problems": slurm_dbd_conf_problems,
             "slurm_conf_cluster": slurm_conf_cluster,
             "slurm_conf_values": slurm_conf_values,
             "slurm_conf_node_values": slurm_conf_node_values,

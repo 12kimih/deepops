@@ -32,8 +32,11 @@ upstreams:
       - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
       - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: "pam_slurm_adopt (26.11; whole)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/configless_slurm.html, title: "Configless Slurm (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/prolog_epilog.html, title: "Prolog and Epilog Guide (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/network.html, title: "Network Configuration Guide (26.11), whole", read: 2026-12-28}
+      - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5", title: "slurmdbd.conf(5) (26.11.1), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/authentication.html, title: "Authentication Plugins (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.11), read: 2026-12-23}
@@ -149,6 +152,11 @@ upstreams:
         text: 'If PriorityDecayHalfLife is 0, "PriorityUsageResetPeriod must be set to some interval"; PrivateData "causes metrics plugins endpoints to be restricted (plus enable JWT authentication for querying) and available only for SlurmUser and root, unless MetricsAuthUsers or MetricsParameters=ignore_private_data are configured", and Prometheus asks without a token; UnkillableStepTimeout, HealthCheckTimeout, CompleteWait and BatchStartTimeout each hold in relation to another setting.'
         source: https://slurm.schedmd.com/slurm.conf.html
         code: [plugins/filter/slurm_conf.py#def slurm_conf_problems, "roles/slurm/tasks/controller.yml#Check slurm.conf's settings agree with each other"]
+        verdict: conforms
+      - id: dbd-agrees
+        text: 'slurmdbd.conf: AuthType "should match the AuthType used in slurm.conf", "Make sure that HashPlugin has the same value both in slurm.conf and in slurmdbd.conf", and EnableIPv6 and DisableIPv4 "must match in both slurmdbd.conf and slurm.conf" (the network guide). A run that would write them unlike stops. PrivateData is the site''s to set in each: "The PrivateData value in slurm.conf is not used by slurmdbd".'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5
+        code: [plugins/filter/slurm_conf.py#def slurm_dbd_conf_problems, roles/slurm/tasks/controller.yml#Check slurmdbd.conf and slurm.conf say alike what they must]
         verdict: conforms
       - id: gres-drain
         text: '"Drain a node before changing the count of records with File parameters ... Failure to do so will result in any job using those GRES being aborted" (gres.conf(5), and Gres in slurm.conf(5)). Such a change is refused until the operator accepts it.'

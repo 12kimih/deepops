@@ -281,6 +281,18 @@
   tags:
     - config
 
+- name: Check slurmdbd.conf and slurm.conf say alike what they must
+  vars:
+    _problems: >-
+      {{ lookup('ansible.builtin.template', slurm_dbd_conf_template)
+         | slurm_dbd_conf_problems(lookup('ansible.builtin.template', slurm_conf_template)) }}
+  ansible.builtin.assert:
+    that: _problems | length == 0
+    fail_msg: "{{ _problems | join('; ') }}. Set both alike (slurm_dbd_conf, slurm_conf)."
+    quiet: true
+  tags:
+    - config
+
 # Kept to go back to when slurmctld refuses what this run writes (controller_restart.yml).
 - name: Read the controller configuration this run may change
   ansible.builtin.slurp:
