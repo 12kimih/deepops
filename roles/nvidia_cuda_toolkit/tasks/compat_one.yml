@@ -5,11 +5,11 @@
 # they came from, drop the package.
 - name: Download the compat package of {{ cuda_compat.version }}
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ cuda_toolkit_repos_url }}/{{ cuda_toolkit_platform.compat_repo }}/x86_64/{{ cuda_compat.compat_package.package }}"
-    download_checksum: "{{ cuda_compat.compat_package.checksum }}"
-    download_dest: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_package.package }}"
+    verified_download_url: "{{ cuda_toolkit_repos_url }}/{{ cuda_toolkit_platform.compat_repo }}/x86_64/{{ cuda_compat.compat_package.package }}"
+    verified_download_checksum: "{{ cuda_compat.compat_package.checksum }}"
+    verified_download_dest: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_package.package }}"
 
 - name: Remove what an earlier attempt left for {{ cuda_compat.version }}
   ansible.builtin.file:

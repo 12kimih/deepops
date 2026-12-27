@@ -7,11 +7,11 @@
 # release put on a host; a node image and a container show the kernel of another host.
 - name: Fetch enroot-check
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ enroot_release_base_url }}/{{ _enroot_check_file }}"
-    download_checksum: "{{ enroot_checksums[_enroot_check_file] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/{{ _enroot_check_file }}"
+    verified_download_url: "{{ enroot_release_base_url }}/{{ _enroot_check_file }}"
+    verified_download_checksum: "{{ enroot_checksums[_enroot_check_file] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/{{ _enroot_check_file }}"
 
 - name: Look for enroot-check
   ansible.builtin.stat:

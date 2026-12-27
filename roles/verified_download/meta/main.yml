@@ -5,4 +5,4 @@ dependencies:
 
 galaxy_info:
   namespace: deepops
-  role_name: download
+  role_name: verified_download

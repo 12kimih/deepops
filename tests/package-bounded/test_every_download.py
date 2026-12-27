@@ -24,7 +24,7 @@ HARMLESS = re.compile(r"\bmark\b|(?<!\S)-s(?!\S)|--simulate|--downloadonly")
 # Command lines of a package file on the host, which nothing is downloaded for.
 LOCAL = {
     "roles/enroot/vars/main.yml": "the package file roles/enroot fetched, its capabilities restored",
-    "roles/warewulf/tasks/image_boot.yml": "the package file roles/download fetched, into the image",
+    "roles/warewulf/tasks/image_boot.yml": "the package file roles/verified_download fetched, into the image",
 }
 
 

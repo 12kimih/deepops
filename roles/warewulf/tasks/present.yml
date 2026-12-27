@@ -83,11 +83,11 @@
 
 - name: Fetch the release RPM
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_rpm }}"
-    download_checksum: "{{ warewulf_checksums[_warewulf_rpm] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_rpm }}"
+    verified_download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_rpm }}"
+    verified_download_checksum: "{{ warewulf_checksums[_warewulf_rpm] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_rpm }}"
 
 # Under --check a file not fetched yet is not there to install.
 - name: Look for the release RPM

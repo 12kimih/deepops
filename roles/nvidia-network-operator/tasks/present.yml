@@ -107,11 +107,11 @@
   block:
     - name: Fetch the MPI Operator release manifest
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ nvidia_network_operator_mpi_operator_url }}"
-        download_checksum: "{{ nvidia_network_operator_mpi_operator_checksums[nvidia_network_operator_mpi_operator_version] | default('') }}"
-        download_dest: "{{ nvidia_network_operator_mpi_operator_manifest }}"
+        verified_download_url: "{{ nvidia_network_operator_mpi_operator_url }}"
+        verified_download_checksum: "{{ nvidia_network_operator_mpi_operator_checksums[nvidia_network_operator_mpi_operator_version] | default('') }}"
+        verified_download_dest: "{{ nvidia_network_operator_mpi_operator_manifest }}"
 
     - name: Apply the MPI Operator release manifest
       kubernetes.core.k8s:

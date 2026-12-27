@@ -1,0 +1,115 @@
+---
+- name: Require a known checksum for the file
+  ansible.builtin.assert:
+    that:
+      - verified_download_url | length > 0
+      - verified_download_dest | length > 0
+      - verified_download_checksum | length > 0
+    fail_msg: >-
+      No checksum for {{ verified_download_url }}: add its "sha256:<hex>" (from the publisher,
+      or sha256sum of a copy you trust) to the checksum table of the role that
+      downloads it.
+    quiet: true
+
+# Root writes, unpacks and later builds there: under a directory every user can write,
+# a user could plant the file or the tree first, or swap it afterwards.
+- name: Refuse a world-writable location
+  ansible.builtin.assert:
+    that:
+      - verified_download_dest is not match('/(tmp|var/tmp|dev/shm)(/|$)')
+      - verified_download_unpack is not match('/(tmp|var/tmp|dev/shm)(/|$)')
+    fail_msg: >-
+      {{ verified_download_dest }} {{ verified_download_unpack }}: root fetches and unpacks here, so it must
+      not be under /tmp, /var/tmp or /dev/shm; use {{ deepops_cache_dir }}.
+    quiet: true
+
+# root's whatever verified_download_owner is: the directory is shared (deepops_cache_dir), and an
+# account owning it could rename or replace the files root fetched there between their
+# check and their use (a .deb dpkg installs). verified_download_owner owns its own file and
+# unpack directory only.
+- name: Create the download directory
+  ansible.builtin.file:
+    path: "{{ verified_download_dest | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Under --check the directory above is not created, nor is an account an earlier task of the
+# role makes, and get_url refuses a destination whose directory is missing and an owner it
+# does not know: then the fetch is only reported (changed), not tried.
+- name: Look for the download directory
+  ansible.builtin.stat:
+    path: "{{ verified_download_dest | dirname }}"
+  register: verified_download_dir
+  when: ansible_check_mode
+
+- name: Look for the owner's account
+  ansible.builtin.command:
+    argv: [id, -u, "{{ verified_download_owner }}"]
+  register: verified_download_owner_id
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: ansible_check_mode
+
+- name: Report the fetch --check cannot try
+  ansible.builtin.debug:
+    msg: "would fetch {{ verified_download_url }} to {{ verified_download_dest }}"
+  changed_when: true
+  when: ansible_check_mode and not (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
+
+- name: Fetch {{ verified_download_url | basename }}
+  when: not ansible_check_mode or (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
+  ansible.builtin.get_url:
+    url: "{{ verified_download_url }}"
+    dest: "{{ verified_download_dest }}"
+    checksum: "{{ verified_download_checksum }}"
+    owner: "{{ verified_download_owner }}"
+    mode: "0644"
+  environment: "{{ proxy_env }}"
+  register: verified_download_fetch
+  until: verified_download_fetch is succeeded
+  retries: "{{ verified_download_retries }}"
+  delay: "{{ verified_download_delay }}"
+
+# Under --check a file to be fetched is not there for the steps after it.
+- name: Note whether the file is here to use
+  ansible.builtin.set_fact:
+    verified_download_here: "{{ not ansible_check_mode or (verified_download_fetch is not skipped and verified_download_fetch is not changed) }}"
+
+# tar runs the format's own program, which a bare host may not have: Ubuntu's cloud image
+# has no bzip2 (2026-12-26). gzip is in every platform's base system.
+- name: Install bzip2 for an archive packed with it
+  repo_package:
+    name: bzip2
+    state: present
+  when: verified_download_unpack | length > 0 and verified_download_dest is search('[.](bz2|tbz2?)$')
+
+- name: Unpack {{ verified_download_url | basename }}
+  when: verified_download_unpack | length > 0 and verified_download_here
+  block:
+    - name: Create the unpack directory
+      ansible.builtin.file:
+        path: "{{ verified_download_unpack }}"
+        state: directory
+        owner: "{{ verified_download_owner }}"
+        mode: "0755"
+      register: verified_download_unpack_dir
+
+    # Under --check a directory not there yet is not made either, and unarchive refuses
+    # one that is missing (the archive itself was fetched by an earlier run).
+    - name: Report the unpacking --check cannot try
+      ansible.builtin.debug:
+        msg: "would unpack {{ verified_download_dest }} into {{ verified_download_unpack }}"
+      changed_when: true
+      when: ansible_check_mode and verified_download_unpack_dir is changed
+
+    - name: Unpack the verified archive
+      when: not (ansible_check_mode and verified_download_unpack_dir is changed)
+      ansible.builtin.unarchive:
+        src: "{{ verified_download_dest }}"
+        dest: "{{ verified_download_unpack }}"
+        remote_src: true
+        owner: "{{ verified_download_owner }}"
+        extra_opts: "{{ ['--strip-components=' ~ verified_download_strip] if verified_download_strip | int > 0 else omit }}"

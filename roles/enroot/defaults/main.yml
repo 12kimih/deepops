@@ -57,7 +57,7 @@ _enroot_files: >-
   enroot_packages | map('regex_replace', '$', '-' ~ enroot_version_string ~ '.el8.' ~ ansible_facts.architecture ~ '.rpm') | list }}
 # The release's check of a host's prerequisites (tasks/check.yml).
 _enroot_check_file: "enroot-check_{{ enroot_version }}_{{ ansible_facts.architecture }}.run"
-# Per release file, as GitHub publishes for the release assets (roles/download); add
+# Per release file, as GitHub publishes for the release assets (roles/verified_download); add
 # the new files when changing enroot_version.
 enroot_checksums:
   "enroot_4.2.1-1_amd64.deb": "sha256:5955c51e88df0c5ed538d87abb5264609d4bad55fa8570745ed5d4ec66c8ab91"

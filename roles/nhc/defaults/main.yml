@@ -11,7 +11,7 @@ nhc_state: present
 nhc_version: "1.5.1"
 nhc_src_url: "https://github.com/mej/nhc/releases/download/{{ nhc_version }}/lbnl-nhc-{{ nhc_version }}.tar.gz"
 # The release tarball per version, as GitHub publishes for the release asset
-# (roles/download); add one when changing nhc_version.
+# (roles/verified_download); add one when changing nhc_version.
 nhc_checksums:
   "1.5.1": "sha256:ad5bd56938970a594937644d3b60a1629f41ab962a5a397d99be0b20b1c97354"
 nhc_config_dir: "/etc"

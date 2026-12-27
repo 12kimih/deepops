@@ -12,7 +12,7 @@ dgx_raid_mount_path: /raid
 
 # --- DGX OS 7 (Ubuntu 24.04) ---------------------------------------------------
 # The repository files (the trust anchors of the DGX repositories) per URL
-# (roles/download). NVIDIA keeps one unversioned file per release and updates it in
+# (roles/verified_download). NVIDIA keeps one unversioned file per release and updates it in
 # place: when it changes, the download stops until the new sum is recorded here.
 dgx_repo_files_checksums:
   "https://repo.download.nvidia.com/baseos/ubuntu/jammy/dgx-repo-files.tgz": "sha256:81b6725c3b828215d2cfd58ddd007a29d31c6d40b44d05f87f0739cdb8088412"

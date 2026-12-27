@@ -37,11 +37,11 @@
   block:
     - name: Fetch the TigerVNC package
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ tigervnc_url }}"
-        download_checksum: "{{ tigervnc_checksums[ansible_facts.distribution_version ~ '-' ~ tigervnc_arch] | default('') }}"
-        download_dest: "{{ tigervnc_file }}"
+        verified_download_url: "{{ tigervnc_url }}"
+        verified_download_checksum: "{{ tigervnc_checksums[ansible_facts.distribution_version ~ '-' ~ tigervnc_arch] | default('') }}"
+        verified_download_dest: "{{ tigervnc_file }}"
 
     # Under --check a file not fetched yet is not there to install.
     - name: Install the TigerVNC package
@@ -49,7 +49,7 @@
         use: apt
         deb: "{{ tigervnc_file }}"
         allow_downgrade: true
-      when: download_here
+      when: verified_download_here
 
 - name: Install the desktop
   ansible.builtin.include_tasks: desktop.yml

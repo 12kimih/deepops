@@ -65,13 +65,13 @@
 
 - name: Fetch the logs' data source plugin
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v{{ grafana_logs_plugin_version }}/{{ _grafana_logs_plugin_archive }}"
-    download_checksum: "{{ grafana_logs_plugin_checksums[grafana_logs_plugin_version] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/{{ _grafana_logs_plugin_archive }}"
-    download_unpack: "{{ _grafana_logs_plugin_unpacked }}"
-    download_strip: 2  # ./victoriametrics-logs-datasource/
+    verified_download_url: "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v{{ grafana_logs_plugin_version }}/{{ _grafana_logs_plugin_archive }}"
+    verified_download_checksum: "{{ grafana_logs_plugin_checksums[grafana_logs_plugin_version] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/{{ _grafana_logs_plugin_archive }}"
+    verified_download_unpack: "{{ _grafana_logs_plugin_unpacked }}"
+    verified_download_strip: 2  # ./victoriametrics-logs-datasource/
   when: _grafana_logs_enabled | bool
 
 - name: Pull the image

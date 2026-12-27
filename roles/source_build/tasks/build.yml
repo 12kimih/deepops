@@ -27,13 +27,13 @@
 
     - name: "Fetch and unpack the release: {{ _source_build.name ~ ' ' ~ _source_build.version }}"
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ _source_build_request.url }}"
-        download_checksum: "{{ _source_build_request.checksum }}"
-        download_dest: "{{ _source_build_archive }}"
-        download_unpack: "{{ _source_build_tree }}"
-        download_strip: "{{ _source_build_request.strip }}"
+        verified_download_url: "{{ _source_build_request.url }}"
+        verified_download_checksum: "{{ _source_build_request.checksum }}"
+        verified_download_dest: "{{ _source_build_archive }}"
+        verified_download_unpack: "{{ _source_build_tree }}"
+        verified_download_strip: "{{ _source_build_request.strip }}"
 
     - name: "Build: {{ _source_build.name }}"
       change_command:

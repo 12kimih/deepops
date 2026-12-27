@@ -9,7 +9,7 @@
 # The caller sets what to build in one dictionary, source_build:
 #   name       a short name: the tree, the stage and the manifest are named by it
 #   version
-#   url, checksum   the release archive, verified (roles/download)
+#   url, checksum   the release archive, verified (roles/verified_download)
 #   strip      leading archive path components to drop (1: one top directory)
 #   steps      argv lists run in the tree before the install (configure, make)
 #   install    argv of the install; DESTDIR=<stage> is appended

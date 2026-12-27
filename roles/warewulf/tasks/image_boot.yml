@@ -8,11 +8,11 @@
 # close waits for its own (image_job.yml).
 - name: Fetch the release's dracut module
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_dracut_rpm }}"
-    download_checksum: "{{ warewulf_checksums[_warewulf_dracut_rpm] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_dracut_rpm }}"
+    verified_download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_dracut_rpm }}"
+    verified_download_checksum: "{{ warewulf_checksums[_warewulf_dracut_rpm] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_dracut_rpm }}"
   when: _warewulf_set_two_stage | bool
 
 # As the release RPM on the server (present.yml): a package file, its checksum above.

@@ -63,11 +63,11 @@
   block:
     - name: Fetch the MIG Manager release file
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ mig_manager_url }}"
-        download_checksum: "{{ mig_manager_checksums[mig_manager_url | basename] | default('') }}"
-        download_dest: "{{ mig_manager_file }}"
+        verified_download_url: "{{ mig_manager_url }}"
+        verified_download_checksum: "{{ mig_manager_checksums[mig_manager_url | basename] | default('') }}"
+        verified_download_dest: "{{ mig_manager_file }}"
 
     # Under --check a file not fetched yet is not there to install. Another installed
     # version is replaced (a newer one too). NVIDIA signs neither package: the file is
@@ -75,4 +75,4 @@
     - name: Install MIG Manager from the release file
       repo_package:
         files: ["{{ mig_manager_file }}"]
-      when: download_here
+      when: verified_download_here

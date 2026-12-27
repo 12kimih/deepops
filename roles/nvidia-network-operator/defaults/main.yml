@@ -38,6 +38,6 @@ nvidia_network_operator_ipam_per_node_block_size: "{{ nvidia_network_operator_nu
 nvidia_network_operator_mpi_operator: true
 # upstream: git https://github.com/kubeflow/mpi-operator v(\d+)\.(\d+)\.(\d+)
 nvidia_network_operator_mpi_operator_version: "v0.8.2"
-# The release asset per version, as GitHub publishes it (roles/download).
+# The release asset per version, as GitHub publishes it (roles/verified_download).
 nvidia_network_operator_mpi_operator_checksums:
   "v0.8.2": "sha256:a7eafe901bebde1410ae0448c2d1ada214a64b2686f6aa44e74eff978573033f"

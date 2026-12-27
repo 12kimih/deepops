@@ -1,11 +1,11 @@
 ---
 - name: Fetch an enroot release file
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ enroot_release_base_url }}/{{ enroot_release_file }}"
-    download_checksum: "{{ enroot_checksums[enroot_release_file] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/{{ enroot_release_file }}"
+    verified_download_url: "{{ enroot_release_base_url }}/{{ enroot_release_file }}"
+    verified_download_checksum: "{{ enroot_checksums[enroot_release_file] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/{{ enroot_release_file }}"
   loop: "{{ _enroot_files }}"
   loop_control:
     loop_var: enroot_release_file

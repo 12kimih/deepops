@@ -44,11 +44,11 @@
   block:
     - name: Fetch fail2ban's own package
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ fail2ban_deb_url }}"
-        download_checksum: "{{ fail2ban_deb_checksum }}"
-        download_dest: "{{ fail2ban_deb_path }}"
+        verified_download_url: "{{ fail2ban_deb_url }}"
+        verified_download_checksum: "{{ fail2ban_deb_checksum }}"
+        verified_download_dest: "{{ fail2ban_deb_path }}"
 
     # Under --check a file not fetched yet is not there to install.
     - name: Install fail2ban from its own package
@@ -57,7 +57,7 @@
         deb: "{{ fail2ban_deb_path }}"
         update_cache: true
         cache_valid_time: 3600  # a fresh host has no package index for its dependencies yet
-      when: download_here
+      when: verified_download_here
 
     # Ubuntu's package shipped files fail2ban's own does not (jail.d/defaults-debian.conf,
     # whose settings its paths-debian.conf holds; the configs of other distributions),

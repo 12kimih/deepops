@@ -15,12 +15,12 @@
 
 - name: Fetch and install the DGX OS 7 repository files
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ dgx_os7_repo_files_url }}"
-    download_checksum: "{{ dgx_repo_files_checksums[dgx_os7_repo_files_url] | default('') }}"
-    download_dest: "{{ deepops_cache_dir }}/dgx-os7-{{ ansible_facts.architecture }}-repo-files.tgz"
-    download_unpack: /
+    verified_download_url: "{{ dgx_os7_repo_files_url }}"
+    verified_download_checksum: "{{ dgx_repo_files_checksums[dgx_os7_repo_files_url] | default('') }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/dgx-os7-{{ ansible_facts.architecture }}-repo-files.tgz"
+    verified_download_unpack: /
 
 - name: Update apt cache for DGX OS 7 repositories
   ansible.builtin.apt:

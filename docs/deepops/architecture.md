@@ -141,7 +141,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── docker_daemon_json
 │   ├── docker_restart
 │   ├── docker_socket_group
-│   ├── download
 │   ├── easy-build
 │   ├── egress_policy
 │   ├── energy_ledger
@@ -316,6 +315,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── user_dir_parents
 │   ├── user_environment_defaults
 │   ├── user_path_check
+│   ├── verified_download
 │   ├── warewulf
 │   ├── way_back
 │   ├── web_gateway

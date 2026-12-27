@@ -32,12 +32,12 @@
 
 - name: Download and extract Trident installer
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ trident_installer_url }}"
-    download_checksum: "{{ trident_installer_checksum }}"
-    download_dest: "{{ deepops_cache_dir }}/trident-installer-{{ trident_version }}.tar.gz"
-    download_unpack: "{{ trident_workdir_parent }}"
+    verified_download_url: "{{ trident_installer_url }}"
+    verified_download_checksum: "{{ trident_installer_checksum }}"
+    verified_download_dest: "{{ deepops_cache_dir }}/trident-installer-{{ trident_version }}.tar.gz"
+    verified_download_unpack: "{{ trident_workdir_parent }}"
   when: create_backends or copy_tridentctl_to_localhost
   run_once: true
 

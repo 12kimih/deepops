@@ -9,7 +9,7 @@ lmod_state: present
 # upstream: git https://github.com/TACC/Lmod (\d+)\.(\d+)\.(\d+)
 lmod_version: "9.5.1"
 lmod_src_url: "https://github.com/TACC/Lmod/archive/refs/tags/{{ lmod_version }}.tar.gz"
-# The tag's source archive per version (roles/download); add one when changing lmod_version.
+# The tag's source archive per version (roles/verified_download); add one when changing lmod_version.
 lmod_checksums:
   "9.5.1": "sha256:cbbadec6ac27c2de37550297c7532027f22f6ebcf4692766b8a26239ecaa5a72"
 # The docs' prefix: Lmod installs into <prefix>/lmod/<version> and links <prefix>/lmod/lmod.

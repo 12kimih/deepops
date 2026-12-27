@@ -46,7 +46,7 @@ QUERY = {"queries": [{"refId": "A", "datasource": {"uid": UID, "type": "victoria
 
 
 def plugin(directory):
-    """The pinned plugin, checked and unpacked into DIRECTORY as roles/download does."""
+    """The pinned plugin, checked and unpacked into DIRECTORY as roles/verified_download does."""
     v = role_variables("grafana")
     name = render("{{ _grafana_logs_plugin_archive }}", v)
     kept = Path(os.environ.get("DEEPOPS_TEST_DOWNLOADS", "/nonexistent")) / name

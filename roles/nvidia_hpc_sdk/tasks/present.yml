@@ -73,12 +73,12 @@
 - name: Fetch and unpack the HPC SDK
   when: hpcsdk_install
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ hpcsdk_download_url }}"
-    download_checksum: "{{ hpcsdk_checksums[hpcsdk_download_url | basename] | default('') }}"
-    download_dest: "{{ hpcsdk_dest_download_path }}"
-    download_unpack: "{{ hpcsdk_temp_dir }}"
+    verified_download_url: "{{ hpcsdk_download_url }}"
+    verified_download_checksum: "{{ hpcsdk_checksums[hpcsdk_download_url | basename] | default('') }}"
+    verified_download_dest: "{{ hpcsdk_dest_download_path }}"
+    verified_download_unpack: "{{ hpcsdk_temp_dir }}"
 
 # Once the release is here to replace it.
 - name: Remove what an unfinished install left in {{ hpcsdk_tree }}

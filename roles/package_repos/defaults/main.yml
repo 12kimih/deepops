@@ -41,7 +41,7 @@ package_repos_ubuntu_components: [main, restricted, universe, multiverse]
 # (wiki.rockylinux.org, Rocky Linux Repositories: "Base repositories").
 package_repos_crb_repo: crb
 # How often, and how many seconds apart, a vendor's key or release package is fetched
-# again when its server does not answer (as roles/download does).
+# again when its server does not answer (as roles/verified_download does).
 package_repos_release_retries: 5
 package_repos_release_delay: 10
 # EPEL (tasks_from: epel): its release package by the permalink EPEL's getting started

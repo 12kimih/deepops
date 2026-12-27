@@ -8,11 +8,11 @@
   block:
     - name: Fetch the CUDA keyring
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_keyring }}"
-        download_checksum: "{{ package_repos_cuda_keyring_checksums[package_repos_cuda_dir] | default('') }}"
-        download_dest: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
+        verified_download_url: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_keyring }}"
+        verified_download_checksum: "{{ package_repos_cuda_keyring_checksums[package_repos_cuda_dir] | default('') }}"
+        verified_download_dest: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
 
     - name: Install the CUDA keyring
       repo_package:
@@ -20,7 +20,7 @@
         deb: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
       register: package_repos_cuda_keyring_install
       # Under --check a keyring not yet fetched is not there to install.
-      when: download_here
+      when: verified_download_here
 
     # The keyring package writes this source with NVIDIA's URL; owned here, it follows
     # package_repos_cuda_base, so a mirror needs no step on the hosts. (A conffile: apt

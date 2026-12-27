@@ -12,11 +12,11 @@
 
 - name: Download {{ cuda_toolkit.version }}
   ansible.builtin.include_role:
-    name: download
+    name: verified_download
   vars:
-    download_url: "{{ cuda_base_url }}/{{ cuda_toolkit.version }}/local_installers/{{ cuda_toolkit.runfile }}"
-    download_checksum: "{{ cuda_toolkit.checksum }}"
-    download_dest: "{{ cuda_cache_dir }}/{{ cuda_toolkit.runfile }}"
+    verified_download_url: "{{ cuda_base_url }}/{{ cuda_toolkit.version }}/local_installers/{{ cuda_toolkit.runfile }}"
+    verified_download_checksum: "{{ cuda_toolkit.checksum }}"
+    verified_download_dest: "{{ cuda_cache_dir }}/{{ cuda_toolkit.runfile }}"
 
 # Official runfile options (CUDA Installation Guide, Advanced Options):
 #   --silent       non-interactive

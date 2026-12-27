@@ -16,7 +16,7 @@
    (`| length > 0`) or cast (`| bool`).
 6. Nothing from the network is used unverified: every get_url carries a checksum, and
    an archive or a package is never taken straight from a URL (unarchive src, apt deb,
-   dnf name). roles/download fetches with a required checksum, then unpacks.
+   dnf name). roles/verified_download fetches with a required checksum, then unpacks.
 7. Facts are read through ansible_facts (`ansible_facts.services`,
    `ansible_facts.distribution`), never as the variables Ansible also injects
    (`services`, `ansible_distribution`): injection is deprecated and goes away, and a
@@ -603,7 +603,7 @@ WORLD_WRITABLE_OK = {
     "roles/nvidia-dgx-firmware/tasks/transfer-logs.yml": "upstream DGX: fetches the dump nvsm itself wrote there",
     "roles/nvidia-dgx-firmware/tasks/clean.yml": "upstream DGX: removes that same nvsm dump",
     "roles/ai_agent_rules/tasks/present.yml": "fetched on the controller, as the operator (become: false)",
-    "roles/download/tasks/main.yml": "the assert that refuses these paths names them",
+    "roles/verified_download/tasks/main.yml": "the assert that refuses these paths names them",
     "roles/slurm_paths/defaults/main.yml": "slurm_job_private_dirs names the directories Slurm makes private per job",
     "roles/user_environment_defaults/defaults/main.yml": "users' job values in the job's own /tmp; the user's tools write there",
     "roles/slurm/tasks/prolog_epilog.yml": "the assert that refuses a job value in a /tmp not private to each job names them",
@@ -1151,7 +1151,7 @@ class TaskRules(unittest.TestCase):
                         offenders.append(f"{where}: {name} from {item}")
                 if name in COMMANDS and re.search(r"(curl|wget)\b[^|]*\|\s*(ba)?sh\b", command_line(args)):
                     offenders.append(f"{where}: a script piped from the network into a shell")
-        self.assertEqual(offenders, [], "fetch through roles/download (a required checksum)")
+        self.assertEqual(offenders, [], "fetch through roles/verified_download (a required checksum)")
         scan.check(self)
 
     def test_the_slurm_deploy_takes_its_targets_from_the_components(self):

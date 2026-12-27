@@ -130,11 +130,11 @@
 
     - name: Fetch the signing key
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ package_repos_r.key_url }}"
-        download_checksum: "{{ package_repos_r.key_checksum }}"
-        download_dest: "{{ package_repos_key_fetched }}"
+        verified_download_url: "{{ package_repos_r.key_url }}"
+        verified_download_checksum: "{{ package_repos_r.key_checksum }}"
+        verified_download_dest: "{{ package_repos_key_fetched }}"
       when: package_repos_r.key_url | default('') | length > 0
 
     - name: Take the signing key from the inventory

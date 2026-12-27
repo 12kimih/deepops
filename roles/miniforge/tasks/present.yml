@@ -39,11 +39,11 @@
   block:
     - name: Download the installer
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ miniforge_url }}"
-        download_checksum: "{{ miniforge_checksums[miniforge_version][ansible_facts.architecture] }}"
-        download_dest: "{{ miniforge_installer }}"
+        verified_download_url: "{{ miniforge_url }}"
+        verified_download_checksum: "{{ miniforge_checksums[miniforge_version][ansible_facts.architecture] }}"
+        verified_download_dest: "{{ miniforge_installer }}"
 
     # conda's prefix is written into its scripts and cannot move, so the install goes to
     # its own path; one that stopped (no done file) is removed first.

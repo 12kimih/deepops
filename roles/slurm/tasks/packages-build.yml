@@ -205,26 +205,26 @@
     # changed in the tree; the tarball itself for rpmbuild -ta.
     - name: Fetch the Slurm release
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ slurm_src_url }}"
-        download_checksum: "{{ slurm_checksums[slurm_version] | default('') }}"
-        download_dest: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
-        download_unpack: "{{ _tree if _slurm_pkg.format == 'deb' else '' }}"
-        download_strip: 1
-        download_owner: "{{ slurm_build_user }}"
+        verified_download_url: "{{ slurm_src_url }}"
+        verified_download_checksum: "{{ slurm_checksums[slurm_version] | default('') }}"
+        verified_download_dest: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
+        verified_download_unpack: "{{ _tree if _slurm_pkg.format == 'deb' else '' }}"
+        verified_download_strip: 1
+        verified_download_owner: "{{ slurm_build_user }}"
       when: slurm_build_slurm
 
     - name: Fetch and unpack the pyxis release
       ansible.builtin.include_role:
-        name: download
+        name: verified_download
       vars:
-        download_url: "{{ slurm_pyxis_tarball_url }}"
-        download_checksum: "{{ slurm_pyxis_checksums[slurm_pyxis_version] | default('') }}"
-        download_dest: "{{ deepops_cache_dir }}/pyxis-{{ slurm_pyxis_version }}.tar.gz"
-        download_unpack: "{{ _pyxis_tree }}"
-        download_strip: 1
-        download_owner: "{{ slurm_build_user }}"
+        verified_download_url: "{{ slurm_pyxis_tarball_url }}"
+        verified_download_checksum: "{{ slurm_pyxis_checksums[slurm_pyxis_version] | default('') }}"
+        verified_download_dest: "{{ deepops_cache_dir }}/pyxis-{{ slurm_pyxis_version }}.tar.gz"
+        verified_download_unpack: "{{ _pyxis_tree }}"
+        verified_download_strip: 1
+        verified_download_owner: "{{ slurm_build_user }}"
       when: slurm_build_pyxis
 
     - name: Build in a clean container

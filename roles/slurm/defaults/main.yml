@@ -14,7 +14,7 @@
 # upstream: git https://github.com/SchedMD/slurm slurm-(\d+)-(\d+)-(\d+)-1
 slurm_version: "26.11.1"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
-# The release tarball per version (roles/download); add one when changing slurm_version.
+# The release tarball per version (roles/verified_download); add one when changing slurm_version.
 # 26.11.1: sha256sum of the download, whose files are those of SchedMD's tag
 # slurm-26-11-1-1.
 # 25.05.9, the last 25.05 and the intermediate release from 23.11 or 24.05 (docs/
@@ -113,7 +113,7 @@ slurm_nvml_cuda_version: "{{ nvidia_driver_cuda_release }}"
 # upstream: git https://github.com/NVIDIA/pyxis v(\d+)\.(\d+)\.(\d+)
 slurm_pyxis_version: 0.24.0
 slurm_pyxis_tarball_url: "https://github.com/NVIDIA/pyxis/archive/v{{ slurm_pyxis_version }}.tar.gz"
-# The tag's source archive per version (roles/download).
+# The tag's source archive per version (roles/verified_download).
 slurm_pyxis_checksums:
   "0.24.0": "sha256:9c4cdb79a67301d8ea05951aa4d2c205f40cf6145e338214b0191add8b36d6c4"
 slurm_pyxis_package: nvslurm-plugin-pyxis

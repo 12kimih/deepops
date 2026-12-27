@@ -56,7 +56,7 @@ hpcsdk_tree: "{{ hpcsdk_install_dir }}/Linux_{{ hpcsdk_arch }}/{{ hpcsdk_version
 hpcsdk_install_record: "{{ hpcsdk_tree }}.built-from"
 hpcsdk_install_key: "{{ hpcsdk_download_name }} {{ hpcsdk_install_type }} cuda {{ hpcsdk_default_cuda }}"
 hpcsdk_download_url: "https://developer.download.nvidia.com/hpc-sdk/{{ hpcsdk_version_dir }}/{{ hpcsdk_download_name }}.tar.gz"
-# Per tarball (roles/download). NVIDIA publishes no checksum for it: record the
+# Per tarball (roles/verified_download). NVIDIA publishes no checksum for it: record the
 # sha256sum of a copy you trust, e.g. "nvhpc_..._cuda_13.1.tar.gz": "sha256:<hex>".
 # Until then the role stops before downloading.
 hpcsdk_checksums: {}
