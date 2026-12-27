@@ -8,7 +8,7 @@ use ct_text::json::{Map, Style, dumps, object};
 use super::Slack;
 use super::channel::Under;
 use super::error::Error;
-use super::message::{Message, Own, marked};
+use super::message::{Own, marked};
 use super::post::{Class, Post};
 
 /// A text with its blocks: a message, or one reply of its thread.
@@ -88,8 +88,6 @@ pub struct Keep<'a> {
     /// Its pages in order; None where its replies are not this call's.
     pub thread: Option<&'a [Page]>,
     pub record: Option<Record>,
-    /// What tells a copy from before the marks.
-    pub legacy: Option<&'a dyn Fn(&Message) -> bool>,
     /// Pin it when it is posted or taken over.
     pub pin: bool,
     /// What its own mark says of it.
@@ -178,7 +176,7 @@ impl Slack {
     fn adopt(&mut self, keep: &Keep<'_>, at: &mut Standing) -> Result<(), Error> {
         let key = keep.key;
         let channel = at.record.channel.clone();
-        let found = match self.find(&channel, key, keep.legacy, None) {
+        let found = match self.find(&channel, key, None) {
             Err(error) if error.is_no_history() => {
                 say(&format!(
                     "{key}: the channel's history is not readable ({error}); kept by its record \

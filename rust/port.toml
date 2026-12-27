@@ -26,7 +26,7 @@ wave = 1
 crates = "ct-notify"
 why = "the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it"
 modules = [
-  "actions", "alert_acknowledged", "alert_notices", "cards", "earlier_titles", "emoji", "job_notice", "mail",
+  "actions", "alert_acknowledged", "alert_notices", "cards", "emoji", "job_notice", "mail",
   "notices", "rich", "slack", "slack_apps",
 ]
 
@@ -127,7 +127,6 @@ modules = [
   "disk_usage",
   "docker_containers",
   "dpkg_status",
-  "earlier_titles",
   "editors",
   "egress_metrics",
   "emoji",

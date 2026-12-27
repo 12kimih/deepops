@@ -1,4 +1,4 @@
-"""cards, emoji and earlier_titles: the titles, tables and parts every message is made of."""
+"""cards and emoji: the titles, tables and parts every message is made of."""
 
 import json
 import random
@@ -49,7 +49,7 @@ def written():
         ["status", r, when]
         for r in ("usage", "weekly", "monthly", "disk")
         for when in ("", "2026-12-26 07:00")
-    ] + [["status_titles", r] for r in ("usage", "weekly", "monthly", "disk")]
+    ]
     calls += [
         ["day_log", key, "2026-12-26", n, more]
         for key in ("dm-log", "delete-log", "data-log", "data-would-log")
@@ -130,7 +130,6 @@ BREAKS = [
     ("cards", "if n == 1 else many", "if n <= 1 else many"),
     ("cards", 'by_rule.setdefault(rule_id, []).append(text)', 'by_rule[rule_id] = [text]'),
     ("cards", "if len(pairs) > MAX_FACTS:", "if len(pairs) >= MAX_FACTS:"),
-    ("earlier_titles", '"GPU 사용 현황", "일간 GPU 사용"', '"GPU 사용 현황"'),
     ("emoji", '"warn": ":large_orange_circle:"', '"warn": ":small_orange_diamond:"'),
     ("cards", '("Effect", effect), ("Now", now), ("To do", todo)', '("Effect", effect), ("To do", todo), ("Now", now)'),
     ("cards", '"info": "Notice"', '"info": "Info"'),

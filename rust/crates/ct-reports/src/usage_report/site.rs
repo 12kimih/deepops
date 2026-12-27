@@ -228,7 +228,7 @@ impl Reports<'_> {
             let channel = slack.channel_id(self.channel())?;
             let key = format!("{DAY_KEY} {yesterday}");
             if !slack
-                .find(&channel, &key, None, Some(now - 3.0 * DAY))?
+                .find(&channel, &key, Some(now - 3.0 * DAY))?
                 .is_empty()
             {
                 out.push((yesterday, Json::Null));

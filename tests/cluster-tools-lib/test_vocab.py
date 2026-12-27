@@ -206,8 +206,8 @@ class OutsideSlurmName(unittest.TestCase):
     def test_no_other_spelling_is_written(self):
         found = []
         for path in repo_scan.tracked("roles", "docs", "scripts", "config.example"):
-            if path.suffix not in (".py", ".yml", ".j2", ".md") or path.name == "status_english.py":
-                continue  # status_english reads the earlier messages' own words
+            if path.suffix not in (".py", ".yml", ".j2", ".md"):
+                continue
             for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
                 if self.REFUSED.search(line) and self.RETIRED not in line:
                     found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()[:100]}")

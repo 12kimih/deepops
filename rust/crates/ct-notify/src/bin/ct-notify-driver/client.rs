@@ -171,8 +171,6 @@ fn keep(call: &Call<'_>, held: &mut Held, slack: &mut Slack) -> Result<Json, Err
         blocks: call.items(3).to_vec(),
     };
     let thread = listed(call.at(4)).map(|_| pages(call.at(4)));
-    let ending = call.text(6);
-    let legacy = |message: &Message| message.text().ends_with(ending);
     let record = match call.at(5) {
         Json::Str(_) => held.record.clone(),
         Json::Map(_) => Some(Record::read(call.at(5))),
@@ -184,9 +182,8 @@ fn keep(call: &Call<'_>, held: &mut Held, slack: &mut Slack) -> Result<Json, Err
         card: &card,
         thread: thread.as_deref(),
         record,
-        legacy: (!ending.is_empty()).then_some(&legacy),
-        pin: call.on(7),
-        about: call.map(8),
+        pin: call.on(6),
+        about: call.map(7),
     })?;
     let json = kept.to_json();
     held.record = Some(kept);
@@ -224,7 +221,7 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
             .message(call.text(0), call.text(1), call.named(2))
             .map(|found| found.map(|message| message.0).into()),
         "find" => slack
-            .find(call.text(0), call.text(1), None, call.time(2))
+            .find(call.text(0), call.text(1), call.time(2))
             .map(Json::from),
         "lacking" => slack
             .lacking(call.text(0), call.time(1).unwrap_or(0.0))
@@ -247,17 +244,11 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
         "delete" => slack.delete(call.text(0), call.text(1)).map(null),
         "pin_newest" => {
             let kinds = call.items(1).iter();
-            let titles: Vec<Vec<String>> = kinds
-                .clone()
-                .map(|kind| kind.items().get(2).map(titles_of).unwrap_or_default())
-                .collect();
             let kinds: Vec<PinKind<'_>> = kinds
-                .zip(&titles)
-                .filter_map(|(kind, titles)| match kind.items() {
-                    [family, on, ..] => Some(PinKind {
+                .filter_map(|kind| match kind.items() {
+                    [family, on] => Some(PinKind {
                         family: family.text(),
                         is_on: on.truthy(),
-                        titles,
                     }),
                     _ => None,
                 })
@@ -274,9 +265,4 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
         _ => return None,
     };
     Some(done.map_err(No::from))
-}
-
-fn titles_of(value: &Json) -> Vec<String> {
-    let titles = value.items().iter();
-    titles.map(|title| title.text().to_owned()).collect()
 }

@@ -21,8 +21,7 @@ The thresholds are the settings the enforcers read, as the cluster_tools role re
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, login_tmp, ssh, queued, qos_licenses, cpu_job_license, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 qos_order is the site's QoS as every list has them (cluster_tools.order: by priority, the
-lowest first), qos_renamed the old names ({old: new}) of those it renamed, and
-account_order its Slurm accounts, as its accounting file lists them;
+lowest first), account_order its Slurm accounts, as its accounting file lists them;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
@@ -79,11 +78,10 @@ CONFIG_OPTIONAL = {
     "warn_fraction": (int, float),
     "notify_medium": str,
     "qos_order": list,
-    "qos_renamed": dict,
     "account_order": list,
     "job_accounts": list,
 }
-CONFIG_RETIRED = {"submit_policy": "2026-12-16"}
+CONFIG_RETIRED = {"submit_policy": "2026-12-16", "qos_renamed": "2026-12-28"}
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
 # How full a limit is a warning (the queue, a login's tasks and memory, its new SSH

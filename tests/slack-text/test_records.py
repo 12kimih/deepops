@@ -18,13 +18,12 @@ EDIT = re.compile(
 # body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (
-        17,
+        16,
         "the wire calls, and the two names a client that tells nobody judges a call by; DailyLog's title (its count) and a second day message posted with no "
         "reply yet; keep(): its card (a view whose records its owner appends: the GPU day's "
         "hours, the ban list's changes) and its own pages; a second copy or a message "
         "reposted goes with its pages only (records=False), a record never; revise(): what "
-        "the message said appended to its thread first; pin_newest(): a report's key put on "
-        "it, its text and blocks as they stand",
+        "the message said appended to its thread first",
     ),
     "cluster_tools/alert_notices.py": (
         1,
@@ -41,9 +40,8 @@ REVIEWED = {
         "delete_logged(): logged whole with the replies it takes before it deletes; the shortcut uses it",
     ),
     "cluster_bot/restyle.py": (
-        2,
-        "the owner's restyle: a look changed in place, every fact kept (a look is no record); "
-        "the copies of an earlier look the first restyle posted deleted, the delete logged first",
+        1,
+        "the owner's restyle: a look changed in place, every fact kept (a look is no record)",
     ),
     "cluster_bot/tidy.py": (1, "each delete logged whole with its replies first (remove.log_entry)"),
 }

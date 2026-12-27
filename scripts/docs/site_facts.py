@@ -1085,7 +1085,7 @@ def partitions(config):
         return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
 
     shown = {p["name"]: i for i, p in enumerate(whole["partitions"])}
-    every, hidden = [], hidden_qos(config)
+    every, hidden = [], admins_qos(config)
     ranked = _accounts.qos_by_priority((accounting_spec(config) or {}).get("qos") or {})
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
@@ -1580,16 +1580,10 @@ def admins_qos(config):
     return {name for name, users in held.items() if users <= admins}
 
 
-def hidden_qos(config):
-    """The QoS no page for people names: the administrators' own (admins_qos()) and the old
-    names of those the site renamed (slurm_qos_renamed), left for the jobs still on them."""
-    return admins_qos(config) | {str(n) for n in settings(config).get("slurm_qos_renamed") or {}}
-
-
 def qos_table(config, parts, policy):
     """The QoS people's jobs run on (facts qos), in the order every list has them
     (by priority): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
-    own QOS= and root's are left out, as is one the administrators alone hold and an old name (hidden_qos()). Each one's tier is its rank among their priorities;
+    own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
     QoS caps it (max_tres_per_user license/NAME); and how a job gets it there (time_qos,
@@ -1606,7 +1600,7 @@ def qos_table(config, parts, policy):
     listed = {
         q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
     }
-    hidden = hidden_qos(config)
+    hidden = admins_qos(config)
     shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy["qos_licenses"]

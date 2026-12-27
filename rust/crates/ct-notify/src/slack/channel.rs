@@ -7,7 +7,6 @@ use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::Map;
-use ct_text::number::truncate;
 
 use super::Slack;
 use super::daily::{Reply, copies};
@@ -35,9 +34,6 @@ pub struct PinKind<'a> {
     pub family: &'a str,
     /// Whether one of it is to stand pinned.
     pub is_on: bool,
-    /// The titles its messages had: while none of it is kept yet, the newest post of one of them is
-    /// taken for it.
-    pub titles: &'a [String],
 }
 
 /// What was done, or None for what Slack refused, which is said. A fault of this host, or a stop
@@ -208,28 +204,18 @@ impl Slack {
         Ok(found.cloned().map(Message))
     }
 
-    /// The times of the bot's own messages kept as a key, newest first; with `legacy`, those from
-    /// before the marks it holds for too.
+    /// The times of the bot's own messages kept as a key, newest first.
     pub fn find(
         &mut self,
         channel: &str,
         key: &str,
-        legacy: Option<&dyn Fn(&Message) -> bool>,
         oldest: Option<f64>,
     ) -> Result<Vec<String>, Error> {
         let own = self.own()?;
         let history = self.history(channel, oldest)?;
-        let found = history.iter().filter(|message| {
-            let unmarked = message
-                .payload_of(super::message::KEPT)
-                .is_none_or(|payload| {
-                    // A mark without a key tells as little as none.
-                    *payload.get("key") == Json::Null
-                });
-            message.is_own(&own)
-                && (message.key() == Some(key)
-                    || (unmarked && legacy.is_some_and(|legacy| legacy(message))))
-        });
+        let found = history
+            .iter()
+            .filter(|message| message.is_own(&own) && message.key() == Some(key));
         Ok(found.map(|message| message.ts().to_owned()).collect())
     }
 
@@ -344,9 +330,6 @@ impl Slack {
             .iter()
             .filter(|message| message.family() == kind.family);
         let mut found: Vec<Message> = of_kind.cloned().collect();
-        if found.is_empty() && kind.is_on {
-            found.extend(self.adopted(channel, kind, mine)?);
-        }
         found.sort_by(|a, b| b.key().cmp(&a.key()).then(b.time().total_cmp(&a.time())));
         let standing = usize::from(kind.is_on).min(found.len());
         let (stands, others) = found.split_at(standing);
@@ -361,33 +344,6 @@ impl Slack {
             }
         }
         Ok(())
-    }
-
-    /// The newest of the messages posted before their kind was kept, by their titles: it is given
-    /// the kind's key with its day, what it says left as it is.
-    fn adopted(
-        &mut self,
-        channel: &str,
-        kind: &PinKind<'_>,
-        mine: &[Message],
-    ) -> Result<Option<Message>, Error> {
-        let mut found: Option<&Message> = None;
-        for message in mine {
-            let is_newer = found.is_none_or(|found| message.time() > found.time());
-            if is_newer && message.key().is_none() && message.is_titled(kind.titles) {
-                found = Some(message);
-            }
-        }
-        let Some(message) = found else {
-            return Ok(None);
-        };
-        let day = time::day(time::local(truncate(message.time())));
-        let mark = marked(&format!("{} {day}", kind.family), 0, &Map::new());
-        let (ts, text, blocks) = (message.ts(), message.text(), message.blocks());
-        self.update(channel, ts, text, blocks, Some(&mark), None)?;
-        let mut kept = message.0.as_map().cloned().unwrap_or_default();
-        kept.insert("metadata", mark);
-        Ok(Some(Message(Json::Map(kept))))
     }
 
     /// Replies under a message, in order, each marked a record with the key and its part: posted

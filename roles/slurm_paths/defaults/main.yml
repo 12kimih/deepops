@@ -299,13 +299,6 @@ slurm_db_archive_dir: /var/spool/slurmdbd-archive
 # once no window reaches back to the rename (prometheus_retention_time).
 slurm_gpu_types_renamed: {}
 
-# The QoS the site renamed ({old: new}), while jobs of the old name are left: Slurm changes
-# the QoS of a waiting job and of no running one, so the old stays declared in
-# slurm_accounting_file and in the partitions' AllowQos until the last has ended. The submit
-# policy gives and takes the new names alone, and `qos`, `sq` and `usage` show such a job
-# under its new one. An entry goes with the old QoS.
-slurm_qos_renamed: {}
-
 # slurm-upgrade.yml: whether a compute node is drained before its slurmd changes. Not
 # between this role's own packages, whose change its running jobs live through; a build of
 # another packaging (roles/slurm/tasks/version.yml finds it) takes its plugins with it.

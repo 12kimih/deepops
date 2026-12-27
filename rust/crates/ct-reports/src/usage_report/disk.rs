@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ct_notify::notices::{Mark, Memory, When, attempt, due};
-use ct_notify::slack::{Error as SlackError, Message, Page, Slack};
+use ct_notify::slack::{Error as SlackError, Page, Slack};
 use ct_storage::scratch_space::{Unit, removed_record, removed_units};
 use ct_sys::exits::Failure;
 use ct_sys::files::write_textfile;
@@ -105,7 +105,7 @@ impl Reports<'_> {
         joined(&failures)
     }
 
-    /// Keeps a day's one storage message; one posted before the marks is known by its title.
+    /// Keeps a day's one storage message.
     pub(super) fn keep_disk(
         &self,
         slack: &mut Slack,
@@ -115,13 +115,8 @@ impl Reports<'_> {
         about: Map,
     ) -> Result<(), Failure> {
         let stamp = time::day(time::local(truncate(now)));
-        let titles = ct_notify::cards::Report::Disk.titles();
-        let legacy = |message: &Message| {
-            let title = |title: &String| message.text().starts_with(&format!("{title} {stamp}"));
-            titles.iter().any(title)
-        };
         let key = format!("{DISK_KEY} {stamp}");
-        let record = self.keep_with(slack, &key, card, Some(thread), None, about, Some(&legacy))?;
+        let record = self.keep(slack, &key, card, Some(thread), None, about)?;
         self.pin_reports(slack, &record)
     }
 

@@ -9,7 +9,7 @@ from judge import Case
 
 RULES = {"prometheus_url": ""}
 ARGS = [
-    (), ("-h",), ("--help",), ("--completion", "bash"), ("--themes",), ("--json",), ("-a",), ("--all", "--json"), ("-m",), ("--me",), ("--mine",), ("-m", "--json"),
+    (), ("-h",), ("--help",), ("--completion", "bash"), ("--themes",), ("--json",), ("-a",), ("--all", "--json"), ("-m",), ("--me",),  ("-m", "--json"),
     ("-u", "user4"), ("-u", "user14", "-m"), ("--user=nobody",), ("-u", "nobody", "-m"), ("-u", ""), ("-u", "root"), ("--no-usage",), ("--no-usage", "--json"),
     ("--usage",), ("--ascii",), ("--ascii", "--no-usage", "-a"), ("--wide",), ("--color", "always"), ("--color", "always", "-a", "--theme", "latte"),
     ("--color=always", "-m", "--no-usage"), ("--theme", "nosuch"), ("--json", "--color", "always"),
@@ -135,7 +135,6 @@ def ordered(seed):
         "account_order": some(accounts),
         "job_accounts": r.choice(([], [], some(accounts))),
         **r.choice(({}, {"cpu_job_license": ""}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "high"})),
-        **r.choice(({}, {"qos_renamed": {}}, {"qos_renamed": {name: r.choice(names) for name in r.sample(names, 3)}})),
     }  # fmt: skip
 
 
@@ -244,9 +243,6 @@ def cases():
 
 
 BREAKS = [
-    ("qos", '            if q["name"] in renamed:\n                continue\n', ""),
-    ("qos", 'for n in preempt.get("list") or [] if n not in renamed]', 'for n in preempt.get("list") or []]'),
-    ("qos", 'jobs = [{**j, "qos": renamed[j["qos"]]} if j.get("qos") in renamed else j', "jobs = [j"),
     ("qos", 'return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out', "return out"),
     ("qos", '" in jobs without GPUs" if cpu_key in pu["tres"] else ""', '""'),
     ("qos", 'if cfg.get("cpu_job_license") else None', 'if "cpu_job_license" in cfg else None'),

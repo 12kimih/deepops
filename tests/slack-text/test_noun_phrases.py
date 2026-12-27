@@ -5,8 +5,8 @@ validation, a refusal, a result). One check over everything:
 
 - every Korean literal in the roles' code, templates and texts (the pieces any message
   is built from, user data never being a literal), by the function it is in;
-- every message the channel renderers post today, rendered (tests/cluster-bot/
-  restyle_cases.py), as it reads;
+- every message the channel renderers post, rendered (tests/lib/channel_messages.py), as it
+  reads;
 - one title for every status message's top list (cards.TOP_TITLE).
 
 A sentence end (…니다, …세요, …어요, …까요, …다.) or a clause (a condition, …면; a
@@ -20,7 +20,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-sys.path.insert(0, str(ROOT / "tests" / "cluster-bot"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 from repo_scan import tracked  # noqa: E402
@@ -43,8 +42,6 @@ KINDS = {
     "(forms, help and validation stay sentences)",
     "help": "help, how to ask or to get an account, stays polite sentences",
     "reply": "the reply to a person's request (a validation, a refusal, a result) stays a polite sentence",
-    "earlier": "an earlier message's words, matched to be found or replaced, never shown "
-    "(cluster_bot.restyle)",
 }
 BOT = "roles/cluster_bot/files/cluster_bot/"
 ALLOWED = {
@@ -64,7 +61,6 @@ ALLOWED = {
     (BOT + "app.py", "project_new_submit"): "reply",
     (BOT + "app.py", "unban_command"): "reply",
     (BOT + "app.py", "unban_submit"): "reply",
-    (BOT + "bans.py", "_old_list"): "earlier",
     (BOT + "bans.py", "decide"): "reply",
     (BOT + "bans_blocks.py", "unban_form"): "form",
     (BOT + "data.py", "check"): "reply",
@@ -83,8 +79,6 @@ ALLOWED = {
     (BOT + "remove.py", "<module>"): "reply",  # the replies to an administrator's delete
     (BOT + "remove.py", "decide"): "reply",
     (BOT + "remove.py", "run"): "reply",
-    (BOT + "restyle.py", "<module>"): "earlier",
-    (BOT + "restyle.py", "said"): "earlier",
     (BOT + "sshkeys.py", "_strings"): "reply",
     (BOT + "sshkeys.py", "parse"): "reply",
 }
@@ -146,22 +140,16 @@ def offenders(paths, allowed=ALLOWED):
 
 
 def rendered():
-    """{case: [text a channel renderer shows today]} (restyle_cases: every renderer that
-    posts in a channel, today's code)."""
-    import restyle_cases
+    """{case: [text a channel renderer shows]} (channel_messages: every renderer that posts in
+    a channel)."""
+    import channel_messages
     from cluster_tools import rich
 
-    pkg = restyle_cases.Package("cluster_tools")
-    out = {}
-    for case, make in restyle_cases.CASES.items():
-        make = restyle_cases.TODAY.get(case, make)
-        texts = []
-        for m in make(pkg):
-            texts.append(m["text"])
-            for b in m["blocks"]:
-                texts.append(b["text"]["text"] if b["type"] == "header" else rich.markdown(b))
-        out[case] = texts
-    return out
+    return {
+        case: [t for m in messages for t in (m["text"], *(
+            b["text"]["text"] if b["type"] == "header" else rich.markdown(b) for b in m["blocks"]))]
+        for case, messages in channel_messages.posted().items()
+    }  # fmt: skip
 
 
 # A line that names a command or a page to look at, in what a message shows: the step
@@ -179,9 +167,7 @@ class NoMessageNamesAStep(unittest.TestCase):
 
     def test_no_rendered_message_has_a_step_line(self):
         cases = rendered()
-        self.assertGreaterEqual(
-            set(cases), {"status", "day", "weekly", "disk", "io-dm", "dm-log", "dm-log-entry"}
-        )
+        self.assertGreaterEqual(set(cases), {"status", "day", "weekly", "disk", "dm-log", "dm-log-entry"})
         found = [(case, text) for case, texts in cases.items() for text in texts if STEP.search(text)]
         self.assertEqual(found, [])
 
@@ -227,7 +213,7 @@ class NounPhrases(unittest.TestCase):
             for t in texts:
                 titles |= set(re.findall(r"\*\*((?:Top|[^*\n]*상위)[^*\n]*)\*\*", t))
         self.assertEqual(titles, {cards.TOP_TITLE})
-        others = [(rel, line, text) for rel in tracked("roles/*/files/**/*.py") if BOT + "restyle.py" != str(rel.relative_to(ROOT))
+        others = [(rel, line, text) for rel in tracked("roles/*/files/**/*.py")
                   for _, line, text in literals(rel) if re.fullmatch(r"[^\n]*상위", text) and text != cards.TOP_TITLE]  # fmt: skip
         self.assertEqual(others, [], "a top list's title is cards.TOP_TITLE, written nowhere else")
 

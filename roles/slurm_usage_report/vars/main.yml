@@ -4,8 +4,6 @@
 _slurm_usage_report_name: slurm-usage-report
 _slurm_usage_report_command: "/usr/local/libexec/{{ _slurm_usage_report_name }}"
 _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_report_name }}.json"
-# Whether the bot runs here, whose restyle reads the config (tasks/present.yml).
-_slurm_usage_report_bot_reads: "{{ deepops_components.cluster_bot | default('absent') == 'present' }}"
 # The runs: the hourly report, the weekly and monthly summaries, the daily disk usage report, the
 # I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
 # configuration; all but the hourly keep their own state files beside its. args is a

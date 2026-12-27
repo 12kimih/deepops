@@ -95,9 +95,9 @@ class RootsQos(unittest.TestCase):
         self.assertEqual(conf.slurm_accounting_roots_qos({"accounts": accounts}), ["urgent"])
         self.assertEqual(conf.slurm_accounting_roots_qos(None), [])
 
-    def test_the_rest_is_told_in_the_sites_order_without_old_names(self):
+    def test_the_rest_is_told_in_the_sites_order(self):
         values = role_variables("slurm")
-        values.update(slurm_accounting_file="f", slurm_qos_renamed={"long": "low"}, slurm_qos_shown=["low", "long", "medium", "high", "lab", "urgent"],
+        values.update(slurm_accounting_file="f", slurm_qos_shown=["low", "medium", "high", "lab", "urgent"],
                       slurm_accounting_declared={"accounts": {"root": {"qos": ["low", "urgent"]}, "all": {"qos": ["low"]}}})  # fmt: skip
         self.assertEqual(render(values["_slurm_qos_told"], values), ["low", "medium", "high", "lab"])
 

@@ -125,8 +125,7 @@ pub struct Taken {
     pub check: Option<(String, Check)>,
 }
 
-/// One option. Aliases are accepted and never shown; so are renamed flags, whose use says the
-/// new name.
+/// One option.
 #[derive(Debug, Clone)]
 pub struct Opt {
     pub flags: Vec<&'static str>,
@@ -139,8 +138,6 @@ pub struct Opt {
     /// What completes its value (`COMPLETERS` of the Python's cli).
     pub complete: Option<&'static str>,
     pub section: &'static str,
-    pub aliases: Vec<&'static str>,
-    pub renamed: Vec<&'static str>,
     /// The value where neither the command line nor the cluster's own default sets one; an
     /// option without it takes no default from the cluster.
     pub fallback: Option<Value>,
@@ -157,8 +154,6 @@ impl Opt {
             brief: false,
             complete: None,
             section: "Options",
-            aliases: Vec::new(),
-            renamed: Vec::new(),
             fallback: None,
         }
     }
@@ -254,14 +249,6 @@ impl Opt {
         }
     }
 
-    #[must_use]
-    pub fn renamed(self, old: &[&'static str]) -> Self {
-        Opt {
-            renamed: old.to_vec(),
-            ..self
-        }
-    }
-
     // The shared vocabulary: an option more than one command takes is made here, so its flags
     // and meaning are the same in each (each command words its own help).
 
@@ -309,10 +296,10 @@ impl Opt {
         )
     }
 
-    /// Every flag the command line takes for it: aliases, renamed ones and --no- forms.
+    /// Every flag the command line takes for it, the --no- forms too.
     pub(crate) fn accepted(&self) -> Vec<String> {
         let mut found = Vec::new();
-        for flag in self.flags.iter().chain(&self.aliases).chain(&self.renamed) {
+        for flag in &self.flags {
             found.push((*flag).to_owned());
             if let (Takes::Switch { .. }, Some(name)) = (&self.takes, flag.strip_prefix("--")) {
                 found.push(format!("--no-{name}"));

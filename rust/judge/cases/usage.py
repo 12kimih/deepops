@@ -343,7 +343,7 @@ def of_slurm(add, prom, busy):
             j["tres_alloc_str"] = f"{j['tres_alloc_str']},license/{'cpu=16' if n % 2 else 'high=1'}"
 
     both = sq.scene("usage-both-kinds", sq.edited(busy, qos=of_both_kinds, jobs=holding))
-    for name, config in (("counted", {}), ("not counted", {"cpu_job_license": ""}), ("on an old name", {"qos_renamed": {"high_t1": "low", "normal": "high_t2"}})):  # fmt: skip
+    for name, config in (("counted", {}), ("not counted", {"cpu_job_license": ""})):  # fmt: skip
         for user in ("user1", "user4"):
             for shown in ((), ("--json",)):
                 add(
@@ -594,7 +594,6 @@ BREAKS = [
     ("submit_holds", 'today > str(e["ends"])', 'today >= str(e["ends"])'),
     ("qos", "group = [n for n in licensed.get(key, []) if n in names]", "group = licensed.get(key, [])"),
     ("qos", "if key == _cpu_key(cfg):", "if False:"),
-    ("qos", 'current(load("qos"), jobs_data, cfg.get("qos_renamed"))', 'load("qos"), jobs_data'),
     ("qos", 'quota["used"],\n                )', "mine,\n                )"),
     ("qos", '[j for j in held if j.get("partition") in entry["partitions"]]', "held"),
 ]  # fmt: skip

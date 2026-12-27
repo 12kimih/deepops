@@ -3,8 +3,8 @@
 
 use ct_notify::cards::{self, PINNED_REPORTS, Report};
 use ct_notify::slack::{
-    Class, Counts, DailyLog, Dm, Error as SlackError, Keep, Message, Page, PinKind, Post, Record,
-    Setup, Slack,
+    Class, Counts, DailyLog, Dm, Error as SlackError, Keep, Page, PinKind, Post, Record, Setup,
+    Slack,
 };
 use ct_site::rules::{Rule, by_id};
 use ct_sys::exits::Failure;
@@ -109,9 +109,7 @@ impl Reports<'_> {
     pub(super) fn pin_reports(&self, slack: &mut Slack, kept: &Record) -> Result<(), Failure> {
         let runs = self.config.reports.as_deref();
         let is_on = |run: &str| runs.is_none_or(|runs| runs.iter().any(|on| on == run));
-        let titles = PINNED_REPORTS.map(Report::titles);
-        let kinds = PINNED_REPORTS.iter().zip(&titles);
-        let kinds = kinds.map(|(report, titles)| {
+        let kinds = PINNED_REPORTS.iter().map(|report| {
             let (family, run) = match report {
                 Report::Usage => (DAY_KEY, "hourly"),
                 Report::Disk => (DISK_KEY, "disk"),
@@ -121,7 +119,6 @@ impl Reports<'_> {
             PinKind {
                 family,
                 is_on: is_on(run),
-                titles,
             }
         });
         let kinds: Vec<PinKind<'_>> = kinds.collect();
@@ -138,27 +135,12 @@ impl Reports<'_> {
         record: Option<Record>,
         about: Map,
     ) -> Result<Record, Failure> {
-        self.keep_with(slack, key, card, thread, record, about, None)
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "what a kept message is made of")]
-    pub(super) fn keep_with(
-        &self,
-        slack: &mut Slack,
-        key: &str,
-        card: &Page,
-        thread: Option<&[Page]>,
-        record: Option<Record>,
-        about: Map,
-        legacy: Option<&dyn Fn(&Message) -> bool>,
-    ) -> Result<Record, Failure> {
         let kept = slack.keep(&Keep {
             channel: self.channel(),
             key,
             card,
             thread,
             record,
-            legacy,
             pin: false,
             about,
         });

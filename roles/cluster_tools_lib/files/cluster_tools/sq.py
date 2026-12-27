@@ -111,7 +111,7 @@ COMMAND = Command(
         Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), fallback="all", section="Sections",
             help="the job list: mine (a job filter shows what it selects), all, or none"),
         opt_all("everything: everyone's jobs (--queue all), USERS, every pool's nodes, and after this cluster "
-                "each other one its accounting database serves", section="Sections", renamed=("-Q",)),
+                "each other one its accounting database serves", section="Sections"),
         Opt("--no-queue", dest="queue", action="store_const", const="none", section="Sections",
             help="no job list (--queue none)"),
         Opt("-U", "--users", negate=True, fallback=True, section="Sections",
@@ -143,8 +143,7 @@ COMMAND = Command(
         Opt("--view", metavar="WHICH", choices=VIEWS, fallback="grouped", section="Layout",
             help="the resource table: grouped (pools, their nodes), partitions, nodes or gpus"),
         Opt("-P", "--partitions", dest="view", action="store_const", const="partitions",
-            brief=True, section="Layout", help="pool totals only (--view partitions)", aliases=("--show-partitions",),
-            renamed=("-T", "--totals")),
+            brief=True, section="Layout", help="pool totals only (--view partitions)"),
         Opt("-N", "--nodes", "--show-nodes", dest="view", action="store_const", const="nodes", brief=True,
             section="Layout", help="a flat node list, as in sinfo -N (--view nodes)"),
         Opt("-G", "--gpus", dest="view", action="store_const", const="gpus", brief=True, section="Layout",
@@ -175,8 +174,7 @@ COMMAND = Command(
     ],
     refuse={
         "-o": _SQUEUE, "--format": _SQUEUE, "-O": _SQUEUE, "--Format": _SQUEUE, "-l": _SQUEUE,
-        "--long": _SQUEUE, "--noheader": _SQUEUE, "--no-jobs": "the section switch is now --no-queue "
-        "(-j/--jobs is squeue's job ID filter)",
+        "--long": _SQUEUE, "--noheader": _SQUEUE,
     },
     summary_ko="큐, 사용자별 사용 자원, 파티션별 남은 자원",
 )  # fmt: skip
@@ -561,7 +559,6 @@ def build(
     job uses is vocab.OUTSIDE_SLURM. LIVE_READ says whether they were read (True), why not (a
     line), or that the cluster has no monitoring stack (None)."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
-    qos_data, jobs_data = quota.current(qos_data, jobs_data, quota.site_config().get("qos_renamed"))
     nodes, key = _read_nodes(nodes_data, gres)
     by_name = {n["name"]: n for n in nodes}
     has_gres = any(n["gres_total"] for n in nodes)

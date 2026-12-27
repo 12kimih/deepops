@@ -156,28 +156,6 @@ impl Command {
         found.next().copied()
     }
 
-    /// Says the new name of each renamed option the words use, once each.
-    fn say_renames(&self, words: &[String]) {
-        let mut said = Vec::new();
-        for word in words.iter().take_while(|word| *word != "--") {
-            for option in &self.options {
-                for &old in &option.renamed {
-                    let used = word
-                        .strip_prefix(old)
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('='));
-                    if used && !said.contains(&old) {
-                        said.push(old);
-                        output::say(&format!(
-                            "{}: {old} is now {}",
-                            self.name,
-                            option.flags.join(" / ")
-                        ));
-                    }
-                }
-            }
-        }
-    }
-
     /// The value where the command line says nothing, of each option that takes one from the
     /// cluster: the cluster's own (the site facts' `command_defaults`), else the option's. A value
     /// the option would refuse is said and left out.
@@ -362,7 +340,6 @@ impl Command {
         if let Some((flag, why)) = self.foreign(&words) {
             return Err(self.refused(&format!("{flag}: {why}")));
         }
-        self.say_renames(&words);
         let mut args =
             parse(&self.accepted(), &words).map_err(|Refused(why)| self.refused(&why))?;
         let ended = |text: String| output::write(&text).and(Err(Failure::Exit(OK)));

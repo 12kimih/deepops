@@ -115,7 +115,7 @@ impl DailyLog {
     ) -> Result<String, Error> {
         let key = format!("{} {day}", self.log.key());
         let since = Some(ct_text::number::float(start));
-        if let Some(oldest) = oldest(slack.find(channel, &key, None, since)?) {
+        if let Some(oldest) = oldest(slack.find(channel, &key, since)?) {
             return Ok(oldest);
         }
         let (text, blocks) = self.title(day, &[]);
@@ -127,7 +127,7 @@ impl DailyLog {
             class: Some(Class::Log),
             ..Post::default()
         })?;
-        let mut standing = slack.find(channel, &key, None, since)?;
+        let mut standing = slack.find(channel, &key, since)?;
         standing.push(mine.clone());
         let oldest = oldest(standing).unwrap_or_else(|| mine.clone());
         if oldest != mine {

@@ -1,10 +1,8 @@
 //! `QoS` as quotas: which are high, which are a team's, what they limit and what is in use. The
 //! one reading of them, for sq's columns and the `qos` command.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::rules;
 use ct_slurm::Reply;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
@@ -18,88 +16,6 @@ use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
 use indexmap::IndexMap;
-
-/// The `QoS` the site renamed, the old name of each to its new one: an old one stays in Slurm
-/// until its last job has ended, and is none a person may use or need know.
-#[derive(Debug, Clone, Default)]
-pub struct Renamed(Map);
-
-impl Renamed {
-    pub fn of(rules: &Map) -> Self {
-        Renamed(
-            rules
-                .get("qos_renamed")
-                .and_then(Json::as_map)
-                .cloned()
-                .unwrap_or_default(),
-        )
-    }
-
-    /// Those of this host's rules file; none where it is absent or cannot be read.
-    pub fn load() -> Self {
-        rules::load(&rules::path())
-            .map(|rules| Renamed::of(&rules))
-            .unwrap_or_default()
-    }
-
-    fn is_old(&self, name: &Json) -> bool {
-        self.0.get(name.text()).is_some()
-    }
-
-    /// The reply with its records as `now` has each, or left out.
-    fn read<'r>(
-        &self,
-        reply: &'r Reply,
-        list: &str,
-        now: impl Fn(&Json) -> Option<Json>,
-    ) -> Cow<'r, Reply> {
-        if self.0.is_empty() {
-            return Cow::Borrowed(reply);
-        }
-        let records = reply.records().iter().filter_map(now).collect();
-        let mut reply = reply.clone();
-        if let Json::Map(data) = &mut reply.data {
-            data.insert(list.to_owned(), Json::List(records));
-        }
-        Cow::Owned(reply)
-    }
-
-    /// The `QoS` without the old ones, which none preempts either.
-    pub fn qos<'r>(&self, reply: &'r Reply) -> Cow<'r, Reply> {
-        self.read(reply, "qos", |qos| {
-            if self.is_old(qos.get("name")) {
-                return None;
-            }
-            let mut qos = qos.clone();
-            let preempt = qos.get("preempt");
-            if preempt.truthy() {
-                let mut preempt = preempt.clone();
-                let left = preempt.get("list").items().iter();
-                let left = left.filter(|name| !self.is_old(name)).cloned().collect();
-                put(&mut preempt, "list", Json::List(left));
-                put(&mut qos, "preempt", preempt);
-            }
-            Some(qos)
-        })
-    }
-
-    /// The jobs, each on its `QoS`'s new name.
-    pub fn jobs<'r>(&self, reply: &'r Reply) -> Cow<'r, Reply> {
-        self.read(reply, "jobs", |job| {
-            let mut job = job.clone();
-            if let Some(new) = self.0.get(job.get("qos").text()) {
-                put(&mut job, "qos", new.clone());
-            }
-            Some(job)
-        })
-    }
-}
-
-fn put(record: &mut Json, key: &str, value: Json) {
-    if let Json::Map(record) = record {
-        record.insert(key.to_owned(), value);
-    }
-}
 
 /// The column of a quota on GPUs of every type together.
 pub const ANY: &str = "any";

@@ -122,7 +122,7 @@ fn sections() -> Vec<Opt> {
             "everything: everyone's jobs (--queue all), USERS, every pool's nodes, and after this cluster \
              each other one its accounting database serves",
         )
-        .renamed(&["-Q"]),
+        ,
         Opt::constant(&["--no-queue"], "queue", "none", "no job list (--queue none)"),
         Opt::switch(
             &["-U", "--users"],
@@ -173,12 +173,7 @@ fn layout() -> Vec<Opt> {
         Opt::valued(&["--view"], "WHICH", "the resource table: grouped (pools, their nodes), partitions, nodes or gpus")
             .choices(&["grouped", "partitions", "nodes", "gpus"])
             .fallback("grouped"),
-        Opt {
-            aliases: vec!["--show-partitions"],
-            ..Opt::constant(&["-P", "--partitions"], "view", "partitions", "pool totals only (--view partitions)")
-                .renamed(&["-T", "--totals"])
-                .brief()
-        },
+        Opt::constant(&["-P", "--partitions"], "view", "partitions", "pool totals only (--view partitions)").brief(),
         Opt::constant(&["-N", "--nodes", "--show-nodes"], "view", "nodes", "a flat node list, as in sinfo -N (--view nodes)").brief(),
         Opt::constant(
             &["-G", "--gpus"],
@@ -235,10 +230,6 @@ pub fn command() -> Command {
             ("-l", SQUEUE),
             ("--long", SQUEUE),
             ("--noheader", SQUEUE),
-            (
-                "--no-jobs",
-                "the section switch is now --no-queue (-j/--jobs is squeue's job ID filter)",
-            ),
         ],
         ..Command::new(
             "sq",

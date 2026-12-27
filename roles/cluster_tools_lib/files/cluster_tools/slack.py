@@ -29,7 +29,7 @@
     revise(slack, channel, ts, text, blocks, key=...) -> TS edited, what it said before
                                                appended to its thread first
     message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
-    find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
+    find(slack, channel, key) -> the bot's own messages marked KEY, newest first
     pin_newest(slack, channel, kinds, oldest) -> the newest message of each kind (a key's
                                                first word) pinned, the bot's others of it not
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
@@ -118,7 +118,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-from . import dates, emoji, rich
+from . import dates, rich
 from .files import count_in_textfile
 from .prom import key
 from .render import printable, width
@@ -1335,15 +1335,14 @@ def _key(message):
     return payload.get("key"), payload.get("part", 0)
 
 
-def find(slack, channel, key, legacy=None, oldest=None):
-    """The ts of the bot's own messages in CHANNEL (an ID) kept as KEY, newest first: marked
-    so, or (LEGACY(message) true, for those posted before the mark) unmarked; with OLDEST
-    only among those since. Raises Error (missing_scope) without the history scopes."""
+def find(slack, channel, key, oldest=None):
+    """The ts of the bot's own messages in CHANNEL (an ID) kept as KEY, newest first; with
+    OLDEST only among those since. Raises Error (missing_scope) without the history scopes."""
     ids = own(slack)
     out = []
     for m in history(slack, channel, oldest):
         k, part = _key(m)
-        if is_own(m, ids) and ((k == key and not part) or (k is None and legacy is not None and legacy(m))):
+        if is_own(m, ids) and k == key and not part:
             out.append(m["ts"])
     return out
 
@@ -1356,12 +1355,12 @@ def _no_history(error):
     return "missing_scope" in str(error) or "not_in_channel" in str(error)
 
 
-def _adopt(slack, cid, key, legacy, record, ids, log):
+def _adopt(slack, cid, key, record, ids, log):
     """The record after reading the channel: of the copies of KEY found (find()) the
     recorded one, else the newest, kept, the others deleted with their replies. None
     when the history is not readable."""
     try:
-        found = find(slack, cid, key, legacy)
+        found = find(slack, cid, key)
     except Error as e:
         if not _no_history(e):
             raise
@@ -1381,14 +1380,13 @@ def _adopt(slack, cid, key, legacy, record, ids, log):
     return {}
 
 
-def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=False, log=None, about=None):
+def keep(slack, channel, key, card, thread=(), record=None, *, pin=False, log=None, about=None):
     """Keep one message in CHANNEL as KEY: CARD (text, blocks) the message, THREAD
     [(text, blocks)] its pages (pages()), in order, or None: its replies are not this
     call's (records appended by append()), left as they are. RECORD (what the last call
     returned, or None) saves edits that change nothing; the returned record is the
     caller's to keep. The history is read on a first call in this client and whenever the
-    record has no message: of the copies found (find(); LEGACY matches the unmarked ones
-    from before) the recorded one, else the newest, is kept and the others deleted with
+    record has no message: of the copies found (find()) the recorded one, else the newest, is kept and the others deleted with
     their replies, so no second copy ever stands. A message deleted by hand is posted
     again. PIN: the message is pinned when posted or taken over. LOG(line) says what was
     done beyond an edit. ABOUT: what the message's own metadata says of it (kept_about)."""
@@ -1400,7 +1398,7 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
     scanned = slack.__dict__.setdefault("_kept_scanned", set())
     readable = True
     if key not in scanned or not record.get("ts"):
-        adopted = _adopt(slack, cid, key, legacy, record, ids, log)
+        adopted = _adopt(slack, cid, key, record, ids, log)
         readable = adopted is not None
         if readable:
             scanned.add(key)
@@ -1541,34 +1539,14 @@ def pinned_by(slack, message):
     return bool(message.get("pinned_to")) and who in (None, own_user(slack))
 
 
-def _titled(message, titles):
-    """MESSAGE's header names it one of TITLES, a report's (cards.status: its mark, the title,
-    two spaces, when)."""
-    head = next((b for b in message.get("blocks") or [] if b.get("type") == "header"), {})
-    said = ((head.get("text") or {}).get("text") or "").removeprefix(emoji.REPORT).strip()
-    return any(said.startswith(f"{title}  ") for title in titles)
-
-
-def _adopted(slack, channel, kind, found):
-    """The newest of the messages FOUND, posted before their kind was kept, given KIND's key
-    with its day, what it says left as it is; [] for none."""
-    if not found:
-        return []
-    m = max(found, key=lambda m: float(m["ts"]))
-    mark = marked(f"{kind} {dates.day(float(m['ts']))}")
-    slack.update(channel, m["ts"], m.get("text", ""), m.get("blocks"), metadata=mark)
-    return [{**m, "metadata": mark}]
-
-
-def pin_newest(slack, channel, kinds, oldest, titles=None, log=None):
+def pin_newest(slack, channel, kinds, oldest, log=None):
     """The one rule of what a channel's pins show: of each of KINDS ({family(): whether it is
     on}, in the order they are to stand, the top one first) the bot's newest kept message in
     CHANNEL (an ID) since OLDEST (a Unix time) is pinned, and no pin the bot set on another of
     it stays; a kind that is off has none. The newest by the day in its key, so a day drawn
     again later takes no pin. Read from the channel itself, so a pin somebody took off, a run
     that failed before it moved one and a message another host keeps all come right at the
-    next call. TITLES ({kind: titles}): of a kind with no kept message yet, the newest post of
-    one of them is taken for it (_adopted). A pin that fails is said (LOG), stops no other
+    next call. A pin that fails is said (LOG), stops no other
     and is no failure of the caller's: the next call sets it."""
     log = log or (lambda line: print(f"slack: {line}", file=sys.stderr))
     try:
@@ -1580,9 +1558,6 @@ def pin_newest(slack, channel, kinds, oldest, titles=None, log=None):
     for kind in reversed(kinds):  # Slack shows the latest pin on top
         found = [m for m in mine if family(key_of(m)) == kind]
         try:
-            if not found and kinds[kind]:
-                of = [m for m in mine if key_of(m) is None and _titled(m, (titles or {}).get(kind, ()))]
-                found = _adopted(slack, channel, kind, of)
             found.sort(key=lambda m: (key_of(m), float(m["ts"])), reverse=True)
             stands = found[:1] if kinds[kind] else []
             for m in stands:

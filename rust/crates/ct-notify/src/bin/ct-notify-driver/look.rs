@@ -22,7 +22,6 @@ pub(crate) fn card_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         "title" => return Some(cards::title(call.text(0), call.text(1)).map_err(No::from)),
         "announcement" => cards::announcement(call.text(0)),
         "status" => cards::status(report()?, call.text(1)),
-        "status_titles" => report()?.titles().into(),
         "titled" => cards::titled(call.text(0), call.text(1)).into(),
         "day_log" => {
             let log = DayLog::ALL

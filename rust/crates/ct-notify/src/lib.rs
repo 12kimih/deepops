@@ -7,10 +7,6 @@ pub mod alert_notices;
 mod alertmanager;
 mod base64;
 pub mod cards;
-#[expect(unreachable_pub, reason = "written by a tool that does not know which of them the crate shows")]
-#[allow(clippy::doc_markdown, reason = "written by a tool, from the Python")]
-#[rustfmt::skip]
-mod earlier_titles;
 pub mod emoji;
 mod job_notice;
 pub mod mail;

@@ -1,6 +1,6 @@
 """cluster_bot.tidy: the owner's tidy of the channels the bot posts in. A survey says who
-posted what; of the messages today's code no longer manages (alerts of the retired
-webhook, ban notices of the old cut format, notices of a retired integration) the bot's
+posted what; of the messages today's code no longer manages (alerts of an incoming webhook,
+notices of another integration, and here a made-up look of the bot's own, OLD_LOOK) the bot's
 are deleted with its replies, an integration's are listed with a link to delete by hand
 and never tried (Slack's chat.delete acts on the token's bot's messages alone: the fake
 refuses the rest as Slack does, tests/lib/fake_slack.py), and an integration's notice
@@ -13,12 +13,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import notices, remove, tidy  # noqa: E402
-from cluster_tools import cards  # noqa: E402
+from cluster_tools import cards, rich, slack as slack_lib  # noqa: E402
 from cluster_tools.slack import mentioning, unmentioning  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -31,8 +32,9 @@ RETIRED = ("BOLD", "AOLD")  # an older integration the config knows by name
 KNOWN = {RETIRED[0]: "the retired notice webhook"}
 OTHER = ("BX", "AX")  # another app
 SITE = "https://docs.example.org/news/"
-# What the code posted at earlier commits, as it posted it (test_restyle's fixtures).
-FIXTURES = Path(__file__).parent / "fixtures/restyle"
+# No rule of the code takes a message of the bot's own away, so the tests bring one.
+OLD_LOOK = tidy.Rule("admin", "a look of before", lambda m, ctx: unmentioning(m.get("text"))[1].startswith("Old look"),
+                     "a test", "a test")  # fmt: skip
 ADMINS = "<!subteam^S0123ABCD>"  # the admin mention bans.py puts first
 
 
@@ -44,11 +46,9 @@ def alert(slack, title="[FIRING:1] DiskFull", bot=WEBHOOK, footer=None):
     return slack.add("", ALERTS, bot=bot, attachments=[attachment], **shown)
 
 
-def old_bans(slack, n=57, shown=40):
-    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"*새로 차단된 주소 {n}개*"}},
-              {"type": "section", "text": {"type": "mrkdwn", "text": f"`192.0.2.1` h (sshd)\n외 {n - shown}개"}}]  # fmt: skip
-    # As bans.py posted it: the admin mention first (cluster_tools.slack.mentioning).
-    text, blocks = mentioning(ADMINS, f"새로 차단된 주소 {n}개", blocks)
+def old_look(slack):
+    # As the bot posts to the administrators: the admin mention first (slack.mentioning).
+    text, blocks = mentioning(ADMINS, "Old look", rich.blocks("**Old look**\n- a"))
     return slack.add(text, ALERTS, blocks=blocks)
 
 
@@ -82,11 +82,12 @@ class Tidy(unittest.TestCase):
         self.webhook_old = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager")
         self.bot_alert = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager",
                                bot=FakeChannel.BOT)  # fmt: skip
-        self.bans = old_bans(s)
+        self.old = old_look(s)
+        self.enterContext(mock.patch.object(tidy, "RULES", (OLD_LOOK, *tidy.RULES)))
         self.new_bans = s.add("새로 차단된 주소 3개", ALERTS, blocks=[
             {"type": "section", "text": {"type": "mrkdwn", "text": "*새로 차단된 주소 3개*\n호스트별: h 3개"}}])  # fmt: skip
-        self.reply_own = s.add("전체 목록", ALERTS, thread_ts=self.bans)
-        self.reply_person = s.add("thanks", ALERTS, bot=("", ""), user="U1", thread_ts=self.bans)
+        self.reply_own = s.add("전체 목록", ALERTS, thread_ts=self.old)
+        self.reply_person = s.add("thanks", ALERTS, bot=("", ""), user="U1", thread_ts=self.old)
         self.person = s.add("[FIRING:1] pasted by a person", ALERTS, bot=("", ""), user="U2",
                             attachments=[{"title": "[FIRING:1] X"}])  # fmt: skip
         self.foreign_alert = alert(s, bot=OTHER)
@@ -112,7 +113,7 @@ class Tidy(unittest.TestCase):
         self.assertIn("the retired notice webhook", text, "a known integration by its name")
         self.assertIn("user=U2: 1 messages", text)
         self.assertEqual(self.doing(actions), self.fates())
-        self.assertIn(f"delete {self.bans}", text)
+        self.assertIn(f"delete {self.old}", text)
         self.assertIn("with 1 replies of the bot; 1 replies of others stay", text)
 
     def doing(self, actions):
@@ -121,7 +122,7 @@ class Tidy(unittest.TestCase):
     def fates(self):
         hand = (self.webhook, self.webhook_old, self.foreign_alert, self.retired_a, self.retired_b,
                 self.other_notice)  # fmt: skip
-        return {self.bans: "delete", self.person: "left", **{ts: "by hand" for ts in hand}}
+        return {self.old: "delete", self.person: "left", **{ts: "by hand" for ts in hand}}
 
     def test_the_real_run_decides_the_same_and_tries_only_the_bots_own(self):
         dry, _, _ = run(self.slack, dry_run=True)
@@ -129,13 +130,13 @@ class Tidy(unittest.TestCase):
         self.assertEqual(self.doing(dry), self.fates())
         self.assertEqual(self.doing(actions), self.fates(), "decided before acting, alike in both runs")
         tried = [ts for _, ts in self.slack.did("chat.delete")]
-        self.assertEqual(tried, [self.bans, self.reply_own], "the parent first; nothing else tried")
+        self.assertEqual(tried, [self.old, self.reply_own], "the parent first; nothing else tried")
         kept = {m["ts"] for m in self.slack.messages}
         for ts in (self.bot_alert, self.new_bans, self.reply_person, self.person, self.webhook,
                    self.foreign_alert, self.retired_a, self.bot_notice, self.other_notice):  # fmt: skip
             self.assertIn(ts, kept)
         self.assertEqual(pauses, [tidy.PAUSE] * 2)
-        self.assertTrue(next(a for a in actions if a["ts"] == self.bans).get("done"))
+        self.assertTrue(next(a for a in actions if a["ts"] == self.old).get("done"))
         # Logged whole first, with the reply it took.
         [day] = [
             m for m in self.slack.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")
@@ -169,13 +170,13 @@ class Tidy(unittest.TestCase):
                 self.assertTrue(any(line.startswith(f"    {a['link']}  by hand {a['ts']}") for line in out))
 
     def test_a_refused_delete_is_said_and_left_and_its_replies_stay(self):
-        self.slack.refuse.add(self.bans)
+        self.slack.refuse.add(self.old)
         actions, lines, _ = run(self.slack, dry_run=False)
         kept = {m["ts"] for m in self.slack.messages}
-        self.assertIn(self.bans, kept)
+        self.assertIn(self.old, kept)
         self.assertIn(self.reply_own, kept)
         self.assertTrue(any("cant_delete_message" in line and "by hand" in line for line in lines))
-        self.assertFalse(next(a for a in actions if a["ts"] == self.bans).get("done"))
+        self.assertFalse(next(a for a in actions if a["ts"] == self.old).get("done"))
 
     def test_an_integrations_notice_is_recorded_once_and_never_posted_again(self):
         with tempfile.TemporaryDirectory() as d:
@@ -214,7 +215,7 @@ class Tidy(unittest.TestCase):
             self.assertTrue(a["text"], a)
             self.assertNotIn(" '':", tidy.describe(a))
         self.assertEqual(next(a for a in actions if a["ts"] == self.webhook)["text"], "[FIRING:1] DiskFull")
-        self.assertEqual(next(a for a in actions if a["ts"] == self.bans)["text"], "*새로 차단된 주소 57개*")
+        self.assertEqual(next(a for a in actions if a["ts"] == self.old)["text"], "Old look")
 
     def test_every_poster_line_names_its_newest_message(self):
         _, lines, _ = run(self.slack, dry_run=True)
@@ -249,7 +250,7 @@ class Tidy(unittest.TestCase):
             tidy.summary(actions, True),
             "would delete 1 messages, 6 to delete by hand, 1 left; nothing changed",
         )
-        self.slack.refuse.add(self.bans)
+        self.slack.refuse.add(self.old)
         actions, _, _ = run(self.slack, dry_run=False)
         self.assertEqual(
             tidy.summary(actions, False), "nothing deleted: 1 to delete, 6 to delete by hand, 1 left"
@@ -356,156 +357,39 @@ class Config(unittest.TestCase):
                 tidy.main([str(path), "--dry-run"])
 
 
-class StatusChannel(unittest.TestCase):
-    """The hourly GPU posts of before the day's one message go. Each dated report (the GPU day message, the disk report, the weekly
-    summary) is a message of its own and stays; only the pin moves to today's."""
-
-    def test_the_hourly_posts_go_every_dated_report_stays(self):
-        from datetime import datetime
-
-        from cluster_tools import disk_report, emoji, rich, slack
-        from cluster_tools.usage_report import DAY_TITLE
-
-        s = FakeChannel()
-
-        def report(title, posted, metadata=None, head=None):
-            head = head or rich.header(f"{emoji.REPORT} {title}  {posted}")
-            ts = s.add(title, "#status", blocks=[head, *rich.blocks("x")], metadata=metadata)
-            m = s.at(ts)
-            m["ts"] = m["thread_ts"] = f"{datetime.fromisoformat(posted).timestamp():.1f}"
-            return m["ts"]
-
-        hourly = report(DAY_TITLE, "2026-11-27 10:00")
-        # As the code wrote them before 2026-11-27: the mark itself, English before 11-25.
-        english = report("", "2026-11-24 10:00", head=rich.header("\U0001f4ca GPU usage  2026-11-24 10:00"))
-        korean = report("", "2026-11-26 10:00", head=rich.header(f"\U0001f4ca {DAY_TITLE}  2026-11-26 10:00"))
-        kept = report(DAY_TITLE, "2026-11-29 00:10", slack.marked("gpu-day 2026-11-29"))
-        before_key = report(disk_report.TITLE, "2026-11-27 09:00")  # a disk report posted before its key
-        yesterday = report(disk_report.TITLE, "2026-11-29 09:00", slack.marked("disk-day 2026-11-29"))
-        weekly = report("주간 GPU 사용", "2026-11-23 09:00")
-        today = report(disk_report.TITLE, "2026-11-30 09:00", slack.marked("disk-day 2026-11-30"))
-        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
-        actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
-                            pause=lambda _: None)  # fmt: skip
-        self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, english, korean})
-        self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, before_key, yesterday, weekly, today})
-
-
 class Clearances(unittest.TestCase):
-    """What the administrators approved clearing (tidy.CLEARANCES) goes through its day and no later:
-    the disk reports of 11-26 and before go, those of 11-27 on stay; the
-    hourly GPU posts went through the day's one message (decision 12, 2026-11-28)."""
+    """What the administrators approved clearing goes through its day and no later, and one the
+    bot keeps up to date stays whatever its look."""
 
-    def posted(self, s, m, when):
-        ts = s.add(m["text"], "#status", blocks=m.get("blocks"), metadata=m.get("metadata"))
-        found = s.at(ts)
-        found["ts"] = found["thread_ts"] = f"{datetime.fromisoformat(when).timestamp():.1f}"
-        return found
-
-    def planned(self, found):
+    def test_a_clearance_takes_its_messages_through_its_day_and_no_later(self):
+        one = tidy.Clearance("status", "a report of a look", lambda m, ctx: m["text"] == "Look", "2026-11-26",
+                             "approved 2026-12-01")  # fmt: skip
+        self.assertEqual(tidy.CLEARANCES, (), "one that has run is taken out again")
+        s, found = FakeChannel(), {}
+        for when in ("2026-11-26 09:00", "2026-11-27 00:00"):
+            m = s.at(s.add("Look", "#status"))
+            m["ts"] = m["thread_ts"] = f"{datetime.fromisoformat(when).timestamp():.1f}"
+            found[when] = m["ts"]
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-12-01")
-        return [a["what"] for a in tidy.plan("status", [found], ctx)]
-
-    def test_the_old_disk_reports_go_through_11_26_and_no_later(self):
-        olds = sorted(FIXTURES.parent.joinpath("tidy").glob("disk-*.json"))
-        looks = {
-            json.loads(p.read_text())["messages"][0]["blocks"][0]["text"]["text"].split(" 1970")[0]
-            for p in olds
-        }
-        self.assertEqual(looks, {"Disk usage", "디스크 사용량"}, "the English look and the Korean one")
-        for path in olds:
-            card = json.loads(path.read_text())["messages"][0]
-            s = FakeChannel()
-            self.assertEqual(self.planned(self.posted(s, card, "2026-11-26 09:00")),
-                             ["a disk report of the old look"], path.name)  # fmt: skip
-            self.assertEqual(self.planned(self.posted(s, card, "2026-11-27 09:00")), [], path.name)
-            kept = {
-                **card,
-                "metadata": __import__("cluster_tools.slack", fromlist=["x"]).marked("disk-day 2026-11-26"),
-            }
-            self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
-
-    def test_an_old_disk_report_restyled_to_todays_title_still_goes(self):
-        """The disk status message is "Storage usage"; the restyle
-        renames an old look's title too, and the clearance still knows it by either
-        (cards.status_titles), through its day and no later."""
-        from cluster_bot import restyle
-        from cluster_tools import cards
-
-        for path in sorted(FIXTURES.parent.joinpath("tidy").glob("disk-*.json")):
-            card = json.loads(path.read_text())["messages"][0]
-            renamed, _ = restyle.restyled(card, restyle.Context(status=True))
-            if not card["text"].startswith("디스크 사용량"):
-                continue  # the English look keeps its title
-            with self.subTest(path.name):
-                for said in (renamed["text"], tidy.title(renamed)):
-                    self.assertTrue(said.startswith(f"{cards.status_title('disk')} 1970-01-08"), said)
-                found = self.posted(FakeChannel(), renamed, "2026-11-26 09:00")
-                self.assertEqual(self.planned(found), ["a disk report of the old look"])
-                self.assertEqual(self.planned(self.posted(FakeChannel(), renamed, "2026-11-27 09:00")), [])
-
-    def test_the_first_weekly_summary_goes_and_no_later_one(self):
-        """The first weekly summary (English, 0 GPU-hours, 2026-11-23)
-        goes; a weekly of a later day, or one the bot keeps, stays."""
-        title = "GPU usage, last 7 days: 0 GPU-hours held, 0 idle (0%)"
-        first = {"text": title, "blocks": [{"type": "header", "text": {"type": "plain_text", "text": title}}]}
-        s = FakeChannel()
-        self.assertEqual(
-            self.planned(self.posted(s, first, "2026-11-23 09:00")), ["the weekly summary's first look"]
-        )
-        self.assertEqual(self.planned(self.posted(s, first, "2026-11-30 09:00")), [], "a later day stays")
-        kept = {
-            **first,
-            "metadata": __import__("cluster_tools.slack", fromlist=["x"]).marked("week 2026-11-23"),
-        }
-        self.assertEqual(self.planned(self.posted(s, kept, "2026-11-23 09:00")), [], "a kept one stays")
-
-    def test_the_hourly_posts_go_through_the_day_message_and_no_later(self):
-        from cluster_tools import cards, rich
-        from cluster_tools.usage_report import DAY_TITLE
-
-        hourly = {"text": DAY_TITLE, "blocks": [cards.status("usage", "2026-11-28 10:00"),
-                                                *rich.blocks("x")]}  # fmt: skip
-        s = FakeChannel()
-        self.assertEqual(self.planned(self.posted(s, hourly, "2026-11-28 10:00")), ["an hourly GPU report"])
-        self.assertEqual(self.planned(self.posted(s, hourly, "2026-11-29 10:00")), [])
-
-    def test_todays_disk_report_is_no_old_look(self):
-        """Today's card (two spaces after the title, the report's mark) is never the old
-        look, whatever its day: the day alone would not be enough of a guard."""
-        sys.path.insert(0, str(ROOT / "tests/cluster-bot"))
-        from restyle_cases import case_of
-
-        for path in sorted(FIXTURES.glob("disk-*.json")):
-            if case_of(path) != "disk":
-                continue
-            card = json.loads(path.read_text())["messages"][0]
-            self.assertEqual(
-                self.planned(self.posted(FakeChannel(), card, "2026-11-26 09:00")), [], path.name
-            )
+        with mock.patch.object(tidy, "CLEARANCES", (one,)):
+            planned = tidy.plan("status", s.posts("CSTATUS"), ctx)
+        self.assertEqual([(a["ts"], a["what"]) for a in planned], [(found["2026-11-26 09:00"], one.what)])
 
 
 class Records(unittest.TestCase):
     """A tidy never takes the only copy of a record (after c5d372cc's rule
     took three days' disk reports): each rule says where what it deletes survives, a
-    message the bot keeps is never planned, and no rule matches a message any of the
-    cluster's dated reports and logs ever posted, in any look since it began."""
+    message the bot keeps is never planned, and no rule matches a message the cluster's code
+    posts in a channel."""
 
     def test_each_rule_says_where_what_it_deletes_survives(self):
         for rule in tidy.RULES:
             self.assertTrue(rule.kept_in and rule.kept_in.strip(), rule.what)
-        from datetime import date
-
-        for c in tidy.CLEARANCES:
-            date.fromisoformat(c.through)  # the last day it covers, a real date
-            self.assertRegex(c.word, r"approved \d{4}-\d{2}-\d{2}", c.what)
 
     def test_a_kept_message_is_never_planned(self):
         """Whatever a rule says: a rule matching everything plans no message with a key."""
-        from cluster_tools import slack
-
         s = FakeChannel()
-        keyed = s.add("x", ALERTS, metadata=slack.marked("any-family 2026-11-29"))
+        keyed = s.add("x", ALERTS, metadata=slack_lib.marked("any-family 2026-11-29"))
         plain = s.add("x", ALERTS)
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
         every = tidy.Rule("admin", "anything", lambda m, c: True, "a test", "a test")
@@ -518,51 +402,34 @@ class Records(unittest.TestCase):
         self.assertEqual(planned, {plain})
         self.assertNotIn(keyed, planned)
 
-    def test_no_rule_matches_a_dated_report_or_log_of_any_look(self):
-        """Every look each dated report and log had (tests/cluster-bot/fixtures/restyle: the
-        renderers' output at every commit that changed them, from that commit's code),
-        posted by the bot on an earlier day with no key, in every channel the tidy reads:
-        none is planned. Left out: the GPU status card and the hourly records (an hourly
-        post of before the day message, decision 12, is that card with no key) and the
-        day message (only ever posted kept, with its key: never planned, above)."""
-        sys.path.insert(0, str(ROOT / "tests/cluster-bot"))
-        from restyle_cases import case_of
+    def test_no_rule_matches_a_message_the_code_posts(self):
+        """Every message the renderers draw (tests/lib/channel_messages.py), posted by the bot
+        with no key in every channel the tidy reads: none is planned."""
+        import channel_messages
 
-        hourly = {"status", "hour", "hour-quiet", "hour-empty", "hour-line", "details", "fold", "fold-en",
-                  "day", "day-empty"}  # fmt: skip
-        fixtures = sorted(FIXTURES.glob("*.json"))
-        dated = [p for p in fixtures if case_of(p) not in hourly]
-        self.assertTrue({"disk", "weekly", "dm-log", "delete-log"} <= {case_of(p) for p in dated})
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2099-01-01")
-        after = f"{datetime(2026, 12, 1, 9).timestamp():.1f}"  # after every clearance's day
-        for path in dated:
-            data = json.loads(path.read_text())
-            for m in data.get("messages", [data]):
+        for case, messages in channel_messages.posted().items():
+            for m in messages:
                 s = FakeChannel()
                 for role, name in CHANNELS.items() | {("status", "#status")}:
-                    ts = s.add(m["text"], name, blocks=m.get("blocks"))
-                    found = s.at(ts)
-                    found["ts"] = found["thread_ts"] = after
+                    found = s.at(s.add(m["text"], name, blocks=m.get("blocks")))
                     planned = tidy.plan(role, [found], ctx)
-                    self.assertEqual(planned, [], f"{path.name} in {role}: {[a['what'] for a in planned]}")
+                    self.assertEqual(planned, [], f"{case} in {role}: {[a['what'] for a in planned]}")
 
     def test_a_batch_of_copies_with_the_same_block_ids_is_logged_once(self):
         """2026-11-30: a report and its reply carried the same block_id; their copies in one
         log entry were refused (invalid_blocks), and a record per delete took minutes."""
-        from cluster_tools import cards, rich
-        from cluster_tools.usage_report import DAY_TITLE
-
         s = FakeChannel()
         same = [
-            {**b, "block_id": f"b{i}"}
-            for i, b in enumerate([cards.title(DAY_TITLE, "2026-11-27 10:00"), *rich.blocks("x")])
+            {**b, "block_id": f"b{i}"} for i, b in enumerate([cards.title("Old look"), *rich.blocks("x")])
         ]
         for _ in range(30):
-            ts = s.add(DAY_TITLE, "#status", blocks=same)
-            s.add("p", "#status", thread_ts=ts, blocks=same)
+            ts = s.add("Old look", ALERTS, blocks=same)
+            s.add("p", ALERTS, thread_ts=ts, blocks=same)
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
-        actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
-                            pause=lambda _: None)  # fmt: skip
+        with mock.patch.object(tidy, "RULES", (OLD_LOOK,)):
+            actions = tidy.tidy(s, {"admin": ALERTS}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
+                                pause=lambda _: None)  # fmt: skip
         self.assertEqual(sum(1 for a in actions if a.get("done")), 30)
         [day] = [m for m in s.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")]
         heads = {

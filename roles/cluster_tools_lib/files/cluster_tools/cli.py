@@ -4,7 +4,7 @@ A command lists its options once. From that list come the parser, the brief help
 (-h), the full help (--help) and the bash completion (--completion bash), so the four
 can never disagree. One vocabulary across the commands: an option two commands share
 means the same in both (opt_me, opt_all, opt_user, opt_json below; tests/cluster-tools
-checks every shared flag), and a renamed option keeps working, saying its new name. Every command also takes the same style options, and reads
+checks every shared flag). Every command also takes the same style options, and reads
 defaults from an environment variable (SQ_OPTIONS for sq) as if typed first, so the
 command line always has the last word. Python 3.9 or newer, standard library only.
 """
@@ -69,9 +69,7 @@ class Opt:
     """One option. FLAGS as in argparse; BRIEF puts it in -h; NEGATE adds a --no- form;
     COMPLETE names a COMPLETERS entry for its value; SECTION groups it under --help. A
     single flag without a dash is a positional argument named METAVAR (required). HELP
-    may name a feature in parts (said()).
-    ALIASES are accepted and never shown; RENAMED too, and a use of one says the new
-    name (an option renamed for the shared vocabulary keeps working a while)."""
+    may name a feature in parts (said())."""
 
     def __init__(
         self,
@@ -88,14 +86,11 @@ class Opt:
         const=None,
         type=None,
         choices=None,
-        aliases=(),
-        renamed=(),
         required=True,
         fallback=None,
     ):
         self.flags, self._help, self.dest, self.metavar = flags, help, dest, metavar
         self.required = required  # a positional only: false leaves it out when not given
-        self.aliases, self.renamed = tuple(aliases), tuple(renamed)
         self.default, self.negate, self.brief = default, negate, brief
         self.complete, self.section = complete, section
         self.action, self.const, self.type, self.choices = action, const, type, choices
@@ -142,7 +137,7 @@ class Opt:
                 kw["const"] = self.const
             if self.default is not None:
                 kw["default"] = self.default
-        parser.add_argument(*self.flags, *self.aliases, *self.renamed, **kw)
+        parser.add_argument(*self.flags, **kw)
 
     def label(self):
         if self.positional:
@@ -277,18 +272,6 @@ class Command:
                     return flag, why
         return None
 
-    def renames(self, argv):
-        """(old flag, its new name) for each renamed option ARGV uses, once each."""
-        seen = []
-        for word in argv:
-            if word == "--":
-                break
-            for o in self.options:
-                for old in o.renamed:
-                    if (word == old or word.startswith(old + "=")) and old not in (s[0] for s in seen):
-                        seen.append((old, " / ".join(o.flags)))
-        return seen
-
     def site_defaults(self):
         """This cluster's own defaults for the options that take one (Opt fallback): the site
         facts' command_defaults.<name>, {option dest: value} (cluster_tools_command_defaults,
@@ -421,8 +404,6 @@ class Command:
         refused = self.refused(argv)
         if refused:
             self.parser().error(f"{refused[0]}: {refused[1]}")
-        for old, new in self.renames(argv):
-            print(f"{self.name}: {old} is now {new}", file=sys.stderr)
         args = self.parser().parse_args(argv)
         if args._brief or args._full:
             sys.stdout.write(self.help(full=args._full))

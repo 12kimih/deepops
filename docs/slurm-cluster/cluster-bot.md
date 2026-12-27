@@ -312,33 +312,22 @@ and has now, and a message is never restored twice. A day's disk report deleted 
 then is drawn again from Prometheus instead (`slurm-usage-report --disk --at`,
 [slurm-monitor.md](slurm-monitor.md)).
 
-A message keeps the look of the code that posted it. What a later look changed only in
-form, with every fact kept (`RULES` in `cluster_bot.restyle`: the marks, the words, the
-sections, the status channel's language), the bot's earlier messages take on after a deploy:
+A message keeps the look and the words of the code that posted it. Where a change of either is
+to reach the earlier messages too, it comes with a rule in `RULES` of `cluster_bot.restyle`,
+and after the deploy:
 
     sudo cluster-bot restyle --dry-run
     sudo cluster-bot restyle
 
 It reads every message in the channels `slack_channels` names and every reply in every
-thread, a deleted message's thread too, and edits each of the bot's a rule changes in
-place: its messages, the pages of what it keeps up to date, and its records (an hour of
-the GPU message, an alert's first notice, an earlier version, a log's entry). A look is no
-record: a rule changes how a message reads, never what it says, so no copy of the earlier
-look is kept. A part the code no longer writes goes from every message alike: a part
-named in `DROPPED`, and the places the disk report no longer shows (read from Prometheus
-as the report reads them, `restyle.context`; unreadable, none is taken out). A part
-today's code adds comes to the earlier messages too: each place's largest users on a disk
-card from its thread's table of the same people (`disk_report.top_group`), and the GPU
-messages' "Top users" (the day message, a day's summary, a week) from Prometheus over
-the window its header names, the week ending when it was posted (`restyle.context`
-reads `usage_report.collect_hours` with the rules' idle threshold; Prometheus keeps
-`prometheus_retention_time`, 90 days by default; unreadable, a message keeps its earlier
-list). Every earlier top list takes the one title, "Top users" (`cards.TOP_TITLE`), whatever it was called before. A thread's reply left
-with no block is deleted, the delete logged first. The copies the first
-restyle kept in threads (2026-11-30) are deleted, the delete logged first. Each channel's line says how many of each kind it read, changed and
-deleted, and how many messages in an earlier look another app or an incoming webhook
-posted: those are not the bot's to edit (`cluster-bot tidy --by-hand` lists them, for an
-admin to delete). A second run changes nothing.
+thread, a deleted message's thread too, and edits each of the bot's that a rule changes in
+place: its messages, the pages of what it keeps up to date, and its records. A look is no
+record: a rule changes how a message reads, never its facts. Each channel's line says how many
+of each kind it read and changed, and how many messages in an earlier look another app or an
+incoming webhook posted: those are not the bot's to edit (`cluster-bot tidy --by-hand` lists
+them, for an admin to delete). A second run changes nothing. The rule is taken out again once
+it has run on every cluster, so without a change under way the command has nothing to do.
+`--show TS` prints a message and its replies as Slack holds them.
 
 Slack lets a member delete only their own messages, and an app's only a workspace owner
 or admin. So the bot has a message shortcut, "봇 메시지 삭제" (a message's "..." menu,

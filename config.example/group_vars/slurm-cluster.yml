@@ -26,9 +26,6 @@
 # The GPU types the site renamed, {old: new}: the hours recorded under an old name count
 # as the new in every usage report (an entry may go once no report reaches back to it).
 #slurm_gpu_types_renamed: {}
-# The QoS the site renamed, {old: new}, while jobs of the old name still run: `qos`, `sq`
-# and `usage` show them under the new.
-#slurm_qos_renamed: {}
 
 # Slurm is installed from SchedMD's own packages (.deb on Ubuntu, .rpm on Rocky Linux),
 # built on slurm-master[0] and published to a signed repository on shared storage that

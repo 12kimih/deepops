@@ -246,7 +246,7 @@ TOOLS = [
     ("tool_sq", ["sq", "--no-color"], (0,), [r"sq( -[mad]| --me| --all| --detail)*"]),
     ("tool_sq_help", ["sq", "--help"], (0,), [r"sq (--help|-h)"]),
     ("tool_sq_detail", ["sq", "--detail", "--no-color"], (0,), [r"sq (-d|--detail)"]),
-    ("tool_qos", ["qos", "--no-color"], (0,), [r"qos( --mine| -m| --me)?"]),
+    ("tool_qos", ["qos", "--no-color"], (0,), [r"qos( -m| --me)?"]),
     ("tool_qos_help", ["qos", "--help"], (0,), [r"qos (--help|-h)"]),
     ("tool_usage", ["usage", "--no-color"], (0, 1), [r"usage"]),
     ("tool_usage_storage", ["usage", "storage", "--no-color"], (0, 1), [r"usage storage.*"]),

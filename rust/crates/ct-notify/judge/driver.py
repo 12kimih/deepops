@@ -62,9 +62,8 @@ def post(channel, text, blocks, thread_ts, metadata, cls, key, attachments):
     )
 
 
-def keep(channel, key, text, blocks, thread, record, ending, pin, about):
-    """slack.keep; RECORD "last" is what the last one returned, ENDING what the text of a
-    message from before the marks ends with."""
+def keep(channel, key, text, blocks, thread, record, pin, about):
+    """slack.keep; RECORD "last" is what the last one returned."""
     Held.record = slack.keep(
         Held.client,
         channel,
@@ -72,7 +71,6 @@ def keep(channel, key, text, blocks, thread, record, ending, pin, about):
         (text, blocks),
         thread,
         Held.record if record == "last" else record,
-        legacy=(lambda m: (m.get("text") or "").endswith(ending)) if ending else None,
         pin=pin,
         about=about,
     )
@@ -186,9 +184,7 @@ FUNCTIONS = {
     "delete": lambda channel, ts, replies, records: slack.delete(
         Held.client, channel, ts, slack.own(Held.client) if replies else None, records=records
     ),
-    "pin_newest": lambda channel, kinds, oldest: slack.pin_newest(
-        Held.client, channel, {k[0]: k[1] for k in kinds}, oldest, {k[0]: k[2] for k in kinds}
-    ),
+    "pin_newest": lambda channel, kinds, oldest: slack.pin_newest(Held.client, channel, dict(kinds), oldest),
     "unpin": lambda channel, ts: slack.unpin_message(Held.client, channel, ts),
     "own_user": lambda: slack.own_user(Held.client),
     "channels": lambda: list(slack.channels(Held.client)),
@@ -200,7 +196,6 @@ FUNCTIONS = {
     "title": cards.title,
     "announcement": cards.announcement,
     "status": cards.status,
-    "status_titles": cards.status_titles,
     "titled": cards.titled,
     "day_log": cards.day_log,
     "by_person": cards.by_person,

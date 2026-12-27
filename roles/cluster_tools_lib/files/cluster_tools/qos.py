@@ -48,7 +48,7 @@ COMMAND = Command(
     "qos",
     "the QoS levels you can submit against",
     [
-        opt_me("only the QoS you may submit against", renamed=("--mine",)),
+        opt_me("only the QoS you may submit against"),
         opt_all("include QoS held by no user"),
         opt_user("answer for someone else instead of you", metavar="NAME"),
         Opt(
@@ -83,27 +83,6 @@ def gpu_limits(qos):
     for this command and sq's TEAMS."""
     total = slurm.tres_list(((qos.get("limits") or {}).get("max") or {}).get("tres", {}).get("total"))
     return {_gpu_type(k): v for k, v in total.items() if _gpu_type(k)}
-
-
-def current(qos_data, jobs_data, renamed):
-    """(QOS_DATA, JOBS_DATA) with each QoS the site RENAMED ({old: new}, the rules file's
-    qos_renamed) under its new name: an old one stays in Slurm until its last job has
-    ended, and is no QoS a person may use or need know. Neither is changed itself."""
-    if not renamed:
-        return qos_data, jobs_data
-    if qos_data:
-        kept = []
-        for q in qos_data.get("qos") or []:
-            if q["name"] in renamed:
-                continue
-            preempt = q.get("preempt") or {}
-            left = [n for n in preempt.get("list") or [] if n not in renamed]
-            kept.append({**q, "preempt": {**preempt, "list": left}} if preempt else q)
-        qos_data = {**qos_data, "qos": kept}
-    if jobs_data:
-        jobs = [{**j, "qos": renamed[j["qos"]]} if j.get("qos") in renamed else j for j in jobs_data["jobs"]]
-        jobs_data = {**jobs_data, "jobs": jobs}
-    return qos_data, jobs_data
 
 
 def classes(qos_data):
@@ -232,9 +211,8 @@ def person_limits(who, jobs_data, load, cfg):
     the partitions' own QoS's and each account's MaxJobs. A license the submit filter puts on
     a QoS's jobs (CFG's qos_licenses) is a count of those QoS's jobs together. LOAD reads
     Slurm (slurm.load), JOBS_DATA its jobs."""
-    qos_data, jobs_data = current(load("qos"), jobs_data, cfg.get("qos_renamed"))
     model = build(
-        qos_data, load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
+        load("qos"), load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
     )
     held = [j for j in (jobs_data or {}).get("jobs", [])
             if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
@@ -370,7 +348,6 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     row and stands in no list: it is not submitted against, and its limits are listed with
     its partitions."""
     cfg = cfg or {}
-    qos_data, jobs_data = current(qos_data, jobs_data, cfg.get("qos_renamed"))
     mine, granted, defaults = set(), set(), {}
     for a in assoc_data.get("associations", []):
         names = set(a.get("qos") or [])
@@ -584,7 +561,7 @@ def facts(model):
 
 def site_config():
     """What the cluster_tools role renders for qos (the rules file): job_accounts, those the
-    site's jobs are charged to, and qos_renamed, the old names of QoS still in Slurm; {} where the file is not there or cannot be read (every
+    site's jobs are charged to; {} where the file is not there or cannot be read (every
     account then)."""
     try:
         return rules.load_config()

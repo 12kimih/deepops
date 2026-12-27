@@ -80,13 +80,6 @@ class Keep(unittest.TestCase):
         self.assertEqual(record["ts"], recorded)
         self.assertEqual([m["ts"] for m in self.slack.posts()], [recorded])
 
-    def test_an_unmarked_copy_from_before_is_taken_over(self):
-        old = self.slack.add("1 items")
-        record = self.keep(1, legacy=lambda m: m["text"].endswith("items"), pin=True)
-        self.assertEqual(record["ts"], old)
-        self.assertEqual(self.slack.at(old)["metadata"], slack.marked("items"), "marked from now on")
-        self.assertEqual(self.slack.pins, {old})
-
     def test_the_thread_holds_every_line_and_follows_the_text(self):
         many = [f"line {i:04d} " + "x" * 60 for i in range(600)]
         record = self.keep(600, many)
@@ -194,8 +187,8 @@ class PinNewest(unittest.TestCase):
         self.ch.pins |= {ts} if pinned else set()
         return ts
 
-    def pin(self, kinds=KINDS, titles=None):
-        slack.pin_newest(self.ch, "CADMIN", kinds, 0, titles, self.said.append)
+    def pin(self, kinds=KINDS):
+        slack.pin_newest(self.ch, "CADMIN", kinds, 0, self.said.append)
 
     def test_the_newest_of_each_kind_is_pinned_and_no_other_of_it(self):
         self.post("gpu-day 2026-11-28", pinned=True)
@@ -218,26 +211,6 @@ class PinNewest(unittest.TestCase):
         self.post("gpu-day 2026-11-20")
         self.pin()
         self.assertEqual(self.ch.pins, {today})
-
-    def test_a_report_posted_before_its_kind_was_kept_is_taken_for_it_once(self):
-        """Last Monday's weekly report had no key: its pin would have waited a week."""
-        head = [
-            {"type": "header", "text": {"type": "plain_text", "text": ":bar_chart: Weekly use  2026-11-23"}}
-        ]
-        self.ch.add("older", blocks=head)
-        week = self.ch.add("Weekly use", blocks=[*head, *rich.blocks("figures")])
-        titles = {"gpu-week": ("Weekly GPU use", "Weekly use"), "gpu-month": ("Monthly use",)}
-        self.pin()
-        self.assertEqual(self.ch.pins, set(), "no title, nothing taken")
-        self.pin(titles=titles)
-        self.assertEqual(self.ch.pins, {week})
-        held = self.ch.at(week)
-        self.assertEqual(slack.family(slack.key_of(held)), "gpu-week")
-        self.assertEqual((held["text"], rich.read(held["blocks"])),
-                         ("Weekly use", ":bar_chart: Weekly use  2026-11-23\nfigures"))  # fmt: skip
-        done = len(self.ch.log)
-        self.pin(titles=titles)
-        self.assertEqual(len(self.ch.log), done, "known by its key from then on")
 
     def test_a_channel_that_cannot_be_read_fails_no_report(self):
         self.ch.no_history = True

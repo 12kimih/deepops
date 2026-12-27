@@ -109,7 +109,6 @@ from . import (
     order,
     proc,
     person_alerts,
-    qos as quota,
     rich,
     rules,
     scratch_space,
@@ -417,7 +416,7 @@ JOB_QOS_HISTORY = "slurm_job_qos_start_timestamp_seconds"
 
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
 # allocation series: the recording rule carries it only since 2026-12-17, and an earlier
-# window (a restyled message) is read the same way; then each GPU a person uses outside
+# window is read the same way; then each GPU a person uses outside
 # Slurm (OUTSIDE_SLURM). MATCH (label matchers) takes a share of the jobs' alone: a team's
 # accounts on another cluster (cluster_tools.site_usage). A window from before the exporter
 # labelled the QoS has it where the cluster wrote it afterwards (JOB_QOS_HISTORY), so a
@@ -470,7 +469,7 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
     month's; per_person() and kinds() sum them each way. MATCH: held_util's. QOS_OF: the
     runs (slurm.accounting_runs) of the jobs whose series carry no QoS, those recorded
     before the exporter labelled it: this cluster's accounting by default, so every reader
-    of the hours (the reports, restyle drawing an earlier message again) has them; a job
+    of the hours has them; a job
     whose runs had different QoS (requeued after its QoS changed) is measured run by run;
     None for another cluster's share, which another accounting database holds."""
     retired = renames(prom)
@@ -538,8 +537,7 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
 
 def of_site(rows):
     """ROWS (collect_hours') with only QoS the site has: a past job's hours stay, under
-    vocab.PAST, when its QoS is gone (Slurm's own `normal` of a cluster that has since named
-    its QoS), so no message shows a name nobody can use. A site that names none is left as
+    vocab.PAST, when its QoS is gone, so no message shows a name nobody can use. A site that names none is left as
     it is."""
     known = {*order.site_qos(), OUTSIDE_SLURM, ""}
     if len(known) == 2:
@@ -1283,8 +1281,7 @@ CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify"
                   "cancel_after_hours": "2026-12-14", "notice_repeat_hours": "2026-12-14"}  # fmt: skip
 
 
-# Where the role writes the config (roles/cluster_tools): the reports', and restyle's to
-# draw an earlier message again as they would.
+# Where the role writes the config (roles/slurm_usage_report).
 CONFIG = "/etc/cluster-tools/slurm-usage-report.json"
 
 
@@ -1739,8 +1736,7 @@ def pin_reports(slack, cfg, kept):
     runs = cfg.get("reports")
     kinds = {key: runs is None or run_ in runs
              for key, run_ in (REPORT_KEYS[r] for r in cards.PINNED_REPORTS)}  # fmt: skip
-    titles = {REPORT_KEYS[r][0]: cards.status_titles(r) for r in cards.PINNED_REPORTS}
-    pin_newest(slack, kept["channel"], kinds, time.time() - PIN_LOOKBACK, titles)
+    pin_newest(slack, kept["channel"], kinds, time.time() - PIN_LOOKBACK)
 
 
 def post_period(slack, cfg, args, key, card, rows, missing):
@@ -1785,8 +1781,7 @@ def local_time(text):
 
 def site_disks(cfg, at):
     """(card, thread, about) of the site's storage message as of AT (cluster_tools.site_usage
-    disk_message), ABOUT what keep() records of it: the servers it lacks, and AT, which
-    cluster_bot.restyle draws it again as of."""
+    disk_message), ABOUT what keep() records of it: the servers it lacks."""
     missing = []
     disks = site_usage.collect_disks(cfg["sources"], cfg["disk_mounts"], missing, at)
     people = site_usage.collect_people(cfg["sources"], disks, set(cfg["people"]), missing, at)
@@ -1805,9 +1800,7 @@ def keep_disk(slack, cfg, now, card, thread, about):
     fallback, its title of then or now and the day) taken over; today's pinned, the earlier
     days' not."""
     stamp = dates.day(now)
-    kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread, about=about,
-                legacy=lambda m: (m.get("text") or "").startswith(
-                    tuple(f"{t} {stamp}" for t in cards.status_titles("disk"))))  # fmt: skip
+    kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread, about=about)
     pin_reports(slack, cfg, kept)
 
 
@@ -2579,35 +2572,6 @@ def cancel_jobs(items, cfg, state, now, failures, save=lambda: None):
     return out
 
 
-def onto_new_qos(failures):
-    """Move the waiting jobs left on a QoS the site renamed (the rules file's qos_renamed) to
-    its new name, each time some come back: one preempted or requeued waits on the QoS it ran
-    on, and the submit policy sees no job but at its submission (slurm.onto_new_qos). Its
-    owner's request is as it was, so nobody is told."""
-    renamed = quota.site_config().get("qos_renamed")
-    if not renamed:
-        return
-    try:
-        jobs, config = load("jobs_detail")["jobs"], load("config")
-        threads = quota.partition_threads(load("nodes"))
-    except slurm.Error as e:
-        failures.append(f"reading the jobs on a renamed QoS: {e}")
-        return
-    policy = site_info().get("submit_policy") or {}
-    for job in jobs:
-        most = max((threads.get(p, 1) for p in (job.get("partition") or "").split(",")), default=1)
-        lacks = slurm.onto_new_qos(job, renamed, policy, most, config)
-        if not lacks:
-            continue
-        what = f"job {slurm.job_label(job)} of {job['user_name']}"
-        try:
-            slurm.update_waiting(job, lacks, run)
-        except slurm.Error as e:  # it may have started meanwhile: the next run looks again
-            journal(f"{what} was not moved to its QoS's new name: {e}")
-            continue
-        journal(f"{what}, on {job['qos']}, now has " + ", ".join(f"{k} {v}" for k, v in lacks.items()))
-
-
 def alerts(cfg, args):
     """The alerts that name a person (cluster_tools.person_alerts: the alerts Prometheus
     holds firing with a user_rule label): the jobs of JOB_CANCELS are
@@ -2639,7 +2603,6 @@ def alerts(cfg, args):
         write_atomic(path, json.dumps({"users": cache, "told": told, **kept}), mode=0o600)
 
     if not args.dry_run:
-        onto_new_qos(failures)
         late = left_over(begun, now, failures)
         for job, r in late.items():
             state["cancelled"][job] = {"t": int(r["t"]), "user": r["user"], "label": job, "rule": r["rule"]}

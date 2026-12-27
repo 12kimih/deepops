@@ -16,7 +16,6 @@ use ct_text::json::object;
 use ct_text::text::repr;
 use indexmap::IndexMap;
 
-use crate::earlier_titles;
 use crate::slack::text::table;
 use crate::tables::{COLUMNS, DAY_LOGS, LANGUAGE, SEVERITY, STATUS, STATUS_MESSAGES, TITLES};
 use crate::{emoji, rich};
@@ -68,15 +67,6 @@ impl Report {
             .filter(|word| !word.is_empty())
             .collect::<Vec<_>>()
             .join(" ")
-    }
-
-    /// Today's title and each one before it, newest first: what finds a message by its title.
-    pub fn titles(self) -> Vec<String> {
-        let earlier = earlier_titles::STATUS
-            .iter()
-            .filter(|(key, _)| *key == self.key());
-        let earlier = earlier.flat_map(|(_, titles)| titles.iter().map(|&title| title.to_owned()));
-        [self.title()].into_iter().chain(earlier).collect()
     }
 }
 

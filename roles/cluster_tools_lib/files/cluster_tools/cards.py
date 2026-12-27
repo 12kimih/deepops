@@ -11,9 +11,7 @@ read the same way ("structured, eye-catching, easy to read").
     day_log(key, day, count, more) -> an administrators' day log's day message (DAY_LOGS)
     by_person(entries)         -> the blocks naming whom a day's notices were about
     counted(n, one, many)      -> how many, the first line under a title that names them
-    status_title(report), status_titles(report)
-                               -> a status message's title, the one place it is built; and
-                                  with it each title it had before (earlier_titles.STATUS)
+    status_title(report)       -> a status message's title, the one place it is built
     TITLES[key], titled(key, place)
                                -> every section's and list's title, the one table of them
     part(label, *pieces)       -> a divider, then a short bold label and its pieces, a blank
@@ -43,7 +41,7 @@ Python 3.9 or newer, standard library only.
 import re
 from collections import Counter
 
-from . import earlier_titles, emoji, i18n, rich, rules, site
+from . import emoji, i18n, rich, rules, site
 from .slack import LANGUAGE, table
 
 MAX_FACTS = 10  # fields of one section (Slack)
@@ -116,24 +114,6 @@ DAY_LOGS = {
         "Data removal preview",
         "shared entry the cleanup would remove",
         "shared entries the cleanup would remove",
-    ),
-}
-# Each day log's day message as the code wrote it before (its whole text, the day and the
-# count in it): cluster_bot.restyle brings it to day_log's look. The two data logs had
-# one name ("Data log") until 2026-12-07, and the notices' log was the DMs' ("DM log")
-# until 2026-12-13, when a cluster that sends none got the same record.
-EARLIER_DAY_LOGS = {
-    "dm-log": (
-        r"DM log (?P<day>\S+): (?P<count>\d+) sent to people \(each in the thread\)",
-        r"DM log (?P<day>\S+): (?P<count>\d+) DMs? sent, each in the thread",
-    ),
-    "delete-log": (r"Deleted bot messages (?P<day>\S+): (?P<count>\d+) \(each in the thread\)",),
-    "data-log": (
-        r"Data log (?P<day>\S+): (?P<count>\d+) shared entr(?:y|ies) removed \(each in the thread\)",
-    ),
-    "data-would-log": (
-        r"Data log (?P<day>\S+): (?P<count>\d+) shared entr(?:y|ies) the cleanup would remove "
-        r"\(report: nothing removed; each in the thread\)",
     ),
 }
 DIVIDER = {"type": "divider"}
@@ -239,12 +219,6 @@ def status_title(report):
     what it is the status of, then STATUS ("Weekly GPU usage")."""
     resource, period = STATUS_MESSAGES[report]
     return " ".join(w for w in (period, resource, STATUS) if w)
-
-
-def status_titles(report):
-    """(today's title, *each earlier one) of REPORT's status message: what finds a message
-    by its title finds it under either (cluster_bot.restyle rewrites the earlier ones)."""
-    return (status_title(report), *earlier_titles.STATUS.get(report, ()))
 
 
 def in_status(draw):

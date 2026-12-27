@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The tables the Python and the Rust both go by, kept in the Python and written into Rust.
 
-    shared_tables.py write     every crates/*/src/tables.rs and ct-notify's earlier_titles.rs, from
+    shared_tables.py write     every crates/*/src/tables.rs, from
                                the Python's own modules
     shared_tables.py check     says which is not what the Python says, or cannot be read from it any
                                more. It fails for none: the Python moves without asking the Rust, and
@@ -24,7 +24,6 @@ from cluster_tools import (  # noqa: E402
     cards,
     cli,
     dates,
-    earlier_titles,
     editors,
     emoji,
     enforcement,
@@ -330,25 +329,11 @@ def ct_notify():
     )
 
 
-def ct_notify_earlier_titles():
-    """In a file of its own, for its words stay as they were posted: the glossary's check
-    (scripts/deepops/terms.py) passes over it, and over nothing else of the crate."""
-    out = HEAD.format("earlier_titles")
-    return out + pairs(
-        "STATUS",
-        earlier_titles.STATUS.items(),
-        "The titles each status message had before, newest first.",
-        texts,
-        "&[&str]",
-    )
-
-
 CRATES = (ct_cli, ct_hosts, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text)
 
 
 FILES = {
     **{f"{crate.__name__.replace('_', '-')}/src/tables.rs": crate for crate in CRATES},
-    "ct-notify/src/earlier_titles.rs": ct_notify_earlier_titles,
 }
 
 

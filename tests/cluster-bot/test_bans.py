@@ -322,17 +322,6 @@ class Watch(unittest.TestCase):
         self.round()
         self.assertEqual(len(self.lists()), 1)
 
-    def test_two_lists_from_before_the_mark_become_one(self):
-        old = self.slack.add("현재 차단된 주소 57개")
-        newer = self.slack.add("현재 차단된 주소 57개")
-        self.slack.add("현재 차단된 주소 3개", bot=("B9", "A9"))  # another app's
-        self.seen.update(bans={}, list={"channel": "CADMIN", "ts": old})
-        self.round()
-        mine = [m for m in self.lists() if m["bot_id"] == "B1"]
-        self.assertEqual([m["ts"] for m in mine], [old], "the recorded copy kept, the other deleted")
-        self.assertNotIn(newer, [m["ts"] for m in self.slack.posts()])
-        self.assertEqual(len(self.lists()), 2, "another app's message is not the bot's to delete")
-
     def test_a_host_that_cannot_be_read_keeps_its_bans_and_is_named(self):
         self.round()
         self.hosts["login"].down = True

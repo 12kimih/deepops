@@ -218,7 +218,7 @@ class BoundaryTests(unittest.TestCase):
         }
         self.assertEqual(
             acting,
-            {"cancel", "judge_again", "offer", "update_waiting"},
+            {"cancel", "judge_again", "offer"},
             "each takes a record and names it by address()",
         )
 

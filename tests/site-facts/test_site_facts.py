@@ -359,9 +359,6 @@ class Slurm(unittest.TestCase):
             amy, bob = ("amy", 1001, "admin", "admin"), ("bob", 1002, "team", "")
             (config / "people.yml").write_text(roster(amy, bob))
             self.assertEqual(sf.admins_qos(config), {"urgent"})
-            with (config / "group_vars/slurm-cluster.yml").open("a") as f:
-                f.write("slurm_qos_renamed: {long: slow}\n")
-            self.assertEqual(sf.hidden_qos(config), {"urgent", "long"}, "nor an old name")
             parts = sf.partitions(config)
             self.assertEqual([p["qos"] for p in parts], [["slow"]])
             table = sf.qos_table(config, parts, POLICY)

@@ -77,7 +77,6 @@ def keep(
     blocks=None,
     thread=(),
     record="last",
-    ending="",
     pin=False,
     about=None,
     channel="#admin",
@@ -90,7 +89,6 @@ def keep(
         blocks or RICH,
         thread if thread is None else list(thread),
         record,
-        ending,
         pin,
         about,
     ]
@@ -714,14 +712,11 @@ def people(add):
 def newest_pins(add):
     """What a channel's pins show: of each kind the newest, a person's pin left alone."""
 
-    def head(title):
-        return [{"type": "header", "text": {"type": "plain_text", "text": title}}]
-
     def of(kind, day, ago, bot="B1", **more):
         return message(f"{kind} of {day}", ago=ago, metadata=kept(f"{kind} {day}"), bot=bot, **more)
 
-    kinds = [["gpu-day", True, []], ["disk-day", True, []], ["gpu-week", True, []]]
-    off = [["gpu-day", True, []], ["disk-day", False, []], ["gpu-week", True, []]]
+    kinds = [["gpu-day", True], ["disk-day", True], ["gpu-week", True]]
+    off = [["gpu-day", True], ["disk-day", False], ["gpu-week", True]]
     shown = ["history", "CADMIN", None]
     channel = [
         of("gpu-day", "2026-12-24", 900),
@@ -759,32 +754,14 @@ def newest_pins(add):
         of("gpu-day", "2026-12-26", 800),
     ]
     add("the newest pinned: a person's pin stays", [asked, shown], world=World(by, pins=[ts(a) for a in (950, 900, 850)]))  # fmt: skip
-    titles = [["gpu-day", True, ["Daily GPU usage", "GPU usage"]], ["disk-day", False, ["Storage usage"]], ["gpu-week", True, ["Weekly GPU usage"]]]  # fmt: skip
-    before = [
-        message("GPU usage", ago=900, blocks=head(":bar_chart: GPU usage  2026-12-24 07:00")),
-        message("GPU usage", ago=800, blocks=head(":bar_chart: GPU usage  2026-12-25 07:00")),
-        message("GPU usage", ago=700, blocks=head("GPU usage 2026-12-26")),
-        message("GPU usage", ago=690, blocks=head(":bar_chart: GPU usage  2026-12-26"), bot="B9"),
-        message("Storage usage", ago=600, blocks=head(":bar_chart: Storage usage  2026-12-26")),
-        message("Weekly", ago=500, blocks=[*RICH, *head(":bar_chart:  Weekly GPU usage  2026-W52 ")]),
-        message("Weekly", ago=400, blocks=RICH, metadata=kept("other x")),
-    ]
-    add(
-        "the newest pinned: from before their keys",
-        [["pin_newest", "CADMIN", titles, 0], shown],
-        world=World(before),
-    )
-    add("the newest pinned: one has a key", [["pin_newest", "CADMIN", titles, 0], shown], world=World([*before, of("gpu-day", "2026-12-01", 950)]))  # fmt: skip
     for name, fault in {
         "who the bot is": Fault("auth.test", 0, error="invalid_auth"),
         "the history": Fault("conversations.history", 0, error="missing_scope"),
         "a pin": Fault("pins.add", 1, error="too_many_pins"),
         "a pin taken off": Fault("pins.remove", 1, error="permission_denied"),
-        "a key given": Fault("chat.update", 1, error="cant_update_message"),
         "every answer": Fault("pins.add", 0, status=503),
     }.items():
-        some = [*before, *channel[3:6]]
-        add(f"the newest pinned: refused {name}", [["pin_newest", "CADMIN", titles, 0], ["pin_newest", "CADMIN", kinds, 0]], world=World(some, [fault], pins=[ts(650), ts(640)]))  # fmt: skip
+        add(f"the newest pinned: refused {name}", [asked, asked], world=World(channel, [fault], pins=[ts(650), ts(640)]))  # fmt: skip
 
 
 def kept_messages(add):
@@ -830,13 +807,6 @@ def kept_messages(add):
             )
         ],
         world=World([newer]),
-    )
-    add(
-        "copies from before the marks",
-        [keep(record=None, ending="items", pin=True)],
-        world=World(
-            [message("5 items", ago=900), message("6 items", ago=800, bot="B9"), message("x", ago=700)]
-        ),
     )
     after = [keep(thread=three[:2])]
     for name, faults in (

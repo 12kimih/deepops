@@ -152,7 +152,7 @@ class LineOutput(unittest.TestCase):
 
 class Vocabulary(unittest.TestCase):
     def test_a_flag_two_commands_share_means_the_same_in_both(self):
-        # sq's -m was --me and qos's --mine, sq's "everyone" was -Q: one vocabulary now
+        # One vocabulary
         # (cli.opt_me, opt_all, opt_user, opt_json), and a shared flag sets the same
         # setting in every command.
         import importlib
@@ -169,18 +169,11 @@ class Vocabulary(unittest.TestCase):
                 if o.positional:
                     continue
                 dest = o.dest or next(f for f in o.flags if f.startswith("--"))[2:].replace("-", "_")
-                for flag in o.flags + o.aliases + o.renamed:
+                for flag in o.flags:
                     meaning.setdefault(flag, set()).add(dest)
         self.assertEqual({f: d for f, d in meaning.items() if len(d) > 1}, {})
         for flag, dest in (("-m", "me"), ("-a", "all"), ("-u", "user")):
             self.assertEqual(meaning[flag], {dest}, flag)
-
-    def test_a_renamed_option_is_hidden_and_says_its_new_name(self):
-        c = Command("t", "test", [Opt("-n", "--new", help="new", renamed=("--old",), aliases=("--alt",))])
-        self.assertNotIn("--old", c.help(full=True))
-        self.assertNotIn("--alt", c.completion())
-        self.assertEqual(c.renames(["--old", "x", "--old"]), [("--old", "-n / --new")])
-        self.assertEqual(c.renames(["--alt"]), [])
 
 
 if __name__ == "__main__":

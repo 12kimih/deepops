@@ -50,16 +50,9 @@ QUOTING = {
     # The writing guide, whose tables show each wording to avoid beside the one to use.
     "docs/deepops/korean-style.md",
     "tests/slack-text/test_terms.py",
-    # The restyle's table of each earlier phrase and today's, and the tests that hold
-    # the code to refusing the earlier ones.
-    "roles/cluster_bot/files/cluster_bot/restyle.py",
-    "roles/cluster_bot/files/cluster_bot/status_english.py",
-    "roles/cluster_tools_lib/files/cluster_tools/earlier_titles.py",
-    # Its copy for the Rust, written by rust/tools/shared_tables.py.
-    "rust/crates/ct-notify/src/earlier_titles.rs",
+    # The tests that hold the code to refusing them.
     "tests/cluster-bot/test_tidy.py",
     "tests/slurm-usage-report/test_disk.py",
-    "tests/cluster-bot/test_restyle.py",
     "tests/cluster-tools-lib/test_rules.py",
     # The noun-phrase check's own examples of what it refuses, and the title rule's.
     "tests/slack-text/test_noun_phrases.py",

@@ -132,12 +132,6 @@ def made(found):
     return {h: [b for b in bans if b["jail"] != BLOCKLIST] for h, bans in found.items()}
 
 
-def _old_list(message):
-    """A ban list from before the lists were marked (cluster_tools.slack.keep)."""
-    text = message.get("text") or ""
-    return text.startswith("현재 차단된 주소") or text == "차단 목록을 읽지 못했습니다"
-
-
 # The most addresses one request to a host bans (cluster_tools.bans MOST).
 MOST = 100
 
@@ -279,9 +273,7 @@ def show(feature, found, errors, slack, channel, seen, log):
         listed_all = False
     card = bans_blocks.ban_list(bans, of_site, unread, link)
     try:
-        listed = seen["list"] = keep(
-            slack, channel, LIST, card, record=seen.get("list"), legacy=_old_list, pin=True, log=log
-        )
+        listed = seen["list"] = keep(slack, channel, LIST, card, record=seen.get("list"), pin=True, log=log)
         if changes:
             append(slack, listed["channel"], listed["ts"], changes, f"{CHANGES} {int(time.time())}")
     except Error as e:  # nothing recorded: the next round tells the same changes again

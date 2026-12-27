@@ -27,13 +27,12 @@ pub const RULES_OPTIONAL: &[(&str, Kind)] = &[
     ("warn_fraction", Kind::Number),
     ("notify_medium", Kind::Text),
     ("qos_order", Kind::List),
-    ("qos_renamed", Kind::Map),
     ("account_order", Kind::List),
     ("job_accounts", Kind::List),
 ];
 
 /// Keys an older rules file may still have.
-pub const RULES_RETIRED: &[&str] = &["submit_policy"];
+pub const RULES_RETIRED: &[&str] = &["submit_policy", "qos_renamed"];
 
 /// The rules file of a host.
 pub const RULES_PATH: &str = "/etc/cluster-tools/usage.json";

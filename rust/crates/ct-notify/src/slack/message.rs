@@ -2,9 +2,6 @@
 
 use ct_text::Json;
 use ct_text::json::{Map, object};
-use ct_text::text::strip;
-
-use crate::emoji::REPORT;
 
 /// The mark of a message kept up to date, and of its pages.
 pub(super) const KEPT: &str = "cluster_kept";
@@ -127,20 +124,6 @@ impl Message {
     pub fn family(&self) -> &str {
         let key = self.key().unwrap_or_default();
         key.split_once(' ').map_or(key, |(family, _)| family)
-    }
-
-    /// Whether its header names it one of these titles, a report's: its mark, the title, two
-    /// spaces, when.
-    pub(super) fn is_titled(&self, titles: &[String]) -> bool {
-        let mut blocks = self.blocks().iter();
-        let head = blocks.find(|block| block.get("type").as_str() == Some("header"));
-        let said = head.map_or("", |head| head.dig(&["text", "text"]).text());
-        let said = strip(said.strip_prefix(REPORT).unwrap_or(said));
-        let names = |title: &String| {
-            let when = said.strip_prefix(title.as_str());
-            when.is_some_and(|when| when.starts_with("  "))
-        };
-        titles.iter().any(names)
     }
 
     /// Who set its pin, where Slack says so.

@@ -95,26 +95,10 @@ class BuildTests(unittest.TestCase):
         self.assertEqual([r["name"] for r in rows if r["name"] in declared], declared)
         self.assertEqual({r["name"] for r in rows}, set(names))
 
-    def test_a_renamed_qos_is_shown_under_its_new_name_alone(self):
-        """Its running jobs keep the old QoS until they end; nobody learns two names."""
-        data = {
-            "qos": [{"name": "long"}, {"name": "low"}, {"name": "high", "preempt": {"list": ["long", "low"]}}]
-        }
-        jobs = {"jobs": [running(1, "long", "gres/gpu:a10=2"), running(2, "low", "gres/gpu:a10=1")]}
-        cfg = {"qos_renamed": {"long": "low"}}
-        rows = qos.build(data, {"associations": []}, jobs, "kim", cfg=cfg)["qos"]
-        self.assertEqual({r["name"]: r["preempts"] for r in rows}, {"low": [], "high": ["low"]})
-        now, then = qos.current(data, jobs, cfg["qos_renamed"])
-        self.assertEqual(qos.gpu_used(then), {("low", "a10"): 3})
-        self.assertEqual(
-            (len(data["qos"]), jobs["jobs"][0]["qos"]), (3, "long"), "what was read is left as it was"
-        )
-        self.assertEqual(qos.current(None, None, cfg["qos_renamed"]), (None, None))
-
     def test_by_their_tier_where_the_rules_file_cannot_be_read(self):
         with mock.patch.object(rules, "config_path", lambda: "/no/such/usage.json"):
             rows = [r["name"] for r in model(show_all=True)["qos"]]
-        self.assertEqual(rows[:3], ["low", "normal", "high_t1"])
+        self.assertEqual(rows[:3], ["low", "high_t1", "high_t2"])
 
     def test_no_usage(self):
         m = model(usage=False)
@@ -348,12 +332,6 @@ class CommandTests(unittest.TestCase):
         data = json.loads(r.stdout)
         self.assertEqual(data["user"], "user1")
         self.assertGreater(len(data["qos"]), 2, "--json must ignore $QOS_OPTIONS")
-
-    def test_mine_is_now_me_and_still_works(self):
-        r = run_tool("qos", "--mine", "--ascii")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("qos: --mine is now -m / --me", r.stderr)
-        self.assertEqual(r.stdout, run_tool("qos", "--me", "--ascii").stdout)
 
     def test_help_explains_the_table(self):
         self.assertIn("A limit of 0 is not a full quota", run_tool("qos", "--help").stdout)

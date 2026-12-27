@@ -29,22 +29,22 @@ ARGS = [
     ("-w", "gpu[1-2,8]"), ("-w", "gpu8", "-N"), ("-w", "node[01-03,20]"), ("-w", "none"), ("-t", "all"), ("-t", "running,PD"), ("-t", "cg"), ("-j", "90011,90013"),
     ("-j", "84151_2"), ("-j", "84151_7"), ("-A", "acct1"), ("-q", "high*"), ("-n", "toobig"),
     ("-n", "x UserId=root(0) JobState=RUNNING Partition=evil"), ("--queue", "mine"), ("--queue=none",), ("--no-queue",),
-    ("-Q", "-T"), ("--no-users",), ("-U", "--no-teams"), ("-W",), ("-W", "-d"), ("-Wd", "--wide"), ("--no-resources",), ("-d", "-N"), ("-dN",),
+    ("-a", "-P"), ("--no-users",), ("-U", "--no-teams"), ("-W",), ("-W", "-d"), ("-Wd", "--wide"), ("--no-resources",), ("-d", "-N"), ("-dN",),
     ("--no-group",), ("--start",), ("--start", "-a", "--wide"), ("-S", "user,id"), ("--sort=-prio,id", "--no-group"),
     ("--sort=-limit,start", "-a"), ("--sort=nodes,-cpu,gres,time,qos,partition,name,state",), ("-r", "-a"), ("-ra", "--wide"), ("--split",), ("--split", "-a", "--ascii"),
-    ("--no-cpu-nodes",), ("--view", "partitions"), ("-P",), ("--show-partitions",), ("-N",), ("--show-nodes",), ("-G",), ("-G", "-d"),
+    ("--no-cpu-nodes",), ("--view", "partitions"), ("-P",), ("-N",), ("--show-nodes",), ("-G",), ("-G", "-d"),
     ("--view=gpus", "--no-queue"), ("--gres", "gpu"), ("--gres", "nothing"), ("--gres", ""), ("--ascii",), ("--ascii", "-W"), ("--wide",),
     ("--color", "always"), ("--color", "always", "-W", "-d", "-G"), ("--color=always", "--theme", "latte", "-a"), ("--theme", "Frappé", "--color", "yes"),
     ("--theme", "nosuch"), ("--no-color", "--color", "always"), ("--themes", "--color", "always", "--theme", "macchiato"), ("--colour", "never"),
     ("--json", "-u", "user4", "--color", "always"), ("--json", "-w", "gpu6", "--view", "nodes"), ("--json", "-p", "debug"),
 ]  # fmt: skip
 # The pools in either order: apart from ARGS, which the made-up cases are drawn from.
-ORDERS = [("--pool-order", "nodes"), ("--pool-order=gpus", "-T"), ("-a", "--split", "--pool-order", "nodes"), ("--json", "--pool-order=nodes")]  # fmt: skip
+ORDERS = [("--pool-order", "nodes"), ("--pool-order=gpus", "-P"), ("-a", "--split", "--pool-order", "nodes"), ("--json", "--pool-order=nodes")]  # fmt: skip
 WRONG = [
     ("--bogus",), ("-z",), ("stray",), ("--", "stray"), ("-u",), ("-u", "-m"), ("--me=1",), ("-m1",), ("-mz",), ("-i", "1"), ("-i", "x"), ("-i", "-5"),
     ("--view", "table"), ("--pool-order", "names"), ("--pool-order",), ("--queue", "Mine"), ("--sort", "colour"), ("--sort", "-prio"), ("--sort", ","), ("-o", "%i"), ("-o%i",), ("--format=%i",),
-    ("-l",), ("--noheader",), ("--no-jobs",), ("--completion", "zsh"), ("--color", "maybe"), ("-ux", "--us", "y"), ("--json", "--us"), ("-5",), ("two words",),
-    ("--no-queue=1",), ("-Q", "--totals", "--bogus"), ("--theme",), ("-S",), ("-aQz",), ("a", "-m", "b"),
+    ("-l",), ("--noheader",), ("--completion", "zsh"), ("--color", "maybe"), ("-ux", "--us", "y"), ("--json", "--us"), ("-5",), ("two words",),
+    ("--no-queue=1",), ("-a", "--partitions", "--bogus"), ("--theme",), ("-S",), ("-aPz",), ("a", "-m", "b"),
 ]  # fmt: skip
 
 
@@ -593,22 +593,22 @@ def site_cases(add, several, recorded):
         {"hosts": ["gpu3", "gpu4", "gpu2"]},
         placed_cluster(),
     )
-    site("pools by their nodes", ("-T",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
+    site("pools by their nodes", ("-P",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     kinds = {"gpu_order": ["a30", "2080_ti", "a10"], "pool_order": "nodes"}
     for args in (
         (),
-        ("-T",),
+        ("-P",),
         ("--json",),
-        ("-a", "-T", "--split"),
+        ("-a", "-P", "--split"),
         ("--view", "gpus"),
-        ("-T", "--pool-order", "nodes"),
+        ("-P", "--pool-order", "nodes"),
     ):
         site("GPU types in the site's own order", args, kinds)
     chosen = {"hosts": ["gpu8", "gpu6", "gpu1"], "pools": ["debug", "a30-2", "a10-1"]}
     ranks = {"qos_order": ["high_t2", "low", "high_t1"], "account_order": ["t2", "acct5", "t1"]}
     for jobs in ("qos", "gpus"):
-        for args in ((), ("--json",), ("-T",), ("-u", "user1")):
+        for args in ((), ("--json",), ("-P",), ("-u", "user1")):
             site(f"jobs of a node by {jobs}", args, {**chosen, "job_order": jobs})
             site(
                 f"jobs of a node by {jobs}, placed",
@@ -628,7 +628,7 @@ def site_cases(add, several, recorded):
         "account_order": ["acct5", "t1"],
     }
     for name, rules in {
-        "an order": order, "two QoS renamed": {**order, "qos_renamed": {"low": "high_t1", "high_t2": "new"}}, "an unknown key": {**order, "x": 1}, "a retired key": {**order, "submit_policy": {}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
+        "an order": order, "an unknown key": {**order, "x": 1}, "retired keys": {**order, "submit_policy": {}, "qos_renamed": {"low": "high_t1"}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
         "a wrong kind": {**order, "qos_order": "low"}, "a flag for a number": {**order, "warn_fraction": True}, "no JSON": "{",
     }.items():  # fmt: skip
         site(f"rules, {name}", (), {}, rules=rules)
@@ -788,7 +788,6 @@ BREAKS = [
     ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),
     ("vocab", 'for flag in ("COMPLETING", "CONFIGURING"):', 'for flag in ("CONFIGURING",):'),
     ("vocab", '"over",\n        (\n            "*PerJob*",', '"over",\n        ('),
-    ("sq", 'quota.site_config().get("qos_renamed")', "None"),
     ("qos", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
     ("gpu_live", 'g["outside"].sort(key=lambda p: (-p["bytes"], p["user"], p["process"]))', "pass"),
     ("live", '"page down": rows', '"page down": rows - 1'),

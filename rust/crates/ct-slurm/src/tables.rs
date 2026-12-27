@@ -28,7 +28,7 @@ pub const GPU_LOOKUP: &[&str] = &[
 pub const QOS_TIERS: &[&str] = &["low", "medium", "high"];
 
 /// The first words of QoS names in order.
-pub const QOS_ORDER: &[&str] = &["low", "normal", "medium", "high", "urgent"];
+pub const QOS_ORDER: &[&str] = &["low", "medium", "high", "urgent"];
 
 /// The words a node's state is one of.
 pub const NODE_CLASSES: &[&str] = &["idle", "mix", "alloc", "maint", "drain", "down"];

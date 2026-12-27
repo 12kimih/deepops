@@ -78,7 +78,7 @@ def gpu_order(gpu_type, order=None):
 # The tiers a QoS is shown by, the last to be served first: a QoS is of the tier its
 # name's first word says (high_team1: high); any other is shown by its own name.
 QOS_TIERS = ("low", "medium", "high")
-QOS_ORDER = ("low", "normal", "medium", "high", "urgent")
+QOS_ORDER = ("low", "medium", "high", "urgent")
 
 
 def qos_tier(name):

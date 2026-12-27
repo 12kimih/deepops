@@ -60,7 +60,7 @@ def job_reply(job_id, *state, user=None, **more):
 
 
 # What an update may set, and the field of the job's record that says it.
-SETTINGS = {"AdminComment": "admin_comment", "Licenses": "licenses", "Partition": "partition", "QOS": "qos"}
+SETTINGS = {"AdminComment": "admin_comment", "Partition": "partition"}
 
 
 class Controller:

@@ -469,13 +469,6 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(everyone, self.ids(out("--queue", "all", "--ascii", "--no-users", "--no-resources")))
         self.assertEqual(everyone, self.ids(out("--all", "--ascii", "--no-users", "--no-resources")))
 
-    def test_the_renamed_options_still_work_and_say_their_new_names(self):
-        r = sq("-Q", "-T", "--ascii", "--no-users")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("sq: -Q is now -a / --all", r.stderr)
-        self.assertIn("sq: -T is now -P / --partitions", r.stderr)
-        self.assertEqual(self.ids(r.stdout), self.ids(out("-a", "-P", "--ascii", "--no-users")))
-
     def test_a_job_filter_shows_what_it_selects(self):
         self.assertEqual(self.ids(out("-u", "user4", "--ascii", "--no-users", "--no-resources")), {"90013"})
 

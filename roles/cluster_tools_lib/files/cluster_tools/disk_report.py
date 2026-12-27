@@ -42,14 +42,14 @@ from .slack import bar, escape, pages
 
 DAY = 86400
 # The card's and the thread's titles, nouns (the glossary's title forms).
-TITLE = cards.status_title("disk")  # the card's header (cluster_bot.restyle knows the card by it)
+TITLE = cards.status_title("disk")  # the card's header
 PAST_TITLE = cards.TITLES["past_users"]
 PROJECTS_TITLE = cards.TITLES["past_projects"]
 CLEANUP_TITLE = cards.TITLES["cleanup"]
-# Its table's header (cluster_bot.restyle carries an earlier one to it).
+# Its table's header.
 CLEANUP_COLUMNS = ("folder", "owner", "size", "unused")
 OTHERS_TITLE = cards.TITLES["other_accounts"]
-# The thread's table of each place's people (cluster_bot.restyle reads it back).
+# The thread's table of each place's people.
 PEOPLE_TITLE = cards.TITLES["per_user"]
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
@@ -147,7 +147,7 @@ def collect(prom, now, quiet=False):
     """Everything the report shows as of NOW (a Unix time: every query is asked at it, so
     an earlier day's report is drawn from what Prometheus held then), or None when no disk
     usage is counted anywhere. "disks" holds the places shown (shown()), "hidden" those
-    only counted, left out (cluster_bot.restyle takes them from the earlier cards too).
+    only counted, left out.
     QUIET: with the hosts silent for less than a day, as they last reported (Lately): for the
     report people read, never for a notice or a hold."""
     prom = Lately(prom) if quiet else prom

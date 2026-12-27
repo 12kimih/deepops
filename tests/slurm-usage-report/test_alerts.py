@@ -556,52 +556,6 @@ class Run(unittest.TestCase):
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
             self.assertEqual(report.rule_cancelled(cfg, {}), [], "not in the hourly status record")
 
-    def test_a_waiting_job_on_a_renamed_qos_is_moved_and_its_person_not_told(self):
-        """2026-12-27: `long` became `low`; a job preempted on it came back to wait there, and a
-        loop somebody had to remember moved them. scontrol refuses an array as squeue writes
-        it, with the most of it that may run at once (366724_[86-92%9])."""
-        array = {"array": 366724, "tasks": "86-92%9"}
-        cpu = {"partition": "cpu", "tres_req_str": "cpu=7,mem=1G,node=1", "licenses": "", "cpus": value(7), "cpus_per_task": value(7)}  # fmt: skip
-        jobs = [
-            record(1, "PENDING", **{**cpu, **array, "qos": "long"}),
-            record(2, "PENDING", **{**cpu, "qos": "medium", "licenses": "matlab:1"}),
-            record(3, "PENDING", **{**cpu, "qos": "medium", "licenses": "cpu:8"}),
-            record(4, "RUNNING", **{**cpu, "qos": "long"}),
-            record(5, "PENDING", **{**cpu, "qos": "long", "partition": "gpu"}),
-            record(6, "PENDING", **{**cpu, "qos": "long", "partition": "gpu", "tres_req_str": "cpu=7,gres/gpu=1"}),
-        ]  # fmt: skip
-        policy = {"cpu_partitions": "cpu", "cpu_job_license": "cpu"}
-        config = {"SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"]}
-        replies = {
-            "jobs_detail": {"jobs": jobs},
-            "config": {"slurm_conf": config},
-            "nodes": {"nodes": [{"partitions": ["cpu", "gpu"], "threads": 2}]},
-        }
-        for renamed, moved in (({"long": "low"}, 4), ({}, 0)):
-            calls, said = [], []
-
-            def run(*cmd, calls=calls):
-                calls.append(" ".join(cmd[2:]))
-                if "JobId=5" in cmd:
-                    raise report.slurm.Failed("scontrol: it runs now")
-
-            with self.subTest(renamed=renamed), tempfile.TemporaryDirectory() as d, \
-                    mock.patch.object(report.quota, "site_config", lambda r=renamed: {"qos_renamed": r}), \
-                    mock.patch.object(report, "site_info", lambda: {"submit_policy": policy}), \
-                    mock.patch.object(report, "load", replies.__getitem__), \
-                    mock.patch.object(report, "run", run), mock.patch.object(report, "journal", said.append):  # fmt: skip
-                self.assertEqual(self.run_alerts([], d), [])
-                self.assertEqual(
-                    calls,
-                    ["JobId=366724_[86-92] QOS=low Licenses=cpu:8", "JobId=2 Licenses=matlab:1,cpu:8",
-                     "JobId=5 QOS=low", "JobId=6 QOS=low"][:moved],
-                )  # fmt: skip
-                self.assertEqual(len(said), moved)
-                if moved:
-                    self.assertEqual(
-                        said[2], "job 5 of user20 was not moved to its QoS's new name: scontrol: it runs now"
-                    )
-
     def test_a_job_a_change_left_behind_is_offered_elsewhere_and_its_person_told(self):
         """2026-12-26: a job that could run until the cluster changed was cancelled without a word
         to its owner. It is offered to its other partitions first, ten minutes each."""

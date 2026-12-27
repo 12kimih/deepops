@@ -458,12 +458,10 @@ _slurm_lua_load: >-
   assert(type(_G[name]) == "function", "it has no function " .. name) end
   os.exit(0)
 # The partitions and GPU types as every list has them, for what the submit policy says of them.
-# The QoS a refused job may be told of, in their order: without the one of root's jobs alone
-# and the old names of those the site renamed. By the accounting file, not the roster, so a
+# The QoS a refused job may be told of, in their order: without the one of root's jobs alone. By the accounting file, not the roster, so a
 # change of a person's account writes no policy.
 _slurm_qos_told: >-
-  {{ slurm_qos_shown | reject('in', slurm_qos_renamed)
-     | reject('in', slurm_accounting_declared | slurm_accounting_roots_qos) | list
+  {{ slurm_qos_shown | reject('in', slurm_accounting_declared | slurm_accounting_roots_qos) | list
      if slurm_accounting_file else [] }}
 _slurm_names_shown: "{{ (slurm_partitions_in_order | slurm_partition_names) + slurm_gpu_types_shown }}"
 # What of slurm.conf the submit policy is checked against and sized by, beside

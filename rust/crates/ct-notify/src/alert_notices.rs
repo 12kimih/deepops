@@ -245,7 +245,6 @@ impl Service {
             card: &open_card(&groups, &self.site),
             thread: None,
             record: self.listed.clone(),
-            legacy: None,
             pin: true,
             about: Map::new(),
         })?);

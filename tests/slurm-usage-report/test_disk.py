@@ -467,7 +467,7 @@ class RunTests(unittest.TestCase):
         def keep(slack_, channel, key, card, thread=(), record=None, **kw):
             """The day's card, kept: posted as the card was, its key and its adoption of a
             card from before the key noted."""
-            self_.marks.append((key, kw.get("legacy")))
+            self_.marks.append(key)
             posted.append((channel, card[0], rich.read(card[1])))
             for t, b in thread:
                 posted.append((channel, t, rich.read(b)))
@@ -543,30 +543,16 @@ class RunTests(unittest.TestCase):
 
     def test_the_days_card_is_kept_drawn_again_in_place_and_pinned(self):
         """The status channel's pins show today's disk report, and a second
-        run the same day draws the day's card again instead of posting another; the card
-        posted before the key (its fallback: the title and the day) is taken over."""
+        run the same day draws the day's card again instead of posting another."""
         self.run_disk(site())  # bob's DM fails in this fake; the card goes all the same
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
-        [(key, legacy)] = self.marks
-        self.assertEqual(key, f"disk-day {day}")
-        # Under today's title or an earlier one (cards.status_titles).
-        for title in (
-            "Daily storage usage",
-            "Storage usage",
-            "스토리지 사용 현황",
-            "디스크 사용 현황",
-            "디스크 사용량",
-        ):
-            self.assertTrue(legacy({"text": f"{title} {day}: login:/ 75%"}), title)
-            self.assertFalse(legacy({"text": f"{title} 2026-01-01: login:/ 75%"}), title)
-        self.assertFalse(legacy({"text": f"GPU usage {day}: x"}), "another report's")
-        [(channel, kinds, oldest, titles)] = self.pinned
+        self.assertEqual(self.marks, [f"disk-day {day}"])
+        [(channel, kinds, oldest)] = self.pinned
         self.assertEqual((channel, oldest), ("CSTATUS", NOW - report.PIN_LOOKBACK))
         # One of each report, the day's on top; the config names none that is off.
         self.assertEqual(
             list(kinds.items()), [(k, True) for k in ("gpu-day", "disk-day", "gpu-week", "gpu-month")]
         )
-        self.assertEqual(titles["gpu-week"], cards.status_titles("weekly"))
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")
 
@@ -781,7 +767,7 @@ class RunTests(unittest.TestCase):
         prom = site()
         posted, error, saved = self.run_disk(prom, ("at", NOW), now=NOW + 3 * disk_report.DAY)
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
-        self.assertEqual([key for key, _ in self.marks], [f"disk-day {day}"])
+        self.assertEqual(self.marks, [f"disk-day {day}"])
         self.assertIn(day, posted[0][1])
         self.assertEqual({p[0] for p in posted}, {"#status"}, "no DM")
         self.assertIsNone(saved, "nothing recorded")

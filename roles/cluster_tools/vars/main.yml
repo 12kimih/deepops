@@ -261,7 +261,6 @@ _cluster_tools_usage_cfg:
   # The order every list has the QoS and the accounts in, and each QoS' priority, by which
   # the jobs on one node stand (cluster_tools.order).
   qos_order: "{{ slurm_qos_shown }}"
-  qos_renamed: "{{ slurm_qos_renamed if _cluster_tools_job_nodes | length > 0 else {} }}"
   account_order: "{{ slurm_accounts_shown }}"
   # The accounts job_submit.lua charges people's jobs to (slurm_job_submit_policy
   # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ct_queue::quota::{GpusUsed, Quota, Renamed, gpu_limits, gpu_used};
+use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
 use ct_site::Site;
 use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
@@ -316,14 +316,6 @@ impl Beside<'_> {
 
 impl Model {
     pub(super) fn build(replies: &Replies<'_>, asks: &Asks<'_>) -> Self {
-        let renamed = Renamed::of(asks.rules);
-        let qos = renamed.qos(replies.qos);
-        let jobs = replies.jobs.map(|jobs| renamed.jobs(jobs));
-        let replies = &Replies {
-            qos: &qos,
-            jobs: jobs.as_deref(),
-            ..*replies
-        };
         let granted = Granted::of(replies.associations, asks.who);
         // With nothing read of them, a filter by them would hide every one.
         let show_all = asks.show_all || granted.anyone.is_empty();

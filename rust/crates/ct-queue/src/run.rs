@@ -1,6 +1,5 @@
 //! One read of Slurm drawn, or redrawn every few seconds.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -22,7 +21,6 @@ use indexmap::IndexSet;
 
 use crate::command::{Request, command};
 use crate::model::{Live, Model, Snapshot, View};
-use crate::quota::Renamed;
 use crate::{jobs, reasons, resources, users};
 
 /// The longest wait while Slurm fails or does not answer.
@@ -124,12 +122,6 @@ impl Session {
             order: &self.order,
             live,
         };
-        let renamed = Renamed::load();
-        let jobs = renamed.jobs(&jobs).into_owned();
-        let qos = qos.map(|qos| match renamed.qos(&qos) {
-            Cow::Borrowed(_) => Rc::clone(&qos),
-            Cow::Owned(qos) => Rc::new(qos),
-        });
         Ok(Model::build(
             Snapshot {
                 nodes,

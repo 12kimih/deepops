@@ -14,7 +14,8 @@ the message is, a matcher, why it no longer belongs, and where what it said surv
 key: each day's GPU and disk report, a day log, the ban list) is never a rule's; each
 dated report is a message of its own, only the pin moving to today's. What the
 administrators approved clearing is CLEARANCES, a table with the last day each covers
-and the approval's date: nothing of a later day goes, and what goes is in the delete log, whole. In the
+and the approval's date: nothing of a later day goes, and what goes is in the delete log, whole.
+A clearance that has run on every cluster is taken out again. In the
 alert channel's threads, a notice that only repeated the one before it
 goes too (REPEATED, cluster_tools.alert_notices.repeats).
 
@@ -42,7 +43,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import cards, dates, emoji, rich, state  # the cluster's library (PYTHONPATH)
+from cluster_tools import dates, rich, state  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
     Error,
@@ -74,8 +75,6 @@ REFUSED = ("cant_delete_message",)
 
 # Alertmanager's own title for Slack ([FIRING:2] ...), before the footer was set.
 ALERT_TITLE = re.compile(r"^\[(FIRING|RESOLVED)(:\d+)?\]")
-# A ban notice of the old format: its list cut at LIST_MAX bans, "외 N개" (N more).
-CUT_LIST = re.compile(r"외 \d+개")
 
 
 def _alert_by_webhook(m, ctx):
@@ -88,62 +87,10 @@ def _alert_by_webhook(m, ctx):
     return alert and bool(ctx.user) and m.get("user") != ctx.user
 
 
-def _old_ban_notice(m, ctx):
-    """A new-bans notice whose list was cut in the message ("외 N개"), with no thread; its
-    text after the admin mention (cluster_tools.slack.mentioning) names it."""
-    text = unmentioning(m.get("text"))[1]
-    shown = json.dumps(m.get("blocks") or [], ensure_ascii=False)
-    return text.startswith("새로 차단된 주소") and bool(CUT_LIST.search(shown)) and not m.get("metadata")
-
-
 def _integration_notice(m, ctx):
     """A notice post (cluster_bot.notices.identify) that the bot did not post: the round
     leaves those as another's ("foreign"), and keeps its own."""
     return ctx.notice(m) is not None and not is_own(m, ctx.ids)
-
-
-# A report's mark before its title: emoji.REPORT, or the character itself as the code
-# wrote it before 2026-11-27 ("\U0001f4ca").
-_REPORT_MARK = re.compile(rf"^(?:{re.escape(emoji.REPORT)}|\U0001f4ca) ")
-# The hourly GPU report's title before the day's one message (decision 12), as it was
-# or as cluster_bot.restyle renamed it since (cards.status_titles; its English of before
-# 2026-11-25 is today's); the stamp follows two spaces (cards.title).
-HOURLY_TITLES = re.compile("(?:" + "|".join(map(re.escape, cards.status_titles("usage"))) + ")  ")
-
-
-def _report_title(m):
-    """M's title with the usage reports' mark before it left out (cluster_tools.cards)."""
-    return _REPORT_MARK.sub("", title(m))
-
-
-def _hourly_gpu_report(m, ctx):
-    """A GPU report of the hourly posts before the day's one message (decision 12,
-    2026-11-28): titled as the day message, but not the kept one (no key)."""
-    return bool(HOURLY_TITLES.match(_report_title(m))) and key_of(m) is None
-
-
-# The daily disk report's title as the code wrote it until 2026-11-27, posted with no key:
-# in English until 2026-11-25, then in Korean, the day after one space
-# (tests/cluster-bot/fixtures/tidy: each look from its commit's own code); in Korean as
-# the title was then or as cluster_bot.restyle renamed it since (cards.status_titles).
-OLD_DISK_TITLE = re.compile(
-    "(?:Disk usage|" + "|".join(map(re.escape, cards.status_titles("disk"))) + r") \d{4}-\d{2}-\d{2}"
-)
-
-
-def _old_disk_report(m, ctx):
-    """A daily disk report of the look before its key (2026-11-30), no key."""
-    return bool(OLD_DISK_TITLE.fullmatch(_report_title(m))) and key_of(m) is None
-
-
-# The weekly summary's first look, in English, before the status channel spoke Korean
-# (2026-11-23); no key.
-FIRST_WEEKLY_TITLE = re.compile(r"GPU usage, last 7 days: .*")
-
-
-def _first_weekly(m, ctx):
-    """The weekly summary of its first look (English, 2026-11-23), no key."""
-    return bool(FIRST_WEEKLY_TITLE.fullmatch(_report_title(m))) and key_of(m) is None
 
 
 Rule = namedtuple("Rule", "channel what match why kept_in")
@@ -157,9 +104,6 @@ RULES = (
          "posted through an incoming webhook, never edited when it resolved; "
          "Alertmanager now posts with the bot and edits its message in place",
          "by hand only (an integration's): the admin who deletes it decides"),
-    Rule("admin", "a ban notice", _old_ban_notice,
-         "the old format, its list cut; the kept ban list and its thread hold every ban",
-         "the kept ban list and its thread (cluster_bot.bans)"),
     Rule("announce", "a notice", _integration_notice,
          "posted by an integration, not the bot; the notices round keeps the bot's own posts",
          "the notice page on the docs site and its git history"),
@@ -173,17 +117,7 @@ RULES = (
 # restore` posts it back.
 Clearance = namedtuple("Clearance", "channel what match through word")
 CLEARED_KEPT_IN = "the delete log, whole (cluster-bot restore posts it back)"
-CLEARANCES = (
-    Clearance("status", "an hourly GPU report", _hourly_gpu_report, "2026-11-28",
-              "the hourly posts of before the day's one message (decision 12): approved "
-              "2026-11-30, confirmed 2026-12-01"),
-    Clearance("status", "a disk report of the old look", _old_disk_report, "2026-11-26",
-              "the disk reports of 2026-11-26 and before, for a tidy channel: approved 2026-12-01; "
-              "those of 2026-11-27 on are kept"),
-    Clearance("status", "the weekly summary's first look", _first_weekly, "2026-11-23",
-              "the first weekly summary, in English and of no GPU-hours, which no restyle reads: "
-              "approved 2026-12-03"),
-)  # fmt: skip
+CLEARANCES = ()
 
 
 def rule_of(role, m, ctx):

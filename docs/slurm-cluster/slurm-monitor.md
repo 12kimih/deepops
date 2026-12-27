@@ -328,7 +328,7 @@ sudo cp -a /var/tmp/qos-blocks/. <the volume deepops_prometheus_metrics>/
 
 Prometheus takes the blocks up within a few minutes and merges them with those of the
 same days, so they cannot be taken out again: read the text before. The days then show
-the QoS in every report, and `cluster-bot restyle` draws the messages posted before again.
+the QoS in every report drawn from then on.
 
 After a monitoring deploy, `scripts/validation/validate_monitoring.py --json` (from a
 checkout on any host that reaches Prometheus; read-only) must report `"ok": true`. It
@@ -1032,9 +1032,7 @@ whole days are "2026-12-21 ~ 2026-12-27";
 so a cancel at 01:00 told at 23:00 says "2026-12-08 01:00"; a maintenance notice adds the
 weekday);
 `tests/cluster-tools-lib/test_dates.py` fails on a date formatted anywhere else but
-what no message shows, each named there. `cluster-bot restyle` gives an earlier
-message's dates their year (the weekly period, the disk card's last report) and a time to
-come that fell on the next day its date (from the message's own time).
+what no message shows, each named there.
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and any GPU it holds stayed at or
@@ -1147,8 +1145,7 @@ the site's hosts ([below](#the-order-of-every-list)). Where several hosts share 
 the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when
 it is gone. A source that does not answer is
 named in the message and stops no other. The status channel then shows only these site
-messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
-day again.
+messages.
 
 Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Daily
 storage usage"), one message a day kept as `disk-day <date>` (a second run that day draws it

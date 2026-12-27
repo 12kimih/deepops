@@ -1,6 +1,6 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
-use ct_queue::quota::{ANY, Renamed};
+use ct_queue::quota::ANY;
 use ct_site::Site;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::Once;
@@ -131,7 +131,6 @@ pub fn person_limits(
 }
 
 fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
-    let jobs = Renamed::of(rules).jobs(jobs);
     let holds = |job: &&Json| {
         job.get("user_name").text() == who && JobState::of(job.get("job_state")).holds()
     };
