@@ -14,7 +14,7 @@ _preflight_port_components:
   - log_search
   - nginx_docker_cache
   - standalone_container_registry
-_preflight_recorded: "{{ ((ansible_facts.ansible_local | default({})).deepops_components | default({})).components | default({}) }}"
+_preflight_recorded: "{{ component_record_read.components | default({}) }}"
 _preflight_new: >-
   {{ deepops_components | dict2items | selectattr('value', 'equalto', 'present') | map(attribute='key')
      | select('in', _preflight_port_components) | reject('in', _preflight_recorded) | list }}

@@ -3,6 +3,11 @@
 # and before any of them changes: a first deploy found these one at a time, each up to an hour
 # in (2026-12-26). The role that needs each asks for it again where it uses it, as it may run
 # by itself; the rule is one (the filter and the module_utils both read).
+- name: Read which components this host has
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
 - name: Look at what the deploy meets on this host
   host_look:
     ports: "{{ _preflight_ports.values() | flatten | map('int') | select('>', 0) | unique | list }}"

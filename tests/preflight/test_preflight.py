@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
 import plugin_modules  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import load, role_defaults  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 pre = plugin_modules.load("roles/preflight/filter_plugins/preflight.py", "preflight_filter")
@@ -114,6 +114,24 @@ class FirstPlay(unittest.TestCase):
         with_port = {c for c in role_defaults("service_ports_defaults")["service_ports"]
                      if (registry[c] or {}).get("role", c) in starts}  # fmt: skip
         self.assertEqual(set(load("roles/preflight/vars/main.yml")["_preflight_port_components"]), with_port)
+
+    def test_a_port_is_asked_of_no_component_the_host_has(self):
+        """The record was read from the facts, whose copy names no component: every service of
+        the host was new to it, and Docker's own process on the registry cache's published
+        port a stranger's (2026-12-28)."""
+        settings = load("roles/preflight/vars/main.yml")
+        values = {
+            **settings,
+            "deepops_components": {"grafana": "present", "log_search": "present", "thanos": "absent"},
+        }
+        for record, new in (({"components": {"grafana": {"state": "present"}}}, ["log_search"]),
+                            ({}, ["grafana", "log_search"])):  # fmt: skip
+            self.assertEqual(render("{{ _preflight_new }}", {**values, "component_record_read": record}), new)
+        names = [t["name"] for t in load("roles/preflight/tasks/main.yml")]
+        self.assertLess(
+            names.index("Read which components this host has"),
+            names.index("Look at what the deploy meets on this host"),
+        )
 
     def test_a_role_its_own_default_switches_on_is_known(self):
         """playbooks/nvidia-software/nvidia-ecc.yml runs its role by nvidia_ecc_mode, a default of

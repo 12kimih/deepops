@@ -32,7 +32,7 @@ spec.loader.exec_module(inventory_facts)
 # controller's) or a date command (the host's), the record roles/component_record's
 # tasks_from: read.
 STALE = re.compile(
-    r"ansible_facts(\.|\[.)date_time|ansible_date_time|ansible_local(\.|\[.)deepops_components"
+    r"ansible_facts(\.|\[.)date_time|ansible_date_time|ansible_local[^\n]{0,30}(\.|\[.)deepops_components"
     r"|ansible_facts\S*(\.|\[.)features\b"  # a network card's: never kept (inventory_facts.slim)
 )
 
