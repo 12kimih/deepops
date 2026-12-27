@@ -88,6 +88,28 @@ GATES = {
 }
 
 
+class Deployed(unittest.TestCase):
+    def test_a_cluster_deploy_runs_every_component_s_playbook(self):
+        """nfsd_usage's was run by none (to 2026-12-28): its switch on, a deploy of the whole
+        cluster installed nothing, and only the state it published called it missing."""
+        run = {p for deploy in repo_files.DEPLOYS for p in repo_files.imports(self.text, deploy)}
+        self.assertGreater(len(run), 50)
+        converge = re.compile(r"deepops_components\.(\w+) \| component_phase\(deepops_phase\)")
+        named = {
+            p: set(converge.findall(self.text(p))) for p in map(self.name, tracked("playbooks/**/*.yml"))
+        }
+        reached = set().union(*(named.get(p, set()) for p in run))
+        left = {n: p for p, names in named.items() for n in names - reached}
+        self.assertEqual(left, {}, "import it in the cluster's playbook, to install and to remove")
+
+    def name(self, path):
+        return str(path.relative_to(ROOT))
+
+    def text(self, name):
+        path = ROOT / name
+        return path.read_text() if path.is_file() and not name.startswith("submodules/") else None
+
+
 class Gates(unittest.TestCase):
     def test_every_switch_gate_is_classified_and_the_list_only_shrinks(self):
         defaults = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())

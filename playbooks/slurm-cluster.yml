@@ -383,6 +383,13 @@
   tags:
     - fs-usage
 
+- name: Count what each NFS server does for each client and person
+  import_playbook: slurm-cluster/nfsd-usage.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - nfsd-usage
+
 - name: Report the facts of each host its alerts state
   import_playbook: slurm-cluster/host-evidence.yml
   vars:
@@ -776,6 +783,13 @@
     deepops_phase: remove
   tags:
     - fs-usage
+
+- name: Remove the NFS servers' counters where they are no longer wanted
+  import_playbook: slurm-cluster/nfsd-usage.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - nfsd-usage
 
 - name: Remove the host evidence where it is no longer wanted
   import_playbook: slurm-cluster/host-evidence.yml
