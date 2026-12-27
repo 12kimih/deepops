@@ -77,6 +77,7 @@ class AbsentPlay(unittest.TestCase):
         extra = {
             "host_baseline_absent_packages": list(absent),
             "host_baseline_protected_packages": list(protected),
+            "_host_baseline_purge_held_record": str(base / "held.json"),  # never this host's own
         }
         env = unrecorded.env(
             ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false",
@@ -108,6 +109,15 @@ class AbsentPlay(unittest.TestCase):
                 self.assertIn("deepops-gone deepops-gone-*", calls)  # the one read: dpkg-query
                 self.assertNotIn("apt-", calls)
                 self.assertNotIn("will lose", done.stdout)
+
+    def test_what_an_earlier_run_removed_is_no_change_of_this_one(self):
+        # Removed but not purged, on every converged run: a service that restarted by itself
+        # was told of as "After removing ..." (2026-12-27).
+        done, calls = self.run_absent(["deepops-gone"], dpkg="rc  deepops-gone\n")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn("Read the units the host keeps up before the change", done.stdout)
+        self.assertNotIn("Refuse a change that left a unit of the host down", done.stdout)
+        self.assertNotIn("apt-get", calls)
 
     def test_a_removal_taking_a_protected_package_is_refused_before_anything_goes(self):
         done, calls = self.run_absent(

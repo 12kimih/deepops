@@ -496,10 +496,13 @@
           loop: "{{ host_baseline_rpm_kept }}"
           when: ansible_facts.os_family == 'RedHat'
 
+        # Packages gone since an earlier run bring the hosts here too: where nothing was
+        # removed or purged, what restarted meanwhile did so by itself.
         - name: Refuse a removal that left a unit of the host down
           ansible.builtin.include_tasks: units_after.yml
           vars:
             host_baseline_units_change: "removing {{ (host_baseline_removal + host_baseline_removed_already) | join(', ') }}"
+          when: host_baseline_removal | length > 0 or (host_baseline_purge | default({})).purge | default([]) | length > 0
 
     # A preview removes nothing, so an install later in the run that needs the removal
     # (another driver's packages in the way) would fail its own preview: what the run
