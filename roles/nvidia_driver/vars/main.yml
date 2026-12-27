@@ -86,14 +86,25 @@ nvidia_driver_items: >-
         'file:' ~ nvidia_driver_archive_pin, 'file:/etc/apt/preferences.d/deepops-nvidia-driver',
         'unit:' ~ nvidia_driver_profiling_unit, 'file:/etc/systemd/system/' ~ nvidia_driver_profiling_unit,
         'file:' ~ nvidia_driver_profiling_command,
-        'file:' ~ nvidia_driver_fabricmanager_dropin, 'dir:' ~ nvidia_driver_fabricmanager_dropin | dirname] }}
+        'file:' ~ nvidia_driver_fabricmanager_dropin, 'dir:' ~ nvidia_driver_fabricmanager_dropin | dirname]
+     + (['package:nvlsm', 'file:/etc/modules-load.d/ib_umad.conf']
+        if nvidia_driver_fabricmanager | bool and nvidia_driver_nvlink_bridges | bool else []) }}
 
-# Fabric Manager's unit starts only where the driver lists an NVSwitch: NVIDIA's unit has
-# no such condition, and its program fails on a host with none (a node image's CPU nodes,
-# or GPUs without NVSwitches). The driver lists them once its module is loaded, which the
-# persistence daemon does first.
+# Fabric Manager's unit starts only where there is an NVSwitch: NVIDIA's unit has no such
+# condition, and its program fails on a host with none (a node image's CPU nodes, or GPUs
+# without NVSwitches). The driver lists those through the third generation once its module
+# is loaded, which the persistence daemon does first; the fourth's are behind a Mellanox
+# bridge whose vital product data says SW_MNG (nvidia-fabricmanager-start.sh, precheck).
 nvidia_driver_fabricmanager_dropin: /etc/systemd/system/nvidia-fabricmanager.service.d/deepops-nvswitch.conf
 nvidia_driver_fabricmanager_nvswitches: /proc/driver/nvidia-nvswitch/devices
+# What Fabric Manager needs beside itself for the fourth generation's: the NVLink Subnet
+# Manager, the library it reads the management interface with, and ibstat, by which the
+# start script finds the port.
+nvidia_driver_nvlsm_packages: "{{ _nvidia_driver_nvlsm_packages[ansible_facts.os_family] }}"
+_nvidia_driver_nvlsm_packages:
+  # libnvsdm, by which DCGM reads these switches, only of the driver's own branch.
+  Debian: "{{ ['nvlsm', 'libibumad3', 'infiniband-diags'] + (['libnvsdm'] if nvidia_driver_install_method == 'nvidia_repo' else []) }}"
+  RedHat: [nvlsm, libibumad, infiniband-diags]
 
 # The grant of the performance counters (tasks/profiling.yml), and the first branch whose
 # driver has the capabilities it uses ("Starting with driver version R610").

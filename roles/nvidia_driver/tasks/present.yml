@@ -320,7 +320,30 @@
 
 # NVSwitch HGX baseboards require Fabric Manager, branch-matched to the driver.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
-- name: Start Fabric Manager only where the driver lists an NVSwitch
+# The fourth generation's (HGX B100, B200, B300) are run over the InfiniBand management
+# interface: the start script stops without ib_umad, without ibstat and without nvlsm.
+- name: Give Fabric Manager what the fourth generation's NVSwitches need
+  when:
+    - nvidia_driver_fabricmanager | bool
+    - nvidia_driver_nvlink_bridges | bool
+  block:
+    - name: Add the CUDA repository, which publishes the NVLink Subnet Manager
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: cuda
+
+    - name: Install the NVLink Subnet Manager
+      repo_package:
+        name: "{{ nvidia_driver_nvlsm_packages }}"
+        state: present
+
+    - name: Load the InfiniBand management interface
+      ansible.builtin.include_role:
+        name: kernel_modules
+      vars:
+        kernel_modules: [ib_umad]
+
+- name: Start Fabric Manager only where the host has an NVSwitch
   systemd_dropin:
     path: "{{ nvidia_driver_fabricmanager_dropin }}"
     content: "{{ lookup('ansible.builtin.template', 'fabricmanager-nvswitch.conf.j2') }}"

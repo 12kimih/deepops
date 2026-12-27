@@ -1,18 +1,26 @@
 #!/bin/bash
-# {"count": N, "device_ids": ["0x2330", ...], "nvswitches": M}: the NVIDIA GPUs on this
+# {"count": N, "device_ids": ["0x2330", ...], "nvswitches": M, "nvlink_bridges": B}: the
+# NVIDIA GPUs on this
 # host's PCI buses (display controllers, VGA or 3D, of vendor 0x10de), whether or not a
 # driver has them, with each one's PCI device ID (it tells the GPU generation before a
-# driver answers), and its NVSwitches (bridges, class 0x0680, of the same vendor), which
-# need Fabric Manager. Read from sysfs, so the output is JSON on any host: lspci missing once
+# driver answers), and what needs Fabric Manager: its NVSwitches (bridges, class 0x0680, of
+# the same vendor) through the third generation, and for the fourth (HGX B100, B200, B300),
+# whose switches are on no PCI bus, the ConnectX bridges that lead to them: Mellanox
+# devices whose vital product data says SW_MNG, as NVIDIA's own start script tells them
+# (nvidia-fabricmanager-start.sh). Read from sysfs, so the output is JSON on any host: lspci missing once
 # made it a sentence Ansible could not load.
 # SYSFS_PCI is the device directory, for the tests.
 count=0
 nvswitches=0
+bridges=0
 ids=""
 for dev in "${SYSFS_PCI:-/sys/bus/pci/devices}"/*; do
     read -r vendor <"$dev/vendor" 2>/dev/null || continue
     read -r class <"$dev/class" 2>/dev/null || continue
     read -r device <"$dev/device" 2>/dev/null || continue
+    if [ "$vendor" = 0x15b3 ] && grep -qs SW_MNG "$dev/vpd"; then
+        bridges=$((bridges + 1))
+    fi
     [ "$vendor" = 0x10de ] || continue
     case "$class" in
         0x0300* | 0x0302*)
@@ -22,4 +30,5 @@ for dev in "${SYSFS_PCI:-/sys/bus/pci/devices}"/*; do
         0x0680*) nvswitches=$((nvswitches + 1)) ;;
     esac
 done
-printf '{"count": %d, "device_ids": [%s], "nvswitches": %d}\n' "$count" "$ids" "$nvswitches"
+printf '{"count": %d, "device_ids": [%s], "nvswitches": %d, "nvlink_bridges": %d}\n' \
+    "$count" "$ids" "$nvswitches" "$bridges"

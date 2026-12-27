@@ -1,4 +1,7 @@
 # {{ ansible_managed }} (roles/nvidia_driver)
 [Unit]
 After=nvidia-persistenced.service
-ConditionDirectoryNotEmpty={{ nvidia_driver_fabricmanager_nvswitches }}
+
+[Service]
+# 1 where the host has no NVSwitch: systemd then leaves the unit unstarted, no failure.
+ExecCondition=/bin/sh -c 'ls {{ nvidia_driver_fabricmanager_nvswitches }} 2>/dev/null | grep -q . || grep -qs SW_MNG /sys/bus/pci/drivers/mlx5_core/*/vpd'

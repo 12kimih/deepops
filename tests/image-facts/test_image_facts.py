@@ -72,14 +72,19 @@ class NodesHardware(unittest.TestCase):
         hardware = components.nodes_hardware({
             "n1": {"gpus": {"count": 8, "device_ids": ["0x2330"], "nvswitches": 4}, "bmc": {"present": True},
                    "infiniband": {"present": False}},
-            "n2": {"gpus": {"count": 4, "device_ids": ["0x2330", "0x1db6"]}, "bmc": {"present": False},
+            "n2": {"gpus": {"count": 4, "device_ids": ["0x2330", "0x1db6"], "nvlink_bridges": 2}, "bmc": {"present": False},
                    "infiniband": {"present": True}},
             "n3": {"gpus": {"count": 0, "device_ids": []}, "bmc": {}, "infiniband": {}},
         })  # fmt: skip
         self.assertEqual(
             hardware,
             {
-                "gpus": {"count": 8, "device_ids": ["0x2330", "0x1db6"], "nvswitches": 4},
+                "gpus": {
+                    "count": 8,
+                    "device_ids": ["0x2330", "0x1db6"],
+                    "nvswitches": 4,
+                    "nvlink_bridges": 2,
+                },
                 "bmc": {"present": True},
                 "infiniband": {"present": True},
             },
@@ -89,7 +94,7 @@ class NodesHardware(unittest.TestCase):
         self.assertEqual(
             components.nodes_hardware({}),
             {
-                "gpus": {"count": 0, "device_ids": [], "nvswitches": 0},
+                "gpus": {"count": 0, "device_ids": [], "nvswitches": 0, "nvlink_bridges": 0},
                 "bmc": {"present": False},
                 "infiniband": {"present": False},
             },

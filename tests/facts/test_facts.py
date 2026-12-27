@@ -56,12 +56,41 @@ class Gpus(unittest.TestCase):
                 },
             )
             self.assertEqual(
-                fact("gpus", SYSFS_PCI=tmp), {"count": 2, "device_ids": ["0x1db4", "0x2330"], "nvswitches": 1}
+                fact("gpus", SYSFS_PCI=tmp),
+                {"count": 2, "device_ids": ["0x1db4", "0x2330"], "nvswitches": 1, "nvlink_bridges": 0},
+            )
+
+    def test_a_fourth_generation_nvswitch_is_told_by_its_bridge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(
+                tmp,
+                {
+                    # An HGX B200's bridge to its NVSwitches, and the host's own adapters: one
+                    # whose vital product data says nothing of them, one with none to read.
+                    "0000:05:00.0/vendor": "0x15b3",
+                    "0000:05:00.0/class": "0x020700",
+                    "0000:05:00.0/device": "0x1021",
+                    "0000:05:00.0/vpd": "NVIDIA ConnectX-7\0V3SW_MNG\0",
+                    "0000:06:00.0/vendor": "0x15b3",
+                    "0000:06:00.0/class": "0x020700",
+                    "0000:06:00.0/device": "0x1021",
+                    "0000:06:00.0/vpd": "NVIDIA ConnectX-7\0",
+                    "0000:07:00.0/vendor": "0x15b3",
+                    "0000:07:00.0/class": "0x020000",
+                    "0000:07:00.0/device": "0x1021",
+                },
+            )
+            self.assertEqual(
+                fact("gpus", SYSFS_PCI=tmp),
+                {"count": 0, "device_ids": [], "nvswitches": 0, "nvlink_bridges": 1},
             )
 
     def test_no_pci_devices_is_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(fact("gpus", SYSFS_PCI=tmp), {"count": 0, "device_ids": [], "nvswitches": 0})
+            self.assertEqual(
+                fact("gpus", SYSFS_PCI=tmp),
+                {"count": 0, "device_ids": [], "nvswitches": 0, "nvlink_bridges": 0},
+            )
 
 
 class Bmc(unittest.TestCase):

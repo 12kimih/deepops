@@ -106,8 +106,8 @@ def nodes_hardware(nodes):
     """The hardware facts (HARDWARE's) of an image that NODES boot ({node: its
     ansible_local}): what any of them has, so a component one of them needs is in the
     image (roles/facts). GPUs: the most any node has, and every PCI device ID among
-    them (the driver's generation check reads them), the most NVSwitches any node has
-    (Fabric Manager); a BMC, and an InfiniBand adapter, where any node has one. A node
+    them (the driver's generation check reads them), the most NVSwitches, and bridges to
+    them, any node has (Fabric Manager); a BMC, and an InfiniBand adapter, where any node has one. A node
     whose facts lack one (hardware_known) is refused: what it has is not known."""
     unknown = sorted(str(name) for name, n in (nodes or {}).items() if not hardware_known(n))
     if unknown:
@@ -127,6 +127,7 @@ def nodes_hardware(nodes):
             "count": max([int(g.get("count") or 0) for g in gpus] or [0]),
             "device_ids": ids,
             "nvswitches": max([int(g.get("nvswitches") or 0) for g in gpus] or [0]),
+            "nvlink_bridges": max([int(g.get("nvlink_bridges") or 0) for g in gpus] or [0]),
         },
         "bmc": {"present": any((n.get("bmc") or {}).get("present") is True for n in locals_)},
         "infiniband": {"present": any((n.get("infiniband") or {}).get("present") is True for n in locals_)},
