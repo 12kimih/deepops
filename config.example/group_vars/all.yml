@@ -242,6 +242,9 @@
 # Default: every shell people.yml gives an active person, and bash.
 #login_shells: "{{ (['bash'] + people | people_shells(people_default_shell) | map('basename') | list) | unique | list }}"
 
+# What reads a disk's own health, on every host but a virtual machine; [] installs neither
+# Playbook: software
+#software_disk_tools: [smartmontools, nvme-cli]
 # Extra software to install (removal: HOST BASELINE below)
 # Playbook: software
 #software_extra_packages:  # example

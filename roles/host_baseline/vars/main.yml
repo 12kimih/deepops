@@ -42,11 +42,11 @@ _host_baseline_dnf_copy: >-
   conf="$1/dnf.conf" && shift &&
   { [ $# -eq 0 ] || dnf -q -c "$conf" --disablerepo='*' mark install "$@"; }
 # What claims a package installed by name (tasks_from manual_packages): the site's keep
-# list, the packages the site declares installed (software_extra_packages,
+# list, the packages declared installed (software_declared_packages,
 # playbooks/generic/software.yml: one list, never restated in the keep list), what a
 # removal may never take, and every package a component records.
 _host_baseline_manual_claimed: >-
-  {{ host_baseline_manual_packages_keep + (software_extra_packages | default([]))
+  {{ host_baseline_manual_packages_keep + software_declared_packages
      + host_baseline_protected_packages + _host_baseline_recorded }}
 # What tasks_from manual_packages marked automatic (marked: only these are ever removed
 # by it; a package apt marked automatic itself is not its business) and what was

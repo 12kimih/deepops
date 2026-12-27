@@ -12,6 +12,12 @@
 # is read with a default for those.
 cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
 
+# Every package playbooks/generic/software.yml installs from a repository, for it and for
+# what keeps a declared package from a removal (roles/host_baseline): derived, never set.
+software_declared_packages: >-
+  {{ ((software_disk_tools if ansible_facts.virtualization_role | default('') != 'guest' or deepops_image_build | bool
+       else []) + software_extra_packages) | unique }}
+
 # What this host keeps for its system ({cpus, memory, disk}): deepops' figures under the
 # site's where people log in and work (a login node or a standalone server), else nothing.
 # cpus auto: every thread of the cores a Slurm node of so many keeps

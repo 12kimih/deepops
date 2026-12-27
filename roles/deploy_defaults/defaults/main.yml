@@ -616,8 +616,13 @@ validation_small_container: "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e31
 # resets with gpu_clock_reset: true
 gpu_clock_lock: ""
 gpu_clock_reset: false
-# Packages playbooks/generic/software.yml adds on every host, without their
-# recommendations (each one wanted is listed too)
+# What reads a disk's own health (smartctl, nvme), which the disk alerts tell an
+# administrator to run: the commands alone, on every host but a virtual machine, which has
+# no disk of its own. smartmontools' daemon is masked: it mails root, and the alerts are
+# Prometheus's. [] installs neither.
+software_disk_tools: [smartmontools, nvme-cli]
+# Packages playbooks/generic/software.yml adds on every host besides those, without
+# their recommendations (each one wanted is listed too)
 software_extra_packages: []
 # Package repositories those packages come from beyond the distribution's, per host, each as
 # roles/package_repos takes one (tasks/repo.yml: name, uris, the key's URL with its

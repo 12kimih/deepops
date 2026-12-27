@@ -28,7 +28,7 @@
   vars:
     _found: "{{ host_baseline_unsourced_found }}"
     _claimed: >-
-      {{ host_baseline_unsourced_packages_keep + (software_extra_packages | default([]))
+      {{ host_baseline_unsourced_packages_keep + software_declared_packages
          + host_baseline_protected_packages + _host_baseline_recorded
          + (component_record_read | packages_named or [])
          + host_baseline_unsourced_base }}

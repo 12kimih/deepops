@@ -412,7 +412,25 @@ class ManualPackages(unittest.TestCase):
         claimed = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())[
             "_host_baseline_manual_claimed"
         ]
-        self.assertIn("software_extra_packages", claimed)
+        self.assertIn("software_declared_packages", claimed)
+
+    def test_every_host_with_disks_has_what_reads_their_health(self):
+        """The alert of a failing disk says to run smartctl, and neither node image had it (2026-12-28)."""
+        role = ROOT / "roles/deploy_defaults"
+        tools = yaml.safe_load((role / "defaults/main.yml").read_text())["software_disk_tools"]
+        declared = yaml.safe_load((role / "vars/main.yml").read_text())["software_declared_packages"]
+
+        def on(virtualization, image=False, tools=tools):
+            facts = {"virtualization_role": virtualization}
+            return render(declared, {"ansible_facts": facts, "deepops_image_build": image,
+                                     "software_disk_tools": tools, "software_extra_packages": ["tmux"]})  # fmt: skip
+
+        self.assertEqual(on("host"), ["smartmontools", "nvme-cli", "tmux"])
+        self.assertEqual(on("guest"), ["tmux"], "a virtual machine has no disk of its own")
+        self.assertEqual(
+            on("guest", image=True), on("host"), "an image is built for nodes, wherever it is built"
+        )
+        self.assertEqual(on("host", tools=[]), ["tmux"])
 
 
 class NeededPackagesStay(unittest.TestCase):

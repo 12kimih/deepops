@@ -23,23 +23,34 @@
     # Only what is declared: a package's recommendations come only when listed too.
     # ubuntu-server recommends snapd, needrestart and unattended-upgrades, which the site
     # removes (needrestart restarting nfs-server hung every node, 2026-11-18).
-    - name: Install extra packages
+    - name: Install the declared packages
       repo_package:
         use: apt
-        name: "{{ software_extra_packages }}"
+        name: "{{ software_declared_packages }}"
         state: present
         install_recommends: false
         update_cache: true
         cache_valid_time: 3600
-      when: software_extra_packages | length > 0 and ansible_facts.os_family == "Debian"
+      when: software_declared_packages | length > 0 and ansible_facts.os_family == "Debian"
 
-    - name: Install extra packages
+    - name: Install the declared packages
       repo_package:
         use: dnf
-        name: "{{ software_extra_packages }}"
+        name: "{{ software_declared_packages }}"
         state: present
         install_weak_deps: false
-      when: software_extra_packages | length > 0 and ansible_facts.os_family == "RedHat"
+      when: software_declared_packages | length > 0 and ansible_facts.os_family == "RedHat"
+
+    # Its unit has another name in each family, and either package starts it.
+    - name: Keep smartmontools' daemon off, its commands are what is wanted
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: masked
+      vars:
+        host_baseline_masked_owner: disk-tools
+        host_baseline_masked_units: >-
+          {{ [{'Debian': 'smartmontools.service', 'RedHat': 'smartd.service'}[ansible_facts.os_family]]
+             if 'smartmontools' in software_disk_tools else [] }}
 
     - name: Read each vendor package's checksum
       ansible.builtin.stat:
