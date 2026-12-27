@@ -258,7 +258,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 15 requirements |  |
-| enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other) |
+| enroot | enroot | `4.2.1` | 21 requirements |  |
 | fail2ban | fail2ban | `1.1.1` | 13 requirements |  |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |

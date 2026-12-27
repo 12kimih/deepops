@@ -58,6 +58,8 @@ _enroot_files: >-
   {{ enroot_packages | map('regex_replace', '$', '_' ~ enroot_version_string ~ '_' ~ _enroot_deb_arch ~ '.deb') | list
   if ansible_facts.os_family == 'Debian' else
   enroot_packages | map('regex_replace', '$', '-' ~ enroot_version_string ~ '.el8.' ~ ansible_facts.architecture ~ '.rpm') | list }}
+# The release's check of a host's prerequisites (tasks/check.yml).
+_enroot_check_file: "enroot-check_{{ enroot_version }}_{{ ansible_facts.architecture }}.run"
 # Per release file, as GitHub publishes for the release assets (roles/download); add
 # the new files when changing enroot_version.
 enroot_checksums:

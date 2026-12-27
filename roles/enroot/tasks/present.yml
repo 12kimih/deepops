@@ -57,6 +57,13 @@
 - name: Install enroot
   ansible.builtin.include_tasks: install.yml
 
+- name: Check the host against enroot's own list
+  ansible.builtin.include_tasks: check.yml
+  when:
+    - enroot_install is changed
+    - not deepops_containerized | bool
+    - not deepops_image_build | bool
+
 - name: Let enroot create user namespaces under AppArmor
   ansible.builtin.include_tasks: apparmor.yml
   when: _enroot_apparmor | bool

@@ -106,12 +106,10 @@ upstreams:
           parameter (assumption el-kernel-params), and the limits enroot needs are the
           sysctls of requirement namespaces. Earlier ones the role added come off.
       - id: check-tool
-        text: enroot-check --verify checks the host's prerequisites.
+        text: '"You can automatically check these by running the enroot-check bundle for a given release": --verify reads the kernel''s options and settings and ends 0 whatever it finds. The role runs the release''s own after each install of a release, and stops on a requirement that reads KO; one with words after it is an option.'
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/defaults/main.yml#enroot_checksums]
-        verdict: open
-        finding: containers E5
-        until: 2027-01-05
+        code: [roles/enroot/tasks/check.yml#Refuse a host enroot cannot run on]
+        verdict: conforms
       - id: conf-d
         text: enroot reads enroot.conf, then enroot.conf.d/*.conf.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md
