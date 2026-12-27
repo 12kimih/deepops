@@ -76,7 +76,6 @@ containerd_registries_mirrors:
         skip_verify: true
 
 # Use overlayfs snapshotter (kubespray default, works on ext4/xfs).
-# The previous "native" workaround for cri-tools #436/#710 is no longer needed.
 #containerd_snapshotter: "overlayfs"
 
 # Pull images with crictl rather than Kubespray's containerd default, nerdctl

@@ -606,7 +606,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # - root_squash: root on a client is nobody on the export, so one compromised node is
 #   not root over everyone's files. These trees are written as root only on the server
 #   itself (accounts, software installs), never through the mount.
-# - Every export is offered to nfs_export_clients (cluster_networks, group_vars/all.yml).
+# - Every export is offered to nfs_export_clients (cluster_trusted_sources, group_vars/all.yml).
 nfs_exports:
   - path: /home    # shared home dirs
     options: "rw,sync,root_squash,no_subtree_check"
@@ -794,9 +794,8 @@ hpcsdk_install_in_path: false
 # OpenMPI build                                                                #
 #                                                                              #
 # The openmpi.yml playbook will build a custom-configured OpenMPI based on the #
-# Slurm, PMIx, and hwloc on the cluster. In most cases you should be fine with #
-# using the OpenMPI provided in the HPC SDK, but if you need a custom build,   #
-# this can help you get started.
+# Slurm, PMIx, and hwloc on the cluster. The HPC SDK (slurm_install_hpcsdk)    #
+# brings an OpenMPI of its own.                                                #
 ################################################################################
 #slurm_cluster_install_openmpi: false
 #openmpi_version: 5.0.11

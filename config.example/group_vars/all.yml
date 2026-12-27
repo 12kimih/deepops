@@ -84,8 +84,8 @@
 
 # Egress policy (roles/egress_policy, docs/slurm-cluster/egress-policy.md): outside
 # the cluster, users reach web (TCP 80, 443) freely, every other TCP port (SSH among
-# them) through a limit on new connections, never TCP 25, and of UDP only NTP and their
-# host's resolver; the deployers (people.yml role deployer) and system accounts are
+# them) through a limit on new connections, never TCP 25, and of UDP only
+# egress_policy_allowed_udp_ports and their host's resolver; the deployers (people.yml role deployer) and system accounts are
 # exempt (egress_policy_exempt_uids). Switched on by slurm_enable_egress_policy.
 # audit lets everything through and counts what reject would refuse, per user,
 # protocol and port, to see whom the limits would stop before they do.
@@ -904,15 +904,8 @@ standalone_container_registry_cache_enable: true
 # mirror sets its own path with the same tag and digest (docs/airgap/ngc-ready.md).
 
 ################################################################################
-# Kubespray runtime defaults                                                   #
+# What the rules end                                                           #
 ################################################################################
-# Surface a few kubespray vars explicitly to avoid undefined-variable runtime
-# errors on some kubespray releases. These are the standard defaults; override
-# in your config/ if your cluster differs.
-dns_domain: cluster.local
-#is_fedora_coreos: false
-etcd_deployment_type: kubeadm
-
 # What the rules forbid is ended as it is found: a tunnel program, a
 # person's process on a GPU in no job, any process of a person in no job on a jobs-only
 # computing node, a container outside Slurm on a computing node, a job
