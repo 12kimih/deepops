@@ -25,6 +25,8 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst, title: "Node Profiles (default profile, precedence, negation, multiple profiles)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/network.rst, title: "Node Network (network devices, network tags)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst, title: "Images (OCI registry import, modifying images, building, excludes)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.3/internal/pkg/image/imprt.go, title: "wwctl image import (source; the same in v4.7.2)", read: 2026-12-27}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.3/internal/pkg/util/util.go, title: "BuildFsImage (source)", read: 2026-12-27}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/syncuser.rst, title: Syncuser, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst, title: "Overlays (structure, system and runtime, site and distribution overlays, permissions)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst, title: Overlay templates, read: 2026-12-10}
@@ -204,17 +206,22 @@ upstreams:
       - id: image-import
         text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, gives it the server''s accounts as --syncuser does (image-accounts), then builds it (Building Images; OpenHPC builds it in 5.7.2).'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
-        code: ["roles/warewulf/tasks/image.yml#Import each node set's image", "roles/warewulf/tasks/image.yml#Build each node set's image", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
+        code: ["roles/warewulf/tasks/image_bring.yml#Import it from the Warewulf project's own", "roles/warewulf/tasks/image_bring.yml#Build it for the nodes", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
         verdict: conforms
       - id: overlay-build
         text: '"Overlay autobuild has been broken at various times prior to v4.5.6; so it''s a reasonable practice to rebuild overlays manually after changes to the cluster": `wwctl overlay build`.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
         code: ["roles/warewulf/tasks/services.yml#Build the overlays"]
         verdict: conforms
+      - id: image-import-cut
+        text: 'An import makes chroots/<name>/rootfs first (os.MkdirAll), pulls the layers into the cache and unpacks in place: the directory is there before the image is, and stays as it is where the process is killed. It refuses a name whose directory exists unless --force, which removes the directory first. Since 4.7.3 a build writes beside the image file and renames it at its end (BuildFsImage).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.3/internal/pkg/image/imprt.go
+        code: ["roles/warewulf/tasks/image_bring.yml#Note that the image is under way", "roles/warewulf/tasks/image_bring.yml#Note that the image is whole", roles/warewulf/vars/main.yml#_warewulf_image_under_way]
+        verdict: conforms
       - id: image-accounts
         text: 'syncuser refuses a name only the image has on a number the server gives another ("syncuser cannot determine what name should be assigned"), and an import with --syncuser that stops there leaves the image, unsynced. It renumbers the image''s files with os.Chown and sets no mode, and chown(2) clears the setuid and setgid bits of an executable, for root too. The role imports without --syncuser and gives the image the server''s numbers by the image play''s steps, on a new image and at each close: the image''s own names move off the server''s numbers, `wwctl image syncuser --write`, then the bits rpm records for the packages'' files.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/image/syncuser.go
-        code: ["roles/warewulf/tasks/image_accounts.yml#Give the image the server's account numbers", "roles/warewulf/tasks/image_accounts.yml#Give the packages' programs the setuid and setgid bits a new owner took", roles/warewulf/vars/main.yml#_warewulf_package_modes, "roles/warewulf/tasks/image.yml#Give each new image the server's account numbers", "roles/warewulf/tasks/image_close_set.yml#Give the image the server's account numbers"]
+        code: ["roles/warewulf/tasks/image_accounts.yml#Give the image the server's account numbers", "roles/warewulf/tasks/image_accounts.yml#Give the packages' programs the setuid and setgid bits a new owner took", roles/warewulf/vars/main.yml#_warewulf_package_modes, "roles/warewulf/tasks/image_bring.yml#Give the new image the server's account numbers", "roles/warewulf/tasks/image_close_set.yml#Give the image the server's account numbers"]
         verdict: conforms
       - id: accounts-from-server
         text: '`wwctl image syncuser` "replace[s] /etc/passwd (or /etc/group) in the image with the equivalent file from the host while retaining names unique to the image", at import, exec, shell or build alone; the syncuser overlay "updates /etc/passwd and /etc/group to include all users on both the Warewulf server and from the image", the image''s lines first (passwd.ww, group.ww: UniqueField keeps the first), so the image''s copy as built wins for every name both have. The role''s runtime templates merge as syncuser.go does, the server''s file first, and the runtime overlay is fetched again while the nodes run; shadow and gshadow the same way where set, mode 0000.'

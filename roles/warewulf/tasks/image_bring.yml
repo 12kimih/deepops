@@ -1,0 +1,62 @@
+---
+# One node set's image (_warewulf_set_image_name): imported, given the server's accounts and
+# built. wwctl makes the image's directory first, downloads for as long as that takes and
+# unpacks in place, so the directory says nothing of a finished import: one cut short was
+# taken for whole, and where the cut fell in the unpacking its nodes would have booted a
+# system that lacks files. A note beside the image is there from before the import until the
+# build is done; an image with the note is imported again. An image without it that has a
+# system in it is the site's and stays.
+- name: Look for the image, for a run cut short and for its build
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _warewulf_image_rootfs }}/etc/os-release"
+    - "{{ _warewulf_image_under_way }}"
+    - "{{ _warewulf_image_built }}"
+  register: warewulf_image_there
+
+- name: Import the image
+  when: not warewulf_image_there.results[0].stat.exists or warewulf_image_there.results[1].stat.exists
+  block:
+    - name: Note that the image is under way
+      ansible.builtin.copy:
+        content: "imported, not built yet (roles/warewulf tasks/image_bring.yml)\n"
+        dest: "{{ _warewulf_image_under_way }}"
+        mode: "0644"
+
+    # --force: what is there of it (an empty directory, half a system) goes first. The
+    # downloaded layers are Warewulf's cache's, so a second import takes seconds.
+    - name: Import it from the Warewulf project's own
+      change_command:
+        argv:
+          - wwctl
+          - image
+          - import
+          - --force
+          - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
+          - "{{ _warewulf_set_image_name }}"
+
+# What an import with --syncuser does (OpenHPC 4.2.1 section 5.3), by the image play's own
+# steps: --syncuser stops at a name only the image has on a number of the server's, and
+# the image stays, unsynced, for the next run to take as imported.
+- name: Build the image
+  when: >-
+    not (warewulf_image_there.results[0].stat.exists and warewulf_image_there.results[2].stat.exists)
+    or warewulf_image_there.results[1].stat.exists
+  block:
+    - name: Give the new image the server's account numbers
+      ansible.builtin.include_tasks: image_accounts.yml
+      vars:
+        _warewulf_image_new: true
+      when: not ansible_check_mode  # a preview imported nothing
+
+    # wwctl builds beside the image it replaces and renames it (4.7.3), so a cut leaves the
+    # one before.
+    - name: Build it for the nodes
+      change_command:
+        argv: [wwctl, image, build, --force, "{{ _warewulf_set_image_name }}"]
+
+    - name: Note that the image is whole
+      ansible.builtin.file:
+        path: "{{ _warewulf_image_under_way }}"
+        state: absent

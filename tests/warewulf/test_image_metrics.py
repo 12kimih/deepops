@@ -46,9 +46,16 @@ class ImageMetricsTests(unittest.TestCase):
 basename "$(dirname "$2")" | sha256sum | cut -c1-16
 """
         self.digest.write_text(self.answers)
+        for image in ("nodes", "logins"):
+            self.whole(image)
         self.record("nodes", "aaaa")
         self.digest.chmod(self.digest.stat().st_mode | stat.S_IXUSR)
         self.textfile = self.dir / "prom/warewulf-images.prom"
+
+    def whole(self, image):
+        path = self.dir / "chroots" / image / "rootfs/etc/os-release"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("ID=rocky\n")
 
     def record(self, image, source):
         path = self.dir / "chroots" / image / "rootfs/etc/facts/record"
@@ -122,6 +129,26 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
         self.digest.write_text("#!/bin/sh\necho no\n")
         with mock.patch("sys.stderr"):
             self.assertEqual(self.run_once(), 1)
+
+    def test_an_image_that_is_not_whole_is_never_asked(self):
+        """2026-12-26: the registry named an image whose import took an hour, rpm --root made its
+        directory, and the import took that for the image."""
+        root = self.dir / "chroots/logins/rootfs"
+        (root / "etc/os-release").unlink()
+        (root / "etc").rmdir()
+        root.rmdir()
+        self.digest.write_text(self.answers + 'mkdir -p "$2/var/lib/rpm"\n')
+        self.assertEqual(self.run_once(), 0)
+        self.assertFalse(root.exists())
+        self.assertEqual(sorted(M.kept(str(self.textfile))), ["nodes"])
+        self.whole("logins")
+        note = self.dir / "chroots/logins.under-way"
+        note.touch()
+        self.run_once()
+        self.assertEqual(sorted(M.kept(str(self.textfile))), ["nodes"], "half of its files are there")
+        note.unlink()
+        self.run_once()
+        self.assertEqual(sorted(M.kept(str(self.textfile))), ["logins", "nodes"])
 
     def test_a_mount_under_the_root_is_an_open_image(self):
         info = self.dir / "mountinfo"

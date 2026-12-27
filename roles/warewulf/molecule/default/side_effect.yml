@@ -1,6 +1,7 @@
 ---
-# The nodes move to the image of the other release than the server's, whose OpenSSH wants
-# its host keys otherwise; then the component is removed.
+# An import cut short is made good; then the nodes move to the image of the other release
+# than the server's, whose OpenSSH wants its host keys otherwise; then the component is
+# removed.
 - name: Boot the nodes from the other release's image
   hosts: warewulf-server
   become: true
@@ -8,6 +9,7 @@
   environment:
     ANSIBLE_UNSAFE_WRITES: "1"
   vars:
+    _logins: "/var/lib/warewulf/chroots/{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}-logins"
     _other: "{{ 'rocky-10' if ansible_facts.distribution_major_version == '9' else 'rocky-9' }}"
   tasks:
     - name: Stop here on Ubuntu
@@ -17,7 +19,32 @@
     - name: Give each node its address on the server's network
       ansible.builtin.include_tasks: addresses.yml
 
-    - name: Include warewulf
+    - name: Leave the login hosts' image as a run cut short in its import does
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: "{{ item.state }}"
+        mode: "{{ '0644' if item.state == 'touch' else omit }}"
+      loop:
+        - {path: "{{ _logins }}.under-way", state: touch}
+        - {path: "{{ _logins }}/rootfs/etc/passwd", state: absent}
+        - {path: "{{ _logins }}/rootfs/usr/bin", state: absent}
+
+    - name: Run the role after it
+      ansible.builtin.include_role:
+        name: warewulf
+        public: true  # its include arguments read its own variables
+
+    - name: Look at the login hosts' image
+      ansible.builtin.stat:
+        path: "{{ _logins }}{{ item }}"
+      loop: [.under-way, /rootfs/etc/passwd, /rootfs/usr/bin/bash]
+      register: warewulf_logins
+
+    - name: Check that it was imported again, whole
+      ansible.builtin.assert:
+        that: warewulf_logins.results | map(attribute='stat.exists') | list == [false, true, true]
+
+    - name: Move the nodes to the other release's image
       ansible.builtin.include_role:
         name: warewulf
         public: true  # its include arguments read its own variables

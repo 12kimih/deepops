@@ -25,7 +25,7 @@ earlier build of it, or a package changed on it by hand: NodeImageNotBooted says
 the alerts that compare hosts leave it out until it boots the image
 (roles/prometheus/files/rules/os-updates.yml). An image whose record is older than the
 checkouts gives a node that reboots older code and config: NodeImageBehind. An image open for a build (anything
-mounted under its root: roles/warewulf image_open) keeps the series it had: a build
+mounted under its root: roles/warewulf image_open) or not whole (changing) keeps the series it had: a build
 changes it step by step, and its nodes are behind only once it is built; one first seen
 open has none yet. An image's root is CHROOT_DIR/<image>/rootfs (Warewulf's Images).
 Python 3.9 or newer, standard library only.
@@ -97,6 +97,17 @@ def mounted_under(root, mountinfo="/proc/self/mountinfo"):
     return False
 
 
+def changing(root):
+    """Whether the image at ROOT is no whole one now: open for a build, being brought (the note
+    beside it, roles/warewulf tasks/image_bring.yml) or not there. rpm --root makes the directory
+    it is asked about, which passed for the image it was to become (2026-12-26)."""
+    return (
+        not os.path.isfile(os.path.join(root, "etc/os-release"))
+        or os.path.exists(f"{os.path.dirname(root)}.under-way")
+        or mounted_under(root)
+    )
+
+
 def kept(path):
     """{image: digest} the textfile had."""
     try:
@@ -121,11 +132,11 @@ def kept_sources(path):
 
 def sources(by_node, metrics_command, chroot_dir, record, before):
     """{image: {(node, component): source}} of the images BY_NODE's nodes boot: read from
-    each image's record, or BEFORE's where the image is open; {} for one without a record."""
+    each image's record, or BEFORE's where the image is changing; {} for one without a record."""
     out = {}
     for image in sorted(set(by_node.values())):
         root = os.path.join(chroot_dir, image, "rootfs")
-        if mounted_under(root):
+        if changing(root):
             out[image] = before.get(image, {})
             continue
         out[image] = {}
@@ -142,11 +153,11 @@ def sources(by_node, metrics_command, chroot_dir, record, before):
 
 
 def digests(images, metrics_command, chroot_dir, before):
-    """{image: digest} of IMAGES: measured, or BEFORE's where the image is open."""
+    """{image: digest} of IMAGES: measured, or BEFORE's where the image is changing."""
     out = {}
     for image in sorted(images):
         root = os.path.join(chroot_dir, image, "rootfs")
-        if mounted_under(root):
+        if changing(root):
             if image in before:
                 out[image] = before[image]
             continue

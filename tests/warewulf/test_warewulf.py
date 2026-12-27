@@ -524,6 +524,98 @@ class NodeSets(unittest.TestCase):
         )
 
 
+# wwctl for one image: an import makes the directory, then stops there or half way through the
+# files where the test says so, as a run cut short does.
+WWCTL = """#!/bin/sh
+echo "$*" >> {log}
+root={chroots}/img/rootfs
+case "$1 $2" in
+"image import")
+    [ ! -d {chroots}/img ] || [ "$3" = --force ] || {{ echo "image name exists" >&2; exit 1; }}
+    rm -rf {chroots}/img; mkdir -p $root
+    [ "$CUT" != download ] || exit 1
+    mkdir $root/etc; for f in passwd group os-release; do echo root:x:0: > $root/etc/$f; done
+    [ "$CUT" != unpack ] || exit 1
+    touch $root/last ;;
+"image build") ls $root > {built} ;;
+esac
+"""
+BRING = """
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [{role}/defaults/main.yml, {role}/vars/main.yml]
+  tasks:
+    - ansible.builtin.include_tasks: {role}/tasks/image_bring.yml
+      vars:
+        _warewulf_set_image_name: img
+        warewulf_node_platform: rocky-9
+        warewulf_chroot_dir: {chroots}
+        _warewulf_image_built: {built}
+"""
+
+
+class ImageBrought(unittest.TestCase):
+    """An image is the site's once it was imported whole, given its accounts and built; what a run
+    cut short left is imported again (tasks/image_bring.yml, run with a wwctl of the test's)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.names = {n: self.dir / n for n in ("chroots", "log", "built")}
+        self.names["chroots"].mkdir()
+        (self.dir / "bin").mkdir()
+        for name, body in {"wwctl": WWCTL.format(**self.names), "chroot": "#!/bin/sh\n"}.items():
+            (self.dir / "bin" / name).write_text(body)
+            (self.dir / "bin" / name).chmod(0o755)
+        (self.dir / "play.yml").write_text(BRING.format(role=ROOT / "roles/warewulf", **self.names))
+
+    def bring(self, cut=""):
+        """(exit status, what wwctl was asked for) of one run."""
+        self.names["log"].write_text("")
+        env = unrecorded.env(
+            PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
+            CUT=cut,
+            ANSIBLE_CONFIG=str(ROOT / "ansible.cfg"),
+        )
+        done = subprocess.run([str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(self.dir / "play.yml")], cwd=ROOT,
+                              env=env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT)  # fmt: skip
+        self.said = done.stdout + done.stderr
+        return done.returncode, [" ".join(x.split()[:2]) for x in self.names["log"].read_text().splitlines()]
+
+    def test_what_a_cut_import_left_is_imported_again(self):
+        for cut in ("download", "unpack"):
+            with self.subTest(cut=cut):
+                self.assertNotEqual(self.bring(cut)[0], 0)
+                self.assertFalse(self.names["built"].exists(), "nothing for a node to boot")
+                rc, asked = self.bring()
+                self.assertEqual(
+                    (rc, asked), (0, ["image import", "image syncuser", "image build"]), self.said
+                )
+                self.assertEqual(self.names["built"].read_text().split(), ["etc", "last"], "the whole system")
+                self.assertEqual(self.bring(), (0, []), "the site's from then on")
+                self.names["built"].unlink()
+                shutil.rmtree(self.names["chroots"] / "img")
+
+    def test_a_directory_another_program_made_is_no_image(self):
+        (self.names["chroots"] / "img/rootfs/var/lib/rpm").mkdir(parents=True)
+        self.assertEqual(self.bring(), (0, ["image import", "image syncuser", "image build"]), self.said)
+
+    def test_the_sites_image_is_never_imported_again(self):
+        etc = self.names["chroots"] / "img/rootfs/etc"
+        etc.mkdir(parents=True)
+        for name in ("passwd", "group", "os-release"):
+            (etc / name).write_text("root:x:0:\n")
+        self.assertEqual(self.bring(), (0, ["image syncuser", "image build"]), "it lacks its build alone")
+
+    def test_the_registry_names_an_image_once_it_is_there(self):
+        tasks = yaml.safe_load((ROOT / "roles/warewulf/tasks/present.yml").read_text())
+        (block,) = [t["block"] for t in tasks if t["name"] == "Configure Warewulf"]
+        order = [t.get("ansible.builtin.include_tasks") for t in block]
+        self.assertLess(order.index("image.yml"), order.index("nodes_conf.yml"))
+
+
 class ImageClose(unittest.TestCase):
     """The close of the node images (tasks/image_close.yml) after the roles ran in them."""
 

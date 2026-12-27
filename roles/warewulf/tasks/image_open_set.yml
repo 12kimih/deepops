@@ -1,15 +1,16 @@
 ---
 # One node set's image (image_open.yml): _warewulf_set_image_name, booted by _warewulf_image_nodes.
-- name: Look for the image
+- name: Look for the image, and for an import that did not end
   ansible.builtin.stat:
-    path: "{{ _warewulf_image_rootfs }}/etc/os-release"
+    path: "{{ item }}"
+  loop: ["{{ _warewulf_image_rootfs }}/etc/os-release", "{{ _warewulf_image_under_way }}"]
   register: warewulf_image_root
 
 - name: Require an imported image
   ansible.builtin.assert:
-    that: warewulf_image_root.stat.exists
+    that: warewulf_image_root.results[0].stat.exists and not warewulf_image_root.results[1].stat.exists
     fail_msg: >-
-      No image {{ _warewulf_set_image_name }} under {{ warewulf_chroot_dir }}: the warewulf play
+      No whole image {{ _warewulf_set_image_name }} under {{ warewulf_chroot_dir }}: the warewulf play
       imports it (warewulf_node_platform), or name another with -e warewulf_image_name=<name>.
     quiet: true
 

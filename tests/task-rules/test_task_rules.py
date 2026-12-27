@@ -359,6 +359,7 @@ PACKAGE_DIRS = {
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",
     "/etc/rpm": "rpm", "/etc/tigervnc": "tigervncserver", "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
+    "/var/lib/warewulf/chroots": "warewulf",
 }  # fmt: skip
 
 # A backslash in a Python string literal that does not start a known escape. An octal

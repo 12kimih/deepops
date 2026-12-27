@@ -151,6 +151,11 @@
         group: root
         mode: "0644"
 
+    # Before the registry names it: a node that boots meanwhile gets the image it had, and
+    # whatever reads the registry finds each image it names whole. An import may take an hour.
+    - name: Import the node image
+      ansible.builtin.include_tasks: image.yml
+
     - name: Write the node registry
       ansible.builtin.include_tasks: nodes_conf.yml
 
@@ -179,9 +184,6 @@
 
     - name: Write the site overlays
       ansible.builtin.include_tasks: overlays.yml
-
-    - name: Import the node image
-      ansible.builtin.include_tasks: image.yml
 
     - name: Write the nodes' host key overlay
       ansible.builtin.include_tasks: host_keys.yml
