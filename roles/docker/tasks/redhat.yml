@@ -36,17 +36,10 @@
 # so dnf took the newest one's and that kernel with it: the host had no module for the kernel
 # it ran, and dockerd did not start until a reboot (2026-12-26). Named for the kernel the
 # host boots first, Docker's requirement is met by it.
-- name: Name the kernel this host boots
+- name: Install the extra modules of the kernel this host boots
   ansible.builtin.include_role:
     name: deepops_paths
-    tasks_from: kernel
-
-- name: Install the running kernel's extra modules (release 10 on)
-  repo_package:
-    use: dnf
-    name: ["kernel-modules-extra-{{ deepops_kernel }}", "kernel-modules-extra-matched-{{ deepops_kernel }}"]
-    state: present
-  when: ansible_facts.distribution_major_version is version('10', '>=')
+    tasks_from: kernel_modules_extra
 
 - name: Install Docker Engine + plugins
   repo_package:

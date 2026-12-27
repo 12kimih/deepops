@@ -1,0 +1,18 @@
+---
+# The netfilter modules container networks use (xt_addrtype, xt_comment, xt_conntrack,
+# nft_compat, ip_set), which the RHEL family keeps in kernel-modules-extra from its release
+# 10 on, for the kernel this host boots; dnf upgrade brings each later kernel its own. By
+# that kernel's name: kernel-modules-extra-matched alone brings none where the host has no
+# `kernel` package, whose dependency it switches on (Rocky Linux 10's cloud image has
+# kernel-core only), and the plain name brings the newest kernel's, with that kernel.
+- name: Name the kernel this host boots
+  ansible.builtin.include_tasks: kernel.yml
+
+- name: Install the extra modules of the kernel this host boots (release 10 on)
+  repo_package:
+    use: dnf
+    name: ["kernel-modules-extra-{{ deepops_kernel }}", "kernel-modules-extra-matched-{{ deepops_kernel }}"]
+    state: present
+  when:
+    - ansible_facts.os_family == "RedHat"
+    - ansible_facts.distribution_major_version is version('10', '>=')

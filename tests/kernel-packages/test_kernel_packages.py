@@ -8,6 +8,7 @@ and the flavour comes from one filter (plugins/filter/kernel.py).
 """
 
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -25,6 +26,25 @@ spec.loader.exec_module(kernel)
 
 def pkgs(**versions):
     return {name.replace("_", "-"): [{"version": v}] for name, v in versions.items()}
+
+
+class ExtraModules(unittest.TestCase):
+    """kernel-modules-extra-matched brought no module on Rocky Linux 10's cloud image, which
+    has kernel-core and no `kernel`: kube-proxy never started (2026-12-28). The plain name
+    brings the newest kernel's, not the running one's."""
+
+    def test_they_are_named_for_a_kernel_everywhere(self):
+        unversioned = re.compile(r"kernel-modules-extra(?:-matched)?(?![\w-])")
+        found, seen = [], 0
+        for path in ansible_files():
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                if line.lstrip().startswith("#") or "kernel-modules-extra" not in line:
+                    continue
+                seen += 1
+                if unversioned.search(line):
+                    found.append(f"{path.relative_to(ROOT)}:{n}")
+        self.assertGreater(seen, 0)
+        self.assertEqual(found, [], "include deepops_paths' kernel_modules_extra")
 
 
 class Flavour(unittest.TestCase):
