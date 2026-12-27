@@ -13,17 +13,17 @@ upstreams:
     roles: [enroot]
     release_notes: https://github.com/NVIDIA/enroot/releases/tag/v4.2.1
     documents:
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: README, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: Usage, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: Standard hooks, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: "README, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: "Installation, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: "Requirements, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: "Configuration, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: "Usage, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: "Standard hooks, whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/conf/hooks/99-mellanox.sh, title: "99-mellanox.sh, the hook (MELLANOX_VISIBLE_DEVICES unset or none: nothing)", read: 2026-12-13}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md, title: enroot import, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md, title: enroot load, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/create.md, title: enroot create, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/start.md, title: enroot start, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md, title: "enroot import, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md, title: "enroot load, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/create.md, title: "enroot create, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/start.md, title: "enroot start, whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.postinst, title: +caps package scripts (deb), read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec, title: RPM spec, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.prerm, title: +caps package prerm (deb), read: 2026-12-10}
@@ -35,6 +35,13 @@ upstreams:
       - {url: https://docs.fedoraproject.org/en-US/epel/getting-started/, title: "Getting started with EPEL (EL10, EL9: CRB, then epel-release)", read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/bin/enroot-aufs2ovlfs.c, title: enroot-aufs2ovlfs source, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup (enroot paths), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/image-format.md, title: "Image format, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/bundle.md, title: "enroot bundle, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/batch.md, title: "enroot batch, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/exec.md, title: "enroot exec, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/export.md, title: "enroot export, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/list.md, title: "enroot list, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/remove.md, title: "enroot remove, whole", read: 2026-12-28}
     requirements:
       - id: runtime-deps
         text: 'Runtime dependencies ("From source", "Install the runtime dependencies"): Debian-based curl, gawk, jq, squashfs-tools, parallel; RHEL-based jq, squashfs-tools, parallel; optional on both fuse-overlayfs, libnvidia-container-tools, pigz, squashfuse.'
@@ -151,6 +158,11 @@ upstreams:
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
         code: [playbooks/container/enroot.yml]
         verdict: conforms
+      - id: vsyscall
+        text: '"In order to run containers with a glibc <= 2.13", vsyscall=emulate "(recommended)" or native on the kernel command line.'
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        verdict: not-applicable
+        reason: glibc 2.13 is of 2011, older than any image with CUDA; a site that runs one sets the kernel argument itself.
     assumptions:
       - id: apparmor-profile
         kind: config-path

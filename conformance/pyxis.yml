@@ -12,16 +12,18 @@ upstreams:
     roles: [pyxis]
     release_notes: https://github.com/NVIDIA/pyxis/releases/tag/v0.24.0
     documents:
-      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md, title: README, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md, title: "README, whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c, title: pyxis_slurmstepd.c source, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c, title: pyxis_slurmd.c source, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/enroot.c, title: enroot.c source, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/debian/control, title: Debian packaging control file, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Home.md, title: Pyxis wiki, Home, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md, title: Pyxis wiki, Installation, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Home.md, title: "Pyxis wiki, Home, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: "Pyxis wiki, Setup, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md, title: "Pyxis wiki, Installation, whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis.spec, title: RPM packaging spec file and the Makefile's rpm target, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Usage.md, title: Pyxis wiki, Usage, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Usage.md, title: "Pyxis wiki, Usage, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Frequently-asked-questions.md, title: "Pyxis wiki, Frequently asked questions, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Advanced-Topics.md, title: "Pyxis wiki, Advanced topics, whole", read: 2026-12-28}
     requirements:
       - id: built-for-slurm
         text: Pyxis is compiled against the exact Slurm release deployed; otherwise slurmd reports "Incompatible plugin version".

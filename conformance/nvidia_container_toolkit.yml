@@ -10,20 +10,18 @@ upstreams:
   - name: "NVIDIA Container Toolkit"
     pin: "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version"
     scheme: semver
-    version: "1.20.2-1"
+    version: "1.20.3-1"
     roles: [nvidia_container_toolkit]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
-    patches:
-      - {version: "1.20.3-1", notes: "https://github.com/NVIDIA/nvidia-container-toolkit/releases/tag/v1.20.3", read: 2026-12-24, note: "CDI fixes: containers in a user namespace start, nvidia-cdi-refresh with a non-zero NVreg_DeviceFileGID"}
     documents:
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (Prerequisites; With apt; With dnf; Configuring Docker; Rootless Mode; Configuring Podman)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit, whole", read: 2026-12-28}
       - {url: https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo, title: "The repository file the guide's dnf section installs (sections nvidia-container-toolkit and -experimental)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html, title: "Support for Container Device Interface (Automatic CDI Specification Generation; Known Limitations; Customizing and Managing the Automatic CDI Refresh Service; Manual CDI Specification Generation)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: Troubleshooting, read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html, title: "Release notes (1.20.2 back to 1.16.0)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html, title: Specialized configurations with Docker, read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: Platform Support, read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/arch-overview.html, title: "Architecture Overview (Components and Packages; Which Package to Use)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html, title: "Support for Container Device Interface, whole", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: "Troubleshooting, whole", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html, title: "Release notes, 1.20.3 back to 1.16.0", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html, title: "Specialized configurations with Docker, whole", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: "Platform Support, whole", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/arch-overview.html, title: "Architecture Overview, whole", read: 2026-12-28}
       - {url: https://github.com/NVIDIA/product-security/blob/main/2026/5850/5850.md, title: "Security Bulletin: NVIDIA Container Toolkit - June 2026 (CVE-2026-24260)", read: 2026-12-10}
       - {url: https://github.com/NVIDIA/product-security/blob/main/2025/5659/5659.md, title: "Security Bulletin: NVIDIA Container Toolkit - July 2025 (CVE-2025-23266, CVE-2025-23267)", read: 2026-12-10}
       - {url: https://github.com/NVIDIA/product-security/blob/main/2025/5616/5616.md, title: "Security Bulletin: NVIDIA Container Toolkit - February 2025 (CVE-2025-23359)", read: 2026-12-10}
@@ -59,7 +57,7 @@ upstreams:
           nvidia_container_toolkit_packages: {contains: [nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools, libnvidia-container1]}
         verdict: conforms
       - id: security-fixes
-        text: 'Each bulletin asks to "install the software update as described in the installation section": CVE-2024-0132 and -0133 fixed in 1.16.2, CVE-2024-0134 in 1.17.0, CVE-2024-0135 to -0137 in 1.17.1, CVE-2025-23359 in 1.17.4, CVE-2025-23266 and -23267 in 1.17.8, CVE-2026-24260 ("All versions up to and including 1.19.0") in 1.19.1. The pin is 1.20.2-1, the newest release; a pin older than 1.19.1 is refused.'
+        text: 'Each bulletin asks to "install the software update as described in the installation section": CVE-2024-0132 and -0133 fixed in 1.16.2, CVE-2024-0134 in 1.17.0, CVE-2024-0135 to -0137 in 1.17.1, CVE-2025-23359 in 1.17.4, CVE-2025-23266 and -23267 in 1.17.8, CVE-2026-24260 ("All versions up to and including 1.19.0") in 1.19.1. The pin is 1.20.3-1, the newest release; a pin older than 1.19.1 is refused.'
         source: https://github.com/NVIDIA/product-security/blob/main/2026/5850/5850.md
         code:
           - roles/nvidia_container_toolkit/vars/main.yml#nvidia_container_toolkit_min_version
@@ -124,6 +122,11 @@ upstreams:
         code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages]
         expect:
           nvidia_container_toolkit_packages: {excludes: [nvidia-docker2, nvidia-container-runtime]}
+        verdict: conforms
+      - id: userns-specification
+        text: '"Specifications generated by v1.20.2 prevent containers in a user namespace from starting" (1.20.3 mends it): rootless podman is such a container, so the pin is past 1.20.2, and nvidia-cdi-refresh writes the specification again when the package changes.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version, roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification after every package change]
         verdict: conforms
     assumptions:
       - id: cdi-units

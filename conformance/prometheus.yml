@@ -9,11 +9,17 @@ upstreams:
     roles: [prometheus]
     release_notes: https://github.com/prometheus/prometheus/releases
     documents:
-      - {url: https://prometheus.io/docs/operating/security/, title: Security model, read: 2026-12-15}
-      - {url: https://prometheus.io/docs/prometheus/3.17/storage/, title: Storage, read: 2026-12-15}
-      - {url: https://prometheus.io/docs/prometheus/3.17/configuration/configuration/, title: "Configuration (its v3.17.0 source read against v3.16.0: no change to a setting the role writes)", read: 2026-12-15}
+      - {url: https://prometheus.io/docs/operating/security/, title: "Security model, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/prometheus/3.17/storage/, title: "Storage, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/prometheus/3.17/configuration/configuration/, title: "Configuration, whole but for the service discoveries (the role writes static targets)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/metrics.html, title: "Slurm metrics guide (the current page, labelled 26.11)", read: 2026-12-06}
       - {url: https://github.com/prometheus/prometheus/blob/v3.17.0/docs/command-line/prometheus.md, title: "prometheus command-line flags (v3.17.0)", read: 2026-12-15}
+      - {url: https://prometheus.io/docs/prometheus/3.17/installation/, title: "Installation, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/prometheus/3.17/management_api/, title: "Management API, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/prometheus/3.17/configuration/https/, title: "HTTPS and authentication, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/prometheus/3.17/configuration/recording_rules/, title: "Defining recording rules, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/practices/rules/, title: "Recording rules, whole", read: 2026-12-28}
+      - {url: https://prometheus.io/docs/practices/alerting/, title: "Alerting, whole", read: 2026-12-28}
     requirements:
       - id: reload-sighup
         text: 'Reload by SIGHUP; "If the new configuration is not well-formed, the changes will not be applied", and the reload "will also reload any configured rule files".'
@@ -65,6 +71,16 @@ upstreams:
         text: The jobs-users-accts metrics set is unbounded (one series per user and account); it is not scraped, with the reason written.
         source: https://slurm.schedmd.com/metrics.html
         code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_metrics]
+        verdict: conforms
+      - id: named-volume
+        text: '"For production deployments it is highly recommended to use a named volume to ease managing the data on Prometheus upgrades", and "If you want to add extra command line parameters to the docker run command, you will need to re-add" the image''s own: the role mounts one and writes every argument.'
+        source: https://prometheus.io/docs/prometheus/3.17/installation/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus]
+        verdict: conforms
+      - id: metamonitoring
+        text: '"It is important to have confidence that monitoring is working. Accordingly, have alerts to ensure that Prometheus servers, Alertmanagers, PushGateways, and other monitoring infrastructure are available and running correctly", and a blackbox test of the whole path from outside: the Watchdog alert feeds a heartbeat check outside the cluster.'
+        source: https://prometheus.io/docs/practices/alerting/
+        code: [roles/prometheus/files/rules/monitoring.yml, roles/alertmanager/defaults/main.yml#alertmanager_heartbeat_url]
         verdict: conforms
     assumptions:
       - id: http-reload-needs-lifecycle

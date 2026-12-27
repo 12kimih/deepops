@@ -276,7 +276,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 15 requirements |  |
-| enroot | enroot | `4.2.1` | 21 requirements |  |
+| enroot | enroot | `4.2.1` | 22 requirements |  |
 | fail2ban | fail2ban | `1.1.1` | 13 requirements |  |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
@@ -343,7 +343,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia-network-operator | Network Operator chart | `26.10.1` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
 | nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
-| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
+| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.3-1` | 13 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements |  |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
@@ -364,7 +364,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
 | podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
 | podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements |  |
-| prometheus | Prometheus | `v3.17.0` | 10 requirements |  |
+| prometheus | Prometheus | `v3.17.0` | 12 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |
 | raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 8 requirements |  |
