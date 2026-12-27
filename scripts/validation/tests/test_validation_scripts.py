@@ -107,6 +107,13 @@ class TestK8sSmokeAskedFor(unittest.TestCase):
                 self.assertEqual(validate_k8s.main(), 0 if ok else 1)
                 said = json.loads(out.getvalue())
                 self.assertEqual((said["ok"], said["cuda_smoke_ran"]), (ok, False))
+                # What nobody looked at is said: without a GPU ok is of the cluster alone.
+                self.assertEqual(len(said["not_judged"]), 2)
+                self.assertIn("no node offers a GPU", said["not_judged"][0])
+
+    def test_with_a_gpu_and_its_smoke_pod_nothing_is_left(self):
+        seen = {"api_reachable": True, "gpus_allocatable": 8, "cuda_smoke_ran": True}
+        self.assertEqual(validate_k8s.not_judged(seen), [])
 
 
 class TestK8sParsers(unittest.TestCase):

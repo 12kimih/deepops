@@ -8,7 +8,9 @@ CUDA smoke pod that requests one GPU.
 
 The default output is one human-readable line per check. With ``--json`` the
 script prints a JSON object with stable field names so automation and AI
-agents can consume the result directly.
+agents can consume the result directly. ``not_judged`` names what no check
+looked at: on a cluster without a GPU, ``ok`` says nothing of the GPU stack's
+work.
 
 Exit codes: 0 = all checks passed, 1 = one or more checks failed,
 2 = usage or environment error (kubectl not found).
@@ -150,6 +152,21 @@ def run_cuda_smoke(result, image, timeout):
         )
 
 
+def not_judged(result):
+    """What this run says nothing of, each in words."""
+    if not result["api_reachable"]:
+        return ["everything behind the API, which did not answer"]
+    left = []
+    if result["gpus_allocatable"] == 0:
+        left.append(
+            "the GPU stack's work (driver, device plugin, feature discovery, MIG, GPU metrics, sharing): "
+            "no node offers a GPU, so its pods running says only that they are installed"
+        )
+    if not result["cuda_smoke_ran"]:
+        left.append("whether a pod runs CUDA on a GPU: no smoke pod ran (--cuda-smoke)")
+    return left
+
+
 def main():
     parser = argparse.ArgumentParser(description="Validate a DeepOps Kubernetes GPU deployment.")
     parser.add_argument("--json", action="store_true", help="emit one JSON object")
@@ -192,6 +209,7 @@ def main():
         "cuda_smoke_ran": False,
         "cuda_smoke_ok": False,
         "cuda_smoke_gpus": 0,
+        "not_judged": [],
         "failures": [],
     }
 
@@ -256,6 +274,7 @@ def main():
         elif args.allow_no_gpus:  # else said above
             result["failures"].append("no allocatable GPU, so the CUDA smoke pod asked for did not run")
 
+    result["not_judged"] = not_judged(result)
     result["ok"] = not result["failures"]
 
     if args.json:
@@ -273,6 +292,8 @@ def main():
             "cuda_smoke_gpus",
         ):
             print("%s=%s" % (key, result[key]))
+        for left in result["not_judged"]:
+            print("not judged: %s" % left)
         for failure in result["failures"]:
             print("FAIL: %s" % failure)
         print("ok=%s" % result["ok"])
