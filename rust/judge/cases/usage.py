@@ -7,6 +7,7 @@ import random
 import stub
 from cases import disk_report, idle, io_load, io_report, person_alerts, sq
 from judge import NOW, Case
+from person import rules_file
 
 DAY = 86400
 WHOLE = {
@@ -138,7 +139,7 @@ def configs(add, prom):
     ]
     for part in parts:
         add.both(f"without {part}", prom=prom, config={part: None})
-    nothing = dict.fromkeys(WHOLE) | {"prometheus_url": "", "queued": {}}
+    nothing = dict.fromkeys(WHOLE) | rules_file({"queued": {}})
     add.both("a cluster that runs no rule", config=nothing)
     add("submit, where no rule runs", "submit", config=nothing)
     add("submit, where no rule runs, as JSON", "submit", "--json", config=nothing)

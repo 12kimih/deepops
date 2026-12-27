@@ -243,7 +243,11 @@ def cases():
     return out
 
 
-FEWER = (49, 46, "a QoS renamed is known by its own name alone")
+FEWER = (
+    49,
+    45,
+    "a QoS renamed is known by its own name alone, and a limit of 0 is none before it is compared",
+)
 BREAKS = [
     ("qos", 'return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out', "return out"),
     ("qos", '" in jobs without GPUs" if cpu_key in pu["tres"] else ""', '""'),
@@ -264,7 +268,6 @@ BREAKS = [
     ("qos", "if mine_only and name not in mine:", "if mine_only and name not in granted:"),
     ("qos", "if not show_all and name not in granted:", "if name not in granted:"),
     ("qos", "min(filter(None, limits), default=None)", "max(filter(None, limits), default=None)"),
-    ("qos", "min(filter(None, limits), default=None)", "min((n for n in limits if n is not None), default=None)"),
     ("qos", "[wall] if over else [wall, max_time.get(p)]", "[wall, max_time.get(p)]"),
     ("qos", "(found or {wall or None: []}).items()", "found.items()"),
     ("qos", '(found or {wall or None: []}).items()', '(found or {None: []}).items()'),
