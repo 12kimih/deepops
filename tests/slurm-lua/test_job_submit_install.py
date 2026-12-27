@@ -109,17 +109,29 @@ class Load(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn(why, err)
 
+    def refused(self, d, changed):
+        """The exit status and output of the way back from a script slurmctld refused, which this
+        run wrote (CHANGED) or an earlier one."""
+        return role_tasks.run(
+            "roles/slurm/tasks/job_submit.yml", ["Put the script before it back", "Refuse a script slurmctld could not load"],
+            {"slurm_config_dir": d, "slurm_job_submit_before": {"content": "b2xkCg=="},
+             "slurm_job_submit_rendered": {"changed": changed}, "slurm_job_submit_copied": {"changed": False},
+             "slurm_job_submit_logged": {"stdout_lines": ["error: x, using previous script"]}},
+        )  # fmt: skip
+
     def test_one_slurmctld_refused_is_taken_back(self):
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "job_submit.lua").write_text("new\n")
-            code, out = role_tasks.run(
-                "roles/slurm/tasks/job_submit.yml", ["Put the script before it back", "Refuse a script slurmctld could not load"],
-                {"slurm_config_dir": d, "slurm_job_submit_before": {"content": "b2xkCg=="},
-                 "slurm_job_submit_logged": {"stdout_lines": ["error: x, using previous script"]}},
-            )  # fmt: skip
-            self.assertNotEqual(code, 0)
-            self.assertIn("using previous script", out)
-            self.assertEqual((Path(d) / "job_submit.lua").read_text(), "old\n")
+        # What was read before is the script before it only where this run wrote the refused one.
+        for changed, left, said in (
+            (True, "old\n", "is back"),
+            (False, "new\n", "an earlier run wrote this one"),
+        ):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as d:
+                (Path(d) / "job_submit.lua").write_text("new\n")
+                code, out = self.refused(d, changed)
+                self.assertNotEqual(code, 0)
+                self.assertIn("using previous script", out)
+                self.assertIn(said, " ".join(out.split()))
+                self.assertEqual((Path(d) / "job_submit.lua").read_text(), left)
 
 
 class RotatedLog(unittest.TestCase):

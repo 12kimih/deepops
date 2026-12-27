@@ -33,11 +33,19 @@
     mode: "0644"
   register: login_private_dirs_tmpfiles
 
+- name: Look for the instance directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ login_private_dirs_parents }}"
+  register: login_private_dirs_parent_found
+
 # --create alone: it makes the directories and sets their mode, and removes nothing.
 - name: Create the instance directories
   change_command:
     argv: [systemd-tmpfiles, --create, "{{ login_private_dirs_tmpfiles_file }}"]
-  when: login_private_dirs_tmpfiles is changed
+  when: >-
+    login_private_dirs_tmpfiles is changed
+    or login_private_dirs_parent_found.results | map(attribute='stat.mode', default='none') | unique != ['0000']
 
 - name: Read the instance directories
   ansible.builtin.stat:

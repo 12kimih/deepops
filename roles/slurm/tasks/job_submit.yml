@@ -134,10 +134,11 @@
       register: slurm_job_submit_copied
       when: slurm_job_submit_template is not match('.*[.]j2$')
 
-    # No log yet: no slurmctld has run here, and the first one reads the new file.
+    # No log yet: no slurmctld has run here, and the first one reads the new file. Asked at
+    # every run: slurmctld tries a script it could not load again at each submission and says
+    # so each time, so one an earlier run wrote and did not see refused shows as well.
     - name: Check slurmctld took the new script
       when:
-        - slurm_job_submit_rendered is changed or slurm_job_submit_copied is changed
         - slurm_job_submit_log.stat.exists
         - not ansible_check_mode
       block:
@@ -146,7 +147,7 @@
         # (The script is newer than slurmctld's last load only once it changed.)
         - name: Make slurmctld read it
           ansible.builtin.command:
-            argv: ["{{ slurm_install_prefix }}/bin/sbatch", --test-only, --time=1, --wrap=true]
+            argv: [timeout, "60", "{{ slurm_install_prefix }}/bin/sbatch", --test-only, --time=1, --wrap=true]
           changed_when: false
           failed_when: false
 
@@ -177,17 +178,22 @@
     # before it to go on with.
     - name: Take back a script slurmctld could not load
       when: slurm_job_submit_logged.stdout | default('') is search('using previous script')
+      vars:
+        # Read before this run's write; unchanged, it is the refused one itself.
+        _slurm_job_submit_kept: >-
+          {{ slurm_job_submit_before.content is defined
+             and (slurm_job_submit_rendered is changed or slurm_job_submit_copied is changed) }}
       block:
         - name: Put the script before it back
           ansible.builtin.copy:
             content: "{{ slurm_job_submit_before.content | b64decode }}"
             dest: "{{ slurm_config_dir }}/job_submit.lua"
             mode: "0644"
-          when: slurm_job_submit_before.content is defined
+          when: _slurm_job_submit_kept | bool
 
         - name: Refuse a script slurmctld could not load
           ansible.builtin.fail:
             msg: >-
               slurmctld goes on with the submit policy it had, whose file is
-              {{ 'back' if slurm_job_submit_before.content is defined else 'not known' }}:
+              {{ 'back' if _slurm_job_submit_kept | bool else 'not known (an earlier run wrote this one)' }}:
               {{ slurm_job_submit_logged.stdout_lines | select('search', 'using previous script') | join('; ') }}

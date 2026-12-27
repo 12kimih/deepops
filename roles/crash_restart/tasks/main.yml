@@ -87,16 +87,15 @@
       # Managed by roles/crash_restart (systemd-system.conf(5)).
       [Manager]
       RuntimeWatchdogSec={{ crash_restart_watchdog }}
-  register: crash_restart_manager
   tags: [crash_restart]
 
 # A reload reads system.conf again and sets the watchdog by it (systemd 252 to 257,
-# src/core/main.c, MANAGER_RELOAD: parse_configuration, set_manager_settings).
+# src/core/main.c, MANAGER_RELOAD: parse_configuration, set_manager_settings). Due by
+# systemd's own account, so a file an earlier run wrote and did not reload counts.
 - name: Start keeping it
   systemd_unit:
     daemon_reload: due
   when:
-    - crash_restart_manager is changed
     - not deepops_containerized | bool
     - not deepops_image_build | bool
   tags: [crash_restart]

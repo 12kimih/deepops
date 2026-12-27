@@ -95,7 +95,9 @@
 
 # Only where the distribution confines sssd (vars/main.yml says why). The profile is
 # loaded again at once when AppArmor is on, so the audit lines stop without a reboot;
-# the parser reads the whole profile then and fails the task on a line it cannot.
+# the parser reads the whole profile then and fails the task on a line it cannot. A note keeps
+# what was last loaded, so lines an earlier run wrote and did not load are loaded too (the
+# kernel's own time of a profile stays where the same one is loaded again).
 - name: Look for sssd's AppArmor profile
   ansible.builtin.stat:
     path: "{{ item }}"
@@ -114,12 +116,33 @@
   register: sssd_client_apparmor_rules
   when: sssd_client_apparmor.results[0].stat.exists
 
+- name: Read the profile, the lines and what was last loaded of them
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: ["{{ _sssd_client_apparmor_profile }}", "{{ _sssd_client_apparmor_local }}", "{{ _sssd_client_apparmor_note }}"]
+  register: sssd_client_apparmor_read
+  failed_when: false  # none yet
+  when: sssd_client_apparmor.results | map(attribute='stat.exists') is all
+
 - name: Load sssd's AppArmor profile with it
-  change_command:
-    argv: [apparmor_parser, --replace, "{{ _sssd_client_apparmor_profile }}"]
   when:
-    - sssd_client_apparmor_rules is changed
-    - sssd_client_apparmor.results[1].stat.exists
+    - sssd_client_apparmor.results | map(attribute='stat.exists') is all
+    - sssd_client_apparmor_rules is changed or (_noted | b64decode | trim) != _digest
+  vars:
+    _digest: "{{ sssd_client_apparmor_read.results[:2] | map(attribute='content', default='') | join(' ') | hash('sha256') }}"
+    _noted: "{{ sssd_client_apparmor_read.results[2].content | default('') }}"
+  block:
+    - name: Load the profile
+      change_command:
+        argv: [apparmor_parser, --replace, "{{ _sssd_client_apparmor_profile }}"]
+
+    - name: Note what was loaded
+      ansible.builtin.copy:
+        content: "{{ _digest }}\n"
+        dest: "{{ _sssd_client_apparmor_note }}"
+        owner: root
+        group: root
+        mode: "0644"
 
 - name: Remove the name-service caches
   ansible.builtin.include_role:

@@ -72,7 +72,6 @@
         state: link
         force: true
       loop: "{{ coredump_limit_dropins }}"
-      register: coredump_limits_held
 
     # As the systemd package's own 10-coredump-debian.conf has them.
     - name: Set the logins' core size limit
@@ -91,7 +90,6 @@
     - name: Have the system manager read its limits again
       systemd_unit:
         daemon_reload: due
-      when: coredump_limits_held is changed
 
 - name: Apply the core pattern again after each package operation
   ansible.builtin.copy:
