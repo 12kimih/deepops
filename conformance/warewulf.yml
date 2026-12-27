@@ -65,6 +65,16 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/fstab/rootfs/etc/fstab.ww, title: "The fstab overlay's template (a node's resources fstab entries: spec, file, vfstype, mntops, freq, passno)", read: 2026-12-15}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst, title: "SELinux-enabled Images (tmpfs root, the image's /etc/sysconfig/selinux)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/init.d/90-selinux, title: "wwinit's SELinux prescript (selinux=0, a rootfs root, then load_policy and restorecon)", read: 2026-12-12}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/network.rst", title: "Network Planning", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/provisioning.rst", title: "Cluster Provisioning", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/feature-status.rst", title: "Feature Status", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/kernel.rst", title: "Image Kernels", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/ipmi.rst", title: "IPMI", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/api.rst", title: "REST API", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/networking.rst", title: "Networking (several provisioning networks)", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/wwctl.rst", title: "Controlling Warewulf (node status, wwctl clean)", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/routes.rst", title: "Server Routes (what warewulfd serves to whom)", read: 2026-12-28}
+      - {url: "https://github.com/warewulf/warewulf/blob/v4.7.3/userdocs/release/v4.7.3.rst", title: "Release notes v4.7.3 (its first two sections)", read: 2026-12-28}
     requirements:
       - id: install-rpm
         text: '"The preferred way to install Warewulf on Enterprise Linux is using the RPMs published in GitHub releases" (dnf install of warewulf-4.7.2-1.el9.x86_64.rpm). The release publishes el9 and el10 RPMs for x86_64 and aarch64, built from the one spec; the quickstart still says "Packages are available for el8 and el9", so on Rocky Linux 10 the release''s el10 RPM is the package and the OpenHPC 4.2.1 guide (Rocky 10, warewulf-ohpc 4.7.1) the platform''s guide for the rest.'
@@ -271,6 +281,28 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst
         code: [roles/warewulf/vars/main.yml#_warewulf_node_selinux, roles/warewulf/vars/main.yml#_warewulf_node_kernel_args, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_kernel_args, roles/warewulf/tasks/image_open_set.yml#deepops_image_selinux, roles/deepops_paths/defaults/main.yml#deepops_selinux]
         verdict: conforms
+      - id: routes-open
+        text: 'Secure mode and TLS keep the /runtime/ route alone to a node''s root: "the kernel, image, and system overlay continue to be served over plain HTTP even when TLS is enabled", and /status needs no authentication. No secret is in an image or the system overlay: the role moves an image''s own to the runtime overlay.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/routes.rst
+        code: ["roles/warewulf/tasks/image_close_set.yml#Move the secrets to the runtime overlay", roles/warewulf/vars/main.yml#warewulf_runtime_overlay]
+        verdict: conforms
+      - id: api-off
+        text: '"API access is tantamount to root access on the Warewulf server"; it "is disabled by default", and the role does not turn it on.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/api.rst
+        code: [roles/warewulf/templates/warewulf.conf.j2]
+        verdict: conforms
+      - id: upgrade-config
+        text: '"New versions of Warewulf might introduce changes to warewulf.conf and nodes.conf": wwctl upgrade config and nodes.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/upgrade.rst
+        code: [roles/warewulf/tasks/nodes_conf.yml, roles/warewulf/templates/warewulf.conf.j2]
+        verdict: deviates
+        reason: 'The role writes both files whole from its templates, so an upgrade has none of an older version''s to convert; what a release changes in them is read in its notes before the pin moves.'
+      - id: clean
+        text: '"wwctl clean reclaims disk space": the downloaded layers and the overlay images of nodes that are gone.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/wwctl.rst
+        code: [roles/warewulf/tasks/image_bring.yml]
+        verdict: deviates
+        reason: 'Not run by the role: every node set imports the same source, the later ones from the layers the first left, and a deleted node''s overlay image stays readable by root alone on the server. An operator short of space runs it; "It is safe to remove".'
     assumptions:
       - id: rpm-files
         kind: config-path
@@ -297,6 +329,10 @@ upstreams:
         text: 'An image reference with both a tag and a digest is refused by the image library wwctl uses (containers/image), so the role imports repository@digest and keeps the tag for the name.'
         source: "observed: wwctl image import of ghcr.io/warewulf/warewulf-rockylinux by digest, Rocky Linux 9 and 10, 4.7.2"
         code: [plugins/filter/warewulf.py]
+      - id: feature-status
+        kind: other
+        text: 'Upstream calls Preview ("may have rough edges, limited testing, or an interface that is still evolving") what the role rests on in two places: two-stage boot, and dnsmasq, which Enterprise Linux 10''s package requires in place of ISC dhcpd.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/feature-status.rst
     own_settings:
       warewulf_syncuser_shadow: deepops' own switch, off by default; the nodes get the server's password hashes (shadow and gshadow, root's alone) only where no directory holds the passwords and a password is typed on a node, as Warewulf 3's `wwsh file` copied them. Warewulf ships no shadow template.
 

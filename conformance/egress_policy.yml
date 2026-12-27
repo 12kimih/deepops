@@ -24,6 +24,7 @@ upstreams:
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables, title: "RHEL 10: Configure NAT using nftables", read: 2026-12-26}
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-creating_and_managing_nftables_tables_chains_and_rules, title: "RHEL 10: Create and manage nftables tables, chains, and rules", read: 2026-12-26}
       - {url: "man:tc-cake(8)", title: "tc-cake(8), iproute2 6.19.0 (Ubuntu 26.04) and iproute-tc 7.0.0 (Rocky Linux 10.3)", read: 2026-12-26}
+      - {url: "https://docs.docker.com/engine/network/firewall-nftables/", title: "Docker with nftables (experimental; not the backend here)", read: 2026-12-28}
     requirements:
       - id: atomic-replace
         text: nft -f swaps in the whole file in one step; the table may have to exist first; flush table does not flush sets. Each ruleset creates, deletes and defines its table in one file, so its sets are replaced too.
@@ -94,6 +95,11 @@ upstreams:
         text: 'CAKE shares a line by host: "dual-srchost: Flows are defined by the 5-tuple, and fairness is applied first over source addresses, then over individual flows. Good for use on egress traffic from a LAN to the internet", dual-dsthost the same by destination for what comes in, and "nat: Instructs Cake to perform a NAT lookup before applying flow-isolation rules". What arrives passes an ifb device, "ingress" telling CAKE so. Only at a bandwidth below the line''s does the queue build here.'
         source: "man:tc-cake(8)"
         code: [roles/nat_gateway/templates/nat-gateway-fair-share.service.j2#dual-srchost, roles/nat_gateway/defaults/main.yml#nat_gateway_fair_share_mbit]
+        verdict: conforms
+      - id: docker-forward-policy
+        text: 'Docker "enables the sysctl settings net.ipv4.ip_forward and net.ipv6.conf.all.forwarding if they are not already enabled when it starts. When it does that, it also configures the firewall to drop forwarded packets", which "will prevent your Docker host from acting as a router". On a NAT gateway forwarding is on from sysctl.d before Docker starts, so Docker sets no such policy at a boot; one it set before is turned back.'
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: ["roles/nat_gateway/tasks/present.yml#Forward between the host's interfaces"]
         verdict: conforms
     assumptions:
       - id: skuid

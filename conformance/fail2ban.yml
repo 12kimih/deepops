@@ -17,12 +17,13 @@ upstreams:
     release_notes: https://github.com/fail2ban/fail2ban/releases/tag/1.1.1
     documents:
       - {url: "https://github.com/fail2ban/fail2ban/releases/tag/1.1.1", title: "fail2ban 1.1.1 release (fail2ban_1.1.1-1.upstream2_all.deb and its .asc)", read: 2026-12-14}
-      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/README.md", title: "fail2ban 1.1.1 README (Installation)", read: 2026-12-14}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/README.md", title: "fail2ban 1.1.1 README", read: 2026-12-28}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.1", read: 2026-12-14}
-      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog", title: "fail2ban ChangeLog, 1.1.1 (action.d/nftables.conf without grep -P)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog", title: "fail2ban ChangeLog, 1.1.1 (whole)", read: 2026-12-28}
       - {url: "https://github.com/fail2ban/fail2ban/pull/4225", title: "gh-4225: Fix systemd socket activation being broken (after 1.1.1)", read: 2026-12-22}
       - {url: "https://github.com/fail2ban/fail2ban/issues/4137", title: "gh-4137: nftables action: grep -P causes SELinux denial for execmem (fixed by commit 8506e4a)", read: 2026-12-10}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.0 (action.d/*.local)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/wiki/Best-practice", title: "fail2ban wiki: Best practice", read: 2026-12-28}
     requirements:
       - id: own-package
         text: 'fail2ban publishes a package for the Debian family with each release, signed by its maintainer (the .asc beside it; key 8738559E26F671DF9E2C6D9E683BF1BEBD0A882C, "Serg G. Brester (sebres)", the key of every release package since 1.0.2). The role installs 1.1.1''s, pinned by its sha256, taken after the signature verified (2026-12-14); it depends on python3-systemd, which apt brings.'
@@ -84,6 +85,11 @@ upstreams:
         source: "observed: fail2ban/server/filter.py, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04, run by tests/fail2ban/test_blocklist.py"
         code: ["roles/fail2ban/templates/deepops.local.j2#[blocklist]", roles/fail2ban/templates/blocklist.j2, roles/fail2ban/files/deepops-blocklist.conf, tests/fail2ban/test_blocklist.py]
         verdict: conforms
+      - id: systemd-backend
+        text: '1.1.1 reads sshd''s failures from the journal on Debian too ("sshd backend switched to systemd"), through systemd''s Python bindings, optional to the README and a dependency of the package. The role names no backend for the sshd jail, so the package''s holds; its two jails of its own read files, and say so (backend auto).'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog
+        code: ["roles/fail2ban/templates/deepops.local.j2#backend = auto"]
+        verdict: conforms
     assumptions:
       - id: python-314
         kind: other
@@ -128,7 +134,7 @@ upstreams:
     upstream: 'git https://github.com/fail2ban/fail2ban (\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog
     documents:
-      - {url: "https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages", title: "fail2ban wiki: How to install fail2ban packages (CentOS / RHEL based)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages", title: "fail2ban wiki: How to install fail2ban packages", read: 2026-12-28}
       - {url: "https://github.com/fail2ban/fail2ban/wiki/Proper-fail2ban-configuration", title: "fail2ban wiki: Proper fail2ban configuration", read: 2026-12-10}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md", title: "fail2ban 1.1.0 README (Installation, Configuration)", read: 2026-12-10}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.0", read: 2026-12-10}

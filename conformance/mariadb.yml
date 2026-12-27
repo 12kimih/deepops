@@ -17,6 +17,10 @@ upstreams:
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/rpm/yum, title: Installing MariaDB with yum/dnf, read: 2026-12-26}
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/mariadb-package-repository-setup-and-usage, title: MariaDB Package Repository Setup and Usage, read: 2026-12-26}
       - {url: https://downloads.mariadb.com/MariaDB/mariadb_repo_setup, title: "mariadb_repo_setup 2026-12-01 (the repositories it writes)", read: 2026-12-26}
+      - {url: "https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-secure-installation", title: "mariadb-secure-installation", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/MariaDB/server/mariadb-12.3.4/scripts/mysql_secure_installation.sh", title: "MariaDB 12.3.4, the script's statements", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/MariaDB/server/mariadb-12.3.4/scripts/mariadb_test_db.sql", title: "MariaDB 12.3.4, what mariadb-install-db makes without --skip-test-db", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/MariaDB/server/mariadb-12.3.4/support-files/rpm/server-postin.sh", title: "MariaDB 12.3.4, the rpm's postinstall (mariadb-install-db --rpm)", read: 2026-12-28}
     requirements:
       - id: long-term-series
         text: '"A new long-term release (LTS) of MariaDB Server is announced yearly. ... MariaDB Community LTS binaries are released for 3 years after the GA date": the newest is 12.3 (GA 28 May 2026, maintained until 12 June 2029).'
@@ -53,6 +57,11 @@ upstreams:
         text: 'Since 12.3.2 "Galera Cluster support is no longer included in the base mariadb-server package ... you must explicitly install the mariadb-server-galera package"; before, no such package exists.'
         source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/installing-mariadb-deb-files
         code: [roles/galera/vars/main.yml#_galera_packages]
+        verdict: conforms
+      - id: secure-installation
+        text: '"RUNNING ALL PARTS OF THIS SCRIPT IS RECOMMENDED FOR ALL MariaDB SERVERS IN PRODUCTION USE": the anonymous accounts, "allowing anyone to log into MariaDB", and the database test, "that anyone can access", go. MariaDB''s rpm alone makes them; Debian''s and the RHEL family''s packages pass --skip-test-db. The role removes both on every platform, and keeps a test database that holds tables, saying so. The script''s root password has no use where root logs in by the socket ("there is usually no need to create a root password"), and the server listens on the loopback alone.'
+        source: https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-secure-installation
+        code: ["roles/mariadb/tasks/secure.yml#Remove the anonymous accounts and the test database", "roles/slurm/tasks/controller.yml#Leave the database to its own accounts alone", tests/mariadb/test_mariadb.py]
         verdict: conforms
     assumptions:
       - id: upgrade-at-start

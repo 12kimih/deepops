@@ -257,12 +257,12 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | docker | Docker Engine | `29.10.0` | 16 requirements | `firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
-| egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements |  |
+| egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 15 requirements |  |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other) |
-| fail2ban | fail2ban | `1.1.1` | 12 requirements |  |
+| fail2ban | fail2ban | `1.1.1` | 13 requirements |  |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
-| galera | MariaDB Galera Cluster | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
+| galera | MariaDB Galera Cluster | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 15 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | gpu_operator | GPU Operator on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
@@ -287,8 +287,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other)<br>`selinux-package` (identity KRB-2 c, parked other) |
-| ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 17 requirements | `hash-scheme` (identity LDAP-5, 2027-01-05 other) |
-| ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
+| ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements | `hash-scheme` (identity LDAP-5, 2027-01-05 other) |
+| ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 20 requirements |  |
 | lmod | Lmod | `9.5.1` | 22 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
@@ -299,7 +299,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | login_shells | bash and zsh (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
-| mariadb | MariaDB Server | `12.3` | 7 requirements |  |
+| mariadb | MariaDB Server | `12.3` | 8 requirements |  |
 | miniforge | Miniforge | `26.11.0-0` | 6 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 10 requirements | `driver-after-ofed` (nvidia M3, parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
@@ -307,7 +307,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
 | netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
 | netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 11 requirements |  |
-| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 17 requirements | `thread-memory` (storage N3 unverified claim, 2027-01-05 other) |
+| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements | `thread-memory` (storage N3 unverified claim, 2027-01-05 other) |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
 | nginx | nginx packages | `1.30` | 3 requirements |  |
@@ -368,7 +368,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
-| sshd | OpenSSH server | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
+| sshd | OpenSSH server | `ubuntu-24.04, ubuntu-26.04` | 14 requirements |  |
 | sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 24 requirements |  |
 | sssd_client | SSSD | `ubuntu-24.04, ubuntu-26.04` | 16 requirements |  |
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
@@ -380,7 +380,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 5 requirements |  |
 | tigervnc | tigervnc-server (Rocky Linux package) | `rocky-9` | 3 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 39 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 43 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 4 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 | web_gateway | nginx | `1.30` | 8 requirements |  |

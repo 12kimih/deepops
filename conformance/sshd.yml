@@ -20,15 +20,16 @@ upstreams:
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/security/openssh-server/", title: "Ubuntu Server, OpenSSH server", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/auth-rhosts.c", title: "OpenSSH 9.6p1, auth-rhosts.c", read: 2026-12-06}
-      - {url: "https://www.openssh.org/releasenotes.html", title: "OpenSSH release notes (first 100k characters)", read: 2026-12-06}
+      - {url: "https://www.openssh.org/releasenotes.html", title: "OpenSSH release notes, 9.6 to 10.2 whole; 10.3 to 10.6p2 without their bugfix and portability lists (no platform ships them)", read: 2026-12-28}
       - {url: "man:sshd_config(5)", title: "sshd_config(5), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:sshd(8)", title: "sshd(8), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "https://documentation.ubuntu.com/server/how-to/security/openssh-server/", title: "Ubuntu Server documentation, OpenSSH server (24.04 to 26.04; 26.04's banner)", read: 2026-12-26}
       - {url: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/", title: "Ubuntu 26.04 LTS summary for LTS users, OpenSSH (9.6p1 to 10.2p1)", read: 2026-12-26}
-      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes, 9.7 to 10.2 (potentially incompatible changes)", read: 2026-12-26}
+      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes, 9.7 to 10.2 (whole)", read: 2026-12-28}
       - {url: "https://manpages.ubuntu.com/manpages/resolute/man5/sshd_config.5.html", title: "sshd_config(5), openssh-server 10.2p1 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: "file:/usr/share/doc/openssh-server/README.Debian", title: "README.Debian (socket-based activation) and changelog.Debian, openssh 1:10.2p1-2ubuntu3.8 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/auth-rhosts.c", title: "OpenSSH 10.2p1, auth-rhosts.c (unchanged in what it reads and admits)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/server/explanation/crypto/openssh-crypto-configuration/", title: "Ubuntu Server documentation, OpenSSH crypto configuration", read: 2026-12-28}
     requirements:
       - id: first-value-wins
         text: The first obtained value of a setting wins, and the drop-ins are included first.
@@ -95,6 +96,11 @@ upstreams:
         source: https://www.openssh.com/releasenotes.html
         code: [roles/sshd/defaults/main.yml#sshd_penalty_exempt_sources, roles/sshd/vars/main.yml#_sshd_has_penalties, roles/sshd/tasks/answers.yml#Ask sshd for its host key on each address]
         verdict: conforms
+      - id: crypto-lists
+        text: '"The default selection of algorithms for each stage should be good enough for the majority of deployment scenarios"; "Be careful when restricting cryptographic algorithms in SSH, specially on the server side. You can inadvertently lock yourself out of a remote system!" The role names no algorithm. From 10.0 (Ubuntu 26.04) sshd offers no finite field Diffie-Hellman by default ("diffie-hellman-group*"): a client that knows nothing else is refused there and let in on 24.04.'
+        source: https://documentation.ubuntu.com/server/explanation/crypto/openssh-crypto-configuration/
+        code: [roles/sshd/templates/10-deepops.conf.j2]
+        verdict: conforms
     assumptions:
       - id: package-config
         kind: config-path
@@ -120,6 +126,10 @@ upstreams:
         text: The package's postinst restarts sshd on upgrade; open sessions stay.
         source: "observed: openssh-server 1:9.6p1-3ubuntu13.20 upgrades, Ubuntu 24.04"
         code: [roles/sshd/tasks/main.yml#Install the OpenSSH server]
+      - id: agent-sockets
+        kind: path
+        text: 'From 10.1 (Ubuntu 26.04) a forwarded agent''s socket is under ~/.ssh/agent, no longer in /tmp ("move agent listener sockets from /tmp to under ~/.ssh/agent for both ssh-agent(1) and forwarded sockets in sshd(8)"), its name with a hash of the host''s "to support $HOME on NFS"; ssh-agent clears away only the sockets its own host left.'
+        source: https://www.openssh.com/releasenotes.html
     commands:
       - {command: "ssh -o BatchMode=yes -o PreferredAuthentications=hostbased NODE true (inside a job on NODE)", needs: [usedns-addresses, shosts-root, keysign]}
       - {command: "ssh LOGIN-NODE (a key login and a password login, on each port)", needs: [first-value-wins, socket-ports, socket-rollback]}
@@ -160,7 +170,7 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/servconf.c", title: "OpenSSH 9.9p1, servconf.c (Include and Match)", read: 2026-12-10}
       - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth-rhosts.c", title: "OpenSSH 9.9p1, auth-rhosts.c", read: 2026-12-10}
       - {url: "https://www.openssh.com/txt/release-9.9", title: "OpenSSH 9.9 release notes", read: 2026-12-10}
-      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes (9.9 to 10.6p2)", read: 2026-12-10}
+      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes, 9.6 to 10.2 whole; 10.3 to 10.6p2 without their bugfix and portability lists; 8.8 to 9.5, between Rocky Linux 9.7's package and 9.9's, not read", read: 2026-12-28}
       - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.16.x/doc/rpm.8", title: "rpm(8), rpm 4.16 (Rocky Linux 9), VERIFY OPTIONS", read: 2026-12-10}
       - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.19.1.1-release/docs/man/rpm.8.md", title: "rpm(8), rpm 4.19 (Rocky Linux 10), VERIFY OPTIONS", read: 2026-12-10}
       - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.16.x/doc/rpm2archive.8", title: "rpm2archive(8), rpm 4.16", read: 2026-12-10}

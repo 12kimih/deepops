@@ -17,6 +17,23 @@ upstreams:
       - {url: "https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/", title: "Getting Started with MariaDB Galera Cluster", read: 2026-12-21}
       - {url: "https://mariadb.com/kb/en/galera-cluster-recovery/", title: "Galera Cluster Recovery", read: 2026-12-21}
       - {url: "https://mariadb.com/docs/galera-cluster/galera-management/upgrading-galera-cluster/upgrading-from-mariadb-11.8-to-mariadb-12.3-with-galera-cluster", title: "Upgrading from MariaDB 11.8 to MariaDB 12.3 with Galera Cluster (and the pages of the two steps before it)", read: 2026-12-24}
+      - {url: "https://mariadb.com/docs/galera-cluster/reference/mariadb-galera-cluster-known-limitations", title: "Known Limitations", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-cluster-quickstart-guides/mariadb-galera-cluster-guide", title: "MariaDB Galera Cluster Guide (prerequisites, firewall, first start)", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-management/installation-and-deployment/getting-started-with-mariadb-galera-cluster", title: "Getting Started with MariaDB Galera Cluster (12.3)", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-security/securing-communications-in-galera-cluster", title: "Securing Communications in Galera Cluster (12.3)", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-security/encryption-vs-authentication-in-galera-cluster", title: "Encryption vs Authentication", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-security/choosing-a-certificate-authority-for-galera-cluster", title: "Choosing a Certificate Authority", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-security/reloading-tls-certificates-without-downtime", title: "Reloading TLS Certificates Without Downtime", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-security/routine-certificate-rotation", title: "Routine Certificate Rotation", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/reference/wsrep-variable-details/wsrep_ssl_mode", title: "wsrep_ssl_mode (Enterprise Server alone)", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/reference/wsrep-variable-details/socket.ssl_ca", title: "socket.ssl_ca", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/high-availability/understanding-quorum-monitoring-and-recovery", title: "Understanding Quorum, Monitoring, and Recovery", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/high-availability/resetting-the-quorum-cluster-bootstrap", title: "Resetting the Quorum", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/high-availability/rapid-node-recovery-with-ist-and-the-gcache", title: "Rapid Node Recovery with IST and the GCache", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-management/general-operations/backing-up-a-mariadb-galera-cluster", title: "Backing Up a MariaDB Galera Cluster", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/SchedMD/slurm/slurm-26-11-1-1/src/plugins/accounting_storage/mysql/accounting_storage_mysql.c", title: "Slurm 26.11.1, the accounting tables and their keys", read: 2026-12-28}
+      - {url: "https://mariadb.com/docs/galera-cluster/high-availability/state-snapshot-transfers-ssts-in-galera-cluster/mariadb-backup-sst-method", title: "mariadb-backup SST Method (12.3)", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/MariaDB/server/mariadb-12.3.4/scripts/wsrep_sst_mariabackup.sh", title: "MariaDB 12.3.4, wsrep_sst_mariabackup (its TLS: what encrypt=3 verifies)", read: 2026-12-28}
     requirements:
       - id: mandatory-options
         text: 'The mandatory options: wsrep_provider, wsrep_cluster_address, binlog_format=ROW, wsrep_on=ON, default_storage_engine=InnoDB, innodb_doublewrite=1; innodb_autoinc_lock_mode=2 "should be used when BINLOG_FORMAT is set to ROW".'
@@ -58,6 +75,44 @@ upstreams:
         source: https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/
         code: [roles/galera/tasks/main.yml#Start the cluster from the host that holds the database, roles/galera/tasks/main.yml#Join the cluster or take its new settings one host at a time]
         verdict: conforms
+      - id: peer-authentication
+        text: '"Encryption alone defends against a passive eavesdropper, but not against an active attacker". wsrep_ssl_mode, which chooses between the two, is Enterprise Server''s; in the Community server the provider''s own TLS is used, and "The node uses the CA file to verify the certificate presented by its peers" (socket.ssl_ca).'
+        source: https://mariadb.com/docs/galera-cluster/reference/wsrep-variable-details/socket.ssl_ca
+        code: [roles/galera/templates/zz-deepops-galera.cnf.j2#socket.ssl_ca]
+        verdict: conforms
+      - id: certificate-authority
+        text: '"Use a dedicated cluster CA for inter-node certificates", and a certificate with both the serverAuth and clientAuth uses: with serverAuth alone the handshake breaks "during state transfer".'
+        source: https://mariadb.com/docs/galera-cluster/galera-security/choosing-a-certificate-authority-for-galera-cluster
+        code: ["roles/galera/tasks/main.yml#Issue the host's certificate", roles/galera/vars/main.yml#_galera_ca_name]
+        verdict: conforms
+      - id: ca-key-offline
+        text: '"Keep the CA key offline or in an HSM."'
+        source: https://mariadb.com/docs/galera-cluster/galera-security/choosing-a-certificate-authority-for-galera-cluster
+        code: ["roles/galera/tasks/main.yml#Find the host that holds the cluster's CA"]
+        verdict: deviates
+        reason: 'A run renews the certificates by itself (roles/internal_ca), which needs the key: it is root''s alone on one server, which holds the whole database anyway, and it signs for this cluster''s servers only.'
+      - id: certificate-reload
+        text: '"Galera Cluster nodes can pick up new TLS certificates without a restart": FLUSH SSL, or socket.ssl_reload=1 for the provider alone.'
+        source: https://mariadb.com/docs/galera-cluster/galera-security/reloading-tls-certificates-without-downtime
+        code: ["roles/galera/tasks/main.yml#Join the cluster or take its new settings one host at a time"]
+        verdict: deviates
+        reason: 'The server restarts, one host at a time, and the others serve: whether a restart took the files is told by its start time, so a run cut short is made good by the next; a reload leaves nothing to tell it by.'
+      - id: known-limitations
+        text: '"All tables should have a primary key", LOCK TABLES and GET_LOCK are not supported, and only InnoDB tables are replicated. Every table slurmdbd creates has a primary key, and its plugin takes no explicit lock.'
+        source: https://mariadb.com/docs/galera-cluster/reference/mariadb-galera-cluster-known-limitations
+        code: ["roles/slurm/tasks/controller.yml#Keep the accounting database one on all its hosts"]
+        verdict: conforms
+      - id: sst-peer
+        text: '[sst] ssl-mode, "TLS not required" by default, would make a copy without TLS fail instead; "legacy encrypt/tca/tcert/tkey still apply". With encrypt=3 and tca the script always checks the peer''s chain against the CA (verify=0 only where no CA is set), and the donor the joining host''s name too, which ssl-mode VERIFY_CA would leave out.'
+        source: https://raw.githubusercontent.com/MariaDB/server/mariadb-12.3.4/scripts/wsrep_sst_mariabackup.sh
+        code: ["roles/galera/templates/zz-deepops-galera.cnf.j2#tca = "]
+        verdict: conforms
+      - id: sst-account-automatic
+        text: 'From 11.6 the donor makes a temporary account for each copy where wsrep_sst_auth is not set, which "avoids storing plain-text passwords in configuration files".'
+        source: https://mariadb.com/docs/galera-cluster/high-availability/state-snapshot-transfers-ssts-in-galera-cluster/mariadb-backup-sst-method
+        code: ["roles/galera/templates/zz-deepops-galera.cnf.j2#wsrep_sst_auth = mysql:"]
+        verdict: deviates
+        reason: 'No password is stored here either: the copy logs in as the OS account mysql by unix_socket, on every series the cluster passes through on its way to 12.3.'
     assumptions:
       - id: mysql-socket-account
         kind: other

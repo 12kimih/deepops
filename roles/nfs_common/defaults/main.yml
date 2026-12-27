@@ -7,7 +7,9 @@ nfs_idmapd_domain: localdomain
 # This host's exports, each {path, options, clients}: options are the exports(5) flags
 # alone ("rw,sync,root_squash,no_subtree_check") and clients defaults to
 # nfs_export_clients (roles/nfs), so who may mount is set once. An options string that
-# already holds "client(...)" is written as is.
+# already holds "client(...)" is written as is. Export the root of a filesystem: from a
+# directory inside a larger one a client that guesses file handles may reach the rest of
+# that filesystem (exports(5), Subdirectory Exports).
 nfs_exports: []
 # An empty nfs_exports on a server whose /etc/exports exports anything would stop every
 # export under its clients: refused, changing nothing, unless this says that is meant.

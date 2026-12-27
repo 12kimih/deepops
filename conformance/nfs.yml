@@ -16,7 +16,7 @@ upstreams:
       - {url: https://tldp.org/HOWTO/NFS-HOWTO/performance.html, title: "NFS-HOWTO, 5. Optimizing NFS Performance", read: 2026-12-28}
       - {url: "man:nfs.conf(5)", title: "nfs.conf(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:rpc.nfsd(8)", title: "rpc.nfsd(8), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
-      - {url: "man:exports(5)", title: "exports(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04), skimmed", read: 2026-12-06}
+      - {url: "man:exports(5)", title: "exports(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:rpc.mountd(8)", title: "rpc.mountd(8), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:systemd.service(5)", title: "systemd.service(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/filesystems/nfs/knfsd-stats.rst", title: "Linux v6.8, knfsd statistics", read: 2026-12-06}
@@ -31,6 +31,11 @@ upstreams:
       - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/nfsdctl/nfsdctl.c;hb=refs/tags/nfs-utils-2-8-5", title: "nfs-utils 2.8.5, nfsdctl autostart (conf_init_file, the [nfsd] threads)", read: 2026-12-26}
       - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/exportfs/exports.man;hb=refs/tags/nfs-utils-2-8-5", title: "exports(5), nfs-utils 2.8.5; 2.8.3 (Rocky Linux 10) and 2.5.4 (Rocky Linux 9) the same on the options the role writes", read: 2026-12-26}
       - {url: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/", title: "Ubuntu 26.04 LTS release notes, NFS (blkmapd and nfs-blkmap removed)", read: 2026-12-26}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/exportfs/exports.man;hb=refs/tags/nfs-utils-2-6-4", title: "exports(5), nfs-utils 2.6.4 (Ubuntu 24.04), whole", read: 2026-12-28}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=systemd/README;hb=refs/tags/nfs-utils-2-6-4", title: "nfs-utils 2.6.4, Notes about systemd unit files", read: 2026-12-28}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=systemd/nfs-server-generator.c;hb=refs/tags/nfs-utils-2-5-4", title: "nfs-utils 2.5.4, nfs-server-generator.c (2.8.5's the same)", read: 2026-12-28}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=systemd/nfs.conf.man;hb=refs/tags/nfs-utils-2-8-5", title: "nfs.conf(5), nfs-utils 2.8.5 (Ubuntu 26.04), every difference from 2.6.4", read: 2026-12-28}
+      - {url: "https://docs.rockylinux.org/10/guides/file_sharing/nfsserver/", title: "Rocky Linux, Network File System", read: 2026-12-28}
     requirements:
       - id: packages
         text: The server package is nfs-kernel-server, the client package nfs-common; Rocky Linux's nfs-utils is both.
@@ -124,6 +129,22 @@ upstreams:
         text: nfs-kernel-server.service is an alias of nfs-server.service.
         source: "observed: systemctl show -p Names nfs-server.service and the alias symlink in /usr/lib/systemd/system, Ubuntu 24.04, nfs-kernel-server 1:2.6.4-3ubuntu5.1"
         code: [roles/nfs/tasks/server.yml#Install the condition of the nfsd auto-restart]
+        verdict: conforms
+      - id: mounted-first
+        text: 'mountpoint "allows you to be sure that the directory underneath a mountpoint will never be exported by accident if, for example, the filesystem failed to mount due to a disc error". The role sets no such option: nfs-server-generator gives nfs-server.service RequiresMountsFor= every exported path at each boot, on every platform, so the server does not start without their filesystems.'
+        source: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=systemd/nfs-server-generator.c;hb=refs/tags/nfs-utils-2-5-4"
+        code: ["roles/nfs/tasks/server.yml#Configure exports"]
+        verdict: conforms
+      - id: whole-filesystems
+        text: '"Normally you should only export only the root of a filesystem": from the export of a directory in a larger one "it may be possible for a malicious user to access files on the filesystem outside of the exported subdirectory, by guessing filehandles".'
+        source: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/exportfs/exports.man;hb=refs/tags/nfs-utils-2-6-4"
+        code: [roles/nfs_common/defaults/main.yml#nfs_exports]
+        verdict: deviates
+        reason: 'What is exported is the site''s to say, and the settings'' own comment tells it this; roles/nfs publishes the filesystem each export lies on (nfs_export_info).'
+      - id: rocky-services
+        text: '"NFS requires two services": nfs-server and rpcbind, which nfs-utils requires, and firewalld''s nfs, mountd and rpc-bind services ("nfs3" too, whose port 2049 is nfs''s).'
+        source: https://docs.rockylinux.org/10/guides/file_sharing/nfsserver/
+        code: ["roles/nfs/tasks/present.yml#Let the clients reach it through firewalld", "roles/nfs/tasks/server.yml#Ensure nfs server is running"]
         verdict: conforms
     assumptions:
       - id: default-threads

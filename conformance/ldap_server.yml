@@ -38,6 +38,16 @@ upstreams:
       - {url: "https://ubuntu.com/server/docs/how-to/openldap/ldap-and-tls/", title: "Ubuntu Server, LDAP and TLS", read: 2026-12-26}
       - {url: "https://git.openldap.org/openldap/openldap/-/raw/OPENLDAP_REL_ENG_2_6_13/CHANGES", title: "OpenLDAP 2.6.11 to 2.6.13, changes", read: 2026-12-26}
       - {url: "https://manpages.ubuntu.com/manpages/resolute/en/man5/slapd-config.5.html", title: "slapd-config(5), slapd 2.6.13 (Ubuntu 26.04): two notes on replication more than 24.04's; slapo-ppolicy(5), slapo-syncprov(5) and slapm-ppm(5) the same", read: 2026-12-26}
+      - {url: "https://www.openldap.org/doc/admin26/limits.html", title: "OpenLDAP 2.6 Administrator's Guide, Limits", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/replication.html", title: "OpenLDAP 2.6 Administrator's Guide, Replication", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/runningslapd.html", title: "OpenLDAP 2.6 Administrator's Guide, Running slapd", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/tls.html", title: "OpenLDAP 2.6 Administrator's Guide, Using TLS", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/dbtools.html", title: "OpenLDAP 2.6 Administrator's Guide, Database Creation and Maintenance Tools", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/monitoringslapd.html", title: "OpenLDAP 2.6 Administrator's Guide, Monitoring", read: 2026-12-28}
+      - {url: "https://www.openldap.org/doc/admin26/appendix-upgrading.html", title: "OpenLDAP 2.6 Administrator's Guide, Upgrading from 2.5.x", read: 2026-12-28}
+      - {url: "https://documentation.ubuntu.com/server/how-to/openldap/access-control/", title: "Ubuntu Server, Set up LDAP access control", read: 2026-12-28}
+      - {url: "https://documentation.ubuntu.com/server/how-to/openldap/replication/", title: "Ubuntu Server, OpenLDAP replication", read: 2026-12-28}
+      - {url: "https://documentation.ubuntu.com/server/how-to/openldap/backup-and-restore/", title: "Ubuntu Server, Backup and restore OpenLDAP", read: 2026-12-28}
     requirements:
       - id: ssf
         text: Require protection for every operation; the local socket (ldapi) gets SSF 71 (olcLocalSSF "The default is 71").
@@ -126,6 +136,39 @@ upstreams:
         source: 'observed: the contents of slapd 2.6.7+dfsg-1~exp1ubuntu8 (Ubuntu 24.04) and 2.6.10+dfsg-1ubuntu5 (26.04)'
         code: [roles/ldap_server/vars/main.yml#ldap_server_items]
         verdict: conforms
+      - id: search-limits
+        text: '"The default sizelimit is 500 entries" and "The rootdn is not subject to any limits": root over ldapi is cn=peercred, not the rootdn, so past 500 people every search that lists ou=people as root was refused (the prune and its guard, the shadow mirror, who has no password, a joining server''s wait). olcLimits lifts them for that identity, and for the replicator, which needs "No search limits on this content".'
+        source: https://www.openldap.org/doc/admin26/limits.html
+        code: [roles/ldap_server/vars/main.yml#olcLimits, tests/directory/test_replication.py]
+        verdict: conforms
+      - id: session-log
+        text: 'The provider''s example sets olcSpSessionLog, which "should be equal to (or preferably larger than) the number of entries in your directory"; without one a consumer that was away is brought up to date by the present phase, the name of every unchanged entry instead of the deleted ones alone.'
+        source: https://documentation.ubuntu.com/server/how-to/openldap/replication/
+        code: [roles/ldap_server/vars/main.yml#ldap_server_replication]
+        verdict: deviates
+        reason: 'The log is in memory and lost at each restart, and a directory of accounts is small: the present phase sends some hundred names, "much more efficient than a full content reload" (the admin guide, 18.1.1.1). The guide itself points to a bug of the session log (ITS#8125).'
+      - id: n-way
+        text: 'N-Way Multi-Provider: "All of your servers'' clocks must be tightly synchronized"; the URLs of olcSyncRepl "must exactly match the URLs slapd listens on ... Otherwise slapd may attempt to replicate from itself, causing a loop"; and a slapadd of entries with no entryCSN needs -S with a valid SID. A server''s olcSyncrepl names the others alone, chrony is a component of every host (roles/deepops_chrony), and the dumps are slapcat''s, each entry with its entryCSN.'
+        source: https://www.openldap.org/doc/admin26/replication.html
+        code: [roles/ldap_server/vars/main.yml#ldap_server_peers, roles/ldap_server/templates/slapd-backup.sh.j2#slapcat]
+        verdict: conforms
+      - id: stop-signal
+        text: '"To kill off slapd(8) safely" send it INT; "Killing slapd by a more drastic method may cause information loss or database corruption". The role stops and restarts it through its unit alone.'
+        source: https://www.openldap.org/doc/admin26/runningslapd.html
+        code: ["roles/ldap_server/handlers/main.yml#Restart the directory server"]
+        verdict: conforms
+      - id: own-shadowlastchange
+        text: '"In order for users to change their own password, using passwd or other utilities, the user''s own shadowLastChange attribute needs to be writable."'
+        source: https://documentation.ubuntu.com/server/how-to/openldap/access-control/
+        code: [roles/ldap_server/vars/main.yml#olcAccess]
+        verdict: not-applicable
+        reason: 'SSSD changes a password by the Password Modify operation and writes shadowLastChange only with ldap_chpass_update_last_change, off by default (sssd-ldap(5)); the attribute is the roster''s, and a person who may write it could outlast a password''s age.'
+      - id: monitor-backend
+        text: 'slapd "supports an optional LDAP monitoring interface" (cn=Monitor), to be restricted to administrators where it is on.'
+        source: https://www.openldap.org/doc/admin26/monitoringslapd.html
+        code: [roles/ldap_server/tasks/replication_watch.yml]
+        verdict: not-applicable
+        reason: 'Optional and not turned on: what is watched is each server''s answer and contextCSN (ldap-replication), and the certificate''s end.'
     assumptions:
       - id: service
         kind: service
@@ -206,6 +249,13 @@ upstreams:
       - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/libglobs.c", title: "389-ds-base 2.9.0 libglobs.c", read: 2026-12-15}
       - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/plugins/pwdstorage/crypt_pwd.c", title: "389-ds-base 2.9.0 crypt_pwd.c (3.3.0's crypt_pw_cmp the same)", read: 2026-12-15}
       - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/ldif/template-dse.ldif.in", title: "389-ds-base 2.9.0 template-dse.ldif.in (3.3.0's CRYPT entry the same)", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/howto/quickstart.html", title: "389 Directory Server, Quick start", read: 2026-12-28}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-install-389.html", title: "389 Directory Server, Install Guide (instances, removal, upgrading)", read: 2026-12-28}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-systemd.html", title: "389 Directory Server, systemd", read: 2026-12-28}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-use-lmdb.html", title: "389 Directory Server, Using LMDB", read: 2026-12-28}
+      - {url: "https://www.port389.org/docs/389ds/FAQ/performance-tuning.html", title: "389 Directory Server, Performance Tuning (2014)", read: 2026-12-28}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-ldapsearchsizelimit.html", title: "389 Directory Server, LDAP Search Size Limit", read: 2026-12-28}
+      - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/opshared.c", title: "389-ds-base 2.9.0 opshared.c (compute_limits)", read: 2026-12-28}
     requirements:
       - id: dirsrv-instance
         text: 'An instance is made with "dscreate from-file" from an .inf file holding at least instance_name and root_password in [slapd]; "The dscreate utility automatically starts the instance and configures RHEL to start the service when the system boots." The role writes the .inf without the password, adds a random one only to the copy dscreate reads, and makes the instance once (creates: its dse.ldif); root manages it over ldapi by autobind (defaults.inf ldapi_autobind on), so the password is kept nowhere.'
@@ -301,6 +351,16 @@ upstreams:
         code: [roles/cluster_tools_lib/files/cluster_tools/ldap_backup.py#read_back, tests/cluster-tools-lib/test_ldap_backup.py]
         verdict: deviates
         reason: Proving a load needs a second instance; a stopped live instance is never the test's to touch. docs/deepops/accounts.md gives the restore.
+      - id: dirsrv-upgrade
+        text: '"389-ds-base-1.4.x handles any upgrade steps needed during server startup, so there is no need to run an "upgrade" script": install the packages and restart the instance.'
+        source: https://www.port389.org/docs/389ds/howto/howto-install-389.html
+        code: ["roles/ldap_server/handlers/main.yml#Restart the directory server"]
+        verdict: conforms
+      - id: dirsrv-search-limits
+        text: 'A search is cut at nsslapd-sizelimit for everybody but the root DN: compute_limits sets "no limit" where the requester is root, which root over ldapi is (autobind as the Directory Manager). The runs that list everyone need no setting here, as slapd''s olcLimits is.'
+        source: https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/opshared.c
+        code: [roles/ldap_server/vars/main.yml#ldap_server_uri]
+        verdict: conforms
     assumptions:
       - id: dirsrv-unit
         kind: service

@@ -29,7 +29,10 @@ upstreams:
       - {url: "https://sssd.io/release-notes/sssd-2.11.0.html", title: "SSSD 2.11.0 release notes", read: 2026-12-26}
       - {url: "https://sssd.io/release-notes/sssd-2.12.0.html", title: "SSSD 2.12.0 release notes", read: 2026-12-26}
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/util/sss_ini.c", title: "SSSD 2.12.0 (Ubuntu 26.04), sssd.conf's access check (sss_ini.c, access_check_file)", read: 2026-12-26}
-      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/man/sssd-ldap.5.xml", title: "sssd-ldap(5), SSSD 2.12.0: the options the role sets", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/man/sssd-ldap.5.xml", title: "sssd-ldap(5), SSSD 2.12.0 (Ubuntu 26.04), every difference from 2.9.4", read: 2026-12-28}
+      - {url: "https://sssd.io/docs/quick-start.html", title: "SSSD, Quick Start Guide (LDAP; the IPA and Active Directory parts are other providers)", read: 2026-12-28}
+      - {url: "https://sssd.io/docs/ldap/ldap-introduction.html", title: "SSSD, Introduction to LDAP", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.12.0/src/man/sssd.conf.5.xml", title: "sssd.conf(5), SSSD 2.12.0 (Ubuntu 26.04), every difference from 2.9.4", read: 2026-12-28}
     requirements:
       - id: access-filter
         text: 'ldap_access_filter "specifies an LDAP search filter criteria that must be met for the user to be granted access on this host", with filter in ldap_access_order; applied on the user entry, and offline the last online answer holds.'
@@ -156,6 +159,7 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.7/src/util/sss_ini.c", title: "SSSD 2.9.7, sssd.conf's access check (sss_ini.c)", read: 2026-12-15}
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/util/sss_ini.c", title: "SSSD 2.13.1, sssd.conf's access check (sss_ini.c, access_check_file)", read: 2026-12-15}
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/tools/sssctl/sssctl_config.c", title: "SSSD 2.13.1, sssctl config-check (sssctl_config.c)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.7/src/man/sssd-ldap.5.xml", title: "sssd-ldap(5), SSSD 2.9.7 (Rocky Linux 9), every difference from 2.9.4", read: 2026-12-28}
     requirements:
       - id: authselect-sssd
         text: 'authselect owns the PAM stacks and nsswitch.conf on the RHEL family, and a host reads accounts through SSSD by its sssd profile: "Selecting this profile will enable SSSD as the source of identity and authentication providers" (the profile''s README); "Authselect does not touch SSSD''s configuration". A local change is a custom profile made from a distribution one ("authselect create-profile ... and then select the profile", authselect(8)): deepops'' custom/deepops is composed from the sssd profile as its base, its features kept, never a hand edit of a file authselect writes (authselect check).'
