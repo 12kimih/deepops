@@ -7,29 +7,29 @@
     component_record_action: begin
     component_record_items: "{{ k8s_gpu_plugin_items }}"
 
+- name: Define the nvidia runtime class
+  change_command:
+    argv: ["{{ kubectl_bin }}", apply, -f, "-"]
+    stdin: "{{ _k8s_gpu_plugin_runtime_class | to_json }}"
+  register: k8s_gpu_plugin_runtime_class
+  changed_when: ansible_check_mode or 'unchanged' not in k8s_gpu_plugin_runtime_class.stdout
+  when: not k8s_runtime_is_docker | bool
+
 # One Helm release in its desired state, through the shared helm_release role (a
 # converged rerun changes nothing).
-- name: Install the NVIDIA device plugin
+- name: Install the NVIDIA device plugin and GPU Feature Discovery
   ansible.builtin.include_role:
     name: helm_release
   vars:
     helm_release:
       release: "{{ k8s_gpu_plugin_release_name }}"
-      namespace: default
+      namespace: "{{ k8s_gpu_plugin_namespace }}"
+      # GPU Feature Discovery's pods are privileged.
+      namespace_labels: {pod-security.kubernetes.io/enforce: privileged}
       chart: "{{ k8s_gpu_plugin_chart_name }}"
       repo: "{{ k8s_gpu_plugin_helm_repo }}"
       version: "{{ k8s_gpu_plugin_chart_version }}"
-      helm_values:
-        migStrategy: "{{ k8s_gpu_mig_strategy }}"
-        failOnInitError: "{{ k8s_gpu_plugin_init_error | bool }}"
-        allowDefaultNamespace: true
-        affinity:
-          nodeAffinity:
-            requiredDuringSchedulingIgnoredDuringExecution:
-              nodeSelectorTerms:
-                - matchExpressions:
-                    - key: nvidia.com/gpu.count
-                      operator: Exists
+      helm_values: "{{ _k8s_gpu_plugin_values | combine(_k8s_gpu_plugin_runtime_values) }}"
 
 - name: Record the component as present
   ansible.builtin.include_role:

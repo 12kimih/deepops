@@ -1,40 +1,30 @@
 ---
+# NVIDIA GPU Operator from its Helm chart (roles/helm_release).
+# https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
 # present, absent or kept (do nothing) (docs/deepops/component-state.md); the Kubernetes
 # deploy sets it from deepops_components on the first control-plane host, which decides
 # for the cluster.
 gpu_operator_state: present
-# See GitHub for more information https://github.com/NVIDIA/gpu-operator
 
-# See https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/getting-started.html#considerations-to-install-gpu-operator-with-nvidia-vgpu-driver
-#  for additional details around building/pushing/using driver containers and setting gpu_operator_driver_version to the correct value
-
-# Vars needed to install operator
 gpu_operator_helm_repo: "https://helm.ngc.nvidia.com/nvidia"
 gpu_operator_chart_name: "gpu-operator"
 gpu_operator_release_name: "nvidia-gpu-operator"
-gpu_operator_nvaie_helm_repo: "https://helm.ngc.nvidia.com/nvaie"
-gpu_operator_nvaie_chart_name: "gpu-operator"
-
-# NVAIE GPU Operator may require different version, check NGC enterprise collection.
+gpu_operator_namespace: "gpu-operator"
 # upstream: helm https://helm.ngc.nvidia.com/nvidia gpu-operator
 gpu_operator_chart_version: "v26.7.3"
 
-# Enable/Disable specific components of GPU Operator. The driver and the container
-# toolkit are the Operator's exactly where the hosts have none: the deploy's rule that
-# installs each on the hosts (deepops_component_registry, its k8s_cluster rule for
-# nvidia_driver and nvidia_container_toolkit, roles/deploy_defaults) decides both, so the
-# Operator never deploys its own toolkit beside the host's, nor leaves a node without.
+# The driver is the Operator's exactly where the hosts have none: the deploy's rule that
+# installs it on the hosts (deepops_component_registry, its k8s_cluster rule for
+# nvidia_driver, roles/deploy_defaults) decides both.
 gpu_operator_enable_driver: "{{ not (deepops_component_registry.nvidia_driver.rules | selectattr('group', 'equalto', 'k8s_cluster') | map(attribute='switch') | first | bool) }}"
-gpu_operator_enable_toolkit: "{{ not (deepops_component_registry.nvidia_container_toolkit.rules | selectattr('group', 'equalto', 'k8s_cluster') | map(attribute='switch') | first | bool) }}"
+# The container toolkit is the Operator's also beside a driver on the hosts ("Pre-Installed
+# NVIDIA GPU Drivers"): it registers the nvidia runtime with the containerd or CRI-O that
+# Kubespray configured. false only where the hosts' runtime has nvidia as its default
+# already ("Pre-Installed NVIDIA GPU Drivers and NVIDIA Container Toolkit").
+gpu_operator_enable_toolkit: true
 gpu_operator_enable_dcgm: false
 gpu_operator_enable_migmanager: true
 
-# Configuration customization
-gpu_operator_namespace: "gpu-operator"
-gpu_operator_grid_config_dir: "{{ deepops_dir }}/gpu_operator"
-
-# Defaults from https://github.com/NVIDIA/gpu-operator/blob/master/deployments/gpu-operator/values.yaml
-gpu_operator_driver_registry: "nvcr.io/nvidia"
 # The newest release of nvidia_driver_branch (the R620 long-term support branch), the
 # Operator's recommended driver in its component matrix for the pinned chart, rather
 # than the chart's own default (595.91.07, a production branch): a chart refresh must
@@ -45,23 +35,18 @@ gpu_operator_driver_registry: "nvcr.io/nvidia"
 # https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
 # upstream: manual https://docs.nvidia.com/datacenter/tesla/drivers/ (the newest release of nvidia_driver_branch)
 gpu_operator_driver_version: "620.70.10"
-
-# This enables/disables NVAIE
-gpu_operator_nvaie_enable: false
-## When using NVAIE, this enables/disables NLS licensing
-## When true, NLS is used. When false, traditional license server is used.
-gpu_operator_nvaie_nls_enabled: true
-
-# vGPU Licensing Info
-## Value of NLS Token file String
-gpu_operator_nvaie_nls_token: ""
-## This is the IP of the license server used for vGPU, must be set to use vGPU
-vgpu_grid_license_server: ""
-
-# NGC authentication information (Required for NVAIE)
-## This should remain as $oauthtoken if using an NGC API key
+# The driver container's image: NVIDIA's public one, or a site's own (a vGPU guest driver
+# built for a private registry, NVIDIA AI Enterprise's prebuilt one).
+gpu_operator_driver_registry: "nvcr.io/nvidia"
+gpu_operator_driver_image_name: "driver"
+# The registry's login, where the image is private: with a password the role makes the
+# pull secret the driver uses. An NGC API key's user is always $oauthtoken.
 gpu_operator_registry_username: "$oauthtoken"
-## This is most likely an NGC API key
 gpu_operator_registry_password: ""
-## This is most likely an NGC email
 gpu_operator_registry_email: ""
+# NVIDIA vGPU: the client configuration token of the site's NVIDIA License System, as
+# downloaded (keep it in an Ansible vault), and gridd.conf. With a token the role makes the
+# licensing secret the driver uses.
+# https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-vgpu.html
+gpu_operator_vgpu_license_token: ""
+gpu_operator_vgpu_gridd_conf: "FeatureType=1"

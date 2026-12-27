@@ -1,0 +1,46 @@
+---
+# The NVIDIA runtime for the containerd that runs the Kubernetes pods; without
+# nvidia_container_toolkit_containerd_wanted it goes again. Each table of a drop-in is
+# merged into containerd's own configuration (containerd 2.1 and newer), so this one holds
+# the runtime alone.
+# https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+- name: Containerd | make the directory of drop-ins
+  ansible.builtin.file:
+    path: "{{ nvidia_container_toolkit_containerd_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: nvidia_container_toolkit_containerd_wanted | bool
+
+- name: Containerd | register the NVIDIA runtime
+  ansible.builtin.template:
+    src: containerd-nvidia.toml.j2
+    dest: "{{ nvidia_container_toolkit_containerd_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: nvidia_container_toolkit_containerd_written
+  when: nvidia_container_toolkit_containerd_wanted | bool
+
+- name: Containerd | drop the NVIDIA runtime
+  ansible.builtin.file:
+    path: "{{ nvidia_container_toolkit_containerd_dropin }}"
+    state: absent
+  register: nvidia_container_toolkit_containerd_dropped
+  when: not nvidia_container_toolkit_containerd_wanted | bool
+
+- name: Containerd | look for its drop-ins
+  ansible.builtin.stat:
+    path: "{{ nvidia_container_toolkit_containerd_dropin | dirname }}"
+  register: nvidia_container_toolkit_containerd_dropins
+
+# A drop-in that went counts like one that came: the directory stands for its files.
+- name: Containerd | run with what is there now
+  systemd_unit:
+    name: containerd.service
+    state: current
+    start: "{{ nvidia_container_toolkit_containerd_wanted | bool }}"
+    reads: "{{ nvidia_container_toolkit_containerd_dropin | dirname }}"
+    written: "{{ nvidia_container_toolkit_containerd_written is changed or nvidia_container_toolkit_containerd_dropped is changed }}"
+  when: nvidia_container_toolkit_containerd_wanted | bool or nvidia_container_toolkit_containerd_dropins.stat.exists

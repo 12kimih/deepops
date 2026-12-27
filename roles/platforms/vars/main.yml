@@ -71,7 +71,6 @@ deepops_platforms:
       - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
-      - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia-network-operator
       - nvidia_cuda
@@ -113,7 +112,6 @@ deepops_platforms:
       - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
-      - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia_cuda
       - nvidia_hpc_sdk
@@ -164,7 +162,6 @@ deepops_platforms:
       - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
-      - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia_cuda
       - nvidia_hpc_sdk

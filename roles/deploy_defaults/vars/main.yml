@@ -55,6 +55,10 @@ _package_mirror_base: >-
   file://{{ package_mirror_root | regex_replace('/+$', '') }}/{{
   'latest' if package_mirror_snapshot == 'latest' else 'snapshots/' ~ package_mirror_snapshot }}
 
+# Whether Docker runs the Kubernetes pods (container_manager, Kubespray's; containerd where
+# the site sets none), for what gives them their GPUs: never set.
+k8s_runtime_is_docker: "{{ (container_manager | default('')) == 'docker' }}"
+
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.
@@ -157,7 +161,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_nginx_docker_cache }}", group: slurm-node}
     needs: [docker]
-  # The Kubernetes GPU stack: the GPU Operator, or the device plugin and GPU Feature
+  # The Kubernetes GPU stack: the GPU Operator, or the device plugin with GPU Feature
   # Discovery without it (never both). Cluster releases, decided on the first control
   # plane host.
   gpu_operator:
@@ -168,11 +172,6 @@ deepops_component_registry:
   k8s_gpu_plugin:
     user: false
     role: nvidia-k8s-gpu-device-plugin
-    rules:
-      - {switch: "{{ not deepops_gpu_operator_enabled | bool }}", group: kube_control_plane, first: true}
-  k8s_gpu_feature_discovery:
-    user: false
-    role: nvidia-k8s-gpu-feature-discovery
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool }}", group: kube_control_plane, first: true}
   # The NFS client provisioner, a cluster release.
@@ -405,13 +404,13 @@ deepops_component_registry:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
       - {switch: "{{ server_enable_nvidia_driver }}", group: server-cluster}
   # The NVIDIA Container Toolkit on GPU hosts: what runs GPU containers needs it (enroot's
-  # hook, the DCGM exporter under Docker), and Kubernetes hosts unless the GPU Operator
-  # brings it with the driver.
+  # hook, the DCGM exporter under Docker), and Kubernetes hosts without the GPU Operator,
+  # which brings its own, also beside a driver on the hosts.
   nvidia_container_toolkit:
     user: [gpu_pyxis, gpu_podman_cdi]
     idle_without: gpus
     rules:
-      - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
+      - {switch: "{{ not deepops_gpu_operator_enabled | bool }}", group: k8s_cluster}
       - {switch: "{{ server_enable_nvidia_container_toolkit }}", group: server-cluster}
   # The cap on GPU nodes; removing it resets each GPU to its default limit.
   nvidia_power_limit:

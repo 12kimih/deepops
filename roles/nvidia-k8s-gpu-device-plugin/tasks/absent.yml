@@ -1,13 +1,13 @@
 ---
 # The release goes; its CRDs and persistent volumes stay (Helm keeps them, as does
-# roles/helm_release).
-- name: Remove the NVIDIA device plugin
+# roles/helm_release). So does the runtime class: the GPU Operator has one of that name.
+- name: Remove the NVIDIA device plugin and GPU Feature Discovery
   ansible.builtin.include_role:
     name: helm_release
   vars:
     helm_release:
       release: "{{ k8s_gpu_plugin_release_name }}"
-      namespace: default
+      namespace: "{{ k8s_gpu_plugin_namespace }}"
       state: absent
 
 - name: Forget the component

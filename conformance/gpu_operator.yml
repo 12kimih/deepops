@@ -1,19 +1,180 @@
 ---
+# NVIDIA GPU Operator (roles/nvidia-gpu-operator). The documentation of 26.7 read whole on
+# 2026-12-28 from its source (github.com/NVIDIA/cloud-native-docs, gpu-operator/*.rst, commit
+# 12b1521), but for the cloud providers', OpenShift's, KubeVirt's, Kata's, the DRA driver's,
+# GPU sharing's, IPv6's, service mesh's, the government-ready and the air-gapped pages and
+# the second half of the driver resource's: nothing here deploys those.
 upstreams:
   - name: "GPU Operator chart"
     pin: "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_chart_version"
     scheme: calendar
     version: "v26.7.3"
+    roles: [nvidia-gpu-operator]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html, title: Installing the NVIDIA GPU Operator, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html, title: "Platform Support, with the life cycle policy and the component matrix", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html, title: "Release Notes (26.7.0 to 26.7.3)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/upgrade.html, title: Upgrading the NVIDIA GPU Operator, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/uninstall.html, title: Uninstalling the GPU Operator, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/security.html, title: Security Considerations, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/cdi.html, title: CDI and NRI Plugin Support, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html, title: GPU Operator with MIG, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-rdma.html, title: GPUDirect RDMA and GPUDirect Storage, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/troubleshooting.html, title: Troubleshooting the NVIDIA GPU Operator, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-nvaie.html, title: NVIDIA AI Enterprise, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/gpu-operator/v26.7.3/deployments/gpu-operator/values.yaml, title: The chart's values, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/nvidia-container-toolkit/v1.20.2/pkg/config/engine/containerd/config_drop_in.go, title: How the Operator's toolkit writes containerd's configuration, read: 2026-12-28}
+    requirements:
+      - id: container-engine
+        text: '"Nodes must be configured with a container engine such as CRI-O or containerd"; validated with containerd 2.0 to 2.4 on Ubuntu 24.04 and 26.04 and RHEL 8 and 9, with CRI-O on all of these but Ubuntu 26.04. Docker is in no table: the deploy refuses it with the Operator before it changes a host.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: ["playbooks/k8s-cluster.yml#Require a container runtime the GPU stack supports", "docs/k8s-cluster/README.md"]
+        verdict: conforms
+      - id: toolkit-beside-host-driver
+        text: 'With the driver on the hosts only driver.enabled is false ("Pre-Installed NVIDIA GPU Drivers"); toolkit.enabled is false only where the hosts'' default runtime is nvidia already, which the containerd Kubespray configures is not.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_toolkit", "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_driver", "tests/gpu-operator/test_host_software.py"]
+        expect: {gpu_operator_enable_toolkit: true}
+        verdict: conforms
+      - id: containerd-imports
+        text: The toolkit writes a drop-in in /etc/containerd/conf.d and adds the import of that directory to config.toml, once, when its pod starts. Kubespray writes config.toml anew on every run, so its own settings carry the import.
+        source: https://raw.githubusercontent.com/NVIDIA/nvidia-container-toolkit/v1.20.2/pkg/config/engine/containerd/config_drop_in.go
+        code: ["config.example/group_vars/k8s_cluster.yml#containerd_extra_args", "playbooks/k8s-cluster.yml#Require containerd to read the drop-ins of the NVIDIA runtime"]
+        verdict: conforms
+      - id: pod-security
+        text: 'A cluster that uses Pod Security Admission needs the Operator''s namespace labelled pod-security.kubernetes.io/enforce=privileged, on installation and on upgrade.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/nvidia-gpu-operator/tasks/present.yml#Install the NVIDIA GPU Operator", "roles/helm_release/tasks/main.yml#Make its namespace ({{ helm_release.release }})"]
+        verdict: conforms
+      - id: one-nfd
+        text: '"If NFD is already running in the cluster, then you must disable deploying NFD when you install the Operator." The Operator''s is the one of the cluster: the Network Operator leaves its own out.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_deploy_nfd"]
+        verdict: conforms
+      - id: helm-install
+        text: 'helm install --wait from https://helm.ngc.nvidia.com/nvidia at the version, with --create-namespace; the OCI artifact, which Cosign can verify, is the other way.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_helm_repo", "roles/helm_release/tasks/main.yml"]
+        verdict: conforms
+      - id: upgrade-crds
+        text: 'The chart''s pre-upgrade hook (operator.upgradeCRD, on by default) upgrades the CRDs; "--disable-openapi-validation is required in this case so that Helm will not try to validate if CR instance from the new chart is valid as per old CRD".'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/upgrade.html
+        code: ["roles/nvidia-gpu-operator/tasks/present.yml#Install the NVIDIA GPU Operator", "roles/helm_release/tasks/main.yml#Helm upgrade --install ({{ helm_release.release }})", "tests/helm-release/test_helm_release.py"]
+        verdict: conforms
+      - id: upgrade-steps
+        text: '"Upgrades are only supported within a major release or to the next major release"; the updating guide says so, with the driver replacements and reboots the release notes'' known issues name.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: [docs/deepops/update-deepops.md]
+        verdict: conforms
+      - id: supported-release
+        text: '26.7.x is supported, 26.3.x deprecated, 25.10.x and lower at their end of support; the pin is the newest of 26.7.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_chart_version"]
+        verdict: conforms
+      - id: uninstall
+        text: 'helm delete; the CRDs stay unless operator.cleanupCRD was set, and the driver''s modules stay loaded until a reboot. The role removes the release and the two Secrets it made, and leaves the CRDs, as roles/helm_release does everywhere.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/uninstall.html
+        code: ["roles/nvidia-gpu-operator/tasks/absent.yml#Remove the GPU Operator"]
+        verdict: conforms
+      - id: cdi
+        text: 'CDI is on by default since 25.10 (cdi.enabled) and "the default and recommended mechanism"; the NRI plugin is "not recommended for production use". The role sets neither.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/cdi.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
+        verdict: conforms
+      - id: mig-strategy
+        text: 'mig.strategy "mixed" where a node uses more than one MIG profile or leaves some GPUs whole, "single" (the chart''s default) only where all are alike; the ClusterPolicy also takes none.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html
+        code: ["roles/deploy_defaults/defaults/main.yml#k8s_gpu_mig_strategy", "roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
+        verdict: conforms
+      - id: mig-manager
+        text: 'MIG Manager is on by default (migManager.enabled) and runs on nodes with a GPU that supports MIG, also with the driver on the hosts.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_migmanager"]
+        expect: {gpu_operator_enable_migmanager: true}
+        verdict: conforms
+      - id: dcgm
+        text: '"By default, the GPU Operator only deploys the dcgm-exporter while disabling the standalone dcgm".'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/troubleshooting.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_dcgm"]
+        expect: {gpu_operator_enable_dcgm: false}
+        verdict: conforms
+      - id: gpudirect-rdma
+        text: 'DMA-BUF is recommended and needs no setting (an open kernel module driver, Linux 5.12 or newer: 5.14 on Rocky Linux 9 is); driver.rdma.enabled builds the legacy nvidia-peermem only.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-rdma.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
+        verdict: conforms
+      - id: ai-enterprise
+        text: 'On hosts without virtualization NVIDIA AI Enterprise uses the public chart with the driver of its release''s branch; a vGPU guest driver takes a private image, its pull secret and a licence. Both are settings of the one chart here; NVIDIA''s installer script for the prebuilt guest driver needs an NGC login and was not read.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-nvaie.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_registry", "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_vgpu_license_token"]
+        verdict: conforms
+      - id: namespace-access
+        text: '"Only the Kubernetes cluster administrator needs to access or manage the Operator namespace"; the role grants nobody anything in it, and Kubernetes gives a user nothing by itself.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/security.html
+        code: ["roles/nvidia-gpu-operator/tasks/present.yml"]
+        verdict: conforms
+      - id: large-clusters
+        text: 'On clusters of about 300 nodes or more the operator pod''s memory limit (350Mi) can be too low.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/troubleshooting.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
+        verdict: not-applicable
+        reason: "No deploy here is near that size; the limit is the chart's operator.resources."
+    assumptions:
+      - id: installed-without-a-gpu
+        kind: other
+        text: On a cluster without a GPU the operator and Node Feature Discovery run and no operand is scheduled, as no node has the label pci-10de.present.
+        source: "observed: the deploy on Rocky Linux 9.9 and Ubuntu 26.04.1 guests, 2026-12-28"
+        code: ["scripts/validation/validate_k8s.py#not_judged"]
   - name: "GPU Operator driver"
     pin: "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_version"
     scheme: semver
     version: "620.70.10"
+    roles: [nvidia-gpu-operator]
     release_notes: https://docs.nvidia.com/datacenter/tesla/drivers/index.html
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html, title: "Platform Support (component matrix, precompiled drivers)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-driver-upgrades.html, title: GPU Driver Upgrades, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/precompiled-drivers.html, title: Precompiled Driver Containers, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/nvidia-driver-configuration.html, title: "NVIDIA Driver Custom Resource Definition (to Feature Compatibility)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-proxy.html, title: Install GPU Operator in Proxy Environments, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-vgpu.html, title: Using NVIDIA vGPU, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/custom-driver-params.html, title: Customizing NVIDIA GPU Driver Parameters, read: 2026-12-28}
+    requirements:
+      - id: recommended-driver
+        text: 'The component matrix of 26.7.3 marks 620.70.10 recommended (R) and 595.91.07 the chart''s default (D).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_version"]
+        verdict: conforms
+      - id: upgrades
+        text: 'The upgrade controller, "enabled by default" and recommended, replaces the driver a node at a time (maxParallelUpgrades 1, maxUnavailable 25%) and evicts its GPU pods; the role leaves the chart''s policy.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-driver-upgrades.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values", docs/deepops/update-deepops.md]
+        verdict: conforms
+      - id: proxy
+        text: 'Behind a proxy driver.env has HTTP_PROXY, HTTPS_PROXY and NO_PROXY "in both uppercase and lowercase".'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-proxy.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_driver_env", "tests/gpu-operator/test_host_software.py"]
+        verdict: conforms
+      - id: vgpu-licence
+        text: 'A vGPU guest driver is licensed by the NVIDIA License System alone: gridd.conf and the token, named client_configuration_token.tok as downloaded, in a Secret named by driver.licensingConfig.secretName; a ConfigMap is deprecated.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/install-gpu-operator-vgpu.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_secrets", "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_vgpu_gridd_conf"]
+        verdict: conforms
+      - id: precompiled
+        text: 'Precompiled driver containers exist for R580 and R595 on Ubuntu alone, none for R620 or Rocky Linux: the conventional container compiles the modules on the node, which needs the package repositories there.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/precompiled-drivers.html
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
+        verdict: conforms
+      - id: kernel-updates
+        text: '"NVIDIA recommends disabling automatic updates for the Linux kernel that are performed by the unattended-upgrades package to prevent an upgrade to an unsupported kernel version."'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
+        code: ["roles/deploy_defaults/defaults/main.yml#gpu_operator_preinstalled_nvidia_software"]
+        verdict: deviates
+        reason: >-
+          The page says it of Ubuntu 22.04's kernels. Hosts keep their security updates
+          (roles/os_updates); by default the driver is the hosts' package, which follows the
+          kernel, and the conventional container compiles for the kernel it finds.
   - name: 'GPU Operator on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -21,26 +182,27 @@ upstreams:
     roles: [nvidia-gpu-operator]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html, title: 'Platform Support (26.7: Ubuntu 26.04 and 24.04, Rocky Linux 10.1 and 9.7, Kubernetes 1.33 to 1.37)', read: 2026-12-26}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html, title: 'Installing the NVIDIA GPU Operator (Prerequisites)', read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html, title: 'Platform Support (26.7: Ubuntu 26.04 and 24.04, Rocky Linux 10.1 and 9.7, Kubernetes 1.33 to 1.37)', read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html, title: 'Installing the NVIDIA GPU Operator (Prerequisites)', read: 2026-12-28}
     requirements:
       - id: operating-systems
-        text: 'The Operator is validated on Ubuntu 26.04 and 24.04 LTS and Rocky Linux 10.1 and 9.7 with Kubernetes 1.33 to 1.37; from 26.7.0 its driver images are tagged with the major release on Rocky Linux ("rocky10"). The images of gpu_operator_driver_version are published for all four (ubuntu24.04, ubuntu26.04, rocky9, rocky10; nvcr.io, 2026-12-26).'
+        text: 'The Operator is validated on Ubuntu 26.04 and 24.04 LTS and Rocky Linux 10.1 and 9.7 with Kubernetes 1.33 to 1.37 (its container runtime table names no Rocky Linux); from 26.7.0 its driver images are tagged with the major release on Rocky Linux ("rocky10"), so a newer minor release takes the same image. The images of gpu_operator_driver_version are published for all four (ubuntu24.04, ubuntu26.04, rocky9, rocky10; nvcr.io, 2026-12-26).'
         source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
         code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_version"]
         verdict: conforms
       - id: one-release
-        text: 'With the driver container "all worker nodes or node groups to run GPU workloads ... must run the same operating system version"; with the driver installed on the hosts they may differ. The Operator deploys its driver and toolkit only where the deploy installs neither on the hosts.'
+        text: 'With the driver container "all worker nodes or node groups to run GPU workloads ... must run the same operating system version"; with the driver installed on the hosts they may differ.'
         source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
-        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_driver", "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_toolkit"]
+        code: ["roles/nvidia-gpu-operator/tasks/present.yml#Check that one driver container fits every GPU node"]
         verdict: conforms
+      - id: rhel-selinux
+        text: '"When using RHEL 8 with containerd as the runtime and SELinux is enabled" containerd needs enable_selinux=true; the page asks nothing of the kind for RHEL 9 and 10 or Rocky Linux.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
+        code: ["roles/platforms/vars/main.yml#deepops_platforms"]
+        verdict: not-applicable
+        reason: "No platform here is an Enterprise Linux 8."
       - id: clients
         text: 'kubectl and helm are on the machine that installs it: Kubespray puts both in /usr/local/bin, which sudo on Rocky Linux does not search, so the roles name them by path.'
         source: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
         code: ["roles/deepops_paths/defaults/main.yml#kubectl_bin", "roles/deepops_paths/defaults/main.yml#helm_bin"]
         verdict: conforms
-    own_settings:
-      gpu_operator_enable_dcgm: 'The charts own dcgm.enabled, off as in the chart; not judged by the documents read for the operating systems.'
-      gpu_operator_enable_migmanager: 'The charts own migManager.enabled, on as in the chart; not judged here.'
-      gpu_operator_nvaie_enable: 'Whether the site has NVIDIA AI Enterprise; deepops own choice of repository.'
-      gpu_operator_nvaie_nls_enabled: 'The licence server kind a site with NVIDIA AI Enterprise uses.'

@@ -25,6 +25,11 @@
   vars:
     nvidia_container_toolkit_docker_wanted: "{{ nvidia_container_toolkit_configure_docker | bool }}"
 
+- name: Containerd | configure the NVIDIA runtime
+  ansible.builtin.include_tasks: containerd.yml
+  vars:
+    nvidia_container_toolkit_containerd_wanted: "{{ nvidia_container_toolkit_configure_containerd | bool }}"
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

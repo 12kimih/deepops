@@ -8,6 +8,7 @@
     helm_release:
       release: "{{ gpu_operator_release_name }}"
       namespace: "{{ gpu_operator_namespace }}"
+      secrets: [{name: registry-secret}, {name: licensing-config}]
       state: absent
 
 - name: Forget the component

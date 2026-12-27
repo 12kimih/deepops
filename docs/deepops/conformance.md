@@ -286,9 +286,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | galera | MariaDB Galera Cluster | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 15 requirements |  |
-| gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
-| gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
-| gpu_operator | GPU Operator on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
+| gpu_operator | GPU Operator chart | `v26.7.3` | 18 requirements |  |
+| gpu_operator | GPU Operator driver | `620.70.10` | 6 requirements |  |
+| gpu_operator | GPU Operator on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | grafana | Grafana | `13.4.0` | 20 requirements | `secret-key` (apps reading of 2026-12-28 (the published secret_key), 2026-12-31 risk) |
 | grafana | VictoriaLogs data source plugin | `0.36.1` | 2 requirements |  |
 | grafana | Grafana's container on the host (SELinux, AppArmor, host firewall, the host's Python) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
@@ -303,9 +303,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | journald | systemd-journald | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s-internal-container-registry | Registry chart on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
-| k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
-| k8s_gpu_feature_discovery | GPU Feature Discovery on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
-| k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |
+| k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | 9 requirements |  |
 | k8s_gpu_plugin | NVIDIA device plugin on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
@@ -343,12 +341,12 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 7 requirements |  |
 | node_user_policy | cron, at, polkitd and systemd user managers (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 6 requirements |  |
 | nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other) |
-| nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
+| nvidia-mig-manager | mig-parted | `0.15.2` | 5 requirements |  |
 | nvidia-mig-manager | MIG Manager package on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | nvidia-network-operator | Network Operator chart | `26.10.1` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
 | nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
-| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.3-1` | 13 requirements |  |
+| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.3-1` | 14 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements |  |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |

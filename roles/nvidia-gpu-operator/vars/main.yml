@@ -2,3 +2,54 @@
 # A cluster's Helm release: nothing of it lives on the host, so the record holds only
 # the component's state (roles/component_record).
 gpu_operator_items: []
+
+# The operating systems of the nodes with a GPU, of those whose facts this run has: the
+# driver container takes one for all of them (tasks/present.yml).
+_gpu_operator_gpu_nodes: >-
+  {{ groups | machines('kube_node') | map('extract', hostvars)
+     | selectattr('ansible_facts.ansible_local.gpus.count', 'defined')
+     | selectattr('ansible_facts.ansible_local.gpus.count', 'gt', 0)
+     | map(attribute='ansible_facts') | list }}
+_gpu_operator_gpu_node_releases: >-
+  {{ _gpu_operator_gpu_nodes | map(attribute='distribution')
+     | zip(_gpu_operator_gpu_nodes | map(attribute='distribution_version'))
+     | map('join', ' ') | unique | sort }}
+
+# What the namespace holds for the driver: a private registry's login and the vGPU
+# licence, each only where the site set it.
+_gpu_operator_secrets: >-
+  {{ ([{'name': 'registry-secret', 'type': 'kubernetes.io/dockerconfigjson',
+        'data': {'.dockerconfigjson': {'auths': {gpu_operator_driver_registry: {
+          'username': gpu_operator_registry_username, 'password': gpu_operator_registry_password,
+          'email': gpu_operator_registry_email,
+          'auth': (gpu_operator_registry_username ~ ':' ~ gpu_operator_registry_password) | b64encode}}}
+          | to_json | b64encode}}] if gpu_operator_registry_password | length > 0 else [])
+     + ([{'name': 'licensing-config', 'type': 'Opaque',
+          'data': {'gridd.conf': (gpu_operator_vgpu_gridd_conf ~ '\n') | b64encode,
+                   'client_configuration_token.tok': gpu_operator_vgpu_license_token | b64encode}}]
+        if gpu_operator_vgpu_license_token | length > 0 else []) }}
+
+# The driver container downloads packages: behind a proxy its environment has the proxy in
+# both cases (install-gpu-operator-proxy.html).
+_gpu_operator_driver_env: >-
+  {{ (proxy_env | dict2items(key_name='name'))
+     + (dict(proxy_env.keys() | map('upper') | zip(proxy_env.values())) | dict2items(key_name='name')) }}
+
+_gpu_operator_values:
+  driver:
+    enabled: "{{ gpu_operator_enable_driver | bool }}"
+    repository: "{{ gpu_operator_driver_registry }}"
+    image: "{{ gpu_operator_driver_image_name }}"
+    version: "{{ gpu_operator_driver_version }}"
+    env: "{{ _gpu_operator_driver_env }}"
+    imagePullSecrets: "{{ ['registry-secret'] if gpu_operator_registry_password | length > 0 else [] }}"
+    licensingConfig:
+      secretName: "{{ 'licensing-config' if gpu_operator_vgpu_license_token | length > 0 else '' }}"
+  mig:
+    strategy: "{{ k8s_gpu_mig_strategy | lower }}"
+  toolkit:
+    enabled: "{{ gpu_operator_enable_toolkit | bool }}"
+  dcgm:
+    enabled: "{{ gpu_operator_enable_dcgm | bool }}"
+  migManager:
+    enabled: "{{ gpu_operator_enable_migmanager | bool }}"

@@ -1,12 +1,14 @@
 ---
+# The NVIDIA device plugin and GPU Feature Discovery, one Helm release of the plugin's chart:
+# the Kubernetes GPU stack without the GPU Operator (deepops_gpu_operator_enabled false).
+# https://github.com/NVIDIA/k8s-device-plugin#deployment-via-helm
 # present, absent or kept (do nothing) (docs/deepops/component-state.md); the Kubernetes
 # deploy sets it from deepops_components on the first control-plane host, which decides
 # for the cluster.
 k8s_gpu_plugin_state: present
-# Vars needed to install device plugin
 k8s_gpu_plugin_helm_repo: "https://nvidia.github.io/k8s-device-plugin"
 k8s_gpu_plugin_chart_name: "nvidia-device-plugin"
 k8s_gpu_plugin_release_name: "nvidia-device-plugin"
+k8s_gpu_plugin_namespace: "nvidia-device-plugin"
 # upstream: helm https://nvidia.github.io/k8s-device-plugin nvidia-device-plugin
 k8s_gpu_plugin_chart_version: "0.20.2"
-k8s_gpu_plugin_init_error: "false"

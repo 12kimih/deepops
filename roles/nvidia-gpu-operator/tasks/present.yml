@@ -7,13 +7,38 @@
     component_record_action: begin
     component_record_items: "{{ gpu_operator_items }}"
 
-- name: Deploy nvidia gpu operator to kubernetes
-  ansible.builtin.include_tasks: k8s.yml
-  when: not gpu_operator_nvaie_enable
+# "all worker nodes or node groups to run GPU workloads in the Kubernetes cluster must run
+# the same operating system version to use the NVIDIA GPU Driver container" (Prerequisites);
+# with the driver on the hosts they may differ.
+- name: Check that one driver container fits every GPU node
+  ansible.builtin.assert:
+    that: not gpu_operator_enable_driver | bool or _gpu_operator_gpu_node_releases | length <= 1
+    fail_msg: >-
+      The GPU Operator's driver container needs one operating system release on every node
+      with a GPU, and these run {{ _gpu_operator_gpu_node_releases | join(', ') }}. Install
+      the driver on the hosts instead (gpu_operator_preinstalled_nvidia_software: true).
+    quiet: true
 
-- name: Deploy nvidia gpu operator to nvidia ai enterprise
-  ansible.builtin.include_tasks: nvaie.yml
-  when: gpu_operator_nvaie_enable
+# One Helm release in its desired state, through the shared helm_release role (a
+# converged rerun changes nothing).
+- name: Install the NVIDIA GPU Operator
+  ansible.builtin.include_role:
+    name: helm_release
+  vars:
+    helm_release:
+      release: "{{ gpu_operator_release_name }}"
+      namespace: "{{ gpu_operator_namespace }}"
+      # Its driver, toolkit and validator pods are privileged; a cluster that enforces Pod
+      # Security elsewhere lets them in by this label (Prerequisites).
+      namespace_labels: {pod-security.kubernetes.io/enforce: privileged}
+      secrets: "{{ _gpu_operator_secrets }}"
+      chart: "{{ gpu_operator_chart_name }}"
+      repo: "{{ gpu_operator_helm_repo }}"
+      version: "{{ gpu_operator_chart_version }}"
+      # The chart's pre-upgrade hook upgrades its CRDs, "required in this case so that Helm
+      # will not try to validate" the new chart's resources against the old ones (upgrade.html).
+      openapi_validation: false
+      helm_values: "{{ _gpu_operator_values }}"
 
 - name: Record the component as present
   ansible.builtin.include_role:

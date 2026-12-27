@@ -2,3 +2,27 @@
 # A cluster's Helm release: nothing of it lives on the host, so the record holds only
 # the component's state (roles/component_record).
 k8s_gpu_plugin_items: []
+
+# The class of the nvidia runtime roles/nvidia_container_toolkit gives containerd
+# ("a RuntimeClass needs to be defined", README, Preparing your GPU Nodes).
+_k8s_gpu_plugin_runtime_class:
+  apiVersion: node.k8s.io/v1
+  kind: RuntimeClass
+  metadata: {name: nvidia}
+  handler: nvidia
+
+_k8s_gpu_plugin_values:
+  migStrategy: "{{ k8s_gpu_mig_strategy }}"
+  # GPU Feature Discovery and the Node Feature Discovery it needs, which also names the
+  # nodes with a GPU: the chart puts both daemon sets on those alone.
+  gfd: {enabled: true}
+  # Two daemon sets with one selector would overlap; the chart leaves this off only for
+  # releases installed before it.
+  componentSelectorLabels: {enabled: true}
+# How a pod gets the GPUs it was given, by container runtime. Under containerd by CDI (the
+# plugin's page Using CDI): the nvidia runtime is a class the two pods use, never the
+# default, so a pod that asked for no GPU sees none whatever its image sets. Docker's nvidia
+# runtime is its default (README, Prerequisites), and the chart's defaults suit that.
+_k8s_gpu_plugin_runtime_values: >-
+  {{ {} if k8s_runtime_is_docker | bool else
+     {'runtimeClassName': 'nvidia', 'nvidiaDriverRoot': '/', 'deviceListStrategy': 'cdi-cri,cdi-annotations'} }}

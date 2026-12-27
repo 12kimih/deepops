@@ -358,3 +358,12 @@ retired_settings:
   kerberos_client_realm_name: nothing; deepops configures no Kerberos client any more, and accounts log in through LDAP or NIS (docs/deepops/accounts.md); a host that had one keeps its /etc/krb5.conf and packages, from now on the site's own to keep or remove
   kerberos_client_renew_lifetime: nothing; deepops configures no Kerberos client any more, and accounts log in through LDAP or NIS (docs/deepops/accounts.md); a host that had one keeps its /etc/krb5.conf and packages, from now on the site's own to keep or remove
   kerberos_client_ticket_lifetime: nothing; deepops configures no Kerberos client any more, and accounts log in through LDAP or NIS (docs/deepops/accounts.md); a host that had one keeps its /etc/krb5.conf and packages, from now on the site's own to keep or remove
+  gpu_operator_nvaie_enable: nothing; NVIDIA AI Enterprise uses the public chart too, with the driver of its release (gpu_operator_driver_version), and a vGPU guest driver by gpu_operator_driver_registry, gpu_operator_driver_image_name and gpu_operator_vgpu_license_token in roles/nvidia-gpu-operator
+  gpu_operator_nvaie_helm_repo: nothing; NVIDIA AI Enterprise uses the public chart (gpu_operator_helm_repo in roles/nvidia-gpu-operator)
+  gpu_operator_nvaie_chart_name: nothing; NVIDIA AI Enterprise uses the public chart (gpu_operator_chart_name in roles/nvidia-gpu-operator)
+  gpu_operator_nvaie_nls_enabled: nothing; vGPU is licensed by the NVIDIA License System alone
+  gpu_operator_nvaie_nls_token: gpu_operator_vgpu_license_token in roles/nvidia-gpu-operator, the client configuration token as downloaded
+  vgpu_grid_license_server: gpu_operator_vgpu_license_token in roles/nvidia-gpu-operator; the token names the site's NVIDIA License System
+  gpu_operator_grid_config_dir: nothing; the licence goes into its Secret and onto no disk
+  k8s_gpu_plugin_init_error: nothing; the device plugin fails where a GPU node's GPUs cannot be read, the chart's default
+  k8s_gpu_feature_discovery_chart_version: k8s_gpu_plugin_chart_version in roles/nvidia-k8s-gpu-device-plugin, whose chart deploys GPU Feature Discovery too

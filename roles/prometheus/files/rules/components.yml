@@ -165,9 +165,6 @@ groups:
         labels: {component: k8s-internal-container-registry, playbook: playbooks/k8s-cluster/container-registry.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
-        labels: {component: k8s_gpu_feature_discovery, playbook: playbooks/k8s-cluster/nvidia-k8s-gpu-feature-discovery.yml}
-      - record: deepops:component_playbook:info
-        expr: vector(1)
         labels: {component: k8s_gpu_plugin, playbook: playbooks/k8s-cluster/nvidia-k8s-gpu-device-plugin.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

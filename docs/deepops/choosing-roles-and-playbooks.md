@@ -118,7 +118,6 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `nginx_docker_cache_client` | `nginx-docker-registry-cache-client` | `slurm_enable_nginx_docker_cache` | `slurm-node` | `docker` | with its switch |
 | `gpu_operator` | `nvidia-gpu-operator` | `deepops_gpu_operator_enabled` | the first `kube_control_plane` | - | with its switch |
 | `k8s_gpu_plugin` | `nvidia-k8s-gpu-device-plugin` | `deepops_gpu_operator_enabled` | the first `kube_control_plane` | - | with its switch |
-| `k8s_gpu_feature_discovery` | `nvidia-k8s-gpu-feature-discovery` | `deepops_gpu_operator_enabled` | the first `kube_control_plane` | - | with its switch |
 | `k8s_nfs_client` | `nfs-client-provisioner` | `k8s_nfs_client_provisioner` | the first `kube_control_plane` | - | with its switch |
 | `prometheus` | `prometheus` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
 | `alertmanager` | `alertmanager` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
@@ -149,7 +148,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `nfs` | `nfs` | `k8s_deploy_nfs_server`, `slurm_enable_nfs_server` | `slurm-nfs`, the first `kube_control_plane` | - | explicit |
 | `nfs_client` | `nfs_client` | `slurm_enable_nfs_client_nodes` | `slurm-nfs-client` | - | explicit |
 | `nvidia_driver` | `nvidia_driver` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software`, `server_enable_nvidia_driver`, `slurm_cluster_install_nvidia_driver` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | explicit |
-| `nvidia_container_toolkit` | `nvidia_container_toolkit` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software`, `server_enable_nvidia_container_toolkit` | `k8s_cluster`, `server-cluster` | - | with its switch |
+| `nvidia_container_toolkit` | `nvidia_container_toolkit` | `deepops_gpu_operator_enabled`, `server_enable_nvidia_container_toolkit` | `k8s_cluster`, `server-cluster` | - | with its switch |
 | `nvidia_power_limit` | `nvidia_power_limit` | `slurm_cluster_configure_gpu_power_limit` | `slurm-node` | - | with its switch |
 | `pcie_acs` | `pcie_acs` | `server_enable_pcie_acs`, `slurm_disable_pcie_acs` | `slurm-node`, `server-cluster` | - | with its switch |
 | `power_policy` | `power_policy` | `server_enable_power_policy`, `slurm_enable_power_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |

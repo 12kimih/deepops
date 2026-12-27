@@ -40,28 +40,56 @@
       ansible.builtin.set_fact:
         deepops_site_run: k8s-cluster
 
-# Set facts depending on container runtime
-# Use GPU operator when container runtime is not docker
-# etcd_deployment_type must be `host` when container_manager is not `docker`
-# A play reading Kubespray's settings lists kubespray_defaults, as Kubespray's do.
-- hosts: all
+# What the documents of the parts below do not allow together, said before any host
+# changes. Nothing here sets a value of Kubespray's: its own playbooks (upgrade-cluster.yml,
+# remove-node.yml) are run without this one and read the site's group_vars alone. A play
+# reading Kubespray's settings lists kubespray_defaults, as Kubespray's do.
+- name: Check that the settings of Kubespray and the GPU stack fit each other
+  hosts: k8s_cluster
+  gather_facts: false
   roles:
     - role: deploy_defaults
     - role: kubespray_defaults
   tasks:
-    # deepops_gpu_operator_enabled is the site's to set; a fact here overrode it.
-    - name: Set facts when not using docker container runtime (default)
-      ansible.builtin.set_fact:
-        etcd_deployment_type: host
-      when: container_manager != "docker"
-    - name: Set facts when using Docker container runtime
-      ansible.builtin.set_fact:
-        etcd_deployment_type: docker
-      when: container_manager == "docker"
-    # For the plays below that do not load kubespray_defaults (container/nvidia-container-toolkit.yml).
-    - name: Note whether Docker is the container runtime
-      ansible.builtin.set_fact:
-        _k8s_runtime_is_docker: "{{ container_manager == 'docker' }}"
+    # Kubespray on etcd (submodules/kubespray/docs/operations/etcd.md): kubeadm's "is
+    # experimental and is only available for new deployments", docker's "only usable when
+    # container_manager is set to docker".
+    - name: Require an etcd that a running cluster can keep
+      ansible.builtin.assert:
+        that: etcd_deployment_type == 'host' or (etcd_deployment_type == 'docker' and container_manager == 'docker')
+        fail_msg: >-
+          etcd_deployment_type is {{ etcd_deployment_type }}, and Kubespray's own is host, a
+          systemd service on each host of [etcd]. Take the setting out of config/group_vars.
+        quiet: true
+    # The GPU Operator's toolkit and roles/nvidia_container_toolkit each leave the nvidia
+    # runtime in a drop-in, and Kubespray writes containerd's configuration anew on every
+    # run, scale.yml's too: without this line in it, a run takes the runtime away and
+    # every new pod of the GPU stack fails ("no runtime for \"nvidia\" is configured").
+    - name: Require containerd to read the drop-ins of the NVIDIA runtime
+      ansible.builtin.assert:
+        that: container_manager != 'containerd' or '/etc/containerd/conf.d/*.toml' in containerd_extra_args | default('')
+        fail_msg: >-
+          containerd has to read /etc/containerd/conf.d/*.toml, where the NVIDIA runtime is
+          registered: set containerd_extra_args in config/group_vars/k8s_cluster.yml as
+          config.example/group_vars/k8s_cluster.yml does.
+        quiet: true
+    - name: Require a container runtime the GPU stack supports
+      ansible.builtin.assert:
+        that: _supported[container_manager] | default(false)
+        fail_msg: >-
+          {{ 'The GPU Operator is not validated' if deepops_gpu_operator_enabled | bool
+             else 'The standalone device plugin is not set up' }} with
+          container_manager {{ container_manager }}: use containerd, or
+          {{ 'Docker with deepops_gpu_operator_enabled: false' if deepops_gpu_operator_enabled | bool
+             else 'CRI-O with deepops_gpu_operator_enabled: true' }}.
+        quiet: true
+      vars:
+        # The Operator: Platform Support, Supported Container Runtimes. Without it the
+        # runtime is given its nvidia handler by roles/nvidia_container_toolkit.
+        _supported:
+          containerd: true
+          crio: "{{ deepops_gpu_operator_enabled | bool }}"
+          docker: "{{ not deepops_gpu_operator_enabled | bool }}"
 
 - name: Install python required for Ansible
   import_playbook: bootstrap/bootstrap-python.yml
@@ -280,17 +308,13 @@
   tags:
     - nvidia
 
-# Under containerd and CRI-O the GPU Operator's toolkit configures the runtime.
 - name: Install the NVIDIA Container Toolkit on GPU servers
   import_playbook: container/nvidia-container-toolkit.yml
   vars:
     hostlist: "k8s_cluster"
     deepops_phase: install
-    # The device plugin's containers reach the GPUs through Docker's default runtime.
-    nvidia_container_toolkit_set_as_default_runtime: true
   tags:
     - nvidia
-  when: _k8s_runtime_is_docker | bool
 
 # Manage kubectl binary -- handles cross-platform (e.g., Linux cluster -> macOS controller)
 - hosts: kube_control_plane
@@ -444,14 +468,7 @@
       delegate_to: localhost
       when: "'node-role.kubernetes.io/control-plane' in k8s_taints.stdout.split()"
 
-- name: Install k8s GPU feature discovery
-  import_playbook: k8s-cluster/nvidia-k8s-gpu-feature-discovery.yml
-  vars:
-    deepops_phase: install
-  tags:
-    - nvidia
-
-- name: Install k8s GPU device plugin
+- name: Install the k8s GPU device plugin and GPU Feature Discovery
   import_playbook: k8s-cluster/nvidia-k8s-gpu-device-plugin.yml
   vars:
     deepops_phase: install
@@ -539,11 +556,6 @@
   vars:
     deepops_phase: remove
 
-- name: Remove GPU Feature Discovery where it is no longer wanted
-  import_playbook: k8s-cluster/nvidia-k8s-gpu-feature-discovery.yml
-  vars:
-    deepops_phase: remove
-
 - name: Remove the NVIDIA Container Toolkit where nothing needs it
   import_playbook: container/nvidia-container-toolkit.yml
   vars:
@@ -551,7 +563,6 @@
     deepops_phase: remove
   tags:
     - nvidia
-  when: _k8s_runtime_is_docker | bool
 
 - name: Remove the NVIDIA driver where it is listed for removal
   import_playbook: nvidia-software/nvidia-driver.yml

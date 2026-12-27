@@ -100,6 +100,8 @@ ROLE_READS_OK = {
     # Settings alone, whose readers each name people_defaults: one more role brought by this
     # one is one more pass over every host for all of them (tests/role-dependencies).
     ("node_access_defaults", "people_admins"),
+    # Kubespray's, whose defaults only a Kubernetes play loads: unset here is no Docker.
+    ("deploy_defaults", "container_manager"),
 }
 # Plays that read a role default without its role, where the fallback they write is
 # that default.
@@ -107,6 +109,8 @@ PLAY_READS_OK = {
     # The play picks the hosts the role runs on; the role itself refuses the platform of a
     # host it has nothing to do on.
     ("playbooks/generic/netplan.yml", "netplan_config"),
+    # Kubespray's containerd role writes the file: its default (empty) is what the play refuses.
+    ("playbooks/k8s-cluster.yml", "containerd_extra_args"),
 }
 
 

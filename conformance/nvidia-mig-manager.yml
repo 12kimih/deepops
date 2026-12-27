@@ -4,9 +4,47 @@ upstreams:
     pin: "roles/nvidia-mig-manager/defaults/main.yml#mig_manager_version"
     scheme: semver
     version: "0.15.2"
+    roles: [nvidia-mig-manager]
     release_notes: https://github.com/NVIDIA/mig-parted/releases
-    audit: pending
-    reason: "Not deployed on any audited site; no conformance audit written yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/README.md, title: MIG Partition Editor, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/README.md, title: The nvidia-mig-manager.service, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/service.sh, title: What the service runs at boot, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/hooks.sh, title: The hooks, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/packages/rpm/SPECS/nvidia-mig-manager.spec, title: "The RPM's scripts and files", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/CHANGELOG.md, title: "Changelog (0.14.2 to 0.15.2)", read: 2026-12-28}
+    requirements:
+      - id: package
+        text: 'Installed from the .deb or .rpm of a release ("there is no common distribution platform").'
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/README.md
+        code: ["roles/nvidia-mig-manager/tasks/main.yml#Install MIG Manager from the release file"]
+        verdict: conforms
+      - id: nvidia-drm
+        text: '"mig-parted will fail to perform a GPU reset, and therefore toggle the MIG mode on GPUs where a reset is required, if the nvidia_drm kernel module is loaded ... one must unload it before applying a MIG configuration and load it again after" (Known Issues).'
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/README.md
+        code: ["playbooks/nvidia-software/nvidia-mig.yml#Unload nvidia_drm", "playbooks/nvidia-software/nvidia-mig.yml#Load nvidia_drm again", "tests/mig-hooks/test_hooks.py"]
+        verdict: conforms
+      - id: apply
+        text: 'Applied with MIG_PARTED_CONFIG_FILE, MIG_PARTED_HOOKS_FILE and MIG_PARTED_SELECTED_CONFIG in the environment, the hooks named explicitly under sudo, so that the layout "will be reapplied every time the node reboots".'
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/README.md
+        code: ["playbooks/nvidia-software/nvidia-mig.yml#Apply MIG configuration", "roles/deploy_defaults/defaults/main.yml#mig_manager_hooks"]
+        verdict: conforms
+      - id: configuration
+        text: 'config.yaml is generated from the GPUs at every boot; a site''s own file is named by MIG_PARTED_CONFIG_FILE, never written over it.'
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/README.md
+        code: ["roles/deploy_defaults/defaults/main.yml#mig_manager_config", "playbooks/nvidia-software/nvidia-mig.yml#Copy the site's mig-parted configuration"]
+        verdict: conforms
+      - id: assert
+        text: 'nvidia-mig-parted assert says whether a configuration is in place, --mode-only whether the MIG mode is.'
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/README.md
+        code: ["playbooks/nvidia-software/nvidia-mig.yml#Check whether the MIG configuration is in place", "playbooks/nvidia-software/nvidia-mig.yml#Check whether the MIG mode changes too"]
+        verdict: conforms
+    assumptions:
+      - id: service-names
+        kind: service
+        text: The package enables nvidia-mig-manager.service, ordered after nvidia-persistenced and nvidia-fabricmanager and before nvidia-gpu-reset.target, and links hooks.yaml to the hooks that fit the GPU.
+        source: https://raw.githubusercontent.com/NVIDIA/mig-parted/v0.15.2/deployments/systemd/packages/rpm/SPECS/nvidia-mig-manager.spec
+        code: ["playbooks/nvidia-software/nvidia-mig.yml#Read what the boot-time MIG reapply uses"]
   - name: 'MIG Manager package on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro

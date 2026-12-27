@@ -222,7 +222,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nvidia-gpu-operator-node-prep
 │   ├── nvidia-gpu-operator
 │   ├── nvidia-k8s-gpu-device-plugin
-│   ├── nvidia-k8s-gpu-feature-discovery
 │   ├── nvidia-mig-manager
 │   ├── nvidia-network-operator
 │   ├── nvidia-peer-memory

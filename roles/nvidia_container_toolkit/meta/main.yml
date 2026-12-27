@@ -1,9 +1,9 @@
 ---
 dependencies:
   - role: platforms
-  - role: deepops_paths  # deepops_cache_dir, deepops_state_dir, deepops_nvidia_gpu_condition
+  # deepops_paths and proxy_defaults (proxy_env), through deploy_defaults: deepops_cache_dir, deepops_state_dir, deepops_nvidia_gpu_condition
+  - role: deploy_defaults  # k8s_runtime_is_docker
   # A site still setting a name this role read before stops the deploy.
-  - role: proxy_defaults  # proxy_env
   - role: nvidia_container_toolkit_defaults  # nvidia_container_toolkit_cdi_spec
 
 galaxy_info:

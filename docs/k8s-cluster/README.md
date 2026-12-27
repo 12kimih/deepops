@@ -61,7 +61,7 @@ Instructions for deploying a GPU cluster with Kubernetes
    # (optional) Modify `config/group_vars/*.yml` to set configuration parameters
    ```
 
-   Note that by default the Kubernetes deployment deploys the [GPU Operator](https://github.com/NVIDIA/gpu-operator) (`deepops_gpu_operator_enabled: true`), an all-in-one method that deploys the [device plugin](https://github.com/NVIDIA/k8s-device-plugin), [GPU Feature Discovery](https://github.com/NVIDIA/k8s-device-plugin) (now part of the device plugin repository), [DCGM-Exporter](https://github.com/NVIDIA/dcgm-exporter) and [MIG Manager](https://github.com/NVIDIA/mig-parted). DeepOps installs the driver and the NVIDIA software on the hosts and the Operator uses them (`gpu_operator_preinstalled_nvidia_software: true`, which pre-installed drivers and DGX systems need); set it to false to have the Operator run driver containers instead. To deploy only the standalone device plugin and GPU Feature Discovery, without the Operator:
+   Note that by default the Kubernetes deployment deploys the [GPU Operator](https://github.com/NVIDIA/gpu-operator) (`deepops_gpu_operator_enabled: true`), an all-in-one method that deploys the [device plugin](https://github.com/NVIDIA/k8s-device-plugin), [GPU Feature Discovery](https://github.com/NVIDIA/k8s-device-plugin) (now part of the device plugin repository), [DCGM-Exporter](https://github.com/NVIDIA/dcgm-exporter) and [MIG Manager](https://github.com/NVIDIA/mig-parted). DeepOps installs the driver on the hosts and the Operator uses it (`gpu_operator_preinstalled_nvidia_software: true`, which pre-installed drivers and DGX systems need); set it to false to have the Operator run driver containers instead, which asks for one operating system release on every GPU node. The container toolkit is the Operator's either way. The Operator needs containerd (the default) or CRI-O; NVIDIA lists CRI-O for Ubuntu 24.04 and Red Hat Enterprise Linux 8 and 9 only. To deploy only the standalone device plugin with GPU Feature Discovery, without the Operator (containerd or Docker):
 
    ```bash
    vi config/group_vars/k8s_cluster.yml
@@ -256,18 +256,18 @@ NFS settings (`roles/nfs_common`) raise it again. Read the run's `failed=0` and
 
 ### Adding Nodes
 
-To add K8s nodes, modify the `config/inventory` file to include the new nodes under `[all]`. Then list the nodes as relevant under the `[kube_control_plane]`, `[etcd]`, and `[kube_node]` sections. For example, if adding a new control-plane node, list it under `kube_control_plane` and `etcd`. A new worker node would go under `kube_node`.
-
-Then run the Kubespray `scale.yml` playbook...
+Add the new hosts to `config/inventory` under `[all]`, and under `[kube_node]`, or `[kube_control_plane]` and `[etcd]` (an odd number of hosts there). A new control-plane host goes last in its group: Kubespray cannot add one in the first place. Then run the deploy again:
 
 ```bash
 # NOTE: If SSH requires a password, add: `-k`
 # NOTE: If sudo on remote machine requires a password, add: `-K`
 # NOTE: If SSH user is different than current user, add: `-u ubuntu`
-ansible-playbook -l k8s_cluster submodules/kubespray/scale.yml
+ansible-playbook -l k8s_cluster playbooks/k8s-cluster.yml
 ```
 
-More information on this topic may be found in the [Kubespray docs](https://github.com/kubernetes-sigs/kubespray/blob/master/docs/getting_started/getting-started.md#adding-nodes).
+It runs Kubespray's `cluster.yml`, which adds nodes of every kind, and prepares the new hosts before and after it: the kernel modules Rocky Linux 10's image leaves out, the NVIDIA driver, the host settings. Kubespray's own `scale.yml` does none of that and adds workers only. After a new control-plane host, restart the `nginx-proxy` pod on every node, as [Kubespray's page on nodes](https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/nodes.md) says.
+
+Kubespray's playbooks for the other operations are run directly, from its environment (`source .venv-kubespray/bin/activate`). They read the settings of `config/group_vars` alone, so whatever Kubespray is to know stands there.
 
 ### Removing Nodes
 

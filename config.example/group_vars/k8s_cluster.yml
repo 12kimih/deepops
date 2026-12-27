@@ -12,6 +12,13 @@ helm_enabled: true
 ## Container runtime
 ## docker for docker, crio for cri-o and containerd for containerd.
 #container_manager: containerd
+# containerd also reads the drop-ins that register the NVIDIA runtime (the GPU Operator's
+# toolkit's, or roles/nvidia_container_toolkit's). In Kubespray's own file, as every run of
+# it writes that file anew; playbooks/k8s-cluster.yml requires the line.
+containerd_extra_args: 'imports = ["/etc/containerd/conf.d/*.toml"]'
+# etcd as a systemd service on the hosts of [etcd]; docker only with container_manager docker.
+# Never changed on a cluster that runs.
+#etcd_deployment_type: host
 
 artifacts_dir: "{{ inventory_dir }}/artifacts"
 
@@ -25,7 +32,9 @@ artifacts_dir: "{{ inventory_dir }}/artifacts"
 # Docker configuration.
 #deepops_gpu_operator_enabled: true
 
-# Install the NVIDIA driver and Container Toolkit on the node (true), not as part of GPU Operator (driver container, nvidia-toolkit) (false)
+# Install the NVIDIA driver on the nodes (true: DGX systems and others that have it already
+# keep theirs), or have the GPU Operator run it in a container (false: one operating system
+# release on every GPU node). The Operator brings the container toolkit either way.
 #gpu_operator_preinstalled_nvidia_software: true
 
 # Set the MIG labeling and use strategy to none, single, or mixed. See https://github.com/NVIDIA/k8s-device-plugin

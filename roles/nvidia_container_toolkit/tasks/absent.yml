@@ -6,6 +6,11 @@
   vars:
     nvidia_container_toolkit_docker_wanted: false
 
+- name: Containerd | drop the NVIDIA runtime
+  ansible.builtin.include_tasks: containerd.yml
+  vars:
+    nvidia_container_toolkit_containerd_wanted: false
+
 # Resolved here, where this role's dependencies are in scope (see present.yml).
 - name: List what this component installed
   ansible.builtin.set_fact:

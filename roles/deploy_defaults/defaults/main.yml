@@ -564,10 +564,11 @@ kube_enable_rsyslog_client: true
 kube_enable_fail2ban: false
 kube_enable_coredump: true
 deepops_gpu_operator_enabled: true
-# Set to true for DGX and other systems with pre-installed drivers
+# The driver on the hosts (true: also DGX and other systems with one already), or in the
+# GPU Operator's container (false)
 gpu_operator_preinstalled_nvidia_software: true
 # How the GPU stack shows MIG devices to pods, whichever part deploys it (the GPU Operator,
-# or the device plugin and GPU Feature Discovery): none, single or mixed.
+# or the device plugin with GPU Feature Discovery): none, single or mixed.
 k8s_gpu_mig_strategy: "mixed"
 k8s_nfs_client_provisioner: true
 # The NFS server playbooks/k8s-cluster/nfs-client-provisioner.yml sets up on

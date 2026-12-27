@@ -64,14 +64,21 @@ upstreams:
           - "roles/nvidia_container_toolkit/tasks/main.yml#Check the pinned version has NVIDIA's security fixes"
         verdict: conforms
       - id: docker-runtime
-        text: For Docker, nvidia-ctk runtime configure --runtime=docker writes the runtime, then Docker restarts; the guide does not set the NVIDIA runtime as the default.
+        text: For Docker, nvidia-ctk runtime configure --runtime=docker writes the runtime, then Docker restarts; the guide does not set the NVIDIA runtime as the default. Only a Kubernetes host whose pods Docker runs has it so, the device plugin's prerequisite.
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
         code:
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_configure_docker
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_set_as_default_runtime
           - roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_docker_runtime
           - roles/nvidia_container_toolkit/tasks/docker.yml#Docker | register the NVIDIA runtime
-        expect: {nvidia_container_toolkit_configure_docker: true, nvidia_container_toolkit_set_as_default_runtime: false}
+        expect: {nvidia_container_toolkit_configure_docker: true}
+        verdict: conforms
+      - id: containerd-runtime
+        text: 'For containerd (Kubernetes), nvidia-ctk runtime configure --runtime=containerd leaves the runtime in a drop-in of /etc/containerd/conf.d, imported by config.toml, then containerd restarts; again not as the default. The role writes that drop-in itself, on Kubernetes hosts without the GPU Operator (conformance/k8s_gpu_plugin.yml, containerd-runtime).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_configure_containerd
+          - roles/nvidia_container_toolkit/tasks/containerd.yml#Containerd | register the NVIDIA runtime
         verdict: conforms
       - id: cdi-refresh
         text: 'CDI for Podman ("For Podman, NVIDIA recommends using CDI"); since 1.18.0 nvidia-cdi-refresh generates /var/run/cdi/nvidia.yaml when the toolkit or the driver is installed or upgraded and at boot, not on driver removal or MIG reconfiguration; "When working as expected, the nvidia-cdi-refresh.path service is enabled and active, and the nvidia-cdi-refresh.service is enabled and has run at least once", else "systemctl enable --now" each; "the recommended mechanism to regenerate CDI specifications is to restart the nvidia-cdi-refresh.service".'

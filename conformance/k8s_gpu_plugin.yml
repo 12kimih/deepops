@@ -1,12 +1,71 @@
 ---
+# The NVIDIA device plugin with GPU Feature Discovery, one chart
+# (roles/nvidia-k8s-gpu-device-plugin): the GPU stack without the GPU Operator.
 upstreams:
   - name: "NVIDIA device plugin chart"
     pin: "roles/nvidia-k8s-gpu-device-plugin/defaults/main.yml#k8s_gpu_plugin_chart_version"
     scheme: semver
     version: "0.20.2"
+    roles: [nvidia-k8s-gpu-device-plugin]
     release_notes: https://github.com/NVIDIA/k8s-device-plugin/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md, title: NVIDIA device plugin for Kubernetes, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/docs/cdi.md, title: Using CDI with the NVIDIA Device Plugin, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/docs/gpu-feature-discovery/README.md, title: NVIDIA GPU feature discovery, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/deployments/helm/nvidia-device-plugin/values.yaml, title: The chart's values, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (Configuring containerd, for Kubernetes)", read: 2026-12-28}
+    requirements:
+      - id: prerequisites
+        text: 'The NVIDIA driver, the container toolkit 1.7.0 or newer and Kubernetes 1.10 or newer; the nvidia runtime as the default one, or "a RuntimeClass needs to be defined". The deploy gives the hosts the first two.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/deploy_defaults/vars/main.yml#nvidia_container_toolkit", "roles/nvidia-k8s-gpu-device-plugin/tasks/present.yml#Define the nvidia runtime class", "tests/gpu-operator/test_host_software.py"]
+        verdict: conforms
+      - id: containerd-runtime
+        text: '`nvidia-ctk runtime configure --runtime=containerd` leaves the runtime in a drop-in of /etc/containerd/conf.d, imports that directory from config.toml, and containerd is restarted. The role writes the drop-in itself: the command also writes Kubespray''s config.toml anew in its own form, which the next run of Kubespray would undo.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code: ["roles/nvidia_container_toolkit/tasks/containerd.yml#Containerd | register the NVIDIA runtime", "roles/nvidia_container_toolkit/templates/containerd-nvidia.toml.j2", "config.example/group_vars/k8s_cluster.yml#containerd_extra_args"]
+        verdict: conforms
+      - id: cdi
+        text: 'With CDI "the nvidia runtime should not be the default runtime, but it must still be installed, and configured as an available runtime", with runtimeClassName=nvidia, nvidiaDriverRoot=/ and a CDI device list strategy. Else a pod that asks for no GPU sees them all ("If you do not request GPUs ... the plugin exposes all the GPUs on the machine inside your container"). Under Docker the chart''s defaults and the default runtime stay.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/docs/cdi.md
+        code: ["roles/nvidia-k8s-gpu-device-plugin/vars/main.yml#_k8s_gpu_plugin_runtime_values", "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_set_as_default_runtime"]
+        verdict: conforms
+      - id: init-error
+        text: 'failOnInitError true "is now the default and should be adopted by all new deployments"; the role leaves it, and the chart''s node affinity keeps the plugin off nodes without a GPU.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/nvidia-k8s-gpu-device-plugin/vars/main.yml#_k8s_gpu_plugin_values"]
+        verdict: conforms
+      - id: feature-discovery
+        text: 'gfd.enabled=true deploys GPU Feature Discovery with the plugin, and Node Feature Discovery, its prerequisite.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/nvidia-k8s-gpu-device-plugin/vars/main.yml#_k8s_gpu_plugin_values", "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_deploy_nfd"]
+        verdict: conforms
+      - id: selectors
+        text: 'componentSelectorLabels.enabled keeps the daemon sets of one release from overlapping; it is off "for upgrade compatibility" alone.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/deployments/helm/nvidia-device-plugin/values.yaml
+        code: ["roles/nvidia-k8s-gpu-device-plugin/vars/main.yml#_k8s_gpu_plugin_values"]
+        verdict: conforms
+      - id: namespace
+        text: 'helm upgrade -i into a namespace of its own, nvidia-device-plugin; the chart refuses "default", which "is not recommended".'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/nvidia-k8s-gpu-device-plugin/defaults/main.yml#k8s_gpu_plugin_namespace"]
+        verdict: conforms
+      - id: mig-strategy
+        text: 'migStrategy none, single or mixed; one setting for the plugin and GPU Feature Discovery.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/deploy_defaults/defaults/main.yml#k8s_gpu_mig_strategy"]
+        verdict: conforms
+      - id: upgrade
+        text: '"It is recommended to drain GPU tasks as we cannot guarantee that GPU tasks will survive a rolling upgrade"; the updating guide says so.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: [docs/deepops/update-deepops.md]
+        verdict: conforms
+    assumptions:
+      - id: hook-path
+        kind: path
+        text: The plugin's CDI specification names /usr/bin/nvidia-cdi-hook, which nvidia-container-toolkit-base installs on the host.
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/deployments/helm/nvidia-device-plugin/values.yaml
+        code: ["roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages"]
   - name: 'NVIDIA device plugin on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -14,10 +73,11 @@ upstreams:
     roles: [nvidia-k8s-gpu-device-plugin]
     release_notes: https://github.com/NVIDIA/k8s-device-plugin/releases
     documents:
-      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md, title: 'NVIDIA device plugin for Kubernetes (Prerequisites; Preparing your GPU Nodes)', read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md, title: 'NVIDIA device plugin for Kubernetes (Prerequisites; Preparing your GPU Nodes)', read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: Container toolkit platform support, read: 2026-12-28}
     requirements:
-      - id: prerequisites
-        text: 'The page names no operating system: it needs the NVIDIA driver, the container toolkit 1.7.0 or newer as the runtimes default, and Kubernetes 1.10 or newer. The deploy gives the hosts the first two, on every platform.'
-        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
-        code: ["roles/nvidia-k8s-gpu-device-plugin/defaults/main.yml#k8s_gpu_plugin_chart_version", "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version", "playbooks/k8s-cluster.yml#Install the NVIDIA Container Toolkit on GPU servers"]
+      - id: operating-systems
+        text: 'The plugin''s page names no operating system. The container toolkit it needs is tested on Ubuntu 24.04 and 26.04, Rocky Linux 9.7 and RHEL 10; Rocky Linux 10 is not listed ("Releases can work on more platforms than indicated").'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html
+        code: ["roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version"]
         verdict: conforms

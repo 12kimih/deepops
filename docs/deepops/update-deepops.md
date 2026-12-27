@@ -19,7 +19,6 @@ Updating a cluster deployed with DeepOps
         - [Overview](#overview-1)
         - [Updating the NVIDIA driver](#updating-the-nvidia-driver)
         - [Updating the NVIDIA Container Toolkit](#updating-the-nvidia-container-toolkit)
-        - [Updating NVIDIA GPU Feature Discovery](#updating-nvidia-gpu-feature-discovery)
         - [Updating the NVIDIA GPU Device Plugin](#updating-the-nvidia-gpu-device-plugin)
     - [Updating the monitoring stack](#updating-the-monitoring-stack)
       - [Minor version upgrades](#minor-version-upgrades)
@@ -145,10 +144,14 @@ For example, the network plugin version installed by an older DeepOps release ma
 For example, to upgrade from Kubernetes version 1.34.6 to 1.36.4, you might use a workflow like this:
 
 ```bash
+source .venv-kubespray/bin/activate
 # Starting at version 1.34.6
 ansible-playbook -e kube_version=1.35.8 submodules/kubespray/upgrade-cluster.yml
 ansible-playbook -e kube_version=1.36.4 submodules/kubespray/upgrade-cluster.yml
+ansible-playbook -l k8s_cluster playbooks/k8s-cluster.yml   # what deepops keeps beside Kubespray
 ```
+
+An `etcd_deployment_type: kubeadm` in `config/group_vars` (the example had it until 2026-12) goes first: `playbooks/k8s-cluster.yml` always deployed `host`, and `upgrade-cluster.yml` would leave that etcd out.
 
 Where each version of Kubernetes in the chain should be supported by the Kubespray release in use, and is written as its checksums file has it, without a leading `v`.
 
@@ -208,7 +211,9 @@ kubectl get pods -A
 
 #### Updating the NVIDIA GPU Operator
 
-The [NVIDIA GPU Operator](https://github.com/NVIDIA/gpu-operator) automates the process of setting up all necessary components for a Kubernetes cluster to make use of NVIDIA GPUs. The GPU Operator is used in a DeepOps cluster when `deepops_gpu_operator_enabled` is set to true. In general, the below steps can be applied to upgrade the GPU Operator helm charts, but for certain major releases their may be additional upgrade steps, please refer to the GPU Operator release notes before performing this upgrade.
+The [NVIDIA GPU Operator](https://github.com/NVIDIA/gpu-operator) automates the process of setting up all necessary components for a Kubernetes cluster to make use of NVIDIA GPUs. The GPU Operator is used in a DeepOps cluster when `deepops_gpu_operator_enabled` is set to true. Upgrades are supported within a major release (`26.7.x`) or to the next one, never past it. Read the [release notes](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html) of every version on the way first.
+
+Where the Operator runs the driver (`gpu_operator_preinstalled_nvidia_software: false`), a new driver version, or a new driver manager image in the chart, replaces the driver on one node after another and evicts its GPU pods. From the chart's own 595.91.07 to 615 or 620 the GPUs stay unusable until the node is rebooted, once its new driver pod runs ([known issue](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/release-notes.html)); 26.7.0 to any later 26.7 replaces the driver even at an unchanged version.
 
 To update to a new version of the GPU operator, set the following parameter in your DeepOps configuration:
 
@@ -242,27 +247,9 @@ The NVIDIA Container Toolkit is pinned by `nvidia_container_toolkit_version` (em
 ansible-playbook playbooks/container/nvidia-container-toolkit.yml [-l <list-of-nodes>]
 ```
 
-##### Updating NVIDIA GPU Feature Discovery
-
-Updating GFD should typically be non-disruptive, and does not need to be run on a per-node basis.
-
-To update to a new version of GFD, set the following variable in your DeepOps configuration:
-
-```yaml
-k8s_gpu_feature_discovery_chart_version: "<version>"
-```
-
-substituting your desired version of the feature discovery chart. The current default is in `roles/nvidia-k8s-gpu-feature-discovery/defaults/main.yml`.
-
-Then run:
-
-```bash
-ansible-playbook playbooks/k8s-cluster/nvidia-k8s-gpu-feature-discovery.yml
-```
-
 ##### Updating the NVIDIA GPU Device Plugin
 
-Updating the GPU Device Plugin should typically be non-disruptive, and does not need to be run on a per-node basis.
+One chart deploys the device plugin and GPU Feature Discovery. NVIDIA recommends draining the GPU work first: a rolling upgrade of the plugin does its best to keep it, without a guarantee.
 
 To update to a new version, set the following variable in your DeepOps configuration:
 

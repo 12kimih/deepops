@@ -95,12 +95,19 @@ _nvidia_container_toolkit_package_hooks:
       *:any:systemctl --no-block start nvidia-cdi-refresh.service
 nvidia_container_toolkit_package_hook: "{{ _nvidia_container_toolkit_package_hooks[ansible_facts.os_family].path }}"
 nvidia_container_toolkit_cdi_dropin: /etc/systemd/system/nvidia-cdi-refresh.service.d/50-deepops-gpu.conf
+# containerd's own configuration is Kubespray's, which writes it anew on every run and reads
+# this directory by its containerd_extra_args (config.example/group_vars/k8s_cluster.yml).
+# Not the name nvidia-ctk and the GPU Operator's toolkit use (99-nvidia.toml), so neither
+# takes the other's file.
+nvidia_container_toolkit_containerd_dropin: /etc/containerd/conf.d/50-deepops-nvidia.toml
 nvidia_container_toolkit_items: >-
   {{ nvidia_container_toolkit_packages | map('regex_replace', '^', 'package:') | list
      + _nvidia_container_toolkit_repo_items[ansible_facts.os_family] | default([])
      + ['file:' ~ nvidia_container_toolkit_cdi_spec]
      + (['file:' ~ nvidia_container_toolkit_cdi_dropin] if nvidia_container_toolkit_cdi | bool else [])
      + (['file:' ~ nvidia_container_toolkit_package_hook] if nvidia_container_toolkit_cdi | bool else [])
+     + (['file:' ~ nvidia_container_toolkit_containerd_dropin]
+        if nvidia_container_toolkit_configure_containerd | bool else [])
      + (['edit:' ~ nvidia_container_toolkit_cdi_env]
         if nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 else []) }}
 # The runtime as `nvidia-ctk runtime configure --runtime=docker` writes it.
