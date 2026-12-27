@@ -624,7 +624,7 @@ def periods(add):
     gone = {"events": [{"on": "jobs", "at": 0, "fail": "away"}]}
     refused = {"faults": [Fault("chat.postMessage", 0, error="channel_not_found")]}
     for name, state, more in (
-        ("nobody", {}, {}), ("one", twice, {}), ("two, one without a job", {**twice, "eve": weeks(0, 70, 99)}, {}), ("one week alone", {"ann": weeks(0, 60)}, {}), ("one week kept", {"ann": weeks(60)}, {}), ("most of a few hours", {"dan": weeks(49, 49)}, {}),
+        ("nobody", {}, {}), ("one", twice, {}), ("two, one without a job", {**twice, "eve": weeks(0, 70, 99)}, {}), ("one week alone", {"ann": weeks(0, 60)}, {}), ("one week kept", {"ann": weeks(60)}, {}), ("most of a few hours", {"dan": [{**w, "held": 60.0} for w in weeks(49, 49)]}, {}),
         ("less than half", {"ann": [{**w, "held": 121.0} for w in weeks(60, 60)]}, {}), ("the last week not kept yet", {"ann": weeks(60, 60, end=before)}, {}), ("told already", twice, {"told": MONDAY}), ("told of the week before", twice, {"told": before}), ("told and changed since", {**twice, "bob": weeks(60, 60)}, {"told": MONDAY}),
         ("no administrators", twice, {"config": {"admin_channel": ""}}), ("nobody mentioned", twice, {"config": {"admin_mention": ""}}), ("never", twice, {"config": {"repeat_weeks": 0}}), ("Slurm away", twice, {"slurm": gone}), ("Slack refuses", twice, refused),
         ("no medium", twice, {"config": {"notify_medium": "none"}}),
