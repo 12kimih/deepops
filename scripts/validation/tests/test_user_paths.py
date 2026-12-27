@@ -1014,6 +1014,19 @@ class JobOutput(unittest.TestCase):
         self.assertEqual(ctx.results["job_tools"]["status"], "fail")
         self.assertIn("nvtop=0", ctx.results["job_tools"]["reason"])
 
+    def test_a_core_dump_proves_nothing_for_who_reads_every_journal(self):
+        def judged(said):
+            ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+            output = f"@@begin job_core_dump\n{said}@@end job_core_dump rc=0\n"
+            vup.judge_job_steps(ctx, [vup.STEPS["job_core_dump"]], output, "sbatch")
+            return ctx.results["job_core_dump"]
+
+        self.assertEqual(judged("limit=unlimited\nlisted=1\nread=1\n")["status"], "pass")
+        self.assertEqual(judged("limit=unlimited\nlisted=1\n")["status"], "fail")
+        reader = judged("reads_all=wheel\n")
+        self.assertEqual(reader["status"], "skip")
+        self.assertIn("(wheel)", reader["reason"])
+
     def test_a_step_the_job_never_reached_fails(self):
         ctx = vup.Context(args(), Path(tempfile.gettempdir()))
         vup.judge_job_steps(ctx, [vup.STEPS["job_tmp"]], "@@begin job_tmp\nfstype=xfs\n", "sbatch")

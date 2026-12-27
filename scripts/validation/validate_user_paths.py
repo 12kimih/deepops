@@ -1529,6 +1529,23 @@ job_step(
     judge_keys(htop="1", nvtop="1"),
     covers=[r"htop", r"nvtop"],
 )
+# Who reads other people's journals and system cores anyway: journald opens its files to
+# these groups (systemd-journald.service(8), "Access Control").
+JOURNAL_READERS = "root|wheel|adm|systemd-journal"
+
+
+def judge_core_dump(ctx, text, rc):
+    """A pass means that somebody without any right of their own finds their crash, so an
+    account that reads everybody's journal proves nothing here."""
+    for line in text.splitlines():
+        if line.startswith("reads_all="):
+            raise Skip(
+                f"this account reads the whole journal ({line.partition('=')[2]}), as an ordinary user does "
+                "not: run this tier as one"
+            )
+    return judge_keys(limit=r"unlimited|[1-9]\d*", listed="1", read="1")(ctx, text, rc)
+
+
 # A person's own crash, as they look for it (roles/coredump): the handler keeps a core only
 # within the process's limit, raised here inside the job as the job page tells people to,
 # and hands it to its owner alone, who needs no group for it. A `sleep`, so the core that
@@ -1537,13 +1554,16 @@ job_step(
     "job_core_dump",
     "job-cpu",
     "grep -q systemd-coredump /proc/sys/kernel/core_pattern || { echo coredump=absent; exit 0; };"
+    f" all=$(id -nG | tr ' ' '\\n' | grep -xE '{JOURNAL_READERS}' | paste -sd, -);"
+    ' for f in /var/log/journal/*/system.journal; do [ -z "$all" ] && [ -r "$f" ] && all="$f"; done;'
+    ' [ -z "$all" ] || { echo "reads_all=$all"; exit 0; };'
     ' ulimit -S -c "$(ulimit -H -c)"; echo "limit=$(ulimit -S -c)"; sleep 60 & pid=$!; kill -SEGV "$pid";'
     ' wait "$pid" 2>/dev/null; for try in 1 2 3 4 5 6 7 8 9 10; do'
     ' coredumpctl list --no-pager --no-legend "$pid" >/dev/null 2>&1 && break; sleep 1; done;'
     ' coredumpctl list --no-pager --no-legend "$pid" 2>/dev/null | grep -q " present " && echo "listed=1";'
     ' coredumpctl dump --no-pager -o "/tmp/core-$SLURM_JOB_ID" "$pid" >/dev/null 2>&1;'
     ' [ -s "/tmp/core-$SLURM_JOB_ID" ] && echo "read=1"; rm -f "/tmp/core-$SLURM_JOB_ID"',
-    judge_keys(limit=r"unlimited|[1-9]\d*", listed="1", read="1"),
+    judge_core_dump,
     covers=[r"coredumpctl( (list|info|debug|dump).*)?", r"ulimit -c unlimited"],
 )
 job_step(

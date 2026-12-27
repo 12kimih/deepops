@@ -160,7 +160,9 @@ jobs one after another (one batch job with its probes, one on the same node afte
 once the first one's epilog is done, which must end COMPLETED and leave the node in
 service (`job_next_on_node`), a two-task array capped at one, a held job it cancels; its SSH steps are skipped for an
 operator, whom the nodes let in without a job before pam_slurm_adopt: `--operator`,
-on by default for members of sudo, wheel or admin, `--no-operator` to force them); `job-gpu` builds a CUDA program
+on by default for members of sudo, wheel or admin, `--no-operator` to force them;
+its core dump step for an account that reads everybody's journal: a member of wheel, adm or
+systemd-journal); `job-gpu` builds a CUDA program
 with the default module here, then runs one job with the fewest GPUs the policy takes on a
 node, whose steps must each see the GPUs the job holds (`SLURM_GPUS_ON_NODE`) and whose
 CPUs and memory must be the partition's defaults for them (`DefCpuPerGPU` each, in whole

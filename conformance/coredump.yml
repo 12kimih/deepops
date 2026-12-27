@@ -49,7 +49,7 @@ upstreams:
         code: [roles/coredump/defaults/main.yml#coredump_state, roles/slurm/defaults/main.yml#PropagateResourceLimitsExcept]
         verdict: conforms
       - id: user-path
-        text: '"In both cases, they can be retrieved for further processing, for example in gdb(1). See coredumpctl(1), in particular the list and debug verbs." The user-path suite crashes a process of its own in a job as an ordinary user, with ulimit -c raised there, then lists and reads the core; the job page says how.'
+        text: '"In both cases, they can be retrieved for further processing, for example in gdb(1). See coredumpctl(1), in particular the list and debug verbs." The user-path suite crashes a process of its own in a job, with ulimit -c raised there, then lists and reads the core, and skips the step for an account that reads everybody''s journal (wheel, adm, systemd-journal), so that a pass means an ordinary user can; the job page says how.'
         source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html
         code: [scripts/validation/validate_user_paths.py#job_core_dump, docs/slurm-cluster/job-environment.md#coredumpctl list]
         verdict: conforms
