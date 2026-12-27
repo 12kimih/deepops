@@ -76,14 +76,19 @@ class TheTwin(unittest.TestCase):
 
     def test_every_other_setting_is_the_partitions_own(self):
         """A CPU job is charged, limited, timed and preempted as before: what a site sets on the
-        partition or on all of them reaches the twin, whatever the key."""
+        partition or on all of them reaches the twin, whatever the key, but for the order of
+        the queue (test_who_waits_for_whom_is_the_sites_to_say)."""
         own = {"TRESBillingWeights": "CPU=0,Mem=0,GRES/gpu=1.0", "QOS": "part", "AllowQos": "low,high", "MaxTime": "3-0",
                "PriorityTier": 5, "GraceTime": 60, "AllowGroups": "lab"}  # fmt: skip
         got = partitions(server(partition=own, slurm_partition_conf={"OverTimeLimit": 5, "DefCpuPerGPU": 9}))
         batch, twin = got["batch"], got["batch.cpu"]
         self.assertEqual(
-            {k: v for k, v in twin.items() if k not in ("PartitionName", "MaxCPUsPerNode")},
-            {k: v for k, v in batch.items() if k not in ("PartitionName", "Default", "DefCPUPerGPU")},
+            {k: v for k, v in twin.items() if k not in ("PartitionName", "MaxCPUsPerNode", "PriorityTier")},
+            {
+                k: v
+                for k, v in batch.items()
+                if k not in ("PartitionName", "Default", "DefCPUPerGPU", "PriorityTier")
+            },
         )
         for key in own:
             self.assertIn(key, twin)
@@ -96,13 +101,13 @@ class TheTwin(unittest.TestCase):
             return [p.get("PriorityTier") for p in partitions(variables).values()], list(conf)
 
         tiers, scheduler = order()
-        self.assertEqual(tiers, [None, None])
+        self.assertEqual(tiers, [None, 0], "Slurm's own is 1")
         self.assertFalse([x for x in scheduler if "reserve" in x])
-        self.assertEqual(order(slurm_gpu_jobs_first=True)[0], [None, 0], "Slurm's own is 1")
-        self.assertEqual(order(slurm_gpu_jobs_first=True, partition={"PriorityTier": 5})[0], [5, 4])
+        self.assertEqual(order(slurm_gpu_jobs_first=False)[0], [None, None])
+        self.assertEqual(order(partition={"PriorityTier": 5})[0], [5, 4])
         self.assertEqual(order(slurm_queue_reserve_after=3600)[1], [*scheduler, "bf_min_age_reserve=3600"])
         with self.assertRaisesRegex(Exception, "PriorityTier 0 leaves none"):
-            order(slurm_gpu_jobs_first=True, partition={"PriorityTier": 0})
+            order(partition={"PriorityTier": 0})
 
     def test_the_least_of_a_partitions_nodes(self):
         variables = server(threads=1, cores=96, per_gpu=10)

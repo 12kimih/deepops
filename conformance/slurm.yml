@@ -196,6 +196,7 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults, roles/slurm/defaults/main.yml#slurm_required_plugins]
         verdict: open
         finding: SerializerPlugins=json,yaml,url-encoded,json-patch proposed, a new default on running clusters
+        looked: 2026-12-28
       - id: memory-for-the-system
         text: '"Either MemSpecLimit should be set or RealMemory should be defined with less than the actual amount of memory for a node to ensure that all system/non-job processes will have sufficient memory at all times" (cgroup.conf(5), EXAMPLE). CoreSpecCount is worked out for every node; MemSpecLimit only where a site gives it, or people log in to the node, and RealMemory is the memory found, rounded down to a GiB.'
         source: https://slurm.schedmd.com/cgroup.conf.html
@@ -734,7 +735,7 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#KillWait]
       - id: preempt-requeue-count
         kind: other
-        text: "_job_complete adds one to batch_flag at every requeue in which the batch script ended by itself, a preempted job's within its grace time (GRACE_PREEMPT) as well as a failed launch; over MaxBatchRequeue, 5 by default, _handle_requeue_limit holds the job (JOB_REQUEUE_HOLD, launch failure limit exceeded requeued held). A job killed at the end of its grace time is not counted. slurm.conf(5) names the limit for failed launches alone."
+        text: "_job_complete adds one to batch_flag at every requeue in which the batch script ended by itself, a preempted job's within its grace time (GRACE_PREEMPT) as well as a failed launch; over MaxBatchRequeue, 5 by default, _handle_requeue_limit holds the job (JOB_REQUEUE_HOLD, launch failure limit exceeded requeued held). A job killed at the end of its grace time is not counted. slurm.conf(5) calls the limit 'mainly useful when the SchedulerParameters option nohold_on_prolog_fail is enabled': without it a job slurmd could not launch (JOB_LAUNCH_FAILED: the prolog, the user's environment) is held at the first failure."
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/job_mgr.c
         code: [roles/slurm/defaults/main.yml#MaxBatchRequeue]
       - id: sacctmgr-option-prefix

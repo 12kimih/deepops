@@ -261,15 +261,16 @@ may sit on a core near a GPU, whose job then gets one farther off.
 Slurm plans by whole nodes. A job that waits for a node holds back every later job there that
 would still run when it is planned to start, in another partition too and whatever the two
 need, so a GPU job may stand beside free GPUs behind a CPU job that waits for cores, and a CPU
-job beside free cores behind a GPU job. Two settings change that, both off, each with a price. A third way
-has none, where CPU-only jobs may have a QoS of their own on GPU nodes:
-`gpu_partition_cpu_qos` of the submit policy ([README](README.md)), whose flag `NoReserve`
-frees both directions; the two below are for a cluster whose people's QoS must stay on
-their CPU jobs:
+job beside free cores behind a GPU job. The CPU jobs' `MaxCPUsPerNode` keeps apart what runs,
+not what is planned: a CPU job whose cores are all taken still gets a node kept for its start.
+Two settings change that, each with a price; the first is on. A third way has none, where
+CPU-only jobs may have a QoS of their own on GPU nodes: `gpu_partition_cpu_qos` of the submit
+policy ([README](README.md)), whose flag `NoReserve` frees both directions; the two below are
+for a cluster whose people's QoS must stay on their CPU jobs:
 
 | Setting | What it does | Its price |
 |---|---|---|
-| `slurm_gpu_jobs_first: true` | CPU jobs on GPU nodes stand one `PriorityTier` below the GPU jobs: none of them holds back a GPU job | they wait longer, behind every GPU job that waits |
+| `slurm_gpu_jobs_first: true` | CPU jobs on GPU nodes stand one `PriorityTier` below the GPU jobs: none of them holds back a GPU job | they wait longer, behind every GPU job that waits; a partition that keeps `RestrictedCoresPerGPU` has no second one to lower, so nothing changes there |
 | `slurm_queue_reserve_after: <seconds>` | a job holds back others only once it has waited so long (`bf_min_age_reserve`); until then whatever fits starts | a large job is overtaken by small ones for that time |
 
 Measured on an emulated Slurm 26.11.1, four shapes of node, each with a random load a

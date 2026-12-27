@@ -207,9 +207,20 @@ jobs) is held to them on this QoS too, but where `gpus_per_node_by_qos` or
 `interactive_gpu_qos` names it.
 
 A job may be preempted any number of times. Slurm's own `MaxBatchRequeue` (5) counts each
-preemption in which the job saved its state and exited by itself as a failed launch and then
-holds the job (`launch failure limit exceeded requeued held`); deepops sets it to 1000. A
-job held before that goes on with `scontrol release <job>`.
+preemption in which the job saved its state and exited by itself like a failed launch and
+then holds the job (`launch failure limit exceeded requeued held`), so deepops sets it to
+1000, no limit in effect. A job held before that goes on with `scontrol release <job>`.
+
+A job that really fails at its launch does not need that count:
+
+| What fails | What Slurm does |
+|---|---|
+| The node's prolog, or reading the user's environment | holds the job at the first failure (`launch failed requeued held`) and drains the node where the prolog failed |
+| A SPANK plugin (ESPANK_JOB_FAILURE), as for a container that cannot be set up | ends the job; the node stays |
+| `slurmstepd` before the script runs, for a reason of the node's | drains the node (`batch job complete failure`) and starts the job on another; `SlurmNodeOutOfService` tells of the node |
+
+The first holds as long as `SchedulerParameters` has no `nohold_on_prolog_fail`; a site that
+sets it gives `MaxBatchRequeue` a small number again.
 
 ## What the deploy removes
 

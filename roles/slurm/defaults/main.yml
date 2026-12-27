@@ -343,10 +343,12 @@ slurm_conf_defaults:
   BatchStartTimeout: 600
   JobAcctGatherType: jobacct_gather/cgroup
   KillWait: 120
-  # Slurm holds a job for good at this many requeues in which its script ended by itself,
-  # and a preempted job that saves its state on the signal and exits does just that: at
-  # Slurm's 5, the job that did as told was held at its fifth preemption. What the limit
-  # is for, a job that fails at each launch, drains a node each time, which has its alert.
+  # No limit, in effect. Slurm counts here every requeue in which the script ended by itself,
+  # which is what a preempted job that saves its state on the signal and exits does, however
+  # often it is preempted: any number a job may reach holds one that did as told. A job that
+  # fails at its launch needs no count: Slurm holds it at the first (a prolog that fails, an
+  # environment that cannot be read), as long as nohold_on_prolog_fail stays out of
+  # SchedulerParameters, the case slurm.conf(5) gives this limit for.
   MaxBatchRequeue: 1000
   # What frees a step whose processes outlive SIGKILL on a FUSE mount that answers no more;
   # the job's epilog then returns the node that Slurm drained for them.
@@ -446,11 +448,12 @@ slurm_partitions:
 # The order of the queue on nodes GPU and CPU jobs share. Slurm plans by whole nodes: a job
 # that waits for one holds back every later job that would still run on it when the first is
 # planned to start, whatever the two need of it, so a GPU job may stand beside free GPUs
-# behind a CPU job that waits for cores, and the other way round. Both change who waits, so
-# both are off (docs/slurm-cluster/slurm-conf.md, "Who waits for whom", with what each costs):
-# true puts a partition's CPU jobs one PriorityTier below its GPU jobs, which then never
-# wait behind them.
-slurm_gpu_jobs_first: false
+# behind a CPU job that waits for cores, and the other way round. The limit on the CPU jobs'
+# cores is no help there: it keeps what runs apart, not what is planned. true puts a
+# partition's CPU jobs one PriorityTier below its GPU jobs, which then never wait behind
+# them; the CPU jobs wait longer (docs/slurm-cluster/slurm-conf.md, "Who waits for whom",
+# with what each setting costs).
+slurm_gpu_jobs_first: true
 # Seconds a job waits before it holds back others (bf_min_age_reserve, slurm.conf(5)); 0,
 # Slurm's own, from the start. Until then whatever fits starts, past a larger job too.
 slurm_queue_reserve_after: 0
