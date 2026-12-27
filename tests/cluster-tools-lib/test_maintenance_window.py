@@ -33,6 +33,7 @@ from cluster_tools import maintenance_window as mw  # noqa: E402
 from cluster_tools import enforcement, files, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM, refuse_foreign_words  # noqa: E402
 from slurm_reply import value  # noqa: E402
+import ansible_yaml  # noqa: E402
 import site_facts  # noqa: E402
 
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
@@ -907,6 +908,26 @@ class TheRun(Base):
         for forbidden in (run.tick_now, run.prepare):
             with self.assertRaises(mw.Error):
                 forbidden()
+
+    def test_the_role_reads_the_second_look_as_the_tool_says_it(self):
+        """The rehearsal took the line on logins, "ready" as ever, for a work left to do: from
+        2026-12-16 none passed, and no window's works could be armed."""
+        run, _ = self.started([self.move(), self.private()], token_file="/nonexistent", **self.rehearsal())
+        looks = []
+        for _ in range(2):  # before the works, and after
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mw.check(run.cfg, self.w)
+            looks.append(out.getvalue().splitlines())
+            run.works_now()
+        play = ansible_yaml.load(ROOT / "roles/maintenance_window/tasks/rehearse.yml")
+        steps = [t for task in play for t in task.get("block", [task])]
+        (task,) = [t for t in steps if t["name"] == "Check the rehearsal"]
+        asked = [a for a in task["assert"]["that"] if "_again" in str(a)]
+        self.assertEqual(len(asked), 2)
+        for lines, passes in zip(looks, (False, True)):
+            said = {"maintenance_window_rehearsal_again": {"stdout_lines": lines}}
+            again = ansible_yaml.render(task["vars"]["_again"], said)
+            self.assertEqual(ansible_yaml.condition(asked, {"_again": again}), passes, lines)
 
     def test_people_whose_jobs_will_be_cancelled_are_told_once_per_point(self):
         self.w.t = mw.when("2026-12-06T12:00")
