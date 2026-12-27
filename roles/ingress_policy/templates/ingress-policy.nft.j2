@@ -5,6 +5,31 @@
 {% macro elements(items) -%}
 {%- if items | length > 0 %} elements = { {{ items | join(', ') }} };{% endif -%}
 {%- endmacro %}
+{# What is let in by source and port, written once for the two ways in: the input chain,
+   which sees the port as sent, and the published chain, which asks conntrack for it. #}
+{% macro by_mac() %}
+{% if ingress_policy_mac_binding | bool %}
+		ip saddr @bound_addresses4 ether saddr . ip saddr != @bound4 counter name "dropped_mac" drop
+{% endif %}
+{% endmacro %}
+{% macro by_name(tcp) %}
+{% for port, sources in ingress_policy_tcp_ports_from | dictsort %}
+{% for family, version in [('ip', 4), ('ip6', 6)] if sources | networks_of_version(version) %}
+		{{ family }} saddr { {{ sources | networks_of_version(version) | join(', ') }} } {{ tcp }} {{ port }} accept
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+{% macro by_trust() %}
+		ip saddr @internal4 accept
+		ip6 saddr @internal6 accept
+{% if ingress_policy_trusted_interfaces | length > 0 %}
+		iifname { {{ ingress_policy_trusted_interfaces | map('to_json') | join(', ') }} } accept
+{% endif %}
+{% endmacro %}
+{% macro by_port(tcp, udp) %}
+		{{ tcp }} @inbound_tcp accept
+		{{ udp }} @inbound_udp accept
+{% endmacro %}
 {% set bound = ingress_policy_mac_binding | bool %}
 {% set people = ingress_policy_people_sockets_cluster_only | bool %}
 {% set protected = ingress_policy_forward_protected_interfaces | map('to_json') | join(', ') %}
@@ -19,6 +44,7 @@ delete table arp ingress_policy
 
 table inet ingress_policy {
 	counter dropped_inbound {}
+	counter dropped_published {}
 	counter dropped_ssh_rate {}
 {% if people %}
 	counter dropped_people_sockets {}
@@ -53,47 +79,57 @@ table inet ingress_policy {
 		iif "lo" accept
 {% if bound %}
 		# A bound address from another MAC, before any accept: no reply to it either.
-		ip saddr @bound_addresses4 ether saddr . ip saddr != @bound4 counter name "dropped_mac" drop
+{{ by_mac() -}}
 {% endif %}
 		ct state established,related accept
 		ct state invalid drop
 		meta l4proto { icmp, ipv6-icmp } accept
 		udp sport 67 udp dport 68 accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
-{% for port, sources in ingress_policy_tcp_ports_from | dictsort %}
-{% for family, version in [('ip', 4), ('ip6', 6)] if sources | networks_of_version(version) %}
-		{{ family }} saddr { {{ sources | networks_of_version(version) | join(', ') }} } tcp dport {{ port }} accept
-{% endfor %}
-{% endfor %}
+{{ by_name('tcp dport') -}}
 {% if people %}
 		# A person's socket: the inventory's hosts alone, past the ports given their sources
 		# by name above. The open ports below are sshd's and services', which no person binds.
 		meta l4proto { tcp, udp } socket cgroupv2 level 1 "{{ _ingress_policy_people_slice }}" ip saddr != @hosts4 counter name "dropped_people_sockets" drop
 		meta l4proto { tcp, udp } socket cgroupv2 level 1 "{{ _ingress_policy_people_slice }}" ip6 saddr != @hosts6 counter name "dropped_people_sockets" drop
 {% endif %}
-		ip saddr @internal4 accept
-		ip6 saddr @internal6 accept
-{% if ingress_policy_trusted_interfaces | length > 0 %}
-		iifname { {{ ingress_policy_trusted_interfaces | map('to_json') | join(', ') }} } accept
-{% endif %}
+{{ by_trust() -}}
 {% if ingress_policy_ssh_new_per_minute | int > 0 %}
 		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new update @ssh_new4 { ip saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
 		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new update @ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
 {% endif %}
-		tcp dport @inbound_tcp accept
-		udp dport @inbound_udp accept
+{{ by_port('tcp dport', 'udp dport') -}}
 		counter name "dropped_inbound"
 	}
-{% if protected %}
 
-	# Nothing new into these interfaces from another one but a trusted interface. A drop
-	# here is final for the packet whatever another table (Docker's) accepts; replies pass.
+	# A port a container engine publishes (docker run -p) never comes to the input chain: its
+	# DNAT, whichever table holds it, made the packet the container's before. Here conntrack
+	# still has the port asked for (Docker's "Packet filtering and firewalls", matching the
+	# original port), and the same rules judge it. What the host only carries for others has
+	# no such mark, and the host's own connections never pass here.
+	chain published {
+{{ by_mac() -}}
+{% if _ingress_policy_bridges.known %}
+		# The host's own containers, by its address; not a bridge that is the host's way out.
+		meta iifkind "bridge"{{ ' iifname != { ' ~ _ingress_policy_bridges.outside | map('to_json') | join(', ') ~ ' }' if _ingress_policy_bridges.outside else '' }} accept
+{% endif %}
+{{ by_name('meta l4proto tcp ct original proto-dst') -}}
+{{ by_trust() -}}
+{{ by_port('meta l4proto tcp ct original proto-dst', 'meta l4proto udp ct original proto-dst') -}}
+		counter name "dropped_published" drop
+	}
+
+	# A drop here is final for the packet whatever another table (Docker's) accepts; an accept
+	# ends this chain alone.
 	chain forward {
 		type filter hook forward priority filter; policy accept;
+{% if protected %}
+		# Nothing new into these interfaces from another one but a trusted interface.
 		oifname { {{ protected }} } ct state established,related accept
 		oifname { {{ protected }} } iifname != { {{ allowed_in }} } counter name "dropped_forward" drop
-	}
 {% endif %}
+		ct state new ct status dnat jump published
+	}
 }
 {% if bound %}
 

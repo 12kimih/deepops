@@ -5,9 +5,8 @@
 # (cluster_networks, roles/network_defaults), the trusted interfaces and the open ports
 # below are let in; every other new connection is dropped. It takes over from ufw,
 # which it stops and removes, so one tool owns the host's
-# inbound filtering. Ports published by Docker (-p) are forwarded, not delivered to the
-# host, and are not filtered here (bind them to an address). See
-# docs/slurm-cluster/egress-policy.md.
+# inbound filtering. A port a container engine publishes (docker run -p) is held to the same
+# rules where it is forwarded. See docs/slurm-cluster/egress-policy.md.
 #
 # Docker's installation page says "Firewall rules created with nft are not supported on a
 # system with Docker installed" and asks for iptables rules in its DOCKER-USER chain. That

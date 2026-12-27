@@ -18,7 +18,9 @@ upstreams:
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: nft(8) (nftables 1.0.9), read: 2026-12-06}
       - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), refused: 2026-12-28}
-      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/network/firewall-iptables/, title: Docker with iptables, read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/network/port-publishing/, title: Port publishing and mapping, read: 2026-12-28}
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_firewalls_and_packet_filters/getting-started-with-nftables_firewall-packet-filters, title: "Red Hat Enterprise Linux 9, Getting started with nftables", refused: 2026-12-28}
       - {url: "man:nft(8)", title: "nft(8), nftables 1.1.6-1 (Ubuntu 26.04) and 1.1.5-6.el10_2 (Rocky Linux 10.3)", read: 2026-12-26}
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables, title: "RHEL 10: Configure NAT using nftables", refused: 2026-12-28}
@@ -55,6 +57,11 @@ upstreams:
         text: ufw is incompatible with Docker's rules; the ingress policy disables ufw and takes over inbound filtering.
         source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
         code: ["roles/ingress_policy/tasks/present.yml#Hand inbound filtering over from ufw"]
+        verdict: conforms
+      - id: published-ports
+        text: 'A published port''s packets are the container''s when they are forwarded: "If you want to match traffic based on the original IP and port in the network request, you must use the conntrack extension" (iptables'' --ctorigdst, --ctorigdstport, which nft writes ct original). Rules of one''s own go into a table beside Docker''s; an accept ends its base chain alone, "the accepted packet will still be processed by other base chains, which may drop it".'
+        source: https://docs.docker.com/engine/network/firewall-iptables/
+        code: ["roles/ingress_policy/templates/ingress-policy.nft.j2#chain published", "roles/ingress_policy/templates/ingress-policy.nft.j2#ct state new ct status dnat jump published"]
         verdict: conforms
       - id: nftables-service
         text: nftables.service's config begins with flush ruleset and its ExecStop is nft flush ruleset; the table units are After=, PartOf= and WantedBy nftables.service, so they load again after it starts.

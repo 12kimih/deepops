@@ -147,6 +147,45 @@
     quiet: true
   when: ingress_policy_people_sockets_cluster_only | bool and not deepops_image_build | bool
 
+# A port an engine publishes was open to whoever reached the address until the table had its
+# published chain: the run that brings it, and its preview, name each one it closes.
+- name: Look for the rules that judge published ports already
+  ansible.builtin.command:
+    argv: [nft, list, chain, inet, ingress_policy, published]
+  register: ingress_policy_published_chain
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: not deepops_image_build | bool
+
+- name: Look for container engines
+  find_present:
+    paths: /usr/bin
+    patterns: [docker, podman]
+  register: ingress_policy_engines
+  when: not deepops_image_build | bool and ingress_policy_published_chain.rc != 0
+
+- name: Read the ports they publish
+  ansible.builtin.command:
+    argv: ["{{ item }}", ps, --format, "{{ '{{' }}.Names{{ '}}' }} {{ '{{' }}.Ports{{ '}}' }}"]
+  loop: "{{ ingress_policy_engines.files | default([]) | map(attribute='path') | list }}"
+  register: ingress_policy_published
+  changed_when: false
+  failed_when: false  # an engine that does not run publishes nothing
+  check_mode: false  # read-only; --check needs the result
+
+- name: Name the published ports that close to strangers
+  warn:
+    msg: >-
+      {{ inventory_hostname }}: only the policy's own sources (ingress_policy_internal_sources, the trusted
+      interfaces, the ports given their sources by name) reach these published ports from now on:
+      {{ _closed | join(', ') }}. ingress_policy_tcp_ports or ingress_policy_udp_ports opens one to everyone.
+  vars:
+    _closed: >-
+      {{ ingress_policy_published.results | default([]) | map(attribute='stdout_lines', default=[]) | flatten
+         | published_ports_closed(_ingress_policy_tcp_open, ingress_policy_udp_ports) }}
+  when: _closed | length > 0
+
 - name: Render the ruleset
   ansible.builtin.set_fact:
     ingress_policy_ruleset: "{{ lookup('ansible.builtin.template', 'ingress-policy.nft.j2') }}"

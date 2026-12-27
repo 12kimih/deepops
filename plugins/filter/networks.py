@@ -35,7 +35,12 @@ hostvars | inventory_cluster_macs(hosts, networks[, on_link])
                                         -> {address: the MAC declared for it, or ""};
                                            with ON_LINK (host_networks) only the
                                            addresses inside one of those prefixes
+lines | published_ports_closed(open)    -> the ports container engines publish on this host
+                                           (docker ps, "NAME PORTS" a line) that OPEN does
+                                           not open to everyone, "8080/tcp (NAME)"
 facts | host_networks                   -> the prefixes of this host's own interfaces
+facts | host_bridges                    -> {known: whether FACTS list the interfaces, outside: the
+                                           bridges that are the host's own way out}
                                            (address and netmask in its facts, secondaries
                                            too), the links its neighbours are on
 hostvars | cluster_mac_problems(hosts, networks, facts)
@@ -241,6 +246,53 @@ def host_networks(facts):
     return [str(net) for net in sorted(found, key=lambda net: (net.version, net))]
 
 
+PUBLISHED = re.compile(r"(\S+):(\d+)(?:-(\d+))?->\S+/(tcp|udp)")
+
+
+def published_ports_closed(lines, tcp=(), udp=()):
+    """Of the ports in LINES (docker ps or podman ps, a container's name and its ports a line),
+    those open to nobody but the policy's own sources: not among TCP or UDP. One published on
+    loopback alone is the host's own."""
+    opened = {"tcp": list(tcp), "udp": list(udp)}
+    closed = {}
+    for line in lines or []:
+        name, _, ports = str(line).partition(" ")
+        for address, first, last, proto in PUBLISHED.findall(ports):
+            try:
+                if ipaddress.ip_address(address.strip("[]")).is_loopback:
+                    continue
+            except ValueError:
+                pass  # an address of a form of its own: said rather than left out
+            for port in ports_outside(range(int(first), int(last or first) + 1), opened[proto]):
+                closed.setdefault((int(port), proto), name)
+    return [f"{port}/{proto} ({name})" for (port, proto), name in sorted(closed.items())]
+
+
+def host_bridges(facts):
+    """Of the bridges in FACTS (a host's own ansible_facts), those that are its way out, not
+    its containers' or virtual machines': the default route's, and any that has a device of the
+    machine in it (a network card, a bond, a VLAN)."""
+    facts = facts if hasattr(facts, "get") else {}
+    by_name = {
+        str(name): facts.get(str(name).replace("-", "_").replace(".", "_").replace(":", "_"))
+        or facts.get(name)
+        or {}
+        for name in facts.get("interfaces") or []
+    }
+    ways = {(facts.get(f"default_{family}") or {}).get("interface") for family in ("ipv4", "ipv6")}
+
+    def real(name):
+        iface = by_name.get(str(name), {})
+        return bool(iface.get("pciid")) or iface.get("type") in ("bonding", "team") or "." in str(name)
+
+    outside = [
+        name
+        for name, iface in by_name.items()
+        if iface.get("type") == "bridge" and (name in ways or any(map(real, iface.get("interfaces") or [])))
+    ]
+    return {"known": bool(by_name), "outside": sorted(outside)}
+
+
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")  # whole: fullmatch
 
 
@@ -353,6 +405,8 @@ class FilterModule:
             "inventory_cluster_addresses": inventory_cluster_addresses,
             "inventory_host_addresses": inventory_host_addresses,
             "inventory_cluster_macs": inventory_cluster_macs,
+            "host_bridges": host_bridges,
+            "published_ports_closed": published_ports_closed,
             "host_networks": host_networks,
             "cluster_mac_problems": cluster_mac_problems,
             "ip_in_networks": ip_in_networks,

@@ -56,6 +56,30 @@ class Names(unittest.TestCase):
             sorted(set(NOT_SERVED) - set(port_defaults())), [], "gone: take it out of NOT_SERVED"
         )
 
+    def test_a_port_a_container_publishes_is_a_service_s(self):
+        """roles/ingress_policy filters published ports; what may be asked of one is said by the
+        component it is of: a role that publishes names its port in service_ports."""
+        registry = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
+            "deepops_component_registry"
+        ]
+        of_role = {}
+        for name, component in registry.items():
+            of_role.setdefault((component or {}).get("role", name), []).append(name)
+        publish = re.compile(r"(?:--publish|\s-p)[ =]")
+        found = {}
+        for path in tracked(
+            "roles/*/tasks/*.yml", "roles/*/vars/*.yml", "roles/*/defaults/*.yml", "roles/*/templates/*"
+        ):
+            text = path.read_text()
+            if re.search(r"container_service:|docker[ ,]+run|_options:", text) and publish.search(text):
+                found[path.parts[-3]] = text
+        known = self.defaults["service_ports"]
+        for role, text in found.items():
+            ports = {p.strip("{} ") for c in of_role.get(role, []) for p in known.get(c, [])}
+            self.assertTrue(
+                any(port in text for port in ports), f"{role} publishes a port service_ports does not name"
+            )
+
     def test_no_number_is_written_here(self):
         ports = yaml.safe_load(self.text)["service_ports"]
         self.assertTrue(all(re.fullmatch(r"\{\{ [a-z_]+ \}\}", p) for v in ports.values() for p in v), ports)

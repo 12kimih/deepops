@@ -21,6 +21,12 @@ _ingress_policy_on_link: >-
   {{ (peer_read_output | default({}))[inventory_hostname] | default(ansible_facts | default({})) | host_networks }}
 # The address-MAC pairs this host binds (ingress_policy_mac_binding).
 _ingress_policy_bound: "{{ hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks, _ingress_policy_on_link) }}"
+# This host's bridges: a container that asks for a published port by the host's address comes
+# in on its engine's, and is let in; a bridge that is the host's own way out carries strangers.
+# A node image is built where its nodes' interfaces are not known: none is let in there so.
+_ingress_policy_bridges: >-
+  {{ {'known': false, 'outside': []} if deepops_image_build | bool
+     else ansible_facts | default({}) | host_bridges }}
 # The addresses a person's socket is reached from (ingress_policy_people_sockets_cluster_only):
 # every inventory host's, with the facts read in this run (tasks/present.yml).
 _ingress_policy_host_addresses: "{{ hostvars | inventory_host_addresses(cluster_hosts, cluster_networks, peer_read_output | default({})) }}"

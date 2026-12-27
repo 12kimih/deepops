@@ -531,8 +531,57 @@ class Ingress(unittest.TestCase):
 
     def test_without_mac_binding_none_is_bound_and_no_interface_guarded(self):
         text = self.nft(ingress_policy_mac_binding=False)
-        for absent in ("bound4", "hook forward", "dropped_mac", "table arp ingress_policy {\n"):
+        for absent in ("bound4", "dropped_forward", "dropped_mac", "table arp ingress_policy {\n"):
             self.assertNotIn(absent, text)
+
+    def test_a_published_port_is_judged_by_the_rules_of_the_ports_the_host_serves(self):
+        """docker run -p opened a port to everyone, whatever this policy said (to 2026-12-28)."""
+        text = self.nft(ingress_policy_tcp_ports=[22], ingress_policy_udp_ports=[443], ingress_policy_mac_binding=True,
+                        ingress_policy_tcp_ports_from={5901: ["203.0.113.7", "2001:db8:1::/64"]},
+                        ingress_policy_trusted_interfaces=["wg0"], ansible_facts=self.FACTS)  # fmt: skip
+
+        def chain(name):
+            body = text[text.index(f"\tchain {name} {{") :]
+            return [line.strip() for line in body[: body.index("\n\t}\n")].splitlines()[1:]]
+
+        def accepts(name):
+            return [r for r in chain(name) if r.endswith(" accept") and "iifkind" not in r]
+
+        self.assertIn("ct state new ct status dnat jump published", chain("forward"))
+        both = [
+            r for r in accepts("input") if re.search(r"dport|@internal|iifname", r) and "udp sport" not in r
+        ]
+        asked = [r.replace("tcp dport", "meta l4proto tcp ct original proto-dst")
+                  .replace("udp dport", "meta l4proto udp ct original proto-dst") for r in both]  # fmt: skip
+        self.assertEqual(len(both), 7)
+        self.assertEqual(accepts("published"), asked)
+        self.assertEqual(chain("published")[-1], 'counter name "dropped_published" drop')
+        self.assertTrue(any('"dropped_mac" drop' in r for r in chain("published")))
+        self.assertFalse(
+            any(re.search(r"\b(tcp|udp) dport", r) for r in chain("published")), "the container's port"
+        )
+
+    def test_the_host_s_own_containers_reach_a_published_port_by_its_address(self):
+        nic, veth = {"device": "eno1", "pciid": "0000:01:00.0", "type": "ether"}, {"type": "ether"}
+        facts = {"interfaces": ["eno1", "veth0a", "docker0", "br-ab12", "br_lan", "br1.7"], "eno1": nic, "veth0a": veth,
+                 "docker0": {"type": "bridge", "interfaces": ["veth0a"]}, "br_ab12": {"type": "bridge", "interfaces": []},
+                 "br_lan": {"type": "bridge", "interfaces": ["eno1"]}, "br1_7": {"type": "bridge", "interfaces": []},
+                 "default_ipv4": {"interface": "br1.7"}}  # fmt: skip
+        self.assertEqual(networks.host_bridges(facts), {"known": True, "outside": ["br1.7", "br_lan"]})
+        self.assertIn(
+            'meta iifkind "bridge" iifname != { "br1.7", "br_lan" } accept', self.nft(ansible_facts=facts)
+        )
+        self.assertIn('meta iifkind "bridge" accept', self.nft(ansible_facts=self.FACTS))
+        self.assertNotIn(
+            "iifkind", self.nft(ansible_facts=facts, deepops_image_build=True), "not known there"
+        )
+
+    def test_the_published_ports_a_first_run_closes_are_named(self):
+        lines = ["web 0.0.0.0:8080->80/tcp, [::]:8080->80/tcp", "own 127.0.0.1:5000->5000/tcp, [::1]:5000->5000/tcp",
+                 "range 192.0.2.9:7000-7002->7000-7002/tcp, 0.0.0.0:53->53/udp", "none 80/tcp", "off "]  # fmt: skip
+        closed = networks.published_ports_closed(lines, ["7001", "8000-8100"], [])
+        self.assertEqual(closed, ["53/udp (range)", "7000/tcp (range)", "7002/tcp (range)"])
+        self.assertEqual(networks.published_ports_closed(lines[:1], [], [8080]), ["8080/tcp (web)"])
 
     def test_mac_binding_drops_an_impostor_before_any_accept(self):
         hostvars = {"a": {"ansible_host": "192.0.2.1", "cluster_mac": "aa:bb:cc:dd:ee:01"},

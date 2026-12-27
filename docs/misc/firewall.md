@@ -123,9 +123,9 @@ owners' alike; `systemctl reload <unit>` or the next deploy loads it again.
 `config.example/playbooks/ufw-disable.yml` stops and disables UFW on all nodes, for a
 fresh Ubuntu install whose UFW would block Slurm, munge or NFS.
 
-Ports published with `docker run -p` bypass the input filter, because Docker forwards
-them to the container instead of delivering them to the host. Bind such ports to
-`127.0.0.1` or an internal address, or use host networking.
+A port published with `docker run -p` is forwarded to the container instead of delivered to
+the host. `ingress_policy` holds it to the same rules as the host's own ports, by the port
+published ([Container ports](../slurm-cluster/egress-policy.md#container-ports)).
 
 ## The way out of a private network (roles/nat_gateway)
 

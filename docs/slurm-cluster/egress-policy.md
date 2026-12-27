@@ -145,7 +145,8 @@ round; both tables are loaded the same way (`roles/nft_table`: their own unit,
 replaced in one transaction). Turning it on turns ufw off and removes it, so one tool owns
 the host's inbound filtering (on Ubuntu 24.04 ufw is itself iptables over nftables, and a packet dropped by any table is
 dropped). The Docker bridge is not let in: the monitoring containers and the registry
-use host networking.
+use host networking. A port Docker publishes is held to the same rules
+([Container ports](#container-ports)).
 
 **People's sockets.** A socket a person listens on (a process in `user.slice`: their
 logins and systemd user units) is reached from the host itself and the inventory's
@@ -261,11 +262,25 @@ alert IngressNeighbourMacChanged names the address and both MACs.
 ### Container ports
 
 Ports published with `docker run -p PORT` are forwarded to the container by Docker's
-DNAT, not delivered to the host, so the input filter never sees them (ufw did not
-either). Every container a role starts therefore uses host networking (the exporters,
-Prometheus, Grafana, Alertmanager, the registry, dcgm-exporter) or publishes on an
-explicit address (`-p 127.0.0.1:PORT:PORT`, or an internal one);
-`tests/egress-policy` fails on a publish without an address. The root Docker daemon is
+DNAT, not delivered to the host, so the input chain never sees them (ufw did not
+either). `ingress_policy` judges them where they are forwarded, in the same table: a new
+connection whose destination was translated (`ct status dnat`) is held to the same rules as
+one to the host, by the port that was asked for (`ct original proto-dst`), not the
+container's own. So a published port is reached by the cluster's networks and the trusted
+interfaces, and by everyone only once `ingress_policy_tcp_ports` or `_udp_ports` opens it;
+`dropped_published` counts what is refused. It holds for either of Docker's firewall
+backends and for podman, and for another program's port forwarding on the host. The host
+itself and its containers, on a bridge that is not the host's own way out, reach such a port
+as before; a node image, built where its nodes' bridges are not known, lets no container in
+that way. A port served by Docker's userland proxy or by rootless Docker is a listener of
+the host, and the input chain's. The first run that brings these rules, and its `--check`,
+name each published port they close to strangers.
+
+Every container a role starts uses host networking (the exporters, Prometheus, Grafana,
+Alertmanager, the registry, dcgm-exporter) or publishes on an explicit address
+(`-p 127.0.0.1:PORT:PORT`, or an internal one); `tests/egress-policy` fails on a publish
+without an address, and `tests/service-ports` on one of a port `service_ports` does not
+name. The root Docker daemon is
 for administrators only (the `docker` role of the people roster requires `admin`), and
 its containers' traffic is forwarded, so the per-uid limits do not apply to it.
 
