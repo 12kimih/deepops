@@ -241,7 +241,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 16 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 10 requirements |  |
-| dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `profiling-conflict` (nvidia F16, 2026-12-31 user) |
+| dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements |  |
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.12-py3` | pending |  |
@@ -328,7 +328,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
-| nvidia_driver | NVIDIA GPU driver | `620` | 42 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user) |
+| nvidia_driver | NVIDIA GPU driver | `620` | 42 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other) |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |

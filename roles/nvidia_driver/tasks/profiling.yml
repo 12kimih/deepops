@@ -1,0 +1,70 @@
+---
+# Who may read the GPUs' performance counters (nvidia_driver_profiling_counters).
+- name: Require a driver with NVIDIA's profiling capabilities
+  ansible.builtin.assert:
+    that: nvidia_driver_branch | int >= nvidia_driver_profiling_min_branch | int
+    fail_msg: >-
+      nvidia_driver_profiling_counters needs driver branch {{ nvidia_driver_profiling_min_branch }} or newer
+      (this host has {{ nvidia_driver_branch }}), which has the capabilities it grants.
+    quiet: true
+  when: nvidia_driver_profiling_counters | bool
+
+- name: Install the command that grants the counters
+  ansible.builtin.copy:
+    src: nvidia-profiling-counters
+    dest: "{{ nvidia_driver_profiling_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: nvidia_driver_profiling_script
+  when: nvidia_driver_profiling_counters | bool
+
+- name: Install the unit that grants the counters
+  ansible.builtin.template:
+    src: nvidia-profiling-counters.service.j2
+    dest: "/etc/systemd/system/{{ nvidia_driver_profiling_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: nvidia_driver_profiling_unit_file
+  when: nvidia_driver_profiling_counters | bool
+
+- name: Grant the counters at every boot
+  systemd_unit:
+    name: "{{ nvidia_driver_profiling_unit }}"
+    enabled: true
+    daemon_reload: due
+  when: nvidia_driver_profiling_counters | bool
+
+- name: Grant the counters
+  systemd_unit:
+    name: "{{ nvidia_driver_profiling_unit }}"
+    state: current
+    written: "{{ nvidia_driver_profiling_script is changed or nvidia_driver_profiling_unit_file is changed }}"
+  when:
+    - nvidia_driver_profiling_counters | bool
+    - nvidia_driver_module_loaded | bool
+
+# Stopping the unit takes the grant back (its ExecStop), before its command goes.
+- name: Look for a grant made before
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ nvidia_driver_profiling_unit }}"
+  register: nvidia_driver_profiling_before
+  when: not nvidia_driver_profiling_counters | bool
+
+- name: Take the grant back
+  when:
+    - not nvidia_driver_profiling_counters | bool
+    - nvidia_driver_profiling_before.stat.exists
+  block:
+    - name: Stop granting the counters
+      systemd_unit:
+        name: "{{ nvidia_driver_profiling_unit }}"
+        state: stopped
+        enabled: false
+
+    - name: Remove what granted them
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["/etc/systemd/system/{{ nvidia_driver_profiling_unit }}", "{{ nvidia_driver_profiling_command }}"]

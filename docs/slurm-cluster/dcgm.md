@@ -4,6 +4,7 @@ Installing NVIDIA Datacenter GPU Manager
 
 - [DCGM](#dcgm)
   - [Introduction](#introduction)
+  - [Profiling a program](#profiling-a-program)
 
 ## Introduction
 
@@ -13,3 +14,26 @@ DCGM is included by default on NVIDIA DGX. On other systems the [`nvidia_dcgm`](
 
 - run the [nvidia-dcgm](../../playbooks/nvidia-software/nvidia-dcgm.yml) playbook directly, or
 - leave `install_dcgm: true` (the example configuration's default) and `slurm-cluster.yml` runs it on the compute nodes.
+
+## Profiling a program
+
+Nsight Compute, Nsight Systems' GPU metrics and CUPTI read the GPU's hardware counters, and
+two things stand in an ordinary user's way.
+
+**Permission.** The driver keeps the counters to administrators
+(`ERR_NVGPUCTRPERM`), so that no program can infer from them what another one on the same
+GPU computes. `nvidia_driver_profiling_counters: true` ([`nvidia_driver`](../../roles/nvidia_driver))
+opens them to every user of the host, for the GPUs they can open. Off by default: turn it on
+only where each job holds whole GPUs.
+
+**The exporter.** "Due to current hardware limitations, collection of profiling metrics
+with DCGM will conflict with usage of other developer tools from NVIDIA such as Nsight
+Systems or Nsight Compute" ([DCGM's guide](https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html)).
+[`nvidia-dcgm-exporter`](../../roles/nvidia-dcgm-exporter) reads such fields all the time: the
+dashboards and the alerts rest on them. NVIDIA's way out,
+`dcgmi profile --pause`, speaks to the node's host engine; the exporter runs an engine of its
+own inside its container, which `dcgmi` cannot reach, and a pause is for the whole node,
+never for one job's GPUs. So counters are read on a node set aside for it: an administrator
+drains or reserves the node, stops the exporter
+(`systemctl stop docker.dcgm-exporter.service`), and starts it again afterwards. Until then
+the node's GPUs have no figures.

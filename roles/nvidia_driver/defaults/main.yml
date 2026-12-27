@@ -113,3 +113,18 @@ nvidia_driver_persistenced: true
 # longer enable the service: the role enables it.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
 nvidia_driver_fabricmanager: "{{ (ansible_facts.ansible_local.gpus.nvswitches | default(0) | int) > 0 }}"
+
+# --- GPU performance counters ----------------------------------------------------
+# Whether every user may read the GPUs' hardware performance counters and traces, which
+# Nsight Compute, Nsight Systems' GPU metrics and CUPTI profiling need
+# (ERR_NVGPUCTRPERM without). The driver keeps them to administrators since 418.43,
+# against side channels: from the counters of a GPU a program can infer what another one
+# on the same GPU computes. true opens them to all, at every boot, by the driver's own
+# capabilities (branch 610 and newer; it "cannot be scoped to individual GPUs", but "does
+# not extend existing GPU access": a user profiles only the GPUs they can open). Leave it
+# off where users share a GPU (shards, MPS, a time-shared or desktop GPU); where each job
+# holds whole GPUs and sees no others there is no neighbour to watch.
+# While dcgm-exporter reads its own profiling fields, a profiler and it want the same
+# counters: docs/slurm-cluster/dcgm.md, "Profiling a program".
+# https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters
+nvidia_driver_profiling_counters: false

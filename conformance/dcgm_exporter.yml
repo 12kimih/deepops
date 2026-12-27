@@ -36,12 +36,11 @@ upstreams:
         code: [roles/nvidia-dcgm-exporter/defaults/main.yml#dcgm_exporter_container]
         verdict: conforms
       - id: profiling-conflict
-        text: '"collection of profiling metrics with DCGM will conflict with usage of other developer tools from NVIDIA" (Nsight Systems, Nsight Compute); "it is recommended to pause metrics collection with DCGM when the tools are in use" (dcgmi profile --pause). The exporter collects DCGM_FI_PROF_* all the time and the pause cannot reach its embedded engine.'
+        text: '"collection of profiling metrics with DCGM will conflict with usage of other developer tools from NVIDIA such as Nsight Systems or Nsight Compute"; "it is recommended to pause metrics collection with DCGM when the tools are in use and then resume" (dcgmi profile --pause, dcgmProfPause()). The exporter collects DCGM_FI_PROF_* all the time.'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html
-        code: [roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv, roles/nvidia-dcgm-exporter/tasks/present.yml]
-        verdict: open
-        finding: nvidia F16
-        until: 2027-01-05
+        code: [roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv, docs/slurm-cluster/dcgm.md#dcgmi profile --pause]
+        verdict: deviates
+        reason: The dashboards and alerts rest on these fields. dcgmi speaks to a host engine, not to the one embedded in the exporter, and a pause holds for the whole node, not for one job's GPUs, so a job cannot be given it without blinding its neighbours'. Users are not offered hardware counters by default (nvidia_driver_profiling_counters); the DCGM page says what a profiler needs and that an administrator stops the exporter on a node set aside for it.
       - id: claim-counters-file
         text: 'The counters file is 4.9.0''s default-counters.csv with six rows uncommented in place, a header, and one row more (DCGM_FI_DEV_GPU_MINOR_NUMBER): the difference to the release''s file is these and nothing else.'
         source: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/etc/default-counters.csv
@@ -68,7 +67,5 @@ upstreams:
         text: The role probes /metrics; 4.10.0 removes /health and --config-file.
         source: https://github.com/NVIDIA/dcgm-exporter/releases
         code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
-    commands:
-      - {command: "module load cuda && ncu --metrics sm__cycles_elapsed.avg ./a.out (inside a Slurm job)", needs: [profiling-conflict]}
     own_settings:
       dcgm_exporter_service_enabled: deepops' own switch for starting its exporter unit at boot.

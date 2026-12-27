@@ -281,6 +281,9 @@
     quiet: true
   when: nvidia_driver_persistence is not skipped
 
+- name: Let every user read the performance counters, or root alone
+  ansible.builtin.include_tasks: profiling.yml
+
 # NVSwitch HGX baseboards require Fabric Manager, branch-matched to the driver.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
 - name: Start Fabric Manager only where the driver lists an NVSwitch

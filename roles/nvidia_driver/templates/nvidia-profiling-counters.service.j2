@@ -1,0 +1,21 @@
+# roles/nvidia_driver: every user reads the GPUs' performance counters (nvidia_driver_profiling_counters)
+[Unit]
+Description=Let every user read the GPUs' performance counters
+# The persistence daemon loads the driver; one started anew may have loaded another.
+Wants=nvidia-persistenced.service
+After=nvidia-persistenced.service
+PartOf=nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+Slice={{ deepops_services_slice }}
+# Only where there is a GPU: a node image holds the driver on CPU nodes too.
+ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
+ExecStart={{ nvidia_driver_profiling_command }} grant
+ExecStop=-{{ nvidia_driver_profiling_command }} revoke
+
+[Install]
+# PartOf= above stops it with the daemon; the daemon's start starts it again.
+WantedBy=multi-user.target nvidia-persistenced.service

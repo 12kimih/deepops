@@ -74,6 +74,8 @@ nvidia_driver_items: >-
   {{ nvidia_driver_packages_owned | map('regex_replace', '^', 'package:') | list
      + ['unit:nvidia-persistenced.service', 'file:/etc/systemd/system/nvidia-persistenced.service',
         'file:' ~ nvidia_driver_archive_pin, 'file:/etc/apt/preferences.d/deepops-nvidia-driver',
+        'unit:' ~ nvidia_driver_profiling_unit, 'file:/etc/systemd/system/' ~ nvidia_driver_profiling_unit,
+        'file:' ~ nvidia_driver_profiling_command,
         'file:' ~ nvidia_driver_fabricmanager_dropin, 'dir:' ~ nvidia_driver_fabricmanager_dropin | dirname] }}
 
 # Fabric Manager's unit starts only where the driver lists an NVSwitch: NVIDIA's unit has
@@ -82,6 +84,12 @@ nvidia_driver_items: >-
 # persistence daemon does first.
 nvidia_driver_fabricmanager_dropin: /etc/systemd/system/nvidia-fabricmanager.service.d/deepops-nvswitch.conf
 nvidia_driver_fabricmanager_nvswitches: /proc/driver/nvidia-nvswitch/devices
+
+# The grant of the performance counters (tasks/profiling.yml), and the first branch whose
+# driver has the capabilities it uses ("Starting with driver version R610").
+nvidia_driver_profiling_unit: nvidia-profiling-counters.service
+nvidia_driver_profiling_command: /usr/local/libexec/nvidia-profiling-counters
+nvidia_driver_profiling_min_branch: 610
 
 # The module modprobe would load, "<version> <open|proprietary>" ("" when none).
 nvidia_driver_module_on_disk: >-

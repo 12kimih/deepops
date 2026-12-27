@@ -1,0 +1,35 @@
+#!/bin/sh
+# Who may read the GPUs' performance counters (roles/nvidia_driver,
+# nvidia_driver_profiling_counters), by the driver's own capabilities (branch 610 and newer):
+#   nvidia-profiling-counters grant    every user
+#   nvidia-profiling-counters revoke   root alone, as the driver ships
+# The driver lists each capability's device number and lets in whoever may read its node
+# under /dev/nvidia-caps; DeviceFileModify 0 keeps nvidia-modprobe, which any NVIDIA program
+# may start, from setting the node's mode back.
+# https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters
+set -eu
+proc=${NVIDIA_PROFILING_PROC:-/proc} nodes=${NVIDIA_PROFILING_DEV:-/dev}/nvidia-caps
+case ${1:-} in
+grant) mode=0444 modify=0 ;;
+revoke) mode=0400 modify=1 ;;
+*)
+    echo "usage: nvidia-profiling-counters grant|revoke" >&2
+    exit 2
+    ;;
+esac
+major=$(awk '$2 == "nvidia-caps" {print $1}' "$proc/devices")
+for cap in profiler-device profiler-context trace-device; do
+    minor=$(awk -v cap="$cap" '$1 == cap {print $2}' "$proc/driver/nvidia-caps/sys-minors")
+    if [ -z "$major" ] || [ -z "$minor" ]; then
+        echo "nvidia-profiling-counters: the loaded driver has no capability $cap (branch 610 or newer has)" >&2
+        exit 1
+    fi
+    node=$nodes/nvidia-cap$minor
+    if [ ! -e "$node" ]; then
+        [ "$1" = grant ] || continue
+        mkdir -p "$nodes"
+        mknod -m 0400 "$node" c "$major" "$minor"
+    fi
+    echo "DeviceFileModify: $modify" >"$proc/driver/nvidia/capabilities/$cap"
+    chmod "$mode" "$node"
+done
