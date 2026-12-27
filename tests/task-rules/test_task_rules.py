@@ -1423,7 +1423,7 @@ class TaskRules(unittest.TestCase):
     def test_commands_debconf_may_ask_run_noninteractive(self):
         # Without a terminal debconf falls back to its Teletype frontend and reads
         # end-of-file as "no": pam-auth-update kept hand-edited PAM files, exited 0, and
-        # a node named SSSD for accounts while PAM never asked it (gpu1, 2026-11-23).
+        # a node named SSSD for accounts while PAM never asked it (2026-11-23).
         asks = re.compile(
             r"\b(pam-auth-update|dpkg-reconfigure|mk-build-deps)\b"
             r"|\bapt(-get)?\s+(-\S+\s+)*(install|remove|purge|upgrade|dist-upgrade|full-upgrade)\b"

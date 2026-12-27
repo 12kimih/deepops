@@ -37,7 +37,7 @@ kernel/apparmor_restrict_unprivileged_userns=0
 SHIPPED = """# /etc/sysctl.conf - Configuration file for setting system variables
 #kernel.domainname = example.com
 """
-# A node's /etc/sysctl.conf with hand lines (gpu7 and gpu8 had some, 2026-11-23): one key
+# A node's /etc/sysctl.conf with hand lines (two nodes had some, 2026-11-23): one key
 # deepops' own file sets too, one nothing else sets.
 HAND = (
     SHIPPED
