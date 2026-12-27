@@ -277,6 +277,12 @@ slurm_enable_ssh_rate: true
 # datasets, models and container images one account writes for everyone, and the
 # collaboration folders of shared_projects. Off by default.
 slurm_enable_shared_space: false
+# When each entry of the shared data was last opened, watched on every host that mounts it
+# (roles/shared_data_watch): the clock of its cleanup. false for a whole cluster, never for
+# some of its hosts, where one of them cannot watch (Rocky Linux 9): the cleanup then goes by
+# the files' access times (docs/slurm-cluster/shared-space.md), and what a host without a
+# watch opened would look unused beside the others' watch.
+slurm_enable_shared_data_watch: "{{ slurm_enable_shared_space }}"
 # Submission holds (roles/submit_holds, on slurm-master): who cannot submit Slurm jobs
 # for now, told why at submit time; their running jobs go on. A person past their roster
 # `ends` is held from the next day, without a deploy; with submit_holds_disk, a person at

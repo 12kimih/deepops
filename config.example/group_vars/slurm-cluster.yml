@@ -580,6 +580,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #storage_scale_client_join_before: [slurmd.service, systemd-user-sessions.service]
 # Shared data and collaboration folders on the home server (docs/slurm-cluster/shared-space.md)
 #slurm_enable_shared_space: false
+# When each entry was last opened, watched on every host that mounts it; false for the whole
+# cluster where a host cannot (Rocky Linux 9): the cleanup goes by the files' access times.
+#slurm_enable_shared_data_watch: "{{ slurm_enable_shared_space }}"
 # The shared data's one budget (the disk report names it past cluster_user_warn_fraction of it);
 # true once its disk_quota project carries the budget as the kernel's limit.
 #shared_space_data_budget: 20T  # as is: the owner's figure

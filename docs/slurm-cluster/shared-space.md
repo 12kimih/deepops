@@ -140,7 +140,7 @@ update atime, are not reflected to the server where a file's atime is actually
 maintained". By the files' access times alone a model that jobs read every day from nodes
 that keep it cached would look unused. So every host that mounts the data runs the open
 watch (`roles/shared_data_watch`, component `shared_data_watch`, on the switch
-`slurm_enable_shared_space`): it marks each directory of the data with fanotify and
+`slurm_enable_shared_data_watch`, which follows `slurm_enable_shared_space`): it marks each directory of the data with fanotify and
 records when a process on that host last opened a file of each entry, without opening
 anything itself (the events carry file handles, no NFS request of its own). It exports
 `shared_data_watch_last_open_timestamp_seconds{entry}`, and the cleanup takes the newest
@@ -155,6 +155,10 @@ while every host of the watch reported within ten minutes; one not heard from
 (`clock_known` false, `shared_data_clock_known` 0, `SharedDataCleanupClockUnknown`), and
 the bot sends no notice and removes nothing until it reports again. A host taken out of
 service for long goes out of the inventory's NFS client group, or the cleanup waits for it.
+
+A cluster with a host whose kernel cannot watch (Rocky Linux 9) sets
+`slurm_enable_shared_data_watch: false` for all of its hosts: beside the others' watch, what
+that host opened would look unused.
 
 Where the watch runs nowhere (no Prometheus named, or the switch off), use is read from
 the entry's files, the latest of their access, modification and change time

@@ -682,8 +682,8 @@ deepops_component_registry:
   shared_data_watch:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_shared_space }}", group: slurm-nfs, first: true}
-      - {switch: "{{ slurm_enable_shared_space }}", group: slurm-nfs-client}
+      - {switch: "{{ slurm_enable_shared_data_watch }}", group: slurm-nfs, first: true}
+      - {switch: "{{ slurm_enable_shared_data_watch }}", group: slurm-nfs-client}
     needs: [node_exporter]
   # The fast scratch space, every person's directory on it (roles/scratch_space), on the
   # host whose local filesystem holds it. The directories are data: never removed.
