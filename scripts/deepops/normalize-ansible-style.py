@@ -13,7 +13,7 @@ Rules (all line based, so comments and layout survive):
   plugins  `become_method: sudo` becomes `become_method: ansible.builtin.sudo`
   roles    a play's `roles:` entries are written `- role: X`, not `- name: X`
   facts    `ansible_distribution` becomes `ansible_facts.distribution` (also in .j2
-           templates): top-level fact variables are deprecated in ansible-core 2.22
+           templates): top-level fact variables are deprecated since ansible-core 2.20
   jinja    `{{x|f}}` becomes `{{ x | f }}`, outside quoted strings
   layout   a `---` document start and no trailing blanks everywhere; in Ansible
            files and role defaults/vars/meta, sequences indented under their key

@@ -1,7 +1,8 @@
 ---
-# What present wrote goes: the two files, and the directories it made once empty. A host
-# whose files predate the record gives them up only in the shape present writes them
-# (component_record_legacy): a site's own CLAUDE.md or requirements.toml stays.
+# What present wrote goes: its files (ai_agent_rules_files), and the directories it made
+# once empty. A host whose files predate the record gives them up only in the shape
+# present writes them (component_record_legacy): a site's own CLAUDE.md or
+# requirements.toml stays.
 - name: Remove the AI agent rules
   ansible.builtin.include_role:
     name: component_record

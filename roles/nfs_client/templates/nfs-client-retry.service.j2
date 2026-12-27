@@ -16,7 +16,7 @@ ExecStart={{ nfs_client_retry_program }} --textfile {{ node_exporter_prom_dir }}
 SuccessExitStatus=75
 # Every step is bounded (a 5 s probe, a 120 s start per entry); this bounds the whole run.
 TimeoutStartSec=15min
-# Run every few minutes by its timer: systemd's own start and finish lines (info) stay
+# Run every minute by its timer: systemd's own start and finish lines (info) stay
 # out of the journal, and whatever the program prints is kept (notice, unless it gives
 # a level), so the journal holds what it did, not that it ran.
 SyslogLevel=notice

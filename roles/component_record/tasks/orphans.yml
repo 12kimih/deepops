@@ -1,7 +1,7 @@
 ---
 # Remove what no component needs any longer (component_record_orphans, by kind) and note in
 # component_record_removed what was there. A file of its own, included only where there is
-# something to remove: its seventeen tasks stood skipped in nearly every run of every
+# something to remove: its dozen tasks stood skipped in nearly every run of every
 # component, on every host.
 
 # The fstab entry only: never an unmount (users' processes may live in it, and a
