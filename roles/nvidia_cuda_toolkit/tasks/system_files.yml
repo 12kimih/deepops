@@ -1,6 +1,6 @@
 ---
 # A toolkit lives only in its tree under cuda_install_root and is reached through its
-# module (install.yml says why). What a root runfile run writes outside the tree and
+# module (present.yml says why). What a root runfile run writes outside the tree and
 # points into it is this role's and goes, with the runfile's ownership records: the
 # role removes trees itself and never runs cuda-uninstaller.
 
