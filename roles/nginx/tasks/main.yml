@@ -77,11 +77,25 @@
     mode: "0644"
   notify: Reload nginx
 
-- name: Close the packages' default sites
+# Emptied, not removed: rpm puts a package's configuration file that is gone back at its
+# next upgrade (a maintenance window's, a rolling update's), and port 80 would serve the
+# welcome page until the next deploy; one that is changed it leaves (%config(noreplace)).
+# dpkg leaves both.
+- name: Close nginx.org's default site
+  ansible.builtin.copy:
+    content: |
+      # Managed by DeepOps (roles/nginx): nginx.org's default site on port 80 is closed.
+      # The file stays: a removed one comes back with the package's next upgrade.
+    dest: "{{ nginx_default_site }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Close the default site a distribution's nginx left
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ nginx_distribution_site }}"
     state: absent
-  loop: "{{ nginx_default_sites }}"
   notify: Reload nginx
 
 - name: Start nginx again for as long as it fails

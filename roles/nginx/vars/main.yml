@@ -22,8 +22,10 @@ nginx_conf: /etc/nginx/nginx.conf
 nginx_modules_dir: /etc/nginx/modules.d
 nginx_http_dir: /etc/nginx/conf.d
 nginx_stream_dir: /etc/nginx/stream.d
-# The default sites, nginx.org's on port 80 and the one a distribution's nginx left.
-nginx_default_sites: [/etc/nginx/conf.d/default.conf, /etc/nginx/sites-enabled/default]
+# The default sites: nginx.org's on port 80, its package's own file, and the one a
+# distribution's nginx left.
+nginx_default_site: "{{ nginx_http_dir }}/default.conf"
+nginx_distribution_site: /etc/nginx/sites-enabled/default
 # The packages, of the pinned branch (a module's is built for each nginx release,
 # "<nginx version>+<module version>").
 nginx_packages: >-
@@ -31,6 +33,6 @@ nginx_packages: >-
      | map('regex_replace', '$', ('=' if ansible_facts.os_family == 'Debian' else '-') ~ nginx_branch ~ '.*') | list }}
 # What this role writes, for its claim (roles/component_record).
 nginx_items: >-
-  {{ ['file:/etc/systemd/system/nginx.service.d/20-deepops-retry.conf', 'edit:' ~ nginx_conf,
+  {{ ['file:/etc/systemd/system/nginx.service.d/20-deepops-retry.conf', 'edit:' ~ nginx_conf, 'edit:' ~ nginx_default_site,
       'dir:' ~ nginx_modules_dir, 'dir:' ~ nginx_stream_dir]
      + (nginx_modules | map('regex_replace', '^(.*)$', 'file:' ~ nginx_modules_dir ~ '/\1.conf') | list) }}

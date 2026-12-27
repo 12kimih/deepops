@@ -34,4 +34,4 @@ upstreams:
         kind: config-path
         text: nginx.org's packages run nginx as the nginx user, ship nginx.conf (which the role writes as the package's own, with load_module), include conf.d/*.conf in its http block with a default site conf.d/default.conf on port 80, and rotate /var/log/nginx/*.log; a distribution's earlier nginx left sites-enabled/default.
         source: "observed: nginx.org's nginx 1.30.9 packages for EL9 (rpm2cpio) and Ubuntu 24.04/26.04 and Rocky 9/10 (tests/web-gateway)"
-        code: [roles/nginx/vars/main.yml#nginx_http_dir, roles/nginx/vars/main.yml#nginx_default_sites, roles/nginx/templates/nginx.conf.j2#user  nginx]
+        code: [roles/nginx/vars/main.yml#nginx_http_dir, roles/nginx/vars/main.yml#nginx_default_site, roles/nginx/templates/nginx.conf.j2#user  nginx]
