@@ -12,7 +12,7 @@ component, off by default (`slurm_enable_warewulf`). What it reads and why is in
 | | |
 |---|---|
 | Release | Warewulf 4.7.3, the GitHub release RPM (the Enterprise Linux quickstart's preferred install) |
-| Platforms | Written for Rocky Linux 9 (ISC dhcpd and tftp-server) and Rocky Linux 10 (dnsmasq for both), as the RPM requires them; still pending on both ([platforms](../deepops/platforms.md)) until its tests have run there |
+| Platforms | Rocky Linux 9 (ISC dhcpd and tftp-server) and Rocky Linux 10 (dnsmasq for both), as the RPM requires them ([platforms](../deepops/platforms.md)) |
 | Not on | Ubuntu: Warewulf publishes no Ubuntu package; present stops there before it changes the host |
 | Playbooks | `playbooks/provisioning/warewulf.yml` (the server), `playbooks/provisioning/warewulf-image.yml` (changing an image) |
 
@@ -100,8 +100,8 @@ warewulf_node_set: logins        # group_vars/slurm-login.yml
 ```
 
 Each set is a profile of its name on top of `default`, and boots its own image,
-imported from the same source: `nodes` the role's image (`rockylinux-9.7`), any other
-set `<image>-<set>` (`rockylinux-9.7-logins`). The image play deploys each set's image
+imported from the same source: `nodes` the role's image (`rockylinux-9.9`), any other
+set `<image>-<set>` (`rockylinux-9.9-logins`). The image play deploys each set's image
 with the roles of its hosts' groups, so the login image gets `sackd`, the compute image
 `slurmd`. Where a set's profile differs from the shared settings, `warewulf_node_sets`
 replaces those fields for it (`netdev`, `netmask`, `gateway`, `dns_servers`,
@@ -326,7 +326,7 @@ window; a package changed on a node by hand shows the same way and goes at the s
 Warewulf publishes no guide from Warewulf 3 to 4; what follows is derived from the two
 releases' own packaging and documents, and says where each step comes from.
 
-- **The packages exclude each other.** The 4.7.2 spec declares `Conflicts: warewulf < 4`
+- **The packages exclude each other.** The release's spec declares `Conflicts: warewulf < 4`
   and conflicts with `warewulf-common`, `warewulf-cluster`, `warewulf-vnfs`,
   `warewulf-provision` and `warewulf-ipmi`, the Warewulf 3 packages: dnf refuses the
   install while any is there. Remove them (and Warewulf 3's httpd provisioning
@@ -371,5 +371,5 @@ back. The node images and the keys under `/etc/warewulf/keys` are data and stay.
 
 Warewulf's development documents (after 4.7) give each service of the host overlay a
 name of its own in `warewulf.conf` (`wwctl upgrade config`), which would let a site turn
-off the `/etc/hosts` rendering instead of keeping a copy of the host overlay. 4.7.2,
-the newest release, has no such setting.
+off the `/etc/hosts` rendering instead of keeping a copy of the host overlay. The 4.7
+releases have no such setting.

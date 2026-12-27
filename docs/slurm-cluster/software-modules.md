@@ -85,7 +85,7 @@ DeepOps also provides tooling for managing Environment Modules with a general bu
 framework, EasyBuild, plus a dedicated `nvidia_cuda_toolkit` role for CUDA. EasyBuild
 provides a selection of tested build recipes for common development tools and scientific
 software packages, making it easier to install software without a tedious manual build
-process. (The Spack role was retired in 2026-11: build with EasyBuild, or in a container.)
+process.
 
 For **CUDA specifically**, the `nvidia_cuda_toolkit` role
 (`slurm_install_cuda_toolkit: true`; `slurm-cluster.yml` or
@@ -216,8 +216,8 @@ For more information on using EasyBuild, see the [EasyBuild documentation](https
 Lmod looks at every tree of the module path at the start of each session, and the default
 modules are read from one. So the first file a session reads (`/etc/profile.d/00-cluster-software.sh`,
 `roles/lmod`) asks the tree at `sm_prefix` for an answer. Where there is none within
-`lmod_tree_answer_seconds` (20), the session starts without modules and says so on stderr;
-it used to wait for as long as the server was gone, a last-resort account's session too.
+`lmod_tree_answer_seconds` (20), the session starts without modules and says so on stderr,
+a last-resort account's session too.
 While the account has a session open, its next ones do not wait again: for a minute none
 asks, then one does for 2 seconds. So a deploy still reaches the host, whose tasks each open
 a shell of its account. An account without a session waits the whole time at its next login.

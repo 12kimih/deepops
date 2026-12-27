@@ -25,7 +25,7 @@ It leverages open source tools such as Pyxis and Enroot to optimize Slurm for mu
 
 These packages have been installed and tested with the following Linux distributions and hardware platforms:
 
-- [NVIDIA DGX OS 6 or 7](https://docs.nvidia.com/dgx/dgx-os-server-release-notes/index.html#dgx-os-server-sw-versions)
+- [NVIDIA DGX OS 7](https://docs.nvidia.com/dgx/dgx-os-server-release-notes/index.html#dgx-os-server-sw-versions)
 - DGX A100
 - Non-blocking InfiniBand switches with the DGX A100s [configured in InfiniBand mode](https://docs.nvidia.com/dgx/dgx1-user-guide/configuring-managing-dgx1.html#switching-from-ethernet-to-infiniband).
 - Persistent network storage with [RAID cache](https://docs.nvidia.com/dgx/bp-dgx/storage.html#storage-nfs-cache-deep-learning) configured on DGX A100s
@@ -235,7 +235,7 @@ sudo fail2ban-client set sshd unbanip <provisioning-host-address>
 
 ### Performance validation test hangs / timeouts
 
-The last step of the deployment runs a validation test across all nodes and GPUs in the cluster. If this test appears to hang for longer than a few minutes or timeouts completely, it is helpful to diagnose issues that might be occurring directly from the slurm login node...
+The validation playbook runs a test across all nodes and GPUs in the cluster. If this test appears to hang for longer than a few minutes or timeouts completely, it is helpful to diagnose issues that might be occurring directly from the slurm login node...
 
 ```bash
 # on the slurm login node

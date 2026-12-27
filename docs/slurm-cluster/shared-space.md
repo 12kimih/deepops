@@ -120,8 +120,9 @@ for each entry, so each `<kind>/<name>` is its requester's
 
 When the data reaches the budget, the people told are the active requesters whose
 entries are the larger half of what people hold, the largest first
-(`shared_data.ANSWERING`, exported as `disk_quota_project_owner`): the disk DM (daily
-while it lasts) names the project and lists their own entries with sizes. Past the warn
+(`shared_data.ANSWERING`, exported as `disk_quota_project_owner`): the disk DM (when it
+starts, and again only after it cleared) names the project and lists their own entries
+with sizes. Past the warn
 level the daily disk card names the project and nobody gets a DM. A requester of a small entry is told nothing and still sees the
 project's standing beside their entries in `usage storage`. With no entry of an active
 person, `DiskQuotaProjectOverWarnLevel` is the administrators'.

@@ -88,7 +88,8 @@ System changes outside those paths:
 - On cgroup v1 compute nodes only, `cgroup_enable=memory swapaccount=1` go on the
   kernel command line through `/etc/default/grub.d/deepops-slurm-cgroup.cfg`
   (roles/host_baseline, kernel_args); cgroup v2 nodes get none.
-- `/etc/systemd/logind.conf` gets `RemoveIPC=no` on compute nodes.
+- `/etc/systemd/logind.conf.d/zz-deepops-slurm.conf` holds `RemoveIPC`: `no` on compute
+  nodes, `yes` on login nodes.
 - With `slurm_login_on_compute` (single-node layout) the SSH service unit gets
   a persistent `DeviceAllow=/dev/nvidiactl` property, stored under
   `/etc/systemd/system.control/<ssh unit>.d/50-DeviceAllow.conf`, so regular
@@ -216,7 +217,7 @@ update-grub                                   # Ubuntu
 # grub2-mkconfig -o /boot/grub2/grub.cfg      # RHEL family
 
 # systemd-logind IPC cleanup
-sed -i 's/^RemoveIPC=no$/#RemoveIPC=yes/' /etc/systemd/logind.conf
+rm -f /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
 ```
 
 Remove the Slurm service account last, after the daemons are gone:

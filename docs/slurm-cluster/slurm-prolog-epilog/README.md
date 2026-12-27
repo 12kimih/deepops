@@ -116,5 +116,6 @@ that would drain the node when one is missing -- it only echoes it. Edit `MOUNTS
 site before using it.
 
 The prolog/epilog the `slurm` role deploys already covers general cleanup: it kills a
-user's leftover processes, clears their `/tmp` and `/dev/shm` files, and drains a node
-whose GPU processes will not die (`roles/slurm/templates/etc/slurm/epilog.d/`).
+user's leftover processes and clears their `/tmp` and `/dev/shm` files
+(`roles/slurm/templates/etc/slurm/epilog.d/`,
+[Job-scoped epilog cleanup](../epilog-job-scoped-cleanup.md)).

@@ -6,8 +6,7 @@ key in `/etc/munge/munge.key`. DeepOps copies it from the site configuration:
 Ansible Vault.
 
 The key is random bytes, as MUNGE's own guide says, never derived from a password: a
-derived key is only as strong as the password, and DeepOps once derived it with
-Ansible's `password_hash`, whose output follows Ansible's hashing internals.
+derived key is only as strong as the password.
 
 ## Where the file comes from
 

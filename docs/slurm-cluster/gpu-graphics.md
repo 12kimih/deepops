@@ -28,10 +28,10 @@ finds only Mesa's CPU renderer (lavapipe, from `mesa-vulkan-drivers`) and runs m
 times slower, an EGL one finds no device.
 
 Do not install `mesa-vulkan-drivers` on GPU nodes: its CPU renderer is a second Vulkan
-device an application may pick instead of the GPU. The retired nvidia-vulkan playbook
-installed it, with `libvulkan-dev` (headers belong in the user's environment or
-image): the first goes with the desktop set host_baseline removes from every server
-(`host_baseline_server_sets`); list the second in `host_baseline_site_absent_packages`.
+device an application may pick instead of the GPU. It goes with the desktop set
+host_baseline removes from every server (`host_baseline_server_sets`). Headers
+(`libvulkan-dev`) belong in the user's environment or image; list a package a host has
+from before in `host_baseline_site_absent_packages`.
 
 ## Checking from a job
 

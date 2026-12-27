@@ -25,8 +25,8 @@ then `enroot.conf.d/*.conf` in name order.
 The parents of the enroot and podman directories are root's, mode 0755, and each
 person's directory in them is theirs, mode 0700, made by the system (the roles, the
 prolog as root), never by the user: enroot uses whatever directory is in a user's place
-and takes cached layers by file name, so under a parent anyone could write to (as these
-were, 1777) one user could make another's directory first and plant layers in it. Under
+and takes cached layers by file name, so under a parent anyone could write to
+one user could make another's directory first and plant layers in it. Under
 a parent others may write to (a site's own layout) the prolog leaves the directory to
 the user. The roles refuse a path whose parent other programs use (`/tmp/enroot-$(id -u)`,
 which would close `/tmp` itself) before they change anything (`roles/user_dir_parents`).
@@ -166,8 +166,7 @@ path suite's `job_core_dump` step proves this as an ordinary user.
 - **Enroot** (`roles/enroot`, `enroot_version`, standard build): configured in
   `enroot.conf.d/90-deepops.conf` as the
   [pyxis setup guide](https://github.com/NVIDIA/pyxis/wiki/Setup) recommends, except
-  `ENROOT_MOUNT_HOME y` (the NFS homes are expected inside containers). The layer
-  cache had no cleanup before `container-storage-gc`.
+  `ENROOT_MOUNT_HOME y` (the NFS homes are expected inside containers).
 - **Pyxis** (packaged and configured by `roles/slurm`, `slurm_pyxis_version`): `container_scope=job` names a job's
   containers after the job and removes them in pyxis' own job epilog, which runs
   `enroot list` and `enroot remove` as the job user on the host (`pyxis_slurmd.c`).

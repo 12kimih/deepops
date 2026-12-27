@@ -247,6 +247,5 @@ listed, a unit at a time, and removed after the grace period unless used before 
 keeps there is bounded by their quota (`disk_quota_filesystems` on the scratch server).
 
 Its metrics (`scratch_space_purge_*`, `scratch_space_last_success_timestamp_seconds`) feed
-the notices and the alerts `ScratchSpaceCleanupStale`, `ScratchSpaceCleanupNeverReported`
-`ScratchSpaceCleanupTruncated` and `ScratchSpaceCleanupClockUnknown`
-(`roles/prometheus/files/rules/scratch-space.yml`).
+the notices and the alerts of `roles/prometheus/files/rules/scratch-space.yml`
+([alert reference](alerts.md#scratch-spaceyml)).

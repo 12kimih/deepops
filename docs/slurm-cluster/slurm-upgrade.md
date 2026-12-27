@@ -42,7 +42,7 @@ adds them as `slurm-smd-contribs`, installed on every host.
 On Rocky Linux the same host builds SchedMD's RPMs instead, as the guide's "Building
 RPMs" says: `rpmbuild -ta` of the tarball as `slurmbuild`, with the options listed at
 the top of the shipped `slurm.spec` (`slurm_rpm_build_with`: cgroup v2, hwloc, Lua, NUMA,
-PMIx; NVML from `cuda-nvml-devel-<version>`), the build dependencies installed by root
+PMIx, YAML; NVML from `cuda-nvml-devel-<version>`), the build dependencies installed by root
 with `dnf builddep` of the source package (CodeReady Builder enabled in the container),
 and the HTTP parser library the spec asks for with slurmrestd alone (`slurm_http_parser_builds`:
 http-parser on Rocky Linux 9, llhttp on 10), without whose plugin slurmctld's metrics

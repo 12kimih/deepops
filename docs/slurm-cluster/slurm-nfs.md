@@ -161,7 +161,7 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    own, docs/slurm-cluster/epilog-job-scoped-cleanup.md), compute locally, copy
    results back.
 
-2. **Client mount options.** The default `nfs_mount_options` is now
+2. **Client mount options.** The default `nfs_mount_options` is
    `rw,hard,vers=4.2,nconnect=16,rsize=1048576,wsize=1048576,proto=tcp,timeo=600,retrans=2,_netdev,nofail`,
    with no atime option: nfs(5) says they have no effect on NFS mounts, and the access
    times the cleanups read are the server filesystem's (`relatime` there, never `noatime`).
@@ -171,9 +171,8 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    10/25GbE, lower it to ~4 (gains plateau past 4-8, and too many connections can saturate
    a slower link); max 16. Needs kernel >= 5.3, and keep it identical on every mount to the
    same server. Note `nconnect`
-   helps *bandwidth* (streaming, checkpoints), not small-file/metadata random I/O. The
-   old `async` here was a **no-op** (it is a server `/etc/exports` option, not a client
-   mount option). (`man 5 nfs`)
+   helps *bandwidth* (streaming, checkpoints), not small-file/metadata random I/O.
+   (`man 5 nfs`)
 
 3. **Server `nfsd` thread count.** The Linux default is only **8** threads -- far too few
    for many clients under random I/O (each thread serves one RPC and blocks on disk).
@@ -189,7 +188,7 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    while clients see slow NFS calls and the server's disk is not busy
    (`roles/nfs/defaults/main.yml` says what else there is). (`rpc.nfsd(8)`)
 
-4. **Server/client socket buffers.** DeepOps now raises the TCP buffers for the NFS
+4. **Server/client socket buffers.** DeepOps raises the TCP buffers for the NFS
    data path automatically (`nfs_tune_network: true` -> `/etc/sysctl.d/zz-deepops-nfs_common.conf`:
    `net.core.{r,w}mem_max=2147483647` (~2 GiB, the ESnet 100G ceiling), 1 GiB
    `tcp_{r,w}mem` autotune ceilings (ESnet's too), `netdev_max_backlog=300000` (ours, not ESnet's)). Set it false to

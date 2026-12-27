@@ -35,28 +35,23 @@ NodeName=node[01-02] AutoDetect=off Name=gpu Type=mytype File=/dev/nvidia[0-7]
 
 ## Configuring slurm.conf for heterogeneous configurations
 
-The auto-generated `slurm.conf` provided by DeepOps assumes a uniform GPU configuration across your cluster.
-It does not account for multiple types of GPU hardware in the same cluster,
-or for multiple different types of MIG instance.
+The generated `slurm.conf` counts each node's own GPUs, without a type (`Gres=gpu:2`).
+Jobs that choose GPUs by type, and nodes with several kinds of MIG instance, need the
+types declared, each with its number, in the node's `host_vars`:
 
-This will result in node configuration lines in `slurm.conf` such as the following:
-
-```
-NodeName=node01  Gres=gpu:2     CPUs=2 Sockets=2 CoresPerSocket=1 ThreadsPerCore=1 Procs=2 RealMemory=15208 State=UNKNOWN
-```
-
-If you have a non-uniform GPU configuration, and especially if you have multiple types of MIG instance, you may wish to configure Slurm so that you can schedule jobs based on GPU type.
-In order to distinguish GPU types, Slurm requires that you specify the number of GPUs of each type expected on the node.
-This includes specifying the expected set of MIG instances on each node.
-
-For example, if you have a node with two A100 GPUs, and in which each GPU has one `2g.20gb` and one `1g.10gb` MIG instance configured, then the `slurm.conf` line for this node might be:
-
-```
-NodeName=node01  Gres=gpu:1g.10gb:2,gpu:2g.20gb:2     CPUs=2 Sockets=2 CoresPerSocket=1 ThreadsPerCore=1 Procs=2 RealMemory=15208 State=UNKNOWN
+```yaml
+slurm_gres:                      # whole GPUs: the type and how many
+  - {Name: gpu, Type: a100, Count: 2}
 ```
 
-To configure a custom `slurm.conf` file, instead of using the auto-generated file provided by DeepOps, see the documentation
-on [configuring DeepOps](../deepops/configuration.md) and on [using static Slurm configuration](./large-deployments.md#manually-generate-static-files-for-cluster-wide-configuration).
+or, for a node with two A100 GPUs, each with one `2g.20gb` and one `1g.10gb` MIG instance:
+
+```yaml
+slurm_node_conf:
+  Gres: "gpu:1g.10gb:2,gpu:2g.20gb:2"
+```
+
+[Slurm's configuration](slurm-conf.md#nodes) has every setting of a node.
 
 
 ## Configuring MIG
@@ -83,10 +78,10 @@ For more information on configuring MIG, see the documentation for [NVIDIA mig-p
 
 #### Deploy the cluster
 
-This walkthrough was first performed (on releases DeepOps no longer supports; DGX OS 6 or 7 today) on a small cluster consisting of the following two nodes:
+This walkthrough is of a small cluster consisting of the following two nodes:
 
-- Generic white-box server running Ubuntu 20.04 for Slurm controller
-- DGX A100 running DGX OS 5.2.0 for Slurm compute node
+- Generic white-box server for Slurm controller
+- DGX A100 for Slurm compute node
 
 With inventory file:
 
@@ -132,7 +127,7 @@ slurm-login
 With a default configuration in `config/group_vars/slurm-cluster.yml` except for:
 
 ```yaml
-mig_manager_profile: all-balanced-a100-80
+mig_manager_profile: all-balanced
 ```
 
 Configured MIG on the DGX A100 by running the following:
