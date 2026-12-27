@@ -13,6 +13,7 @@
 #   ansible-playbook -K playbooks/utilities/people-purge.yml --check
 #   ansible-playbook -K playbooks/utilities/people-purge.yml -e people_purge_confirm=<login>,<login>
 #
+#   -e people_purge_only=<login>   that login's files alone, whoever else is due
 #   -e hostlist=...   a subset (default: all; only a host where a directory is local acts)
 - hosts: "{{ hostlist | default('all') }}"
   become: true
@@ -22,14 +23,19 @@
     - role: people_defaults
   vars:
     people_purge_confirm: ""
-    _people_purge_due: "{{ people | people_purge_due(people_leave_keep_days) }}"
+    people_purge_only: ""
+    _people_purge_due: "{{ people_purge_people | people_purge_due(people_leave_keep_days) }}"
   tasks:
+    - name: Take the people this run is about
+      ansible.builtin.set_fact:
+        people_purge_people: "{{ people | people_only(people_purge_only) }}"
+
     - name: Name the people whose files are due
       ansible.builtin.debug:
         msg: >-
           Due: {{ _people_purge_due | dict2items | map(attribute='key') | join(', ') or 'no one' }}.
-          {{ ('Left without an ends date, so never due: ' ~ (people | people_purge_undated | join(', ')))
-             if people | people_purge_undated | length > 0 else '' }}
+          {{ ('Left without an ends date, so never due: ' ~ (people_purge_people | people_purge_undated | join(', ')))
+             if people_purge_people | people_purge_undated | length > 0 else '' }}
       run_once: true
 
     - name: Refuse a run that does not name exactly the people due
@@ -48,6 +54,7 @@
         tasks_from: purge_local
         public: true
       vars:
+        people: "{{ people_purge_people }}"
         people_purge_dated: false
 
     - name: Measure what would go

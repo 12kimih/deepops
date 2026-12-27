@@ -305,6 +305,13 @@ class Cli(unittest.TestCase):
         done = self.run_people("role", "carol", "--grant", "admin")
         self.assertIn("uv run scripts/deepops/deploy.py", done.stdout)
 
+    def test_someone_added_for_some_hosts_alone(self):
+        done = self.run_people("add", "frank", "--hosts", "h1,h2")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(person(self.roster.read_text(), "frank")["hosts"], ["h1", "h2"])
+        self.run_people("add", "grace")
+        self.assertNotIn("hosts", person(self.roster.read_text(), "grace"))
+
     def test_a_refusal_writes_nothing(self):
         done = self.run_people("role", "carol", "--grant", "docker")
         self.assertEqual(done.returncode, 1)

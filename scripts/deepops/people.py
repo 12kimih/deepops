@@ -17,7 +17,7 @@ config/people.yml, or people.yml in DEEPOPS_CONFIG_DIR):
   uv run scripts/deepops/people.py check [FILE ...]      # config.example and config rosters
   uv run scripts/deepops/people.py show LOGIN
   uv run scripts/deepops/people.py list [--role R] [--account A] [--qos Q] [--status S]
-  uv run scripts/deepops/people.py add LOGIN [--account TEAM] [--name NAME] [--slack ID] --apply
+  uv run scripts/deepops/people.py add LOGIN [--account TEAM] [--name NAME] [--slack ID] [--hosts H,...] --apply
   uv run scripts/deepops/people.py apply LOGIN
   uv run scripts/deepops/people.py leave LOGIN [--on YYYY-MM-DD | --cancel]
   uv run scripts/deepops/people.py purge LOGIN
@@ -285,7 +285,8 @@ def cmd_add(args):
     spec = accounting(path.parent)
     declared = None if spec is None else (spec.get("accounts") or {})
     done = edit(path, lambda t: people.roster_add(t, args.login, args.account, args.name, args.slack,
-                                                   reserved_ids(path.parent), declared, own=dict(args.set)))  # fmt: skip
+                                                   reserved_ids(path.parent), declared, own=dict(args.set),
+                                                   hosts=args.hosts))  # fmt: skip
     if done is None:
         return 1
     what = f"account {args.account}" if args.account else "the members' accounts"
@@ -600,6 +601,9 @@ def build_parser():
     p.add_argument("--slack", help="their Slack member ID, where the roster's member_keys ask for it")
     p.add_argument("--set", action="append", default=[], type=key_value, metavar="KEY=VALUE",
                    help="a key of the roster's attributes (--set lab=a); needed where it declares the values")  # fmt: skip
+
+    p.add_argument("--hosts", type=lambda text: [h for h in text.split(",") if h], default=[], metavar="HOST,...",
+                   help="the only hosts they may use, by inventory name (a guest, an intern); default: every host")  # fmt: skip
 
     p = edits(command("leave", "set a last day (--on), take it back (--cancel), or leave now", cmd_leave),
               lambda a: f"keep {a.login}" if a.cancel else f"{a.login} leaves{' on ' + a.on if a.on else ''}")  # fmt: skip

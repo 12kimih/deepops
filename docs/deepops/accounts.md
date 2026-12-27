@@ -69,10 +69,10 @@ when the person already is as asked.
 |---|---|---|
 | What a person holds | `people.py show <login>` | |
 | Everyone, or who holds something | `people.py list [--role R] [--account A] [--qos Q] [--status S]` | |
-| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | hand over the password it shows |
+| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID] [--hosts H,...]` | hand over the password it shows |
 | A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | |
 | Leaving now | `people.py leave <login>` | |
-| Nothing left of them | `people.py purge <login>` | `people-purge.yml`, as it prints |
+| Nothing left of them | `people.py purge <login>` | `people-purge.yml`, as it prints (`-e people_purge_only=<login>`: theirs alone, whoever else is due) |
 | Slurm accounts | `people.py account <login> --add A --remove B --default C` | |
 | A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | |
 | A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | |

@@ -71,6 +71,15 @@ class Derive(unittest.TestCase):
         dated = people.people_purge_targets(roster, 90, ["/home/{login}"], today="2026-01-02", dated=True)
         self.assertEqual([t["login"] for t in dated], ["a"])
 
+    def test_a_run_about_one_person_leaves_the_others_files(self):
+        roster = {"a": {"uid": 1001, "ends": "2026-01-01"}, "b": {"uid": 1002, "ends": "2026-01-01"}}
+        self.assertEqual(sorted(people.people_only(roster, "")), ["a", "b"])
+        self.assertEqual(
+            list(people.people_purge_due(people.people_only(roster, "b"), 0, "2026-02-01")), ["b"]
+        )
+        with self.assertRaisesRegex(ValueError, "not in the roster: c"):
+            people.people_only(roster, "a, c")
+
     def test_only_a_persons_own_directory_may_go(self):
         t = {"login": "a", "uid": 1001, "path": "/home/a"}
 

@@ -407,6 +407,16 @@ def people_purge_due(people, keep_days, today=None):
     }
 
 
+def people_only(people, names):
+    """PEOPLE with NAMES alone (a comma-separated text), every one when it is empty: a run
+    that is about one person leaves the others' files, due or not. A name nobody has is
+    refused."""
+    wanted = [n.strip() for n in str(names or "").split(",") if n.strip()]
+    if unknown := sorted(set(wanted) - set(people or {})):
+        raise ValueError(f"not in the roster: {', '.join(unknown)}")
+    return {n: p for n, p in (people or {}).items() if not wanted or n in wanted}
+
+
 def people_purge_undated(people):
     """Sorted logins who have left without an `ends` date: their files never fall due."""
     return sorted(
@@ -1280,7 +1290,16 @@ class NewProject(NamedTuple):
 
 
 def roster_add(
-    text, login, account=None, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN, own=None
+    text,
+    login,
+    account=None,
+    name=None,
+    slack=None,
+    reserved=(),
+    accounts=None,
+    uid_min=UID_MIN,
+    own=None,
+    hosts=(),
 ):
     """TEXT (a roster file) with LOGIN added in ACCOUNT, and the UID given: the next after
     the roster's, never one taken_ids holds (a UID, a person's or a project's GID, one in
@@ -1289,7 +1308,8 @@ def roster_add(
     the roster's member_accounts give every member theirs. ACCOUNTS, when given, the
     declared Slurm accounts. OWN is {key: value} of the roster's attributes (their lab); one
     whose values the roster declares is needed, as what follows from it (a group, a bill)
-    would be missing without a word. The person goes beside their neighbours and every other line
+    would be missing without a word. HOSTS, the only hosts they may use (none given: every
+    host). The person goes beside their neighbours and every other line
     and comment stays. An Added; EditError unless the result passes check()."""
     from ruamel.yaml.comments import CommentedMap
 
@@ -1318,6 +1338,8 @@ def roster_add(
     if slack:
         entry["slack"] = slack
     entry.update(own)
+    if hosts:
+        entry["hosts"] = _flow([_text(h) for h in hosts])
     if account is not None and account not in shared:
         entry["accounts"] = CommentedMap({account: CommentedMap()})
         entry["accounts"][account].fa.set_flow_style()
@@ -2251,6 +2273,7 @@ class FilterModule:
             "people_elsewhere": people_elsewhere,
             "people_of_some_hosts": people_of_some_hosts,
             "people_purge_dates": people_purge_dates,
+            "people_only": people_only,
             "people_purge_due": people_purge_due,
             "people_purge_undated": people_purge_undated,
             "people_purge_targets": people_purge_targets,
