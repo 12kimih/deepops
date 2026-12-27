@@ -30,8 +30,9 @@ groups:
           # evidence: fact('Pending since {value:time}');
           #   pending_updates()
           evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
-      # Security fixes unattended upgrades installs itself (not held back), pending past
-      # its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
+      # What unattended upgrades installs itself (security fixes and what a role gives it of
+      # its own repository, not held back), pending past its daily runs: a run failed or
+      # stopped partway (2026-12-03: 14 of 29 on master).
       - alert: OsUnattendedUpgradesBehind
         expr: |
           os_updates_unattended_pending_since_seconds > 0

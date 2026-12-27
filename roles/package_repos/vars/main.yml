@@ -5,3 +5,31 @@
 _package_repos_prerequisites:
   Debian: [ca-certificates, gpg, python3-debian]
   RedHat: [gnupg2]
+# What package_repos_r gives the hosts' unattended upgrade, {file: content}, none where it
+# names nothing or the hosts run none (os_updates_policy; a node image's own upgrade,
+# os_updates_image_policy): the packages' names, which the RHEL family's step
+# (roles/os_updates, deepops-vendor-upgrade) and the pending-updates metrics read; on
+# Debian the repository as one more origin of unattended-upgrades, after the role's own
+# list (52deepops-unattended-upgrades clears the distribution's and sorts before it).
+_package_repos_unattended_list: "{{ os_updates_unattended_dir }}/{{ package_repos_r.name }}"
+_package_repos_unattended_apt: >-
+  /etc/apt/apt.conf.d/52deepops-unattended-upgrades-{{ package_repos_r.name | replace('.', '-') }}
+_package_repos_unattended_files: >-
+  {{ [_package_repos_unattended_list]
+     + ([_package_repos_unattended_apt] if ansible_facts.os_family == 'Debian' else []) }}
+_package_repos_unattended_taken: >-
+  {{ package_repos_state == 'present' and package_repos_r.unattended is defined
+     and (os_updates_image_policy if deepops_image_build | bool else os_updates_policy) == 'security' }}
+package_repos_unattended: >-
+  {{ {} if not _package_repos_unattended_taken | bool else
+     {_package_repos_unattended_list: _package_repos_unattended_names}
+     | combine({_package_repos_unattended_apt: _package_repos_unattended_origin} if ansible_facts.os_family == 'Debian' else {}) }}
+_package_repos_unattended_names: |
+  {% for package in package_repos_r.unattended.packages %}
+  {{ package }}
+  {% endfor %}
+_package_repos_unattended_origin: |
+  // Managed by DeepOps (roles/package_repos): {{ package_repos_r.name }}.
+  Unattended-Upgrade::Origins-Pattern {
+      "origin={{ package_repos_r.unattended.origin }},codename=${distro_codename}";
+  };

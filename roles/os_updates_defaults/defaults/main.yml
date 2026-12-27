@@ -99,3 +99,9 @@ os_updates_rocky_vault_url: "https://dl.rockylinux.org/vault/rocky/{{ os_updates
 os_updates_metrics_command: /usr/local/sbin/os-updates-metrics
 # Whether roles/os_updates keeps that command and its units on this host.
 os_updates_metrics_here: "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"
+
+# What a role's own repository gives the hosts' unattended upgrade beside the
+# distribution's security fixes: a file for each, its packages' names (globs), one a line,
+# written with the repository (roles/package_repos tasks_from: repo, `unattended`). The
+# unattended upgrade of the RHEL family and the pending-updates metrics of both read it.
+os_updates_unattended_dir: /etc/deepops/unattended

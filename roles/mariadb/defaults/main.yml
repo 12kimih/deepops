@@ -11,10 +11,10 @@
 # The release series, from MariaDB's own signed repository, one series on every host
 # whatever its distribution (Ubuntu's archive has MariaDB in universe, without the security
 # support main has; the RHEL family's an older series). "" takes the distribution's.
-# A long-term series;
-# its fixes come with the operating system's updates, a new series with the upgrade
-# playbook alone or a maintenance upgrade. Never older than the installed server's: a
-# server does not read a newer one's data.
+# A long-term series; its fixes come with a maintenance upgrade (held back from the
+# unattended ones, os_updates_held_back), a new series with the upgrade playbook alone or
+# that upgrade. Never older than the installed server's: a server does not read a newer
+# one's data.
 # upstream: manual https://mariadb.org/about/#maintenance-policy (the newest long-term series)
 mariadb_branch: "12.3"
 # Whether the upgrade stops every server of a Galera cluster together (roles/galera

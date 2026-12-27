@@ -1,0 +1,22 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# The unattended upgrade of what roles name of their own repositories
+# ({{ os_updates_unattended_dir }}, a file for each, its packages' names, globs): such a
+# repository issues no advisories, so dnf-automatic, which takes security fixes alone,
+# never sees its updates. Runs after it (dnf-automatic.service.d). Of these packages those
+# installed, to the newest their repository's entry lets dnf see (its branch, includepkgs),
+# never what os_updates_held_back holds. deepops' mark (deepops_package_mark) tells the run
+# from a person's in dnf's history.
+set -eu
+bounded() (
+{{ deepops_package_bounded[2] }}
+)
+globs=$(cat {{ os_updates_unattended_dir }}/* 2>/dev/null || true)
+set -f
+set --
+for glob in $globs; do
+    for name in $(rpm -qa --qf '%{NAME}\n' "$glob" | sort -u); do set -- "$@" "$name"; done
+done
+[ $# -gt 0 ] || exit 0
+bounded {{ deepops_package_download_limit }} \
+    dnf -y --comment={{ deepops_package_mark }}=os_updates --exclude='{{ os_updates_held_back | join(',') }}' upgrade "$@"

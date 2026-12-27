@@ -26,6 +26,26 @@
     - {section: base, option: excludepkgs, value: "{{ os_updates_held_back | join(',') }}"}
   when: os_updates_policy == "security"
 
+# What roles name of their own repositories (os_updates_unattended_dir), which issue no
+# advisories: a step of its own after dnf-automatic's, whose unit fails with it.
+- name: Install the unattended upgrade of the roles' own repositories
+  ansible.builtin.template:
+    src: deepops-vendor-upgrade.j2
+    dest: "{{ _os_updates_vendor_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: os_updates_policy == "security" or (deepops_image_build | bool and os_updates_image_policy == "security")
+
+- name: Run it after dnf-automatic
+  systemd_dropin:
+    path: "{{ _os_updates_vendor_dropin }}"
+    content: |
+      # Managed by DeepOps (roles/os_updates).
+      [Service]
+      ExecStartPost={{ _os_updates_vendor_command }}
+  when: os_updates_policy == "security"
+
 - name: Run dnf-automatic on its timer
   systemd_unit:
     name: dnf-automatic.timer
@@ -41,6 +61,12 @@
     host_baseline_absent_packages: [dnf-automatic]
   when: os_updates_policy == "off"
 
+- name: Remove the unattended upgrade of the roles' own repositories
+  systemd_dropin:
+    path: "{{ _os_updates_vendor_dropin }}"
+    state: absent
+  when: os_updates_policy == "off"
+
 # A node image's share of the hosts' unattended upgrade, done at each build
 # (os_updates_image_policy): its nodes boot it at their next reboot, all alike. The
 # held-back stacks wait for a maintenance window there too.
@@ -49,6 +75,15 @@
     argv: "{{ deepops_package_bounded + ['dnf', '--comment=' ~ deepops_package_mark ~ '=os_updates', '-y', 'upgrade', '--security'] + (os_updates_held_back | list | map('regex_replace', '^', '--exclude=') | list) }}"
   register: os_updates_image_upgrade
   changed_when: ansible_check_mode or os_updates_image_upgrade.stdout is not search('(?m)^Nothing to do')
+  when:
+    - deepops_image_build | bool
+    - os_updates_image_policy == "security"
+
+- name: Upgrade the image's packages of the roles' own repositories
+  change_command:
+    argv: ["{{ _os_updates_vendor_command }}"]
+  register: os_updates_image_vendor
+  changed_when: ansible_check_mode or os_updates_image_vendor.stdout is search('(?m)^Complete!')
   when:
     - deepops_image_build | bool
     - os_updates_image_policy == "security"

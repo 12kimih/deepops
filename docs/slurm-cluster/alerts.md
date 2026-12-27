@@ -2010,7 +2010,7 @@ To do: On the host, `sudo unattended-upgrade --dry-run -d` says why each waits a
 
 Evidence: Pending packages, Services.
 
-Why: Security fixes unattended upgrades installs itself (not held back), pending past its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
+Why: What unattended upgrades installs itself (security fixes and what a role gives it of its own repository, not held back), pending past its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
 
 ### OsUpdatesOverdue
 

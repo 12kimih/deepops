@@ -13,11 +13,16 @@ lists the services that need a restart.
 | Distribution | Mechanism |
 |---|---|
 | Ubuntu, Debian | unattended-upgrades: `/etc/apt/apt.conf.d/20auto-upgrades` and `52deepops-unattended-upgrades` (security origins, held-back packages, no reboot); Ubuntu phased updates taken on every node at once, `51deepops-phased-updates`, so nodes stay on the same versions; no downloaded package kept, `53deepops-package-cache` (installs delete theirs, the daily apt job empties `/var/cache/apt/archives`); needrestart `/etc/needrestart/conf.d/50-deepops.conf` |
-| RHEL family | dnf-automatic: `upgrade_type = security`, `excludepkgs`, `reboot = never` |
+| RHEL family | dnf-automatic: `upgrade_type = security`, `excludepkgs`, `reboot = never`; then `deepops-vendor-upgrade`, a step of the same unit |
 
 The held-back list is written once, as globs; the apt template derives the
 regular expressions unattended-upgrades needs (tests/os-updates checks that both
 hold back the same packages).
+
+A role's own repository can give its packages to the same run (`unattended`,
+roles/package_repos): nginx.org's nginx, whose releases carry no advisory and no security
+origin. They are taken within the branch the role pins, and the pending-updates metrics
+count them as the run's to install.
 
 ## Variables
 

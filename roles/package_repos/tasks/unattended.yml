@@ -1,0 +1,28 @@
+---
+# What the hosts' unattended upgrade takes from package_repos_r (repo.yml, `unattended`):
+# its files where it takes anything, none where it does not (any more).
+- name: Create the directory of what roles give the unattended upgrade
+  ansible.builtin.file:
+    path: "{{ os_updates_unattended_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: package_repos_unattended | length > 0
+
+- name: Name the packages the unattended upgrade takes from here
+  ansible.builtin.copy:
+    dest: "{{ item.key }}"
+    content: "{{ item.value }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ package_repos_unattended | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Take nothing unattended from here where nothing is given
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _package_repos_unattended_files | difference(package_repos_unattended | list) }}"

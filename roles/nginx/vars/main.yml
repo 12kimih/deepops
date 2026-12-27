@@ -1,9 +1,13 @@
 ---
 # nginx.org's repository as its "Linux packages" page sets it up (roles/package_repos
 # tasks_from: repo): its signing key, whose three fingerprints the page lists, checked by
-# checksum; on Ubuntu the source with apt preferring its packages ("Pin: release o=nginx",
-# 900), on the RHEL family module_hotfixes so a distribution's nginx module stream does
-# not hide them.
+# checksum; on the RHEL family module_hotfixes so a distribution's nginx module stream does
+# not hide them. The repository goes on to the next stable branch at the same address, so
+# the pinned one is all the package managers see there (dnf's includepkgs) or prefer to
+# everything (apt's pin, where the page has "Pin: release o=nginx", 900): no upgrade of a
+# host, a maintenance's neither, leaves the branch before nginx_branch does.
+# nginx serves the internet and nginx.org marks no release a security fix, though most
+# are: the hosts' unattended upgrade takes each as it comes (`unattended`).
 nginx_repo:
   name: nginx
   uris: >-
@@ -13,8 +17,11 @@ nginx_repo:
   key_url: https://nginx.org/keys/nginx_signing.key
   key_checksum: "sha256:55385da31d198fa6a5012d40ae98ecb272a6c4e8fffffba94719ffd3e87de37a"
   key_fingerprint: 8540A6F18833A80E9C1653A42FD21310B49F6B46
-  pin: {pin: "release o=nginx", priority: 900, packages: "*"}
+  pin: {pin: "version {{ nginx_branch }}.*", priority: 900, packages: "{{ _nginx_own }}"}
+  includepkgs: "{{ _nginx_own | map('regex_replace', '$', '-' ~ nginx_branch ~ '.*') | list }}"
+  unattended: {origin: nginx, packages: "{{ _nginx_own }}"}
   module_hotfixes: true
+_nginx_own: [nginx, "nginx-module-*"]
 # nginx.org's nginx.conf, which this role writes (load_module and stream are read in the
 # main context only, where the package includes nothing), and what it reads beside it: the
 # modules, the sites (the packages' own conf.d) and the TCP proxies.

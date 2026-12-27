@@ -199,6 +199,29 @@ class UnattendedTests(unittest.TestCase):
             prom = (textfile / "os-updates.prom").read_text()
             self.assertIn("os_updates_unattended_pending_since_seconds 0\n", prom, "nothing pending ends it")
 
+    def test_what_a_role_s_own_repository_gives_it_is_waited_for_too(self):
+        """nginx.org marks no release a security fix; the unattended upgrade takes each."""
+        plan = self.PLAN + (
+            "echo 'Inst nginx [1.30.8-1~noble] (1.30.9-1~noble nginx:stable [amd64])'\n"
+            "echo 'Inst nginx-module-acme [1] (2 nginx:stable [amd64])'\n"
+            "echo 'Inst linux-extra [1] (2 vendor:stable [amd64])'\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            given = Path(d, "given")
+            given.mkdir()
+            (given / "nginx").write_text("nginx\nnginx-module-*\n")
+            (given / "vendor").write_text("linux-extra\n")
+            env = environment(
+                Path(d, "bin"), Path(d, "state"), **{"apt-get": plan, "apt-config": self.BLACKLIST}
+            )
+            env["OS_UPDATES_UNATTENDED_DIR"] = str(given)
+            subprocess.run(["sh", str(SCRIPT), str(Path(d, "out"))], env=env, check=True, capture_output=True)
+            prom = Path(d, "out", "os-updates.prom").read_text()
+        self.assertIn('os_updates_pending_packages{kind="security"} 3', prom, "no origin says these are")
+        self.assertIn(
+            'os_updates_pending_packages{kind="unattended"} 3', prom, "jq and nginx's two, none held"
+        )
+
     def test_what_only_moves_with_a_held_package_is_not_waited_for(self):
         """2026-12-23: dbus is held and depends on libdbus-1-3 at its exact version, so apt
         kept that back too, and the alert waited for what could not come."""
@@ -339,7 +362,8 @@ DNF = """case " $* " in
   *" check-update "*)
     [ -z "$BROKEN" ] || { echo "Error: Failed to download metadata" >&2; exit 1; }
     case " $* " in
-      *" --exclude=kernel*,glibc* "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\n" ;;
+      *" --security --exclude=kernel*,glibc* "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\n" ;;
+      *" --exclude=kernel*,glibc* "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\n${VENDOR:-}" ;;
       *" --security "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\nkernel-core.x86_64  5.14-2  baseos\\n" ;;
       *) printf "\\nopenssl.x86_64  3.5-1  baseos\\nkernel-core.x86_64  5.14-2  baseos\\nvim.x86_64  9-1  appstream\\nObsoleting Packages\\nnew.noarch  2-1  epel\\n    old.noarch  1-1  @epel\\n" ;;
     esac
@@ -373,6 +397,15 @@ class DnfTests(unittest.TestCase):
             self.assertIn("os_updates_apt_ok 1\n", text)
             self.assertNotIn("os_updates_lists_last_success_timestamp_seconds 0\n", text)
             self.assertNotIn("os_updates_dpkg_problem_info{", text, "a state rpm does not have")
+
+    def test_what_a_role_s_own_repository_gives_the_unattended_upgrade_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            given = Path(d, "given")
+            given.mkdir()
+            (given / "tools").write_text("vim*\nkernel-core\n")
+            text = self.measure(d, OS_UPDATES_UNATTENDED_DIR=str(given), VENDOR="vim.x86_64  9-1  tools\\n")
+            self.assertIn('os_updates_pending_packages{kind="security"} 2\n', text)
+            self.assertIn('os_updates_pending_packages{kind="unattended"} 2\n', text, "openssl and vim")
 
     def test_a_repository_that_does_not_answer_is_not_nothing_pending(self):
         with tempfile.TemporaryDirectory() as d:

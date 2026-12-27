@@ -34,12 +34,22 @@
 #                                       # default: gpgcheck) or metadata (repo_gpgcheck,
 #                                       # NVIDIA's container toolkit), or [packages,
 #                                       # metadata] for a vendor that signs both
+#         unattended:                   # optional: the hosts' unattended upgrade takes these
+#           origin: nginx               # packages from here (os_updates_policy security),
+#           packages: [nginx, nginx-module-*]   # beside the distribution's security fixes:
+#                                       # names or globs, and the Origin its Release file
+#                                       # names (Debian: all of the repository). For a
+#                                       # service that may restart at any time, whose
+#                                       # vendor marks no update a security fix, and only
+#                                       # with its branch pinned here (pin, includepkgs);
+#                                       # os_updates_held_back still holds
 #         state: present                # or absent: source, key, pin and legacy files go
 #
 # The files it manages, for a component's record: /etc/apt/sources.list.d/<name>.sources,
 # /etc/apt/keyrings/<name>.asc (or .gpg), /etc/apt/preferences.d/<name>.pref with a pin,
-# /etc/yum.repos.d/<name>.repo, /etc/pki/rpm-gpg/RPM-GPG-KEY-<name>, and the fetched copy
-# /var/cache/deepops/package-repos/<name>.key.
+# /etc/yum.repos.d/<name>.repo, /etc/pki/rpm-gpg/RPM-GPG-KEY-<name>, the fetched copy
+# /var/cache/deepops/package-repos/<name>.key, and with `unattended` the files of
+# package_repos_unattended (vars/main.yml).
 #
 # Debian: the key is installed as /etc/apt/keyrings/<name>.asc (armored) or .gpg, and the
 # source (ansible.builtin.deb822_repository) trusts only it (signed-by), never apt-key or
@@ -321,6 +331,9 @@
         package_repos_changed: >-
           {{ package_repos_yum_removed is changed
              or package_repos_files_removed is changed }}
+
+- name: Give the unattended upgrade what it takes from here
+  ansible.builtin.include_tasks: unattended.yml
 
 - name: Refresh the package index
   ansible.builtin.apt:

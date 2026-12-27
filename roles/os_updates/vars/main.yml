@@ -17,6 +17,10 @@ os_updates_image_timers:
 # RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2).
 _os_updates_upgrade_command: /usr/local/libexec/deepops-upgrade
 _os_updates_reboot_command: "{{ os_updates_reboot_program }}"
+# The RHEL family's unattended upgrade of the roles' own repositories, and the drop-in that
+# runs it after dnf-automatic (templates/deepops-vendor-upgrade.j2).
+_os_updates_vendor_command: /usr/local/libexec/deepops-vendor-upgrade
+_os_updates_vendor_dropin: /etc/systemd/system/dnf-automatic.service.d/deepops-vendor.conf
 # What this role writes, for its claim in the component record (roles/component_record
 # tasks_from: claim): the hand-change report and stale_files read it as deepops' own.
 # 20auto-upgrades is unattended-upgrades' own file (its debconf answer) and dnf-automatic's
@@ -30,7 +34,8 @@ os_updates_items: >-
        'edit:/etc/apt/apt.conf.d/20auto-upgrades', 'file:/etc/needrestart/conf.d/50-deepops.conf',
        'file:/etc/apt/apt.conf.d/55deepops-package-copies', 'file:/etc/systemd/system/package-copies.service'])
      if ansible_facts.os_family == 'Debian'
-     else (['edit:/etc/dnf/automatic.conf'] if os_updates_policy == 'security' else [])
+     else (['edit:/etc/dnf/automatic.conf', 'file:' ~ _os_updates_vendor_dropin] if os_updates_policy == 'security' else [])
+          + ['file:' ~ _os_updates_vendor_command]
           + ([] if deepops_image_build | bool else ['file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action'])
           + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
              if os_updates_rocky_minor | length > 0 else []))

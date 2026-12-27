@@ -25,5 +25,6 @@
            + (['file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'] if package_repos_r.pin is defined else [])
            if ansible_facts.os_family == 'Debian'
            else ['file:/etc/yum.repos.d/' ~ package_repos_r.name ~ '.repo', 'file:' ~ package_repos_rpm_key])
-          + ['file:' ~ package_repos_key_fetched])
+          + ['file:' ~ package_repos_key_fetched]
+          + package_repos_unattended | map('regex_replace', '^', 'file:') | list)
          if package_repos_state == 'present' else [] }}

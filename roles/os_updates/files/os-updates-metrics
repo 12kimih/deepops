@@ -258,6 +258,21 @@ while todo:
 print("\n".join(n for n in names if n and not is_held(n) and n.partition(":")[0] not in held))
 PY
 )
+# Of the pending packages NAMES, one a line, those a role's own repository gives the
+# unattended upgrade (os_updates_unattended_dir: a file for each repository, names or
+# globs, one a line): no origin or advisory marks them, and they are to be there as soon.
+vendor_globs=$(cat "${OS_UPDATES_UNATTENDED_DIR:-/etc/deepops/unattended}"/* 2>/dev/null || true)
+vendor_of() {  # vendor_of NAMES
+    printf '%s\n' "$1" | while read -r name; do
+        case $family in apt) plain=${name%%:*} ;; *) plain=${name%.*} ;; esac
+        set -f
+        for glob in $vendor_globs; do
+            # shellcheck disable=SC2254  # a pattern on purpose
+            case $plain in $glob) printf '%s\n' "$name"; break ;; esac
+        done
+        set +f
+    done
+}
 measure_apt() {
     # A package left half-installed or half-configured (an interrupted upgrade) makes
     # dpkg refuse every later change, security updates included, without telling anyone.
@@ -268,7 +283,8 @@ measure_apt() {
     plan=$(printf '%s\n' "$sim" | grep '^Inst ' || true)
     all=$(printf '%s\n' "$plan" | awk 'NF { print $2 }')
     security=$(printf '%s\n' "$plan" | grep -- '-security' | awk '{ print $2 }' || true)
-    # Of those, what unattended-upgrades itself should have installed: not held back (its
+    # Of those, and of what a role's own repository gives it (vendor_of), what
+    # unattended-upgrades itself should have installed: not held back (its
     # Package-Blacklist, read from apt's own configuration: os_updates_held_back). Pending
     # past a day, its daily run failed or stopped partway (2026-12-03: 14 of 29 on master).
     # Nor tied to a held one: apt keeps back what only moves with it (libdbus-1-3, which
@@ -277,14 +293,15 @@ measure_apt() {
         | sed -n 's/^Unattended-Upgrade::Package-Blacklist:: "\(.*\)";$/\1/p')
     unattended=$(dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Depends}, ${Pre-Depends}\n' 2>/dev/null \
         | sed -n 's/^.i.|//p' \
-        | python3 -c "$NOT_HELD" "$security" "$held" || true)
+        | python3 -c "$NOT_HELD" "$(printf '%s\n%s\n' "$security" "$(vendor_of "$all")" | sort -u)" "$held" || true)
 }
 # dnf check-update(8) exits 100 with updates, 0 with none and 1 on an error, and lists
 # what the full upgrade would change, "Obsoleting Packages" after it. It refreshes
 # metadata past its age itself and fails when an enabled repository cannot be read, so a
 # run that answered read current lists: the stamp. Security: the updates with an advisory
 # (the repository's updateinfo). What dnf-automatic itself should have installed: those
-# but its [base] excludepkgs (os_updates_held_back).
+# but its [base] excludepkgs (os_updates_held_back), and what the roles' own repositories
+# give it (vendor_of; deepops-vendor-upgrade, which runs after it).
 pending_dnf() {  # pending_dnf ARGS...: the names, one a line; fails where dnf cannot tell
     out=$(LC_ALL=C dnf -q "$@" check-update 2>/dev/null) && rc=0 || rc=$?
     [ "$rc" = 0 ] || [ "$rc" = 100 ] || return 1
@@ -292,9 +309,12 @@ pending_dnf() {  # pending_dnf ARGS...: the names, one a line; fails where dnf c
 }
 measure_dnf() {
     problems=
+    vendor=
     held=$(sed -n 's/^excludepkgs[[:space:]]*=[[:space:]]*//p' "${OS_UPDATES_DNF_AUTOMATIC:-/etc/dnf/automatic.conf}" 2>/dev/null | tail -n 1)
     if all=$(pending_dnf) && security=$(pending_dnf --security) \
-        && unattended=$(pending_dnf --security ${held:+"--exclude=$held"}); then
+        && unattended=$(pending_dnf --security ${held:+"--exclude=$held"}) \
+        && { [ -z "$vendor_globs" ] || vendor=$(pending_dnf ${held:+"--exclude=$held"}); }; then
+        unattended=$(printf '%s\n%s\n' "$unattended" "$(vendor_of "$vendor")" | sort -u)
         plan_ok=1
         touch "$state/lists-refreshed"
     else

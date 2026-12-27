@@ -2,6 +2,7 @@
 dependencies:
   # deepops_paths, through deploy_defaults: deepops_cache_dir, deepops_state_dir
   - role: deploy_defaults  # package_mirror_read: the repositories read from the site's mirror
+  - role: os_updates_defaults  # os_updates_policy, os_updates_image_policy, os_updates_unattended_dir
   # A site still setting a name this role read before stops the deploy.
   # proxy_defaults, through deploy_defaults: proxy_env
 
