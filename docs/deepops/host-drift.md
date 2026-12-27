@@ -19,7 +19,7 @@ cluster_tools package beside its own modules).
 |---|---|---|
 | `unowned_config` | hand | a file in `host_audit_config_dirs` (roles/deepops_paths: profile.d, cron, sudoers.d, apt, sysctl.d, modprobe.d, udev, `/usr/local/{bin,sbin,libexec}`, ...) no package owns and no component record claims |
 | `unit_overrides` | hand | a unit file or drop-in under `/etc/systemd/system` no package owns |
-| `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` (see below) |
+| `prompt_copies` | hand | `.dpkg-old`, `.dpkg-dist`, `.ucf-dist`, `.rpmnew`, `.rpmsave`, `.bak` and the like under `/etc` (see below) |
 | `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`, `rpm -Va`), unless a role records it as its edit or its own service rewrites it (`host_drift_data_conffiles`: a database the package ships as a conffile) |
 | `hand_apt` | hand | an apt run a person typed in the last `host_drift_history_days` (apt's history; `host_drift_apt_tools` names the tools' command lines, see below) |
 | `hand_dnf` | hand | a dnf run a person typed in the last `host_drift_history_days` (dnf's history database: a run with a command line, which dnf's API, used by Ansible's dnf module and dnf-automatic, never records, and without deepops' mark as its comment; `host_drift_dnf_tools` adds patterns of other tools' command lines) |

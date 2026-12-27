@@ -325,13 +325,19 @@ def simulation_command(args, removals, status="/var/lib/dpkg/status"):
     )
 
 
-def files_argv(files, mark, simulate=False, wait=600):
+# dpkg's answer for a configuration file changed on the host and in the new version
+# (deepops_dpkg_conffile_option, roles/deepops_paths, where a play has no roles' defaults).
+KEEP_CONFFILE = "--force-confold"
+
+
+def files_argv(files, mark, simulate=False, wait=600, conffiles=KEEP_CONFFILE):
     """apt-get's command line installing the package FILES in one transaction. MARK
     (deepops_package_mark) tells the run from a person's in apt's history; WAIT
-    (deepops_package_lock_timeout) is how long it waits for dpkg's lock."""
+    (deepops_package_lock_timeout) is how long it waits for dpkg's lock; CONFFILES, dpkg's
+    answer for a changed configuration file."""
     return (
         ["apt-get", "-q", "-y", "-o", f"{mark}=repo_package", "-o", f"DPkg::Lock::Timeout={int(wait)}"]
-        + ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+        + ["-o", f"Dpkg::Options::={conffiles}"]
         + ["--no-install-recommends", "--allow-downgrades"]
         + (["-s"] if simulate else [])
         + ["install", *files]
@@ -713,8 +719,10 @@ class ActionModule(ActionBase):
             return self._install_files_dnf(result, files, use, names, held, owned, task_vars)
         mark = str(task_var(self._templar, task_vars, "deepops_package_mark", None) or "DeepOps::Run")
         wait = self._lock_wait(task_vars)
+        keep = task_var(self._templar, task_vars, "deepops_dpkg_conffile_option", None) or KEEP_CONFFILE
+        given = {"wait": wait, "conffiles": keep}
         simulated = self._low_level_execute_command(
-            shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True, wait=wait)]), sudoable=True
+            shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True, **given)]), sudoable=True
         )
         out = simulated.get("stdout", "")
         if simulated.get("rc") != 0:
@@ -732,7 +740,7 @@ class ActionModule(ActionBase):
         if actions and self._task.check_mode:
             result["diff"] = {"prepared": "".join(f"{a}\n" for a in actions)}
         elif actions:
-            argv = ["env", "DEBIAN_FRONTEND=noninteractive", *files_argv(files, mark, wait=wait)]
+            argv = ["env", "DEBIAN_FRONTEND=noninteractive", *files_argv(files, mark, **given)]
             done = self._execute_module(
                 module_name="ansible.legacy.command", module_args={"argv": argv}, task_vars=task_vars
             )

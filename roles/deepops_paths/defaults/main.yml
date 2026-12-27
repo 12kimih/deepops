@@ -125,6 +125,14 @@ host_audit_config_dirs:
 # (host_drift_apt_tools knows its command line by its shape); its dnf module records no
 # command line at all.
 deepops_package_mark: "DeepOps::Run"
+# What dpkg does with a configuration file changed on the host that the new version changes
+# too, in every apt and dpkg run: the host's stays and the package's is put beside it
+# (.dpkg-dist; the drift check lists it, docs/deepops/host-drift.md), never a question
+# nobody is there to answer. rpm does so by itself (%config(noreplace), .rpmnew). Not with
+# --force-confdef, as Ansible's apt module has it: dpkg's default is to keep the host's
+# file in every case it asks about, so it adds nothing, and in a host's apt.conf it would
+# overrule the --force-confnew a role's own install asks for (dpkg(1)).
+deepops_dpkg_conffile_option: "--force-confold"
 # How long every package task waits for apt's or dnf's lock, in seconds: an unattended
 # upgrade holds dpkg's for minutes, longer than the modules' own minute (repo_package
 # applies it; the package modules name it).

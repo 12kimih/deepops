@@ -56,6 +56,10 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((rc, len(lines)), (0, 4))
         self.assertTrue(lines[1].endswith(" update") and lines[2].endswith(" dist-upgrade --download-only"))
         self.assertTrue(lines[3].endswith(" dist-upgrade"))
+        # A configuration file changed on the host stays, without a question, in the
+        # upgrade and in what an interrupted one left.
+        self.assertEqual(lines[0], "dpkg --force-confold --configure -a")
+        self.assertIn(" -o Dpkg::Options::=--force-confold ", lines[3])
         lines, _ = asked("Debian", "--refreshed")
         self.assertFalse([x for x in lines if x.endswith(" update")])
 

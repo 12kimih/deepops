@@ -18,7 +18,7 @@
 - name: Simulate the upgrade
   ansible.builtin.command:
     argv: >-
-      {{ ['apt-get', '-s', '-q', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold']
+      {{ ['apt-get', '-s', '-q', '-o', 'Dpkg::Options::=' ~ deepops_dpkg_conffile_option]
          + _maintenance_apt_upgrade }}
   environment:
     LC_ALL: C

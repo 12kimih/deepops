@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import load, render  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 ROLE = ROOT / "roles" / "os_updates"
@@ -67,11 +67,29 @@ def apt_patterns(distribution="Ubuntu"):
     variables = {
         **load(ROLE / "defaults" / "main.yml"),
         **load(ROLE / "vars" / "main.yml"),
+        "deepops_dpkg_conffile_option": role_defaults("deepops_paths")["deepops_dpkg_conffile_option"],
         "ansible_facts": {"distribution": distribution},
     }
     text = render((ROLE / "templates" / "52deepops-unattended-upgrades.j2").read_text(), variables)
     block = text.split("Package-Blacklist {", 1)[1].split("};", 1)[0]
     return re.findall(r'"(.+)";', block), text
+
+
+class ConffileTests(unittest.TestCase):
+    """What becomes of a configuration file changed on the host that an upgrade changes too."""
+
+    def test_the_unattended_run_keeps_it_and_holds_no_package_back_for_it(self):
+        # unattended-upgrades reads --force-confold or --force-confnew as "nothing asks".
+        self.assertIn('Dpkg::Options { "--force-confold"; };', apt_patterns()[1])
+
+    def test_the_answer_is_written_once(self):
+        # Host-wide --force-confdef would overrule nginx's own --force-confnew (dpkg(1)).
+        written = {
+            str(p.relative_to(ROOT))
+            for p in tracked("roles", "plugins", "playbooks", "scripts")
+            if re.search(r"^[^#]*--force-conf(old|def|new)", p.read_text(errors="replace"), re.MULTILINE)
+        }
+        self.assertEqual(written, {"roles/deepops_paths/defaults/main.yml", "plugins/action/repo_package.py"})
 
 
 class HeldBackTests(unittest.TestCase):

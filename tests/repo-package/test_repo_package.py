@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
 import host_guard  # noqa: E402
 import unrecorded  # noqa: E402
+from ansible_yaml import role_defaults  # noqa: E402
 
 PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
 spec = importlib.util.spec_from_file_location("repo_package", ROOT / "plugins" / "action" / "repo_package.py")
@@ -118,6 +119,8 @@ class RepoPackage(unittest.TestCase):
         self.assertIn("DeepOps::Run=repo_package", argv)
         self.assertIn("-s", rp.files_argv(["/a.deb"], "DeepOps::Run", simulate=True))
         self.assertIn("DPkg::Lock::Timeout=45", rp.files_argv(["/a.deb"], "DeepOps::Run", wait="45"))
+        self.assertIn("Dpkg::Options::=--force-confold", argv)
+        self.assertEqual(rp.KEEP_CONFFILE, role_defaults("deepops_paths")["deepops_dpkg_conffile_option"])
 
 
 FILES = """
