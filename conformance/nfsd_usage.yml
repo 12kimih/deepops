@@ -82,6 +82,11 @@ upstreams:
         text: 'nfsd_read_io_done fires once a read (nfsd_iter_read or nfsd_splice_read, every NFS version) has its bytes, nfsd_write_io_done once nfsd_vfs_write has written; both of the nfsd_io_class (rqstp, fhp, offset, len), len the bytes moved. nfsd_commit flushes a range for a COMMIT.'
         source: "observed: /sys/kernel/tracing/events/nfsd/nfsd_{read,write}_io_done/format and a run of both against /proc/net/rpc/nfsd io on Linux 6.8.0-151, Ubuntu 24.04"
         code: [roles/nfsd_usage/files/nfsd-usage.bt]
+      - id: tracepoint-null
+        kind: other
+        text: 'A raw tracepoint''s pointer argument counts as one that may be null, and the kernel loads no program that computes with it before a check ("R3 pointer arithmetic on trusted_ptr_or_null_ prohibited, null-check it first"). 6.8 asked for no check.'
+        source: "observed: bpftrace -v of the program on Linux 6.12.0-264.16.1.el10_3 (Rocky Linux 10.3, bpftrace 0.26.0) and 7.0.0-48 (Ubuntu 26.04.1), 2026-12-27"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
       - id: shipped-package
         kind: other
         text: Ubuntu 24.04 installs bpftrace with ubuntu-kernel-accessories (its Depends); the role makes sure it is there and never removes it.

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -173,6 +174,26 @@ class Run(unittest.TestCase):
             path.write_text(json.dumps(Host(d).cfg(stall_seconds=0)))
             with self.assertRaisesRegex(nfsd_usage.config.ConfigError, "stall_seconds"):
                 nfsd_usage.load_config(str(path))
+
+
+class Program(unittest.TestCase):
+    """The role's program as the kernels take it."""
+
+    def test_a_tracepoint_s_pointer_is_checked_before_its_use(self):
+        """6.12 (Rocky Linux 10) and 7.0 (Ubuntu 26.04) load no program that computes with a
+        raw tracepoint's pointer it did not check: the service never started there."""
+        text = re.sub(r"//.*", "", (ROOT / "roles/nfsd_usage/files/nfsd-usage.bt").read_text())
+        probes = re.findall(r"^rawtracepoint:\w+\n\{\n(.*?)^\}", text, re.S | re.M)
+        self.assertEqual(len(probes), 2)
+        for body in probes:
+            read = re.findall(r"^\t(\$\w+) = \(struct \w+ \*\)arg\d;\n", body, re.M)
+            self.assertEqual(
+                len(read), len(re.findall(r"\*\)arg\d", body)), "each pointer in a variable of its own"
+            )
+            rest = body.split(";\n", len(read))[-1]
+            self.assertTrue(
+                rest.startswith("\tif (" + " && ".join(f"{v} != 0" for v in read) + ") {\n"), rest[:60]
+            )
 
 
 if __name__ == "__main__":
