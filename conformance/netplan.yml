@@ -14,6 +14,7 @@ upstreams:
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html, title: netplan-try(8), read: 2026-12-06}
+      - {url: https://github.com/systemd/systemd/blob/v255/src/network/networkd-link.c, title: "networkd-link.c and networkd-link-bus.c (systemd 255: reconfigure)", read: 2026-12-28}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html, title: netplan-apply(8), read: 2026-12-06}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html, title: netplan-generate(8), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/netplan-generate.md, title: netplan-generate(8) (netplan 1.2), read: 2026-12-26}
@@ -23,26 +24,21 @@ upstreams:
       - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Netplan 1.2)", read: 2026-12-26}
     requirements:
       - id: try-rollback
-        text: 'A remote change uses netplan try so a bad configuration rolls back, to "prevent an administrator being permanently locked out"; the role re-implements it (copy aside, a systemd-run timer that restores and applies, then disarm), with the reason that try "waits for a key press", while netplan-try(8) says a configuration "can be confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals".'
+        text: A remote change uses netplan try so a bad configuration rolls back, to "prevent an administrator being permanently locked out"; it "can be confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals". The role keeps the configuration and arms a systemd timer that puts it back.
         source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html
-        code: [roles/netplan/tasks/apply.yml, roles/netplan/defaults/main.yml#netplan_rollback_seconds]
-        verdict: open
-        finding: os-base N1
-        until: 2027-01-05
+        code: [roles/netplan/tasks/apply.yml#Arm the way back, roles/way_back/tasks/arm.yml#Arm the way back, roles/netplan/defaults/main.yml#netplan_rollback_seconds]
+        verdict: deviates
+        reason: netplan try is a process of the session that a lost connection can end, leaving no way back; the timer is the host's own, and is disarmed only over a new connection.
       - id: state-virtual-devices
-        text: 'Known issue: virtual devices (bond, bridge, vlan) dropped from the YAML are not removed; use --state with a backup of the old YAML. The role runs plain netplan apply although it keeps the previous YAML.'
+        text: 'Known issue: virtual devices (bond, bridge, vlan) dropped from the YAML are not removed; use --state with a backup of the old YAML. The change and the rollback both run netplan apply --state with the configuration they replace.'
         source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
-        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_dir]
-        verdict: open
-        finding: os-base N4
-        until: 2027-01-05
+        code: [roles/netplan/tasks/apply.yml#Apply the change, roles/netplan/vars/main.yml#netplan_rollback_dir]
+        verdict: conforms
       - id: verify-revert
-        text: 'Known issue: after a try timeout, verify the network was in fact reverted; nothing checks or reports the rollback''s result.'
+        text: 'Known issue: after a try timeout, verify the network was in fact reverted. The rollback writes its exit status and output beside the kept files, and the next run refuses until an operator has read them and removed the directory.'
         source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html
-        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_unit]
-        verdict: open
-        finding: os-base N5
-        until: 2027-01-05
+        code: [roles/way_back/tasks/check.yml#Refuse while an earlier change is unfinished, roles/way_back/tasks/arm.yml#Arm the way back]
+        verdict: conforms
       - id: file-mode
         text: netplan YAML readable by root only (netplan warns on world-readable files); written 0600.
         source: "observed: netplan.io 1.1.2-8ubuntu1~24.04.3 CLI source under /usr/share/netplan/netplan_cli"
@@ -70,26 +66,20 @@ upstreams:
         expect: {netplan_wait_online: true}
         verdict: conforms
       - id: arm-first-collect
-        text: 'The new file is written before the way back is armed, and systemd-run runs without --collect: "units that ran and failed are kept in memory until the user explicitly resets their failure state", so after one failed rollback the next run fails at arming with the new file in place and no way back.'
+        text: '"units that ran and failed are kept in memory until the user explicitly resets their failure state" unless --collect is given. The way back is armed with --collect before anything is written, and a write that fails puts the kept files back and disarms it.'
         source: "observed: man systemd-run(1) (-G, --collect), systemd 255"
-        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_unit]
-        verdict: open
-        finding: os-base N2
-        until: 2027-01-05
+        code: [roles/way_back/tasks/arm.yml#Arm the way back, roles/netplan/tasks/apply.yml#Put the previous configuration back and disarm the way back]
+        verdict: conforms
       - id: one-host-at-a-time
-        text: netplan apply reconfigures every networkd link, the uplink included; playbooks/generic/netplan.yml applies one host at a time, playbooks/utilities/bmc.yml applies through the same tasks on all hosts in parallel.
+        text: 'netplan apply reconfigures every networkd link, the uplink included: both playbooks that apply it take one host at a time, and the role refuses a larger batch.'
         source: "observed: netplan.io 1.1.2 cli/commands/apply.py (networkctl reconfigure on every managed link)"
-        code: [playbooks/utilities/bmc.yml, playbooks/generic/netplan.yml]
-        verdict: open
-        finding: os-base N3
-        until: 2027-01-05
+        code: [roles/netplan/tasks/apply.yml#Check the request, playbooks/utilities/bmc.yml#Configure the hosts' legs on the BMC network, playbooks/generic/netplan.yml]
+        verdict: conforms
       - id: reconfigure-blip
-        text: Whether networkctl reconfigure drops a link's addresses for a moment.
-        source: "observed: man networkctl(1), systemd 255"
-        code: [roles/netplan/tasks/apply.yml]
-        verdict: open
-        finding: "cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment"
-        until: 2027-01-05
+        text: 'networkctl reconfigure forces the reconfiguration (networkd-link-bus.c), which removes the link''s managed addresses and routes before it configures them again (link_reconfigure_impl): a link is without its addresses for a moment. The change is applied in the background, one host at a time, and the host reached again over a new connection.'
+        source: https://github.com/systemd/systemd/blob/v255/src/network/networkd-link.c
+        code: [roles/netplan/tasks/apply.yml#Apply the change, roles/netplan/tasks/apply.yml#Reach the host again and disarm the way back]
+        verdict: conforms
     assumptions:
       - id: apply-actions
         kind: other

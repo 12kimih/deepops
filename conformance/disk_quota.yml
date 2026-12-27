@@ -18,6 +18,7 @@ upstreams:
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/ext4.rst", title: "Linux v6.8, ext4 General Information", read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/block/ioprio.rst, title: "Block I/O priorities (kernel 6.8), and block/mq-deadline.c", read: 2026-12-28}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/fs/ext4/super.c?h=v6.8", title: "Linux v6.8, fs/ext4/super.c", read: 2026-12-06}
       - {url: "man:quotacheck(8)", title: "quotacheck(8), quota 4.06-1build6 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:xfs_quota(8)", title: "xfs_quota(8), xfsprogs 6.6.0-1ubuntu2.1 (Ubuntu 24.04)", read: 2026-12-06}
@@ -55,12 +56,11 @@ upstreams:
         code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def filesystem_steps]
         verdict: conforms
       - id: quotacheck-live
-        text: 'quotacheck(8): "also unwise to run quotacheck on a live filesystem as actual usage may change during the scan. To prevent this, quotacheck tries to remount the filesystem read-only ... You can disable this with option -m". The role runs quotacheck -cum on the live read-write filesystem, and nothing recounts afterwards, so files written or removed between the scan and quotaon are miscounted for good; the counts become hard limits.'
+        text: 'quotacheck(8): "It is also unwise to run quotacheck on a live filesystem as actual usage may change during the scan. To prevent this, quotacheck tries to remount the filesystem read-only before starting the scan"; -m skips that. The role runs quotacheck -cum on the live filesystem before it turns journaled quotas on.'
         source: "man:quotacheck(8)"
-        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#check = ["quotacheck", "-cum", mount]']
-        verdict: open
-        finding: storage D1
-        until: 2027-01-05
+        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#check = ["quotacheck", "-cum", mount]', docs/deepops/disk-quota.md#Accounting drift]
+        verdict: deviates
+        reason: The filesystem is /home or / of a host in use, which cannot go read-only for hours. The page says to recount in a quiet hour before limits go on, the weekly walk compares every person's files with the kernel's count, and DiskQuotaAccountingDrift names a wrong one; ext4's quota feature and XFS need no count.
       - id: xfs-first-mount
         text: '"The first time quota accounting is turned on (at mount time), XFS does an automatic quotacheck internally" (xfs_quota(8)); systemd gives an fstab mount DefaultTimeoutStartSec unless x-systemd.mount-timeout= says "how long systemd should wait for the mount command to finish" (systemd.mount(5)). An XFS entry that turns a quota on gets x-systemd.mount-timeout=infinity, so the boot waits for that count (9 million files took 6 minutes) instead of giving up at 90 s.'
         source: "man:xfs_quota(8)"
@@ -96,12 +96,10 @@ upstreams:
         code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#only one the kernel enforces, docs/deepops/disk-quota.md#A program that does not check `close` and `fsync`]
         verdict: conforms
       - id: io-class
-        text: 'The role says "the block layer''s schedulers here read only its class, and the idle class can starve"; mq-deadline promotes a waiting lower-class request after prio_aging_expire (10 s), so starvation is bounded. The mq-deadline and ioprio kernel documents were not read.'
-        source: "observed: /sys/block/*/queue/scheduler and iosched/prio_aging_expire, kernel 6.8.0 (Ubuntu 24.04)"
+        text: '"IOPRIO_CLASS_IDLE ... only get io time when no one else needs the disk" (ioprio); mq-deadline orders requests by their class alone and serves an overtaken one after prio_aging_expire, 10 seconds (block/mq-deadline.c), so on a busy disk each request of the idle class can wait that long. The units set no I/O priority and cap the walk''s reads instead.'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/block/ioprio.rst
         code: [roles/disk_quota/templates/disk-quota-scan.service.j2#No I/O priority, roles/disk_quota/templates/disk-quota.service.j2, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#No I/O]
-        verdict: open
-        finding: storage D3 unverified claim
-        until: 2027-01-05
+        verdict: conforms
       - id: scan-atime
         text: '"application reads, which normally update atime, are not reflected to the server where a file''s atime is actually maintained"; the weekly scan weighs folders unused by their access time, so a folder read only from NFS clients'' caches can look unused.'
         source: "man:nfs(5)"

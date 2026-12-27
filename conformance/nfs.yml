@@ -13,6 +13,7 @@ upstreams:
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/networking/install-nfs/", title: "Ubuntu Server, Network File System (NFS)", read: 2026-12-06}
+      - {url: https://tldp.org/HOWTO/NFS-HOWTO/performance.html, title: "NFS-HOWTO, 5. Optimizing NFS Performance", read: 2026-12-28}
       - {url: "man:nfs.conf(5)", title: "nfs.conf(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:rpc.nfsd(8)", title: "rpc.nfsd(8), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:exports(5)", title: "exports(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04), skimmed", read: 2026-12-06}
@@ -74,12 +75,10 @@ upstreams:
         verdict: deviates
         reason: Accepted design (sec=sys, no sec= option); root on any host in the exported networks can act as any UID. The role does not write this down yet.
       - id: thread-signal
-        text: 'knfsd-stats.rst says sockets-enqueued counts transports that waited because "no nfsd thread was considered available", but v6.8 svc_xprt.c counts every enqueue; the role''s advice to size threads by a growing sockets-enqueued has no working signal on this kernel.'
+        text: 'knfsd-stats.rst says sockets-enqueued counts transports that waited because "no nfsd thread was considered available", but v6.8 svc_xprt.c counts every enqueue: no counter shows that threads are short. The setting''s comment says so and names what does show it, slow calls on the clients beside an idle disk.'
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc_xprt.c
         code: [roles/nfs/defaults/main.yml#nfs_server_threads]
-        verdict: open
-        finding: storage N2 unverified claim
-        until: 2027-01-05
+        verdict: conforms
       - id: thread-memory
         text: 'The role says each thread "reserves rsize/wsize-sized buffers that need contiguous pages"; v6.8 svc_init_buffer allocates order-0 pages (alloc_pages_bulk_array_node). The NFS-HOWTO rule of thumb (4-8 threads per core) was not read.'
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc.c
@@ -99,12 +98,10 @@ upstreams:
         verdict: deviates
         reason: The role sizes them by the disk behind the exports after SUSE KBs 7008919 and 7010287, and says so in its defaults.
       - id: dirty-removal
-        text: Unsetting the write-back limits removes only their lines of the sysctl file; the live values stay (vm.rst, the other form reads 0) until the next boot.
+        text: 'vm.dirty_bytes and vm.dirty_ratio are one setting in two forms: "Only one of them may be specified at a time. When one sysctl is written ... the other appears as 0 when read". Taken out of the role''s settings, a key leaves its file and the live value stays until the next boot, as the one place that writes kernel settings says.'
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
-        code: [roles/nfs/tasks/server.yml#Set the server's kernel settings]
-        verdict: open
-        finding: storage N5
-        until: 2027-01-05
+        code: [roles/nfs/tasks/server.yml#Set the server's kernel settings, roles/host_baseline/tasks/sysctl.yml#Write and apply the kernel settings]
+        verdict: conforms
       - id: write-delegations
         text: An open for reading and writing is offered a write delegation, held through the server's own read-write file (nfs4_set_delegation, find_rw_file), so a program written that way is busy for an exec on the server until the delegation is returned. The kernel grants delegations by default (leases_enable 1, fs/locks.c); at 0 no lease is set and none is granted.
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/nfs4state.c
@@ -112,19 +109,17 @@ upstreams:
         verdict: conforms
         expect: {nfs_server_delegations: true}
       - id: oneshot-restart
-        text: '"For Type=oneshot, Restart=always and Restart=on-success are not allowed"; Restart=on-failure is allowed. The role says systemd ignores Restart= for the oneshot nfs-server.service (its OnFailure helper also refuses a restart while nfsd threads are stuck, which Restart= cannot express).'
+        text: '"For Type=oneshot, Restart=always and Restart=on-success are not allowed"; Restart=on-failure is. The role restarts a failed nfs-server.service through OnFailure= and a helper unit instead.'
         source: "man:systemd.service(5)"
         code: [roles/nfs/defaults/main.yml#nfs_server_autorestart, roles/nfs/templates/nfs-server-autorestart.conf.j2, roles/nfs/templates/nfs-server-restart.service.j2]
-        verdict: open
-        finding: storage N1
-        until: 2027-01-05
+        verdict: deviates
+        reason: Restart=on-failure would also start it again after a stop that hung in the kernel, which stacks more stuck threads; the helper acts only on a failed start with no nfsd thread running or stuck. Written in the setting's comment and both units.
       - id: network-tuning
-        text: 'The role says its network sysctls follow ESnet''s 100G guide; the Linux page lists rmem_max/wmem_max 2147483647, tcp_rmem/tcp_wmem up to 1073741824, tcp_mtu_probing=1 (with jumbo frames), fq, optmem_max 1048576, but not rmem_default/wmem_default 262144, netdev_max_backlog 300000 or somaxconn 4096 (the separate 100G page was not read).'
+        text: 'ESnet''s block for "a host with a 100G NIC optimized for network paths up to 200ms RTT": rmem_max and wmem_max 2147483647, tcp_rmem 4096 131072 1073741824, tcp_wmem 4096 16384 1073741824, tcp_mtu_probing 1 "recommended for hosts with jumbo frames enabled", default_qdisc fq, optmem_max 1048576. The role sets these; rmem_default, wmem_default, netdev_max_backlog and somaxconn are marked as its own.'
         source: https://fasterdata.es.net/host-tuning/linux/
         code: [roles/nfs_common/defaults/main.yml#nfs_tune_network, roles/nfs_common/defaults/main.yml#nfs_network_sysctls]
-        verdict: open
-        finding: storage N4 unverified claim
-        until: 2027-01-05
+        verdict: conforms
+        expect: {nfs_tune_network: true}
       - id: unit-alias
         text: nfs-kernel-server.service is an alias of nfs-server.service.
         source: "observed: systemctl show -p Names nfs-server.service and the alias symlink in /usr/lib/systemd/system, Ubuntu 24.04, nfs-kernel-server 1:2.6.4-3ubuntu5.1"

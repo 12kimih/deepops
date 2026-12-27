@@ -70,12 +70,10 @@ upstreams:
         code: [roles/fail2ban/defaults/main.yml#fail2ban_settings]
         verdict: conforms
       - id: shared-address-ban
-        text: A permanent ban (bantime -1) with the whole-host action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "maximum authentication attempts exceeded" (fail2ban_sshd_count_auth_limit true, the default), which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
+        text: jail.conf documents bantime.increment ("bantime.increment" allows to use database for searching of previously banned ip's to increase a default ban time) beside the plain bantime. The role leaves fail2ban's own 10 minutes; what a site sets over it (fail2ban_settings, the escalating ban named there) is its choice, and fail2ban_sshd_count_auth_limit false keeps an agent with many keys from counting. The addresses the cluster trusts are never banned.
         source: "observed: /etc/fail2ban/jail.conf and filter.d/sshd.conf, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04"
-        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/templates/deepops.local.j2#banaction_all]
-        verdict: open
-        finding: identity F2B-1
-        until: 2027-01-05
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/defaults/main.yml#fail2ban_ignoreip]
+        verdict: conforms
       - id: web-jail
         text: 'Refused passwords at the web gateway have a jail of their own (fail2ban_web), with the [DEFAULT] settings sshd takes and the all-ports ban, reading the gateway''s access log with backend auto (set in the jail: sshd''s reads the journal, which ignores logpath). A jail whose log is missing stops every jail ("Have not found any log file for <jail> jail", client/jailreader.py), so the log exists before fail2ban reads it.'
         source: "observed: fail2ban/client/jailreader.py, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04"

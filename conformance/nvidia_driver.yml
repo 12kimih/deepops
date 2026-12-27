@@ -23,6 +23,7 @@ upstreams:
     release_notes: https://docs.nvidia.com/datacenter/tesla/index.html
     documents:
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Release notes 620.70.10 (Linux; the branch's newest release), read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.70.10/kernel-open/nvidia/nv.c, title: "nv.c of the open kernel modules, 620.70.10 (MODULE_LICENSE)", read: 2026-12-28}
       - {url: https://github.com/dkms-project/dkms/blob/v3.4.4/dkms.8.in, title: "dkms(8), 3.4.4 (EPEL 9's dkms, which kmod-nvidia-open-dkms requires at >= 3.1.8)", read: 2026-12-12}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-580-196-11/index.html, title: Release notes 580.196.11 (the GPUs R580 supports; against R620's), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-615-71-10/index.html, title: Release notes 615.71.10 (the GPU and API support lists only), read: 2026-12-10}
@@ -294,12 +295,10 @@ upstreams:
         code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_fabricmanager_packages]
         verdict: conforms
       - id: claim-module-license
-        text: 'The role tells the flavour by the modinfo license, open "Dual MIT/GPL" and proprietary "NVIDIA"; the guide says only "dual licensed MIT/GPLv2" (modinfo not read on a node).'
-        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html
+        text: 'The open modules'' license is "Dual MIT/GPL" (kernel-open/nvidia/nv.c, MODULE_LICENSE) and the proprietary ones'' "NVIDIA" (nvidia/nv.c of the 580 driver''s source package): the role tells the flavour by it.'
+        source: https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.70.10/kernel-open/nvidia/nv.c
         code: [roles/nvidia_driver/tasks/present.yml#Read the on-disk NVIDIA kernel module license (open or proprietary)]
-        verdict: open
-        finding: nvidia F9 unverified claim (C11)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: ubuntu-persistenced-unit
         kind: service

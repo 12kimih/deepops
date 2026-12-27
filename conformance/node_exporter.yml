@@ -12,6 +12,7 @@ upstreams:
     release_notes: https://github.com/prometheus/node_exporter/releases
     documents:
       - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: "README (Installation and Usage: Linux distribution packages, Ansible, Docker)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-28}
       - {url: https://prometheus.io/docs/guides/node-exporter/, title: Monitoring Linux host metrics with the Node Exporter, read: 2026-12-10}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/Dockerfile, title: Dockerfile (USER nobody), read: 2026-12-10}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/selinux_linux.go, title: selinux collector source, read: 2026-12-10}
@@ -57,12 +58,10 @@ upstreams:
         code: [roles/textfile_keep/tasks/restore.yml]
         verdict: conforms
       - id: tmpfiles-order-claim
-        text: The claim that the directory line is "Named to sort before each kept file's restore line" assumes tmpfiles orders lines by file name across files, which the doc text read does not say (harmless, the parent path sorts first).
+        text: '"All configuration files are sorted by their filename in lexicographic order, regardless of which of the directories they reside in"; "the files/directories are processed in the order they are listed": the directory''s file sorts before each kept file''s.'
         source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
         code: [roles/deepops_paths/defaults/main.yml#node_exporter_prom_dir_tmpfiles]
-        verdict: open
-        finding: monitoring node_exporter unverified claim (tmpfiles ordering)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: statfs-timeout
         kind: other

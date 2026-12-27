@@ -49,12 +49,11 @@ upstreams:
         expect: {dns_resolver_dnssec: true}
         verdict: conforms
       - id: upgrade-restart
-        text: unbound's postinst restarts unbound on every upgrade and unbound is not in os_updates_held_back, so an unattended security update interrupts every lookup on the host at an unannounced time.
+        text: unbound's postinst restarts unbound on every upgrade, so an unattended security update interrupts lookups on the host for the time of a restart, at a time nobody announced.
         source: "observed: the postinst of unbound 1.19.2-1ubuntu3.12 (Ubuntu 24.04) and 1.24.2-1ubuntu2.4 (26.04, the same, 2026-12-26)"
         code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
-        verdict: open
-        finding: os-base D-F2
-        until: 2027-01-05
+        verdict: deviates
+        reason: 'A stateless daemon takes its security fix by a restart, the distribution''s normal behaviour, and the held list names it so: held back, the resolver would run a known hole until the next window. A client asks again after its timeout.'
     assumptions:
       - id: inform-logs
         kind: other
@@ -75,6 +74,7 @@ upstreams:
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html, title: systemd-resolved.service(8) (systemd 255), read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/network/, title: Docker networking (DNS services), read: 2026-12-28}
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/resolved.conf.5.html, title: resolved.conf(5), read: 2026-12-06}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man8/systemd-resolved.service.8.html, title: systemd-resolved.service(8) (systemd 259), read: 2026-12-26}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man5/resolved.conf.5.html, title: resolved.conf(5) (systemd 259), read: 2026-12-26}
@@ -101,12 +101,10 @@ upstreams:
         code: ["roles/dns_resolver/tasks/resolved.yml#Point systemd-resolved at unbound"]
         verdict: conforms
       - id: docker-resolv-conf
-        text: 'The Docker half of "a container copies /etc/resolv.conf when it starts" was not read in Docker''s documents; Docker reads /run/systemd/resolve/resolv.conf when the host file names only loopback, and that file lists the uplink''s resolvers besides 127.0.0.1, so a bridge-network container would bypass the block.'
-        source: "observed: /run/systemd/resolve/resolv.conf on the audited Ubuntu 24.04 host"
-        code: [roles/dns_resolver/tasks/present.yml]
-        verdict: open
-        finding: os-base D-F5 unverified claim
-        until: 2027-01-05
+        text: '"By default, containers inherit the DNS settings as defined in the /etc/resolv.conf configuration file. Containers that attach to the default bridge network receive a copy of this file": a container keeps the servers it started with, so the address in the file never changes under systemd-resolved, and the page says what a bridge container needs where the file names the loopback alone.'
+        source: https://docs.docker.com/engine/network/
+        code: [docs/slurm-cluster/egress-policy.md#a container copies `/etc/resolv.conf` when]
+        verdict: conforms
     assumptions:
       - id: stub-link
         kind: path

@@ -13,6 +13,7 @@ upstreams:
       - {version: "13.4.1", notes: "https://github.com/grafana/grafana/releases/tag/v13.4.1", read: 2026-12-24, note: "seven security fixes, dashboards and Git Sync fixes; nothing the role configures changed"}
     documents:
       - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/ldap/, title: Configure LDAP authentication, read: 2026-12-13}
+      - {url: https://github.com/grafana/grafana/blob/v13.4.0/pkg/services/provisioning/dashboards/file_reader.go, title: "file_reader.go (13.4.0: the dashboards' file provider)", read: 2026-12-28}
       - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/generic-oauth/, title: Configure generic OAuth authentication, read: 2026-12-13}
       - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/, title: Configure security, read: 2026-12-13}
       - {url: https://grafana.com/docs/grafana/v13.4/administration/data-source-management/, title: "Data source management (permissions)", read: 2026-12-26}
@@ -88,12 +89,10 @@ upstreams:
         code: [roles/grafana/defaults/main.yml#grafana_log_filters]
         verdict: conforms
       - id: provisioning-folders-claim
-        text: 'The role''s claim that provisioning never moves a dashboard to a changed folder, renames the folder or removes a dashboard it stopped managing: the provisioning doc is silent at 13.4. The folder changes of 13.3.2 and 13.4.0 ("Provisioning: Preserve existing folder identities when creating children", "Always create and maintain folder metadata") are in the repository provisioning API (pkg/registry/apis/provisioning, Git Sync), not the file provider the role uses (pkg/services/provisioning/dashboards, unchanged from 13.3.2 to 13.4.0).'
-        source: https://grafana.com/docs/grafana/v13.4/administration/provisioning/
+        text: The file provider leaves a dashboard whose file is unchanged (the same checksum) as it is, whatever folder the provider now names; it finds a folder by its UID or title and never renames it; and it removes only dashboards of its own name whose file is gone. So the reconcile step moves, renames and removes the rest.
+        source: https://github.com/grafana/grafana/blob/v13.4.0/pkg/services/provisioning/dashboards/file_reader.go
         code: ["roles/grafana/tasks/present.yml#Reconcile dashboards, folders and who is signed in"]
-        verdict: open
-        finding: monitoring Grafana unverified claim (provisioning and folders)
-        until: 2027-01-05
+        verdict: conforms
       - id: user-path
         text: The user path (a password or Slack, then a dashboard as a Viewer) runs end to end on the pinned image in tests/grafana-sign-in, and the gateway in front of it in tests/web-gateway.
         source: "observed: tests/grafana-sign-in and tests/web-gateway, 2026-12-13"

@@ -52,12 +52,10 @@ upstreams:
         code: ["roles/serial_console/tasks/main.yml#Remove the serial console block from the grub defaults"]
         verdict: conforms
       - id: mkconfig-new
-        text: '"grub-mkconfig builds grub.cfg.new and checks it before moving it into place": not checked in grub-mkconfig''s source.'
-        source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
+        text: 'grub-mkconfig writes grub.cfg.new, checks it with grub-script-check and copies it over grub.cfg (cat, not a rename): a crash during the copy can leave a partly written file, as the task''s comment says.'
+        source: 'observed: /usr/sbin/grub-mkconfig of grub-common 2.12-1ubuntu7 (Ubuntu 24.04)'
         code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
-        verdict: open
-        finding: os-base serial console unverified claim (grub.cfg.new)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: grub-2604
         kind: config-path

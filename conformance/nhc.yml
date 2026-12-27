@@ -31,12 +31,10 @@ upstreams:
         code: [roles/nhc/defaults/main.yml#nhc_sysconfig_dir, roles/nhc/defaults/main.yml#nhc_libexec_dir, roles/nhc/tasks/present.yml#Refuse an NHC that is not this version or reads other directories]
         verdict: conforms
       - id: cycle-claim
-        text: The role says HealthCheckNodeState ANY,CYCLE is what "NHC's README recommends"; the README's Slurm Integration gives only HealthCheckProgram and HealthCheckInterval, and neither README nor ChangeLog mentions HealthCheckNodeState or CYCLE (the setting itself is valid in slurm.conf).
+        text: The README's Slurm Integration gives HealthCheckProgram and HealthCheckInterval alone; HealthCheckNodeState ANY,CYCLE is the role's own choice (slurm.conf(5)), and its comment says so.
         source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
         code: [roles/slurm/vars/main.yml#HealthCheckNodeState]
-        verdict: open
-        finding: scheduler S13 unverified claim
-        until: 2027-01-05
+        verdict: conforms
       - id: check-hw-ib
         text: '"check_hw_ib rate [device]" determines "whether or not an active IB link is present with the specified data rate (in Gb/sec)" (README, Built-in Checks). 1.5.1 reads each port of /sys/class/infiniband as "<device>:<port>" with the first word of its rate file, requires state ACTIVE and phys_state LinkUp, and fails without /sys/class/infiniband_mad/abi_version (ib_umad, which rdma-core loads). deepops writes one line per port once found up, at the best rate it had, in that form.'
         source: https://raw.githubusercontent.com/mej/nhc/1.5.1/scripts/lbnl_hw.nhc

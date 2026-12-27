@@ -44,12 +44,10 @@ upstreams:
         code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
         verdict: conforms
       - id: no-automount-home
-        text: 'The role says an automounted /home makes units with ProtectHome= fail ("No such device", 226/NAMESPACE); not stated in systemd.mount(5) or systemd.exec(5) as read.'
-        source: "man:systemd.mount(5)"
+        text: An automounted /home makes units with ProtectHome= fail ("No such device", 226/NAMESPACE), which took every node of a cluster off the network at a boot; no document read says it. The default mount options have no x-systemd.automount.
+        source: 'observed: a boot with /home an autofs mount point (docs/deepops/boot-failures.md)'
         code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
-        verdict: open
-        finding: storage N8 unverified claim
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: no-fstab
         kind: config-path

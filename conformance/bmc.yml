@@ -77,19 +77,16 @@ upstreams:
         expect: {bmc_power_boot_efi: true}
         verdict: conforms
       - id: cipher-suite
-        text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, falling back to 3 when the list cannot be read. The role pins 3, with the reason that ipmitool "asks for the strongest suite it knows, and a BMC that does not offer it answers invalid role instead of falling back", which lanplus.c contradicts.'
+        text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, and takes 3 when the list cannot be read (lanplus.c, ipmi_find_best_cipher_suite). The role pins 3.'
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c
         code: [roles/bmc_defaults/defaults/main.yml#bmc_cipher_suite]
-        verdict: open
-        finding: "os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c"
-        until: 2027-01-05
+        verdict: deviates
+        reason: The BMC's list is what its firmware supports, not what bmc_cipher_suites left open, so one that lists 17 with 17 closed refuses the session; 3 is the suite the IPMI 2.0 specification requires of every BMC. A site whose BMCs all keep 17 open sets 17.
       - id: exec-quotes
-        text: The comment that exec's parser "honours only double quotes" is wrong; single quotes are handled the same way (the assert refuses both, so harmless).
+        text: 'exec''s parser cuts a line at #, splits words at spaces and treats double and single quotes alike, turning ~ inside them into a space (src/ipmishell.c): the role refuses a password that holds one of these, as its comment says.'
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/ipmishell.c
         code: ["roles/bmc/tasks/password.yml#Require a BMC password exec passes through unchanged"]
-        verdict: open
-        finding: os-base BMC unverified claim (exec honours only double quotes)
-        until: 2027-01-05
+        verdict: conforms
       - id: kcs-password-format
         text: Setting the password over KCS needs no BMC credentials, and newer BMCs need the 20-byte format; ipmitool(1) documents the <16|20> choice but not which BMCs need which.
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html

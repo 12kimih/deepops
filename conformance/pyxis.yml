@@ -85,26 +85,21 @@ upstreams:
         verdict: deviates
         reason: use_enroot_load keeps a registry image a single step; the job environment docs state the podman:// limit and tell users to import to a .sqsh file first (containers P1).
       - id: helper-deps
-        text: The role installs bsdmainutils as helpers "pyxis runs at job time (column, hexdump)"; the Pyxis 0.24.0 sources call neither (column is enroot's, and the enroot package already depends on bsdmainutils).
+        text: 'Pyxis 0.24.0 runs no program but enroot; column, which enroot list --fancy needs, comes with enroot''s own package (Depends: bsdmainutils; the RPM Requires: util-linux). The role installs no helper.'
         source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c
-        code: [roles/pyxis/defaults/main.yml]
-        verdict: open
-        finding: containers P2 unverified claim
-        until: 2027-01-05
+        code: [roles/pyxis/defaults/main.yml#pyxis_state]
+        verdict: conforms
       - id: run-size
-        text: The role sizes /run because image imports land there; with use_enroot_load a registry image is loaded straight into ENROOT_DATA_PATH, and the squashfs in runtime_path is made only on the import and create path.
+        text: With use_enroot_load a registry image is loaded straight into ENROOT_DATA_PATH, and the squashfs in runtime_path (/run/pyxis) is made only on the import and create path. The setting's comment says so, and /run is sized only where a site asks.
         source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c
         code: [roles/pyxis/defaults/main.yml#resize_run_partition, roles/pyxis/defaults/main.yml#pyxis_run_tmpfs_size]
-        verdict: open
-        finding: containers P3 unverified claim
-        until: 2027-01-05
+        verdict: conforms
+        expect: {resize_run_partition: false}
       - id: job-private-tmp
-        text: The enroot load or create Pyxis runs in slurmstepd and the job's tasks see the same job-private /tmp.
-        source: "observed: roles/slurm/templates/etc/slurm/namespace.yaml (a private /tmp per job) and docs/slurm-cluster/job-environment.md; no job run"
+        text: 'The enroot load or create Pyxis runs in slurmstepd and the job''s tasks see the same job-private /tmp: a container srun made under ENROOT_DATA_PATH=/tmp/... is listed by enroot in a later step and in the batch script, on one mount.'
+        source: 'observed: srun --container-name and enroot list in one batch job, Rocky Linux 9.7, namespace/linux, 2026-12-28'
         code: [roles/slurm/templates/etc/slurm/namespace.yaml]
-        verdict: open
-        finding: "cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed"
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: runtime-path
         kind: path

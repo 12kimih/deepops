@@ -15,15 +15,16 @@ upstreams:
       - {url: https://github.com/NVIDIA/dcgm-exporter/blob/main/README.md, title: dcgm-exporter README, read: 2026-12-06}
       - {url: https://github.com/NVIDIA/dcgm-exporter/releases, title: dcgm-exporter releases, read: 2026-12-06}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/internal/pkg/rendermetrics/render_metrics.go, title: "render_metrics.go (4.9.0: the hostname label)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/etc/default-counters.csv, title: default-counters.csv (4.9.0), read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: NVIDIA Container Toolkit troubleshooting, read: 2026-12-06}
     requirements:
       - id: host-engine
-        text: 'DCGM "generally recommends" standalone mode (nv-hostengine); the exporter "By default ... initializes an embedded DCGM host engine" and connects to a separately managed one with --remote-hostengine-info; 4.10.0 says "Match a separate host engine to the exporter''s DCGM library". The nodes run both (nv-hostengine from roles/nvidia_dcgm and the embedded engine), with no reason written.'
+        text: DCGM "generally recommends" standalone mode (nv-hostengine); the exporter "By default ... initializes an embedded DCGM host engine" and connects to a separately managed one with --remote-hostengine-info; 4.10.0 says "Match a separate host engine to the exporter's DCGM library". The nodes run both.
         source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html
-        code: [roles/nvidia-dcgm-exporter/tasks/present.yml]
-        verdict: open
-        finding: nvidia F17
-        until: 2027-01-05
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+        verdict: deviates
+        reason: NVIDIA's own exporter package runs the embedded engine beside nvidia-dcgm.service too; the image carries the DCGM it was tested with, so a node's DCGM upgrade cannot break it, and the node's engine stays on a socket only root reaches. Written at the task.
       - id: gpus-sys-admin
         text: Run with the GPUs and --cap-add SYS_ADMIN (DCGM_FI_PROF_* fields need SYS_ADMIN), the counters file given with --collectors.
         source: https://github.com/NVIDIA/dcgm-exporter/blob/main/README.md
@@ -42,19 +43,15 @@ upstreams:
         finding: nvidia F16
         until: 2027-01-05
       - id: claim-counters-file
-        text: The counters file is said to be this release's default-counters.csv with deepops' rows enabled; the upstream 4.9.0 file was not fetched for a diff.
-        source: "observed: files/dcgm-custom-metrics.csv header; upstream 4.9.0 default-counters.csv not read"
+        text: 'The counters file is 4.9.0''s default-counters.csv with six rows uncommented in place, a header, and one row more (DCGM_FI_DEV_GPU_MINOR_NUMBER): the difference to the release''s file is these and nothing else.'
+        source: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/etc/default-counters.csv
         code: [roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv]
-        verdict: open
-        finding: nvidia F21 unverified claim (G-C5)
-        until: 2027-01-05
+        verdict: conforms
       - id: claim-host-label
-        text: The role says that on the host network the node's own name labels the series.
-        source: "observed: the exporter's series in Prometheus carry instance and no Hostname label"
+        text: The exporter labels each series hostname=<its own host name> unless --no-hostname is given (internal/pkg/hostname, internal/pkg/rendermetrics); on the host network that is the node's name, as the role says.
+        source: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/internal/pkg/rendermetrics/render_metrics.go
         code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
-        verdict: open
-        finding: "cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4)"
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: cdi-not-hook
         kind: other

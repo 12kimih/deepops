@@ -17,6 +17,7 @@ upstreams:
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html, title: apt_preferences(5) (apt 2.8.4), read: 2026-12-06}
+      - {url: https://github.com/torvalds/linux/blob/v6.8/fs/xfs/xfs_super.c, title: "xfs_super.c and ext4/super.c (kernel 6.8: what a remount changes)", read: 2026-12-28}
       - {url: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm, title: Debian slurmctld.postrm (master branch), read: 2026-12-06}
       - {url: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates", title: Ubuntu noble mysql-server-8.0.postrm, read: 2026-12-06}
       - {url: https://ubuntu.com/security/CVE-2024-47176, title: "Ubuntu security: CVE-2024-47176 (cups-browsed)", read: 2026-12-13}
@@ -46,40 +47,30 @@ upstreams:
         code: [plugins/module_utils/unit_guard.py, "roles/host_baseline/tasks/absent_remove.yml#Refuse a removal that left a unit of the host down"]
         verdict: conforms
       - id: rc-purge-unguarded
-        text: The absent removal purges packages in dpkg state rc too, without the purge plan and without the policy-rc.d hold; Ubuntu's mysql-server-8.0.postrm on purge runs invoke-rc.d mysql stop (an alias of a MariaDB server's unit) and may remove /var/lib/mysql, and Debian's slurmctld.postrm runs pkill -9 -u slurm slurmctld.
+        text: Ubuntu's mysql-server-8.0.postrm on purge runs invoke-rc.d mysql stop (an alias of a MariaDB server's unit) and may remove /var/lib/mysql; Debian's slurmctld.postrm runs pkill -9 -u slurm slurmctld. A package in state rc is purged only where every command its postrm would run is known to stay within its own files, units and data; any other is left in rc and reported.
         source: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates"
-        code: [roles/host_baseline/tasks/absent.yml, roles/host_baseline/defaults/main.yml#host_baseline_absent_packages]
-        verdict: open
-        finding: os-base HB-1
-        until: 2027-01-05
+        code: [roles/host_baseline/tasks/absent_remove.yml#Plan the purge of what was removed (Debian), plugins/module_utils/package_purge.py]
+        verdict: conforms
       - id: postrm-blind-spots
-        text: The purge plan reads only unit names and invoke-rc.d, service and update-rc.d calls; a postrm that kills by process (pkill -9 -u slurm slurmctld) or deletes a shared data directory is invisible to it.
+        text: 'A postrm can kill by process (pkill -9 -u slurm slurmctld) or delete a shared data directory. The plan is a list of what is allowed: pkill, killall and kill are never known, a path must be the package''s own, and a command or word it cannot read leaves the step not proven, so nothing is purged or removed by it.'
         source: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm
         code: [plugins/module_utils/package_purge.py]
-        verdict: open
-        finding: os-base HB-2
-        until: 2027-01-05
+        verdict: conforms
       - id: guard-scope
-        text: The unit guard watches only active units in default.target's tree; ssh.service (socket-started), polkit (D-Bus activated) and getty instances are outside it, and a unit stopped and started again by a package is not reported.
+        text: 'ssh.service (started by its socket), polkit (by D-Bus) and getty instances run outside default.target''s tree. The unit guard watches every unit that runs, not the boot target''s alone: one that stopped is started again and fails the run, unless a running socket, path or D-Bus starts it when asked; one that restarted meanwhile is said.'
         source: "observed: systemctl list-dependencies --all default.target, Ubuntu 24.04 (systemd 255)"
         code: [plugins/module_utils/unit_guard.py]
-        verdict: open
-        finding: os-base HB-3
-        until: 2027-01-05
+        verdict: conforms
       - id: ufw-prerm
-        text: '"ufw''s removal stops it first when it is enabled (its prerm runs ufw-init stop), which resets the iptables filter policies to ACCEPT"; ufw''s prerm was not read.'
-        source: "observed: ufw is not installed on the audited Ubuntu 24.04 host; its prerm was not read"
-        code: ["roles/host_baseline/tasks/absent_remove.yml#Read whether ufw is enabled before removing it"]
-        verdict: open
-        finding: os-base HB unverified claim (ufw prerm)
-        until: 2027-01-05
+        text: 'ufw''s prerm runs "/usr/lib/ufw/ufw-init stop" on remove ("will only happen if enabled"), which sets the iptables INPUT, OUTPUT and FORWARD policies to ACCEPT: an enabled ufw is not removed.'
+        source: 'observed: DEBIAN/prerm and /usr/lib/ufw/ufw-init-functions of ufw 0.36.2-6 (Ubuntu 24.04) and 0.36.2-9build1 (26.04)'
+        code: [roles/host_baseline/tasks/absent_remove.yml#Refuse to remove an enabled ufw]
+        verdict: conforms
       - id: xfs-remount
-        text: '"an XFS quota, which a remount accepts and ignores; a data= mode, which it refuses": not read in xfs(5) or the kernel documents (the code reads the mount table back and does not rely on it).'
-        source: "observed: xfs(5) is not installed on the audited Ubuntu 24.04 host"
+        text: 'XFS: "we return success for every remount request, and silently ignore all options that we can''t actually change" (xfs_fs_reconfigure), a quota among them; ext4 refuses another data= mode on a remount ("Cannot change data mode on remount"). The role reads the mount table after a remount and asks for a reboot where an option is still missing.'
+        source: https://github.com/torvalds/linux/blob/v6.8/fs/xfs/xfs_super.c
         code: [roles/host_baseline/tasks/mount_options.yml]
-        verdict: open
-        finding: os-base HB unverified claim (XFS remount)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: slurmctld-postrm
         kind: maintainer-script
@@ -176,12 +167,10 @@ upstreams:
         code: ["roles/host_baseline/tasks/absent_remove.yml#Work out what removing them would take with them (RHEL family)"]
         verdict: conforms
       - id: no-purge
-        text: 'rpm --erase removes the package''s files (rpm(8) ERASE OPTIONS); rpm keeps no removed package''s state, so there is no purge to judge. Its %preun and %postun scriptlets run as it goes (--noscripts "turns off the execution of the corresponding %preun, and %postun"); they are not read before a removal, as dpkg''s are: the unit guard is all that holds them.'
+        text: 'rpm --erase removes the package''s files (rpm(8) ERASE OPTIONS) and keeps no removed package''s state, so there is no purge to judge. Its %preun and %postun scriptlets run as it goes; nothing in rpm''s documents asks to read them first, and the role does not: the unit guard starts again what they stopped and fails the run. One that deletes another package''s data would not be foreseen.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8
         code: ["roles/host_baseline/tasks/absent_remove.yml#Remove them, holding the host's units"]
-        verdict: open
-        finding: rpm scriptlets are not judged before a removal (EL port, 2026-12-10)
-        until: 2027-01-10
+        verdict: conforms
       - id: absent-exclude
         text: '"excludepkgs: Exclude packages of this repository, specified by a name or a glob and separated by a comma, from all operations. Can be disabled using --disableexcludes command line switch" (an option "for both [main] and Repo"): the site''s absent list is excludepkgs in [main], so no install brings one back; dnf reads [main] from dnf.conf alone, so it is a block of its own there, and an empty list takes it out.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
@@ -258,21 +247,17 @@ upstreams:
         code: ["roles/host_baseline/tasks/sysctl.yml#Write and apply the kernel settings"]
         verdict: conforms
       - id: key-syntax
-        text: '"If the first separator is a slash, remaining slashes and dots are left intact. If the first separator is a dot, dots and slashes are interchanged"; globs and "-key" exclusions; the boot-mismatch filter replaces every slash with a dot and treats a glob as a plain key (no role sets such a key today).'
+        text: '"If the first separator is a slash, remaining slashes and dots are left intact. If the first separator is a dot, dots and slashes are interchanged." The filter reads keys so. "Keys for which an explicit pattern exists will be excluded from any glob matching": a key a role names is never overridden by a glob, so a glob is compared as a key of its own, and "-key" without a value sets nothing.'
         source: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
         code: [plugins/filter/sysctl.py]
-        verdict: open
-        finding: os-base sysctl key normalisation
-        until: 2027-01-05
+        verdict: conforms
       - id: shipped-under-usr
         text: Ubuntu 26.04's procps ships its settings in /usr/lib/sysctl.d (55-*.conf), no /etc/sysctl.conf, and in /etc/sysctl.d a README alone, so what is left there to put back is that and any package's own file; a role's zz-deepops- file in /etc sorts after them all.
         source: "observed: dpkg-query -S and the files of procps 2:4.0.4-9ubuntu1, Ubuntu 26.04 (2026-12-26)"
         code: [roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed, roles/host_baseline/molecule/sysctl_distribution/molecule.yml#sysctl_test_file]
         verdict: conforms
       - id: coredump-postinst
-        text: systemd-coredump's postinst runs systemd-sysctl on 50-coredump.conf at every upgrade, setting kernel.core_pattern back to the package's value at runtime until the next boot or deploy.
+        text: systemd-coredump's postinst runs systemd-sysctl on 50-coredump.conf at every upgrade, which puts the package's kernel.core_pattern back; an apt hook (DPkg::Post-Invoke) applies the role's setting again after each dpkg run.
         source: "observed: /var/lib/dpkg/info/systemd-coredump.postinst, Ubuntu 24.04 (systemd 255.4-1ubuntu8.19)"
-        code: [roles/coredump/vars/main.yml#coredump_core_pattern]
-        verdict: open
-        finding: os-base sysctl core_pattern reset by systemd-coredump upgrade
-        until: 2027-01-05
+        code: [roles/coredump/tasks/present.yml#Apply the core pattern again after each package operation, roles/coredump/vars/main.yml#coredump_apt_hook_file]
+        verdict: conforms

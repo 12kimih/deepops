@@ -38,11 +38,7 @@ upstreams:
           - roles/nginx-docker-registry-cache-client/tasks/client.yml#Install the proxy's CA certificate
         verdict: conforms
       - id: no-proxy
-        text: The project's systemd setup adds NO_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16; the client drop-in sets none, so pulls from an in-cluster registry would go through the proxy, and its name sorts before a site's http-proxy.conf, which then wins silently.
+        text: The project's systemd setup adds NO_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16. The client drop-in sets these, the loopback names and the cluster's own registry hosts, and its name sorts after a site's http-proxy.conf.
         source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
-        code:
-          - roles/nginx-docker-registry-cache-client/templates/http-proxy.conf
-          - roles/nginx-docker-registry-cache-client/defaults/main.yml#nginx_docker_cache_docker_config_dest
-        verdict: open
-        finding: containers N1
-        until: 2027-01-05
+        code: [roles/nginx-docker-registry-cache-client/defaults/main.yml#nginx_docker_cache_no_proxy, roles/nginx-docker-registry-cache-client/templates/http-proxy.conf]
+        verdict: conforms

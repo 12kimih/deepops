@@ -16,6 +16,7 @@ upstreams:
     release_notes: https://github.com/SSSD/sssd/releases
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/sssd/with-ldap/", title: "Ubuntu Server, SSSD with LDAP", read: 2026-12-06}
+      - {url: https://github.com/SSSD/sssd/blob/2.9.4/src/monitor/monitor.c, title: "monitor.c (SSSD 2.9.4: nscd)", read: 2026-12-28}
       - {url: "https://github.com/SSSD/sssd/releases", title: "SSSD releases", read: 2026-12-06}
       - {url: "man:sssd.conf(5)", title: "sssd.conf(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:sssd-ldap(5)", title: "sssd-ldap(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
@@ -87,12 +88,10 @@ upstreams:
         verdict: deviates
         reason: Homes are made on the account source (the NFS server); with root_squash a node's root cannot create them on the export.
       - id: server-side-access
-        text: Server-side access control is "always recommended"; SSSD alone refuses an expired account (ldap_account_expire_policy shadow).
+        text: 'Server-side access control is "always recommended": the directory server refuses the bind itself (pwdEndTime, or nsAccountLock on 389), and SSSD refuses an expired account beside it, SSH keys too (ldap_account_expire_policy shadow).'
         source: "man:sssd-ldap(5)"
-        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_account_expire_policy]
-        verdict: open
-        finding: identity LDAP-3
-        until: 2027-01-05
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_account_expire_policy, plugins/filter/directory.py#pwdEndTime]
+        verdict: conforms
       - id: nsswitch-online
         text: The sss source enters nsswitch only once SSSD is online, so no lookup gap opens; files stay first.
         source: "observed: /etc/nsswitch.conf (passwd, group, shadow: files sss), Ubuntu 24.04"
@@ -105,12 +104,10 @@ upstreams:
         verdict: deviates
         reason: The file is root's with mode 0600, which makes plain text acceptable; sss_obfuscate is obfuscation only (identity SSSD-3).
       - id: no-nscd
-        text: 'The role says SSSD''s "docs say not to run nscd beside it"; nothing on nscd is in the installed sssd.conf(5), sssd-ldap(5) or sssd(8). Removing nscd stays sound for the stated reason (a revoked sudo kept for an hour).'
-        source: "man:sssd.conf(5)"
+        text: 'SSSD logs at start when it finds nscd''s socket: "It is recommended not to run NSCD in parallel with SSSD, unless NSCD is configured not to cache the passwd, group, netgroup and services nsswitch maps" (src/monitor/monitor.c); its man pages say nothing of nscd. The role removes nscd and unscd.'
+        source: https://github.com/SSSD/sssd/blob/2.9.4/src/monitor/monitor.c
         code: [roles/directory_defaults/defaults/main.yml#directory_remove_caches]
-        verdict: open
-        finding: identity SSSD-2 unverified claim
-        until: 2027-01-05
+        verdict: conforms
       - id: nss-databases
         text: 'libnss-sss''s postinst adds sss to passwd, group, shadow, netgroup, services and automount, at its first install alone and only where no database names it yet. The role keeps the first five so; automount stays as the package left it, since the role runs no autofs responder.'
         source: "observed: /var/lib/dpkg/info/libnss-sss:amd64.postinst and /etc/nsswitch.conf after an install, 2.9.4-1.1ubuntu6.12 (Ubuntu 24.04) and 2.12.0-1ubuntu5.8 (26.04), 2026-12-26"

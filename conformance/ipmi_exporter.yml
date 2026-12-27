@@ -15,19 +15,16 @@ upstreams:
       - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (exporters), read: 2026-12-06}
     requirements:
       - id: local-metrics-container
-        text: '"NOTE: you should use containers only when collecting remote metrics"; "Collecting host-local IPMI metrics requires root privileges". The role runs the container for local metrics as root (--user 0 --device /dev/ipmi0), with no reason written.'
+        text: '"NOTE: you should use containers only when collecting remote metrics"; "Collecting host-local IPMI metrics requires root privileges". The role runs the container for local metrics as root (--user 0 --device /dev/ipmi0).'
         source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md
         code: [roles/prometheus-ipmi-exporter/tasks/present.yml#Run ipmi-exporter]
-        verdict: open
-        finding: monitoring IPMI exporter DEVIATION (local metrics from a root container)
-        until: 2027-01-05
+        verdict: deviates
+        reason: A pinned image under one unit form, like every exporter here; it is given what local collection needs, root and the IPMI device, and nothing else of the host. Written at the task.
       - id: remote-endpoint
-        text: '"anyone with HTTP access to these exporters can make them send requests to arbitrary endpoints"; the exporter also serves /ipmi?target= on every host, as root, so users of a host can make it run FreeIPMI against any address. Not considered in the role.'
+        text: '"anyone with HTTP access to these exporters can make them send requests to arbitrary endpoints": the exporter also serves /ipmi?target= as root. It asks for basic authentication (web.yml) with the password of ipmi_exporter_web_password_file, and a run stops when that file is missing or empty.'
         source: https://prometheus.io/docs/operating/security/
-        code: [roles/prometheus-ipmi-exporter/templates/config.yml.j2, roles/prometheus-ipmi-exporter/tasks/present.yml#Run ipmi-exporter]
-        verdict: open
-        finding: monitoring IPMI exporter DEVIATION (multi-target endpoint open)
-        until: 2027-01-05
+        code: [roles/prometheus-ipmi-exporter/tasks/present.yml#Require basic authentication on the exporter, roles/prometheus-ipmi-exporter/tasks/present.yml#Refuse to leave /ipmi open for want of its password]
+        verdict: conforms
       - id: in-band
         text: The in-band collectors through /dev/ipmi0 with the kernel modules ipmi_devintf and ipmi_si, each platform's kernel package having both (Ubuntu 26.04's linux-modules-7.0.0-14-generic, read 2026-12-26); the exporter goes only where the firmware declares a BMC (the bmc fact, roles/facts), and such a host without /dev/ipmi0 stops the run.
         source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md

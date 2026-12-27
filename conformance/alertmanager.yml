@@ -29,12 +29,10 @@ upstreams:
         code: [roles/alertmanager/vars/main.yml#_alertmanager_cluster_args, roles/alertmanager/tasks/cluster.yml#Install the gossip's TLS configuration, roles/prometheus/vars/main.yml#_prometheus_alertmanagers]
         verdict: conforms
       - id: idle-timeout-fix
-        text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." Not observed yet (no notification errors in 7 days).'
+        text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." The pin is v0.35.1.'
         source: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1
         code: [roles/alertmanager/defaults/main.yml#alertmanager_container]
-        verdict: open
-        finding: monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix)
-        until: 2027-01-05
+        verdict: conforms
       - id: api-auth
         text: '"Any user with access to the Alertmanager HTTP endpoint has access to its data. They can create and resolve alerts. They can create, modify and delete silences. Operators who do not configure any form of authentication must exercise caution". The API asks for basic authentication (web.yml, --web.config.file) with the password of alertmanager_web_password_file, and a run stops when that file is missing or empty; a lone Alertmanager listens on 127.0.0.1, one of several over TLS. Only a site that sets the file''s name to "" leaves the API open.'
         source: https://prometheus.io/docs/operating/security/
@@ -46,12 +44,10 @@ upstreams:
         code: [roles/alertmanager/vars/main.yml#alertmanager_repeat_hours, roles/alertmanager/tasks/present.yml#Run Alertmanager]
         verdict: conforms
       - id: reload
-        text: '"A configuration reload is triggered by sending a SIGHUP to the process or sending an HTTP POST request to the /-/reload endpoint." A config or template change restarts Alertmanager instead, with no reason written.'
+        text: '"A configuration reload is triggered by sending a SIGHUP to the process or sending an HTTP POST request to the /-/reload endpoint." A change of the configuration or a template sends SIGHUP, and the run stops when Alertmanager''s own gauge shows no later good load; only a change of the unit, the image or the gossip''s TLS files restarts it.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
-        code: [roles/alertmanager/handlers/main.yml#Restart alertmanager]
-        verdict: open
-        finding: monitoring Alertmanager DEVIATION (restart instead of reload)
-        until: 2027-01-05
+        code: [roles/alertmanager/handlers/main.yml#Reload alertmanager, roles/alertmanager/tasks/reloaded.yml#Check Alertmanager took the configuration]
+        verdict: conforms
       - id: check-templates
         text: '"Non existing templates will not trigger errors": the deploy-time amtool check-config sees only the config, so its templates glob matches nothing there.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go

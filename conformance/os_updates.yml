@@ -65,19 +65,15 @@ upstreams:
         code: ["roles/os_updates/templates/52deepops-unattended-upgrades.j2#Unattended-Upgrade::Verbose", roles/os_updates/README.md]
         verdict: conforms
       - id: held-services
-        text: Packages needing manual post-update steps or high-risk ones belong on the blocklist; services not held (the directory server, the local resolver, sssd, the web gateway, ssh, chrony, fail2ban, rsyslog, cron, polkit) still stop or restart through their own maintainer scripts in an unattended run, which has no policy-rc.d hold; a deploy-time install can also upgrade a held package as a dependency.
+        text: '"Do consider block-listing such packages instead, if they are known to trigger such manual steps": the held list names its two kinds, the stacks under running jobs and the databases, each entry with its reason; a stateless daemon restarts on its own security update, the distribution''s normal behaviour. An install in a deploy that would upgrade or remove a held package is refused unless its role owns it.'
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
-        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
-        verdict: open
-        finding: os-base OSU-1
-        until: 2027-01-05
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back, plugins/action/repo_package.py]
+        verdict: conforms
       - id: reboot-program-timeout
-        text: 'deepops-reboot runs the full upgrade inside Slurm''s RebootProgram, and slurm.conf(5) counts it against ResumeTimeout: "A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; an upgrade plus reboot longer than the timeout stops the round on a healthy node.'
+        text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout", and deepops-reboot upgrades inside Slurm''s RebootProgram: ResumeTimeout is the sum of the time for the upgrade and for the boot, deepops-reboot logs what the upgrade took of it, and a slurm.conf with less is refused.'
         source: "observed: man slurm.conf(5) of the installed Slurm 26.05.6 (RebootProgram, ResumeTimeout)"
-        code: [roles/os_updates/templates/deepops-reboot.j2]
-        verdict: open
-        finding: os-base OSU-2
-        until: 2027-01-05
+        code: [roles/os_updates_defaults/defaults/main.yml#os_updates_reboot_seconds, roles/os_updates/templates/deepops-reboot.j2, roles/slurm/tasks/controller.yml#Check the slurm.conf template]
+        verdict: conforms
       - id: reboot-program-environment
         text: slurmd starts RebootProgram with SLURM_NODE_NAME alone in its environment (_rpc_reboot, run_args.env), and dpkg stops at "PATH is not set", so deepops-reboot sets one.
         source: "observed: Slurm 26.11.1's src/slurmd/slurmd/req.c, and `env -i sh -c 'dpkg --configure -a'` on Ubuntu 24.04 and 26.04"
