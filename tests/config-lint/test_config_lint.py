@@ -592,6 +592,23 @@ class CodeComments(unittest.TestCase):
             cl.comment_lines("t.yml", "k: roles/v  # roles/w\n# roles/z\n"), {1: " roles/w", 2: " roles/z"}
         )
 
+    def test_a_file_named_by_its_place_in_a_role_must_be_there(self):
+        """Three comments named a tasks file by the name it had before (2026-12-28)."""
+        known = {"roles/a/tasks/main.yml", "roles/a/tasks/new.yml", "roles/b/vars/main.yml"}
+        ends = {"a/tasks/main.yml", "tasks/main.yml", "tasks/new.yml", "vars/main.yml", "main.yml"}
+
+        def gone(line, own=True):
+            return list(cl.gone_in_role(line, known, ends, own))
+
+        self.assertEqual(gone("(tasks/old.yml), 0 while there is none"), ["tasks/old.yml"])
+        self.assertEqual(gone("(tasks/new.yml), 0 while there is none"), [])
+        self.assertEqual(gone("the component's vars/main.yml"), [])  # another role's
+        self.assertEqual(gone("roles/a vars/main.yml"), ["roles/a/vars/main.yml"])
+        self.assertEqual(gone("`roles/a` `tasks/new.yml`"), [])
+        self.assertEqual(gone("tasks/old.yml", own=False), [])  # no role's text: whose, it does not say
+        for other in ("tasks/*.yml", "tasks/<name>.yml", "/etc/files/x.conf", "templates/NAME.j2"):
+            self.assertEqual(gone(other), [], other)
+
     def test_placeholders_stand_for_any_path(self):
         for path in ("roles/ROLE/defaults/main.yml", "tests/x/test_y.py", "roles/ROLE-x"):
             self.assertTrue(cl.placeholder(path), path)

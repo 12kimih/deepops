@@ -21,8 +21,8 @@ dead       every variable config.example or config/ sets or shows, and every rol
            a Slurm-only site's Kubespray settings are read by nothing it runs). A setting
            nothing reads misleads whoever sets it (a typo in config/ is one), and a
            default left unread is usually a task that was lost.
-doc-paths  every repository path a document names (roles/..., playbooks/..., ...)
-           exists, so a page never sends a reader to a file that is gone.
+doc-paths  every repository path a document or a comment names (roles/..., playbooks/...,
+           a role's tasks/x.yml) exists, so none sends a reader to a file that is gone.
 doc-vars   every setting a document tells a reader to set (`name: value`) or lists in
            a table's first column is read somewhere, so a page never names a
            variable that was renamed or removed.
@@ -502,6 +502,14 @@ def not_ours(path):
     return any("/".join(parts[:n]) in NOT_OURS for n in range(1, len(parts) + 1))
 
 
+# A file named by its place in a role: "tasks/x.yml" in the role's own comments, or after the
+# role's name ("roles/x tasks/y.yml"). One a wildcard or a template follows is no file's name.
+IN_ROLE = re.compile(
+    r"(?:\broles/(?P<role>[\w-]+)[`'’s]*[\s,:(]+`?)?(?<![\w./{}<>*\[\]-])"
+    r"(?P<path>(?:tasks|templates|files|vars|defaults|handlers|library)/[\w./-]*\w\.\w[\w-]*(?:\.\w+)*)"
+    r"(?![\w/<{*-])",
+    re.ASCII,
+)
 CODE = re.compile(r"\.(py|ya?ml|sh|j2|cfg|toml)$|^scripts/|/files/")
 # A whole word (check_dead): a name made only of word characters stands where it is one.
 WORD = re.compile(r"\w+")
@@ -561,13 +569,32 @@ def placeholder(path):
     )
 
 
+def gone_in_role(line, known, ends, own):
+    """The files LINE names by their place in a role that are gone: of a named role, those it
+    does not have; with OWN (a role's or a playbook's text), those no role has. A comment also
+    speaks of another role's file ("the component's vars/main.yml"), so one that some role
+    has is taken as there."""
+    for m in IN_ROLE.finditer(line):
+        role, path = m["role"], m["path"]
+        if placeholder(path) or "..." in path or (role and placeholder(role)):
+            continue
+        if role and f"roles/{role}/{path}" not in known:
+            yield f"roles/{role}/{path}"
+        elif not role and own and path not in ends:
+            yield path
+
+
 def check_doc_paths():
     # A path counts when git tracks it (a file, or a directory holding tracked files):
     # a doc naming a file only this checkout has would pass here and fail in CI.
     known = known_paths(str(path.relative_to(ROOT)) for path in tracked())
+    ends = {path.split("/", n)[-1] for path in known for n in range(1, path.count("/") + 1)}
     problems = []
     for shown, text, site in documents():
         for number, line in enumerate(text.splitlines(), 1):
+            if not site:
+                for path in gone_in_role(line, known, ends, True):
+                    problems.append(found("doc-paths", shown, number, f"{path} does not exist", site))
             for path in PATH.findall(line):
                 if any(c in path for c in "*<>{}") or path.endswith("/..."):
                     continue
@@ -585,6 +612,8 @@ def check_doc_paths():
 
     for shown, lines in code_comments():
         for number, line in sorted(lines.items()):
+            for path in gone_in_role(line, known, ends, shown.startswith(("roles/", "playbooks/"))):
+                problems.append(found("doc-paths", shown, number, f"{path} does not exist", None))
             for path in PATH.findall(line):
                 path = path.rstrip("/")
                 if any(c in path for c in "*<>{}") or "..." in path or placeholder(path):
