@@ -3,7 +3,7 @@
 # edited every hour, each hour's full record in its thread, the day's summary after midnight),
 # DMs to the owners of jobs leaving GPUs idle, a weekly and a monthly summary of
 # GPU-hours held and left idle, and a daily disk usage report. The status channel names people as text and
-# never mentions anyone; a person is told only by DM (owner, decision 12). Runs on a host with the Slurm client commands and access to Prometheus. It tells
+# never mentions anyone; a person is told only by DM. Runs on a host with the Slurm client commands and access to Prometheus. It tells
 # people once the Slack bot token (slack_bot_token in roles/slack_defaults) is set; the app's
 # scopes are the generated manifest's (cluster_bot.commands API_SCOPES). Where the
 # cluster tells nobody by choice (cluster_notify_medium none) everything runs all the same:

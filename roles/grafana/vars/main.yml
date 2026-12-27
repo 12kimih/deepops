@@ -77,7 +77,7 @@ _grafana_slack_login: >-
 _grafana_logs_enabled: "{{ deepops_components.log_search | default('absent') == 'present' }}"
 # Explore is an Editor's (a Viewer opens dashboards only).
 _grafana_logs_role: Editor
-# Its number in Grafana's database (tasks/logs_org_id.yml), 0 while there is none.
+# Its number in Grafana's database (tasks/logs_org.yml), 0 while there is none.
 _grafana_logs_org_id: "{{ grafana_logs_org_found.org_id | default(0) if _grafana_logs_enabled | bool else 0 }}"
 _grafana_logs_slack_admins: >-
   {{ _grafana_slack_members | selectattr('key', 'in', grafana_logs_admins) | map(attribute='value') | list }}

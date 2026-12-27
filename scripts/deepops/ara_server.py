@@ -7,7 +7,7 @@ unit, enabled once and up after every boot, not something each run starts.
 
 It listens on a unix socket, never on TCP: on a shared login node a TCP port is every
 user's to read, write and, while the server is down, take over (the first version
-served 127.0.0.1:8000 to every account on master, 2026-11-24). Each person's server
+served 127.0.0.1:8000 to every account of the host, 2026-11-24). Each person's server
 has its own unit and its socket in /run/deepops-ara-<user>/, a directory systemd makes
 for that person alone (0700, RuntimeDirectory=) and removes when the unit stops; only
 root can make anything in /run. A run uses a socket only when it is a socket owned by

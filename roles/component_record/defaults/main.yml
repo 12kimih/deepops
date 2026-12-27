@@ -8,8 +8,8 @@
 #       component_record_name: rsyslog_server
 #       component_record_action: begin      # begin, present or absent
 #       component_record_version: ""        # begin and present
-#       component_record_items:             # KIND:ID; kinds: package, unit, container,
-#         - package:rsyslog                 # file, dir, mount (an fstab entry)
+#       component_record_items:             # KIND:ID; kinds: package, unit, container, file,
+#         - package:rsyslog                 # dir, tree, mount (an fstab entry), edit
 #         - file:/etc/rsyslog.d/01-deepops-listen.conf
 #
 # begin, before a component installs anything: it is recorded as installing with the

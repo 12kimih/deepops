@@ -13,7 +13,7 @@
 podman_state: present
 
 # The distribution packages, by platform (roles/platforms), each part named: podman 4.9
-# on Ubuntu 24.04, 5.7 on Ubuntu 26.04, 5.6 on Rocky Linux 9.7, 6.1 on Rocky Linux 10.
+# on Ubuntu 24.04, 5.7 on Ubuntu 26.04, 5.8 on Rocky Linux 9, 6.1 on Rocky Linux 10.
 # Debian installs without recommends, which once left the choice of network backend to
 # apt (it took CNI, which podman 4 deprecates: "Netavark is now advised and is the
 # default", podman 4.4.0 release notes) and left out catatonit (`podman run --init`).

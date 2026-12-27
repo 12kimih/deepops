@@ -3,7 +3,7 @@
 # common-* file undo each other: a hand edit (a regex commenting pam_systemd out for
 # pam_slurm_adopt) was put back by the next pam-auth-update (SSSD's, 2026-11-23), every
 # SSH login on the nodes started a user manager with desktop services again, and it
-# failed at logout (gpu5). pam-auth-update records the choice (debconf), so a later
+# failed at logout. pam-auth-update records the choice (debconf), so a later
 # profile change keeps it. --force writes the profiles over an edited file, which stays
 # beside them as *.pam-old. The Debian family's; the RHEL family's is authselect.yml.
 #

@@ -4,12 +4,9 @@
 # packages and every file this role wrote (pyxis, which needs it, goes first).
 enroot_state: present
 
-# In-tree NVIDIA enroot role (replaces the nvidia.enroot Galaxy role, which was
-# pinned to an EOL 3.x release and did not handle the unprivileged user namespace
-# restriction that modern Ubuntu (23.10+/24.04) enables by default).
-#
 # enroot's container start path always creates an unprivileged user namespace, in
-# every package flavor. The recommended way to permit that on Ubuntu is NOT to
+# every package flavor, which Ubuntu restricts by default (23.10 and later). The
+# recommended way to permit it there is NOT to
 # globally disable the AppArmor restriction, but to load enroot's own scoped
 # AppArmor profile (which the .deb installs automatically via dh_apparmor and
 # which grants `userns create` only to /usr/bin/enroot-nsenter).

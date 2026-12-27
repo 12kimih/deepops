@@ -298,7 +298,7 @@ slurm_enable_job_scratch: false
 slurm_enable_scratch_space: false
 # The cluster's Slack app for requests users make themselves (roles/cluster_bot), on the
 # failover hosts of slurm-master (its first without a [failover] group), running on one of
-# them at a time; needs slack_bot_token and slack_app_token
+# them at a time; needs slack_bot_token, and slack_app_token for people's side of it
 slurm_enable_cluster_bot: false
 # Warewulf 4, the stateless provisioning server (roles/warewulf), on [warewulf-server],
 # booting the hosts of [warewulf-node] from a node image; needs warewulf_ipaddr and

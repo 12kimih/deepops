@@ -1,9 +1,9 @@
 ---
 # present, absent or kept (docs/deepops/component-state.md): the host's power
 # management held at full performance (slurm_enable_power_policy). A compute cluster
-# wants every device at speed: gpu2, gpu4 and gpu8 ran every core at its 800 MHz
-# minimum for days (powersave, left by a Slurm epilog part) and a GPU job's feeding
-# thread ran five times slower (2026-11-24).
+# wants every device at speed: three nodes ran every core at its 800 MHz minimum for
+# days (powersave, left by a Slurm epilog part) and a GPU job's feeding thread ran five
+# times slower (2026-11-24).
 #
 # One program sets each setting below at every boot (after the GPUs' own units, before
 # slurmd) and again every power_policy_interval, so anything that changes one (a job,
@@ -26,14 +26,14 @@ power_policy_settings:
   # PCIe links (GPUs, NICs, NVMe) are not a setting here: the program reads each link's
   # own ASPM state and turns it off, through the kernel or in the link's register
   # (pcie/aspm). The kernel's policy file is not their state, and where the firmware
-  # keeps ASPM it refuses every write (ARA 285, every host here).
+  # keeps ASPM it refuses every write.
   # SATA links at full power (no link power management).
   - {path: class/scsi_host/host*/link_power_management_policy, value: max_performance}
 # The same at boot, before userspace: the governor from the first instant, and NVMe
 # autonomous power state transitions off (no runtime switch for it). The ASPM policy
 # takes effect only where the kernel controls ASPM: its setter refuses while the
 # firmware keeps it (Linux drivers/pci/pcie/aspm.c, policy returns -EPERM when
-# aspm_disabled), as on every host here, where /sys/module/pcie_aspm/parameters/policy
+# aspm_disabled) and /sys/module/pcie_aspm/parameters/policy
 # stays "[default]"; it is kept for a host whose firmware hands ASPM to the OS.
 # A reboot applies them; until then the program holds the runtime settings.
 power_policy_kernel_args:

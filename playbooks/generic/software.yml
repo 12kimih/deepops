@@ -1,7 +1,7 @@
 ---
 - hosts: "{{ hostlist | default('all') }}"
   become: true
-  # Removal has one home, roles/host_baseline; software_remove_packages is retired.
+  # Removal has one home, roles/host_baseline.
   roles:
     - role: deploy_defaults
     - role: deepops_paths  # deepops_cache_dir, where vendor packages are copied

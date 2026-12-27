@@ -12,7 +12,7 @@ tigervnc_options_file: /etc/tigervnc/vncserver-config-mandatory
 tigervnc_defaults_file: /etc/tigervnc/vncserver-config-defaults
 # The units of the desktops declared.
 tigervnc_units: "{{ tigervnc_displays.values() | map('regex_replace', '^(.*)$', 'vncserver@:\\1.service') | list }}"
-# Every instance systemd has loaded or enabled on the host (tasks/instances.yml).
+# Every instance systemd has loaded or enabled on the host (tasks/undeclared.yml).
 tigervnc_units_found: >-
   {{ (tigervnc_loaded.stdout_lines | default([]) | map('split') | map('first')
       + tigervnc_enabled.files | default([]) | map(attribute='path') | map('basename'))

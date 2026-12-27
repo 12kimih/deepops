@@ -1,5 +1,5 @@
 ---
-# nv_peer_mem only applies on GPU nodes, and the role gates on GPU detection, so
+# nvidia-peermem only applies on GPU nodes, and the role gates on GPU detection, so
 # populate the gpus fact first (via the facts role) -- otherwise a standalone run
 # on a node that has never gathered ansible_facts.ansible_local.gpus errors out. Within
 # slurm-cluster.yml an earlier play already populates it; this makes the playbook

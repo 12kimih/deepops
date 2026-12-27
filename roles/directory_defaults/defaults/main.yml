@@ -61,7 +61,7 @@ docker_socket_group_create_local: true
 # Docker socket's group. Moving a host's accounts to the directory never takes these
 # away (playbooks/utilities/retire-local-accounts.yml): without the local entry
 # docker.socket fails at boot, and on the LDAP server itself the directory is not up yet
-# at all (master, 2026-11-23).
+# at all (2026-11-23).
 directory_local_groups: >-
   {{ [docker_socket_group] if docker_socket_group | length > 0 and docker_socket_group_create_local | bool
      else [] }}

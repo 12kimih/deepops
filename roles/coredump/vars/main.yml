@@ -38,7 +38,7 @@ coredump_core_pattern_without: >-
 # apport's own drop-in (its package's, under /usr/lib) chains apport-coredump-hook@ to every
 # systemd-coredump run (OnSuccess=), which writes an apport report to /var/crash: a
 # second crash handler behind this one, whose failures on users' programs each left a
-# failed unit and an alert (gpu2, gpu4, 2026-11-23/24). A drop-in of the same name in
+# failed unit and an alert (2026-11-23). A drop-in of the same name in
 # /etc, linked to /dev/null, keeps systemd from applying it (systemd.unit(5)); the
 # package's file stays as shipped.
 coredump_apport_hook_dropin: /etc/systemd/system/systemd-coredump@.service.d/apport-coredump-hook.conf

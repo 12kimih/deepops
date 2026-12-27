@@ -1,11 +1,6 @@
 ---
-# In-tree NVIDIA data-center driver role.
-#
-# Installs the driver from the single official meta-package per OS, using the
-# open kernel modules by default. This replaces the nvidia.nvidia_driver Galaxy
-# role, whose per-package apt loop and mixed dkms + no-dkms package list produced
-# a non-functional driver (nvidia-smi could not communicate with the module) and
-# which had no open-module support on RHEL/Rocky.
+# The NVIDIA data-center driver, from the single official meta-package per OS, with
+# the open kernel modules by default.
 #
 # References (conformance/nvidia_driver.yml holds every document read):
 #   Open vs proprietary modules (the open ones run Turing and newer; from 615 they are
