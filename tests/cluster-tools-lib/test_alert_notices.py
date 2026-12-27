@@ -21,8 +21,8 @@ NOW = 1_800_000_000.0
 
 def notice(title, text, name="", **extra):
     """An attachment as Alertmanager's notice carries it (roles/alertmanager): the alert NAME
-    in its footer; without one, a notice from before the footer held it."""
-    footer = f"{alerts.FOOTER}: {name}" if name else alerts.FOOTER
+    in its footer, or the word its title begins with."""
+    footer = f"{alerts.FOOTER}: {name or title.split(': ')[-1].split()[0]}"
     return [{"id": 1, "color": "danger", "title": title, "text": text, "footer": footer,
              "fallback": title, "mrkdwn_in": ["text"], **extra}]  # fmt: skip
 
@@ -250,7 +250,8 @@ class Closing(unittest.TestCase):
 
     def test_a_notice_is_told_by_its_footer_whoever_posted_it(self):
         for footer, says in (
-            ("Alertmanager", True),
+            ("Alertmanager: HostDown", True),
+            ("Alertmanager", False),
             ("Alertmanager: X", True),
             ("Alertmanagers", False),
             ("", False),

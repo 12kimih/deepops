@@ -114,12 +114,8 @@ ASSIGNED = ("id",)
 
 def alert_name(attachment):
     """The alert the ATTACHMENT of a notice is about, by its footer; None for any other
-    attachment. A notice from before 2026-12-26 has the footer alone and its alert's name
-    first in its title."""
+    attachment."""
     footer = attachment.get("footer") or ""
-    if footer == FOOTER:
-        found = OPEN_TITLE.match(attachment.get("title") or "")
-        return attachment["title"][found.end() :].split()[0] if found else ""
     return footer[len(FOOTER) + 2 :] if footer.startswith(f"{FOOTER}: ") else None
 
 

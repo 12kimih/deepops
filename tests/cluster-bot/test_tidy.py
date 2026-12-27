@@ -79,8 +79,8 @@ class Tidy(unittest.TestCase):
         self.slack = FakeChannel()
         s = self.slack
         self.webhook = alert(s)
-        self.webhook_old = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager")
-        self.bot_alert = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager",
+        self.webhook_old = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager: NodeDown")
+        self.bot_alert = alert(s, title=":red_circle: Critical: NodeDown", footer="Alertmanager: NodeDown",
                                bot=FakeChannel.BOT)  # fmt: skip
         self.old = old_look(s)
         self.enterContext(mock.patch.object(tidy, "RULES", (OLD_LOOK, *tidy.RULES)))
@@ -285,12 +285,12 @@ class AlertRepeats(unittest.TestCase):
     def say(self, n, text, **extra):
         """An alert notice of N hosts in the group's thread, as Alertmanager posts it."""
         attachments = [{"title": f":red_circle: Critical: HostDown ({n})", "text": text,
-                        "footer": "Alertmanager", "color": "danger"}]  # fmt: skip
+                        "footer": "Alertmanager: HostDown", "color": "danger"}]  # fmt: skip
         return self.slack.add("", ALERTS, thread_ts=self.group, attachments=attachments, **extra)
 
     def setUp(self):
         s = self.slack = FakeChannel()
-        self.group = alert(s, title=":white_check_mark: Resolved: HostDown (2)", footer="Alertmanager",
+        self.group = alert(s, title=":white_check_mark: Resolved: HostDown (2)", footer="Alertmanager: HostDown",
                            bot=FakeChannel.BOT)  # fmt: skip
         two, one = "<!subteam^S1> n1 down\nn2 down", "<!subteam^S1> n1 down"
         first = {"event_type": "cluster_record", "event_payload": {"key": f"alert-first {self.group}"}}

@@ -14,7 +14,7 @@ INFO = ":large_blue_circle: Notice: {}"
 SIGINT, SIGTERM = 2, 15
 
 
-def notice(title, ago=600, text="<!subteam^S1> *n1 is down* (since 07:00)", footer="Alertmanager", **more):
+def notice(title, ago=600, text="<!subteam^S1> *n1 is down* (since 07:00)", footer="", **more):
     """An alert group's message as Alertmanager posts it."""
     attachment = {
         "color": "danger",
@@ -22,7 +22,7 @@ def notice(title, ago=600, text="<!subteam^S1> *n1 is down* (since 07:00)", foot
         "title_link": "https://am.example.org/#/alerts",
         "text": text,
         "fallback": title,
-        "footer": footer,
+        "footer": footer if footer != "" else f"Alertmanager: {title.split(': ')[-1].split(' ')[0]}",
         "mrkdwn_in": ["text"],
     }
     return message(
@@ -118,7 +118,7 @@ def first_notices(add):
             )
         ],
     )
-    footers = ("Alertmanager: HostDown", "Alertmanager: ", "Alertmanager:HostDown", "Alertmanagers", "alertmanager: x", None)  # fmt: skip
+    footers = ("Alertmanager", "Alertmanager: HostDown", "Alertmanager: ", "Alertmanager:HostDown", "Alertmanagers", "alertmanager: x", None)  # fmt: skip
     add(
         "footers of every form",
         [notice(INFO.format("a host is down"), 100 + i, footer=f, **channel) for i, f in enumerate(footers)],
@@ -129,7 +129,7 @@ def first_notices(add):
         50,
         attachments=[
             {
-                "footer": "Alertmanager",
+                "footer": "Alertmanager: HostDown",
                 "pretext": "<!channel>",
                 "fields": fields,
                 "actions": [{"type": "button", "text": "Silence"}],
@@ -383,4 +383,5 @@ BREAKS = [
     ("alert_notices", 'WHERE = ("node", "target",', 'WHERE = ("target", "node",'),
     ("alert_notices", "next(filter(None, titles), None)", "next(titles, None)"),
     ("alert_notices", "if found and alert_name(a):", "if found:"),
+    ("alert_notices", 'if footer.startswith(f"{FOOTER}: ") else None', 'if footer.startswith(FOOTER) else None'),
 ]  # fmt: skip

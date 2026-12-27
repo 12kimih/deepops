@@ -159,7 +159,7 @@ pub(super) fn open_card(groups: &[Group], site: &Site) -> Page {
 }
 
 /// A title that says its alert is open: how bad it is, and what is wrong.
-pub(super) fn open_title(title: &str) -> Option<(Severity, &str)> {
+fn open_title(title: &str) -> Option<(Severity, &str)> {
     Severity::ALL.into_iter().find_map(|severity| {
         let rest = title.strip_prefix(severity.mark())?.strip_prefix(' ')?;
         let rest = rest.strip_prefix(severity.word())?.strip_prefix(": ")?;

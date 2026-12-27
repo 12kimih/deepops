@@ -214,9 +214,13 @@ class Shapes(unittest.TestCase):
         for channel in ("#admin", "CADMIN"):
             ch, called = FakeChannel(), {"chat.postMessage", "chat.update"}  # Alertmanager's own
             ts = ch.add(
-                "", attachments=[{"title": "Critical: X", "text": "*x*", "footer": alert_notices.FOOTER}]
+                "",
+                attachments=[{"title": "Critical: X", "text": "*x*", "footer": f"{alert_notices.FOOTER}: X"}],
             )
-            ch.add("", attachments=[{"title": "Warning: Y", "text": "*y*", "footer": alert_notices.FOOTER}])
+            ch.add(
+                "",
+                attachments=[{"title": "Warning: Y", "text": "*y*", "footer": f"{alert_notices.FOOTER}: X"}],
+            )
             ch.at(ts)["reply_count"] = 1
             slack, call, send = poster(ch), ch.call, ch.wire
 

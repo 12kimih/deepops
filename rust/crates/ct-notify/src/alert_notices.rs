@@ -23,11 +23,10 @@ use ct_site::config::{self, Error as ConfigError, Keys, Kind};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK, UNKNOWN, reason};
 use ct_sys::{output, signals, time};
 use ct_text::Json;
-use ct_text::chars::is_space;
 use ct_text::json::Map;
 use ct_text::text::strip;
 
-use self::open::{Group, Said, closed, open_card, open_title, says_open};
+use self::open::{Group, Said, closed, open_card, says_open};
 use crate::alertmanager::{self, Alertmanager, Place};
 use crate::rich;
 use crate::slack::{Error, Keep, Message, Own, Record, Reply, Setup, Slack, seconds, unmentioning};
@@ -35,7 +34,7 @@ use crate::slack::{Error, Keep, Message, Own, Record, Reply, Setup, Slack, secon
 const USAGE: &str = "usage: alert-notices CONFIG.json [once]";
 /// The footer Alertmanager's notices have, "Alertmanager: `NodeDown`": what tells its messages from
 /// the bot's own, and which alert each is about, as the title says it in plain words.
-const FOOTER: &str = "Alertmanager";
+const FOOTER: &str = "Alertmanager: ";
 /// How far back a round reads, in seconds: an older notice is long edited or kept.
 const WINDOW: f64 = 3600.0;
 /// How often a round runs: well within the soonest Alertmanager edits a group's message.
@@ -103,16 +102,9 @@ enum RoundError {
     Alertmanager(#[from] alertmanager::Error),
 }
 
-/// The alert an attachment of a notice is about, by its footer; None for any other attachment. A
-/// notice from before 2026-12-26 has the footer alone and its alert's name first in its title.
+/// The alert an attachment of a notice is about, by its footer; None for any other attachment.
 fn alert_name(attachment: &Json) -> Option<&str> {
-    let named = attachment.get("footer").text().strip_prefix(FOOTER)?;
-    if named.is_empty() {
-        let said = open_title(attachment.get("title").text());
-        let name = said.and_then(|(_, said)| said.split(is_space).next());
-        return Some(name.unwrap_or_default());
-    }
-    named.strip_prefix(": ")
+    attachment.get("footer").text().strip_prefix(FOOTER)
 }
 
 /// Whether a message is a notice of Alertmanager's through the bot's token, or a copy of one.
@@ -368,7 +360,7 @@ mod tests {
         let attachment = object([
             ("title", title.into()),
             ("text", text.into()),
-            ("footer", FOOTER.into()),
+            ("footer", format!("{FOOTER}HostDown").into()),
         ]);
         let payload = object([("key", key.map(str::to_owned).into())]);
         let mark = object([
