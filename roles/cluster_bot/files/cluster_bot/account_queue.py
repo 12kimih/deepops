@@ -14,7 +14,8 @@ restricted way in every client of the bot's host has (cluster_tools.bot_serve).
 
 A request's way (STEPS): approved -> applying -> done | failed. One that removes files is
 held in between, until the day the provisioning machine sets: approved -> applying -> held
--> removing -> done | failed. It may be stopped while approved or held, never once files
+-> removing -> done | failed. The provisioning machine may refuse one at any step
+(failed, with why). It may be stopped while approved or held, never once files
 are being removed: "removing" is refused after a stop and a stop after "removing", both
 under the document's one lock, so of the two only one happens.
 
@@ -32,9 +33,9 @@ from . import account_form
 
 # {state: the states that may follow it}.
 STEPS = {
-    "approved": ("applying", "stopped"),
+    "approved": ("applying", "failed", "stopped"),
     "applying": ("held", "done", "failed"),
-    "held": ("removing", "stopped"),
+    "held": ("removing", "failed", "stopped"),
     "removing": ("done", "failed"),
     "done": (), "failed": (), "stopped": (),
 }  # fmt: skip
