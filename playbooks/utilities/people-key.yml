@@ -1,0 +1,32 @@
+---
+# Put a new person's SSH public key into their home, so their first login needs no password.
+# Only where they have no key yet (~/.ssh/authorized_keys absent or empty): whoever has one
+# keeps it, whatever was asked. Written as the person, never as root: a link in a home leads
+# nowhere they could not write themselves, and a home on NFS takes it from any host. The end
+# of scripts/deepops/people.py add --key, and by hand:
+#
+#   ansible-playbook -K playbooks/utilities/people-key.yml -e people_key_login=<login> -e "people_key='ssh-ed25519 AAAA... laptop'"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  gather_facts: false
+  roles:
+    - role: deploy_defaults
+    - role: people_defaults
+  tasks:
+    - name: Require one active person and one key of a line, without options
+      ansible.builtin.assert:
+        that:
+          - people_key_login in people | people_active
+          - people_key is match('(sk-)?(ssh|ecdsa)-[a-z0-9@.-]+ [A-Za-z0-9+/]+=*( [^\n]*)?$')
+        fail_msg: "people_key_login: someone active in the roster; people_key: one line of a .pub file."
+        quiet: true
+      run_once: true
+
+    - name: Write their first key
+      change_command:
+        argv: "{{ _as_them + ['umask 077; mkdir -p \"$1/.ssh\" && printf \"%s\\n\" \"$2\" > \"$1/.ssh/authorized_keys\"', 'sh', _home, people_key] }}"
+        unless: "{{ _as_them + ['test -s \"$1/.ssh/authorized_keys\"', 'sh', _home] }}"
+      vars:
+        _as_them: [runuser, -u, "{{ people_key_login }}", --, sh, -c]
+        _home: "{{ people_home_root }}/{{ people_key_login }}"
+      when: people_key_login not in people | people_elsewhere(inventory_hostname, groups['all'])

@@ -67,7 +67,7 @@ class Round(unittest.TestCase):
     def test_a_join_is_the_command_an_administrator_would_type(self):
         self.put(JOIN)
         self.assertEqual(self.applier.round(), 0)
-        self.assertEqual(self.ran, ["people.py add ann '--name=Ann Lee' --hosts=h1 --apply"])
+        self.assertEqual(self.ran, [f"people.py add ann '--name=Ann Lee' '--key={KEY}' --hosts=h1 --apply"])
         self.assertEqual(self.state(), ("done", ""))
         self.assertNotIn("hunter2", str(self.said) + (self.dir / "queue.json").read_text())
 
@@ -76,7 +76,7 @@ class Round(unittest.TestCase):
         self.queue.report(A, "applying")
         (self.dir / "people.yml").write_text(ROSTER + "  ann: {uid: 1004}\n")
         self.applier.round()
-        self.assertEqual(self.ran, ["people.py apply ann"])
+        self.assertEqual(self.ran, [f"people.py apply ann '--key={KEY}'"])
         self.assertEqual(self.state()[0], "done")
 
     def test_nothing_the_bots_host_says_is_taken_unread(self):

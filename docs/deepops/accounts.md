@@ -54,7 +54,9 @@ It does the whole task ([roster_apply.py](../../scripts/deepops/roster_apply.py)
    component that reads it), the packages it needs first;
 4. asks every host for the account, its directories and its Slurm associations
    (`playbooks/utilities/people-check.yml`);
-5. makes a new person's first password and shows it once (`directory-password --first`).
+5. makes a new person's first password and shows it once (`directory-password --first`), or
+   with `--key '<their .pub line>'` puts their SSH public key into their home
+   (`playbooks/utilities/people-key.yml`) and makes none.
 
 A step that fails stops it, says why and leaves what was done. `people.py apply <login>`
 finishes it: every step may run again, and a password someone has is never replaced.

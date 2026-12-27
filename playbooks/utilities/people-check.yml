@@ -17,6 +17,8 @@
     people_check_logins: ""
     _people_checked: >-
       {{ (people_check_logins | split(',') | map('trim') | select | list) or (people | people_active | list) }}
+    # Of them, those who use this host (their `hosts`): the others have nothing here.
+    _people_checked_here: "{{ _people_checked | difference(people | people_elsewhere(inventory_hostname, groups['all'])) }}"
   tasks:
     # A login the roster has not, or that may not log in, fails: nothing says they are ready.
     - name: Check the roster has them
@@ -32,7 +34,7 @@
     - name: Read their account
       ansible.builtin.command:
         argv: [getent, passwd, "{{ item }}"]
-      loop: "{{ _people_checked }}"
+      loop: "{{ _people_checked_here }}"
       register: people_check_accounts
       changed_when: false
       check_mode: false  # read-only
@@ -52,7 +54,7 @@
         path: "{{ item.1 }}/{{ item.0 }}"
         get_checksum: false
         get_mime: false
-      loop: "{{ _people_checked | product([people_home_root] + (people_data_dirs | list)) | list }}"
+      loop: "{{ _people_checked_here | product([people_home_root] + (people_data_dirs | list)) | list }}"
       register: people_check_dirs
 
     # Asked once a cluster, of the controller that keeps its accounting.
@@ -69,7 +71,7 @@
       ansible.builtin.assert:
         that: _missing | length == 0
         fail_msg: "Missing on {{ inventory_hostname }}: {{ _missing | join('; ') }}."
-        success_msg: "{{ _people_checked | join(', ') }}: everything is here."
+        success_msg: "{{ _people_checked_here | join(', ') or 'No one of them uses this host' }}: everything is here."
       vars:
         _accounts: >-
           {{ people_check_accounts.results | rejectattr('rc', 'equalto', 0) | map(attribute='item')

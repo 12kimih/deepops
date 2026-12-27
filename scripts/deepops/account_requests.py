@@ -142,12 +142,13 @@ class Applier:
     def join(self, form):
         kind = self.s["members"].get(form.get("member")) or {}
         account = form.get("account") or kind.get("account")
-        words = [f"--name={form['name']}"]
+        key = f"--key={form['key']}"
+        words = [f"--name={form['name']}", key]
         words += [f"--slack={form['slack']}"] if form.get("slack") else []
         words += [f"--account={account}"] if account else []
         words += [f"--hosts={','.join(kind['hosts'])}"] if kind.get("hosts") else []
         if form["login"] in self.roster():  # an earlier round got as far as the roster
-            self._command("people.py apply", "scripts/deepops/people.py", "apply", form["login"])
+            self._command("people.py apply", "scripts/deepops/people.py", "apply", form["login"], key)
         else:
             self.people("add", form["login"], *words)
 

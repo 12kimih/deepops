@@ -1,6 +1,7 @@
 """people.py --apply (scripts/deepops/roster_apply.py): one edit committed, pushed, brought
 into the clone deploys run from, deployed and checked; one that stopped is finished."""
 
+import json
 import contextlib
 import importlib.util
 import io
@@ -13,6 +14,9 @@ import types
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import jinja2.nativetypes
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -175,6 +179,7 @@ class Publish(Site):
 
 class Finish(Site):
     STEPS = ("sync.py", "deploy.py", "people-check.yml", "directory-password")
+    KEYED = ("sync.py", "deploy.py", "people-check.yml", "people-key.yml")
 
     def run_finish(self, codes, **kw):
         """finish() with each program's exit status from CODES ({name in its argv: [status, ...]})."""
@@ -182,7 +187,7 @@ class Finish(Site):
 
         def call(argv, **_):
             text = " ".join(map(str, argv))
-            name = next(n for n in self.STEPS if f"/{n}" in text)
+            name = next(n for n in {*self.STEPS, *self.KEYED} if f"/{n}" in text)
             ran.append(text)
             left = codes.get(name) or [0]
             return types.SimpleNamespace(returncode=left.pop(0) if len(left) > 1 else left[0])
@@ -191,7 +196,7 @@ class Finish(Site):
         program.write_text("")
         with mock.patch.object(ra.move_config, "__defaults__", (said.append, call, lambda s: None)), \
                 mock.patch.object(ra.run_deploy, "__defaults__", (call,)), \
-                mock.patch.object(ra.run_check, "__defaults__", (call,)), \
+                mock.patch.object(ra.run_playbook, "__defaults__", (call,)), \
                 mock.patch.object(ra.first_password, "__defaults__", (said.append, call)), \
                 mock.patch.object(ra.deploy, "become_password", lambda prompt: ""):  # fmt: skip
             status = ra.finish(self.config, "amy", None, password_command=str(program), say=said.append, **kw)
@@ -223,6 +228,37 @@ class Finish(Site):
                 self.assertEqual((status, len(ran)), (1, steps))
                 self.assertIn("people.py apply amy", said)
                 self.assertNotIn("ready", said)
+
+    def test_a_key_goes_into_the_home_in_place_of_a_password(self):
+        key = 'ssh-ed25519 AAAA amy\'s "laptop"'
+        status, ran, said = self.run_finish({}, key=key)
+        self.assertEqual(status, 0, said)
+        order = [next(n for n in self.KEYED if f"/{n}" in r) for r in ran]
+        self.assertEqual(order, list(self.KEYED))
+        variables = json.loads(ran[3][ran[3].index("{") :])
+        self.assertEqual(variables, {"people_key_login": "amy", "people_key": key})
+        self.assertIn("No password was made", said)
+
+    def test_the_key_playbook_leaves_a_key_someone_has(self):
+        """Its two shell scripts, run on a home of our own (not as root, nor as someone else)."""
+        play = yaml.safe_load((ROOT / "playbooks/utilities/people-key.yml").read_text())[0]
+        task = next(t for t in play["tasks"] if "change_command" in t)["change_command"]
+        home = self.d / "home"
+        home.mkdir()
+        key = "ssh-ed25519 AAAA it's $(id) 100%"
+
+        def words(expression):
+            env = jinja2.nativetypes.NativeEnvironment()
+            return env.from_string(expression).render(_as_them=["sh", "-c"], _home=str(home), people_key=key)
+
+        self.assertNotEqual(subprocess.run(words(task["unless"]), check=False).returncode, 0)
+        subprocess.run(words(task["argv"]), check=True)
+        written = home / ".ssh" / "authorized_keys"
+        self.assertEqual(written.read_text(), key + "\n")
+        self.assertEqual(
+            (written.stat().st_mode & 0o777, written.parent.stat().st_mode & 0o777), (0o600, 0o700)
+        )
+        self.assertEqual(subprocess.run(words(task["unless"]), check=False).returncode, 0)
 
     def test_someone_who_goes_is_deployed_and_given_nothing(self):
         status, ran, said = self.run_finish({}, active=lambda: False)

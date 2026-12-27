@@ -14,6 +14,7 @@ an account brings no newer deepops onto the hosts with it.
 """
 
 import contextlib
+import json
 import os
 import pwd
 import shutil
@@ -32,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ROSTER = "people.yml"
 ROSTER_PLAYBOOK = "roster"
 CHECK = "playbooks/utilities/people-check.yml"
+KEY = "playbooks/utilities/people-key.yml"
 PUSHES = 3  # times an edit is made again on what someone else pushed meanwhile
 BUSY_WAIT = 30  # seconds between two tries to move the config under a running deploy
 
@@ -150,16 +152,17 @@ def run_deploy(names, password, call=subprocess.run):
         raise Stopped("the deploy did not finish")
 
 
-def run_check(login, password, call=subprocess.run):
+def run_playbook(playbook, variables, password, why, call=subprocess.run):
+    """PLAYBOOK with VARIABLES ({name: text}); Stopped with WHY when it fails."""
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
-    argv = [tool, CHECK, "-e", f"people_check_logins={login}"]
+    argv = [tool, playbook, "-e", json.dumps(variables)]
     if password:
         argv[1:1] = ["--become-password-file", "-"]
     done = call(
         argv, cwd=ROOT, input=f"{password}\n" if password else "", text=True, env=deploy.environment()
     )
     if done.returncode != 0:
-        raise Stopped(f"{login} does not have everything yet: see the failed checks above")
+        raise Stopped(why)
 
 
 def first_password(command, login, say=print, call=subprocess.run):
@@ -173,10 +176,11 @@ def first_password(command, login, say=print, call=subprocess.run):
         raise Stopped("the first password was not made")
 
 
-def finish(config, login, commit=None, active=lambda: True, password_command=None, say=print):
-    """Every step after the push, for LOGIN (ACTIVE(): they may log in, asked once
-    the config is here), whose first
-    password PASSWORD_COMMAND makes (None: no directory of deepops' own)."""
+def finish(config, login, commit=None, active=lambda: True, password_command=None, say=print, key=None):
+    """Every step after the push, for LOGIN (ACTIVE(): they may log in, asked once the
+    config is here), whose first password PASSWORD_COMMAND makes (None: no directory of
+    deepops' own). With KEY, their SSH public key, they log in by that: it goes into their
+    home, and no password is made."""
     try:
         move_config(config, commit, say)
         names = playbooks_of(config, commit)
@@ -184,8 +188,16 @@ def finish(config, login, commit=None, active=lambda: True, password_command=Non
         run_deploy(names, password)
         stays = active()
         if stays:
-            run_check(login, password)
-            if password_command:
+            run_playbook(CHECK, {"people_check_logins": login}, password,
+                         f"{login} does not have everything yet: see the failed checks above")  # fmt: skip
+            if key:
+                run_playbook(KEY, {"people_key_login": login, "people_key": key}, password,
+                             f"{login}'s SSH key was not written")  # fmt: skip
+                if password_command:
+                    say(
+                        f"No password was made; if they ask for one: sudo {Path(password_command).name} --first {login}"
+                    )
+            elif password_command:
                 first_password(password_command, login, say)
     except (Stopped, KeyboardInterrupt) as why:
         say(f"\nstopped: {str(why) or 'interrupted'}")

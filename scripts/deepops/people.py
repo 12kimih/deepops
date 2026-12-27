@@ -470,7 +470,7 @@ def cmd_apply(args):
 
 def finish(args, config, commit):
     status = roster_apply.finish(config, args.login, commit, lambda: may_log_in(config, args.login),
-                                 password_command(config))  # fmt: skip
+                                 password_command(config), key=getattr(args, "key", None))  # fmt: skip
     if status == 0:
         for line in args.then:
             print(line)
@@ -581,6 +581,10 @@ def build_parser():
         p.set_defaults(message=lambda args: f"feat(people): {message(args)}")
         return p
 
+    def takes_key(p):
+        p.add_argument("--key", metavar="LINE", help="a new person's SSH public key (a line of their .pub file): with"
+                       " --apply it goes into their home, in place of a first password")  # fmt: skip
+
     p = sub.add_parser("check", help="check rosters (default: config.example's and config's)",
                        description="Check each roster with the deploy's rules; exit 1 on any problem.")  # fmt: skip
     p.add_argument("files", nargs="*", type=Path)
@@ -602,6 +606,7 @@ def build_parser():
     p.add_argument("--set", action="append", default=[], type=key_value, metavar="KEY=VALUE",
                    help="a key of the roster's attributes (--set lab=a); needed where it declares the values")  # fmt: skip
 
+    takes_key(p)
     p.add_argument("--hosts", type=lambda text: [h for h in text.split(",") if h], default=[], metavar="HOST,...",
                    help="the only hosts they may use, by inventory name (a guest, an intern); default: every host")  # fmt: skip
 
@@ -658,7 +663,7 @@ def build_parser():
     q.add_argument("--path")
     quota("list", "every exception, the soonest to end first", cmd_quota_list, login=False)
 
-    command("apply", "finish an --apply that stopped: deploy and check what is pushed", cmd_apply)
+    takes_key(command("apply", "finish an --apply that stopped: deploy and check what is pushed", cmd_apply))
 
     d = people_defaults()
     p = sub.add_parser("import", help="draft a roster from a host's getent passwd and group",
