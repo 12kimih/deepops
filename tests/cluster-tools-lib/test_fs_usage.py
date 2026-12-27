@@ -310,6 +310,23 @@ class Program(unittest.TestCase):
         ends = re.findall(r"^fexit:filp_\w+\n\{.*?^\}", text, re.S | re.M)
         self.assertTrue(all("&& @start[tid, 4])" in e and "delete(@start[tid, 4])" in e for e in ends))
 
+    def test_each_call_is_counted_at_a_function_the_kernels_pass(self):
+        """A probe on a function its callers have folded in attaches and never fires: no stat,
+        splice or fdatasync was counted on any platform (2026-12-28)."""
+        text = re.sub(r"//.*", "", PROGRAM.read_text())
+        probed = set(re.findall(r"^f(?:entry|exit):(\w+)$", text, re.M))
+        self.assertLessEqual({"vfs_getattr_nosec", "splice_file_to_pipe", "splice_direct_to_actor"}, probed)
+        self.assertFalse({"vfs_getattr", "vfs_splice_read", "do_splice_read"} & probed)
+        for call in ("fsync", "fdatasync"):
+            for way in ("enter", "exit"):
+                self.assertRegex(text, rf"tracepoint:syscalls:sys_{way}_{call}\b")
+        # fsync(2) passes vfs_fsync_range inside: the one that ends first counts it, alone.
+        ends = re.findall(
+            r"^(?:fexit:vfs_fsync_range|tracepoint:syscalls:sys_exit_fsync,.*?)\n.*?^\}", text, re.S | re.M
+        )
+        self.assertEqual(len(ends), 2)
+        self.assertTrue(all("@start[tid, 12])" in e and "delete(@start[tid, 12])" in e for e in ends))
+
     def test_a_directory_made_counts_whatever_vfs_mkdir_returns(self):
         # 0 or -errno; in 7.0 the new dentry (a kernel address, negative as an int64) or -errno.
         text = re.search(r"^fexit:vfs_mkdir\n\{.*?^\}", PROGRAM.read_text(), re.S | re.M)[0]

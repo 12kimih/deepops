@@ -17,17 +17,24 @@
 //   login's session: user.slice/user-<uid>.slice/session-<n>.scope), or the task's own
 //   cgroup where it is shallower: so a job's steps and tasks count as the job.
 // - The probes are the VFS functions every caller of an operation passes (fs/read_write.c,
-//   fs/open.c, fs/namei.c, fs/stat.c, fs/readdir.c, fs/sync.c, fs/attr.c, fs/splice.c):
-//   read(2), pread(2) and readv(2) through vfs_read and vfs_readv, a splice or sendfile
-//   from the file through vfs_splice_read, writes alike; every open through
+//   fs/open.c, fs/namei.c, fs/stat.c, fs/readdir.c, fs/sync.c, fs/attr.c, fs/splice.c),
+//   and pass in the kernels as built: a function its own source file calls may be folded
+//   into the caller, where a probe on it attaches and never fires (vfs_getattr under
+//   every stat, vfs_fsync_range under fdatasync). Each was counted under each call on
+//   the four kernels (conformance/fs_usage.yml).
+//   read(2), pread(2) and readv(2) through vfs_read and vfs_readv, writes alike; a splice
+//   from the file through splice_file_to_pipe, a sendfile through splice_direct_to_actor,
+//   one read each; every open through
 //   do_dentry_open (O_PATH, which touches no file, left out), the file created by it
 //   (FMODE_CREATED) as a create too; every close of a descriptor through filp_flush, and
 //   those of a process's files at exit and of dup2 through filp_close, which calls it: the
-//   inner of the two takes the start time, so such a close counts once; stat(2), fstat(2) and statx(2) through vfs_getattr;
+//   inner of the two takes the start time, so such a close counts once;
+//   stat(2), fstat(2) and statx(2) through vfs_getattr_nosec;
 //   getdents through iterate_dir; a path walk's dentry cache misses through
 //   __lookup_slow; mkdir, mknod, symlink, link; unlink and rmdir; rename; chmod, chown,
-//   utimes and truncate through notify_change; fsync, fdatasync and O_SYNC writes through
-//   vfs_fsync_range. Not seen: io_uring and AIO reads and writes, and pages read or
+//   utimes and truncate through notify_change; fsync and fdatasync from their system
+//   calls, O_SYNC writes through vfs_fsync_range, the inner of the two for some, which
+//   then counts it once, as for closes. Not seen: io_uring and AIO reads and writes, and pages read or
 //   written through mmap (no VFS call).
 // - Operations, the third key of @ops and the second of @ns: 1 read, 2 write, 3 open,
 //   4 close, 5 getattr, 6 readdir, 7 lookup, 8 create, 9 remove, 10 rename, 11 setattr,
@@ -97,7 +104,7 @@ fexit:vfs_readv
 	}
 }
 
-fentry:vfs_splice_read
+fentry:splice_file_to_pipe
 {
 	$m = args.in->f_inode->i_sb->s_magic;
 	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
@@ -105,7 +112,32 @@ fentry:vfs_splice_read
 	}
 }
 
-fexit:vfs_splice_read
+fexit:splice_file_to_pipe
+{
+	$m = args.in->f_inode->i_sb->s_magic;
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && @start[tid, 1]) {
+		$d = args.in->f_inode->i_sb->s_dev;
+		$cg = curtask->cgroups->dfl_cgrp;
+		$up = (int64)$cg->level - (int64)$1;
+		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		@ops[$cg->kn->id, $d, 1] = count();
+		if (retval > 0) {
+			@bytes[$cg->kn->id, $d, 1] = sum(retval);
+		}
+		@ns[$d, 1] = sum(nsecs - @start[tid, 1]);
+		delete(@start[tid, 1]);
+	}
+}
+
+fentry:splice_direct_to_actor
+{
+	$m = args.in->f_inode->i_sb->s_magic;
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+		@start[tid, 1] = nsecs;
+	}
+}
+
+fexit:splice_direct_to_actor
 {
 	$m = args.in->f_inode->i_sb->s_magic;
 	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && @start[tid, 1]) {
@@ -243,7 +275,7 @@ fexit:filp_flush
 	}
 }
 
-fentry:vfs_getattr
+fentry:vfs_getattr_nosec
 {
 	$m = args.path->dentry->d_sb->s_magic;
 	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
@@ -251,7 +283,7 @@ fentry:vfs_getattr
 	}
 }
 
-fexit:vfs_getattr
+fexit:vfs_getattr_nosec
 {
 	$m = args.path->dentry->d_sb->s_magic;
 	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && @start[tid, 5]) {
@@ -546,6 +578,38 @@ fexit:vfs_fsync_range
 	}
 }
 
+tracepoint:syscalls:sys_enter_fsync,
+tracepoint:syscalls:sys_enter_fdatasync
+{
+	$t = curtask->files->fdt;
+	if ((uint64)args.fd < (uint64)$t->max_fds) {
+		// The descriptor's entry in the table, by its address: bpftrace 0.20 takes no
+		// variable as an index.
+		$f = (struct file *)*(uint64 *)((uint64)$t->fd + (uint64)args.fd * 8);
+		$m = $f->f_inode->i_sb->s_magic;
+		if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+			@sync[tid] = $f->f_inode->i_sb->s_dev;
+			@start[tid, 12] = nsecs;
+		}
+	}
+}
+
+tracepoint:syscalls:sys_exit_fsync,
+tracepoint:syscalls:sys_exit_fdatasync
+/@sync[tid]/
+{
+	if (@start[tid, 12]) {
+		$d = @sync[tid];
+		$cg = curtask->cgroups->dfl_cgrp;
+		$up = (int64)$cg->level - (int64)$1;
+		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		@ops[$cg->kn->id, $d, 12] = count();
+		@ns[$d, 12] = sum(nsecs - @start[tid, 12]);
+		delete(@start[tid, 12]);
+	}
+	delete(@sync[tid]);
+}
+
 interval:s:30
 {
 	print(@ops);
@@ -557,4 +621,5 @@ interval:s:30
 END
 {
 	clear(@start);
+	clear(@sync);
 }
