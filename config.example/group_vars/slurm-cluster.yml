@@ -1111,5 +1111,6 @@ hpcsdk_install_in_path: false
 # A log server of the site's own:
 #rsyslog_client_tcp_host: logs.example.org  # example
 # Every host's lines searched in Grafana, by administrators alone (VictoriaLogs on the log
-# server, which must be in [slurm-metric] too). docs/slurm-cluster/log-search.md
+# server, which must be in [slurm-metric] too; without one, on each host that is a cluster
+# by itself, over its own lines). docs/slurm-cluster/log-search.md
 #slurm_enable_log_search: false

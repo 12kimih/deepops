@@ -8,6 +8,7 @@
   changed_when: false
   check_mode: false  # read-only
   failed_when: false
+  when: _log_search_others
 
 - name: Stop if the other hosts' lines would stay out
   ansible.builtin.assert:
@@ -16,6 +17,7 @@
       The log server's listener does not hand the other hosts' lines over
       ({{ rsyslog_server_calls_dir }}): run playbooks/generic/rsyslog-server.yml first.
     quiet: true
+  when: _log_search_others
 
 - name: Make this run's line
   ansible.builtin.set_fact:

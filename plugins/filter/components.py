@@ -23,6 +23,7 @@ deepops_components.<key>); role names its role directory where that differs.
 
 A rule holds when its switch is on and the host is in its group (only the group's first
 host with first: true; with first: cluster, the group's first host in each Slurm cluster;
+with first: lone, those of the group that are each a Slurm cluster by itself;
 with first: failover, those of the group the failover group lists, every one ready to take
 over a one-host service (its target runs on one at a time, roles/failover_lease), or the
 first without any; first in failover order, deepops_machines.FAILOVER,
@@ -156,8 +157,8 @@ def check(registry, roles=None):
         for i, rule in enumerate((c or {}).get("rules") or []):
             if not isinstance(rule, dict) or "switch" not in rule or not rule.get("group"):
                 problems.append(f"{name}.rules[{i}]: needs switch and group")
-            elif rule.get("first", False) not in (True, False, "cluster", "failover"):
-                problems.append(f"{name}.rules[{i}]: first is true, cluster or failover")
+            elif rule.get("first", False) not in (True, False, "cluster", "lone", "failover"):
+                problems.append(f"{name}.rules[{i}]: first is true, cluster, lone or failover")
         for need in (c or {}).get("needs") or []:
             if need not in registry:
                 problems.append(f"{name}.needs: unknown component {need}")
@@ -192,20 +193,22 @@ def component_role(registry, name):
 def first_hosts(members, first, clusters, where, groups=None):
     """Of MEMBERS (a group's machines in failover order), those a rule's FIRST keeps: all
     (none), the first (true), those the failover group of GROUPS lists, else the first
-    (failover), or the first in each of CLUSTERS (cluster), members of no cluster counting
-    as one more. Refused without CLUSTERS: a caller that forgets them would take the first
+    (failover), the first in each of CLUSTERS (cluster), members of no cluster counting
+    as one more, or those that are all of their cluster (lone). Refused without CLUSTERS: a caller that forgets them would take the first
     of the inventory for every cluster."""
     if not first:
         return members
     if first == "failover":
         listed = set((groups or {}).get(FAILOVER) or ())
         return [h for h in members if h in listed] or members[:1]
-    if first != "cluster":
+    if first not in ("cluster", "lone"):
         return members[:1]
     if clusters is None:
         from ansible.errors import AnsibleFilterError
 
-        raise AnsibleFilterError(f"{where}: a rule with first: cluster needs clusters (slurm_clusters)")
+        raise AnsibleFilterError(f"{where}: a rule with first: {first} needs clusters (slurm_clusters)")
+    if first == "lone":
+        return [h for h in members if [h] in [list(c) for c in clusters]]
     groups = [list(c) for c in clusters] + [[h for h in members if not any(h in c for c in clusters)]]
     return [h for c in groups for h in [m for m in members if m in c][:1]]
 

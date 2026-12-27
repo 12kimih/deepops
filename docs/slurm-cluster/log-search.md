@@ -31,10 +31,19 @@ rsyslog sends over VictoriaLogs' Elasticsearch bulk API (`omelasticsearch`, the 
 each batch, so one cut off by a restart is sent again, and it asks for a password. rsyslog's
 general HTTP output (`omhttp`) is packaged for neither Ubuntu nor Rocky Linux.
 
+### Hosts that are each a cluster by itself
+
+Where every Slurm host is a cluster of its own (its own `slurm_cluster_name`,
+[Multiple clusters](../deepops/multi-cluster.md)) and `slurm_enable_rsyslog_server` is off,
+each host searches its own lines: its rsyslog hands them to its own VictoriaLogs, which its
+own Grafana searches. No line leaves the host, nothing listens for others, and the files are
+the host's `/var/log` as before. With a log server on, the search is on that host alone.
+
 ## Turning it on
 
-It needs the log server (`slurm_enable_rsyslog_server`) and a Grafana on the same host
-(`slurm-master`'s first host in `slurm-metric`). In the site's `group_vars`:
+It needs a Grafana on the host it runs on (in `slurm-metric`), and there the log server
+(`slurm_enable_rsyslog_server`, on `slurm-master`'s first host) or a host that is a cluster
+by itself (above). In the site's `group_vars`:
 
 ```yaml
 slurm_enable_log_search: true
@@ -141,6 +150,9 @@ the kernel; 130 bytes each in the files) from 60 hosts, on 12 CPUs:
 
 A cluster that logs 30 million lines a day fills some 60 GiB in 90 days, within the
 default `log_search_max_disk` of 96 GiB; real lines vary more and may take twice as much.
+The first install stops on a disk with less free than `log_search_max_disk` and
+`log_search_min_free_disk` together, and says how much there is: lower
+`log_search_max_disk` for it.
 `log_search_memory` bounds VictoriaLogs' caches (4 GiB), of which a search may use half.
 
 ## Turning it off

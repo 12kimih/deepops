@@ -110,12 +110,14 @@ deepops_component_registry:
       # diskless one loses its own at each boot.
       - {switch: "{{ slurm_enable_rsyslog_client }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_rsyslog_client }}", group: k8s_cluster}
-  # The search over the log server's lines, on its host.
+  # The search over the log server's lines, on its host. Without a log server, on every
+  # host that is a Slurm cluster by itself, over its own lines: none leaves it.
   log_search:
     user: false
     rules:
       - {switch: "{{ slurm_enable_log_search and slurm_enable_rsyslog_server }}", group: slurm-master, first: true}
-    needs: [docker, rsyslog_server]
+      - {switch: "{{ slurm_enable_log_search and not slurm_enable_rsyslog_server }}", group: slurm-master, first: lone}
+    needs: [docker]
   # Removing it lifts every ban, and a site often installed it by hand before deepops
   # managed it: a switch left off never takes it away; deepops_component_removals does.
   fail2ban:

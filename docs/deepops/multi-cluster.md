@@ -158,7 +158,8 @@ What a cluster has once runs on its primary controller, the first of its `slurm-
 hosts (the group `slurm-primary`, `playbooks/slurm-cluster/slurm-primary.yml`): its package
 build into the repository its nodes share, its accounting cluster and associations, its
 validation, and the components whose rule says `first: cluster` (node recovery, rolling
-updates, the software tree). The QoS and accounts are the database's, one declaration for
+updates, the software tree). `first: lone` names each host that is a whole cluster by itself
+(the [log search](../slurm-cluster/log-search.md) without a log server). The QoS and accounts are the database's, one declaration for
 all (`slurm_accounting_file`); an upgrade stops every controller and the shared slurmdbd
 together. The energy ledger needs each cluster's own Prometheus (`monitoring_scope: host`):
 its readings carry no cluster.

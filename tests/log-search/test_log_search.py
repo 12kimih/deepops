@@ -39,7 +39,7 @@ def grafana(**more):
 class Component(unittest.TestCase):
     def desired(self, **switches):
         components = in_tree.load("plugins/filter/components.py")
-        v = {**role_variables("deploy_defaults"), **switches}
+        v = {**role_variables("deploy_defaults"), "slurm_clusters": [["m1", "m2", "n1"]], **switches}
         registry = render("{{ deepops_component_registry }}", v)
         groups = {
             "slurm-master": ["m1", "m2"],
@@ -47,7 +47,7 @@ class Component(unittest.TestCase):
             "all": ["m1", "m2", "n1"],
         }
         wanted = components.FilterModule().filters()["component_hosts"]
-        return wanted(registry, groups, "log_search", [], clusters=[groups["slurm-cluster"]])
+        return wanted(registry, groups, "log_search", [], clusters=v["slurm_clusters"])
 
     def test_it_is_off_until_a_site_turns_it_on(self):
         self.assertEqual(self.desired(), [])
@@ -55,6 +55,32 @@ class Component(unittest.TestCase):
     def test_it_is_on_the_log_servers_host_alone(self):
         self.assertEqual(self.desired(slurm_enable_log_search=True), ["m1"])
         self.assertEqual(self.desired(slurm_enable_log_search=True, slurm_enable_rsyslog_server=False), [])
+
+    def test_each_host_that_is_a_cluster_searches_its_own_lines(self):
+        alone = {"slurm_enable_log_search": True, "slurm_enable_rsyslog_server": False}
+        self.assertEqual(self.desired(slurm_clusters=[["m1"], ["m2"]], **alone), ["m1", "m2"])
+        self.assertEqual(self.desired(slurm_clusters=[["m1", "n1"], ["m2"]], **alone), ["m2"])
+        self.assertEqual(self.desired(slurm_clusters=[["m1"], ["m2"]], slurm_enable_log_search=True), ["m1"])
+
+    def test_only_a_log_server_takes_other_hosts_lines(self):
+        for server in ("present", "absent"):
+            with self.subTest(server=server):
+                v = {**role_variables("log_search"), "deepops_components": {"rsyslog_server": server},
+                     "ansible_facts": {"os_family": "Debian"}}  # fmt: skip
+                items = render("{{ log_search_items }}", v)
+                self.assertEqual(
+                    "file:/etc/rsyslog.d/deepops-remote.d/log-search.conf" in items, server == "present"
+                )
+
+    def test_a_disk_without_room_is_refused_at_the_first_install(self):
+        tasks = {t["name"]: t for t in load("roles/log_search/tasks/present.yml")}
+        refuse = tasks["Refuse an index its disk has no room for"]
+        that = refuse["assert"]["that"]
+        for blocks, fits in ((40 * 2**18, True), (39 * 2**18, False)):
+            with self.subTest(blocks=blocks):
+                v = {"log_search_max_disk": "24GiB", "log_search_min_free_disk": "16GiB",
+                     "log_search_disk": {"stdout": f"{blocks} 4096"}, **refuse["vars"]}  # fmt: skip
+                self.assertEqual(render("{{ %s }}" % that, v), fits)
 
     def test_the_deploy_installs_it_after_the_listener_and_removes_it_before(self):
         plays = [

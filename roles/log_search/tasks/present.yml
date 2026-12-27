@@ -14,9 +14,37 @@
   ansible.builtin.assert:
     that: deepops_components.grafana | default('absent') != 'absent'
     fail_msg: >-
-      The log server {{ inventory_hostname }} runs no Grafana, where administrators search
-      its lines: put it in slurm-metric, or set slurm_enable_log_search to false.
+      {{ inventory_hostname }} runs no Grafana, where administrators search its lines: put it in slurm-metric, or set slurm_enable_log_search to false.
     quiet: true
+
+# At the first install alone: later the index is part of what the disk holds, and
+# log_search_min_free_disk guards what is left.
+- name: Look for the index
+  ansible.builtin.stat:
+    path: "{{ log_search_data_dir }}"
+  register: log_search_index
+
+- name: Read what its disk has free
+  ansible.builtin.command:
+    argv: [stat, --file-system, --format, "%a %S", "{{ log_search_data_dir | dirname }}"]
+  register: log_search_disk
+  changed_when: false
+  check_mode: false  # read-only
+  when: not log_search_index.stat.exists
+
+- name: Refuse an index its disk has no room for
+  ansible.builtin.assert:
+    that: _log_search_free >= log_search_max_disk | size_bytes('victorialogs') + log_search_min_free_disk | size_bytes('victorialogs')
+    fail_msg: >-
+      The disk of {{ log_search_data_dir }} on {{ inventory_hostname }} has
+      {{ (_log_search_free / 1024**3) | round(1) }} GiB free: too little for an index of
+      log_search_max_disk ({{ log_search_max_disk }}) beside the {{ log_search_min_free_disk }}
+      that log_search_min_free_disk keeps. Lower log_search_max_disk (about 23 bytes a line:
+      docs/slurm-cluster/log-search.md, Sizing).
+    quiet: true
+  vars:
+    _log_search_free: "{{ log_search_disk.stdout.split() | first | int * log_search_disk.stdout.split() | last | int }}"
+  when: not log_search_index.stat.exists
 
 - name: Look for a restart an earlier run left undone
   ansible.builtin.include_role:

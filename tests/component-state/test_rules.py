@@ -424,8 +424,15 @@ class Desired(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "first: cluster needs clusters"):
             components.components_desired(reg, groups, "a")
         bad = {"once": {"rules": [{"switch": True, "group": "slurm-master", "first": "yes"}]}}
-        with self.assertRaisesRegex(Exception, "first is true, cluster or failover"):
+        with self.assertRaisesRegex(Exception, "first is true, cluster, lone or failover"):
             components.components_desired(bad, groups, "a", clusters=clusters)
+
+    def test_first_lone_is_each_host_that_is_a_slurm_cluster_by_itself(self):
+        groups = {"slurm-master": ["a", "b", "c", "x"]}
+        reg = {"own": {"rules": [{"switch": True, "group": "slurm-master", "first": "lone"}]}}
+        self.assertEqual(components.component_hosts(reg, groups, "own", clusters=[["a"], ["b", "c"]]), ["a"])
+        with self.assertRaisesRegex(Exception, "first: lone needs clusters"):
+            components.component_hosts(reg, groups, "own")
 
     def test_a_switch_is_read_as_ansibles_bool_filter_reads_it(self):
         # "y" is true to a module argument but coerced to false by the bool filter the

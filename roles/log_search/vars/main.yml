@@ -1,4 +1,7 @@
 ---
+# Whether other hosts' lines come here: this host is the log server (roles/rsyslog_server).
+# Else it searches its own alone.
+_log_search_others: "{{ deepops_components.rsyslog_server | default('absent') != 'absent' }}"
 # The feed, named once: the ruleset, action and queue in rsyslog, and the statement
 # through which roles/rsyslog_server hands over each line the other hosts send.
 _log_search_feed_file: /etc/rsyslog.d/00-deepops-log-search.conf
@@ -35,4 +38,6 @@ log_search_items: >-
      + _log_search_queue_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _log_search_queue_command, 'file:' ~ _log_search_queue_textfile,
         'file:' ~ _log_search_password_file, 'dir:' ~ log_search_config_dir,
-        'file:' ~ _log_search_feed_file, 'file:' ~ _log_search_call_file, 'dir:' ~ rsyslog_server_calls_dir] }}
+        'file:' ~ _log_search_feed_file]
+     + (['file:' ~ _log_search_call_file, 'dir:' ~ rsyslog_server_calls_dir]
+        if _log_search_others or log_search_state == 'absent' else []) }}

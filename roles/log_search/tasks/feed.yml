@@ -43,6 +43,7 @@
     owner: root
     group: root
     mode: "0755"
+  when: _log_search_others
 
 - name: Send the other hosts' lines too
   ansible.builtin.copy:
@@ -54,6 +55,7 @@
       # Managed by roles/log_search: read inside the log server's ruleset for the lines the
       # other hosts send (roles/rsyslog_server).
       call {{ _log_search_ruleset }}
+  when: _log_search_others
   notify: Restart rsyslog
 
 - name: Apply a changed configuration now
