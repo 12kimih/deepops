@@ -10,6 +10,10 @@ writing there what this checkout deploys (the expected component state), orders 
 as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 So is one that ran on not every host it was for (no play of it is for the others).
+With --previews on, what is behind is previewed first, eight at a time, and a playbook that
+has nothing to do on any of its hosts is recorded as deployed there, not run
+(deploy_previews.py). Until that is the default, a deploy of all that is behind says at its
+end what it would have spared.
 Where each host runs its own Prometheus, one that is off is said and left out, and the
 rest are deployed; run it again once it is back.
 Where Prometheus is not deployed yet (a new cluster), every component the deploy wants
@@ -56,11 +60,10 @@ Usage (from the deepops directory, as yourself):
 
 import argparse
 import base64
-import concurrent.futures
+import contextlib
 import datetime
 import difflib
 import getpass
-import io
 import json
 import os
 import re
@@ -77,6 +80,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import deploy_lock  # noqa: E402
+import deploy_previews  # noqa: E402
 import deploy_runs  # noqa: E402
 import deploy_stop  # noqa: E402
 import repo_files  # noqa: E402
@@ -191,15 +195,31 @@ def environment(**more):
     return {"DEEPOPS_RUN_WAIT": str(RUN_WAIT), **os.environ, **more}
 
 
-def run(playbook, hosts, password, check=False, out=None):
-    """Run PLAYBOOK on HOSTS (CHECK: a preview), its output passed on as it comes, or kept
-    in OUT (a binary file): (exit code, the hosts its PLAY RECAP names, that is the hosts
+# A preview gives way to what else this machine does: it may be a cluster's own controller.
+NICE = ["nice", "-n", "10"]
+
+
+def run(playbook, hosts, password, check=False, out=None, told=None):
+    """Run PLAYBOOK on HOSTS (CHECK: a preview): ansible_playbook(). TOLD: the file it says there
+    what a recap does not (plugins/callback/play_told.py), a preview its words for the record too."""
+    words = command(playbook, hosts, check)
+    if check and told:
+        words += ["-e", json.dumps({"component_record_previewed": True})]
+    return ansible_playbook(words, password, out, NICE if check else (), told)
+
+
+def ansible_playbook(words, password, out=None, under=(), told=None):
+    """Run ansible-playbook with WORDS (UNDER a command), its output passed on as it comes, or
+    kept in OUT (a binary file): (exit code, the hosts its PLAY RECAP names, that is the hosts
     some play of it ran on)."""
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
-    argv = [tool, *command(playbook, hosts, check)]
+    argv = [*under, tool, *words]
     if password:  # ansible-playbook refuses an empty password file
-        argv[1:1] = ["--become-password-file", "-"]  # -: standard input
-    env = environment(**({"ANSIBLE_FORCE_COLOR": "1"} if sys.stdout.isatty() else {}))
+        argv[len(under) + 1 : len(under) + 1] = ["--become-password-file", "-"]  # -: standard input
+    env = environment(
+        **({"ANSIBLE_FORCE_COLOR": "1"} if sys.stdout.isatty() else {}),
+        **({"DEEPOPS_TOLD": str(told)} if told else {}),
+    )
     reached = set()
     with subprocess.Popen(
         argv, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
@@ -278,41 +298,6 @@ def images_behind(samples):
     return {image: sorted(components) for image, components in sorted(out.items())}
 
 
-# Previews that run at once. Each asks mostly one session at a time of a host, over the one
-# connection the first run opened (ansible.cfg ControlPersist), and sshd gives a connection
-# ten (sshd_config(5) MaxSessions); ssh opens another connection for one more.
-PREVIEWS = 8
-
-
-def previews(runs, password, at_once=PREVIEWS, took=None):
-    """What run() gives for each of RUNS, previewed, in their order, each one's seconds
-    added to TOOK ([(playbook, seconds)]); its output is shown
-    whole when its turn comes. A preview changes nothing, so none needs another's end:
-    sixty-five in a row took an hour, four fifths of it waiting on a host (2026-12-26).
-    The first runs alone: it opens the connections, and one that finds a refused password
-    or no host ends the rest."""
-
-    def one(playbook, hosts, _):
-        out, started = io.BytesIO(), time.monotonic()
-        result = run(playbook, hosts, password, True, out)
-        if took is not None:
-            took.append((playbook, time.monotonic() - started))
-        return result, out.getvalue()
-
-    pool = concurrent.futures.ThreadPoolExecutor(at_once)
-    try:
-        started = [pool.submit(one, *r) for r in runs[:1]]
-        for i in range(len(runs)):
-            result, output = started[i].result()
-            sys.stdout.buffer.write(output)
-            sys.stdout.flush()
-            yield result
-            if i == 0:
-                started += [pool.submit(one, *r) for r in runs[1:]]
-    finally:
-        pool.shutdown(cancel_futures=True)
-
-
 class Ended(Exception):
     """This deploy ends before its next playbook; str() says why."""
 
@@ -334,7 +319,7 @@ def deploy(runs, password, first=(), run=run, say=print, turn=None):
     and they stay behind. One that failed and, after the checkouts moved, ran again on the
     same hosts and ended well has not failed."""
     failed, took, left, done = {}, [], list(runs), 0
-    while left:
+    while left or turn:  # a turn may still have something once nothing is left
         if turn:
             try:
                 left, first = turn(left, first)
@@ -396,6 +381,8 @@ class Checkouts:
         while self.held:
             os.close(self.held.pop())
 
+    close = release
+
     def turn(self):
         """Let a sync that waits move them, then hold them again."""
         deploy_lock.give_way(self.held, self.repos)
@@ -404,6 +391,44 @@ class Checkouts:
     def at(self):
         """{checkout: the commit it is at}."""
         return {r: sync.git(Path(r), "rev-parse", "HEAD").stdout.strip() for r in self.repos}
+
+
+class RunLock:
+    """The run lock of CLUSTER, held by this deploy itself from its first preview to its end
+    (deploy_lock.hold_run): what a preview found stays so. Its own runs are let through."""
+
+    def __init__(self, cluster, say=print):
+        self.cluster, self.say, self.held = cluster, say, []
+
+    def hold(self):
+        now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        holder = f"{getpass.getuser()}, pid {os.getpid()}, since {now}, from {ROOT}: {' '.join(sys.argv)}"
+        named = self.cluster if deploy_lock.SYSTEM_ID.fullmatch(self.cluster) else ""
+        held, by = deploy_lock.hold_run([str(CONFIG / "inventory")], named, holder, RUN_WAIT, self.say)
+        if by:
+            raise Ended(f"another run is still under way ({by})")
+        self.held = held
+        os.environ[deploy_lock.HOLDER] = holder
+
+    def close(self):
+        os.environ.pop(deploy_lock.HOLDER, None)
+        while self.held:
+            os.close(self.held.pop())
+
+
+def recording(password):
+    """RECORD of deploy_previews.Spared: the records in a directory written on their hosts."""
+
+    def record(hosts, directory):
+        words = [
+            "-l",
+            ",".join(hosts),
+            "-e",
+            json.dumps({"hostlist": ",".join(hosts), "record_dir": str(directory)}),
+        ]
+        return ansible_playbook([*words, deploy_previews.RECORD], password)[0]
+
+    return record
 
 
 class Unplanned(Exception):
@@ -417,24 +442,30 @@ class Turns:
     for with the source it was run with. The monitoring alone cannot say so: a record just
     written reaches it at the next scrape, and one that failed stays behind for good. LISTED
     (deploy_stop.py) says when to end; COMPONENTS ({playbook: names}, deploy_runs.noted's) is
-    kept with the plan."""
+    kept with the plan. SPARED (deploy_previews.py) leaves out what has nothing to do."""
 
     # After a plan that could not be made again, the old one goes on this many seconds before
     # the next try: each asks every host, and may take minutes.
     AGAIN = 600
 
-    def __init__(self, checkouts, plan, replan, listed, components, say=print, clock=time.monotonic):
+    def __init__(
+        self, checkouts, plan, replan, listed, components, say=print, clock=time.monotonic, spared=None
+    ):
         self.checkouts, self.plan, self.replan, self.listed = checkouts, plan, replan, listed
+        self.spared = spared
         self.components, self.say, self.clock = components, say, clock
         self.ran, self.not_before = {}, 0
 
     def __call__(self, left, first):
-        self.checkouts.turn()
-        if by := self.listed.asked():
-            raise Ended(f"ended here, as asked ({by})")
+        if left:  # after the last there is nothing a sync could change
+            self.checkouts.turn()
+            if by := self.listed.asked():
+                raise Ended(f"ended here, as asked ({by})")
         now = self.checkouts.at()
-        if now != self.plan["at"] and self.clock() >= self.not_before:
+        if left and now != self.plan["at"] and self.clock() >= self.not_before:
             left, first = self.again(left, first, now)
+        if self.spared:
+            left = self.spared(left, first, self.plan)
         if left:
             playbook, hosts, _ = left[0]
             known = now == self.plan["at"]
@@ -885,12 +916,13 @@ def gathered(args, say=print):
         behind, unreported, samples, asked = monitoring()
         notes = deploy_runs.unfinished(asked.cluster)
         left, again = run_again(notes, asked.state.playbooks, asked.state.holds, asked.unported)
-        behind = behind + left
+        behind = behind + [{**row, "unended": True} for row in left]
         for row in behind:
             row["source"] = asked.state.sources.get(row["host"], {}).get(row["component"])
         made = {
             "at": checkouts.at(), "limit": limit, "only": only, "skip": skip,
-            "behind": [{k: r.get(k) or "" for k in ("host", "component", "playbook", "source")} for r in behind],
+            "behind": [{k: r.get(k) or "" for k in ("host", "component", "playbook", "source", "unended")}
+                       for r in behind],
             "ranks": order(behind=[r.get("playbook") for r in behind], records_first=bool(unreported)),
             "first": component_playbooks.movers()[:1], "hosts": asked.hosts,
         }  # fmt: skip
@@ -931,6 +963,11 @@ def main(argv):
     parser.add_argument(
         "--check", action="store_true", help="preview each run (--check --diff), change nothing"
     )
+    parser.add_argument(
+        "--previews", choices=deploy_previews.MODES,
+        help="on: a playbook whose preview has nothing to do is recorded, not run; tell: all run, and the end "
+        f"says what that would have spared; off (default: {deploy_previews.MODE}, for a deploy of all that is behind)",
+    )  # fmt: skip
     parser.add_argument("-l", "--limit", help="these hosts alone (comma-separated)")
     parser.add_argument("--only", help="these playbooks alone, by name (nhc,coredump)")
     parser.add_argument("--skip", help="not these playbooks")
@@ -1006,10 +1043,10 @@ def main(argv):
     if args.list or not runs:
         return 0
     password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
-    started = time.time()
+    started, closing = time.time(), []
     if args.check:
         took = []
-        ran = previews(runs, password, took=took)
+        ran = deploy_previews.previews(run, runs, password, took=took)
         done = deploy(runs, password, first=made["first"], run=lambda *_: next(ran))._replace(took=took)
         ran.close()
     else:
@@ -1017,20 +1054,26 @@ def main(argv):
         if why:
             print(f"a run that fails here is run again by this account's next deploy alone: {why}")
         components = {playbook: names for playbook, _, names in runs}
-        noted = deploy_runs.noted(run, asked.cluster, components)
-        checkouts = Checkouts()
-        try:
-            with deploy_stop.Listed() as listed:
-                turns = Turns(checkouts, made, lambda: planned_again(args), listed, components)
-                done = deploy(runs, password, first=made["first"], run=noted, turn=turns)
-        finally:
-            checkouts.release()
+        checkouts, lock = Checkouts(), RunLock(asked.cluster)
+        mode = args.previews or ("off" if chosen else deploy_previews.MODE)
+        with (
+            contextlib.closing(lock),
+            contextlib.closing(checkouts),
+            deploy_stop.Listed() as listed,
+            deploy_previews.Spared(
+                mode, run, recording(password), lock.hold, deploy_previews.Notes(asked.cluster), password
+            ) as spared,
+        ):
+            noted = deploy_runs.noted(spared.ran, asked.cluster, components)
+            turns = Turns(checkouts, made, lambda: planned_again(args), listed, components, spared=spared)
+            done = deploy(runs, password, first=made["first"], run=noted, turn=turns)
+            closing = spared.closing()
     failed, tried = done.failed, {playbook for playbook, _ in done.took}
     well = len(tried - {playbook for playbook, _ in failed})
     print(
         f"\n{well} of {len(tried) + len(done.left)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min, each one's minutes, the slowest first:"
     )
-    for line in times(done.took):
+    for line in [*times(done.took), *closing]:
         print(line)
     for playbook, why in failed:
         print(f"  {why}: {playbook}")

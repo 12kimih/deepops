@@ -54,7 +54,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(cfg["defaults"]["callback_plugins"], "./plugins/callback")
         self.assertEqual(
             sorted(p.name for p in tracked("plugins/callback/*")),
-            ["ara_default.py", "become_check.py", "run_lock.py"],
+            ["ara_default.py", "become_check.py", "play_told.py", "run_lock.py"],
         )
 
     def test_quoted_settings_match_ansible_cfg(self):

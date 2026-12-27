@@ -179,18 +179,42 @@ def _block(path, holder, seconds):
     return fd
 
 
+# What a caller of several runs, which holds the run lock itself, tells them (hold_run).
+HOLDER = "DEEPOPS_RUN_HOLDER"
+
+
 def await_lock(path, holder, wait=0, say=print, every=5):
     """acquire() exclusive, trying again for WAIT seconds while another run holds it, said
-    once: (the open lock, None), or (None, the text of the run still holding it)."""
+    once: (the open lock, None), or (None, the text of the run still holding it). (None,
+    None): the caller that started this run holds it for its runs (hold_run)."""
     until, told = time.monotonic() + wait, False
     while True:
         fd, held_by = acquire(path, holder)
+        if held_by is not None and held_by == os.environ.get(HOLDER):
+            return None, None
         if held_by is None or time.monotonic() >= until:
             return fd, held_by
         if not told:
             say(f"waiting for another run to end ({held_by})")
             told = True
         time.sleep(min(every, max(0, until - time.monotonic())))
+
+
+def hold_run(inventory, system_id, holder, wait=0, say=print):
+    """(the open locks a run against INVENTORY of the cluster SYSTEM_ID takes, None), or (None,
+    the text of the run holding one). HOLDER in the environment of the runs it starts
+    (DEEPOPS_RUN_HOLDER) lets these through (await_lock)."""
+    shared, _ = shared_dir()
+    paths = [lock_path(inventory), *([cluster_path(system_id, shared)] if shared and system_id else [])]
+    held = []
+    for path in paths:
+        fd, held_by = await_lock(path, holder, wait, say)
+        if held_by is not None:
+            for one in held:
+                os.close(one)
+            return None, held_by
+        held.append(fd)
+    return held, None
 
 
 def holders(path, locks="/proc/locks"):

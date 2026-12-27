@@ -44,12 +44,15 @@ component_record_become: true
 # The calling role: its mark ("# Managed by roles/<role>") lets absent adopt a file it
 # wrote; it also names the role's reboot request.
 component_record_role: "{{ ansible_parent_role_names | default([]) | first | default('') }}"
-# Whether this run ran every task: no --tags or --skip-tags, and not --check. Only then
-# does a play's end (tasks_from: sources) record new source digests, for the hosts still
-# in the play: one that failed left it (ansible_run_tags is a tuple in ansible-core 2.22:
-# compared as a list).
-component_record_whole_run: >-
-  {{ ansible_run_tags | list == ['all'] and ansible_skip_tags | default([]) | length == 0 and not ansible_check_mode }}
+# Whether this run ran every task: no --tags or --skip-tags (ansible_run_tags is a tuple in
+# ansible-core 2.22: compared as a list).
+component_record_whole_run: "{{ ansible_run_tags | list == ['all'] and ansible_skip_tags | default([]) | length == 0 }}"
+# Whether a play's end (tasks_from: sources) says new source digests: those of a whole run, for the
+# hosts still in the play (one that failed left it). Not under --check, but for a preview whose words
+# a deploy hands on (scripts/deepops/deploy_previews.py gives component_record_previewed); that writes
+# nothing.
+component_record_says_sources: "{{ component_record_whole_run | bool and (not ansible_check_mode or component_record_previewed | bool) }}"
+component_record_previewed: false
 # The roles a play's tasks include whole (tasks_from: sources), beside its roles.
 component_record_sources_also: []
 # A login that has mounts of its own is refused: it would not act on the host

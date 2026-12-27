@@ -529,7 +529,7 @@ class Runs(unittest.TestCase):
 
         shown = io.TextIOWrapper(io.BytesIO())
         with mock.patch.object(deploy, "run", run), mock.patch.object(sys, "stdout", shown):
-            left = deploy.previews(self.RUNS, "x", at_once)
+            left = deploy.deploy_previews.previews(deploy.run, self.RUNS, "x", at_once)
             failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left)).failed
             left.close()
         shown.flush()
