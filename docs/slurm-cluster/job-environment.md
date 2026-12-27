@@ -140,6 +140,27 @@ file and the task prolog part from the table, and the user docs list it
 its login set and keeps one the user chose: a person's own value wins in both. `[]` sets
 none.
 
+## Core dumps
+
+A crash in a job goes to `systemd-coredump` on its node (`roles/coredump`): the journal
+gets the process, the user and the signal, and the core itself is stored when the
+process's limit allows one. That limit is the submitting shell's `ulimit -c`, 0 unless
+raised (where `PropagateResourceLimits` leaves `CORE` out, slurmd's own). In the batch
+script:
+
+```bash
+ulimit -c unlimited
+srun ./program
+coredumpctl list              # your own crashes on this node, the newest last
+coredumpctl debug             # the newest one in gdb
+```
+
+The core stays on the node that ran the process, readable by its owner alone, for as long
+as the distribution keeps it (two weeks on most), so look at it from a job there, or copy
+it away with `coredumpctl dump -o FILE`. A program that uses GPUs can hold hundreds of
+GiB: raise the limit for the run that looks for the crash, not for every job. The user
+path suite's `job_core_dump` step proves this as an ordinary user.
+
 ## Per tool
 
 - **Enroot** (`roles/enroot`, `enroot_version`, standard build): configured in

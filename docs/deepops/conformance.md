@@ -233,7 +233,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 9 requirements |  |
 | cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 6 requirements |  |
 | cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
-| coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
+| coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |

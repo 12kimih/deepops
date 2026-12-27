@@ -49,19 +49,17 @@ upstreams:
         code: [roles/coredump/defaults/main.yml#coredump_state, roles/slurm/defaults/main.yml#PropagateResourceLimitsExcept]
         verdict: conforms
       - id: user-path
-        text: A user's core from a job is listed to them by coredumpctl; no test runs this as an ordinary user (not in adm) in a job, and the user docs never mention cores.
+        text: '"In both cases, they can be retrieved for further processing, for example in gdb(1). See coredumpctl(1), in particular the list and debug verbs." The user-path suite crashes a process of its own in a job as an ordinary user, with ulimit -c raised there, then lists and reads the core; the job page says how.'
         source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html
-        code: [roles/coredump/molecule/default/verify.yml]
-        verdict: open
-        finding: monitoring coredump NO-SMOKE-TEST (user path)
-        until: 2027-01-05
+        code: [scripts/validation/validate_user_paths.py#job_core_dump, docs/slurm-cluster/job-environment.md#coredumpctl list]
+        verdict: conforms
       - id: apport-hook-masked
         text: apport's coredump hook drop-in is masked (linked to /dev/null), so no second handler runs after systemd-coredump.
         source: "observed: /etc/systemd/system/systemd-coredump@.service.d/apport-coredump-hook.conf -> /dev/null, Ubuntu 24.04"
         code: [roles/coredump/vars/main.yml#coredump_apport_hook_dropin, roles/coredump/tasks/present.yml#Keep apport's coredump hook from running after systemd-coredump]
         verdict: conforms
     commands:
-      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [job-core-limit, user-path, size-bounds]}
+      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [job-core-limit, user-path, size-bounds], smoke: scripts/validation/validate_user_paths.py#job_core_dump}
   - name: systemd-coredump (Rocky Linux package)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -107,4 +105,4 @@ upstreams:
         code: [roles/coredump/defaults/main.yml#coredump_state]
         verdict: conforms
     commands:
-      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [core-pattern, size-bounds]}
+      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [core-pattern, size-bounds], smoke: scripts/validation/validate_user_paths.py#job_core_dump}

@@ -1451,6 +1451,7 @@ JOB_DOCS = {
     "job_info": "scontrol show job, sstat and srun --jobid --overlap reach the running job",
     "job_srun": "srun runs a step of the batch job to its end",
     "job_tools": "htop and nvtop are on the compute node",
+    "job_core_dump": "a crash in a job is stored within ulimit -c, and its owner lists and reads the core",
     "job_mpi_pmix": "srun --mpi=pmix starts two ranks",
     "job_ssh_adopt": "SSH into the job's node lands in the job's cgroup",
     "job_modules": "module load cuda and nvcc work inside a job",
@@ -1527,6 +1528,23 @@ job_step(
     'for t in htop nvtop; do command -v "$t" >/dev/null && echo "$t=1" || echo "$t=0"; done',
     judge_keys(htop="1", nvtop="1"),
     covers=[r"htop", r"nvtop"],
+)
+# A person's own crash, as they look for it (roles/coredump): the handler keeps a core only
+# within the process's limit, raised here inside the job as the job page tells people to,
+# and hands it to its owner alone, who needs no group for it. A `sleep`, so the core that
+# stays until the distribution's rule takes it is some tens of KiB.
+job_step(
+    "job_core_dump",
+    "job-cpu",
+    "grep -q systemd-coredump /proc/sys/kernel/core_pattern || { echo coredump=absent; exit 0; };"
+    ' ulimit -S -c "$(ulimit -H -c)"; echo "limit=$(ulimit -S -c)"; sleep 60 & pid=$!; kill -SEGV "$pid";'
+    ' wait "$pid" 2>/dev/null; for try in 1 2 3 4 5 6 7 8 9 10; do'
+    ' coredumpctl list --no-pager --no-legend "$pid" >/dev/null 2>&1 && break; sleep 1; done;'
+    ' coredumpctl list --no-pager --no-legend "$pid" 2>/dev/null | grep -q " present " && echo "listed=1";'
+    ' coredumpctl dump --no-pager -o "/tmp/core-$SLURM_JOB_ID" "$pid" >/dev/null 2>&1;'
+    ' [ -s "/tmp/core-$SLURM_JOB_ID" ] && echo "read=1"; rm -f "/tmp/core-$SLURM_JOB_ID"',
+    judge_keys(limit=r"unlimited|[1-9]\d*", listed="1", read="1"),
+    covers=[r"coredumpctl( (list|info|debug|dump).*)?", r"ulimit -c unlimited"],
 )
 job_step(
     "job_mpi_pmix",

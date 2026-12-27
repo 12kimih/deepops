@@ -614,7 +614,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_nat_gateway }}", group: slurm-cluster}
   coredump:
-    user: false
+    user: [job_core_dump]
     rules:
       - {switch: "{{ slurm_enable_coredump }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_coredump }}", group: k8s_cluster}
