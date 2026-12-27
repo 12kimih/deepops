@@ -95,6 +95,21 @@ themselves. What decides whether they can is the software they run in:
 | On the distribution's UCX (its Open MPI) | `ucx-ib`: UCX uses TCP without it | `roles/rdma_core` |
 | In a container | The devices, and the libraries in the image | enroot's hook gives the devices (`50-mellanox.env`); the image must hold `libibverbs1` and `ibverbs-providers`, as NVIDIA NGC's framework images do |
 
+Without InfiniBand, on nodes that run Docker, an Open MPI job of several nodes can hang in
+its first collective, or end with "Open MPI failed to TCP connect to a peer MPI process":
+Open MPI uses every network that is up, Docker's bridge (`docker0`) among them. Name the
+cluster's own network:
+
+```bash
+OMPI_MCA_btl_tcp_if_include=10.0.0.0/16 srun --mpi=pmix ./program   # the cluster's network
+```
+
+With mpirun it is the option `--mca btl_tcp_if_include`.
+
+Never set `btl_tcp_if_exclude` for everybody instead, in the environment or in Open MPI's
+parameter file: beside it a person's own `btl_tcp_if_include` ends the program ("Two
+mutually-exclusive MCA variables were specified").
+
 An image without the libraries runs all the same, over TCP, and NCCL says so only at
 `NCCL_DEBUG=INFO`: an allreduce over two nodes of eight GPUs ran at 2.5 GB/s with a
 plain CUDA image and at 94 GB/s with the two packages in it. `70-image-rdma` prints one
