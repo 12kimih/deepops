@@ -1,10 +1,11 @@
 ---
 # TigerVNC desktops (roles/tigervnc): the project's own package for Ubuntu 24.04, the
-# distribution's on Rocky Linux 9. Pending on the two others, where nothing it can serve
-# is there (read 2026-12-26): the project builds no package for Ubuntu 26.04
-# (SourceForge, 1.16.2: 22.04 and 24.04), whose GNOME runs on Wayland alone, and Rocky
-# Linux 10 has neither tigervnc-server nor an X11 session to run in it (the project's
-# el10 package is there; EPEL 10 has no Xfce).
+# distribution's on Rocky Linux 9. Not offered on Rocky Linux 10: its AppStream, BaseOS and
+# CRB and EPEL 10 hold no tigervnc (their package lists, read 2026-12-27; 9 has 1.16.2), nor
+# is there an X11 session to run in one (the project's el10 package is there; EPEL 10 has no
+# Xfce). Pending on Ubuntu 26.04, where nothing it can serve is there either (read
+# 2026-12-26): the project builds no package for it (SourceForge, 1.16.2: 22.04 and 24.04),
+# and its GNOME runs on Wayland alone.
 upstreams:
   - name: tigervnc
     pin: roles/tigervnc/defaults/main.yml#tigervnc_version

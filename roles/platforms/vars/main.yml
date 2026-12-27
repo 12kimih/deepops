@@ -161,7 +161,6 @@ deepops_platforms:
       - runai
       - shared_data_watch
       - shared_space
-      - tigervnc
     not_offered:
       nis_client: >-
         Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
@@ -169,3 +168,5 @@ deepops_platforms:
         Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
       nvidia-network-operator: >-
         NVIDIA supports it on Red Hat Enterprise Linux and names no Rocky Linux
+      tigervnc: >-
+        no repository of the release has a VNC server, nor an X11 desktop for one to serve (its GNOME runs on Wayland)
