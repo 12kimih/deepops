@@ -19,6 +19,9 @@
 #   not_offered  the managed roles that will never be ported to it, each with why: what
 #              the role installs is not made for it. It stops the play as a pending one
 #              does, with that reason (its conformance/ record has the source).
+#   unproven   the managed roles that install and run there, each with what of its work
+#              nobody saw on that platform, in words (no GPU, no controller at hand). It
+#              stops nothing; docs/deepops/platforms.md shows it.
 deepops_platforms:
   ubuntu-24.04:
     name: Ubuntu 24.04
@@ -131,7 +134,9 @@ deepops_platforms:
       nvidia-network-operator: >-
         NVIDIA supports it on Red Hat Enterprise Linux and names no Rocky Linux
       shared_data_watch: >-
-        the release's kernel (5.14) cannot watch a network filesystem with fanotify
+        the release's kernel (5.14) cannot watch a network filesystem with fanotify; set
+        slurm_enable_shared_data_watch false for the whole cluster, and the shared data's cleanup
+        goes by the files' access times
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}

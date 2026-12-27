@@ -11,6 +11,8 @@ Ubuntu is matched by its release and Rocky Linux by its major version. `pending`
 the managed roles not yet ported to a platform, or is `all` while none is; `not_offered`
 gives those that never will be, each with why (what they install is not made for it).
 Both keep a role from running, so what reads pending roles gets the two together.
+`unproven` gives roles that do run there, each with what of its work nobody saw on that
+platform: it stops nothing, and the documentation shows it.
 """
 
 DOC = "docs/deepops/platforms.md"
@@ -104,18 +106,29 @@ def check(platforms, roles):
                 problems += [f"{key}.pending: {r} is no managed role" for r in pending if r not in roles]
                 if pending != sorted(set(pending)):
                     problems.append(f"{key}.pending: sorted, each role once")
-        never = entry.get("not_offered") or {}
-        if not isinstance(never, dict):
-            problems.append(f"{key}.not_offered: each role with why")
-        else:
-            problems += [f"{key}.not_offered: {r} is no managed role" for r in never if r not in roles]
+        for field, needs in (("not_offered", "why"), ("unproven", "what was not seen")):
+            listed = entry.get(field) or {}
+            if not isinstance(listed, dict):
+                problems.append(f"{key}.{field}: each role with {needs}")
+                continue
+            problems += [f"{key}.{field}: {r} is no managed role" for r in listed if r not in roles]
             problems += [
-                f"{key}.not_offered.{r}: why, in words"
-                for r, why in never.items()
-                if not str(why or "").strip()
+                f"{key}.{field}.{r}: {needs}, in words"
+                for r, words in listed.items()
+                if not str(words or "").strip()
             ]
             if isinstance(pending, list):
-                problems += [f"{key}: {r} is both pending and not offered" for r in never if r in pending]
+                problems += [
+                    f"{key}: {r} is both pending and {field.replace('_', ' ')}"
+                    for r in listed
+                    if r in pending
+                ]
+            if field == "unproven" and isinstance(entry.get("not_offered"), dict):
+                problems += [
+                    f"{key}: {r} is both not offered and unproven"
+                    for r in listed
+                    if r in entry["not_offered"]
+                ]
     seen = {}
     for key, entry in platforms.items():
         facts = tuple(sorted(((entry or {}).get("facts") or {}).items()))

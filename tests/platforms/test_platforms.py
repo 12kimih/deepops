@@ -102,6 +102,23 @@ class Filter(unittest.TestCase):
             "u: late is both pending and not offered",
         ])  # fmt: skip
 
+    def test_what_was_not_seen_of_a_role_stops_nothing_and_is_said_in_words(self):
+        table = {"u": {**self.TABLE["u"], "image": "i", "unproven": {"half": "no GPU at hand: its limits"}}}
+        self.assertEqual(platforms.platform_refusal(table, UBUNTU_24, "half"), "")
+        self.assertEqual(platforms.platform_pending_roles(table, UBUNTU_24), ["late"])
+        self.assertEqual(platforms.check(table, ["late", "half"]), [])
+        bad = {
+            "u": {
+                **table["u"],
+                "unproven": {"half": "", "late": "x", "never": "y"},
+                "not_offered": {"never": "z"},
+            }
+        }
+        self.assertEqual(platforms.check(bad, ["late", "half", "never"]), [
+            "u.unproven.half: what was not seen, in words", "u: late is both pending and unproven",
+            "u: never is both not offered and unproven",
+        ])  # fmt: skip
+
     def test_the_check_refuses_a_bad_table(self):
         self.assertEqual(
             platforms.check(self.TABLE | {}, ["late"]),

@@ -613,7 +613,7 @@ def gen_accounting_fields(on, _page=None):
 
 def gen_os_matrix(_arg, _page=None):
     """deepops_platforms (roles/platforms/vars/main.yml): each platform, and the managed
-    roles not yet ported to it."""
+    roles not yet ported to it; then what of the ported ones' work was not seen there."""
     platforms = yaml_load.load((ROOT / "roles/platforms/vars/main.yml").read_text(encoding="utf-8"))[
         "deepops_platforms"
     ]
@@ -626,6 +626,13 @@ def gen_os_matrix(_arg, _page=None):
             state, rest = ("yes" if not pending else "in part"), (", ".join(f"`{r}`" for r in pending) or "-")
         never = "; ".join(f"`{r}`: {why}" for r, why in (entry.get("not_offered") or {}).items()) or "-"
         out.append(f"| {entry['name']} | {state} | {rest} | {never} |")
+    said = {}
+    for entry in platforms.values():
+        for role, what in (entry.get("unproven") or {}).items():
+            said.setdefault((role, what), []).append(entry["name"])
+    if said:
+        out += ["", "| Ported role | On | Not seen there |", "|---|---|---|"]
+        out += [f"| `{r}` | {', '.join(names)} | {what} |" for (r, what), names in sorted(said.items())]
     return "\n".join(out) + "\n"
 
 
