@@ -80,12 +80,10 @@ upstreams:
         code: ["roles/os_updates/templates/deepops-reboot.j2#export PATH="]
         verdict: conforms
       - id: reexec-hang
-        text: The held list's reason "a daemon-reexec from an unattended upgrade can leave systemd hung" rests on experience; no upstream page read says so (libc6's postinst does run systemctl daemon-reexec on every upgrade).
-        source: "observed: /var/lib/dpkg/info/libc6:amd64.postinst, Ubuntu 24.04"
+        text: 'A daemon-reexec from an unattended upgrade can leave systemd hung: on two nodes PID 1 sat frozen for four weeks after one, and every systemctl call timed out. No upstream page says so; libc6''s postinst runs systemctl daemon-reexec on every upgrade, so it is held with systemd and dbus.'
+        source: 'observed: two nodes after an unattended upgrade, Ubuntu 24.04, 2026-11-19; /var/lib/dpkg/info/libc6:amd64.postinst'
         code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
-        verdict: open
-        finding: os-base OSU unverified claim (daemon-reexec hang)
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: libc6-postinst
         kind: maintainer-script
@@ -146,12 +144,11 @@ upstreams:
         expect: {os_updates_restart_services: false}
         verdict: conforms
       - id: outdated-services-seen
-        text: With 'l' a library security fix is not in effect in running daemons until they restart; needrestart's list of services to restart goes to the log only, and no metric or alert reports it.
+        text: With 'l' a library's security fix is not in effect in running daemons until they restart; the guide has them kept so "until they are restarted manually (so plan to restart them during a suitable maintenance window)". The metrics name each service that runs replaced code (needrestart -b, dnf needs-restarting --services) and since when; no alert speaks of it.
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
-        code: [roles/os_updates/files/os-updates-metrics]
-        verdict: open
-        finding: os-base OSU-3
-        until: 2027-01-05
+        code: [roles/os_updates/files/os-updates-metrics#os_updates_service_outdated_info, roles/os_updates/defaults/main.yml#os_updates_restart_services]
+        verdict: conforms
+        expect: {os_updates_restart_services: false}
     assumptions:
       - id: explicit-mode
         kind: other

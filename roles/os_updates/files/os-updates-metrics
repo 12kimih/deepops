@@ -345,6 +345,24 @@ case ${OS_UPDATES_LISTS_MAX_AGE:-} in
 # TYPE os_updates_lists_max_age_seconds gauge
 os_updates_lists_max_age_seconds $OS_UPDATES_LISTS_MAX_AGE" ;;
 esac
+# The services that run with a library or program an update has replaced since they started:
+# the fix is on the disk and not in them. needrestart only lists them here
+# (os_updates_restart_services), in a log nobody reads. needrestart(1) -b, -l: libraries
+# alone, for a program; dnf-plugins-core needs-restarting --services. None where neither is.
+outdated_apt() {
+    command -v needrestart >/dev/null 2>&1 || return 0
+    needrestart -b -l -r l 2>/dev/null | sed -n 's/^NEEDRESTART-SVC: *//p' || true
+}
+outdated_dnf() {
+    said=$(LC_ALL=C dnf -q -C --setopt=exit_on_lock=True needs-restarting --services 2>/dev/null) && rc=0 || rc=$?
+    # Another dnf holds the lock: what was so the last time still is.
+    [ "$rc" != 200 ] || said=$(awk '{ print $1 }' "$state/outdated-pending" 2>/dev/null)
+    printf '%s\n' "$said" | grep -E '^[^ ]+\.service$' || true
+}
+outdated=$(outdated_$family | LC_ALL=C sort -u)
+outdated_since=$(since outdated "$outdated")
+outdated=$(printf '%s\n' "$outdated" | awk 'NF { gsub(/\\/, "\\\\"); gsub(/"/, "\\\"")
+    printf "os_updates_service_outdated_info{service=\"%s\"} 1\n", $1 }')
 security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
@@ -464,6 +482,12 @@ os_updates_reboot_required $reboot
 # HELP os_updates_reboot_required_since_seconds When the reboot was first asked for (0 = not asked).
 # TYPE os_updates_reboot_required_since_seconds gauge
 os_updates_reboot_required_since_seconds $reboot_since
+# HELP os_updates_service_outdated_info A service that runs with a library or program an update has replaced (value always 1).
+# TYPE os_updates_service_outdated_info gauge
+$outdated
+# HELP os_updates_services_outdated_since_seconds When the service outdated longest was first seen so (0 = none).
+# TYPE os_updates_services_outdated_since_seconds gauge
+os_updates_services_outdated_since_seconds $outdated_since
 # HELP os_updates_dpkg_problem_info A package dpkg --audit reports half-installed or half-configured (value always 1).
 # TYPE os_updates_dpkg_problem_info gauge
 $problems

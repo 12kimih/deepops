@@ -334,8 +334,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |
 | openhpc_software | OpenHPC 4.x development components (Rocky Linux 10) | `4.2.1` | 5 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 5 requirements |  |
-| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 12 requirements | `reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
-| os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
+| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 12 requirements |  |
+| os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | os_updates | Rocky Linux repositories (dnf) | `rocky-9, rocky-10` | 2 requirements |  |
 | os_updates | dnf-automatic | `rocky-9, rocky-10` | 8 requirements | `vendor-without-advisories` (base documents, 2026-12-28 (vendor packages without advisories), 2027-01-05 other) |

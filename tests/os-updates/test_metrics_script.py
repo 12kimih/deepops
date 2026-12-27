@@ -96,7 +96,9 @@ class PendingSinceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.bin, self.state, self.textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
             self.run_with(self.LIBFOO)
-            for kept in self.state.glob("*-pending*"):  # libfoo was first seen a week ago
+            for kept in filter(
+                lambda p: p.stat().st_size, self.state.glob("*-pending*")
+            ):  # libfoo: a week ago
                 kept.write_text(kept.read_text().replace(kept.read_text().split()[-1], "1000"))
             self.assertEqual(self.run_with(self.LIBFOO + self.LIBBAR), 1000, "the oldest pending")
             self.assertGreater(self.run_with(self.LIBBAR), 1000, "libfoo installed: libbar's own sight")
@@ -246,6 +248,26 @@ class PackageInfoTests(unittest.TestCase):
             self.assertEqual(measure("exit 0\n"), [])
             self.assertEqual(measure(plan + "exit 100\n"), [], "no plan, nothing known to be pending")
 
+    def test_a_service_that_runs_a_replaced_library_is_named_with_its_clock(self):
+        said = "printf 'NEEDRESTART-VER: 3.6\\nNEEDRESTART-SVC: ssh.service\\nNEEDRESTART-SVC: cron.service\\n'\n"
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, "out")
+
+            def measure(needrestart):
+                env = environment(Path(d, "bin"), Path(d, "state"), needrestart=needrestart)
+                subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+                text = (out / "os-updates.prom").read_text()
+                return (
+                    re.findall(r'^os_updates_service_outdated_info\{service="(.*)"\} 1$', text, re.M),
+                    int(re.search(r"^os_updates_services_outdated_since_seconds (\d+)$", text, re.M)[1]),
+                )
+
+            named, since = measure(said)
+            self.assertEqual(named, ["cron.service", "ssh.service"])
+            self.assertGreater(since, 0)
+            self.assertEqual(measure(said)[1], since)
+            self.assertEqual(measure("exit 0\n"), ([], 0))
+
     def test_a_package_dpkg_left_halfway_is_named(self):
         audit = """cat <<'EOF'
 The following packages are only half configured, probably due to problems
@@ -304,6 +326,9 @@ EOF
 
 
 DNF = """case " $* " in
+  *" needs-restarting --services "*)
+    [ -z "${LOCKED:-}" ] || exit 200
+    [ -z "${OUTDATED:-}" ] || { echo "$OUTDATED"; exit 1; } ;;
   *" needs-restarting "*)
     if [ -n "${LOCKED:-}" ]; then
       case " $* " in *" --setopt=exit_on_lock=True "*) exit 200 ;; *) echo "waits for the lock" >&2; exit 9 ;; esac
@@ -367,6 +392,16 @@ class DnfTests(unittest.TestCase):
             self.assertIn("os_updates_reboot_required 1\n", self.measure(d, LOCKED="1"))
             self.measure(d)
             self.assertIn("os_updates_reboot_required 0\n", self.measure(d, LOCKED="1"))
+
+    def test_the_services_that_run_old_code_are_named_and_stand_while_dnf_is_locked(self):
+        with tempfile.TemporaryDirectory() as d:
+            named = 'os_updates_service_outdated_info{service="chronyd.service"} 1\n'
+            self.assertIn("os_updates_services_outdated_since_seconds 0\n", self.measure(d))
+            self.assertIn(named, self.measure(d, OUTDATED="chronyd.service"))
+            locked = self.measure(d, LOCKED="1")
+            self.assertIn(named, locked)
+            self.assertNotIn("os_updates_services_outdated_since_seconds 0\n", locked)
+            self.assertNotIn(named, self.measure(d))
 
     def test_packages_kept_in_several_versions_are_no_series(self):
         with tempfile.TemporaryDirectory() as d:
