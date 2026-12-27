@@ -295,7 +295,7 @@ class Gate(unittest.TestCase):
         self.open_extra("        until: 2026-12-10 10:00:00\n")
         self.assertFails("open past its date 2026-12-10", today=datetime.date(2026, 12, 11), changed=None)
         self.edit("conformance/app.yml", "until: 2026-12-10 10:00:00", "until: soon")
-        self.assertFails("extra: until is a date (YYYY-MM-DD)")
+        self.assertFails("extra: until and looked are dates (YYYY-MM-DD)")
 
     def test_past_its_date_it_fails_a_change_that_touches_its_component(self):
         self.open_extra()
@@ -333,7 +333,7 @@ class Gate(unittest.TestCase):
             "        verdict: conforms\n    assumptions",
             "        verdict: conforms\n        until: 2027-01-01\n    assumptions",
         )
-        self.assertFails("packages: class and until belong to an open requirement")
+        self.assertFails("packages: class, until and looked belong to an open requirement")
 
     def test_an_open_requirement_needs_a_finding_and_the_deadlines_a_date_per_class(self):
         self.edit(
@@ -390,6 +390,54 @@ class Gate(unittest.TestCase):
         self.write("config.example/group_vars/all.yml", "---\napp_realm: EXAMPLE.ORG\n")
         self.assertFails("app is parked, but config.example switches it on")
 
+    def altered(self, rel, text, commit=False):
+        """The problems of a change that leaves TEXT in REL, against the tree as it was."""
+        before = {f: (self.root / f).read_text() for f in ("conformance/app.yml", rel)}
+        self.write(rel, text)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        changed = {f for f, was in before.items() if (self.root / f).read_text() != was}
+        dirs = [self.root / "config.example"]
+        return conformance.check(self.root, TODAY, changed=changed, configs=dirs, old=before.get)[0]
+
+    def test_a_change_of_what_an_open_requirement_names_judges_it(self):
+        self.open_extra()
+        defaults = "roles/app/defaults/main.yml"
+        text = (self.root / defaults).read_text()
+        line = next(ln for ln in text.splitlines() if ln.startswith("app_install_extra:"))
+        mended = text.replace(line, f"# the reason, written at last\n{line}")
+        problems = self.altered(defaults, mended)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("extra: this change alters roles/app/defaults/main.yml#app_install_extra", problems[0])
+        # Another place of the same file is not its business.
+        self.write(defaults, text)
+        self.assertEqual(self.altered(defaults, text + "\napp_other: 1  # new\n"), [])
+
+    def test_judged_or_looked_at_in_the_same_change_it_passes(self):
+        self.open_extra()
+        old = {"conformance/app.yml": (self.root / "conformance/app.yml").read_text(), "roles/app/defaults/main.yml": DEFAULTS.replace("app_install_extra", "# before\napp_install_extra")}  # fmt: skip
+        changed = set(old)
+        self.edit(
+            "conformance/app.yml",
+            "        finding: report X1\n",
+            "        finding: report X1\n        looked: 2026-12-07\n",
+        )
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        dirs = [self.root / "config.example"]
+        got = conformance.check(self.root, TODAY, changed=changed, configs=dirs, old=old.get)
+        self.assertEqual(got[0], [])
+
+    def test_an_open_requirement_names_a_place(self):
+        self.open_extra()
+        self.edit("conformance/app.yml", "code: [roles/app/defaults/main.yml#app_install_extra]", "code: [roles/app/tasks/main.yml]")  # fmt: skip
+        self.assertFails("extra: open, and its code names the whole of roles/app/tasks/main.yml")
+
+    def test_a_place_is_the_block_with_its_comment(self):
+        text = "a: 1\n# why\nb:\n  - x\n\n  - y\nc: 2\n- name: Do it\n  when: b\n- name: Next\n"
+        self.assertEqual(conformance.place(text, "b"), ["# why\nb:\n  - x\n\n  - y"])
+        self.assertEqual(conformance.place(text, "Do it"), ["- name: Do it\n  when: b"])
+        self.assertEqual(conformance.place("one\ntwo words\n", "two"), ["two words"])
+        self.assertEqual(conformance.place(text, "gone"), [])
+
     def test_the_change_is_read_against_the_merge_base(self):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.org"]
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
@@ -404,6 +452,10 @@ class Gate(unittest.TestCase):
             conformance.changed_files(self.root, base="base"),
             {"roles/app/tasks/main.yml", "docs/new.md", "conformance/app.yml"},
         )
+        before = conformance.text_before(self.root, base="base")
+        self.assertEqual(before("roles/app/tasks/main.yml"), TASKS)
+        self.assertIsNone(before("docs/new.md"))
+        self.assertIsNone(conformance.text_before(self.root, base="origin/main"))
 
     def test_a_requirement_cites_a_document_read(self):
         self.edit("conformance/app.yml", "install.md#packages", "other.md")

@@ -30,6 +30,9 @@ The gate fails when
   - an open requirement is past its date and the change touches its component (its
     record, its roles, its pin or a file its code anchors name); past its date in a
     component the change does not touch, it is a warning line;
+  - the change alters what an open requirement's code anchor names and leaves the
+    requirement as it was: whoever mends it judges it in the same change (`looked`, a
+    day, says it was looked at and still stands);
   - a parked component's switch is on in a config (config.example, and the site's).
 An open requirement (a reported finding being fixed) passes until its date: its class's
 in conformance/deadlines.yml (user: a user command needs it; risk: `class: risk`;
@@ -577,6 +580,12 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
                     f"{q.get('id')}: conforms on {', '.join(missing)}: say the value the documents ask in expect"
                 )
         if verdict == "open":
+            for anchor in q.get("code") or []:
+                if "#" not in str(anchor):
+                    bad(
+                        f"{q.get('id')}: open, and its code names the whole of {anchor}: name the place "
+                        "(path#variable, path#task, path#text), so that a change there is reminded of it"
+                    )
             if not q.get("finding"):
                 bad(f"{q.get('id')}: open needs finding (the report's id)")
             elif q.get("class", "other") not in CLASSES[1:]:
@@ -584,13 +593,14 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
             else:
                 try:
                     when = due(r, q, dates)
+                    as_date(q.get("looked", when))
                 except ValueError:
-                    bad(f"{q.get('id')}: until is a date (YYYY-MM-DD)")
+                    bad(f"{q.get('id')}: until and looked are dates (YYYY-MM-DD)")
                 else:
                     if when < today:
                         overdue.append((where, q, when))
-        elif "class" in q or "until" in q:
-            bad(f"{q.get('id')}: class and until belong to an open requirement")
+        elif {"class", "until", "looked"} & set(q):
+            bad(f"{q.get('id')}: class, until and looked belong to an open requirement")
     verdicts = {q.get("id"): q.get("verdict") for q in reqs}
     for c in r.get("commands") or []:
         if not c.get("command"):
@@ -648,6 +658,48 @@ def touched(tree, comp, rs, changed):
     return next((f for f in sorted(changed) if f in files or f.startswith(prefixes)), None)
 
 
+def place(text, name):
+    """What NAME names in TEXT: the block of a YAML key or of a task, with the comment above
+    it, else each line that holds NAME. [] where there is none."""
+    lines, found = text.splitlines(), []
+    head = re.compile(
+        rf"""(\s*)(?:- )?(?:name:\s*["']?{re.escape(name)}["']?\s*$|["']?{re.escape(name)}["']?\s*:)"""
+    )
+    for start, line in enumerate(lines):
+        m = head.match(line)
+        if not m:
+            continue
+        depth, end = len(m.group(1)), start + 1
+        while end < len(lines) and (
+            not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > depth
+        ):
+            end += 1
+        while start and lines[start - 1].lstrip().startswith("#"):
+            start -= 1
+        found.append("\n".join(lines[start:end]).rstrip())
+    return found or [line for line in lines if name in line]
+
+
+def unjudged(tree, comp, rs, changed, old):
+    """[(record, requirement, anchor)] of COMP's open requirements whose anchored place the
+    change alters while the requirement stays as it was: mended, it would stay open in the
+    record for good (68 of 103 did, by 2026-12-28). OLD gives a file's text
+    before the change (None: there was none)."""
+    before = parse(old(f"{RECORDS}/{comp}.yml") or "") or {}
+    was = [q for r in before.get("upstreams") or [] for q in r.get("requirements") or []]
+    out = []
+    for r in rs:
+        for q in r.get("requirements") or []:
+            if q.get("verdict") != "open" or q not in was:
+                continue
+            for anchor in q.get("code") or []:
+                path, _, name = str(anchor).partition("#")
+                if path in changed and place(old(path) or "", name) != place(tree.text(path), name):
+                    out.append((r, q, anchor))
+                    break
+    return out
+
+
 def changed_files(root=ROOT, base="origin/main"):
     """The files the change in ROOT holds against its merge base with BASE (committed,
     staged, unstaged and untracked), or None when git cannot say."""
@@ -669,6 +721,26 @@ def changed_files(root=ROOT, base="origin/main"):
         return set(git("diff", "--name-only", since)) | untracked
     except (ValueError, IndexError, OSError):
         return None
+
+
+def text_before(root=ROOT, base="origin/main"):
+    """A function that gives a file's text (path from ROOT) at the merge base with BASE,
+    None where it was not there, or None itself when git cannot say."""
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, errors="replace", check=False
+        )
+
+    since = git("merge-base", "HEAD", base)
+    if since.returncode:
+        return None
+
+    def read(rel):
+        out = git("show", f"{since.stdout.strip()}:{rel}")
+        return None if out.returncode else out.stdout
+
+    return read
 
 
 def config_dirs(root=ROOT):
@@ -706,10 +778,11 @@ def parked_switches(reg, comp, entry):
     return [r["switch"] for r in rules if "switch" in r] or ([entry["switch"]] if entry.get("switch") else [])
 
 
-def check(root=ROOT, today=None, changed=None, configs=None):
+def check(root=ROOT, today=None, changed=None, configs=None, old=None):
     """(problems, notes, warnings, summary) of the records against the tree: CHANGED
     (the files the change touches; None: unknown) decides whether a requirement past
-    its date is a problem or a warning, CONFIGS (config_dirs()) whether a parked
+    its date is a problem or a warning, OLD (text_before()) what the change alters of
+    the places an open one names, CONFIGS (config_dirs()) whether a parked
     component may stay parked."""
     today = today or datetime.date.today()
     tree = Tree(root)
@@ -730,6 +803,12 @@ def check(root=ROOT, today=None, changed=None, configs=None):
         overdue = []
         for r in rs:
             check_record(tree, comp, r, today, problems, notes, dates, overdue)
+        for r, q, anchor in unjudged(tree, comp, rs, changed, old) if changed and old else []:
+            problems.append(
+                f"{RECORDS}/{comp}.yml: {r.get('name')}: {q.get('id')}: this change alters {anchor}, which "
+                "this open requirement names: judge it again in the same change (its verdict and text), or "
+                f"say that it still stands with looked: {today}"
+            )
         count = sum(q.get("verdict") == "open" for r in rs for q in r.get("requirements") or [])
         if comp in parks:
             entry = parks[comp] if isinstance(parks[comp], dict) else {}
@@ -979,7 +1058,7 @@ def main(argv):
         return cmd_open(ROOT)
     if args.command == "list":
         return cmd_list(ROOT)
-    problems, notes, warnings, summary = check(ROOT, changed=changed_files(ROOT))
+    problems, notes, warnings, summary = check(ROOT, changed=changed_files(ROOT), old=text_before(ROOT))
     for n in notes:
         print(f"note: {n}")
     # scripts/check.sh shows the warning lines of a step that passes.

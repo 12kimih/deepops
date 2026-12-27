@@ -76,7 +76,7 @@ upstreams:
       - id: driver-after-ofed
         text: '"The kernel must have the required support for RDMA peer memory ... or via MLNX_OFED as a prerequisite"; "If the NVIDIA GPU driver is installed before MLNX_OFED, the GPU driver must be uninstalled and installed again". Nothing rebuilds or reinstalls the driver''s peer memory module after DOCA-OFED, and the archive driver''s precompiled modules are built against the inbox ib_core.'
         source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
-        code: [roles/mofed/tasks/main.yml]
+        code: [roles/mofed/tasks/main.yml#Install DOCA-OFED]
         verdict: open
         finding: nvidia M3
         until: 2027-01-05

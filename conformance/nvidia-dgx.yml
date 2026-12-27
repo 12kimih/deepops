@@ -37,7 +37,7 @@ upstreams:
       - id: kernel-and-tools
         text: linux-tools per platform, nvidia-peermem-loader, and the kernel package (linux-generic or linux-nvidia-64k-hwe-24.04); the role installs no kernel package.
         source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
-        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_platforms]
+        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Install DGX OS 7 kernel tools and peer memory loader, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_platforms]
         verdict: open
         finding: nvidia X3
         until: 2027-01-05
@@ -68,7 +68,7 @@ upstreams:
       - id: doca-ofed
         text: DOCA-OFED through doca-bos8-latest-repo, nvidia-repo-keys and nvidia-system-mlnx-drivers (not on Station or Spark), and nvsm; not installed on the DGX OS 7 path.
         source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
-        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml]
+        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Install DGX OS 7 system packages]
         verdict: open
         finding: nvidia X8
         until: 2027-01-05

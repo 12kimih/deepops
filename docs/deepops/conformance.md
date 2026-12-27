@@ -40,6 +40,8 @@ scripts/deepops/conformance.py bump enroot VERSION # what to re-read before movi
 - A requirement that a user command needs, judged `deviates` or `not-applicable`.
 - An `open` requirement past its date in a component the change touches
   ([Deadlines](#deadlines)); in any other component it is a warning line.
+- A change that alters what an `open` requirement's code anchor names and leaves the
+  requirement as it was ([Judged with the mend](#judged-with-the-mend)).
 - A parked component that a config switches on ([Parked components](#parked-components)).
 
 The rule on defaults is what catches a role that leaves out a package the installation
@@ -116,7 +118,8 @@ upstreams:
 - `verdict: deviates` and `not-applicable` need `reason`. `open` is a reported
   finding being fixed: it needs `finding` (the report's id), and passes until its date
   ([Deadlines](#deadlines)): `class: risk` for a finding its report rated a risk, and
-  `until` (a date) to be due before its class's date. `open` lists them; a fix sets
+  `until` (a date) to be due before its class's date; `looked` (a date), read again and
+  still open ([Judged with the mend](#judged-with-the-mend)). `open` lists them; a fix sets
   the verdict.
 - `audit: pending` with `reason`: the record tracks the version only (no documents
   read yet). A pin move then reminds whoever moves it that this is the moment to write
@@ -164,6 +167,19 @@ unstaged and untracked files included; where git cannot say (no `origin/main`), 
 component counts as touched. For a change that touches none of that, the item is a
 `warning:` line, which `scripts/check.sh` shows although the step passes. Nothing past
 its date: nothing is said.
+
+### Judged with the mend
+
+Whoever mends an open requirement judges it in the same change: verdict, text and
+anchors, as any other. The gate reminds of it. When the change (against the merge base
+with `origin/main`) alters the variable, task or text an open requirement's `code` names,
+the comment above it included, and the requirement still reads as before, the check
+fails and names both. If the change is about something else, `looked: <today>` on the
+requirement says that it was read again and still stands. So an open requirement names
+places, never a whole file or role: `path#variable`, `path#task`, `path#text`. A mend that
+is made somewhere else altogether is not seen by it; the date is what brings that one
+back. (2026-12-28: 68 of 103 open requirements were met by the code already, and their records
+never changed.)
 
 ## Parked components
 
