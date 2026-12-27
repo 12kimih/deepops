@@ -15,7 +15,7 @@ upstreams:
     upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
-      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19, Ubuntu 24.04), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: "ipmitool(1) (1.8.19, Ubuntu 24.04): options and chassis, whole", read: 2026-12-28}
       - {url: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)", title: ipmitool(1) (1.8.18, Rocky Linux 9), read: 2026-12-15}
     requirements:
       - id: env-password

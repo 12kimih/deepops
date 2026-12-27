@@ -217,24 +217,24 @@ upstreams:
     upstream: 'git https://github.com/389ds/389-ds-base 389-ds-base-(\d+)\.(\d+)\.(\d+)'
     release_notes: https://www.port389.org/docs/389ds/releases/release-notes.html
     documents:
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line", title: "RHDS 13, Setting up an instance using the command line", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-removing_a_ds_instance", title: "RHDS 13, Removing a Directory Server instance", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-renewing_a_tls_certificate_using_the_command_line", title: "RHDS 13, Renewing a TLS certificate using the command line", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-disabling_anonymous_binds", title: "RHDS 13, Disabling anonymous binds", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-cn_config", title: "RHDS 13 configuration reference, cn=config", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_global_and_local_password_policies", title: "RHDS 13, Configuring global and local password policies", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_account_lockout_to_block_brute_force_attacks", title: "RHDS 13, Configuring account lockout", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-nsaccountlock", title: "RHDS 13 schema reference, nsAccountLock", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-ldapsubentry", title: "RHDS 13 schema reference, ldapSubEntry", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-design_aci_targets_permissions_and_bind_rules", title: "RHDS 13, Designing ACI targets, permissions and bind rules", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-setting_access_control_on_the_directory_manager_account", title: "RHDS 13, Setting access control on the Directory Manager account", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-backing_up_ds", title: "RHDS 13, Backing up Directory Server", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-exporting_data_from_ds", title: "RHDS 13, Exporting data from Directory Server", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-restoring_ds", title: "RHDS 13, Restoring Directory Server", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/configure-maintaining_the_indexes_of_a_specific_database", title: "RHDS 13, Maintaining the indexes of a specific database", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-using_selinux_policies", title: "RHDS 13, Using SELinux policies", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/managing_access_control/index", title: "RHDS 12, Managing access control", read: 2026-12-15}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/securing_red_hat_directory_server/index", title: "RHDS 12, Securing Red Hat Directory Server", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line", title: "RHDS 13, Setting up an instance using the command line", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-removing_a_ds_instance", title: "RHDS 13, Removing a Directory Server instance", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-renewing_a_tls_certificate_using_the_command_line", title: "RHDS 13, Renewing a TLS certificate using the command line", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-disabling_anonymous_binds", title: "RHDS 13, Disabling anonymous binds", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-cn_config", title: "RHDS 13 configuration reference, cn=config", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_global_and_local_password_policies", title: "RHDS 13, Configuring global and local password policies", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_account_lockout_to_block_brute_force_attacks", title: "RHDS 13, Configuring account lockout", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-nsaccountlock", title: "RHDS 13 schema reference, nsAccountLock", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-ldapsubentry", title: "RHDS 13 schema reference, ldapSubEntry", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-design_aci_targets_permissions_and_bind_rules", title: "RHDS 13, Designing ACI targets, permissions and bind rules", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-setting_access_control_on_the_directory_manager_account", title: "RHDS 13, Setting access control on the Directory Manager account", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-backing_up_ds", title: "RHDS 13, Backing up Directory Server", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-exporting_data_from_ds", title: "RHDS 13, Exporting data from Directory Server", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-restoring_ds", title: "RHDS 13, Restoring Directory Server", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/configure-maintaining_the_indexes_of_a_specific_database", title: "RHDS 13, Maintaining the indexes of a specific database", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-using_selinux_policies", title: "RHDS 13, Using SELinux policies", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/managing_access_control/index", title: "RHDS 12, Managing access control", refused: 2026-12-28}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/securing_red_hat_directory_server/index", title: "RHDS 12, Securing Red Hat Directory Server", refused: 2026-12-28}
       - {url: "https://www.port389.org/docs/389ds/howto/howto-ssl.html", title: "389 Directory Server, Configuring TLS/SSL", read: 2026-12-15}
       - {url: "https://www.port389.org/docs/389ds/howto/howto-starttls.html", title: "389 Directory Server, StartTLS", read: 2026-12-15}
       - {url: "https://www.port389.org/docs/389ds/design/ldapi-and-access-control.html", title: "389 Directory Server design, LDAPI and access control", read: 2026-12-15}

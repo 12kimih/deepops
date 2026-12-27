@@ -13,11 +13,11 @@ upstreams:
     roles: [pam_profile, break_glass, ssh_rate]
     release_notes: https://github.com/linux-pam/linux-pam/blob/v1.7.0/NEWS
     documents:
-      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html, title: "pam_exec(8), libpam-runtime 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_exec/pam_exec.8.xml, title: "pam_exec(8), Linux-PAM 1.5.3 (the same options)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html, title: "pam_exec(8), libpam-runtime 1.7.0 (Ubuntu 26.04), whole; 1.5.1 lacks quiet_log alone", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_exec/pam_exec.8.xml, title: "pam_exec(8), Linux-PAM 1.5.3, whole (the same options)", read: 2026-12-28}
       - {url: https://github.com/linux-pam/linux-pam/blob/v1.7.0/NEWS, title: "Linux-PAM NEWS, 1.5.3 to 1.7.0", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam-auth-update.8.html, title: "pam-auth-update(8), libpam-runtime 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
-      - {url: "man:authselect(8)", title: "authselect(8), authselect 1.5.3-1.el10 (Rocky Linux 10.3)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam-auth-update.8.html, title: "pam-auth-update(8), libpam-runtime 1.7.0 (Ubuntu 26.04), whole; 24.04's is the same text", read: 2026-12-28}
+      - {url: "man:authselect(8)", title: "authselect(8), authselect 1.5.3-1.el10 (Rocky Linux 10.3), whole; 1.2.6's (9.9) the same on every command used", read: 2026-12-28}
       - {url: https://github.com/cronie-crond/cronie/blob/cronie-1.7.0/src/security.c, title: "cronie 1.7.0 and 1.5.7, src/security.c (cron_set_job_security_context)", read: 2026-12-26}
     requirements:
       - id: exec-as-root

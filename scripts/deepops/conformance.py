@@ -517,8 +517,11 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
         bad("lists no documents read (or say audit: pending)")
     urls = set()
     for d in docs:
-        if not (isinstance(d, dict) and d.get("url") and d.get("title") and d.get("read")):
-            bad(f"document {d!r}: needs url, title and read")
+        if not (isinstance(d, dict) and d.get("url") and d.get("title")):
+            bad(f"document {d!r}: needs url and title")
+            continue
+        if bool(d.get("read")) == bool(d.get("refused")):
+            bad(f"document {d!r}: needs read, or refused (the day its site refused the tool), not both")
             continue
         urls.add(str(d["url"]).split("#")[0])
     if not r.get("release_notes"):
@@ -907,8 +910,13 @@ def reread(r, new, old=None, kind="feature"):
         )
         for d in docs:
             url = derive(str(d.get("url")), old, new)
+            seen = (
+                f"read {d.get('read')} for {old}"
+                if d.get("read")
+                else f"refuses automated reads ({d.get('refused')}): for a person to read"
+            )
             out.append(
-                f"    {url or d.get('url')}  ({d.get('title')}; read {d.get('read')} for {old}"
+                f"    {url or d.get('url')}  ({d.get('title')}; {seen}"
                 + ("" if url else "; names no version: check it covers the new one")
                 + ")"
             )

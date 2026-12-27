@@ -16,15 +16,15 @@ upstreams:
     upstream: 'git https://github.com/bpftrace/bpftrace v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.20.2
     documents:
-      - {url: "https://github.com/bpftrace/bpftrace/blob/v0.20.2/man/adoc/bpftrace.adoc", title: "bpftrace(8)", read: 2026-12-06}
+      - {url: "https://github.com/bpftrace/bpftrace/blob/v0.20.2/man/adoc/bpftrace.adoc", title: "bpftrace(8), 0.20.2: the config block, maps, len, kfunc, rawtracepoint and interval", read: 2026-12-28}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/sunrpc/svc_xprt.c?h=v6.8", title: "Linux 6.8 net/sunrpc/svc_xprt.c", read: 2026-12-06}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/vfs.c?h=v6.8", title: "Linux 6.8 fs/nfsd/vfs.c", read: 2026-12-06}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/nfsfh.c?h=v6.8", title: "Linux 6.8 fs/nfsd/nfsfh.c", read: 2026-12-06}
       - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/auth.c?h=v6.8", title: "Linux 6.8 fs/nfsd/auth.c", read: 2026-12-06}
-      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes up to 0.26 (Rocky Linux 9 and 10 ship 0.26.1, Ubuntu 26.04 0.25.0)", read: 2026-12-26}
-      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/net/sunrpc/svc.c", title: "Linux 7.0 net/sunrpc/svc.c and svc_xprt.c, fs/nfsd/vfs.c, nfsfh.c, auth.c and trace.h", read: 2026-12-26}
-      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 10's kernel (6.12), the same files", read: 2026-12-26}
-      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 9's kernel (5.14), the same files", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes up to 0.26, whole (Rocky Linux 9 and 10 ship 0.26.1, Ubuntu 26.04 0.25.0)", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/net/sunrpc/svc.c", title: "Linux 7.0 net/sunrpc/svc.c and svc_xprt.c, fs/nfsd/vfs.c, nfsfh.c, auth.c and trace.h, the same functions", read: 2026-12-28}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 10's kernel (6.12), the same files: svc_process, svc_send, fh_verify, nfsd_commit, nfsd_setuser, nfsd_io_class and where its events fire", read: 2026-12-28}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/net/sunrpc/svc.c", title: "CentOS Stream 9's kernel (5.14), the same functions", read: 2026-12-28}
     requirements:
       - id: btf
         text: 'kfunc and kretfunc "make use of BTF type information to derive the type of function arguments at compile time" (Kernel features: BTF); the probes on nfsd need the module''s BTF, /sys/kernel/btf/nfsd.'
@@ -37,9 +37,9 @@ upstreams:
         code: [roles/nfsd_usage/templates/nfsd-usage.service.j2]
         verdict: conforms
       - id: map-keys
-        text: 'A map holds at most BPFTRACE_MAP_KEYS_MAX keys, default 4096: the program keys its counts by client address, uid and device, a few hundred on a cluster of tens of nodes.'
+        text: 'max_map_keys is "the maximum number of keys that can be stored in a map", 4096 unless the program''s config block says otherwise, and "the default can lead to lost map update events (if the map is full)": a client or person past it went uncounted without a word. The program sets 8192 and ends after a print once it has seen three quarters of that, for its service to start it again; the collector exits with bpftrace and its counters begin at 0.'
         source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
-        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+        code: ["roles/nfsd_usage/files/nfsd-usage.bt#max_map_keys", tests/nfsd-usage/test_program.py]
         verdict: conforms
       - id: print-by-reference
         text: '"Maps are printed by reference not by value": a print reads the map when user space handles it, so totals that only grow are read whole.'
@@ -62,6 +62,11 @@ upstreams:
         code: [roles/nfsd_usage/files/nfsd-usage.bt, playbooks/slurm-cluster/nfsd-usage-probe.yml]
         verdict: conforms
     assumptions:
+      - id: len-of-a-map
+        kind: other
+        text: bpftrace 0.20.2 documents len(map) and never finishes attaching a program that has it on a per-CPU map; 0.25 and 0.26 do. The program counts its own keys.
+        source: "observed: the program with and without it over an export's use, Ubuntu 24.04 and 26.04 guests, 2026-12-28"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
       - id: request-path
         kind: other
         text: 'svc_handle_xprt calls svc_process for each request received; svc_process ends in svc_send, which sends the reply ("svc_send - Return reply to client"), in the same nfsd thread.'

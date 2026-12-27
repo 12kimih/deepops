@@ -19,6 +19,7 @@ upstreams:
       - {url: https://documentation.ubuntu.com/server/how-to/software/automatic-updates/, title: "Automatic updates (Ubuntu Server, 2026; Allowed-Origins and Package-Blacklist as before)", read: 2026-12-26}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man8/unattended-upgrade.8.html, title: "unattended-upgrade(8), 2.12ubuntu9 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md, title: "unattended-upgrades' README, 2.12, whole", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/guillemj/dpkg/1.23.7/man/dpkg.pod, title: "dpkg(1), dpkg 1.23.7: --force-things; and src/main/configure.c of 1.22.6 and 1.23.7, the same table of answers", read: 2026-12-28}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt.conf.5.html, title: "apt.conf(5), apt 3.2 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (APT 3; Linux kernel 7.0)", read: 2026-12-26}
     requirements:
@@ -40,9 +41,14 @@ upstreams:
         code: [roles/os_updates/vars/main.yml#_os_updates_apt_origins, roles/os_updates_defaults/defaults/main.yml#os_updates_policy]
         verdict: conforms
       - id: vendor-origins
-        text: 'Origins-Pattern "allows you to give a list of (glob-style) patterns to match against", "origin" being the Origin field of the repository''s Release file, and "will upgrade a package if" one matches: a role''s own repository adds its origin from a file of its own (nginx.org''s "Origin: nginx"), read after the list deepops clears and fills. A pattern takes every package of that origin, so only a repository that is one vendor''s for one role gives it. It "will check for conffile prompts before the install and holds back any package that requires them": a release that changes its own copy of a file the role writes (nginx.conf) waits, counted as pending, until OsUnattendedUpgradesBehind speaks.'
+        text: 'Origins-Pattern "allows you to give a list of (glob-style) patterns to match against", "origin" being the Origin field of the repository''s Release file, and "will upgrade a package if" one matches: a role''s own repository adds its origin from a file of its own (nginx.org''s "Origin: nginx"), read after the list deepops clears and fills. A pattern takes every package of that origin, so only a repository that is one vendor''s for one role gives it.'
         source: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md
         code: [roles/package_repos/vars/main.yml#_package_repos_unattended_origin, roles/package_repos/tasks/unattended.yml, tests/package-repos/test_unattended.py]
+        verdict: conforms
+      - id: conffiles
+        text: 'unattended-upgrade "will check for conffile prompts before the install and holds back any package that requires them", its security fix with it, but where a Dpkg option answers: "unattended-upgrades detects this option, and ensures that packages with configuration prompts will never be held back". Every apt and dpkg run of deepops'' has the one answer, --force-confold: the host''s file stays, the package''s is put beside it as .dpkg-dist. Without --force-confdef, which dpkg(1) prefers to the others: dpkg''s default is to keep the host''s file wherever it asks (configure.c, conffoptcells), and host-wide it would overrule the --force-confnew nginx''s first install gives. The drift check lists each .dpkg-dist (and .rpmnew) beside a file changed by hand.'
+        source: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md
+        code: [roles/deepops_paths/defaults/main.yml#deepops_dpkg_conffile_option, "roles/os_updates/templates/52deepops-unattended-upgrades.j2#Dpkg::Options", roles/os_updates/templates/deepops-upgrade.j2#deepops_dpkg_conffile_option, plugins/action/repo_package.py#KEEP_CONFFILE, tests/os-updates/test_policy.py]
         verdict: conforms
       - id: blacklist-regex
         text: Package-Blacklist entries are Python regular expressions that "behave as if the ^ character is present at the start" (unattended-upgrade uses re.match).

@@ -13,10 +13,11 @@ upstreams:
     roles: [job_scratch, local_disk]
     release_notes: https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/tree/doc/CHANGES
     documents:
-      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/mkfs.xfs.8.in?h=v6.18.0", title: "mkfs.xfs(8), xfsprogs 6.18.0 (6.4.0, 6.6.0 and 6.16.0 the same on -L and the least size)", read: 2026-12-26}
-      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/xfs_growfs.8?h=v6.18.0", title: "xfs_growfs(8), xfsprogs 6.18.0", read: 2026-12-26}
-      - {url: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in", title: "mdadm(8), mdadm 4.5 (4.3 and 4.4 the same on --create, --name and --run)", read: 2026-12-26}
-      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/xfs.rst", title: "Linux v7.0, The SGI XFS Filesystem (the prjquota mount option)", read: 2026-12-26}
+      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/mkfs.xfs.8.in?h=v6.18.0", title: "mkfs.xfs(8), xfsprogs 6.18.0: -L, -f, -K, the size of the data section and the quota options (6.4.0, 6.6.0 and 6.16.0 the same on -L and the least size)", read: 2026-12-28}
+      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/plain/man/man8/xfs_growfs.8?h=v6.18.0", title: "xfs_growfs(8), xfsprogs 6.18.0, whole", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in", title: "mdadm(8), mdadm 4.5: the options for create, build and grow (4.3 and 4.4 the same on --create, --name and --run)", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/xfs.rst", title: "Linux v7.0, The SGI XFS Filesystem: discard and the quota mount options", read: 2026-12-28}
+      - {url: https://github.com/util-linux/util-linux/blob/v2.39.3/sys-utils/fstrim.8.adoc, title: "fstrim(8), util-linux 2.39.3, whole (2.37.4 has no X-fstrim.notrim, 2.41.3 has it), with fstrim.c and fstrim.service", read: 2026-12-28}
     requirements:
       - id: least-size
         text: '"The data section must be at least 300MB in size." The image is whole GiB, and a host without room for one is refused before anything is made.'
@@ -38,7 +39,17 @@ upstreams:
         source: "https://raw.githubusercontent.com/md-raid-utilities/mdadm/mdadm-4.5/mdadm.8.in"
         code: [roles/local_disk/tasks/make.yml#Check every disk is empty or may be cleared, roles/local_disk/tasks/make.yml#Stripe the disks into one]
         verdict: conforms
+      - id: no-trim
+        text: 'fstrim.timer trims "all mounted filesystems mentioned in /etc/fstab on devices that support the discard operation" each week, and takes a source that is a file for one that does (fstrim.c, has_discard). A loop device makes a discard a hole in its file: one run left 64 MiB of a 2 GiB image, and the space the jobs were promised was the root filesystem''s again. "Filesystems with X-fstrim.notrim mount option in fstab are skipped": the image is mounted with it, and a deploy fills an image that has holes where the reserve allows it, or says that it cannot. Rocky Linux 9''s fstrim does not know the option; its timer is off.'
+        source: https://github.com/util-linux/util-linux/blob/v2.39.3/sys-utils/fstrim.8.adoc
+        code: [roles/job_scratch/vars/main.yml#_job_scratch_entry, "roles/job_scratch/tasks/present-image.yml#Grow the image and its filesystem", "roles/job_scratch/tasks/present-image.yml#Say what of its space the image has lost", tests/job-scratch/test_job_scratch.py]
+        verdict: conforms
     assumptions:
+      - id: trim-timer
+        kind: other
+        text: fstrim.timer is enabled on Ubuntu 24.04 and 26.04 and Rocky Linux 10, and disabled on Rocky Linux 9.
+        source: "observed: systemctl is-enabled fstrim.timer in guests of the four platforms, 2026-12-28"
+        code: [roles/job_scratch/vars/main.yml#_job_scratch_entry]
       - id: assembly
         kind: other
         text: mdadm's udev rules (64-md-raid-assembly.rules) assemble the array at boot from the disks' own metadata, on every platform.

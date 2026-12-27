@@ -18,9 +18,9 @@ upstreams:
     upstream: 'git https://github.com/thkukuk/ypbind-mt v(\d+)\.(\d+)\.?(\d+)?'
     release_notes: https://github.com/thkukuk/ypbind-mt/releases
     documents:
-      - {url: https://wiki.debian.org/BullseyeNis, title: "Debian's NIS HOWTO since bullseye (the nis package's nis.debian.howto)", read: 2026-12-26}
-      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypbind.8.html, title: "ypbind(8), ypbind-mt 2.7.2-3build2 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://wiki.debian.org/BullseyeNis, title: "Debian's NIS HOWTO since bullseye (the nis package's nis.debian.howto): the client, nsswitch.conf and the master", read: 2026-12-28}
+      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS, whole (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypbind.8.html, title: "ypbind(8), ypbind-mt 2.7.2-3build2 (Ubuntu 26.04), whole", read: 2026-12-28}
     requirements:
       - id: client-packages
         text: '"Install the rpcbind and ypbind-mt packages"; the nis meta-package brings the server too. The role installs the client''s alone.'

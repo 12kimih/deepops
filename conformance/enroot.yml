@@ -30,7 +30,7 @@ upstreams:
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/control, title: Debian package control (Depends, Recommends, Suggests), read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/rules, title: Debian package rules (the AppArmor profile's place), read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/src/bundle.sh, title: "enroot-check's tests (bundle::check, the kernel command line by release)", read: 2026-12-10}
-      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/7/html-single/7.4_release_notes/index", title: "RHEL 7.4 release notes (Full support for user name spaces; namespace.unpriv_enable as a Technology Preview)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/7/html-single/7.4_release_notes/index", title: "RHEL 7.4 release notes (Full support for user name spaces; namespace.unpriv_enable as a Technology Preview)", refused: 2026-12-28}
       - {url: https://docs.rockylinux.org/guides/containers/rootless_podman_advanced/, title: "Rocky Linux documentation, Rootless Podman advanced (Prerequisites: Rocky Linux 9 and 10 enable unprivileged user namespaces by default)", read: 2026-12-10}
       - {url: https://docs.fedoraproject.org/en-US/epel/getting-started/, title: "Getting started with EPEL (EL10, EL9: CRB, then epel-release)", read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/bin/enroot-aufs2ovlfs.c, title: enroot-aufs2ovlfs source, read: 2026-12-06}

@@ -11,9 +11,9 @@ upstreams:
     roles: [package_mirror]
     release_notes: https://dnf-plugins-core.readthedocs.io/en/latest/release_notes.html
     documents:
-      - {url: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html, title: "DNF reposync Plugin (Options, Examples)", read: 2026-12-26}
+      - {url: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html, title: "DNF reposync Plugin, whole, in dnf-plugins-core 4.3.0 (Rocky Linux 9) and 4.7.0 (10)", read: 2026-12-28}
       - {url: https://dnf.readthedocs.io/en/latest/conf_ref.html, title: "dnf.conf(5) (throttle, gpgcheck, module_hotfixes, skip_if_unavailable)", read: 2026-12-26}
-      - {url: "man:createrepo_c(8)", title: "createrepo_c --help, 0.20.1 (Rocky Linux 9.9) and 1.1.2 (10.3)", read: 2026-12-26}
+      - {url: "man:createrepo_c(8)", title: "createrepo_c(8) and --help, 0.20.1 (Rocky Linux 9.9) and 1.1.2 (10.3), whole", read: 2026-12-28}
     requirements:
       - id: packages
         text: 'reposync is a plugin of dnf-plugins-core, and createrepo_c a package of its own (AppStream): both have the same names on Rocky Linux 9 (4.3.0, 0.20.1) and 10 (4.7.0, 1.1.2).'

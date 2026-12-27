@@ -17,12 +17,12 @@ upstreams:
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: nft(8) (nftables 1.0.9), read: 2026-12-06}
-      - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), read: 2026-12-06}
+      - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), refused: 2026-12-28}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-06}
-      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_firewalls_and_packet_filters/getting-started-with-nftables_firewall-packet-filters, title: "Red Hat Enterprise Linux 9, Getting started with nftables", read: 2026-12-13}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_firewalls_and_packet_filters/getting-started-with-nftables_firewall-packet-filters, title: "Red Hat Enterprise Linux 9, Getting started with nftables", refused: 2026-12-28}
       - {url: "man:nft(8)", title: "nft(8), nftables 1.1.6-1 (Ubuntu 26.04) and 1.1.5-6.el10_2 (Rocky Linux 10.3)", read: 2026-12-26}
-      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables, title: "RHEL 10: Configure NAT using nftables", read: 2026-12-26}
-      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-creating_and_managing_nftables_tables_chains_and_rules, title: "RHEL 10: Create and manage nftables tables, chains, and rules", read: 2026-12-26}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_nat_using_nftables, title: "RHEL 10: Configure NAT using nftables", refused: 2026-12-28}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-creating_and_managing_nftables_tables_chains_and_rules, title: "RHEL 10: Create and manage nftables tables, chains, and rules", refused: 2026-12-28}
       - {url: "man:tc-cake(8)", title: "tc-cake(8), iproute2 6.19.0 (Ubuntu 26.04) and iproute-tc 7.0.0 (Rocky Linux 10.3)", read: 2026-12-26}
       - {url: "https://docs.docker.com/engine/network/firewall-nftables/", title: "Docker with nftables (experimental; not the backend here)", read: 2026-12-28}
     requirements:

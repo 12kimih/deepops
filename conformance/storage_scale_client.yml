@@ -13,29 +13,29 @@ upstreams:
     roles: [storage_scale_client, storage_scale_filesets, disk_quota]
     release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
     documents:
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes", title: "Summary of changes for IBM Storage Scale 5.2.3 (RHEL 9.6 from 5.2.3.1; nothing on 9.7 or 10)", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (the packages every node installs)", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_verifysignature.html, title: "Verifying signature of IBM Storage Scale packages", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html, title: "Software requirements (Linux: ksh, Python 3, the portability layer's build packages)", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_bldgpl.html, title: "Building the GPFS portability layer on Linux nodes", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html, title: "Using the mmbuildgpl command to build the GPFS portability layer on Linux nodes (--build-package, MM_INSTALL_ONLY, uninstalling the prior layer)", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_autoconfig.html, title: "Using the Autoconfig tool to build the GPFS portability layer on Linux nodes", read: 2026-12-11}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmbuildgpl-command", title: "mmbuildgpl command", read: 2026-12-11}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command", title: "mmsdrrestore command (-p, -F, -R; restoring a node's configuration)", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
-      - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF; 5.2.3.8, 5.2.3.9 and 6.0.2.0 read for Ubuntu and RHEL 10)", read: 2026-12-26}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", read: 2026-12-13}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmdiag-command", title: "mmdiag command (--waiters, -Y; root authority)", read: 2026-12-15}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command", title: "mmcrfileset command (--inode-space new, --inode-limit, preallocation, -t; root and remote shell)", read: 2026-12-14}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlinkfileset-command", title: "mmlinkfileset command (-J: the junction must not exist)", read: 2026-12-14}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command", title: "mmchfileset command (--inode-limit of an independent fileset)", read: 2026-12-14}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command", title: "mmlsfileset command (-L, -Y)", read: 2026-12-14}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command (Device:FilesetName --block; K, M, G, T; rounding to the block size; root not enforced by default)", read: 2026-12-14}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command, read again for user limits (--user IdOrName[,IdOrName], --files; root, a node where the file system is mounted, remote shell)", read: 2026-12-15}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmrepquota-command", title: "mmrepquota command (-u, -n, -e, -Y; 1 K units; entryType e, d_fsys, i; usage without -e)", read: 2026-12-15}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmedquota-command", title: "mmedquota command (-d: default limits again for an explicit entry; 0 is no limit)", read: 2026-12-15}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfs-command", title: "mmlsfs command (-Q, --perfileset-quota, -B, -T, -Y)", read: 2026-12-15}
-      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=quotas-default", title: "Default quotas (mmdefedquota, mmdefquotaon; new entries start at no limit without them)", read: 2026-12-15}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes", title: "Summary of changes for IBM Storage Scale 5.2.3 (RHEL 9.6 from 5.2.3.1; nothing on 9.7 or 10)", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (the packages every node installs)", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_verifysignature.html, title: "Verifying signature of IBM Storage Scale packages", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html, title: "Software requirements (Linux: ksh, Python 3, the portability layer's build packages)", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_bldgpl.html, title: "Building the GPFS portability layer on Linux nodes", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html, title: "Using the mmbuildgpl command to build the GPFS portability layer on Linux nodes (--build-package, MM_INSTALL_ONLY, uninstalling the prior layer)", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_autoconfig.html, title: "Using the Autoconfig tool to build the GPFS portability layer on Linux nodes", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmbuildgpl-command", title: "mmbuildgpl command", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command", title: "mmsdrrestore command (-p, -F, -R; restoring a node's configuration)", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", refused: 2026-12-28}
+      - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF; 5.2.3.8, 5.2.3.9 and 6.0.2.0 read for Ubuntu and RHEL 10)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmdiag-command", title: "mmdiag command (--waiters, -Y; root authority)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command", title: "mmcrfileset command (--inode-space new, --inode-limit, preallocation, -t; root and remote shell)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlinkfileset-command", title: "mmlinkfileset command (-J: the junction must not exist)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command", title: "mmchfileset command (--inode-limit of an independent fileset)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command", title: "mmlsfileset command (-L, -Y)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command (Device:FilesetName --block; K, M, G, T; rounding to the block size; root not enforced by default)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command, read again for user limits (--user IdOrName[,IdOrName], --files; root, a node where the file system is mounted, remote shell)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmrepquota-command", title: "mmrepquota command (-u, -n, -e, -Y; 1 K units; entryType e, d_fsys, i; usage without -e)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmedquota-command", title: "mmedquota command (-d: default limits again for an explicit entry; 0 is no limit)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfs-command", title: "mmlsfs command (-Q, --perfileset-quota, -B, -T, -Y)", refused: 2026-12-28}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=quotas-default", title: "Default quotas (mmdefedquota, mmdefquotaon; new entries start at no limit without them)", refused: 2026-12-28}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go, title: "Warewulf v4.7.2: the kernel an image's nodes boot (the newest, unless the node names one)", read: 2026-12-11}
     requirements:
       - id: site-source
@@ -223,7 +223,7 @@ upstreams:
     roles: [storage_scale_client]
     release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
     documents:
-      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (gpfs.gskit among a node's packages)", read: 2026-12-12}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (gpfs.gskit among a node's packages)", refused: 2026-12-28}
     requirements:
       - id: gskit-in-release
         text: 'GSKit is one of the packages every node installs (`gpfs.gskit*rpm`), from the same release''s package set, at its own version rather than the release''s: the 5.2.3-6.5 set carries gpfs.gskit 8.0.55-19.1 (its file name, observed). The role installs that version beside the release''s and moves both together.'

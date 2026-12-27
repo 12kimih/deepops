@@ -13,9 +13,9 @@ upstreams:
     roles: [people]
     release_notes: https://github.com/shadow-maint/shadow/releases
     documents:
-      - {url: "man:login.defs(5)", title: "login.defs(5), shadow-utils-4.9-17.el9 (Rocky Linux 9.9) and shadow-utils-4.15.0-13.el10 (10.3)", read: 2026-12-11}
-      - {url: "man:useradd(8)", title: "useradd(8), the same packages", read: 2026-12-11}
-      - {url: "man:usermod(8)", title: "usermod(8), the same packages (-e: 4.15 also takes -1)", read: 2026-12-11}
+      - {url: "man:login.defs(5)", title: "login.defs(5), shadow-utils-4.9-17.el9 (Rocky Linux 9.9) and shadow-utils-4.15.0-13.el10 (10.3): HOME_MODE and USERGROUPS_ENAB, all the role reads", read: 2026-12-28}
+      - {url: "man:useradd(8)", title: "useradd(8), the same packages, whole", read: 2026-12-28}
+      - {url: "man:usermod(8)", title: "usermod(8), the same packages, whole (-e: 4.15 also takes -1)", read: 2026-12-28}
       - {url: "file:/etc/login.defs", title: "/etc/login.defs as the same packages ship it (HOME_MODE 0700, UID_MIN 1000, USERGROUPS_ENAB yes)", read: 2026-12-11}
       - {url: https://man7.org/linux/man-pages/man8/restorecon.8.html, title: "restorecon(8) (SELinux userspace): restore files' default SELinux security contexts, -R recursive", read: 2026-12-11}
     requirements:
@@ -93,9 +93,9 @@ upstreams:
     roles: [people]
     release_notes: https://github.com/shadow-maint/shadow/releases
     documents:
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/login.defs.5.html, title: "login.defs(5), passwd 4.17.4 (Ubuntu 26.04; 24.04's 4.13 the same on HOME_MODE)", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/useradd.8.html, title: "useradd(8), passwd 4.17.4 (Ubuntu 26.04), compared with 4.13's (24.04)", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/usermod.8.html, title: "usermod(8), passwd 4.17.4 (Ubuntu 26.04; 24.04's 4.13 the same on -e, -L, -U and -m)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/login.defs.5.html, title: "login.defs(5), passwd 4.17.4 (Ubuntu 26.04; 24.04's 4.13 the same): HOME_MODE and USERGROUPS_ENAB, all the role reads", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/useradd.8.html, title: "useradd(8), passwd 4.17.4 (Ubuntu 26.04), whole, and its changes since 4.13 (24.04)", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/usermod.8.html, title: "usermod(8), passwd 4.17.4 (Ubuntu 26.04), whole; 24.04's 4.13 lacks --selinux-range alone", read: 2026-12-28}
     requirements:
       - id: ubuntu-home-mode
         text: 'HOME_MODE is "The mode for new home directories", which useradd uses; the package ships 0750 on both releases, people_home_mode''s default, so the line the role writes changes a host only where a site sets another.'

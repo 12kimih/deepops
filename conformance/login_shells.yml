@@ -13,7 +13,7 @@ upstreams:
     roles: [login_shells]
     release_notes: https://tiswww.case.edu/php/chet/bash/NEWS
     documents:
-      - {url: "man:bash(1)", title: "bash(1), INVOCATION: bash-5.1.8-9.el9 (Rocky Linux 9.9) and bash-5.2.26-6.el10 (10.3)", read: 2026-12-11}
+      - {url: "man:bash(1)", title: "bash(1), INVOCATION whole (the rest is the language): bash-5.1.8-9.el9 (Rocky Linux 9.9) and bash-5.2.26-6.el10 (10.3)", read: 2026-12-28}
       - {url: "man:zsh(1)", title: "zsh(1), STARTUP/SHUTDOWN FILES: zsh-5.8-9.el9 and zsh-5.9-15.el10", read: 2026-12-11}
       - {url: "file:/etc/bashrc", title: "/etc/bashrc of Rocky Linux 9.9 and 10.3 (setup package): the non-login branch", read: 2026-12-11}
       - {url: "file:/etc/zprofile", title: "/etc/zprofile of zsh-5.8-9.el9 and zsh-5.9-15.el10: sources /etc/profile", read: 2026-12-11}
@@ -102,8 +102,8 @@ upstreams:
     roles: [login_shells]
     release_notes: https://tiswww.case.edu/php/chet/bash/NEWS
     documents:
-      - {url: https://manpages.ubuntu.com/manpages.gz/resolute/man1/bash.1.gz, title: "bash(1), INVOCATION, bash 5.3-2ubuntu1 (Ubuntu 26.04)", read: 2026-12-26}
-      - {url: https://zsh.sourceforge.io/Doc/Release/Files.html, title: "The Z Shell Manual, 5.9: Files", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages.gz/resolute/man1/bash.1.gz, title: "bash(1), INVOCATION whole (the rest is the language), bash 5.3-2ubuntu1 (Ubuntu 26.04)", read: 2026-12-28}
+      - {url: https://zsh.sourceforge.io/Doc/Release/Files.html, title: "The Z Shell Manual, 5.9: Files, whole", read: 2026-12-28}
     requirements:
       - id: ubuntu-bash-ssh-command
         text: >-

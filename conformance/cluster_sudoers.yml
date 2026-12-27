@@ -16,8 +16,8 @@ upstreams:
     upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
-      - {url: "man:sudoers(5)", title: "sudoers(5), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04)", read: 2026-12-06}
-      - {url: "man:visudo(8)", title: "visudo(8), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:sudoers(5)", title: "sudoers(5), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04): aliases, Defaults, user specifications, included files, netgroups, the mail settings and secure_path", read: 2026-12-28}
+      - {url: "man:visudo(8)", title: "visudo(8), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04): the check mode and its options", read: 2026-12-28}
       - {url: "https://www.sudo.ws/releases/stable/", title: "sudo stable releases (first 100k characters)", read: 2026-12-06}
       - {url: "file:/etc/sudoers", title: "/etc/sudoers of sudo 1.9.15p5-3ubuntu5.24.04.5", read: 2026-12-27}
     requirements:
@@ -79,8 +79,8 @@ upstreams:
     upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
-      - {url: "man:sudoers(5)", title: "sudoers(5), sudo-1.9.17p2-4.el9_9.3 (Rocky Linux 9.9) and sudo-1.9.17-10.p2.el10_3.13 (10.3)", read: 2026-12-11}
-      - {url: "man:visudo(8)", title: "visudo(8), the same packages", read: 2026-12-11}
+      - {url: "man:sudoers(5)", title: "sudoers(5), sudo-1.9.17p2-4.el9_9.3 (Rocky Linux 9.9) and sudo-1.9.17-10.p2.el10_3.13 (10.3): the same parts, and every change since 1.9.15p5", read: 2026-12-28}
+      - {url: "man:visudo(8)", title: "visudo(8), the same packages: the check mode; the text is 1.9.15p5's", read: 2026-12-28}
       - {url: "man:gpasswd(1)", title: "gpasswd(1), shadow-utils-4.9-17.el9 and shadow-utils-4.15.0-13.el10", read: 2026-12-11}
       - {url: "file:/etc/sudoers", title: "/etc/sudoers of the same sudo packages: root's and %wheel's rules, #includedir (9) and @includedir (10) /etc/sudoers.d; secure_path", read: 2026-12-27}
     requirements:
@@ -171,8 +171,8 @@ upstreams:
       - {url: "https://documentation.ubuntu.com/server/how-to/security/user-management/", title: "Ubuntu Server documentation, User management (sudo-rs: switching the provider)", read: 2026-12-26}
       - {url: "https://documentation.ubuntu.com/server/reference/other-tools/sudo-rs/", title: "Ubuntu Server documentation, sudo-rs (differences)", read: 2026-12-26}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/main/README.md", title: "sudo-rs README, Differences from original sudo", read: 2026-12-26}
-      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md", title: "sudoers(5), sudo-rs 0.2.13", read: 2026-12-26}
-      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/visudo.8.md", title: "visudo(8), sudo-rs 0.2.13", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md", title: "sudoers(5), sudo-rs 0.2.13, up to the included files", read: 2026-12-28}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/visudo.8.md", title: "visudo(8), sudo-rs 0.2.13, whole", read: 2026-12-28}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/sudoers/ast.rs", title: "sudo-rs 0.2.13, src/sudoers/ast.rs (what a user may be)", read: 2026-12-26}
       - {url: "file:/etc/sudoers", title: "/etc/sudoers of sudo-common 1.2ubuntu", read: 2026-12-27}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/visudo/mod.rs", title: "sudo-rs 0.2.13, src/visudo/mod.rs (check)", read: 2026-12-26}

@@ -461,6 +461,19 @@ class Gate(unittest.TestCase):
         self.edit("conformance/app.yml", "install.md#packages", "other.md")
         self.assertFails("source must be one of the documents' URLs")
 
+    def test_a_document_was_read_or_its_site_refused_it(self):
+        self.edit("conformance/app.yml", "read: 2026-12-06", "refused: 2026-12-28")
+        self.assertEqual(self.problems(), [])
+        self.edit("conformance/app.yml", "refused: 2026-12-28", "read: 2026-12-06, refused: 2026-12-28")
+        self.assertFails("needs read, or refused")
+        self.edit("conformance/app.yml", ", read: 2026-12-06, refused: 2026-12-28", "")
+        self.assertFails("needs read, or refused")
+
+    def test_what_to_read_again_names_the_pages_a_person_must_read(self):
+        page = {"url": "https://example.org/g", "title": "Guide", "refused": "2026-12-28"}
+        said = "\n".join(conformance.reread({"version": "1.2", "documents": [page]}, "1.3"))
+        self.assertIn("refuses automated reads (2026-12-28): for a person to read", said)
+
     def test_a_pending_record_tracks_the_version_only(self):
         self.write(
             "conformance/app.yml",

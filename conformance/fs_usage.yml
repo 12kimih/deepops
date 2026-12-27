@@ -4,8 +4,10 @@
 # 2026-12-15 from bpftrace 0.23.5's manual and Rocky Linux 9.7's kernel (5.14.0-611, as
 # CentOS Stream 9 tags it); read again on 2026-12-26 for Rocky Linux 9 and 10 (bpftrace
 # 0.26.1, Linux 5.14 and 6.12) and Ubuntu 24.04 and 26.04 (0.20.2 and 0.25.0, Linux 6.8
-# and 7.0), with each kernel's own type information (BTF). Nothing of it has run on a host
-# yet (playbooks/slurm-cluster/fs-usage-probe.yml is its first run, on each platform).
+# and 7.0), with each kernel's own type information (BTF). On
+# 2026-12-28 the program ran in guests of all four over an NFS mount, 100 of each system
+# call counted: before that no stat, splice or fdatasync was seen, its probes being on
+# functions the kernels as built fold into their callers.
 upstreams:
   - name: bpftrace
     pin: roles/platforms/vars/main.yml#deepops_platforms
@@ -30,11 +32,11 @@ upstreams:
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/kernfs.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/linux/kernfs.h (kernfs_ino)", read: 2026-12-15}
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/uapi/linux/magic.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/uapi/linux/magic.h", read: 2026-12-15}
       - {url: "https://github.com/lustre/lustre-release/blob/b2_15/lustre/include/uapi/linux/lustre/lustre_user.h", title: "Lustre b2_15 lustre_user.h (LL_SUPER_MAGIC)", read: 2026-12-15}
-      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes, 0.21 to 0.26 (a probe that cannot attach ends the program from 0.24 on)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes, 0.21 to 0.26, whole (a probe that cannot attach ends the program from 0.24 on)", read: 2026-12-28}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/open.c", title: "Linux 6.8 fs/open.c, namei.c, file.c and stat.c, include/linux/fs.h (Ubuntu 24.04)", read: 2026-12-26}
-      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/open.c", title: "Linux 7.0, the same files (Ubuntu 26.04)", read: 2026-12-26}
-      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/fs/open.c", title: "CentOS Stream 10's kernel (6.12), the same files (Rocky Linux 10)", read: 2026-12-26}
-      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/open.c", title: "CentOS Stream 9's kernel (5.14), the same files (Rocky Linux 9)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/open.c", title: "Linux 7.0, the same files (Ubuntu 26.04), and stat.c, sync.c and splice.c: each probed function and its callers", read: 2026-12-28}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/fs/open.c", title: "CentOS Stream 10's kernel (6.12), the same functions (Rocky Linux 10)", read: 2026-12-28}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/open.c", title: "CentOS Stream 9's kernel (5.14), the same functions (Rocky Linux 9)", read: 2026-12-28}
     requirements:
       - id: btf
         text: '"fentry/fexit probes make use of BTF type information to derive the type of function arguments at compile time" (requires Kernel features: BTF): the kernel must publish /sys/kernel/btf/vmlinux.'
@@ -72,9 +74,14 @@ upstreams:
         code: ["roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#def cgroups"]
         verdict: conforms
     assumptions:
+      - id: each-call-counts-once
+        kind: other
+        text: 'Of 100 each of stat, lstat, fstat, fsync, fdatasync, an O_SYNC write, read, readv, write, writev, splice, sendfile, open and close, mkdir and rmdir, mknod, symlink, link, unlink, chmod, utime and a lookup that misses, the program counts 100 of its operation and nothing else, with the bytes moved.'
+        source: "observed: the program on an NFS 4.2 mount in guests of Rocky Linux 9.9 (5.14, bpftrace 0.26.0) and 10.3 (6.12), Ubuntu 24.04 (6.8, 0.20.2) and 26.04 (7.0, 0.25.0), 2026-12-28"
+        code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_each_call_is_counted_at_a_function_the_kernels_pass"]
       - id: read-write-path
         kind: other
-        text: 'read(2) and pread64(2) call vfs_read, readv(2) and preadv(2) vfs_readv, a splice or sendfile from a file vfs_splice_read, and writes alike vfs_write and vfs_writev, each returning the bytes moved. io_uring and AIO call the file''s read_iter and write_iter without them, and mmap pages pass no VFS call: not counted.'
+        text: 'read(2) and pread64(2) call vfs_read, readv(2) and preadv(2) vfs_readv, a splice from a file splice_file_to_pipe and a sendfile splice_direct_to_actor, and writes alike vfs_write and vfs_writev, each returning the bytes moved. Not vfs_splice_read: from 6.8 on both go through a static do_splice_read beside it, which 5.14 has not. io_uring and AIO call the file''s read_iter and write_iter without them, and mmap pages pass no VFS call: not counted.'
         source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/read_write.c"
         code: [roles/fs_usage/files/fs-usage.bt]
       - id: open-path
@@ -94,7 +101,7 @@ upstreams:
         code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_a_directory_made_counts_whatever_vfs_mkdir_returns"]
       - id: metadata-path
         kind: other
-        text: 'stat(2), fstat(2) and statx(2) call vfs_getattr; getdents iterate_dir; a path walk''s dentry cache miss __lookup_slow (the last component of an open is looked up in lookup_open, not there); mknod vfs_create or vfs_mknod, mkdir vfs_mkdir, symlink vfs_symlink, link vfs_link, unlink vfs_unlink, rmdir vfs_rmdir, rename vfs_rename (struct renamedata); chmod, chown, utimes and truncate notify_change; fsync, fdatasync and an O_SYNC write vfs_fsync_range.'
+        text: 'stat(2), fstat(2) and statx(2) call vfs_getattr, folded into its callers in stat.c on every platform''s kernel, and it vfs_getattr_nosec, which is not; getdents iterate_dir; a path walk''s dentry cache miss __lookup_slow (the last component of an open is looked up in lookup_open, not there); mknod vfs_create or vfs_mknod, mkdir vfs_mkdir, symlink vfs_symlink, link vfs_link, unlink vfs_unlink, rmdir vfs_rmdir, rename vfs_rename (struct renamedata); chmod, chown, utimes and truncate notify_change; an O_SYNC write vfs_fsync_range; fsync(2) and fdatasync(2) reach it by vfs_fsync in the same file, folded in for fdatasync on 5.14 and 6.8 and for both on 7.0, so they are taken at their system calls.'
         source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/namei.c"
         code: [roles/fs_usage/files/fs-usage.bt]
       - id: magic

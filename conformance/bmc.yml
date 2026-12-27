@@ -15,7 +15,7 @@ upstreams:
     upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
-      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: "ipmitool(1) (1.8.19): options, SECURITY, chassis, channel, lan, sol and the lanplus interface, whole; what 1.8.18 says otherwise", read: 2026-12-28}
       - {url: "https://www.supermicro.com/en/support/faqs/faq.php?faq=24740", title: Supermicro FAQ 24740 (fan modes; read in the web archive's copy), read: 2026-12-28}
       - {url: https://www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf, title: "IPMI 2.0 specification, revision 1.1 (6.12, 22.30, 28.9, 31.6; read in the web archive's copy)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c, title: ipmitool source lib/ipmi_lanp.c, read: 2026-12-06}
@@ -24,7 +24,7 @@ upstreams:
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_main.c, title: ipmitool source lib/ipmi_main.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c, title: ipmitool source lib/ipmi_chassis.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c, title: ipmitool source src/plugins/lanplus/lanplus.c, read: 2026-12-06}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/ipmitool.1.html, title: "ipmitool(1) (1.8.19, Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/ipmitool.1.html, title: "ipmitool(1) (1.8.19, Ubuntu 26.04; the same version)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_18/src/ipmishell.c, title: "ipmitool 1.8.18 source src/ipmishell.c (exec's parser, the same)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_18/src/plugins/lanplus/lanplus.c, title: "ipmitool 1.8.18 source lanplus.c (suites 0 to 17 with SHA256 in libcrypto)", read: 2026-12-26}
       - {url: https://gitlab.com/redhat/centos-stream/rpms/ipmitool/-/raw/c9s/ipmitool.spec, title: "ipmitool.spec of CentOS Stream 9 (1.8.18-27 and its patches)", read: 2026-12-26}
@@ -78,7 +78,7 @@ upstreams:
         expect: {bmc_power_boot_efi: true}
         verdict: conforms
       - id: cipher-suite
-        text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, and takes 3 when the list cannot be read (lanplus.c, ipmi_find_best_cipher_suite). The role pins 3.'
+        text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, and takes 3 when the list cannot be read (lanplus.c, ipmi_find_best_cipher_suite). The role pins 3, of which the page says "the default was 3, which was insecure and was not supported by some more recent BMC implementations".'
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c
         code: [roles/bmc_defaults/defaults/main.yml#bmc_cipher_suite]
         verdict: deviates

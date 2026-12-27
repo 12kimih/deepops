@@ -11,11 +11,11 @@ upstreams:
     roles: [root_access]
     release_notes: https://www.openssh.com/releasenotes.html
     documents:
-      - {url: "man:sshd(8)", title: "sshd(8), openssh-server-9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (10.3)", read: 2026-12-11}
+      - {url: "man:sshd(8)", title: "sshd(8), openssh-server-9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (10.3): AUTHENTICATION and AUTHORIZED_KEYS FILE FORMAT, whole", read: 2026-12-28}
       - {url: "man:sshd_config(5)", title: "sshd_config(5), the same packages", read: 2026-12-11}
       - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth.c, title: "OpenSSH 9.9p1 auth.c, auth_log(): the Accepted line", read: 2026-12-11}
-      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/sshd.8, title: "OpenSSH 9.6p1, sshd(8) (Ubuntu 24.04)", read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/sshd.8, title: "OpenSSH 10.2p1, sshd(8) (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/sshd.8, title: "OpenSSH 9.6p1, sshd(8) (Ubuntu 24.04): AUTHORIZED_KEYS FILE FORMAT, the same but for ssh-dss", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/sshd.8, title: "OpenSSH 10.2p1, sshd(8) (Ubuntu 26.04): AUTHORIZED_KEYS FILE FORMAT, the same", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/sshd_config.5, title: "OpenSSH 10.2p1, sshd_config(5)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/auth.c, title: "OpenSSH 10.2p1 auth.c, auth_log(): the Accepted line", read: 2026-12-26}
     requirements:

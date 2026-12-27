@@ -89,6 +89,11 @@ upstreams:
       <variable>: <why it is no upstream capability>
 ```
 
+- `documents`: `read` is the day the text was read for this version, and the title says
+  which part where it was not all. A site that turns automated readers away (HTTP 403, a
+  browser check) gets `refused`, the day it did, in place of `read`: nobody goes round it,
+  and what a requirement takes from such a page is what stood there when it was written,
+  for a person to read again. Where a package ships the same text, that is the source.
 - `pin`: `path#key`. In a YAML file the key is a top-level variable (a dotted path
   for scheme `distro`); elsewhere (a Dockerfile) it is text on the pinned line. The
   version is the value, an image's tag, or the newest match of `version_from` (a
@@ -268,7 +273,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
 | disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
-| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 6 requirements |  |
+| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `lan-reverse-zones` (base documents, 2026-12-28 (reverse lookups of private addresses), 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9, rocky-10` | 2 requirements |  |
@@ -294,7 +299,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | hpcsdk | NVIDIA HPC SDK | `26` | 5 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
 | ipmi_exporter | IPMI exporter | `v1.11.1` | 3 requirements |  |
-| job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
+| job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | journald | systemd-journald | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s-internal-container-registry | Registry chart on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
@@ -312,7 +317,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | locale | glibc locales, locale.conf and the time zone (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | log_search | VictoriaLogs | `v1.57.0` | 8 requirements |  |
 | log_search | rsyslog (the feed to VictoriaLogs) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
-| login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
+| login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | login_shells | bash and zsh (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
@@ -331,7 +336,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements |  |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements |  |
 | nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
-| nis_server | ypserv | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
+| nis_server | ypserv | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements |  |
 | node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | node_recovery | ipmitool | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
@@ -351,7 +356,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |
 | openhpc_software | OpenHPC 4.x development components (Rocky Linux 10) | `4.2.1` | 5 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 5 requirements |  |
-| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
+| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 14 requirements |  |
 | os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | os_updates | Rocky Linux repositories (dnf) | `rocky-9, rocky-10` | 2 requirements |  |

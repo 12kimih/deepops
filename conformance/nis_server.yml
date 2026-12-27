@@ -18,10 +18,11 @@ upstreams:
     release_notes: https://github.com/thkukuk/ypserv/releases
     documents:
       - {url: https://wiki.debian.org/BullseyeNis, title: "Debian's NIS HOWTO since bullseye, How to setup a master NIS server", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypserv.8.html, title: "ypserv(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/ypserv.conf.5.html, title: "ypserv.conf(5), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
-      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypinit.8.html, title: "ypinit(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same)", read: 2026-12-26}
-      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypserv.8.html, title: "ypserv(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same), whole", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man5/ypserv.conf.5.html, title: "ypserv.conf(5), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same), whole", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/en/man8/ypinit.8.html, title: "ypinit(8), ypserv 4.2-3 (Ubuntu 26.04; 24.04's the same), whole", read: 2026-12-28}
+      - {url: https://github.com/thkukuk/ypserv/blob/v4.2/lib/access.c, title: "ypserv 4.2, lib/access.c (is_valid) and lib/securenets.c", read: 2026-12-28}
+      - {url: https://access.redhat.com/solutions/5991271, title: "Red Hat: What is the support status of NIS, whole (deprecated in RHEL 8.3, not in RHEL 9)", read: 2026-12-28}
     requirements:
       - id: securenets
         text: '"add your local network number to the file /etc/ypserv.securenets ... the default is to allow everybody to access your NIS server. It is however strongly recommended." ypserv(8) reads /var/yp/securenets, which the package makes a link to that file. The role writes the cluster''s networks and localhost, and no IPv6 network, so an IPv6 client, whom the access rules below do not cover ("This rules are ignored for IPv6"), is refused here.'
@@ -42,6 +43,11 @@ upstreams:
         text: 'The maps are built with "/usr/lib/yp/ypinit -m", and by make in /var/yp from then on.'
         source: https://wiki.debian.org/BullseyeNis
         code: [roles/nis_server/vars/main.yml#nis_server_ypinit, roles/nis_server/tasks/present.yml#Initialize the NIS master database (first run only), roles/nis_server/tasks/present.yml#Bring the NIS maps up to date with their source files]
+        verdict: conforms
+      - id: ipv6-rules
+        text: 'ypserv.conf''s access rules take an "IPv4 only address ... This rules are ignored for IPv6, which means it is better to not use this option at all anymore" (is_valid, lib/access.c: they are looked at for AF_INET alone), and a request over IPv6 is judged by securenets only. The rules are what keeps shadow.byname from an unprivileged caller, so the role refuses an IPv6 network in nis_server_securenets while a map is protected; the cluster''s own IPv6 networks never get there (networks_netmask).'
+        source: https://manpages.ubuntu.com/manpages/resolute/en/man5/ypserv.conf.5.html
+        code: ["roles/nis_server/tasks/present.yml#Refuse an IPv6 network while a map is protected by an access rule", roles/nis_server/defaults/main.yml#nis_server_securenets, tests/nis-server/test_protected_maps.py]
         verdict: conforms
     assumptions:
       - id: units
