@@ -268,7 +268,7 @@
         - {src: "{{ alertmanager_docker_volume_name }}", dst: /alertmanager, type: volume}
       args: >-
         {{ ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager',
-            '--data.retention=' ~ (alertmanager_data_retention_hours | int) ~ 'h',
+            '--data.retention=' ~ (alertmanager_data_retention_hours | int) ~ 'h', _alertmanager_features,
             '--web.listen-address=' ~ alertmanager_listen_address ~ ':' ~ alertmanager_port]
            + _alertmanager_cluster_args
            + (['--web.config.file=/etc/alertmanager/web.yml'] if alertmanager_web_password | length > 0 or alertmanager_clustered else []) }}

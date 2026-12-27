@@ -43,6 +43,22 @@ class Grouping(unittest.TestCase):
         self.assertEqual(config()["route"]["group_by"], ["alertname"])
 
 
+class Matchers(unittest.TestCase):
+    def test_the_utf8_parser_reads_each_as_the_old_one_did(self):
+        """Strict mode (_alertmanager_features) refuses a matcher the UTF-8 parser cannot
+        read, and one both read may mean another thing to each. A name, an operator and a
+        double-quoted value with nothing escaped is one matcher to both (configuration.md,
+        "UTF-8 matchers", "Classic matchers"); tests/monitoring-smoke runs Alertmanager so."""
+        cfg = config()
+        found = [m for r in cfg["route"]["routes"] for m in r.get("matchers", [])]
+        for rule in cfg["inhibit_rules"]:
+            found += rule["source_matchers"] + rule["target_matchers"]
+            self.assertFalse({"source_match", "target_match", "match"} & set(rule))
+        self.assertGreater(len(found), 10)
+        for matcher in found:
+            self.assertRegex(matcher, r'^[a-z_]+(=|!=|=~|!~)"[^"\\]+"$')
+
+
 class Repeat(unittest.TestCase):
     def test_an_unresolved_alert_is_said_once(self):
         """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night;

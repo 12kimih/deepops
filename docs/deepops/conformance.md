@@ -234,7 +234,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 <!-- BEGIN GENERATED: conformance -->
 | Component | Upstream | Version | Record | Open (finding, due and class) |
 |---|---|---|---|---|
-| alertmanager | Alertmanager | `v0.35.0` | 12 requirements |  |
+| alertmanager | Alertmanager | `v0.35.0` | 13 requirements |  |
 | apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
 | bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |

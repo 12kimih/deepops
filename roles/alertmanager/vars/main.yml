@@ -87,6 +87,11 @@ _alertmanager_cluster_args: >-
      + _alertmanager_peers | map('regex_replace', '^', '--cluster.peer=')
        | map('regex_replace', '$', ':' ~ alertmanager_cluster_port) | list
      if alertmanager_clustered else ['--cluster.listen-address='] }}
+# The matchers of routes and inhibitions read by the UTF-8 parser alone: Alertmanager asks
+# for this mode of a new installation, and of one whose configuration parses in it "as
+# soon as possible", as it becomes the default (configuration.md, "UTF-8 strict mode").
+# The server and the check before it read them alike.
+_alertmanager_features: --enable-feature=utf8-strict-mode
 # Validates a candidate of the configuration or of a template, as Alertmanager will read
 # it: amtool check-config over a copy of the configuration directory with the candidate
 # in its destination's place, so the templates the configuration names are parsed too
@@ -101,7 +106,7 @@ _alertmanager_validate: >-
   else printf "templates: [/etc/alertmanager/templates/*.tmpl]\nroute: {receiver: none}\nreceivers: [{name: none}]\n" > "$d/alertmanager.yml"; fi;
   cp "$1" "$d/${2#{{ alertmanager_config_dir }}/}"; chmod -R a+rX "$d";
   docker run --rm -u 0 --entrypoint amtool --mount type=bind,src="$d",dst=/etc/alertmanager,readonly
-  {{ alertmanager_container }} check-config /etc/alertmanager/alertmanager.yml' sh %s
+  {{ alertmanager_container }} check-config {{ _alertmanager_features }} /etc/alertmanager/alertmanager.yml' sh %s
 
 # The acknowledged alerts (alertmanager_acknowledged) as silences: cluster_tools.alert_acknowledged.
 _alert_acknowledged_command: /usr/local/libexec/alert-acknowledged

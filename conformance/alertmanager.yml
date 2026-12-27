@@ -11,17 +11,19 @@ upstreams:
     patches:
       - {version: "v0.35.1", notes: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, read: 2026-12-06, note: "HTTP server idle timeout raised to 6m (requirement idle-timeout-fix)"}
     documents:
-      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md, title: "Configuration (the Slack, route and reload sections)", read: 2026-12-06}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md, title: "Configuration, whole but for the receivers other than Slack and webhook", read: 2026-12-28}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/cmd/alertmanager/main.go, title: "cmd/alertmanager/main.go (data.retention default)", read: 2026-12-06}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go, title: amtool check-config source, read: 2026-12-06}
-      - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (Alertmanager), read: 2026-12-06}
+      - {url: https://prometheus.io/docs/operating/security/, title: "Prometheus security model (Alertmanager), whole", read: 2026-12-28}
       - {url: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, title: "Release notes v0.35.1 (read through the GitHub releases API)", read: 2026-12-06}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go, title: "notify/metrics.go (the notification counters and their labels)", read: 2026-12-10}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/slack/slack.go, title: "notify/slack/slack.go (the channel a post and an update name)", read: 2026-12-10}
-      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/high_availability.md, title: "High Availability (gossip, positions, the notification log, fail open)", read: 2026-12-24}
-      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/https.md, title: "HTTPS and authentication (HTTP traffic, gossip traffic)", read: 2026-12-24}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/high_availability.md, title: "High Availability, whole", read: 2026-12-28}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/https.md, title: "HTTPS and authentication, whole", read: 2026-12-28}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/nflog/nflog.go, title: "nflog/nflog.go (the log entry, a receiver's data in it, replicated)", read: 2026-12-24}
       - {url: https://healthchecks.io/docs/api/, title: "Healthchecks Management API v3 (List existing checks, Create a check: slug, timeout, grace, channels, unique)", read: 2026-12-20}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/management_api.md, title: "Management API, whole", read: 2026-12-28}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/alerts_api.md, title: "Alerts API, whole", read: 2026-12-28}
     requirements:
       - id: cluster
         text: 'Several instances share silences and the notification log by gossip; each "receives alerts independently from Prometheus servers", waits its position (peers sorted by name) times --cluster.peer-timeout, and leaves out what the log says another sent; in a partition it "prefers to send duplicate notifications rather than miss critical alerts". The Slack message a group edits (threadTs, channelId) is in the log entry, so whichever instance sends next edits the same message. --cluster.tls-config makes the gossip mutual TLS (experimental) and is read as Alertmanager starts; --cluster.advertise-address takes an IP address and a port.'
@@ -40,23 +42,17 @@ upstreams:
         verdict: conforms
       - id: repeat-vs-retention
         text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; every route''s repeat_interval (1440h: an alert is said once) outlasts the default retention (120h), so the role sets the retention to twice it.'
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
         code: [roles/alertmanager/vars/main.yml#alertmanager_repeat_hours, roles/alertmanager/tasks/present.yml#Run Alertmanager]
         verdict: conforms
       - id: reload
         text: '"A configuration reload is triggered by sending a SIGHUP to the process or sending an HTTP POST request to the /-/reload endpoint." A change of the configuration or a template sends SIGHUP, and the run stops when Alertmanager''s own gauge shows no later good load; only a change of the unit, the image or the gossip''s TLS files restarts it.'
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
         code: [roles/alertmanager/handlers/main.yml#Reload alertmanager, roles/alertmanager/tasks/reloaded.yml#Check Alertmanager took the configuration]
         verdict: conforms
-      - id: check-templates
-        text: '"Non existing templates will not trigger errors": the deploy-time amtool check-config sees only the config, so its templates glob matches nothing there.'
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go
-        code: [roles/alertmanager/tasks/present.yml#Install config file]
-        verdict: deviates
-        reason: CI renders and checks the notification templates (tests/monitoring-smoke/test_images.py); a broken template at deploy time shows as a failed restart and health wait.
       - id: slack-bot-fields
         text: The Slack receiver fields slack_app_token, slack_app_url, update_message and post_updates_to_thread exist in v0.35.0.
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
         code: [roles/alertmanager/templates/alertmanager.yml.j2#update_message]
         verdict: conforms
       - id: failed-notifications-metric
@@ -76,13 +72,23 @@ upstreams:
         verdict: conforms
       - id: routing
         text: Routing, grouping and inhibition are valid (amtool-checked); a repeat_interval that is not a multiple of group_interval is "rounded up to the next multiple of the group_interval"; 1440h is one of every route's.
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
         code: [roles/alertmanager/templates/alertmanager.yml.j2#group_interval, roles/alertmanager/tasks/present.yml#Install config file]
         verdict: conforms
       - id: silences-v2
         text: Silences kept as code (alertmanager_acknowledged) go through the v2 API.
         source: "observed: GET /api/v2/silences on the deployed v0.35.0"
         code: [roles/alertmanager/defaults/main.yml#alertmanager_acknowledged, roles/alertmanager/tasks/present.yml#Make or expire the acknowledged alerts' silences]
+        verdict: conforms
+      - id: check-templates
+        text: '"Non existing templates will not trigger errors": amtool check-config reads the templates its configuration names where they lie, so each file is checked in a copy of the whole directory, the candidate in its place.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go
+        code: [roles/alertmanager/vars/main.yml#_alertmanager_validate, roles/alertmanager/tasks/present.yml#Install config file]
+        verdict: conforms
+      - id: utf8-strict
+        text: 'Strict mode, in which matchers are read by the UTF-8 parser alone, "should be enabled for new Alertmanager installations, and existing Alertmanager installations once all warnings of incompatible matchers have been resolved"; "Alertmanager will make UTF-8 strict mode the default in the next two versions, so it''s important to transition as soon as possible". Every matcher of the template is a name, an operator and a double-quoted value, and amtool 0.35.1 accepts the rendered file in it.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
+        code: [roles/alertmanager/vars/main.yml#_alertmanager_features, roles/alertmanager/tasks/present.yml#Run Alertmanager, tests/monitoring/test_alertmanager_config.py#Matchers]
         verdict: conforms
     assumptions:
       - id: data-retention-default
@@ -93,7 +99,7 @@ upstreams:
       - id: slack-bot-switch
         kind: other
         text: alertmanager_slack_bot picks the Slack bot fields (slack_app_token, update_message, post_updates_to_thread) over the incoming webhook; the documents offer both and ask for neither.
-        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md
         code: [roles/alertmanager/defaults/main.yml#alertmanager_slack_bot]
       - id: secrets-masked
         kind: config-path
