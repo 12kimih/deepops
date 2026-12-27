@@ -444,6 +444,25 @@ class Run(unittest.TestCase):
         (self.base / "data").mkdir()
         (self.base / "data" / "keep").write_text("data")
 
+    def test_a_failed_unit_s_failure_goes_with_its_file(self):
+        """systemd keeps a failed unit listed after its file went: an alert nobody could mend."""
+        units = self.base / "etc/systemd/system"
+        units.mkdir(parents=True)
+        for name in ("failed.service", "fine.service", "fine.timer"):
+            (units / name).write_text("[Unit]\n")
+        said = self.base / "systemctl.log"
+        (self.base / "bin").mkdir(exist_ok=True)
+        (self.base / "bin/systemctl").write_text(
+            f'#!/bin/sh\n[ "$1" = is-failed ] && {{ [ "$4" = failed.service ]; exit; }}\n'
+            f'[ "$1" = reset-failed ] && echo "$3" >> {said}\nexit 0\n'
+        )
+        (self.base / "bin/systemctl").chmod(0o755)
+        self.play("present", [f"file:{units}/{n}" for n in ("failed.service", "fine.service", "fine.timer")])
+        self.play("absent", [], check=True)
+        self.assertFalse(said.exists(), "--check forgets nothing")
+        self.play("absent", [])
+        self.assertEqual(said.read_text().split(), ["failed.service"])
+
     def test_present_rerun_shrink_absent(self):
         conf = self.base / "conf"
         items = [f"file:{conf}/a", f"file:{conf}/b", f"dir:{conf}", f"dir:{self.base}/data"]

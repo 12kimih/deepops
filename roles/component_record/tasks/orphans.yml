@@ -104,6 +104,23 @@
     component_record_files.results | select('changed') | map(attribute='item')
     | select('match', '/(etc|usr/lib|lib)/systemd/') | list | length > 0
 
+# systemd keeps a failed unit in its list after its file went (systemctl(1), reset-failed): a
+# component whose service had failed left a failure nobody could mend, and its alert.
+- name: Forget the failures of the units whose files went
+  change_shell:
+    cmd: |
+      for unit in {{ _went | map('quote') | join(' ') }}; do
+        ! systemctl is-failed --quiet -- "$unit" || { systemctl reset-failed -- "$unit" && echo "$unit"; }
+      done
+  register: component_record_forgotten
+  changed_when: ansible_check_mode or component_record_forgotten.stdout | length > 0
+  when: _went | length > 0
+  vars:
+    _went: >-
+      {{ component_record_files.results | select('changed') | map(attribute='item')
+         | select('search', '/(etc|usr/lib|lib)/systemd/system/[^/]+[.](service|timer|socket|path|mount|target)$')
+         | map('basename') | list }}
+
 # A tree: item, the directory a component owns whole. A link there, or anything
 # mounted at or below it, fails the task and keeps the record. --check reads only.
 - name: Remove the trees
