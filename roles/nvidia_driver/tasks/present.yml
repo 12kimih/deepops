@@ -30,6 +30,40 @@
   vars:
     _nvidia_driver_old_gpus: "{{ ansible_facts.ansible_local.gpus.device_ids | default([]) | nvidia_pre_turing }}"
 
+# Asked of the driver that runs now, only where this run would replace it by a branch that
+# asks for more: afterwards a GPU it does not start says nothing.
+- name: Read the branch of the running driver
+  ansible.builtin.command: cat /sys/module/nvidia/version
+  register: nvidia_driver_branch_before
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when:
+    - not deepops_image_build | bool
+    - nvidia_driver_branch | int >= nvidia_driver_hopper_vbios_from | int
+
+- name: Read the GPUs' VBIOS versions before the switch
+  ansible.builtin.command:
+    argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, nvidia-smi, --query-gpu=vbios_version, "--format=csv,noheader"]
+  register: nvidia_driver_vbios
+  changed_when: false
+  failed_when: false  # no working driver: nothing to ask, as on a first install
+  check_mode: false
+  when:
+    - nvidia_driver_branch_before is not skipped
+    - nvidia_driver_branch_before.stdout | default('') | length > 0
+    - nvidia_driver_branch_before.stdout.split('.') | first | int < nvidia_driver_hopper_vbios_from | int
+
+- name: Refuse a branch a Hopper GPU's firmware is too old for
+  ansible.builtin.assert:
+    that: nvidia_driver_hopper_vbios_checked | bool or nvidia_driver_hopper_vbios_old | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} has Hopper GPUs with VBIOS {{ nvidia_driver_hopper_vbios_old | unique | join(', ') }}:
+      driver branch {{ nvidia_driver_branch }} does not start those of subrevision 3 below
+      {{ nvidia_driver_hopper_vbios_min }} (the 620.70.10 release notes). Update the GPUs' firmware first, or
+      pass -e nvidia_driver_hopper_vbios_checked=true once the vendor has said they are not concerned.
+    quiet: true
+
 # The kernel the modules are for: the running one on a host, the one a node image boots
 # in an image (whose /proc, uname -r and services are the build server's: there the role
 # installs, builds and enables, and checks what is on disk for that kernel).

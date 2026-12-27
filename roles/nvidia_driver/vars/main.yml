@@ -101,6 +101,15 @@ nvidia_driver_profiling_unit: nvidia-profiling-counters.service
 nvidia_driver_profiling_command: /usr/local/libexec/nvidia-profiling-counters
 nvidia_driver_profiling_min_branch: 610
 
+# The first branch that needs a newer VBIOS on some Hopper GPUs, and that VBIOS
+# (nvidia_driver_hopper_vbios_checked); 96.00 is Hopper's.
+nvidia_driver_hopper_vbios_from: 620
+nvidia_driver_hopper_vbios_min: 96.00.68.00
+# What the GPUs of a host whose running driver is of an earlier branch report below it.
+nvidia_driver_hopper_vbios_old: >-
+  {{ (nvidia_driver_vbios | default({})).stdout_lines | default([]) | map('trim')
+     | select('match', '^96\.00\.') | select('version', nvidia_driver_hopper_vbios_min, '<') | list }}
+
 # The module modprobe would load, "<version> <open|proprietary>" ("" when none).
 nvidia_driver_module_on_disk: >-
   {{ nvidia_driver_ondisk_version.stdout | default('') | nvidia_module_on_disk(nvidia_driver_ondisk_license.stdout | default('')) }}

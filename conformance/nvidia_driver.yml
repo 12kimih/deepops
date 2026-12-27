@@ -119,12 +119,11 @@ upstreams:
         code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_pre_turing_max_branch, roles/nvidia_driver/tasks/present.yml#Refuse GPUs the driver branch does not support, plugins/filter/nvidia.py#def nvidia_pre_turing]
         verdict: conforms
       - id: hopper-vbios
-        text: '"This version of the GPU driver will fail to initialize on systems with Hopper GPUs subrevision = 3 and VBIOS versions older than 96.00.68.00.xx." The role reads no VBIOS before a switch: the guide (docs/deepops/update-deepops.md) asks for the check, and a GPU the new driver does not initialize fails the role''s nvidia-smi check after the reboot (the switch playbook leaves that node drained).'
+        text: '"This version of the GPU driver will fail to initialize on systems with Hopper GPUs subrevision = 3 and VBIOS versions older than 96.00.68.00.xx." A switch from an earlier branch stops, before anything is removed, on a Hopper GPU whose VBIOS is older; the subrevision is not among what nvidia-smi tells, so the site says when the board is not concerned (nvidia_driver_hopper_vbios_checked).'
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
-        code: [roles/nvidia_driver/tasks/present.yml#Verify GPUs are visible with nvidia-smi]
-        verdict: open
-        finding: R620 release notes (Hopper VBIOS)
-        until: 2027-01-05
+        code: [roles/nvidia_driver/tasks/present.yml#Refuse a branch a Hopper GPU's firmware is too old for, roles/nvidia_driver/vars/main.yml#nvidia_driver_hopper_vbios_min, roles/nvidia_driver/defaults/main.yml#nvidia_driver_hopper_vbios_checked]
+        verdict: conforms
+        expect: {nvidia_driver_hopper_vbios_checked: false}
       - id: reboot-same-version
         text: '"After a driver installation or upgrade, the system must be rebooted to load the new kernel modules"; "The kernel modules and the user space components of the driver must always be of the same version".'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/post-installation-actions.html

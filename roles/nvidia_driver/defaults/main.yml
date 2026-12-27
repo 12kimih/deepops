@@ -75,6 +75,13 @@ nvidia_driver_purge_existing: true
 # Run `nvidia-smi` and read /proc/driver/nvidia/version to verify the load.
 nvidia_driver_verify: true
 
+# R620 "will fail to initialize on systems with Hopper GPUs subrevision = 3 and VBIOS
+# versions older than 96.00.68.00.xx" (the 620.70.10 release notes). The driver does not
+# tell the subrevision, so a switch to such a branch stops on any Hopper GPU with an older
+# VBIOS, before anything is removed: update its firmware first, or, where the vendor says
+# the board is not one of them, set this true for the run.
+nvidia_driver_hopper_vbios_checked: false
+
 # --- Ubuntu install method -----------------------------------------------------
 # "ubuntu_repo" (default): the Canonical archive's server set: signed precompiled
 #   modules for the kernel flavour (linux-modules-nvidia-{branch}-server-open-*),

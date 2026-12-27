@@ -76,6 +76,22 @@ class OwnPackages(unittest.TestCase):
             self.assertFalse(any(fnmatch.fnmatch(name, p) for p in pinned), name)
 
 
+class HopperFirmware(unittest.TestCase):
+    """R620 does not start a Hopper GPU of subrevision 3 with a VBIOS before 96.00.68.00."""
+
+    def old(self, *versions):
+        return render(VARS["nvidia_driver_hopper_vbios_old"], {**VARS, "nvidia_driver_vbios": {"stdout_lines": list(versions)}})  # fmt: skip
+
+    def test_an_older_one_is_named(self):
+        self.assertEqual(self.old("96.00.61.00.01", "96.00.89.00.01"), ["96.00.61.00.01"])
+
+    def test_the_first_good_one_and_other_generations_pass(self):
+        self.assertEqual(self.old("96.00.68.00.01", "92.00.45.00.03", "95.02.66.00.02"), [])
+
+    def test_a_host_that_was_not_asked_has_none(self):
+        self.assertEqual(render(VARS["nvidia_driver_hopper_vbios_old"], VARS), [])
+
+
 class ArchivePackages(unittest.TestCase):
     def test_the_full_driver_on_precompiled_modules_by_default(self):
         # The modules package provides nvidia-dkms-580-server-open: nothing compiles.
