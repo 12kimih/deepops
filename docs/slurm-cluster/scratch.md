@@ -170,9 +170,8 @@ tell: it lists and measures, sends nobody a notice (a DM only of what
 is done), counts what it would have removed
 (`scratch_space_purge_would_remove_files`, `_bytes`, and a "would remove" line per unit
 in the run's log), and the function that removes refuses on anything but `enforce`;
-`off` removes the timer. `true` and `false` mean `enforce` and `off`, as before the
-modes. The first run on `enforce` starts every date again, so each removal follows a
-notice of its own.
+`"off"`, in quotes, removes the timer. The first run on `enforce` starts every date
+again, so each removal follows a notice of its own.
 
 ### Last used
 

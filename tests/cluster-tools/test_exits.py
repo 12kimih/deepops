@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from common import run_tool
+from tool_config import rules_file
 
 from cluster_tools import exits, qos, sq, usage
 
@@ -22,12 +23,12 @@ class Commands(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.dir = Path(d.name)
         cfg = self.dir / "usage.json"
-        cfg.write_text(json.dumps({"prometheus_url": ""}))
+        cfg.write_text(json.dumps(rules_file({"prometheus_url": ""})))
         self.env = {"CLUSTER_TOOLS_USAGE_CONFIG": str(cfg)}
         # usage io reads Prometheus' share first (none: unknown, 3); one that is never
         # asked, since Slurm is read before it.
         with_prometheus = self.dir / "usage-prometheus.json"
-        with_prometheus.write_text(json.dumps({"prometheus_url": "http://127.0.0.1:9"}))
+        with_prometheus.write_text(json.dumps(rules_file({"prometheus_url": "http://127.0.0.1:9"})))
         self.prometheus = {"CLUSTER_TOOLS_USAGE_CONFIG": str(with_prometheus)}
         self.slurm_readers = [
             ("sq", ()),
@@ -67,7 +68,9 @@ class Commands(unittest.TestCase):
 
     def test_a_silent_prometheus_is_3(self):
         cfg = self.dir / "dead.json"
-        cfg.write_text(json.dumps({"prometheus_url": "http://127.0.0.1:9"}))  # the discard port: refused
+        cfg.write_text(
+            json.dumps(rules_file({"prometheus_url": "http://127.0.0.1:9"}))
+        )  # the discard port: refused
         done = run_tool("usage", "storage", env={"CLUSTER_TOOLS_USAGE_CONFIG": str(cfg)})
         self.assertEqual(done.returncode, exits.UNKNOWN, done.stderr)
 

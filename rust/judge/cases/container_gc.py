@@ -20,7 +20,7 @@ MOUNTINFO = "20 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n21 20 8:2 / {dir}/rai
 
 
 def config(**more):
-    cfg = {"textfile": "{dir}/prom/gc.prom", "unused_days": 14, "max_used_percent": 80, "left_uids": [2009],
+    cfg = {"textfile": "{dir}/prom/gc.prom", "textfile_kept": "", "mode": "enforce", "unused_days": 14, "max_used_percent": 80, "left_uids": [2009],
            "stores": [{"name": "podman", "kind": "podman", "config": "{dir}/storage.conf", "busy": ["podman", "conmon"]},
                       {"name": "enroot", "kind": "enroot", "config": "{dir}/enroot.conf", "busy": ["enroot"]}], **more}
     return {k: v for k, v in cfg.items() if v is not None}
@@ -132,7 +132,7 @@ def cases():
         add(f"settings: {name}", more=more)
     stores = config()["stores"]
     for name, change in {
-        "no textfile": {"textfile": None}, "an empty textfile": {"textfile": ""}, "a kept copy": {"textfile_kept": "{dir}/keep/gc.prom"}, "a uid of a text": {"left_uids": ["bob"]}, "a uid of true": {"left_uids": [True]}, "nobody left": {"left_uids": []}, "no left": {"left_uids": None},
+        "no textfile": {"textfile": None}, "an empty textfile": {"textfile": ""}, "a kept copy": {"textfile_kept": "{dir}/keep/gc.prom"}, "a uid of a text": {"left_uids": ["bob"]}, "a uid of true": {"left_uids": [True]}, "nobody left": {"left_uids": []}, "no left": {"left_uids": None}, "no kept copy named": {"textfile_kept": None}, "no mode": {"mode": None}, "a mode of true": {"mode": True}, "a mode that is off": {"mode": "off"},
         "retired keys": {"active_uids": [1], "docker": {}}, "an unknown key": {"x": 1}, "uid_min": {"uid_min": 2002}, "no stores": {"stores": []}, "days of a text": {"unused_days": "1"},
         "another key of enroot": {"stores": [{**stores[1], "key": "ENROOT_DATA_PATH"}]},
     }.items():

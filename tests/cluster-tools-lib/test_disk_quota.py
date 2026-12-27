@@ -117,7 +117,8 @@ def run(host, cfg, action="apply"):
 
 
 ALICE = {"block_hard": "20G", "inode_hard": "500k"}
-LEVELS = {"warn_fraction": 0.9, "inodes_per_tib": 0}
+LEVELS = {"warn_fraction": 0.9, "inodes_per_tib": 0, "unreported": [], "increase": {}, "scan_folders": [],
+          "scan_textfile_kept": ""}  # fmt: skip
 CFG = {"filesystems": {"/": {"alice": ALICE}}, "release": ["alice", "bob"], **LEVELS}
 PROJECT = {"/home/shared/datasets": {"filesystem": "/home", "id": 101, "block_hard": "20T"}}
 

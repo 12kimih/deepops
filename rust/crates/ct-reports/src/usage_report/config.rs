@@ -35,31 +35,29 @@ const KEYS: Keys<'static> = Keys {
         ("people", Kind::List),
         ("holds_on", Kind::Flag),
         ("stale_days", Kind::Whole),
-    ],
-    // Those added after configs were written: a host has the tool before its config is rewritten.
-    optional: &[
         ("notify_medium", Kind::Text),
         ("success_textfile", Kind::Text),
-        ("io_mounts", Kind::ListOrMap),
+        ("dm_log_channel", Kind::Text),
+        ("dm_metrics", Kind::Text),
+        ("io_mounts", Kind::List),
         ("io_minutes", Kind::Whole),
         ("io_busy", Kind::Number),
         ("io_cancel_after_hours", Kind::Number),
         ("io_cancel_window_hours", Kind::Number),
-        ("dm_log_channel", Kind::Text),
-        ("dm_metrics", Kind::Text),
-        ("ssh_rate", Kind::Flag),
-        ("purge_told_textfile", Kind::Text),
         ("io_login_host", Kind::Text),
         ("io_cancel_jobs", Kind::Text),
         ("io_end_processes", Kind::Text),
-        ("gpu_per_node", Kind::Text),
-        ("unrunnable", Kind::Text),
-        ("idle_cancel", Kind::Text),
-        ("scratch_removed", Kind::Map),
-        ("bill", Kind::Map),
         ("fs_minutes", Kind::Whole),
         ("fs_cancel_jobs", Kind::Text),
         ("fs_end_processes", Kind::Text),
+        ("gpu_per_node", Kind::Text),
+        ("unrunnable", Kind::Text),
+        ("idle_cancel", Kind::Text),
+        ("rejudged_textfile", Kind::Text),
+        ("ssh_rate", Kind::Flag),
+        ("purge_told_textfile", Kind::Text),
+        ("scratch_removed", Kind::Map),
+        ("bill", Kind::Map),
         ("sources", Kind::List),
         ("disk_mounts", Kind::Text),
         ("posts_with", Kind::Text),
@@ -67,8 +65,8 @@ const KEYS: Keys<'static> = Keys {
         ("actions_file", Kind::Text),
         ("actions_textfile", Kind::Text),
         ("actions_days", Kind::Whole),
-        ("rejudged_textfile", Kind::Text),
     ],
+    optional: &[],
     retired: &[
         "disk_top",
         "holds_from",
@@ -162,8 +160,8 @@ pub(super) struct Config {
     pub disk_mounts: String,
     /// The target of the services one host runs at a time.
     pub posts_with: String,
-    /// The runs this cluster has, by which its reports are pinned; None for all.
-    pub reports: Option<Vec<String>>,
+    /// The runs this cluster has, by which its reports are pinned.
+    pub reports: Vec<String>,
     pub ledger: Option<Ledger>,
     pub rejudged_textfile: String,
 }
@@ -232,25 +230,22 @@ impl Config {
         let wrong = |what: &str| Failure::CannotRun(format!("{path}: {what}"));
         let get = |key: &str| given.get(key).unwrap_or(&Json::Null);
         let text = |key: &str| get(key).text().to_owned();
-        let number = |key: &str, none: f64| get(key).as_float().unwrap_or(none);
-        let whole = |key: &str, none: i64| get(key).as_int().unwrap_or(none);
-        let idle_hours = number("idle_hours", 0.0);
+        let number = |key: &str| get(key).as_float().unwrap_or(f64::MAX);
+        let whole = |key: &str| get(key).as_int().unwrap_or(i64::MAX);
+        let idle_hours = number("idle_hours");
         if idle_hours <= 0.0 {
             return Err(wrong("idle_hours must be above 0"));
         }
-        let (minutes, busy) = (whole("io_minutes", 15), number("io_busy", 0.9));
+        let (minutes, busy) = (whole("io_minutes"), number("io_busy"));
         if minutes < 5 || busy <= 0.0 || busy > 1.0 {
             return Err(wrong(
                 "io_minutes must be 5 or more (the rates are 5-minute rates) and io_busy a fraction \
                  above 0, at most 1",
             ));
         }
-        let medium = match given.get("notify_medium") {
-            Some(medium) => Medium::read(medium, path)?,
-            None => Medium::Slack,
-        };
-        let after_hours = number("io_cancel_after_hours", 0.0);
-        let window_hours = number("io_cancel_window_hours", 3.0);
+        let medium = Medium::read(get("notify_medium"), path)?;
+        let after_hours = number("io_cancel_after_hours");
+        let window_hours = number("io_cancel_window_hours");
         if after_hours < 0.0 || after_hours > window_hours {
             return Err(wrong(
                 "io_cancel_after_hours is 0 (never) or more, and at most io_cancel_window_hours",
@@ -262,31 +257,23 @@ impl Config {
                 "io_cancel_window_hours holds io_minutes and is a day at most",
             ));
         }
-        let mode = |key: &str, none: &str, allowed: Allowed| {
-            let none = Json::from(none);
-            Mode::read(given.get(key).unwrap_or(&none), key, path, allowed)
-        };
-        let io_jobs = mode("io_cancel_jobs", "enforce", Allowed::On)?;
-        let io_processes = mode("io_end_processes", "enforce", Allowed::On)?;
+        let mode = |key: &str, allowed: Allowed| Mode::read(get(key), key, path, allowed);
+        let io_jobs = mode("io_cancel_jobs", Allowed::On)?;
+        let io_processes = mode("io_end_processes", Allowed::On)?;
         let jobs = JobRules {
-            gpu_per_node: mode("gpu_per_node", "report", Allowed::On)?,
-            unrunnable: mode("unrunnable", "report", Allowed::On)?,
+            gpu_per_node: mode("gpu_per_node", Allowed::On)?,
+            unrunnable: mode("unrunnable", Allowed::On)?,
         };
-        let idle_cancel = mode("idle_cancel", "report", Allowed::Any)?;
+        let idle_cancel = mode("idle_cancel", Allowed::Any)?;
         let fs = crate::fs_rule::Rule {
-            jobs: mode("fs_cancel_jobs", "off", Allowed::Any)?,
-            logins: mode("fs_end_processes", "off", Allowed::Any)?,
-            minutes: whole("fs_minutes", 15),
+            jobs: mode("fs_cancel_jobs", Allowed::Any)?,
+            logins: mode("fs_end_processes", Allowed::Any)?,
+            minutes: whole("fs_minutes"),
         };
         if fs.minutes < 1 {
             return Err(wrong("fs_minutes must be 1 or more"));
         }
-        // One written before gives a map of each mount to its throughput.
-        let mounts: Vec<Json> = match get("io_mounts") {
-            Json::Map(mounts) => mounts.keys().map(Json::from).collect(),
-            mounts => mounts.items().to_vec(),
-        };
-        let mounts = mounts.iter().map(|mount| {
+        let mounts = get("io_mounts").items().iter().map(|mount| {
             let mount = mount.as_str().filter(|mount| mount.starts_with('/'));
             mount.map(str::to_owned)
         });
@@ -296,7 +283,7 @@ impl Config {
         mounts.sort();
         let bill = Bill::read(get("bill"), path)?;
         let sources = site_usage::load(get("sources").items(), path)?;
-        let disk_mounts = given.get("disk_mounts").map_or("/", Json::text).to_owned();
+        let disk_mounts = text("disk_mounts");
         if let Some(why) = pattern_fault(&disk_mounts) {
             return Err(wrong(&format!(
                 "disk_mounts is a regex of mount points: {why}"
@@ -314,7 +301,7 @@ impl Config {
             channel: text("channel"),
             prometheus: text("prometheus_url"),
             idle_hours,
-            threshold: number("idle_util_threshold", 0.0),
+            threshold: number("idle_util_threshold"),
             idle_cancel,
             members: get("user_map").as_map().cloned().unwrap_or_default(),
             email_domain: text("email_domain"),
@@ -322,13 +309,13 @@ impl Config {
             admin_channel: text("admin_channel"),
             admin_mention: text("admin_mention"),
             repeats: Repeats {
-                gpu_hours: number("repeat_idle_gpu_hours", 0.0),
-                share: number("repeat_idle_share", 0.0),
-                weeks: whole("repeat_weeks", 0),
+                gpu_hours: number("repeat_idle_gpu_hours"),
+                share: number("repeat_idle_share"),
+                weeks: whole("repeat_weeks"),
             },
             people: people.map(|login| login.text().to_owned()).collect(),
             holds: get("holds_on").truthy(),
-            stale_days: whole("stale_days", 0),
+            stale_days: whole("stale_days"),
             medium,
             success_textfile: text("success_textfile"),
             io: Io {
@@ -356,12 +343,11 @@ impl Config {
             sources,
             disk_mounts,
             posts_with: text("posts_with"),
-            reports: given.get("reports").map(|runs| {
-                runs.items()
-                    .iter()
-                    .map(|run| run.text().to_owned())
-                    .collect()
-            }),
+            reports: get("reports")
+                .items()
+                .iter()
+                .map(|run| run.text().to_owned())
+                .collect(),
             ledger: Ledger::of(&given),
             rejudged_textfile: text("rejudged_textfile"),
         })

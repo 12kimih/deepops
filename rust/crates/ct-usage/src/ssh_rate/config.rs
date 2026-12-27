@@ -12,21 +12,18 @@ const KEYS: Keys<'static> = Keys {
     needed: &[
         ("mode", Kind::Text),
         ("window_minutes", Kind::Whole),
+        ("warn_fraction", Kind::Number),
         ("refuse_sessions", Kind::Whole),
         ("block_minutes", Kind::Whole),
+        ("block_factor", Kind::Number),
         ("block_max_minutes", Kind::Whole),
+        ("repeat_hours", Kind::Number),
         ("exempt_users", Kind::List),
         ("state_dir", Kind::Text),
         ("textfile", Kind::Text),
         ("docs_url", Kind::Text),
     ],
-    // The warn level is asked for by name below; a config from before blocks grew has neither of
-    // the others, and none grows.
-    optional: &[
-        ("warn_fraction", Kind::Number),
-        ("block_factor", Kind::Number),
-        ("repeat_hours", Kind::Number),
-    ],
+    optional: &[],
     retired: &["warn_sessions"],
 };
 /// A block grows no further than so many repeats would make it.
@@ -72,12 +69,9 @@ impl Config {
         };
         let text = |key: &str| given.get(key).map_or("", Json::text).to_owned();
         let whole = |key: &str| given.get(key).and_then(Json::as_int).unwrap_or(i64::MAX);
-        let number = |key: &str| given.get(key).and_then(Json::as_float);
-        let Some(share) = number("warn_fraction") else {
-            return wrong("warn_fraction is missing");
-        };
+        let number = |key: &str| given.get(key).and_then(Json::as_float).unwrap_or(f64::MAX);
         let refuse = whole("refuse_sessions");
-        let warn = warn_sessions(refuse, share);
+        let warn = warn_sessions(refuse, number("warn_fraction"));
         let mode = match text("mode").as_str() {
             "refuse" => Mode::Refuse,
             "warn" => Mode::Warn,
@@ -91,8 +85,8 @@ impl Config {
         if !(1..=block_max_minutes).contains(&block_minutes) {
             return wrong("block_minutes is above 0 and at most block_max_minutes");
         }
-        let block_factor = number("block_factor").unwrap_or(1.0);
-        let repeat_hours = number("repeat_hours").unwrap_or(0.0);
+        let block_factor = number("block_factor");
+        let repeat_hours = number("repeat_hours");
         if block_factor < 1.0 || repeat_hours < 0.0 {
             return wrong("block_factor is at least 1 and repeat_hours at least 0");
         }

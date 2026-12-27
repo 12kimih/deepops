@@ -15,6 +15,8 @@ CONFIG = {
     "slices": ["user.slice", "system.slice"],
     "textfile": "prom/io.prom",
     "state_file": "state/io.json",
+    "mounts": [],
+    "scontrol": "scontrol",
     "mmpmon": "answers/mmpmon",
     "mmdiag": "answers/mmdiag",
 }
@@ -103,7 +105,7 @@ def cases():
         plain(f"arguments {args}", args, config(**CONFIG))
     needed = {k: v for k, v in CONFIG.items() if k not in ("mmpmon", "mmdiag")}
     broken_configs(lambda name, args, files: plain(name, args, files, uncaught="io-usage" if name in NO_PROCESSES else ""), ("config.json",), {**needed}, {
-        "a slice of nothing": {"slices": ["user.slice", ""]}, "a slice of a number": {"slices": [1]}, "mounts of a text": {"mounts": "/x"}, "a scontrol of null": {"scontrol": None}, "a proc_root that is not there": {"proc_root": "none"}, "a proc_root that is a file": {"proc_root": "config.json"},
+        "a slice of nothing": {"slices": ["user.slice", ""]}, "a slice of a number": {"slices": [1]}, "mounts of a text": {"mounts": "/x"}, "a mount of a number": {"mounts": ["/", 1]}, "a mount below nothing": {"mounts": ["home"]}, "a scontrol of null": {"scontrol": None}, "a proc_root that is not there": {"proc_root": "none"}, "a proc_root that is a file": {"proc_root": "config.json"},
     }, written=("textfile", "state_file", "proc_root", "cgroup_root", "sys_root"))  # fmt: skip
     add("nobody")
     add("a job", job)
@@ -206,9 +208,7 @@ def state_cases(add, job):
     """Counters that never go back."""
 
     def was(procs, lost=(0, 0, 0, 0, 0, 0), said=None, name="job_7", **more):
-        return {
-            name: {"procs": procs, "lost": list(lost), **({} if said is None else {"said": said}), **more}
-        }
+        return {name: {"procs": procs, "lost": list(lost), "said": said or {}, **more}}
 
     whole = {
         "read": 150,
@@ -233,11 +233,7 @@ def state_cases(add, job):
     add("counts lost before", job, state=was(parent, lost=(7, 6, 5, 4, 3, 2)))
     add("a pid used again", job, state=was({"10:55": [40, 4, "1", 1, 1, 1, 1]}))
     add("a pid used again below another", job, task(11, 7), state=was({"10:55": [40, 4, "11", 1, 1, 1, 1]}))
-    add("a state of bytes alone", job, state=was({"10:100": [90, 9, "1"], "99:1": [5, 5, "1"]}, lost=(7, 0)))
-    add("a state of five counts", job, state=was({"99:1": [5, 5, "1", 3, 4]}, lost=(1, 2, 3, 4)))
     add("a job that has ended", job, state={**was(parent), **was(child, name="job_5", job_id="5")})
-    add("a state without lost", job, state={"job_7": {"procs": parent}})
-    add("a lost of null", job, state={"job_7": {"procs": parent, "lost": None, "said": None}})
     add("a job of nothing kept", job, state={"job_7": {}})
     add(
         "a login's",

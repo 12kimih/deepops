@@ -382,12 +382,7 @@ pub fn measure(asked: &Asked<'_>, listed: Option<&Reply>) -> Result<Row, Unread>
         window: truncate(hours * 3600.0),
         threshold,
     };
-    // A config from before the rule had modes gives the hours of a cancel instead.
-    let cancel = match rule.get("cancel").text() {
-        "" if rule.get("cancel_after_hours").truthy() => "enforce",
-        "" => "off",
-        cancel => cancel,
-    };
+    let cancel = rule.get("cancel").text();
     let own;
     let listed = if let Some(listed) = listed {
         listed

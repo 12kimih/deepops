@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from cluster_tools import cards, disk_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM, stopped_at  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 NOW = 1_800_000_000
 G = 2**30
@@ -444,7 +445,7 @@ class RunTests(unittest.TestCase):
     """usage_report --disk: posts the report naming everyone past a level as text, tells
     each at a hard limit by DM when due (decision 12: never a mention; nobody at a warn level), and posts nothing when no disk usage is counted."""
 
-    CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
+    CFG = dict(REPORT, channel="#status", reports=["hourly", "weekly", "monthly", "disk"], dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
                people=["alice", "bob", "carol"], holds_on=False,
                stale_days=60,
@@ -761,24 +762,6 @@ class RunTests(unittest.TestCase):
             self.assertIn("프로젝트 `/home/shared/datasets`", dm[1])
             self.assertEqual(list(saved["told"]), ["nfs /home project /home/shared/datasets alice hard"])
 
-    def test_an_earlier_record_of_a_warn_notice_leaves_it(self):
-        """A disk.json written before 2026-12-14 holds the warn levels' keys: the first
-        5-minute run takes its record over, and they are not current any more, so they go."""
-        with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/disk.json").write_text(json.dumps({"told": {"login / alice": NOW - disk_report.DAY}}))
-            posted, _, saved = self.run_limits(site(), state=d)
-            self.assertEqual(saved["told"], {})
-            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [])
-        with tempfile.TemporaryDirectory() as d:  # one told at the limit by the daily run before
-            prom = site()
-            prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
-            Path(f"{d}/disk.json").write_text(
-                json.dumps({"told": {"login / alice hard": NOW - disk_report.DAY}})
-            )
-            posted, _, saved = self.run_limits(prom, state=d)
-            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "not told again for the move")
-            self.assertIn("login / alice hard", saved["told"])
-
     def test_the_largest_people_of_a_fuller_filesystem_get_no_dm(self):
         with tempfile.TemporaryDirectory() as d:
             self.CFG = dict(RunTests.CFG, user_map={"alice": "UALICE", "carol": "UCAROL"})
@@ -853,6 +836,7 @@ class RunTests(unittest.TestCase):
     def test_scratch_cleanup_tells_each_person_once_per_date(self):
         prom = site()
         prom.now.update({
+            "scratch_space_purge_enforced": [row(1, host="gpu8")],
             "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
             "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
             "scratch_space_purge_next_timestamp_seconds": [row(NOW + 14 * disk_report.DAY, host="gpu8", user="alice")],
@@ -877,6 +861,7 @@ class RunTests(unittest.TestCase):
         due = {"files": 3, "bytes": G}
         prom.now.update({f"scratch_space_purge_due_{k}": [row(n, host="gpu8", user=u) for u in users]
                          for k, n in due.items()})  # fmt: skip
+        prom.now["scratch_space_purge_enforced"] = [row(1, host="gpu8")]
         prom.now["scratch_space_purge_next_timestamp_seconds"] = [
             row(NOW + 14 * disk_report.DAY, host="gpu8", user=u) for u in users
         ]
@@ -897,6 +882,7 @@ class RunTests(unittest.TestCase):
 
         def listed(at):
             prom.now.update({
+                "scratch_space_purge_enforced": [row(1, host="gpu8")],
                 "scratch_space_purge_due_files": [row(3, host="gpu8", user=u) for u in ("alice", "bob", "zed")],
                 "scratch_space_purge_due_bytes": [row(G, host="gpu8", user=u) for u in ("alice", "bob", "zed")],
                 "scratch_space_purge_next_timestamp_seconds": [row(due, host="gpu8", user=u)
@@ -935,6 +921,7 @@ class RunTests(unittest.TestCase):
         """The report comes at midnight; a DM then would wake people."""
         prom = site()
         prom.now.update({
+            "scratch_space_purge_enforced": [row(1, host="gpu8")],
             "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
             "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
             "scratch_space_purge_next_timestamp_seconds": [row(NOW + 14 * disk_report.DAY, host="gpu8", user="alice")],
@@ -1011,6 +998,7 @@ class RunTests(unittest.TestCase):
     def test_a_deferral_for_running_jobs_is_said_in_the_notice(self):
         prom = site()
         prom.now.update({
+            "scratch_space_purge_enforced": [row(1, host="gpu8")],
             "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
             "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
             "scratch_space_purge_next_timestamp_seconds": [row(NOW + 60 * disk_report.DAY, host="gpu8", user="alice")],

@@ -14,18 +14,16 @@ use crate::settings::{Settings, wrong};
 const KEYS: Keys<'_> = Keys {
     needed: &[
         ("textfile", Kind::Text),
+        // The copy that survives a reboot.
+        ("textfile_kept", Kind::Text),
         ("unused_days", Kind::Whole),
         ("max_used_percent", Kind::Whole),
         ("stores", Kind::List),
-    ],
-    optional: &[
-        ("uid_min", Kind::Whole),
-        // The copy that survives a reboot.
-        ("textfile_kept", Kind::Text),
         ("mode", Kind::Text),
         // The numbers the roster records as left: one it does not have never counts as left.
         ("left_uids", Kind::List),
     ],
+    optional: &[("uid_min", Kind::Whole)],
     retired: &["active_uids", "docker"],
 };
 
@@ -115,10 +113,8 @@ impl Config {
         };
         let left: Option<Vec<i64>> = settings.items("left_uids")?.iter().map(uid).collect();
         let left = left.ok_or_else(|| wrong("left_uids is a list of UIDs (numbers)"))?;
-        let mode = match config.get("mode") {
-            Some(mode) => Mode::read(mode, "mode", path, Allowed::On)?,
-            None => Mode::Enforce,
-        };
+        let mode = config.get("mode").unwrap_or(&Json::Null);
+        let mode = Mode::read(mode, "mode", path, Allowed::On)?;
         let stores = settings.items("stores")?.iter().map(Source::read);
         Ok(Config {
             textfile: text("textfile")?.unwrap_or_default(),
@@ -145,7 +141,8 @@ mod tests {
         let config = |change: &str| {
             let store = r#"{"name": "a", "kind": "enroot", "config": "/x", "busy": ["enroot"]"#;
             let text = format!(
-                r#"{{"textfile": "", "unused_days": 1, "max_used_percent": 1, "stores": [{store}{change}"#
+                r#"{{"textfile": "", "textfile_kept": "", "mode": "report", "unused_days": 1,
+                    "max_used_percent": 1, "left_uids": [], "stores": [{store}{change}"#
             );
             refused(&text, Config::load)
         };

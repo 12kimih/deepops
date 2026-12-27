@@ -121,6 +121,10 @@ class Collect(unittest.TestCase):
         self.proc = self.root / "proc"
         self.proc.mkdir()
         self.cfg = {
+            "textfile": "",
+            "textfile_kept": "",
+            "mode": "enforce",
+            "left_uids": [],
             "unused_days": 14,
             "max_used_percent": 100,
             "uid_min": 0,
@@ -323,12 +327,10 @@ class Collect(unittest.TestCase):
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
 
     def test_a_uid_the_roster_does_not_have_never_counts_as_left(self):
-        """active_uids, the roster's active people, made every other UID from uid_min one
-        who left: a local administrator's or a service account's store went every day.
-        A config written before still has it; nothing reads it."""
+        """Every UID the roster does not list as active was one who left: a local
+        administrator's or a service account's store went every day."""
         path = self.store(1)
-        lines, _ = gc.run(dict(self.cfg, active_uids=[ME + 1], left_uids=[ME + 2]), now=self.now,
-                          proc_root=self.proc)  # fmt: skip
+        lines, _ = gc.run(dict(self.cfg, left_uids=[ME + 2]), now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="left")], "0"
@@ -346,17 +348,12 @@ class Collect(unittest.TestCase):
         )
         self.assertEqual(ast.literal_eval(rendered.render(container_storage_gc_people={}).strip()), [])
 
-    def test_config_takes_left_uids_and_an_older_configs_active_uids(self):
+    def test_the_configs_left_uids_are_numbers(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "c.json")
-            base = {"textfile": "/x", "unused_days": 14, "max_used_percent": 80, "stores": []}
-            path.write_text(json.dumps({**base, "active_uids": [1001]}))
-            self.assertNotIn(
-                "active_uids", gc.load_config(path), "a config from before: accepted, never read"
-            )
-            path.write_text(json.dumps({**base, "left_uids": [1002]}))
+            path.write_text(json.dumps({**self.cfg, "left_uids": [1002]}))
             self.assertEqual(gc.load_config(path)["left_uids"], [1002])
-            path.write_text(json.dumps({**base, "left_uids": ["bob"]}))
+            path.write_text(json.dumps({**self.cfg, "left_uids": ["bob"]}))
             with self.assertRaises(gc.config.ConfigError):
                 gc.load_config(path)
 

@@ -19,10 +19,6 @@ sets. A set is written under a hidden .partial name and renamed when complete, s
 dated directory is a whole set. A destination owned by another user (an NFS export with
 root_squash) is written, listed, pruned and read back as that user.
 
-Sets written before the producer folders, at <path>/daily and <path>/weekly, are moved
-into the producer's folder by its next backup or restore test (adopt_earlier): only those
-whose files are all the producer's own, so the other producer's stay for it to move.
-
 Where the hosts keep the database together (roles/galera), a server that has just started
 answers nothing until it caught up with the others: the dump waits for it (READY_WAIT). One
 still cut off from most of the others then fails the dump: what it holds is behind, and
@@ -417,45 +413,11 @@ def mounted(path, timeout, fstab=FSTAB, mountinfo=None):
     shares.require(path)
 
 
-def adopt_earlier(dest, producer, allowed, timeout):
-    """Move PRODUCER's sets from where every producer wrote them before each had its own
-    folder (DEST's daily and weekly) into its folder: a dated set where that folder has
-    none of its date, else removed (a newer one of that day is there), and a partial one
-    removed. A set is PRODUCER's when every file in it but its SHA256SUMS is one of
-    ALLOWED, the names it writes (the producers' names differ); any other is left for its
-    own producer. A folder left empty goes. The sets moved, by kind."""
-    owner = dest.get("owner", "root")
-    root = Path(dest["path"])
-    moved = {}
-    for kind in KEEP:
-        old, new = root / kind, root / producer / kind
-        mine = []
-        for name in listing(owner, old, timeout):
-            if DATE.match(name) or PARTIAL.match(name):
-                inside = set(listing(owner, old / name, timeout)) - {SUMS_FILE}
-                if inside and inside <= set(allowed):
-                    mine.append(name)
-        if not mine:
-            continue
-        run_as(owner, ["mkdir", "-p", "-m", "0700", str(root / producer), str(new)], timeout)
-        there = set(listing(owner, new, timeout))
-        for name in mine:
-            if DATE.match(name) and name not in there:
-                run_as(owner, ["mv", "-T", "--", str(old / name), str(new / name)], timeout)
-                moved.setdefault(kind, []).append(name)
-            else:
-                run_as(owner, ["rm", "-rf", "--", str(old / name)], timeout)
-        # Empty now unless another producer's sets are still in it.
-        run_as(owner, ["sh", "-c", 'rm -d -- "$1" 2>/dev/null || :', "sh", str(old)], timeout)
-    return moved
-
-
-def deliver(dest, staging, files, day, since, timeout, producer, allowed):
+def deliver(dest, staging, files, day, since, timeout, producer):
     """Write DAY's set to DEST, under PRODUCER's folder: the daily one, and the weekly one
     when DAY is the day it is due from (SINCE, weekly_since) or the newest is older than
-    that: a host down on that day makes it on its next run. PRODUCER's sets from before
-    its folder (ALLOWED, the names it writes) are moved into it first. Every caller names
-    both: a default would put a second producer's sets in the first one's folder."""
+    that: a host down on that day makes it on its next run. Every caller names its PRODUCER:
+    a default would put a second one's sets in the first one's folder."""
     owner = dest.get("owner", "root")
     wanted = [f for f in files if f != MUNGE_FILE or dest.get("munge_key")]
     sums = "".join(
@@ -463,7 +425,6 @@ def deliver(dest, staging, files, day, since, timeout, producer, allowed):
     )
     write = ["sh", "-c", 'umask 077 && cat > "$1"', "sh"]
     mounted(dest["path"], timeout)
-    adopt_earlier(dest, producer, allowed, timeout)
     root = Path(dest["path"]) / producer
     have = listing(owner, root / "weekly", timeout)
     weekly = day == since or (max((n for n in have if DATE.match(n)), default=since) < since)
@@ -507,7 +468,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = deliver(dest, staging, files, day, since, timeout, PRODUCER, FILES)
+                size = deliver(dest, staging, files, day, since, timeout, PRODUCER)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1
@@ -550,12 +511,9 @@ def counts(database, timeout):
 def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), allowed=FILES):
     """Copy the first destination's newest daily set of PRODUCER into `into`, read as its
     owner (a root_squash export included); return its path there and what is wrong with
-    it. REQUIRED are the files a set must list, ALLOWED every name it may. Its sets from
-    before its folder are moved into it first, so a test before the next backup finds
-    them."""
+    it. REQUIRED are the files a set must list, ALLOWED every name it may."""
     owner = dest.get("owner", "root")
     mounted(dest["path"], timeout)
-    adopt_earlier(dest, producer, allowed, timeout)
     daily = Path(dest["path"]) / producer / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()
     dated = sorted(n for n in names if DATE.match(n))

@@ -119,7 +119,7 @@ def place_names(places):
     its collaboration folders are kept from its cleanup): its files count to each
     writer's quota on that filesystem."""
     scratch = f"{places['scratch']}: 빠른 작업 공간"
-    if not places.get("scratch_kept", False):  # an older config: cleaned
+    if not places["scratch_kept"]:
         scratch += f", {places['scratch_stale_days']}일 미사용 파일 정리"
     return {"home": f"{places['home']}: 장기 보관 데이터", "scratch": scratch}
 

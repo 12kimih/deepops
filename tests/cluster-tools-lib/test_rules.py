@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "roles/cluster_tools_lib/files"
-sys.path.insert(0, str(LIB))
+sys.path[:0] = [str(LIB), str(ROOT / "tests/lib")]
 from cluster_tools import (  # noqa: E402
     disk_report,
     io_report,
@@ -24,6 +24,7 @@ from cluster_tools import (  # noqa: E402
     usage_report,
     user_quota,
 )
+from tool_config import rules_file  # noqa: E402
 
 DOCS = "https://docs.example.org"
 # The site's facts (cluster_tools.site: the docs URL a rule's name links to) are the
@@ -240,7 +241,7 @@ class Agreement(unittest.TestCase):
         """What the purge run published for each person (scratch_space.metrics, from the
         plan it writes their list from): every caller reads it, the bot too (the list
         is in the person's own directory: Permission denied, 2026-11-27)."""
-        cfg = {"scratch": {"root": "/s", "stale_days": 60, "grace_days": 3, "above_fill": 0.8}}
+        cfg = rules_file({"scratch": {"root": "/s", "stale_days": 60, "grace_days": 3, "above_fill": 0.8}})
         due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "dated": NOW, "bytes": 100},
                "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "dated": NOW, "bytes": 50},
                "/s/lee/c": {"user": "lee", "due": NOW + 86400, "dated": NOW, "bytes": 7},
@@ -282,7 +283,7 @@ class Agreement(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             cfg = {"mode": "refuse", "window_minutes": 10, "warn_sessions": 90, "refuse_sessions": 100,
-                   "block_minutes": 10, "block_max_minutes": 60, "exempt_users": [], "state_dir": d,
+                   "block_minutes": 10, "block_factor": 1, "block_max_minutes": 60, "repeat_hours": 0, "exempt_users": [], "state_dir": d,
                    "textfile": os.path.join(d, "out.prom"), "docs_url": ""}  # fmt: skip
             for login, n, blocked in (("kim", 95, False), ("lee", 101, True), ("park", 3, False)):
                 state = {"sessions": [NOW - 60 + i * 0.1 for i in range(n)]}
@@ -477,12 +478,20 @@ class Agreement(unittest.TestCase):
                                 ("pids.max", "100"), ("cpu.max", "max 100000")):  # fmt: skip
                 (base / name).write_text(value)
             row = rules.login(
-                "kim", {"login": {"MemoryMax": "100"}}, 1000, cgroup_root=root, sleep=lambda s: None
+                "kim",
+                rules_file({"login": {"MemoryMax": "100"}}),
+                1000,
+                cgroup_root=root,
+                sleep=lambda s: None,
             )
             self.assertEqual(row.state, "warn")
             (base / "memory.current").write_text("100")
             row = rules.login(
-                "kim", {"login": {"MemoryMax": "100"}}, 1000, cgroup_root=root, sleep=lambda s: None
+                "kim",
+                rules_file({"login": {"MemoryMax": "100"}}),
+                1000,
+                cgroup_root=root,
+                sleep=lambda s: None,
             )
             self.assertEqual(row.state, "act")
 
@@ -499,20 +508,20 @@ class Agreement(unittest.TestCase):
             # The other reads take 1.5 s; the slice used 3.5 s of CPU, 0.5 s of it this run's.
             now[0] += 1.5
             (base / "cpu.stat").write_text("usage_usec 4500000")
-            row = rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, start=start,
+            row = rules.login("kim", rules_file({"login": {"CPUQuota": "800%"}}), 1000, cgroup_root=root, start=start,
                               sleep=slept.append, clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
             self.assertEqual(slept, [], "the sample had run its second already")
             self.assertEqual([(p.name, p.mine, p.limit) for p in row.parts], [("CPU", "2.0", "8")])
             # Without a start it samples SAMPLE seconds from now.
-            rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, sleep=slept.append,
+            rules.login("kim", rules_file({"login": {"CPUQuota": "800%"}}), 1000, cgroup_root=root, sleep=slept.append,
                         clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
             self.assertEqual(slept, [1.0])
 
     def test_login_shows_each_limit_by_itself_and_the_files_in_tmp(self):
         """One text held memory, processes and CPU together, and the limit on /tmp was
         nowhere: each limit is a part, the worst first in the row's own fields."""
-        cfg = {"login": {"MemoryMax": "100", "TasksMax": "100"},
-               "login_tmp": {"bytes": 50 << 30, "files": 1_000_000}}  # fmt: skip
+        cfg = rules_file({"login": {"MemoryMax": "100", "TasksMax": "100"},
+               "login_tmp": {"bytes": 50 << 30, "files": 1_000_000}})  # fmt: skip
         held = user_quota.Held(50 << 30, 80_401, 50 << 30, 1_000_000)
         with tempfile.TemporaryDirectory() as root:
             base = Path(root, "user.slice", "user-1000.slice")
@@ -568,7 +577,7 @@ class Agreement(unittest.TestCase):
              "tres_alloc_str": "cpu=8,gres/gpu=4,license/high=1"},
             {"user_name": "lee", "account": "a", "qos": "high", "partition": "g", "job_state": ["RUNNING"],
              "tres_alloc_str": "cpu=8,gres/gpu=4,license/high=1"}]}  # fmt: skip
-        cfg = {"qos_licenses": {"high": "high", "lab": "high"}}
+        cfg = rules_file({"qos_licenses": {"high": "high", "lab": "high"}})
         row = rules.running("kim", cfg, jobs, data.__getitem__)
         full = "한도 도달: 다음 잡 대기"
         self.assertEqual(
@@ -590,7 +599,7 @@ class Agreement(unittest.TestCase):
         }
         jobs = {"jobs": [{"user_name": "kim", "account": "a", "qos": "high", "partition": "p", "job_state": ["RUNNING"],
                           "tres_alloc_str": tres} for tres in ("cpu=192,gres/gpu=8,license/high=1", "cpu=64,license/cpu=64")]}  # fmt: skip
-        cfg = {"qos_licenses": {"high": "high"}, "cpu_job_license": "cpu"}
+        cfg = rules_file({"qos_licenses": {"high": "high"}, "cpu_job_license": "cpu"})
         parts = rules.running("kim", cfg, jobs, data.__getitem__).parts
         self.assertEqual([(p.name, p.mine, p.limit) for p in parts], [("QoS high CPU", "64개", "256개")])
 
@@ -605,9 +614,9 @@ class Agreement(unittest.TestCase):
                          {"user_name": "kim", "account": "a", "job_state": ["RUNNING"]}]}  # fmt: skip
         cap = {"set": True, "infinite": False, "number": 10}
         assoc = {"associations": [{"user": "kim", "account": "a", "max": {"jobs": {"total": cap}}}]}
-        self.assertEqual(rules.queued("kim", jobs, assoc).state, "act")
+        self.assertEqual(rules.queued("kim", jobs, assoc, {}, rules_file({})).state, "act")
         cap["number"] = 100
-        self.assertEqual(rules.queued("kim", jobs, assoc).state, "ok")
+        self.assertEqual(rules.queued("kim", jobs, assoc, {}, rules_file({})).state, "ok")
 
     def test_an_account_jobs_are_not_charged_to_is_told_only_while_it_holds_some(self):
         cap = {"max": {"jobs": {"total": {"set": True, "infinite": False, "number": 10}}}}
@@ -617,7 +626,9 @@ class Agreement(unittest.TestCase):
             jobs = [{"user_name": "kim", "account": a, "job_state": ["RUNNING"]} for a in accounts]
             return [
                 p.name
-                for p in rules.queued("kim", {"jobs": jobs}, assoc, cfg={"job_accounts": ["cpu"]}).parts
+                for p in rules.queued(
+                    "kim", {"jobs": jobs}, assoc, {}, rules_file({"job_accounts": ["cpu"]})
+                ).parts
             ]
 
         self.assertEqual(told(), ["cpu"])
@@ -630,9 +641,11 @@ class Agreement(unittest.TestCase):
         assoc = {"associations": [{"user": "kim", "account": "a", "qos": ["normal"], "max": {}}]}
         qos = {"qos": [{"name": "normal", "limits": {"max": {"jobs": {"per": {"user": {"set": True, "number": 10}}}}}},
                        {"name": "other", "limits": {"max": {"jobs": {"per": {"user": {"set": True, "number": 1}}}}}}]}  # fmt: skip
-        found = rules.queued("kim", jobs, assoc, qos_data=qos)
+        found = rules.queued("kim", jobs, assoc, qos, rules_file({}))
         self.assertEqual((found.state, [p.name for p in found.parts]), ("act", ["QoS normal"]))
-        self.assertEqual(rules.queued("kim", jobs, assoc).limit, "제한 없음", "without the QoS, as before")
+        self.assertEqual(
+            rules.queued("kim", jobs, assoc, {}, rules_file({})).limit, "제한 없음", "without the QoS"
+        )
 
     def test_membership_is_the_submit_holds_end(self):
         with tempfile.TemporaryDirectory() as d:
@@ -654,7 +667,7 @@ class Overview(unittest.TestCase):
         def load(kind):
             raise slurm.Error("slurmctld down")
 
-        rows = rules.overview("kim", {"prometheus_url": "", "gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0}},
+        rows = rules.overview("kim", rules_file({"prometheus_url": "", "gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0, "cancel": "enforce"}}),
                               uid=1000, prom=None, load=load, now=NOW, here=False)  # fmt: skip
         by = {r.rule: r.state for r in rows}
         self.assertEqual((by["gpu-idle"], by["queued-jobs"]), ("?", "?"))
@@ -671,13 +684,12 @@ class Overview(unittest.TestCase):
         def load(kind):
             raise AssertionError(f"Slurm asked for {kind}")
 
-        cfg = {"prometheus_url": "", "gpu_idle": {}, "queued": {}}
+        cfg = rules_file({"prometheus_url": "", "gpu_idle": {}, "queued": {}})
         rows = rules.overview("kim", cfg, uid=1000, prom=None, load=load, now=NOW, here=False)
         by = {r.rule: r.state for r in rows}
         self.assertEqual((by["gpu-idle"], by["queued-jobs"]), ("off", "off"))
         got = submit_usage.rows("kim", cfg, None, NOW, load=load)
         self.assertEqual(got[0].state, "off")
-        self.assertTrue(rules.queued_on({}), "a file written before the part: on, as it was")
 
     def test_two_rules_of_one_reply_read_slurm_once(self):
         """The limits of running and of queued jobs are read from the same QoS and associations,
@@ -687,7 +699,7 @@ class Overview(unittest.TestCase):
 
         empty = {"jobs_detail": {"jobs": []}, "qos": {"qos": []}, "associations": {"associations": []},
                  "partitions": {"partitions": []}}  # fmt: skip
-        cfg = {"prometheus_url": "", "queued": {"warn_percent": 80}}
+        cfg = rules_file({"prometheus_url": "", "queued": {"warn_percent": 80}})
         for down in (None, "qos"):
             asked = []
 
@@ -752,13 +764,13 @@ class Overview(unittest.TestCase):
             os.chmod(Path(d, "kim"), 0)
             if os.access(Path(d, "kim"), os.R_OK):
                 self.skipTest("root reads every file")
-            cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
+            cfg = rules_file({"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0, "cancel": "enforce"},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
                    "container_cache": {"unused_days": 7, "max_used_percent": 80},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
                    "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers", "login-load",
                                      "outbound-connections", "gpu-per-node", "unrunnable-job"],
-                   "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
+                   "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}})  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)
             for r in rows:
                 with self.subTest(rule=r.rule):
@@ -826,7 +838,9 @@ class NobodyTold(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "usage.json"
             for medium, said in (("none", False), ("slack", True)):
-                path.write_text(json.dumps({"prometheus_url": "http://p", "notify_medium": medium}))
+                path.write_text(
+                    json.dumps(rules_file({"prometheus_url": "http://p", "notify_medium": medium}))
+                )
                 with (
                     self.subTest(medium=medium),
                     mock.patch.dict(os.environ, {"CLUSTER_TOOLS_USAGE_CONFIG": str(path)}),

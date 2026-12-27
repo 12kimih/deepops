@@ -3168,16 +3168,6 @@ To do: On the host, `journalctl -u submit-holds` says why (often Prometheus out 
 
 Evidence: Services, Host up for, Holds end at.
 
-### SubmitHoldsMaxAgeNotReported
-
-**Limits on new jobs not watched.** submit-holds on {host}, which says who may not submit jobs, is too old (severity `warning`, after `1h`)
-
-Effect: If it stops, nobody is told.
-
-To do: Run playbooks/slurm-cluster/submit-holds.yml.
-
-Evidence: Last success, Services, Host up for.
-
 ## targets.yml
 
 ### HostDown

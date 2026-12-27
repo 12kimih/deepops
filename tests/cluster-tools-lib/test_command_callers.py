@@ -177,7 +177,8 @@ def job_notice_config(d, args):
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text(json.dumps({"token_file": str(d / "token"), "members": {"alice": "UALICE"},
                                "email_domain": "example.org", "state_file": str(d / "notice" / "state.json"),
-                               "coalesce_seconds": 600, "prefs_file": str(d / "prefs.json"), "dry_run": True}))  # fmt: skip
+                               "coalesce_seconds": 600, "prefs_file": str(d / "prefs.json"), "dry_run": True,
+                               "dm_metrics": "", "notify_medium": "slack"}))  # fmt: skip
 
 
 def job_notice_sent(test, d, done):

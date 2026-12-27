@@ -116,8 +116,7 @@ def rows(add, idle_gpu):
     jobs = [idle.job(7, "ann"), idle.job(8, "ann", gres=("gpu:h100:1(IDX:1)",)), idle.job(12, "ann", array_job_id=idle.value(10), array_task_id=idle.value(0)), idle.job(9, "bob")]  # fmt: skip
     busy = idle.series_of({"n1 0": idle.gpu(highest="50")})
     rules = {
-        "enforced": {"cancel": "enforce"}, "on report": {"cancel": "report"}, "off": {"cancel": "off"}, "of an older config": {"cancel_after_hours": 6}, "of an older config, never": {"cancel_after_hours": 0}, "of no cancel": {},
-    }  # fmt: skip
+        "enforced": {"cancel": "enforce"}, "on report": {"cancel": "report"}, "off": {"cancel": "off"},     }  # fmt: skip
     for name, more in rules.items():
         rule = {"gpu_idle": {"idle_hours": 6, "idle_util_threshold": 0, **more}}
         for args in (("7",), ("7", "--json")):
@@ -137,6 +136,7 @@ def rows(add, idle_gpu):
         add(f"the rule, made up {n}", ("7", *r.choice(((), ("--json",)))), idle.series_of(gpus), held)
 
 
+FEWER = (14, 13, "no config gives the hours of a cancel in place of its mode")
 BREAKS = [
     ("gpu_usage", 'if "gres/gpuutil" not in peak and "gres/gpumem" not in peak:', 'if "gres/gpuutil" not in peak:'),
     ("gpu_usage", "max(int(end - start), step())", "int(end - start)"),
@@ -149,7 +149,6 @@ BREAKS = [
     ("gpu_usage", 'if j["user"] == user and j["gpus"]]', 'if j["user"] == user]'),
     ("gpu_usage", '60 if unit in ("min", "m") else 1', '60 if unit == "min" else 1'),
     ("gpu_usage", "zip((order.host, order.natural)", "zip((str, str)"),
-    ("rules", '"enforce" if rule.get("cancel_after_hours") else "off"', '"enforce"'),
     ("rules", 'if cancel == "report" else ids', 'if cancel == "none" else ids'),
     ("rules", "[j for j in running if j[\"user\"] == user and j[\"gpus\"]]\n    limit", "[j for j in running if j[\"gpus\"]]\n    limit"),
 ]  # fmt: skip

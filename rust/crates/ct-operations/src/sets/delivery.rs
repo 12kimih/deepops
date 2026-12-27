@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ct_text::text::{lines, of_file, words};
 
-use super::days::{dated, is_day, is_partial, to_remove};
+use super::days::{dated, to_remove};
 use super::destination::{Destination, Kind, text};
 use super::mounts::mounted;
 use super::{Error, Producer, SUMS_FILE};
@@ -16,53 +16,6 @@ use super::{Error, Producer, SUMS_FILE};
 pub(crate) struct Due {
     pub(crate) day: String,
     pub(crate) since: String,
-}
-
-/// Moves a producer's sets from where every producer wrote them before each had its own folder
-/// into its folder: a dated set where that folder has none of its date, else removed (a newer
-/// one of that day is there), and a partial one removed. A set is the producer's when every file
-/// in it but its checksums is one of the names it writes; any other is left for its own
-/// producer. A folder left empty goes.
-pub(super) fn adopt_earlier(
-    destination: &Destination,
-    producer: &Producer,
-    time: Duration,
-) -> Result<(), Error> {
-    let root = destination.root();
-    let folder = root.join(producer.folder);
-    for kind in Kind::ALL {
-        let (old, new) = (root.join(kind.word()), folder.join(kind.word()));
-        let mut own = Vec::new();
-        for name in destination.listing(&old, time)? {
-            if !is_day(&name) && !is_partial(&name) {
-                continue;
-            }
-            let mut inside = destination.listing(&old.join(&name), time)?;
-            inside.retain(|file| file != SUMS_FILE);
-            let ours = |file: &String| producer.files.contains(&file.as_str());
-            if !inside.is_empty() && inside.iter().all(ours) {
-                own.push(name);
-            }
-        }
-        if own.is_empty() {
-            continue;
-        }
-        let made = ["mkdir", "-p", "-m", "0700", &text(&folder), &text(&new)];
-        destination.run(&made, time)?;
-        let there = destination.listing(&new, time)?;
-        for name in own {
-            let from = text(&old.join(&name));
-            if is_day(&name) && !there.contains(&name) {
-                destination.run(&["mv", "-T", "--", &from, &text(&new.join(&name))], time)?;
-            } else {
-                destination.run(&["rm", "-rf", "--", &from], time)?;
-            }
-        }
-        // Empty now unless another producer's sets are still in it.
-        let empty = "rm -d -- \"$1\" 2>/dev/null || :";
-        destination.run(&["sh", "-c", empty, "sh", &text(&old)], time)?;
-    }
-    Ok(())
 }
 
 /// Writes a day's set to a destination: the daily one, and the weekly one on the day it is due
@@ -80,7 +33,6 @@ pub(crate) fn deliver(
 ) -> Result<u64, Error> {
     let sums = wanted_sums(staging, wanted)?;
     mounted(&destination.path, time)?;
-    adopt_earlier(destination, producer, time)?;
     let root = destination.root().join(producer.folder);
     let have = destination.listing(&root.join(Kind::Weekly.word()), time)?;
     let newest = dated(&have).last().copied().unwrap_or(&due.since);

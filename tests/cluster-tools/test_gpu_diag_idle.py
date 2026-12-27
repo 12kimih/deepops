@@ -30,7 +30,7 @@ class DryRun(unittest.TestCase):
             )
             config = Path(d, "config.json")
             config.write_text(json.dumps({
-                "level": 2, "timeouts": {"2": 1200}, "period_days": 7, "reserved_nodes": 1,
+                "level": 2, "timeouts": {"2": 1200}, "period_days": 7, "reserved_nodes": 1, "hostengine": "", "program": "dcgmi",
                 "overdue_days": 28, "drain_on_failure": True, "reservation_prefix": "gpu-diag", "textfile_dir": d,
                 "textfile": "x.prom", "metrics_file": f"{d}/kept.prom", "state_file": f"{d}/state/state.json",
                 "raw_dir": f"{d}/raw"}))  # fmt: skip

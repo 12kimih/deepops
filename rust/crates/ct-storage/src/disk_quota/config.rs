@@ -22,16 +22,15 @@ const KEYS: Keys<'_> = Keys {
         ("textfile", Kind::Text),
         ("scan", Kind::Map),
         ("scan_textfile", Kind::Text),
+        ("scan_textfile_kept", Kind::Text),
         ("scan_top", Kind::Whole),
         ("scan_max_entries", Kind::Whole),
-        ("stale_days", Kind::Whole),
-    ],
-    optional: &[
-        ("scan_textfile_kept", Kind::Text),
-        ("unreported", Kind::List),
         ("scan_folders", Kind::List),
+        ("stale_days", Kind::Whole),
+        ("unreported", Kind::List),
         ("increase", Kind::Map),
     ],
+    optional: &[],
     retired: &[],
 };
 

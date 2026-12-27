@@ -10,10 +10,8 @@ under it, after a dry run:
 DAY (YYYY-MM-DD, repeatable) is the day of the delete log the copies are under; TS
 (repeatable) names the messages by the ts they had, all of the day's when none. A
 restored message is a new one, at the end of its channel: Slack gives no way to post at
-an earlier time. Refused, said and left: a copy logged before copies carried their
-origin (before 2026-12-01: where it was, what it replied to and its metadata are not in
-the log), a copy that is not whole (a mention the copy turned into text), a kept
-message whose key its feature already keeps again (it would stand twice), a reply whose
+an earlier time. Refused, said and left: a copy that does not say where its
+message was, one that is not whole (a mention the copy turned into text), a kept message whose key its feature already keeps again (it would stand twice), a reply whose
 message is neither restored nor still there. A message restored once is not again: each
 restore is logged in the delete log, naming the ts it had and the ts it has now.
 """
@@ -42,8 +40,7 @@ from . import remove
 
 # Who the delete log names for a restore.
 RESTORE = "the owner's restore (cluster-bot restore)"
-# A copy logged before it carried where its message was.
-NO_ORIGIN = "logged before copies carried their origin (2026-12-01): where it was and what it replied to are not in the log"
+NO_ORIGIN = "the copy does not say where it was, nor what it replied to"
 
 
 def day_start(day):

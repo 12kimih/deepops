@@ -19,6 +19,7 @@ from repo_scan import tracked  # noqa: E402
 from slurm_reply import Controller, record, value  # noqa: E402
 from cluster_tools import notices, person_alerts, rules, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 os.environ["CLUSTER_TOOLS_USAGE_CONFIG"] = "/no/such/usage.json"  # never the rules of the host it runs on
 
@@ -382,7 +383,7 @@ class Texts(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
+    CFG = dict(REPORT, prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"},
                gpu_per_node="report", unrunnable="report")  # fmt: skip
 
@@ -678,7 +679,8 @@ class Run(unittest.TestCase):
         """A set's order is another in every run: the same state gave another file each time."""
         self.assertEqual(set(report.JOB_CANCELS.values()), {"gpu_per_node", "unrunnable"})
         kept = {}
-        report.cancel_jobs([], {"unrunnable": "enforce", "gpu_per_node": "enforce"}, kept, NOW, [])
+        cfg = {**REPORT, "unrunnable": "enforce", "gpu_per_node": "enforce"}
+        report.cancel_jobs([], cfg, kept, NOW, [])
         self.assertEqual(list(kept["enforced"]), ["gpu_per_node", "unrunnable"])
 
     def test_a_job_slurm_takes_back_goes_on_and_is_counted(self):
@@ -755,7 +757,7 @@ class Run(unittest.TestCase):
                           record(88, "PENDING", **self.NEVER))  # fmt: skip
         items = [{"rule": rule, "user": "kim", "host": "n", "labels": {"job_id": job}}
                  for rule, job in (("unrunnable-job", "100_[1-9%2]"), ("gpu-per-node", "100_3"))]  # fmt: skip
-        cfg = {"unrunnable": "enforce", "gpu_per_node": "enforce", "prometheus_url": ""}
+        cfg = {**REPORT, "unrunnable": "enforce", "gpu_per_node": "enforce", "prometheus_url": ""}
         kept, failures = {"enforced": {"unrunnable": 1, "gpu_per_node": 1}}, []
         with self.slurm(ctld), mock.patch.object(report.person_alerts, "limit", lambda *_: None):
             told = report.cancel_jobs(items, cfg, kept, NOW, failures)
@@ -855,7 +857,7 @@ class Run(unittest.TestCase):
         """Everybody left the record of the cancels, and nobody was in that of those told,
         before the first DM: a run stopped after it told some again and others never."""
         begun = {n: {"t": NOW - 60, "user": user, "rule": "gpu-per-node", "label": n, "said": f"to {user}", "key": f"k{n}",
-                     "went": True} for n, user in (("1", "kim"), ("2", "lee"), ("3", "park"))}  # fmt: skip
+                     "told": True, "went": True} for n, user in (("1", "kim"), ("2", "lee"), ("3", "park"))}  # fmt: skip
         ended = [alert("tunnel", user, alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
                  for user in ("kim", "lee", "park")]  # fmt: skip
         people = {"user_map": {"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}}
@@ -912,6 +914,7 @@ class Run(unittest.TestCase):
                             "label": name,
                             "said": "x",
                             "key": "k",
+                            "told": True,
                         }
                     },
                 )

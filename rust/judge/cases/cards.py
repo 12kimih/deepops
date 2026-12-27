@@ -117,6 +117,7 @@ def cases():
     return found
 
 
+FEWER = (19, 18, "the titles the messages had before are gone")
 BREAKS = [
     ("cards", "|h\\b)|", "|h)|"),
     ("cards", "(?<![\\w./:-])\\d[\\d,.]*(?![\\w./:-])", "(?<![\\w./-])\\d[\\d,.]*(?![\\w./-])"),

@@ -3540,33 +3540,6 @@ tests:
               action: "On the host, `journalctl -u submit-holds` says why (often Prometheus out of reach) and `systemctl list-timers submit-holds.timer` whether it is due."
               evidence: "Last success 16m 0s ago. Services: no data. Host up for: no data. Holds end at: 30m 0s without a run."
               dashboard: "d/slurm-scheduler?"
-      - eval_time: 29m
-        alertname: SubmitHoldsMaxAgeNotReported
-        exp_alerts: []
-
-  - name: a submission holds writer that reports no submit_holds_max_age warns, the stale alert being blind
-    interval: 1m
-    input_series:
-      - series: 'submit_holds_last_success_timestamp_seconds{host="ctl", instance="ctl:9100"}'
-        values: '0+60x70'
-    alert_rule_test:
-      - eval_time: 59m
-        alertname: SubmitHoldsMaxAgeNotReported
-        exp_alerts: []
-      - eval_time: 61m
-        alertname: SubmitHoldsMaxAgeNotReported
-        exp_alerts:
-          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
-            exp_annotations:
-              title: "Limits on new jobs not watched"
-              summary: "submit-holds on ctl, which says who may not submit jobs, is too old"
-              description: "If it stops, nobody is told."
-              action: "Run playbooks/slurm-cluster/submit-holds.yml."
-              evidence: "Last success: 0s ago. Services: no data. Host up for: no data."
-              dashboard: "d/slurm-scheduler?"
-      - eval_time: 61m
-        alertname: SubmitHoldsStale
-        exp_alerts: []
 
   - name: a disk quota exception past its end is the administrators' to remove
     interval: 1m

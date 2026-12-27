@@ -245,9 +245,7 @@ def show(feature, found, errors, slack, channel, seen, log):
     ban as new). A host that cannot be read keeps the bans it had, on the list as last seen,
     with when that was; why is the alert's to say (cluster_bot.rounds)."""
     before = seen.get("bans", {})
-    # A record from before "read_at": the hosts it names in "read" were read, when is not known.
-    read_at = dict.fromkeys(seen.pop("read", {b["host"] for b in before.values()}), "an earlier look")
-    read_at.update(seen.get("read_at", {}))
+    read_at = dict(seen.get("read_at", {}))
     now = {f"{h} {b['jail']} {b['ip']}": {**b, "host": h} for h, bans in made(found).items() for b in bans}
     now.update({k: b for k, b in before.items() if b["host"] in errors})
     now = origins(now, seen.get("shared", {}))

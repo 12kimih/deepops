@@ -1,5 +1,5 @@
-"""enforcement_mode (plugins/filter/enforcement.py): a rule's mode setting, booleans as
-they meant before the modes, anything else a stop naming the setting."""
+"""enforcement_mode (plugins/filter/enforcement.py): a rule's mode setting, anything else a stop
+naming the setting."""
 
 import importlib.util
 import unittest
@@ -17,14 +17,16 @@ spec.loader.exec_module(f)
 
 class EnforcementMode(unittest.TestCase):
     def test_settings(self):
-        self.assertEqual(f.enforcement_mode(True), "enforce")
-        self.assertEqual(f.enforcement_mode(False), "off")
         for value in ("enforce", "report", "off"):
             self.assertEqual(f.enforcement_mode(value), value)
 
     def test_anything_else_stops_the_deploy(self):
         with self.assertRaisesRegex(AnsibleFilterError, "scratch_space_purge is one of enforce, report, off"):
             f.enforcement_mode("yes please", "scratch_space_purge")
+        with self.assertRaisesRegex(
+            AnsibleFilterError, "purge is one of .*, not False .write .off. in quotes"
+        ):
+            f.enforcement_mode(False, "purge")  # an unquoted off
 
 
 if __name__ == "__main__":

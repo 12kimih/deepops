@@ -17,16 +17,17 @@ from hosts import MOUNTS, Host, mountinfo
 from judge import NOW, ROOT, Case
 from slack_stub import Fault, message
 
-sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/lib")]
 from cluster_tools import usage_report  # noqa: E402
 from cluster_tools.person_alerts import COUNTS_MASK  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 H = 3600
 DAY = 86400
 REPLIES = ROOT / "rust/judge/replies/slurm-26.05"
 NODE = json.loads((REPLIES / "nodes.json").read_text())["nodes"][0]
 CONFIG = {
-    "slack_token": "xoxb-1", "channel": "#status", "idle_hours": 6, "idle_util_threshold": 0, "user_map": {"ann": "UANN", "bob": "bob@example.org"}, "email_domain": "example.org",
+    **REPORT, "reports": ["hourly", "weekly", "monthly", "disk"], "slack_token": "xoxb-1", "channel": "#status", "idle_hours": 6, "idle_util_threshold": 0, "user_map": {"ann": "UANN", "bob": "bob@example.org"}, "email_domain": "example.org",
     "state_file": "{dir}/state/state.json", "admin_channel": "#admin", "admin_mention": "<!subteam^S1>", "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2, "people": ["ann", "bob"],
     "holds_on": False, "stale_days": 60, "idle_cancel": "enforce", "actions_file": "{dir}/state/actions.json", "actions_textfile": "{dir}/actions.prom", "success_textfile": "{dir}/ok-{{run}}.prom", "dm_metrics": "{dir}/dm.prom",
 }  # fmt: skip
@@ -395,7 +396,7 @@ def configs(add):
     for name, change in {
         "no idle hours": {"idle_hours": 0}, "idle hours of a text": {"idle_hours": "6"}, "a key missing": {"people": None}, "a key nobody knows": {"nothing": 1}, "a retired key": {"io_top_jobs": 3}, "io minutes": {"io_minutes": 4}, "io busy": {"io_busy": 1.5},
         "a medium": {"notify_medium": "mail"}, "a cancel after the window": {"io_cancel_after_hours": 4}, "a window of days": {"io_cancel_window_hours": 25}, "a mode": {"idle_cancel": "yes"}, "a mode that is not off": {"gpu_per_node": "off"},
-        "fs minutes": {"fs_minutes": 0}, "mounts of no path": {"io_mounts": ["home"]}, "mounts as before": {"io_mounts": {"/home": {}}}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
+        "fs minutes": {"fs_minutes": 0}, "mounts of no path": {"io_mounts": ["home"]}, "mounts in a map": {"io_mounts": {"/home": {}}}, "a mode of true": {"unrunnable": True}, "no reports named": {"reports": None}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
         "a pattern of mounts": {"disk_mounts": "/(home"}, "what a cleanup removed": {"scratch_removed": {"record": "x"}}, "whole days": {"stale_days": 1.5},
     }.items():  # fmt: skip
         add(f"config: {name}", ("--dry-run",), config=change, slurm={"jobs": []})
@@ -703,6 +704,8 @@ def pins(add):
 
 def begun_by(rule, of="7", t=NOW - 300, user="ann", **more):
     """The state after a cancel of RULE begun on KEY whose run was killed."""
+    if rule in ("gpu-per-node", "unrunnable-job"):  # an alert's: the notice's key, and whether it is told
+        more = {"key": f"k{of}", "told": rule != "unrunnable-job", **more}
     return {of: {"t": t, "user": user, "rule": rule, "label": of, "said": f"said of {of}", **more}}
 
 
@@ -843,7 +846,7 @@ def left_behind(fired, on, bad, hog):
     run("within its limit again right before the scancel", over, gone, events=[{"on": "jobs", "at": 2, "set": {"88": {"tres_req_str": "cpu=2"}}}])  # fmt: skip
     # A cancel of it whose run was killed is told as that run judged it.
     marked = {**cpu, "job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel unrunnable-job"}
-    for told in ({"told": True}, {"told": False}, {}):
+    for told in ({"told": True}, {"told": False}):
         begun = {**on, "begun": begun_by("unrunnable-job", "88", key="unrunnable-job n1 ann 88", **told)}
         for found in ([], alert):
             fired(f"left behind: a cancel begun {told}, its alert {bool(found)}", found, state={"alerts": begun}, slurm={"jobs": [marked, hog], "partitions": parts}, changed=5 * H)  # fmt: skip
@@ -1218,7 +1221,6 @@ def ssh(add):
             "ssh": {
                 "told": {
                     "ssh block login1 ann": NOW - 60,
-                    "ssh warn x": NOW,
                     "ssh block gone zed": NOW - 899,
                     "ssh block long zed": NOW - 900,
                 },
@@ -1251,9 +1253,10 @@ def disks(add):
 
     def purge(user, next_=NOW + 3 * DAY, **more):
         given = {"due_files": 5, "due_bytes": 7 * G, "next_timestamp_seconds": next_, **more}
-        return {
+        listed = {
             f"scratch_space_purge_{k}": [stub.sample(str(v), host="n1", user=user)] for k, v in given.items()
         }
+        return {**listed, "scratch_space_purge_enforced": [stub.sample("1", host="n1")]}
 
     for args in (
         (),
@@ -1336,7 +1339,6 @@ def disks(add):
         )
     for name, state in {
         "new": {},
-        "told by the daily run": {"disk": {"told": {"n1 /home ann hard": NOW - 60}}},
         "told": {
             "disk-notices": {
                 "told": {
@@ -1877,9 +1879,9 @@ BREAKS = [
     (U, 'or job in begun:', ':'),
     (U, '        late = left_over(begun, now, failures)\n        for job', '        for job'),
     (U, '            del begun[job]\n        save()\n', '            del begun[job]\n'),
-    (U, 'r["said"], r.get("key") or job,', 'r["said"], job,'),
-    (U, 'r.get("told", r["rule"] not in person_alerts.QUIET)', 'r["rule"] not in person_alerts.QUIET'),
-    (U, 'r.get("told", r["rule"] not in person_alerts.QUIET)', 'r.get("told", True)'),
+    (U, 'r["said"], r["key"],', 'r["said"], job,'),
+    (U, 'r.get("told"), job)', 'r["rule"] not in person_alerts.QUIET, job)'),
+    (U, 'r.get("told"), job)', 'True, job)'),
     (U, '"told": person_alerts.told(done)', '"told": True'),
     (U, 'policy_since() or now', 'policy_since()'),
     (U, '"to": slurm.elsewhere(record, partitions, policy)', '"to": []'),
@@ -1925,7 +1927,6 @@ BREAKS = [
     (U, '    if enforcement.acts(cfg["io_end_processes"]):\n        for key, passed in unmeasured', '    if False:\n        for key, passed in unmeasured'),
     (U, '    for key in set(kept) - set(seen):\n        del kept[key]\n', ''),
     (U, '    if not cfg["ssh_rate"]:\n', '    if False:\n'),
-    (U, 'if not k.startswith("ssh warn ")', 'if True'),
     (U, 'sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
     (U, 'kind=kinds.pop() if len(kinds) == 1 else "alerts"', 'kind=kinds.pop()'),
@@ -1961,7 +1962,6 @@ BREAKS = [
     (U, '        if error is not None and earlier is not None:\n            told[key] = earlier\n', ''),
     (U, '    keys |= again | (set(missed) & set(entries))', '    keys |= again'),
     (U, '    for key in set(missed) - set(entries):\n        del missed[key]\n', ''),
-    (U, '        told = side_state(cfg, "disk.json")[1].get("told", {})', '        told = {}'),
     (U, 'known = {*order.site_qos(), OUTSIDE_SLURM, ""}', 'known = {*order.site_qos()}'),
     (U, 'if len(known) == 2:', 'if False:'),
     (U, 'if names == [""]:', 'if False:'),
@@ -1969,7 +1969,7 @@ BREAKS = [
     (U, 'if seen < DAY_HOURS:', 'if False:'),
     (U, 'lacks = [] if hours is not None else [NO_HOURS]', 'lacks = []'),
     (U, 'lacks = [] if report.get("hours") is not None else [NO_HOURS]', 'lacks = []'),
-    (U, 'runs is None or run_ in runs', 'True'),
+    (U, 'run_ in runs', 'True'),
     (U, 'days=WEEK_DAYS)).timestamp()', 'days=WEEK_DAYS + 1)).timestamp()'),
     (U, 'for name in site_usage.silent(missing)])', 'for name in site_usage.silent(missing)[:1]])'),
     (U, 'PIN_LOOKBACK = 70 * 86400', 'PIN_LOOKBACK = 20 * 86400'),
@@ -2001,7 +2001,7 @@ BREAKS = [
     (U, 'if k >= dates.day(now - COMPLETE_WITHIN)}', 'if True}'),
     (U, 'week_message(slack, cfg, args, day_window(stamp)[0])', 'week_message(slack, cfg, args, now)'),
     (U, '*last_month(day_window(stamp)[0] + 31 * 86400)', '*last_month(now)'),
-    (U, 'if cfg.get("posts_with") and day.get("date") != yesterday:', 'if False:'),
+    (U, 'if cfg["posts_with"] and day.get("date") != yesterday:', 'if False:'),
     (U, '    if not cfg["posts_with"] or args.dry_run or args.to:', '    if not cfg["posts_with"]:'),
     (U, '    return out != "active"', '    return out == "inactive"'),
     (U, 'if cfg["idle_hours"] <= 0:', 'if cfg["idle_hours"] < 0:'),

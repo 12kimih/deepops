@@ -1,9 +1,7 @@
 ---
 # The submission holds (roles/submit_holds, cluster_tools.submit_holds): job_submit.lua
 # trusts their file for submit_holds_max_age seconds, then holds no one, so a writer that
-# stopped is said at half of it (the writer's submit_holds_max_age_seconds). A writer that
-# reports no such value (its config written before the key) leaves that alert blind, which
-# is said itself.
+# stopped is said at half of it (the writer's submit_holds_max_age_seconds).
 groups:
   - name: submit-holds
     rules:
@@ -26,17 +24,4 @@ groups:
           # evidence: stale('submit-holds');
           #   rows('Holds end at', 'submit_holds_max_age_seconds{host=%q}', '{value:duration} without a run', by='host')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(submit-holds)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Holds end at: {{ with printf `submit_holds_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} without a run{{ end }}{{ else }}no data{{ end }}."
-          dashboard: "d/slurm-scheduler?"
-      - alert: SubmitHoldsMaxAgeNotReported
-        expr: submit_holds_last_success_timestamp_seconds unless on (instance) submit_holds_max_age_seconds
-        for: 1h
-        keep_firing_for: 15m
-        labels: {severity: warning}
-        annotations:
-          title: "Limits on new jobs not watched"
-          summary: "submit-holds on {{ $labels.host }}, which says who may not submit jobs, is too old"
-          description: "If it stops, nobody is told."
-          action: "Run playbooks/slurm-cluster/submit-holds.yml."
-          # evidence: stale('submit-holds', 'submit_holds_last_success_timestamp_seconds')
-          evidence: "Last success: {{ with printf `time() - submit_holds_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(submit-holds)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-scheduler?"

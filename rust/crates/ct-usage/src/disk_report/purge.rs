@@ -80,7 +80,7 @@ impl Purge {
                 stale_days: whole(stale.get(&person.0)),
                 deferred: whole(deferred.get(&person)),
                 listed: newest.get(&person).copied(),
-                enforced: enforced.get(&person.0).is_none_or(|value| *value != 0.0),
+                enforced: enforced.get(&person.0).is_some_and(|value| *value != 0.0),
             };
             found.insert(person, purge);
         }

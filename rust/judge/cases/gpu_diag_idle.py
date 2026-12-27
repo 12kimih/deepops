@@ -22,7 +22,7 @@ def number(value):
 
 
 def config(**over):
-    return {"level": 2, "timeouts": {"2": 1200, "3": 5000}, "period_days": 7, "reserved_nodes": 1, "overdue_days": 28, "drain_on_failure": True, "reservation_prefix": "gpu-diag", "textfile_dir": "prom",
+    return {"level": 2, "timeouts": {"2": 1200, "3": 5000}, "period_days": 7, "reserved_nodes": 1, "overdue_days": 28, "hostengine": "", "program": "dcgmi", "drain_on_failure": True, "reservation_prefix": "gpu-diag", "textfile_dir": "prom",
             "textfile": "diag.prom", "metrics_file": "kept/diag.prom", "state_file": "state/state.json", "raw_dir": "raw", **over}  # fmt: skip
 
 

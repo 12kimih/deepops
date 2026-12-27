@@ -71,6 +71,10 @@ CONFIG_KEYS = {
     "level": int,
     "timeouts": dict,
     "period_days": (int, float),
+    "overdue_days": (int, float),
+    "reserved_nodes": int,
+    "hostengine": str,
+    "program": str,
     "drain_on_failure": bool,
     "reservation_prefix": str,
     "textfile_dir": str,
@@ -79,16 +83,8 @@ CONFIG_KEYS = {
     "state_file": str,
     "raw_dir": str,
 }
-# The host engine dcgmi asks (its --host: unix://<socket> where roles/nvidia_dcgm puts it);
-# "" (configs written before it) is dcgmi's default.
-# reserved_nodes and overdue_days: a config written before them reserves
-# no node, as then (with_ages).
-CONFIG_OPTIONAL = {
-    "hostengine": str,
-    "program": str,
-    "reserved_nodes": int,
-    "overdue_days": (int, float),
-}
+# hostengine: the host engine dcgmi asks (its --host: unix://<socket> where roles/nvidia_dcgm
+# puts it), "" for dcgmi's default.
 CONFIG_RETIRED = {"budget_seconds": "2026-12-26"}  # a look diagnoses one node at most
 # What is recorded of a node's last try. pass, fail and flaky are a diagnosis (they count
 # for the period); error is not.
@@ -129,13 +125,8 @@ def check_config(cfg):
     return cfg
 
 
-def with_ages(cfg):
-    """CFG with what a config written before its keys left out."""
-    return {"reserved_nodes": 0, "overdue_days": 4 * cfg["period_days"], **cfg}
-
-
 def load_config(path):
-    return check_config(with_ages(config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)))
+    return check_config(config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED))
 
 
 def timeout_of(cfg):
@@ -310,7 +301,7 @@ def run_diag(node, reservation, gres, cfg):
             gres,
             cfg["level"],
             timeout,
-            cfg.get("hostengine", ""),
+            cfg["hostengine"],
             cfg.get("program", "dcgmi"),
         ),
         timeout=timeout + 120,

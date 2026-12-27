@@ -299,12 +299,12 @@ def remove_trash(trash):
 def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clock_known):
     """Collect every store in CFG; returns the metric lines and whether all went well."""
     now = time.time() if now is None else now
-    left_uids = set(cfg.get("left_uids") or ())
+    left_uids = set(cfg["left_uids"])
     unused = float(cfg["unused_days"]) * 86400
     limit = float(cfg["max_used_percent"]) / 100
     uid_min = int(cfg.get("uid_min", 1000))
     procs = processes(proc_root)
-    mode = cfg.get("mode", enforcement.ENFORCE)
+    mode = cfg["mode"]
     look = dry_run or not enforcement.acts(mode)  # works it out, removes nothing
     verb = "would remove" if look else "removing"
     lines, ok = [], True
@@ -387,12 +387,11 @@ def textfile(lines, ok, now):
     return "".join(line + "\n" for line in sorted(out))
 
 
-CONFIG_KEYS = {"textfile": str, "unused_days": int, "max_used_percent": int, "stores": list}
-# textfile_kept: the kept copy that survives a reboot; without it (a config written
-# before it existed) none is written, as before. mode: cluster_tools.enforcement MODES,
-# enforce when absent (a config written before it). left_uids: the UIDs the roster
-# records as left; without it (a config written before it) no store goes for that.
-CONFIG_OPTIONAL = {"uid_min": int, "textfile_kept": str, "mode": str, "left_uids": list}
+# textfile_kept: the kept copy that survives a reboot. mode: cluster_tools.enforcement MODES.
+# left_uids: the UIDs the roster records as left.
+CONFIG_KEYS = {"textfile": str, "textfile_kept": str, "unused_days": int, "max_used_percent": int,
+               "stores": list, "mode": str, "left_uids": list}  # fmt: skip
+CONFIG_OPTIONAL = {"uid_min": int}
 # active_uids: every UID from uid_min not in it counted as left, so local administrators
 # and service accounts lost their stores daily; left_uids names the left alone.
 # docker: the containers outside Slurm, counted and stopped every minute by
@@ -403,9 +402,9 @@ CONFIG_RETIRED = {"active_uids": "2026-12-10", "docker": "2026-12-13"}
 def load_config(path):
     """The config roles/container_storage_gc writes (cluster_tools.config)."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
-    if not all(isinstance(uid, int) and not isinstance(uid, bool) for uid in cfg.get("left_uids", [])):
+    if not all(isinstance(uid, int) and not isinstance(uid, bool) for uid in cfg["left_uids"]):
         raise config.ConfigError(f"{path}: left_uids is a list of UIDs (numbers)")
-    cfg["mode"] = enforcement.mode(cfg.get("mode", enforcement.ENFORCE), "mode", path)
+    cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
     return cfg
 
 
@@ -419,10 +418,10 @@ def main(argv=None):
     def body():
         cfg = load_config(argv[1])
         now = time.time()
-        keep = cfg.get("textfile_kept", "")
-        old = read_textfile(cfg["textfile"], keep) if cfg.get("textfile") else ""
+        keep = cfg["textfile_kept"]
+        old = read_textfile(cfg["textfile"], keep) if cfg["textfile"] else ""
         lines, ok = run(cfg, dry_run, now)
-        if not dry_run and cfg.get("textfile"):
+        if not dry_run and cfg["textfile"]:
             if ok:
                 write_textfile(cfg["textfile"], textfile(lines, ok, now), keep)
             else:  # keep the last success: the staleness alert then fires

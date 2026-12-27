@@ -11,7 +11,7 @@ from slurm_reply import record
 
 JOB = {"SLURM_JOB_ID": "42", "SLURM_JOB_NAME": "train", "SLURM_JOB_STATE": "COMPLETED", "SLURM_JOB_RUN_TIME": "01:02:03", "SLURM_JOB_EXIT_CODE_MAX": "0", "SLURM_JOB_USER": "kim"}  # fmt: skip
 CONFIG = {"token_file": "token", "members": {"kim": "U1", "lee": "lee@example.org"}, "email_domain": "example.org", "state_file": "{dir}/state/jobs.json", "coalesce_seconds": 600,
-          "prefs_file": "prefs.json"}  # fmt: skip
+          "prefs_file": "prefs.json", "dm_metrics": "", "notify_medium": "slack"}  # fmt: skip
 CALL = ("{dir}/c.json", "-s", "Slurm Job_id=42 Name=train Ended", "kim")
 OPEN, REPLY = f"{NOW - 300}.000100", f"{NOW - 290}.000100"
 

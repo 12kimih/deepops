@@ -182,21 +182,17 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True,
 
     listing = feature.run("list")
     entries = listing["entries"]
-    # An older service says neither: it removed, and read its clock unchecked.
-    mode = listing.get("cleanup", enforcement.ENFORCE)
+    mode = listing["cleanup"]
     enforced = enforcement.acts(mode)
-    judged = listing.get("clock_known", True) and mode != enforcement.OFF
+    judged = listing["clock_known"] and mode != enforcement.OFF
     first = "told" not in seen
     told, notices = seen.setdefault("told", {}), seen.setdefault("notices", {})
     # When each entry on report was first due (nobody told), and those told to the
     # administrators as would-be removals.
     reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
     failed, missed = seen.setdefault("failed", {}), seen.setdefault("missed", {})
-    # When each notice of a removal first reached its requester; a record from before
-    # 2026-12-14 has none, and a notice of it not missed had reached them.
-    if "delivered" not in seen:
-        seen["delivered"] = {k: t for k, t in notices.items() if k not in missed}
-    delivered, untold = seen["delivered"], seen.setdefault("untold", {})
+    # When each notice of a removal first reached its requester.
+    delivered, untold = seen.setdefault("delivered", {}), seen.setdefault("untold", {})
     marks = (notices, delivered, untold, reported, would, failed, missed)
     problems = []
     for key, entry in sorted(entries.items()):

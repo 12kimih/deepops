@@ -43,12 +43,7 @@ class NotEnforced(CannotRun):
 
 
 def mode(value, name="mode", where="", allowed=MODES):
-    """VALUE as a mode, checked: true is enforce and false off (a setting written before
-    the modes); anything else not in ALLOWED is a ConfigError naming WHERE and NAME."""
-    if value is True:
-        value = ENFORCE
-    elif value is False:
-        value = OFF
+    """VALUE as a mode, checked: anything not in ALLOWED is a ConfigError naming WHERE and NAME."""
     if value not in allowed:
         prefix = f"{where}: " if where else ""
         raise ConfigError(f"{prefix}{name} is one of {', '.join(allowed)}, not {value!r}")

@@ -4,6 +4,7 @@ replies cut short."""
 import json
 import random
 
+import person
 from cases import sq
 from judge import Case
 
@@ -146,7 +147,7 @@ def cases():
         files = {"slurm": replies, **kw.pop("files", {})}
         env = {"FIXTURES": "{dir}/slurm", **kw.pop("env", {})}
         if rules is not None:
-            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(rules)
+            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(person.rules_file(rules))
             env["CLUSTER_TOOLS_USAGE_CONFIG"] = "{dir}/rules.json"
         out.append(Case(name, "qos", tuple(args), env, files, **kw))
 
@@ -242,6 +243,7 @@ def cases():
     return out
 
 
+FEWER = (49, 46, "a QoS renamed is known by its own name alone")
 BREAKS = [
     ("qos", 'return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out', "return out"),
     ("qos", '" in jobs without GPUs" if cpu_key in pu["tres"] else ""', '""'),

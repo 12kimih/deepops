@@ -233,9 +233,6 @@ def ct_site():
     for name in ("BARRED", "MUST_STOP", "RULE"):
         out += const(name, "&str", text(getattr(rules, name)), f"The Python's `rules.{name}`.")
     out += const(
-        "NEAR", "f64", rules.NEAR, "How full a limit is a warning, for a rules file that does not say."
-    )
-    out += const(
         "MODES", "&[&str]", texts(enforcement.MODES), "What a tool that runs only when its rule is on reads."
     )
     out += const("SETTINGS", "&[&str]", texts(enforcement.SETTINGS), "What a site sets a rule to.")

@@ -59,7 +59,8 @@ IDLE_JOB = "GPU 유휴 잡"
 # A job Slurm judged never to run as asked (slurm.job_unrunnable), the glossary's
 # unrunnable_job.
 UNRUNNABLE_JOB = "실행 불가 잡"
-CONFIG_KEYS = {"prometheus_url": str}
+CONFIG_KEYS = {"prometheus_url": str, "warn_fraction": (int, float), "notify_medium": str, "queued": dict,
+               "qos_order": list, "account_order": list, "job_accounts": list}  # fmt: skip
 CONFIG_OPTIONAL = {
     "gpu_idle": dict,
     "disk": dict,
@@ -72,32 +73,24 @@ CONFIG_OPTIONAL = {
     "qos_licenses": dict,
     "cpu_job_license": str,
     "ssh": dict,
-    "queued": dict,
     "person_alerts": list,
     "ends_dir": str,
-    "warn_fraction": (int, float),
-    "notify_medium": str,
-    "qos_order": list,
-    "account_order": list,
-    "job_accounts": list,
 }
 CONFIG_RETIRED = {"submit_policy": "2026-12-16", "qos_renamed": "2026-12-28"}
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
-# How full a limit is a warning (the queue, a login's tasks and memory, its new SSH
-# sessions): the rules file's warn_fraction, cluster_user_warn_fraction, the level every
-# rule warns at; this only for a file written before it carried one.
-NEAR = 0.9
 
 
 def queued_on(cfg):
-    """Whether CFG's cluster has Slurm caps on queued jobs to measure (its queued part); a
-    file written before it carried one: yes."""
-    return bool(cfg.get("queued", {"on": True}))
+    """Whether CFG's cluster has Slurm caps on queued jobs to measure (its queued part)."""
+    return bool(cfg["queued"])
 
 
 def near(cfg):
-    return float(cfg.get("warn_fraction", NEAR))
+    """How full a limit is a warning (the queue, a login's tasks and memory, its new SSH
+    sessions): the rules file's warn_fraction, cluster_user_warn_fraction, the level every
+    rule warns at."""
+    return float(cfg["warn_fraction"])
 
 
 DAY = 86400
@@ -218,8 +211,8 @@ RULE = "규정:"
 
 def tells(cfg):
     """Whether the cluster of CFG (the rules file) tells a person of a rule: its
-    notify_medium (a file written before it carried one: slack, as it was then)."""
-    return notices.tells(cfg.get("notify_medium", notices.SLACK))
+    notify_medium."""
+    return notices.tells(cfg["notify_medium"])
 
 
 def action(rule, medium):
@@ -382,8 +375,7 @@ def reason(error):
 
 def gpu_idle(user, cfg, jobs_data, prom, now):
     """The caller's running GPU jobs that usage_report would call idle (analyze), and
-    whether the cancel takes them (cancel: the rule's enforcement mode; a config written
-    before 2026-12-14 has cancel_after_hours instead, above 0 for a cancel)."""
+    whether the cancel takes them (cancel: the rule's enforcement mode)."""
     from . import usage_report
 
     rule = cfg.get("gpu_idle")
@@ -393,7 +385,7 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
         return unknown("gpu-idle", NO_PROMETHEUS)
     window = float(rule["idle_hours"]) * 3600
     threshold = float(rule["idle_util_threshold"])
-    cancel = rule.get("cancel") or ("enforce" if rule.get("cancel_after_hours") else "off")
+    cancel = rule["cancel"]
     running, _ = usage_report.parse_jobs(jobs_data, now)
     mine = [j for j in running if j["user"] == user and j["gpus"]]
     limit = usage_report.idle_rule(rule)
@@ -963,15 +955,14 @@ def running(user, cfg, jobs_data, load):
     return places("running-limits", parts) if parts else row("running-limits", "", "", "off")
 
 
-def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, cfg=None):
+def queued(user, jobs_data, assoc_data, qos_data, cfg):
     """The caller's queued and running jobs against each cap Slurm refuses a submission
     at: an association's MaxSubmitJobs (max.jobs.total), per account, and a QoS's
     MaxSubmitJobsPerUser (max.jobs.per.user in QOS_DATA), per QoS; array tasks count one
     each, as Slurm counts them. An account outside CFG's job_accounts (job_account) only
     while the caller has jobs in it. A cluster whose accounting deepops does not write holds
     its caps on the QoS only (one cluster's 200 was shown as no limit, 2026-12-14)."""
-    cfg = cfg or {}
-    job_accounts = cfg.get("job_accounts", ())
+    job_accounts = cfg["job_accounts"]
     counts, by_qos = {}, {}
     for job in jobs_data.get("jobs", []):
         if job.get("user_name") != user:
@@ -1003,7 +994,7 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, cfg=None):
     for name, n, cap in [(a, counts.get(a, 0), limits[a]) for a in sorted(limits, key=order.account)] + [
         (f"QoS {q}", by_qos.get(q, 0), qos_caps[q]) for q in sorted(qos_caps, key=order.qos)
     ]:
-        state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
+        state = "act" if n >= cap else "warn" if n >= near(cfg) * cap else "ok"
         when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")
         parts.append(Part(name, tr("{n}개").format(n=n), tr("{n}개").format(n=cap), state, when))
     return places("queued-jobs", parts)
@@ -1107,7 +1098,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
         ("unrunnable-job", lambda: person_alert("unrunnable-job", user, cfg, prom)),
         ("running-limits", lambda: running(user, cfg, jobs, load)),
-        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg)),
+        ("queued-jobs", lambda: queued(user, jobs, load("associations"), load("qos"), cfg)),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
         if rule_id in on and not on[rule_id]:

@@ -82,7 +82,7 @@ def answers(user=USED, project="", fast=None, data=SCALE, on="on", pon="on", fea
 
 def config(**settings):
     return {"release": [], "projects": {}, "filesystems": {}, "textfile": "{dir}/out/quota.prom", "scan": {},
-            "scan_textfile": "{dir}/out/scan.prom", "scan_top": 5, "scan_max_entries": 1000, "stale_days": 60,
+            "scan_textfile": "{dir}/out/scan.prom", "scan_textfile_kept": "", "scan_folders": [], "unreported": [], "increase": {}, "scan_top": 5, "scan_max_entries": 1000, "stale_days": 60,
             **LEVELS, **settings}  # fmt: skip
 
 

@@ -167,7 +167,7 @@ def cases():
         )
     # What is said of a refusal.
     for name, config in (
-        ("no page", {"docs_url": ""}), ("no growth", {"block_factor": 1}), ("no memory", {"repeat_hours": 0}), ("neither", {"block_factor": None, "repeat_hours": None}),
+        ("no page", {"docs_url": ""}), ("no growth", {"block_factor": 1}), ("no memory", {"repeat_hours": 0}), ("neither", {"block_factor": 1, "repeat_hours": 0}),
         ("growth in fractions", {"block_factor": 1.5, "repeat_hours": 0.5}), ("a day at most", {"block_max_minutes": 15}),
         ("a longer window", {"window_minutes": 90, "refuse_sessions": 2}), ("one session at most", {"refuse_sessions": 1, "warn_fraction": 1}),
         ("a fraction as large as it goes", {"block_factor": 1.0, "repeat_hours": 24.0}), ("half a year's memory", {"repeat_hours": 1234567.5}),
@@ -186,7 +186,7 @@ def cases():
     for number, config in enumerate((
         {"mode": None}, {"mode": "stop"}, {"mode": 5}, {"window_minutes": 1.5}, {"window_minutes": True}, {"warn_fraction": None},
         {"warn_fraction": 1.2}, {"warn_fraction": 0}, {"warn_fraction": -1}, {"refuse_sessions": 0}, {"refuse_sessions": -3}, {"block_minutes": 0},
-        {"block_minutes": 60, "block_max_minutes": 59}, {"block_factor": 0.9}, {"block_factor": "2"}, {"repeat_hours": -1}, {"exempt_users": "kim"},
+        {"block_minutes": 60, "block_max_minutes": 59}, {"block_factor": 0.9}, {"block_factor": "2"}, {"block_factor": None}, {"repeat_hours": -1}, {"repeat_hours": None}, {"exempt_users": "kim"},
         {"state_dir": None}, {"docs_url": None}, {"unknown": 1}, {"warn_sessions": 3}, {"_comment": "x"}, {"exempt_users": [5, None, "kim"]},
         {"mode": "stop", "warn_fraction": 7}, {"refuse_sessions": 10, "warn_fraction": 0.7}, {"refuse_sessions": 25, "warn_fraction": 0.9},
         {"refuse_sessions": 100, "warn_fraction": 0.07}, {"refuse_sessions": 100, "warn_fraction": 0.29},
@@ -212,7 +212,7 @@ def cases():
         run("metrics: everybody, nobody refused", "metrics", files=several, config={"mode": "warn"}),
         run("metrics: nobody yet", "metrics"),
         run("metrics: nobody left", "metrics", files={"state/old": text(opened(5000))}),
-        run("metrics: no memory of blocks", "metrics", files=several, config={"repeat_hours": None, "block_factor": None}),
+        run("metrics: no memory of blocks", "metrics", files=several, config={"repeat_hours": 0, "block_factor": 1}),
         run("metrics: a directory among them", "metrics", files={**several, "state/dir/x": ""}),
         run("metrics: nowhere to write", "metrics", files=several, config={"textfile": "{dir}/passwd/x.prom"}),
         run("metrics: over an older file", "metrics", files={**several, "out/ssh-rate.prom": "old 1\n"}),
@@ -253,7 +253,7 @@ BREAKS = [
     ("ssh_rate", 'if t >= data["block_start"]]) >= refuse', 'if t > data["block_start"]]) >= refuse'),
     ("ssh_rate", 'if t >= data["block_start"]]) >= refuse', 'if t >= data["block_start"]]) > refuse'),
     ("ssh_rate", 'data["repeats"] + 1 if last_end', 'data["repeats"] + 2 if last_end'),
-    ("ssh_rate", "now - last_end < growth(cfg)[1] * HOUR else 0", "now - last_end <= growth(cfg)[1] * HOUR else 0"),
+    ("ssh_rate", "now - last_end < cfg[\"repeat_hours\"] * HOUR else 0", "now - last_end <= cfg[\"repeat_hours\"] * HOUR else 0"),
     ("ssh_rate", "refused=[now], repeats=repeats", "refused=[], repeats=repeats"),
     ("ssh_rate", 'return min(grown, cfg["block_max_minutes"]) * MINUTE', 'return grown * MINUTE'),
     ("ssh_rate", "min(repeats, 64)", "min(repeats, 1)"),

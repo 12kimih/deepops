@@ -81,8 +81,8 @@ did not list them), io_usage_job_local_unmeasured (the job cgroups with no io.st
 io_usage_last_success_timestamp_seconds. The state file keeps
 each job's counter and id across runs. CONFIG: proc_root, cgroup_root, sys_root, slices
 (cgroups, relative to cgroup_root, whose pressure is reported), textfile, state_file;
-scontrol (the command, the Slurm install's; default: scontrol on PATH); mounts (the
-measured mounts whose local disk is named; default none); mmpmon and mmdiag (default:
+scontrol (the command, the Slurm install's); mounts (the
+measured mounts whose local disk is named); mmpmon and mmdiag (default:
 where Storage Scale installs them). Python 3.9 or newer, standard library only.
 """
 
@@ -101,9 +101,8 @@ from .procfs import read
 from .prom import label_value as label
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
-               "state_file": str}  # fmt: skip
-# mounts: added 2026-12-01; a config written before names none.
-CONFIG_OPTIONAL = {"scontrol": str, "mounts": list, "mmpmon": str, "mmdiag": str}
+               "state_file": str, "mounts": list, "scontrol": str}  # fmt: skip
+CONFIG_OPTIONAL = {"mmpmon": str, "mmdiag": str}
 # listpids asks each slurmstepd on the node over its socket; one that hangs must not
 # take the run (TimeoutStartSec=50s) with it.
 LISTPIDS_TIMEOUT = 15
@@ -120,8 +119,7 @@ SCALE = (("_br_", "read_bytes", "Bytes read"), ("_bw_", "written_bytes", "Bytes 
          ("_dir_", "readdirs", "Directory reads"), ("_iu_", "inode_updates", "Inode updates"))  # fmt: skip
 # /proc/<pid>/io's counts a job sums, in the order a process's entry keeps them, around
 # its parent's pid: [rchar, wchar, ppid, syscr, syscw, read_bytes, write_bytes less
-# cancelled_write_bytes] (a state file of before 2026-12-01 kept the first three, one of
-# before the storage counts the first five: what it lacks counts from 0).
+# cancelled_write_bytes].
 PROC_IO = ("rchar", "wchar", "syscr", "syscw", "read_bytes")
 PPID = 2
 # Each count a job reports, and where a process's entry holds it.
@@ -133,6 +131,8 @@ def load_config(path):
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if not all(isinstance(s, str) and s for s in cfg["slices"]):
         raise config.ConfigError(f"{path}: slices must be cgroup paths")
+    if not all(isinstance(m, str) and m.startswith("/") for m in cfg["mounts"]):
+        raise config.ConfigError(f"{path}: mounts must be the paths they are on")
     return cfg
 
 
@@ -224,15 +224,14 @@ def carry(now, state):
     {"procs", "lost", "said"}}) is updated; jobs gone leave it."""
     out = {}
     for job, seen in now.items():
-        prev = state.get(job, {"procs": {}})
-        # A state written before 2026-12-01 kept bytes only: its calls start at 0.
-        lost = (list(prev.get("lost") or []) + [0] * len(COUNTS))[: len(COUNTS)]
+        prev = state.get(job) or {"procs": {}, "lost": [0] * len(COUNTS), "said": {}}
+        lost = list(prev["lost"])
         live_pids = {key.split(":")[0] for key in seen["procs"]}
-        for key, kept in prev.get("procs", {}).items():
+        for key, kept in prev["procs"].items():
             if key not in seen["procs"] and kept[PPID] not in live_pids:
                 for i, at in enumerate(AT):
-                    lost[i] += kept[at] if at < len(kept) else 0
-        said = prev.get("said") or {}
+                    lost[i] += kept[at]
+        said = prev["said"]
         out[job] = {name: max(sum(p[at] for p in seen["procs"].values()) + lost[i], said.get(name, 0))
                     for i, (name, at) in enumerate(zip(COUNTS, AT))}  # fmt: skip
         state[job] = {"procs": seen["procs"], "lost": lost, "said": dict(out[job])}
@@ -499,7 +498,7 @@ def run(cfg, now=None):
     counted = carry(live, state)
     for cgroup, job_id in ids.items():
         state[cgroup]["job_id"] = job_id
-    mounts = device_mounts(cfg.get("mounts", []), cfg["sys_root"])
+    mounts = device_mounts(cfg["mounts"], cfg["sys_root"])
     text = textfile(counted, logins(cfg["cgroup_root"], cfg["sys_root"]), pressure(cfg["cgroup_root"], cfg["slices"]),
                     now, ids, mounts,
                     job_local(cfg["cgroup_root"], cfg["sys_root"], in_jobs),

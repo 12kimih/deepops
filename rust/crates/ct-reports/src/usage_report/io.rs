@@ -110,7 +110,7 @@ impl State {
             recent: file.map("recent"),
             holders: file.map("holders"),
             cancelled: file.map("cancelled"),
-            begun: begun::of(&file),
+            begun: begun::of(&file, &[]),
             processes: file.map("procs"),
             would: file.map("would"),
             day: file.map("would_day"),

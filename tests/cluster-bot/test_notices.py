@@ -28,10 +28,13 @@ SITE = "https://docs.example.org/news/"
 
 
 def notice(nid, day, pin_until="2099-12-31"):
-    return {"id": f"{SITE}{nid}/", "date": day, "text": nid, "blocks": [
-        {"type": "header", "text": {"type": "plain_text", "text": f":mega: {nid}"}},
-        {"type": "actions", "elements": [{"type": "button", "url": f"{SITE}{nid}/"}]}],
-        **({"pin_until": pin_until} if pin_until else {})}  # fmt: skip
+    return {"id": f"{SITE}{nid}/", "date": day, "text": nid, "title": f":mega: {nid}", "markdown": f"{nid}.",
+            "link": {"url": f"{SITE}{nid}/"}, **({"pin_until": pin_until} if pin_until else {})}  # fmt: skip
+
+
+def shown(nid):
+    """The blocks of a post of notice NID, as whoever posted it."""
+    return notices.render(notice(nid, ""))["blocks"]
 
 
 class FakeSlack:
@@ -320,7 +323,7 @@ class Reconcile(Base):
         for n in self.doc["notices"]:
             moved = n["id"].replace("https://docs.example.org/", "https://moved.example.org/docs/")
             n["id"] = moved
-            n["blocks"][-1]["elements"][0]["url"] = moved
+            n["link"] = {"url": moved}
         self.run_round()
         self.assertEqual(self.slack.did("chat.delete"), [])
         self.assertEqual(self.slack.posts(), posted, "nothing posted again")
@@ -328,22 +331,12 @@ class Reconcile(Base):
             sorted(a for _, a in self.slack.did("update")), sorted(posted), "each post's link edited"
         )
 
-    def test_a_record_kept_under_the_pages_address_is_read_by_its_key(self):
-        """The record written before the key was the page's path names each notice by its
-        address: moved to the key, no notice is posted again."""
-        self.run_round("2026-01-01")
-        self.run_round()
-        record = {f"https://docs.example.org/{k}": v for k, v in self.record().items()}
-        Path(self.seen).write_text(json.dumps(record))
-        before = self.slack.did("post")
-        self.run_round()
-        self.assertEqual(self.slack.did("post"), before)
-        self.assertEqual(set(self.record()), {notices.key(n["id"]) for n in self.doc["notices"]})
-
     def test_a_post_is_found_by_its_metadata_when_the_record_is_lost(self):
         self.run_round("2026-01-01")
         self.run_round()
-        Path(self.seen).write_text(json.dumps({n["id"]: {"date": n["date"]} for n in self.doc["notices"]}))
+        Path(self.seen).write_text(
+            json.dumps({notices.key(n["id"]): {"date": n["date"]} for n in self.doc["notices"]})
+        )
         self.doc["notices"][1]["text"] = "today, reworded"
         self.run_round()
         self.assertEqual(self.slack.did("post"), [("post", "today"), ("post", "later")], "none again")
@@ -358,8 +351,8 @@ class Reconcile(Base):
 
     def test_another_apps_post_is_never_touched(self):
         self.run_round("2026-01-01")
-        self.slack.add("5.0", "gone", notice("gone", "")["blocks"], bot="B9", app="A9")
-        self.run_round(adopt=True)
+        self.slack.add("5.0", "gone", shown("gone"), bot="B9", app="A9")
+        self.run_round()
         self.assertNotIn(("chat.delete", "5.0"), self.slack.log)
         self.assertTrue(any(a["do"] == "foreign" for a in self.run_round(dry_run=True)))
 
@@ -379,67 +372,33 @@ class Reconcile(Base):
 
     def test_a_post_the_bot_may_not_delete_is_said_and_the_round_goes_on(self):
         self.run_round("2026-01-01")
-        self.slack.add("5.0", "gone", notice("gone", "")["blocks"], metadata=notices.metadata(f"{SITE}gone/"))
+        self.slack.add("5.0", "gone", shown("gone"), metadata=notices.metadata(f"{SITE}gone/"))
         self.slack.locked.add("5.0")
         self.run_round()
         self.assertIn("not allowed", " ".join(self.said))
         self.assertEqual(self.slack.did("post"), [("post", "today"), ("post", "later")])
 
 
-class OldPosts(Base):
-    """Posts from before metadata (the 11-19 notices the docs since dropped, a webhook's):
-    found by the button to their page or by their title; the bot's rounds leave them, the
-    owner's run (adopt) changes them after the dry run said what it would do."""
-
-    def setUp(self):
-        super().setUp()
-        Path(self.seen).write_text(json.dumps({n["id"]: n["date"] for n in self.doc["notices"][:2]}))
-        self.slack.add("1.0", "old", notice("old", "")["blocks"])  # its button: found by link
-        self.slack.add("2.0", "today", [notice("today", "")["blocks"][0]])  # a title only
-        self.slack.add("3.0", "dropped", notice("dropped", "")["blocks"])  # the docs dropped it
-        self.slack.add("4.0", "chat", [])  # no notice: never touched
-
-    def test_the_bots_round_leaves_them_and_posts_none_again(self):
+class DryRun(Base):
+    def test_it_says_what_the_run_does_and_does_nothing(self):
+        self.run_round("2026-01-01")
         self.run_round("2026-02-01")
-        self.assertEqual(self.slack.did("post", "update", "chat.delete"), [])
-
-    def test_the_dry_run_says_what_the_owners_run_does_and_does_nothing(self):
+        for ts, nid in (("6.0", "today"), ("7.0", "dropped")):  # a second post, one the docs dropped
+            self.slack.add(ts, nid, shown(nid), metadata=notices.metadata(f"{SITE}{nid}/"))
+        self.slack.log.clear()
+        self.said.clear()
         before = Path(self.seen).read_text()
-        actions = self.run_round("2026-02-01", dry_run=True, adopt=True)
-        self.assertEqual([(a["do"], a.get("ts"), a.get("how")) for a in actions],
-                         [("delete", "3.0", "link"), ("update", "1.0", "link"), ("update", "2.0", "title"),
-                          ("pin", None, None)])  # fmt: skip
+        actions = self.run_round("2026-02-01", dry_run=True)
+        self.assertEqual({(a["do"], a.get("ts"), a.get("why")) for a in actions if a["do"] == "delete"},
+                         {("delete", "6.0", "a second post"), ("delete", "7.0", "dropped")})  # fmt: skip
         self.assertEqual(self.slack.log, [], "no call that changes Slack")
         self.assertEqual(Path(self.seen).read_text(), before, "nor the record")
-        self.assertTrue(any(line.startswith("delete 3.0") for line in self.said), self.said)
         self.assertTrue(all("''" not in line for line in self.said), "each line names its notice")
-
-    def test_the_owners_run_brings_them_to_the_notices(self):
-        self.run_round("2026-02-01", adopt=True)
-        self.assertEqual(self.slack.posts(), ["chat", "old", "today"])
-        ids = {m["metadata"]["event_payload"]["id"] for m in self.slack.messages if "metadata" in m}
-        self.assertEqual(
-            ids,
-            {notices.key(notice("old", "")["id"]), notices.key(notice("today", "")["id"])},
-            "found exactly from now on",
-        )
-        self.assertEqual(self.slack.pins, {"2.0"})
+        self.run_round("2026-02-01")
+        self.assertEqual({ts for _, ts in self.slack.did("chat.delete")}, {"6.0", "7.0"})
         self.slack.log.clear()
         self.run_round("2026-02-01")
         self.assertEqual(self.slack.did("post", "update", "chat.delete"), [], "converged")
-
-    def test_a_second_post_of_one_notice_goes(self):
-        self.slack.add("6.0", "old", notice("old", "")["blocks"])
-        self.run_round("2026-02-01", adopt=True)
-        self.assertIn(("chat.delete", "6.0"), self.slack.log, "the first post stays")
-
-    def test_the_newest_entry_from_before_the_ts_was_kept_is_the_pinned_one(self):
-        Path(self.pinned).write_text(json.dumps({"ts": "2.0"}))
-        self.run_round("2026-02-01")
-        self.assertEqual(
-            self.slack.did("update"), [("update", "today")], "a recorded post: brought up to date"
-        )
-        self.assertEqual(self.record()[notices.key(notice("old", "")["id"])], {"date": "2026-01-01"})
 
 
 # The docs end every notice with where to ask (scripts/docs/site/notices.py INVITE).
@@ -462,10 +421,6 @@ class Markdown(unittest.TestCase):
         self.assertEqual(msg["blocks"][1]["elements"][0]["elements"][0],
                          {"type": "text", "text": "팀 QoS", "style": {"bold": True}}, "bold before a particle")  # fmt: skip
         self.assertEqual(msg["blocks"][2]["elements"][0]["url"], "https://docs.example.org/news/qos/")
-
-    def test_a_notice_of_blocks_is_posted_as_it_is(self):
-        old = notice("old", "2026-01-01")
-        self.assertEqual(notices.render(old), {"text": "old", "blocks": old["blocks"]})
 
     def test_check_finds_what_the_bot_could_not_show(self):
         good = {"notices": [md_notice("qos", "2026-02-01")]}
@@ -533,15 +488,6 @@ class Pins(Base):
         self.run_round("2026-01-26")
         self.assertEqual(self.pinned_ids(), ["rule"])
 
-    def test_a_record_of_one_pin_from_before_is_read(self):
-        self.run_round("2026-01-01")
-        [ts] = self.slack.pins
-        Path(self.pinned).write_text(json.dumps({"ts": ts}))
-        self.assertEqual(notices.pins(self.pinned), {ts})
-        self.run_round("2026-01-20")
-        self.assertEqual(self.pinned_ids(), ["downtime", "rule"])
-        self.assertEqual(set(json.loads(Path(self.pinned).read_text())["pins"]), set(self.slack.pins))
-
 
 class PinCheck(unittest.TestCase):
     def test_a_pin_the_bot_cannot_read_is_said(self):
@@ -580,7 +526,7 @@ class Main(Base):
     def test_a_run_says_the_posts_it_leaves(self):
         self.run_round("2026-01-01")
         self.run_round()
-        self.slack.add("9.0", "theirs", notice("old", "")["blocks"], bot="B9", app="A9")
+        self.slack.add("9.0", "theirs", shown("old"), bot="B9", app="A9")
         out = self.main()
         self.assertTrue(any(line.startswith("notices: foreign 9.0") for line in out), out)
 

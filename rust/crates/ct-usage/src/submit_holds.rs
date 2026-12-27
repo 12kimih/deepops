@@ -47,10 +47,11 @@ const KEYS: Keys<'static> = Keys {
         ("disk", Kind::Flag),
         ("ends", Kind::Map),
         ("textfile", Kind::Text),
+        ("max_age", Kind::Whole),
     ],
-    // disk_from: each limit has a day of its own since, and nothing reads this one.
-    optional: &[("max_age", Kind::Whole), ("disk_from", Kind::Number)],
-    retired: &[],
+    optional: &[],
+    // Each limit has a day of its own.
+    retired: &["disk_from"],
 };
 /// How the reasons begin, which the user docs quote. By the first a run tells the holds it works
 /// out again from those of the disk it keeps.
@@ -58,8 +59,6 @@ const ENDED: &str = "Your membership ended on";
 const DISK_HELD: &str = "Your disk use on";
 /// Disk figures older than this hold nobody, in seconds.
 const FRESH: f64 = 3600.0;
-/// How long kept disk holds stand where the config does not say, in seconds.
-const MAX_AGE: i64 = 1800;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PEOPLE: &str = "submit_holds_people";
 const UNNAMED: &str = "submit_holds_unnamed_people";
@@ -79,7 +78,8 @@ struct Config {
     /// Whether a disk limit holds.
     disk: bool,
     ends: Vec<(String, End)>,
-    max_age: Option<i64>,
+    /// How long the file of holds is trusted, and kept disk holds stand, in seconds.
+    max_age: i64,
 }
 
 impl Config {
@@ -101,7 +101,10 @@ impl Config {
             textfile: text("textfile"),
             disk: given.get("disk").is_some_and(Json::truthy),
             ends: ends.into_iter().flatten().map(end).collect(),
-            max_age: given.get("max_age").and_then(Json::as_int),
+            max_age: given
+                .get("max_age")
+                .and_then(Json::as_int)
+                .unwrap_or(i64::MAX),
         })
     }
 }
@@ -236,12 +239,12 @@ fn text(held: &Held, now: f64) -> String {
 
 fn metrics(held: &Held, unknown: &[String], config: &Config, now: f64) -> String {
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
-    let mut values = vec![
+    let values = [
         (PEOPLE, count(held.len())),
         (UNNAMED, count(unknown.len())),
         (SUCCESS, truncate(now)),
+        (AGE, config.max_age),
     ];
-    values.extend(config.max_age.map(|age| (AGE, age)));
     let values = values.into_iter();
     render(
         &values
@@ -278,7 +281,7 @@ pub fn main(words: Vec<String>) -> ExitCode {
         let mut disk = false;
         if let Err(error) = &read {
             output::say(&format!("submit-holds: {error}"));
-            disk = now - last_success(textfile)? <= float(config.max_age.unwrap_or(MAX_AGE));
+            disk = now - last_success(textfile)? <= float(config.max_age);
         }
         let figures = read.as_ref().ok().and_then(Option::as_ref);
         let (found, unknown) = holds(figures, &config, now);

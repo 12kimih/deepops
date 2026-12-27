@@ -63,7 +63,7 @@ fn count(value: Option<&Json>) -> i64 {
 }
 
 impl Past {
-    /// What a file has of one job; a figure an older file lacks counts from 0.
+    /// What a file has of one job.
     fn of(record: &Json) -> Self {
         let processes = record.get("procs").as_map().into_iter().flatten();
         let lost = record.get("lost").items();

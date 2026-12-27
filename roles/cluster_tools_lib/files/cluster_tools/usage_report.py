@@ -964,8 +964,7 @@ def io_said(user, share):
 
 def day_sample(report, cancelled=()):
     """What the day's summary keeps of one run: the GPUs allocated, the use, the waiting
-    jobs, the jobs leaving their GPUs idle and the jobs cancelled. A state from before
-    2026-12-03 also keeps "idle" and "held" per person, read by nothing now."""
+    jobs, the jobs leaving their GPUs idle and the jobs cancelled."""
     alloc, total = allocated(report)
     return {"t": report["now"], "alloc": alloc, "total": total, "util": avg_util(report["jobs"]),
             "pending": sum(p["jobs"] for p in report["pending"].values()),
@@ -1186,10 +1185,10 @@ def client(cfg, args):
     actions they are of kept for each person (actions_file, cluster_tools.actions; none
     for a preview, --to)."""
     dm_log = DmLog(cfg["dm_log_channel"]) if cfg["dm_log_channel"] else None
-    counts = DmCounts(cfg["dm_metrics"], SENDER) if cfg.get("dm_metrics") else None
+    counts = DmCounts(cfg["dm_metrics"], SENDER) if cfg["dm_metrics"] else None
     ledger = None if args.to else actions.ledger_of(cfg)  # a preview keeps nothing
-    places = {c: role for c, role in ((cfg.get("channel"), "status"), (cfg.get("admin_channel"), "admin"),
-                                      (cfg.get("dm_log_channel"), "admin")) if c}  # fmt: skip
+    places = {c: role for c, role in ((cfg["channel"], "status"), (cfg["admin_channel"], "admin"),
+                                      (cfg["dm_log_channel"], "admin")) if c}  # fmt: skip
     return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places,
                  budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)), ledger=ledger,
                  admins=cfg["admin_mention"])  # fmt: skip
@@ -1198,7 +1197,7 @@ def client(cfg, args):
 def made(cfg):
     """Whether this cluster makes people's notices: someone is told, or the administrators
     keep the record of them (dm_log_channel, with a token to write it)."""
-    return notices.made(notify_of(cfg), cfg.get("dm_log_channel") and cfg["slack_token"])
+    return notices.made(notify_of(cfg), cfg["dm_log_channel"] and cfg["slack_token"])
 
 
 def preview_channel(slack, to):
@@ -1227,41 +1226,20 @@ CONFIG_KEYS = {
     "people": list,
     "holds_on": bool,
     "stale_days": int,
+    "notify_medium": str, "success_textfile": str, "dm_log_channel": str, "dm_metrics": str,
+    "io_mounts": list, "io_minutes": int, "io_busy": (int, float), "io_cancel_after_hours": (int, float),
+    "io_cancel_window_hours": (int, float), "io_login_host": str, "io_cancel_jobs": str, "io_end_processes": str,
+    "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
+    "gpu_per_node": str, "unrunnable": str, "idle_cancel": str, "rejudged_textfile": str, "ssh_rate": bool,
+    "purge_told_textfile": str, "scratch_removed": dict, "bill": dict,
+    "sources": list, "disk_mounts": str, "posts_with": str, "reports": list,
+    "actions_file": str, "actions_textfile": str, "actions_days": int,
 }  # fmt: skip
-# Keys added after configs were written: optional, with these defaults, so the package
-# (which every host gets first) never refuses a config its role has not rewritten yet.
-# No io_mounts, no I/O rule.
-# No dm_log_channel: the notices are not logged for the administrators (cluster_tools.slack).
-# No dm_metrics: they are not counted.
-# No actions_file or actions_textfile: no person's actions are kept (cluster_tools.actions).
-# No io_cancel_after_hours: no job is cancelled for its I/O.
-# No io_login_host: this node's logins are not named by process, and none is ended.
-# No notify_medium: people are told by Slack DM, as before the channel was a setting
-# (cluster_tools.notices CHANNELS: slack, none).
-# No gpu_per_node: a job outside the GPU counts per node is told and not cancelled.
-# No unrunnable: a job Slurm judged never to run waits (the administrators' record).
-# No idle_cancel: no job is cancelled for idle GPUs (report).
-# No success_textfile: no run says it came through (succeeded).
-# No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
-# No rejudged_textfile: the jobs Slurm took back into its queue are not counted (judged_again).
-# No bill: no usage bill is mailed (--bill refuses).
-CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
-                   "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
-                   "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
-                   "io_login_host": "",
-                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report", "unrunnable": "report",
-                   "idle_cancel": "report", "scratch_removed": {}, "bill": {},
-                   "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
-                   "sources": [], "disk_mounts": "/", "posts_with": "",
-                   "actions_file": "", "actions_textfile": "", "actions_days": 7, "rejudged_textfile": ""}  # fmt: skip
-CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
-                   "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
-                   "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
-                   "io_login_host": str,
-                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "unrunnable": str, "idle_cancel": str,
-                   "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
-                   "sources": list, "disk_mounts": str, "posts_with": str, "reports": list,
-                   "actions_file": str, "actions_textfile": str, "actions_days": int, "rejudged_textfile": str}  # fmt: skip
+# "" is none of what a name or a file is of: no channel that logs the notices (dm_log_channel),
+# no login host whose people's processes are named and ended (io_login_host), no file for a
+# metric. No io_mounts: no I/O rule. io_cancel_after_hours 0: no job is cancelled for its I/O.
+# No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due). No bill:
+# no usage bill is mailed (--bill refuses).
 # No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
 # With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
 # storage message are the site's, each source in their thread; disk_mounts, a regex of
@@ -1307,7 +1285,7 @@ def load_config(path):
     """The config, checked whole before anything runs: a mistake in it is one line naming
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
-    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
+    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
@@ -1319,7 +1297,6 @@ def load_config(path):
                           "and at most io_cancel_window_hours")  # fmt: skip
     if not cfg["io_minutes"] * 60 <= cfg["io_cancel_window_hours"] * 3600 <= 86400:
         raise ConfigError(f"{path}: io_cancel_window_hours holds io_minutes and is a day at most")
-    # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
     for name in ("io_cancel_jobs", "io_end_processes", *JOB_CANCELS.values()):
         cfg[name] = enforcement.mode(cfg[name], name, path)
     cfg["idle_cancel"] = enforcement.mode(cfg["idle_cancel"], "idle_cancel", path, enforcement.SETTINGS)
@@ -1369,9 +1346,7 @@ def load_state(path):
     (record_site_day: date, kept), "site_past": {date: samples} of the days whose summary
     lacked a server (complete)}. A missing file, or a damaged entry, is a fresh start for what it
     held. A file that is there and cannot be read or is no state ends the run and stays as it
-    is (files.read_state): without it people are told again and what is due them is lost. A file
-    written before 2026-12-14 also holds "told" (whom the idle notice reached) and each
-    record's notified, read by nothing now."""
+    is (files.read_state): without it people are told again and what is due them is lost."""
     state = read_state(path, SENDER, refuse=True) or {}
     idle, users = state.get("idle"), state.get("users")
     number = (int, float)
@@ -1613,7 +1588,7 @@ def succeeded(cfg, args, run_name):
     quickly for its unit's failed state to last until an alert reads it; its stale
     timestamp lasts (roles/prometheus rules/cluster-tools.yml). A preview, or a day
     drawn again (--day), says nothing."""
-    if not cfg.get("success_textfile") or args.dry_run or args.to or args.day:
+    if not cfg["success_textfile"] or args.dry_run or args.to or args.day:
         return
     values = {prom_key("slurm_usage_report_last_success_timestamp_seconds", run=run_name): int(time.time())}
     write_textfile(cfg["success_textfile"].format(run=run_name), prom_render(values))
@@ -1788,8 +1763,8 @@ def pin_reports(slack, cfg, kept):
     the one just KEPT (keep()'s record) stands, nothing
     older, none of a report this cluster does not run (cluster_tools.slack.pin_newest): after
     every report, so whatever went wrong with a pin the next run puts right."""
-    runs = cfg.get("reports")
-    kinds = {key: runs is None or run_ in runs
+    runs = cfg["reports"]
+    kinds = {key: run_ in runs
              for key, run_ in (REPORT_KEYS[r] for r in cards.PINNED_REPORTS)}  # fmt: skip
     pin_newest(slack, kept["channel"], kinds, time.time() - PIN_LOOKBACK)
 
@@ -1862,7 +1837,7 @@ def disk(cfg, args):
     filesystem and person as that day's end left them, by what Prometheus held then, and what
     changed since its midnight. The card names everyone past a level, as text (decision 12),
     and nobody is sent a DM of it: a hard limit is told within minutes by the 5-minute run
-    (disk_notices), how full a filesystem is never. Each day's is a message of its own, kept,
+    (disk_due), how full a filesystem is never. Each day's is a message of its own, kept,
     so a run that comes late or again, or one deleted, draws the same."""
     day = args.day or dates.day(last_day()[0])
     start, end = day_window(day)
@@ -1890,15 +1865,12 @@ def disk_due(cfg, now):
     (cluster_tools.notices STATE): the quota metrics come every 15 minutes, so a limit
     is told within minutes of its first refused write, not at the next morning's card. A
     warn level and a limit only announced get none. The record is a
-    file of its own (disk-notices.json); with none yet, the daily run's record of before
-    (disk.json told) is taken over, so nobody is told again for the move."""
+    file of its own (disk-notices.json)."""
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
     if data is None:
         return None
     path, state = side_state(cfg, "disk-notices.json")
-    told = state.get("told")
-    if told is None:
-        told = side_state(cfg, "disk.json")[1].get("told", {})
+    told = state.get("told", {})
     rows = [r for r in disk_report.over_warn(data) if disk_report.told_of(r, disk_report.row_key(r))]
     owned = [
         r for r in disk_report.projects_owned(data) if disk_report.told_of(r, disk_report.project_key(r))
@@ -1948,7 +1920,7 @@ def removed_parts(cfg, records, k, entry):
     into RECORDS), or None: no record configured, or one that cannot be read or is of
     another run, said in the journal for the administrators. The DM goes either way,
     without the units then."""
-    where = cfg.get("scratch_removed") or {}
+    where = cfg["scratch_removed"]
     if not where:
         return None
     host, user = k
@@ -2340,8 +2312,6 @@ def ssh(cfg, args):
     slack = client(cfg, args)
     path, state = side_state(cfg, "ssh.json")
     cache, told = state.get("users", {}), state.get("told", {})
-    # A record of a warning (before 2026-12-14) has no notice any more: forgotten.
-    told = {k: v for k, v in told.items() if not k.startswith("ssh warn ")}
     block_keys = [f"ssh block {h} {u}" for h, u, _ in blocked]
     due = set(notices.due(block_keys, told, now))
     texts = []
@@ -2509,7 +2479,7 @@ def judged_again(cfg, state, partitions, now, failures, save):
         # Right before the scancel it is read again: Slurm's reason still the same.
         judged = {"same": functools.partial(slurm.job_unrunnable, partitions=partitions), "waiting": True}
         out += filter(None, [cancel_item(item, cfg, state, now, failures, save, **judged)])
-    if cfg.get("rejudged_textfile") and (back or not os.path.exists(cfg["rejudged_textfile"])):
+    if cfg["rejudged_textfile"] and (back or not os.path.exists(cfg["rejudged_textfile"])):
         try:
             count_in_textfile(cfg["rejudged_textfile"], {prom_key(REJUDGED): back})
         except OSError as e:
@@ -2617,7 +2587,7 @@ def alerts(cfg, args):
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
     state["cancelled"] = {k: v for k, v in state.get("cancelled", {}).items()
                           if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
-    failures, late, begun = [], {}, begun_of(state)
+    failures, late, begun = [], {}, begun_of(state, "key")
 
     def save():
         kept = {k: state.get(k, {}) for k in ("cancelled", "asked", "enforced", "begun")}
@@ -2652,8 +2622,8 @@ def alerts(cfg, args):
             job if (job := i["labels"].get("job_id")) in went_now else None)
            for i, k in zip(items, keys) if k in due]  # fmt: skip
     # Those of a run that was killed, as it would have told them.
-    new += [(r["rule"], r["user"], r["said"], r.get("key") or job,
-             r.get("told", r["rule"] not in person_alerts.QUIET), job)
+    new += [(r["rule"], r["user"], r["said"], r["key"],
+             r.get("told"), job)
             for job, r in late.items()]  # fmt: skip
     if args.dry_run or not made(cfg) or not slack.token:
         new = []
@@ -2753,7 +2723,7 @@ def purge_notices(cfg, slack, cache, state, now, preview, save=lambda: None):
         save()
         if error is not None and not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
             failures.append(f"scratch cleanup notice {key}: {error}")
-    if not preview and cfg.get("purge_told_textfile"):
+    if not preview and cfg["purge_told_textfile"]:
         try:
             write_textfile(cfg["purge_told_textfile"], disk_report.purge_told_metrics(told, missed))
         except OSError as e:
@@ -2879,7 +2849,7 @@ def unfinished_days(slack, cfg, day, now):
     channel by its key, never posted anew."""
     out = [(day["date"], day.get("kept"))] if day.get("date") else []
     yesterday = dates.day(datetime.fromtimestamp(now) - timedelta(days=1))
-    if cfg.get("posts_with") and day.get("date") != yesterday:
+    if cfg["posts_with"] and day.get("date") != yesterday:
         cid = channel_id(slack, cfg["channel"])
         if find(slack, cid, f"{DAY_KEY} {yesterday}", oldest=now - 3 * 86400):
             out.append((yesterday, None))
@@ -3025,7 +2995,7 @@ def idle_cancel_due(j, cfg, now):
 def notify_of(cfg):
     """How CFG's cluster tells a person (notify_medium, cluster_tools.notices CHANNELS): a config
     loaded has it; one built by hand without it is slack, as load_config's default."""
-    return cfg.get("notify_medium", notices.SLACK)
+    return cfg["notify_medium"]
 
 
 def journal(line):
@@ -3124,9 +3094,10 @@ def left_over(begun, now, failures):
     return out
 
 
-def begun_of(state):
-    """STATE's "begun" (left_over), without a damaged record; the state's own from now on."""
-    texts = ("user", "rule", "label", "said")
+def begun_of(state, *more):
+    """STATE's "begun" (left_over), without a damaged record (one that lacks a text, those of MORE
+    too); the state's own from now on."""
+    texts = ("user", "rule", "label", "said", *more)
     state["begun"] = {
         k: v
         for k, v in state.get("begun", {}).items()

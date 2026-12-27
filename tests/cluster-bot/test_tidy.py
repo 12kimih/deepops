@@ -60,13 +60,13 @@ def notice_post(slack, nid, bot=RETIRED):
 
 def notes(*nids):
     """The notices as the bot reads them (notices.notices_of), never a hand copy of its shape."""
-    return notices.notices_of({"notices": [{"id": f"{SITE}{n}/", "date": "2026-11-19", "text": n, "blocks": [
-        {"type": "header", "text": {"type": "plain_text", "text": n}}]} for n in nids]})  # fmt: skip
+    return notices.notices_of({"notices": [{"id": f"{SITE}{n}/", "date": "2026-11-19", "text": n, "title": n, "markdown": f"{n}."}
+                                           for n in nids]})  # fmt: skip
 
 
 def run(slack, dry_run, known=KNOWN, seen=None, posted=("a", "b"), seen_path=None):
     ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, known, notes(*posted),
-                       {f"{SITE}{n}/": {"date": "2026-11-19"} for n in posted} if seen is None else seen,
+                       {notices.key(f"{SITE}{n}/"): {"date": "2026-11-19"} for n in posted} if seen is None else seen,
                        seen_path)  # fmt: skip
     lines, pauses = [], []
     actions = tidy.tidy(slack, CHANNELS, ctx, lines.append, remove.log("CADMIN"), dry_run=dry_run,
@@ -181,9 +181,8 @@ class Tidy(unittest.TestCase):
     def test_an_integrations_notice_is_recorded_once_and_never_posted_again(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "notices-seen.json")
-            # b was never recorded; a's record is under its URL, as kept before the key
-            seen = {f"{SITE}a/": {"date": "2026-11-19", "ts": "1.0"}}
             a_id, b_id = notices.key(f"{SITE}a/"), notices.key(f"{SITE}b/")
+            seen = {a_id: {"date": "2026-11-19", "ts": "1.0"}}  # b was never recorded
             path.write_text(json.dumps(seen))
             _, lines, _ = run(self.slack, dry_run=True, seen=seen, seen_path=str(path))
             self.assertEqual(json.loads(path.read_text()), seen, "the dry run records nothing")
@@ -197,15 +196,13 @@ class Tidy(unittest.TestCase):
             for still in (True, False):  # the copy still there, then deleted by hand
                 left = [m for m in self.slack.posts("CNEWS") if still or m["ts"] != self.retired_b]
                 plan = notices.plan(left, notes("a", "b"), recorded, FakeChannel.BOT, "2026-11-27",
-                                    adopt=True, most=3)  # fmt: skip
+                                    most=3)  # fmt: skip
                 about_b = [a["do"] for a in plan if a.get("id") == b_id]
                 self.assertNotIn("post", about_b)
                 self.assertNotIn("pin", about_b, "a notice without a post is never pinned")
                 if not still:
                     self.assertIn("missing", about_b)
-            plan = notices.plan(
-                [], notes("a", "b"), recorded, FakeChannel.BOT, "2026-11-27", adopt=True, most=3
-            )
+            plan = notices.plan([], notes("a", "b"), recorded, FakeChannel.BOT, "2026-11-27", most=3)
             self.assertNotIn(("pin", b_id), [(a["do"], a.get("id")) for a in plan], "nor by the record")
 
     def test_every_line_names_its_message(self):

@@ -83,26 +83,6 @@ class Config(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
-    def test_slack_is_the_default_and_cancels_at_the_same_hours(self):
-        base = test_report.ConfigTests.BASE
-        with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/c.json").write_text(json.dumps(dict(base, idle_cancel="enforce")))
-            self.assertEqual(report.load_config(f"{d}/c.json")["idle_cancel"], "enforce")
-            Path(f"{d}/c.json").write_text(json.dumps(base))
-            self.assertEqual(report.load_config(f"{d}/c.json")["notify_medium"], "slack")
-
-    def test_a_config_still_naming_the_warning_hours_loads(self):
-        """The package reaches a host before its role rewrites the config: the retired
-        keys are accepted and read by nothing."""
-        base = test_report.ConfigTests.BASE
-        with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/c.json").write_text(
-                json.dumps(dict(base, cancel_after_hours=2, cancel_warn_hours=1, io_cancel_warn_hours=1))
-            )
-            cfg = report.load_config(f"{d}/c.json")
-        self.assertNotIn("cancel_warn_hours", cfg)
-        self.assertNotIn("io_cancel_warn_hours", cfg)
-
 
 class Installed(unittest.TestCase):
     """What the role installs and configures, by whom the cluster tells (cluster_notify_medium)

@@ -62,8 +62,7 @@ def due(deadlines, stages, sent, now):
         record = sent.get(key)
         if not (isinstance(record, list) and record and record[0] == deadline):
             record = sent[key] = [deadline, None, left]
-        # A record from before first sight was kept: seen long ago, every stage counts.
-        first = record[2] if len(record) > 2 else math.inf
+        first = record[2]
         reached = [d for d in stages if left <= d and (d < first or d == final)]
         if left <= 0 or not reached:
             continue

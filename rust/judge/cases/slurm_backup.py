@@ -336,18 +336,12 @@ def cases():
         },
     )
     add("a week's set of the days to come", files={"primary/slurm/weekly/2027-01-03/x": ""})
-    earlier = {"primary/daily/2026-12-19/" + DB: "a", "primary/daily/2026-12-19/" + SUMS: "b", "primary/daily/2026-12-18/slapd-0.ldif.gz": "c", "primary/daily/2026-12-17/" + SUMS: "only", "primary/daily/.2026-12-16.partial/" + STATE: "d",
+    beside = {"primary/daily/2026-12-19/" + DB: "a", "primary/daily/2026-12-19/" + SUMS: "b", "primary/daily/2026-12-18/slapd-0.ldif.gz": "c", "primary/daily/2026-12-17/" + SUMS: "only", "primary/daily/.2026-12-16.partial/" + STATE: "d",
                "primary/weekly/2026-12-13/" + KEY: "e", "primary/weekly/2026-12-13/" + DIRS: "f", "primary/daily/2026-12-15/" + DB: "g", "primary/daily/2026-12-15/mine": "h", "primary/daily/notes/" + DB: "i", "primary/slurm/daily/2026-12-19/x": "j"}  # fmt: skip
     add(
-        "sets from before the folders",
-        files=earlier,
+        "sets beside the folder are nobody's of ours",
+        files=beside,
         cfg=config(destinations=[{"path": "{dir}/primary", "owner": "backup"}]),
-    )
-    del earlier["primary/slurm/daily/2026-12-19/x"]
-    add(
-        "sets from before the folders, none in the way",
-        files=earlier,
-        cfg=config(destinations=[{"path": "{dir}/primary"}]),
     )
 
     # The mounts.
@@ -549,6 +543,7 @@ def weeks(add, seed):
         through=("bash", "-c", DAYS, "x"))  # fmt: skip
 
 
+FEWER = (48, 46, "no set is moved into its producer's folder any more")
 BREAKS = [
     ("slurm_backup", "dated[: max(len(dated) - keep, 0)]", "dated[: max(len(dated) - keep - 1, 0)]"),
     ("slurm_backup", " + sorted(n for n in names if PARTIAL.match(n))", ""),
@@ -574,8 +569,6 @@ BREAKS = [
     ("slurm_backup", "default=since) < since)", "default=since) <= since)"),
     ("slurm_backup", 'if f != MUNGE_FILE or dest.get("munge_key")', "if True"),
     ("slurm_backup", "umask 077", "umask 022"),
-    ("slurm_backup", "if inside and inside <= set(allowed):", "if inside <= set(allowed):"),
-    ("slurm_backup", "if DATE.match(name) and name not in there:", "if DATE.match(name):"),
     ("slurm_backup", 'if owner not in (None, "", "root"):', 'if owner != "root":'),
     ("slurm_backup", "if point is None or (mount_of(point, mountinfo) or [None])[0] == point:", "if point is None:"),
     ("slurm_backup", 'raise RuntimeError(f"{point} is not mounted")', "pass"),

@@ -9,8 +9,9 @@ Rust, then the Python again, and says what the Rust did otherwise. None of the t
     shadow.py run [PROGRAM ...] --binary PATH   runs them; one line of JSON a program
 
 `rust/tools/shadow.py` is the tool and `rust/tools/shadow_box.py` the box; neither is in the
-released binary, and neither is installed by a role. They are copied to a host with the binary,
-run by root, and removed. `rust/judge/test_shadow.py` holds both to this page.
+released binary. Where `cluster_tools_lib_rust_shadows` is on, `roles/cluster_tools_lib`
+(`tasks/shadow.yml`) installs them and the host runs its shadows by itself; elsewhere they are
+copied to a host with the binary, run by root, and removed. `rust/judge/test_shadow.py` holds both to this page.
 
 ## Why a shadow cannot act
 

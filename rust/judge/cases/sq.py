@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import person
 import scenario
 import stub
 from common import FIXTURES
@@ -564,7 +565,7 @@ def site_cases(add, several, recorded):
         files = {"site.json": facts if isinstance(facts, str) else json.dumps(facts)}
         env = {"CLUSTER_TOOLS_SITE": "{dir}/site.json", **env}
         if rules is not None:
-            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(rules)
+            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(person.rules_file(rules))
             env["CLUSTER_TOOLS_USAGE_CONFIG"] = "{dir}/rules.json"
         add(f"site: {name} {' '.join(args)}", args, replies, files, env=env)
 
@@ -628,7 +629,7 @@ def site_cases(add, several, recorded):
         "account_order": ["acct5", "t1"],
     }
     for name, rules in {
-        "an order": order, "an unknown key": {**order, "x": 1}, "retired keys": {**order, "submit_policy": {}, "qos_renamed": {"low": "high_t1"}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
+        "an order": order, "an unknown key": {**order, "x": 1}, "retired keys": {**order, "submit_policy": {}, "qos_renamed": {"low": "high_t1"}, "_comment": "x"}, "no url": {"prometheus_url": None},
         "a wrong kind": {**order, "qos_order": "low"}, "a flag for a number": {**order, "warn_fraction": True}, "no JSON": "{",
     }.items():  # fmt: skip
         site(f"rules, {name}", (), {}, rules=rules)
@@ -741,6 +742,7 @@ def terminal_cases(add):
 
 
 # Where the proof breaks the Python: (module, what stands there once, what is put instead).
+FEWER = (49, 47, "no option has an earlier name, and no QoS")
 BREAKS = [
     ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),
     ("sq", "(-u[\"gres\"], -len(u[\"nodes\"]), -u[\"cpu\"], -u[\"pending\"], u[\"user\"])", "(-u[\"gres\"], -len(u[\"nodes\"]), u[\"cpu\"], -u[\"pending\"], u[\"user\"])"),

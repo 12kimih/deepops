@@ -197,12 +197,11 @@ def muted(cfg, login):
 
 
 CONFIG_KEYS = {"token_file": str, "members": dict, "email_domain": str, "state_file": str,
-               "coalesce_seconds": int, "prefs_file": str}  # fmt: skip
-# dm_metrics: the textfile its DMs are counted in (cluster_tools.slack.DmCounts); none,
-# not counted. Optional: a config written before it still loads.
+               "coalesce_seconds": int, "prefs_file": str, "dm_metrics": str, "notify_medium": str}  # fmt: skip
+# dm_metrics: the textfile its DMs are counted in (cluster_tools.slack.DmCounts), "" for none.
 # notify_medium: whether the cluster tells a person anything (cluster_tools.notices); none
 # sends nothing.
-CONFIG_OPTIONAL = {"dry_run": bool, "dm_metrics": str, "notify_medium": str}
+CONFIG_OPTIONAL = {"dry_run": bool}
 
 
 def load_config(path):
@@ -218,7 +217,7 @@ def main(argv=None, env=None, now=None):
         return 2
     try:
         cfg = load_config(args[0])
-        tells = notices.tells(notices.channel(cfg.get("notify_medium", notices.SLACK), where=args[0]))
+        tells = notices.tells(notices.channel(cfg["notify_medium"], where=args[0]))
     except config.ConfigError as e:
         print(f"job-notice: {e}", file=sys.stderr)
         return 2
@@ -230,10 +229,10 @@ def main(argv=None, env=None, now=None):
         print(f"job-notice: {cfg['token_file']}: {getattr(e, 'strerror', None) or e}", file=sys.stderr)
         return 3
     # The job's own user: --mail-user (the recipient argument) may name anyone.
-    login = env.get("SLURM_JOB_USER") or recipient_login(args[-1], cfg.get("email_domain", ""))
+    login = env.get("SLURM_JOB_USER") or recipient_login(args[-1], cfg["email_domain"])
     if not token or not login or muted(cfg, login) or told_by_a_rule(env):
         return 0
-    counts = DmCounts(cfg["dm_metrics"], "job-notice") if cfg.get("dm_metrics") else None
+    counts = DmCounts(cfg["dm_metrics"], "job-notice") if cfg["dm_metrics"] else None
     slack = Slack(token, dry_run=cfg.get("dry_run", False), counts=counts, tells=tells)
     now = time.time() if now is None else now
     try:
@@ -247,7 +246,7 @@ def main(argv=None, env=None, now=None):
             ]:
                 del state[key]
             cache = state.setdefault("_members", {})
-            slack_id = member(slack, login, cfg.get("members", {}), cfg.get("email_domain", ""), cache)
+            slack_id = member(slack, login, cfg.get("members", {}), cfg["email_domain"], cache)
             if slack_id:
                 deliver(slack, state, slack_id, login, line(env), now, cfg["coalesce_seconds"])
     except SlackError as e:

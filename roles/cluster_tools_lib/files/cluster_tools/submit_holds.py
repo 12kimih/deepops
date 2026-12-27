@@ -25,9 +25,7 @@ is gone or the directory does not answer cannot be told (accounts.unnamed), so w
 is one, the last file's holds of UIDs without a name here stand as they were: until
 2026-12-26 a silent directory lifted the hold of everyone it holds.
 
-CONFIG: prometheus_url, file (the holds), disk, ends, textfile (node_exporter's), max_age
-(optional: a config written before it gives no such metric); disk_from, retired (each
-limit has its own day), is accepted and read by nothing until the role rewrites it.
+CONFIG: prometheus_url, file (the holds), disk, ends, textfile (node_exporter's), max_age.
 Python 3.9 or newer, standard library only.
 """
 
@@ -45,20 +43,20 @@ from .prometheus import Prometheus
 
 CONFIG_KEYS = {
     "prometheus_url": str, "file": str, "disk": bool, "ends": dict, "textfile": str,
+    "max_age": int,
 }  # fmt: skip
-CONFIG_OPTIONAL = {"max_age": int, "disk_from": (int, float)}
+CONFIG_RETIRED = {"disk_from": "2026-11-28"}  # each limit has its own day
 # How an ends hold's reason begins: what a run that could not read the disk metrics
 # tells apart from the disk holds it keeps.
 ENDED = "Your membership ended on"
 # How a disk hold's reason begins (the user docs quote both, scripts/docs/site_facts.py).
 DISK_HELD = "Your disk use on"
 FRESH = 3600  # seconds: DiskQuotaMetricsStale's own (roles/prometheus rules disk-quota.yml)
-MAX_AGE = 1800  # submit_holds_max_age's default (roles/deploy_defaults): how long kept disk holds stand under a config written before max_age
 
 
 def load_config(path):
     """The config, checked whole (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    return config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
 
 
 def uid_of(login):
@@ -161,9 +159,8 @@ def metrics(held, cfg, now, unknown=()):
         key("submit_holds_people"): len(held),
         key("submit_holds_unnamed_people"): len(unknown),
         key("submit_holds_last_success_timestamp_seconds"): int(now),
+        key("submit_holds_max_age_seconds"): cfg["max_age"],
     }
-    if "max_age" in cfg:
-        values[key("submit_holds_max_age_seconds")] = cfg["max_age"]
     return render(values)
 
 
@@ -183,7 +180,7 @@ def main(argv=None):
             except PrometheusError as e:  # the ends holds still go out; the disk ones stay
                 print(f"submit-holds: {e}", file=sys.stderr)
                 failed = True
-                disk = now - last_success(cfg["textfile"]) <= cfg.get("max_age", MAX_AGE)
+                disk = now - last_success(cfg["textfile"]) <= cfg["max_age"]
         found, unknown = holds(data, cfg, now)
         standing = kept(last_holds(cfg["file"]), unknown, disk)
         held = {**standing, **found}

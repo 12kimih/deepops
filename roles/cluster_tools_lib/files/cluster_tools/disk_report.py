@@ -621,9 +621,8 @@ def dm_text(row, holds=False):
 
 def collect_purge(prom):
     """{"due": {(host, user): {files, bytes, next, stale_days, deferred, listed, enforced}}};
-    listed: when the person's newest entry was put on their list (None from an older
-    tool); enforced: whether that host's cleanup removes (cluster_tools.enforcement; an
-    older tool always did)."""
+    listed: when the person's newest entry was put on their list; enforced: whether that
+    host's cleanup removes (cluster_tools.enforcement)."""
     files = series(prom, "scratch_space_purge_due_files", ("user",))
     nbytes = series(prom, "scratch_space_purge_due_bytes", ("user",))
     nxt = series(prom, "scratch_space_purge_next_timestamp_seconds", ("user",))
@@ -639,7 +638,7 @@ def collect_purge(prom):
             "stale_days": int(stale.get(k[0], 0)),
             "deferred": int(held.get(k, 0)),
             "listed": listed.get(k),
-            "enforced": bool(enforced.get(k[0], 1)),
+            "enforced": bool(enforced.get(k[0])),
         }
         for k, v in files.items()
         if v > 0 and nxt.get(k)
@@ -654,9 +653,7 @@ PURGE_FORGET = 90 * DAY
 
 def purge_key(k, entry):
     """A person is told once per removal date: a new date is a new notice. Only a cleanup
-    that removes tells anyone (usage_report purge_notices); a record of one on report
-    from before 2026-12-14 ("purge-report ...") is read by nothing (purge_told_at reads
-    "purge" keys alone) and forgotten (PURGE_FORGET)."""
+    that removes tells anyone (usage_report purge_notices)."""
     return f"purge {k[0]} {k[1]} {dates.day(entry['next'])}"
 
 

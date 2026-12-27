@@ -47,7 +47,8 @@ class JobNotice(unittest.TestCase):
         self.cfg = d / "cfg.json"
         self.cfg.write_text(json.dumps({"token_file": str(d / "token"), "members": {"alice": "UALICE"},
                                         "email_domain": "example.org", "state_file": str(d / "state" / "s.json"),
-                                        "coalesce_seconds": 600, "prefs_file": str(d / "prefs.json")}))  # fmt: skip
+                                        "coalesce_seconds": 600, "prefs_file": str(d / "prefs.json"),
+                                        "dm_metrics": "", "notify_medium": "slack"}))  # fmt: skip
         self.prefs = d / "prefs.json"
 
     def tearDown(self):

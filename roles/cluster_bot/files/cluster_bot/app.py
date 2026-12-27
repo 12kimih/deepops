@@ -96,13 +96,9 @@ CONFIG_KEYS = {
     "bot_token_file": str, "app_token_file": str, "channels": dict, "command": str, "members": dict,
     "admins": list, "admin_mention": str, "pending": str, "reminders": str, "welcomed": str,
     "dm_log": dict, "prefs_file": str, "ssh": dict, "bans": dict, "leave": dict,
+    # The help channel as people read it, its #name, and where each round's last success goes.
+    "help_channel": str, "rounds": dict,
 }  # fmt: skip
-
-
-def help_channel(cfg):
-    """The help channel as people read it (its #name; a config written before it had only
-    where the bot posts, then the name too)."""
-    return cfg.get("help_channel") or cfg["channels"]["help"]
 
 
 def load(path):
@@ -252,7 +248,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             prefs.muted(login),
             engine.features,
             cfg["command"],
-            help_channel(cfg),
+            cfg["help_channel"],
             cfg.get("admin_group", ""),
             home_blocks.links(cfg.get("connect") or {}),
             cfg.get("cluster_commands") or [],
@@ -456,7 +452,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             submit(body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
 
     def help_command(body, respond):
-        footer = home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", ""))
+        footer = home_blocks.help_footer(cfg["help_channel"], cfg.get("admin_group", ""))
         answer(
             respond, commands.help_lines(command, engine.features, footer, cfg.get("cluster_commands") or [])
         )
@@ -791,11 +787,9 @@ def main(argv=None):
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
     events = event_sources(cfg)
-    # Each round's last success, beside the rounds' units' (cluster_bot.rounds); none in a
-    # config from before them.
-    metrics = (cfg.get("rounds") or {}).get("metrics")
-    done = (lambda name: succeeded(metrics, name)) if metrics else None
-    start = (lambda name: begun(metrics, name)) if metrics else None
+    # Each round's last success, beside the rounds' units' (cluster_bot.rounds).
+    metrics = cfg["rounds"]["metrics"]
+    done, start = (lambda name: succeeded(metrics, name)), (lambda name: begun(metrics, name))
 
     def remind_round():
         with state.locked(cfg["reminders"], {}) as sent:

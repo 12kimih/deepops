@@ -20,7 +20,7 @@ import site_facts  # noqa: E402
 
 NOW = 1_800_000_000
 CFG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.6, "refuse_sessions": 5, "block_minutes": 10,
-       "block_max_minutes": 60, "exempt_users": ["boss"], "state_dir": "", "textfile": "", "docs_url": "https://d/"}  # fmt: skip
+       "block_factor": 1, "block_max_minutes": 60, "repeat_hours": 0, "exempt_users": ["boss"], "state_dir": "", "textfile": "", "docs_url": "https://d/"}  # fmt: skip
 
 
 def opened(n, at=NOW, step=1.0):
@@ -108,20 +108,13 @@ class Decide(unittest.TestCase):
         _, data = ssh_rate.decide(data, cfg, later)
         self.assertEqual((data["repeats"], data["blocked_until"] - later), (0, 600))
 
-    def test_a_config_before_growth_grows_no_block(self):
-        """Written before block_factor and repeat_hours (the code is deployed first)."""
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: [p.unlink() for p in d.iterdir()] and d.rmdir())
-        path = d / "c.json"
-        path.write_text(json.dumps(CFG))
-        cfg = ssh_rate.load_config(str(path))
-        self.assertEqual(ssh_rate.growth(cfg), (1, 0))
+    def test_a_factor_of_one_grows_no_block(self):
         data = opened(5)
         for _ in range(3):
-            _, data = ssh_rate.decide(data, cfg, data["sessions"][-1] + 1)
+            _, data = ssh_rate.decide(data, CFG, data["sessions"][-1] + 1)
             self.assertEqual(data["blocked_until"] - data["block_start"], 600)
             data["sessions"] = [data["blocked_until"] + 1 + i for i in range(5)]
-        self.assertEqual(ssh_rate.repeat_text(cfg, 3), "")
+        self.assertEqual(ssh_rate.repeat_text(CFG, 3), "")
 
     def test_the_refusal_says_which_repeat_and_how_long_the_next(self):
         cfg = {**CFG, "block_factor": 2, "repeat_hours": 24, "block_max_minutes": 1440}

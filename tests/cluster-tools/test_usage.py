@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from common import run_tool
+from tool_config import rules_file
 
 from cluster_tools import i18n, order, qos, render, rules, usage
 
@@ -18,7 +19,7 @@ class Usage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             file = Path(d) / "usage.json"
             if cfg is not None:
-                file.write_text(json.dumps(cfg))
+                file.write_text(json.dumps(rules_file(cfg)))
             return run_tool("usage", *args, env={"CLUSTER_TOOLS_USAGE_CONFIG": str(file)}, path=path)
 
     def test_a_wrong_call_is_2_and_a_silent_source_3(self):
@@ -61,7 +62,7 @@ class Usage(unittest.TestCase):
         self.assertEqual((done.returncode, states["disk"]), (0, "off"))
 
     def test_login_limits_nobody_can_read_hide_no_other_rule(self):
-        cfg = {"login": {"TasksMax": 10}, "queued": {}}
+        cfg = rules_file({"login": {"TasksMax": 10}, "queued": {}})
         for broken in ("login_sample", "login"):
             with (
                 self.subTest(broken=broken),
@@ -155,7 +156,9 @@ class OrderTests(unittest.TestCase):
         }
         site = {"account_order": ["l", "d"], "qos_order": ["hi_l", "hi_d"]}
         with mock.patch.object(order, "_rules", lambda path: site):
-            found = rules.queued("kim", {"jobs": []}, assoc, qos_data=qos_data)
+            found = rules.queued(
+                "kim", {"jobs": []}, assoc, qos_data, {"warn_fraction": 0.9, "job_accounts": []}
+            )
             limits = qos.account_limits(assoc, None, "kim")
         self.assertEqual([p.name for p in found.parts], ["l", "d", "z", "QoS hi_l", "QoS hi_d"])
         self.assertEqual([a["account"] for a in limits], ["l", "d", "z"])

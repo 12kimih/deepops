@@ -127,7 +127,7 @@ class DMs(FakeDM):
 
 
 CFG = {"bot_token": "x", "command": "/cluster", "members": {"UALICE": "alice", "UBOSS": "boss"}, "admins": ["UBOSS"],
-       "channels": {"help": "#help", "admin": "#admin"}, "admin_group": "@admins",
+       "channels": {"help": "#help", "admin": "#admin"}, "help_channel": "#help", "admin_group": "@admins",
        "admin_mention": "<!subteam^SADMINS>", "connect": {"login_host": "login.example.org", "ssh_port": 2222},
        "dm_log": {"channel": "#admin", "state": "/nonexistent/dm-log.json"}}  # fmt: skip
 

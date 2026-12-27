@@ -235,7 +235,7 @@ class Config(unittest.TestCase):
             )
 
     def test_defaults_filled(self):
-        c = ll.config({"modes": {k: True for k in ll.KINDS}, "state": "/x", "people_uids": [1, 2]}, "f")
+        c = ll.config({"modes": {k: "enforce" for k in ll.KINDS}, "state": "/x", "people_uids": [1, 2]}, "f")
         self.assertEqual(c["modes"]["idle"], "enforce")
         self.assertEqual(c["multiplexer_days"], 30)
 

@@ -996,6 +996,7 @@ def cases():
     return found.found
 
 
+FEWER = (47, 46, "a message is found by its mark alone, never by its title")
 BREAKS = [
     ("slack", "if self.tells or not reaches_person(method, params):", "if self.tells or method != \"conversations.open\":"),
     ("slack", "tells=False, ledger=None,", "tells=True, ledger=None,"),

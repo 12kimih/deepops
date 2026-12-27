@@ -2,9 +2,8 @@
 
     _scratch_space_mode: "{{ scratch_space_purge | enforcement_mode('scratch_space_purge') }}"
 
-enforce, report or off; a YAML boolean keeps the meaning it had before the modes (true
-enforce, false off; YAML 1.1 reads an unquoted off as false). Anything else stops the
-deploy with the setting's name. One implementation: cluster_tools.enforcement.mode.
+enforce, report or "off", quoted: YAML 1.1 reads an unquoted one as false. Anything else stops
+the deploy with the setting's name. One implementation: cluster_tools.enforcement.mode.
 """
 
 import sys
@@ -21,7 +20,8 @@ def enforcement_mode(value, name="mode"):
     try:
         return enforcement.mode(value, name, allowed=enforcement.SETTINGS)
     except ConfigError as e:
-        raise AnsibleFilterError(str(e)) from None
+        quoted = ' (write "off" in quotes)' if value is False else ""
+        raise AnsibleFilterError(f"{e}{quoted}") from None
 
 
 class FilterModule:

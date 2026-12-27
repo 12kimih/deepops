@@ -93,7 +93,7 @@ class Host:
 
     def cfg(self):
         return {"proc_root": str(self.proc), "cgroup_root": str(self.cg), "sys_root": str(self.sys),
-                "slices": ["system.slice", "user.slice"], "textfile": str(self.d / "prom/io-usage.prom"),
+                "slices": ["system.slice", "user.slice"], "mounts": [], "textfile": str(self.d / "prom/io-usage.prom"),
                 "state_file": str(self.d / "state/state.json"), "scontrol": str(self.scontrol),
                 "mmpmon": str(self.d / "bin/mmpmon"), "mmdiag": str(self.d / "bin/mmdiag")}  # fmt: skip
 
@@ -195,22 +195,6 @@ class Jobs(unittest.TestCase):
             self.assertIn(f"io_usage_job_local_written_bytes_total{{{labels}}} 8192", text)
             self.assertNotIn(f'cgroup="{sluid(8)}",user="{NAME}",device', text, "no io.stat, no series")
             self.assertIn("io_usage_job_local_unmeasured{} 1", text)
-
-    def test_a_state_of_bytes_only_still_counts_on(self):
-        """A state file written before the calls were counted: [rchar, wchar, ppid] each."""
-        with tempfile.TemporaryDirectory() as d:
-            h = Host(d)
-            h.task(10, 7, 100, 10)
-            io_usage.run(h.cfg())
-            state = json.loads(Path(h.cfg()["state_file"]).read_text())
-            for job in state.values():
-                job["procs"] = {k: v[:3] for k, v in job["procs"].items()}
-                job["lost"] = [7, 0]
-                job["procs"]["99:1"] = [5, 5, "1"]  # gone since, taking its counts
-            Path(h.cfg()["state_file"]).write_text(json.dumps(state))
-            io_usage.run(h.cfg())
-            self.assertIn(f"io_usage_job_read_bytes_total{{{series(7)}}} 112", h.text())
-            self.assertIn(f"io_usage_job_read_syscalls_total{{{series(7)}}} 1", h.text())
 
     def test_a_counter_never_goes_back(self):
         """A child reaped between the read of its parent and its own is in neither: a drop
@@ -336,9 +320,7 @@ class JobIds(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
-    def test_scontrol_is_optional_and_the_role_gives_the_slurm_installs(self):
-        self.assertIn("scontrol", io_usage.CONFIG_OPTIONAL)
-        self.assertNotIn("scontrol", io_usage.CONFIG_KEYS)
+    def test_scontrol_is_the_slurm_installs(self):
         vars_ = (ROOT / "roles/io_usage/vars/main.yml").read_text()
         self.assertIn('scontrol: "{{ slurm_install_prefix }}/bin/scontrol"', vars_)
 

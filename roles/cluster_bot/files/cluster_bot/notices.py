@@ -12,8 +12,7 @@ The notice is Markdown, rendered here by cluster_tools.rich, the one renderer of
 text: render(notice) is what it says, a header (TITLE), the lead (MARKDOWN), a button to
 the page (LINK) and a line of small print (CONTEXT, Markdown too). check(document) says
 what of a notices.json the bot could not show as written; the docs run it on every
-commit (scripts/docs/site/checks.py, the docs-site hook). A notice published
-before the docs sent Markdown carries its own "blocks", posted as they are. Every post
+commit (scripts/docs/site/checks.py, the docs-site hook). Every post
 carries the channel's mention (MENTION, the config's notices.mention, which
 slack_announce_mention sets: <!here>), opening the notice's closing
 line, where to ask, so a notice reaches everyone there; an earlier
@@ -31,17 +30,15 @@ site dropped has its post deleted; a second post of one notice goes too. Each po
 carries Slack message metadata (event_type cluster_notice, the notice's id), so the
 round finds its posts exactly; SEEN_PATH records each one's ts and digest as it goes.
 
-A post from before metadata (an older bot or its webhook) is found by its button to the
-notice's page, or by its title. The bot's own rounds leave those as they are; the
-owner's run changes them after reading what it would do:
+One round now, as the bot's runs it:
 
     python -m cluster_bot.notices CONFIG --dry-run    say each update, delete, post, pin
-    python -m cluster_bot.notices CONFIG              do it, then those posts carry metadata
+    python -m cluster_bot.notices CONFIG              do it
 
 The first round (no SEEN_PATH yet) posts nothing: what is already due counts as
 announced, so a new deploy never repeats the notices people already saw. A notice whose
-post someone deleted by hand is not posted again. A post of another app or a person is
-never touched, only said.
+post someone deleted by hand is not posted again. A notice of another app or a person, found
+by its button to the notice's page or by its title (copied), is never touched, only said.
 """
 
 import argparse
@@ -106,10 +103,7 @@ EVENT = "cluster_notice"  # the metadata event_type of a notice post
 
 
 def render(notice):
-    """NOTICE as the message the bot posts: {"text", "blocks"}. A notice in Markdown is
-    rendered here; one with only its own blocks (before the docs sent Markdown) keeps them."""
-    if "markdown" not in notice:
-        return {"text": notice["text"], "blocks": notice["blocks"]}
+    """NOTICE as the message the bot posts: {"text", "blocks"}."""
     title = notice.get("title") or notice["text"]
     blocks = [cards.announcement(title)]
     blocks += rich.blocks(notice["markdown"])
@@ -136,7 +130,7 @@ def check(document):
     for i, n in enumerate(notices):
         where = f"notice {n.get('id', i) if isinstance(n, dict) else i}"
         if not isinstance(n, dict) or not _complete(n):
-            out.append(f"{where}: needs id, date, text and markdown (or blocks)")
+            out.append(f"{where}: needs id, date, text and markdown")
             continue
         if "pin_until" in n and not _day(n["pin_until"]):
             out.append(f"{where}: pin_until {n['pin_until']!r} is not a YYYY-MM-DD day")
@@ -152,7 +146,7 @@ def check(document):
 
 
 def _complete(n):
-    return all(n.get(k) for k in ("id", "date", "text")) and bool(n.get("markdown") or n.get("blocks"))
+    return all(n.get(k) for k in ("id", "date", "text", "markdown"))
 
 
 def _day(value):
@@ -232,35 +226,36 @@ def _button(blocks):
     return next((u for u in urls if u), "")
 
 
-def identify(message, notes, recorded):
-    """(notice key, how) of MESSAGE, or (None, None) when it is no notice post: its metadata
-    (exact), the ts SEEN recorded for a notice (exact), its button to a notice page (the
-    key is the page: a notice since dropped is found too), or a header that is a notice's
-    title. The last two find the posts from before metadata was set."""
+def identify(message, recorded):
+    """(notice key, how) of MESSAGE, or (None, None) when it is no notice post: its metadata,
+    or the ts SEEN recorded for a notice."""
     payload = (message.get("metadata") or {}).get("event_payload") or {}
     if (message.get("metadata") or {}).get("event_type") == EVENT and payload.get("id"):
         return key(payload["id"]), "metadata"
     if message.get("ts") in recorded:
         return recorded[message["ts"]], "record"
+    return None, None
+
+
+def copied(message, notes):
+    """The key of the notice another app's or a person's MESSAGE shows, or None: its button to
+    a notice page (the key is the page: a notice since dropped is found too), or a header that
+    is a notice's title."""
     url = key(_button(message.get("blocks")))
     if url and (url in notes or url.startswith("news/")):
-        return url, "link"
+        return url
     title = _header(message.get("blocks"))
-    nid = next((i for i, n in notes.items() if title and _header(n["blocks"]) == title), None)
-    return (nid, "title") if nid else (None, None)
+    return next((i for i, n in notes.items() if title and _header(n["blocks"]) == title), None)
 
 
-EXACT = ("metadata", "record")
 # What a round sees and leaves: another app's or a person's post, one deleted by hand.
 LEFT = ("foreign", "missing")
 
 
-def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
+def plan(messages, notes, seen, mine, today, most=0, pinned=()):
     """What makes the channel's notice posts what NOTES (notices_of) says, in order:
     [{"do", "id", "ts", "how", ...}]. MESSAGES are the channel's (history), SEEN the record,
-    MINE the bot's own (bot_id, app_id): its posts are the ones it may edit or delete. A post
-    found only by its button or title (from before metadata) is changed with ADOPT alone,
-    the owner's run after reading the dry run; otherwise it is left and counts as posted.
+    MINE the bot's own (bot_id, app_id): its posts are the ones it may edit or delete.
     MOST: the pins at once (pins_max); PINNED: the ts the record says the bot pinned, what
     it unpins when the history cannot be read.
 
@@ -272,15 +267,17 @@ def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
       pin      a post of a notice to stand pinned (pinned_notices)
       unpin    another post of the bot's that stands pinned (in the history, or recorded)
     """
-    recorded = {e["ts"]: nid for nid, e in seen.items() if isinstance(e, dict) and e.get("ts")}
+    recorded = {e["ts"]: nid for nid, e in seen.items() if e.get("ts")}
     found, out = {}, []
     for m in messages:
         if m.get("thread_ts", m.get("ts")) != m.get("ts"):
             continue  # a reply, not a post
-        nid, how = identify(m, notes, recorded)
+        own = is_own(m, mine)
+        nid, how = identify(m, recorded)
+        if nid is None and not own:
+            nid, how = copied(m, notes), "what it says"
         if nid is None:
             continue
-        own = is_own(m, mine)
         title = _header(m.get("blocks")) or (m.get("text") or "")[:80]
         if not own:
             out.append({"do": "foreign", "id": nid, "ts": m["ts"], "how": how, "title": title,
@@ -292,15 +289,13 @@ def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
     kept = {}
     for nid, posts in sorted(found.items()):
         n = notes.get(nid)
-        entry = seen.get(nid) if isinstance(seen.get(nid), dict) else {}
+        entry = seen.get(nid) or {}
         keep = None
         if n is not None:
             keep = next((p for p in posts if p["ts"] == entry.get("ts")), None)
             keep = keep or min(posts, key=lambda p: float(p["ts"]))
             kept[nid] = keep["ts"]
         for p in posts:
-            if not adopt and p["how"] not in EXACT:
-                continue
             if p is not keep:
                 out.append({"do": "delete", "id": nid, **p, "why": "a second post" if n else "dropped"})
             elif entry.get("ts") != p["ts"] or entry.get("digest") != n["digest"]:
@@ -311,9 +306,7 @@ def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
         do = "missing" if n["id"] in seen else "post"
         out.append({"do": do, "id": n["id"], "title": _header(n["blocks"])})
     if not messages:  # the history unread: the record says which posts stand
-        kept = {
-            nid: e["ts"] for nid, e in seen.items() if nid in notes and isinstance(e, dict) and e.get("ts")
-        }
+        kept = {nid: e["ts"] for nid, e in seen.items() if nid in notes and e.get("ts")}
     shown = set(kept) | {a["id"] for a in out if a["do"] == "post"}
     want = pinned_notices(notes, shown, today, most)
     stays = {kept[nid] for nid in want if nid in kept}
@@ -321,8 +314,7 @@ def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
     for nid, posts in sorted(found.items()):
         for p in posts:
             if p["pinned"] and p["ts"] not in stays and p["ts"] not in deleted:
-                if adopt or p["how"] in EXACT:
-                    out.append({"do": "unpin", "id": nid, "ts": p["ts"], "title": p["title"]})
+                out.append({"do": "unpin", "id": nid, "ts": p["ts"], "title": p["title"]})
     if not messages:  # the history unread: the record says what the bot pinned
         for ts in sorted(set(pinned) - stays):
             nid = recorded.get(ts, "")
@@ -409,7 +401,7 @@ def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, dele
             log(describe(a, f": not allowed ({e})"))
 
 
-def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, dry_run=False, adopt=False,
+def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, dry_run=False,
            mention=""):  # fmt: skip
     """One round: the channel made what notices.json says (plan, apply), each post led by
     MENTION (posted()). The first round
@@ -431,11 +423,9 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
         seed = {n["id"]: {"date": n["date"]} for n in notes.values() if n["date"] <= today} if first else {}
         if dry_run:
             seen = seed or state.read(seen_path, {})
-            entries(seen, pinned_path)
         else:
             with state.locked(seen_path, {}) as recorded:
                 recorded.update(seed)
-                entries(recorded, pinned_path)
                 seen = dict(recorded)
         try:
             messages = history(slack, channel)
@@ -444,7 +434,7 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
                 raise
             log(f"the channel's history is not readable ({e}): import the app manifest; posting only")
             messages = []
-        actions = plan(messages, notes, seen, ids, today, adopt, pins_max(document), pins(pinned_path))
+        actions = plan(messages, notes, seen, ids, today, pins_max(document), pins(pinned_path))
         if dry_run:
             for a in actions:
                 theirs = ""
@@ -468,56 +458,15 @@ def _one_round(seen_path, dry_run):
         yield
 
 
-def entries(seen, pinned_path=None):
-    """SEEN, changed in place and returned, with every entry a dict under its notice's key
-    (an entry recorded under the page's address before is moved there, the newer post kept):
-    every reader of the record (this round, the channel tidy) reads it through here. An
-    entry from before the ts was kept is {"date"}, and with PINNED_PATH the newest of them
-    takes the pinned notice's ts (the bot pinned each notice it posted), with no digest, so
-    the round brings that post up to date once."""
-    for nid in [n for n in seen if key(n) != n]:
-        entry, old = seen.pop(nid), seen.get(key(nid))
-        newer = (
-            isinstance(entry, dict) and float(entry.get("ts") or 0) > float((old or {}).get("ts") or 0)
-            if isinstance(old, dict)
-            else old is None
-        )
-        if newer:
-            seen[key(nid)] = entry
-    old = sorted((day, nid) for nid, day in seen.items() if isinstance(day, str))
-    for day, nid in old:
-        seen[nid] = {"date": day}
-    ts = _old_pin(state.read(pinned_path, {})) if pinned_path and old else None
-    if ts:
-        seen[old[-1][1]]["ts"] = ts
-    return seen
-
-
-def _old_pin(record):
-    """The one pin of a record from before several ({"ts": ts}), else None."""
-    ts = (record or {}).get("ts") if isinstance(record, dict) else None
-    return ts if isinstance(ts, str) else None
-
-
 def pins(path):
-    """The ts of the notice posts the bot pinned (PATH: {"pins": [ts, ...]}; a record from
-    before several pins, {"ts": ts}, is its one)."""
-    record = state.read(path, {}) if path else {}
-    if isinstance(record, dict) and isinstance(record.get("pins"), list):
-        return set(record["pins"])
-    return {ts} if (ts := _old_pin(record)) else set()
+    """The ts of the notice posts the bot pinned (PATH: {"pins": [ts, ...]})."""
+    return set(state.read(path, {}).get("pins", ())) if path else set()
 
 
 def _record_pin(path, ts, on):
     with state.locked(path, {}) as record:
-        now = (
-            set(record.get("pins", []))
-            if isinstance(record.get("pins"), list)
-            else ({_old_pin(record)} - {None})
-        )
-        now = now | {ts} if on else now - {ts}
-        record.clear()
-        record["pins"] = sorted(now)
+        now = set(record.get("pins", ()))
+        record["pins"] = sorted(now | {ts} if on else now - {ts})
 
 
 def main(argv=None):
@@ -541,7 +490,7 @@ def main(argv=None):
 
     actions = round_(lambda: fetch_json(docs["url"]), slack, docs["channel"], docs["seen"], docs["pinned"],
                      dates.day(date.today()), say, remove.log(cfg["channels"]["admin"]),
-                     dry_run=args.dry_run, adopt=True, mention=docs.get("mention", ""))  # fmt: skip
+                     dry_run=args.dry_run, mention=docs.get("mention", ""))  # fmt: skip
     if not args.dry_run:  # the owner's run also says what it left, as the dry run does
         changed = bool(said)
         for a in actions:

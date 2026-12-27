@@ -38,12 +38,9 @@ impl fmt::Display for Mode {
 }
 
 impl Mode {
-    /// The mode a value names: true is enforce and false off, a setting written before the
-    /// modes. `place` (a config's path, or "") and `name` say in the error where it stands.
+    /// The mode a value names. `place` (a config's path, or "") and `name` say in the error where it stands.
     pub fn read(value: &Json, name: &str, place: &str, allowed: Allowed) -> Result<Mode, Failure> {
         let found = match value {
-            Json::Bool(true) => Some(Mode::Enforce),
-            Json::Bool(false) => Some(Mode::Off),
             Json::Str(text) => [Mode::Enforce, Mode::Report, Mode::Off]
                 .into_iter()
                 .find(|mode| mode.to_string() == *text),
@@ -61,14 +58,10 @@ impl Mode {
         } else {
             format!("{place}: ")
         };
-        // A false is the mode off by here, and the message says that.
-        let said = found.map_or_else(
-            || value.repr(),
-            |mode| ct_text::text::repr(&mode.to_string()),
-        );
         Err(Failure::CannotRun(format!(
-            "{place}{name} is one of {}, not {said}",
-            named.join(", ")
+            "{place}{name} is one of {}, not {}",
+            named.join(", "),
+            value.repr()
         )))
     }
 

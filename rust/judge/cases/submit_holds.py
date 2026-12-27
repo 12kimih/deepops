@@ -186,7 +186,7 @@ def cases():
     add("no place for the metrics", whole, {"textfile": "{dir}/gone/x.prom"})
     add("a file for the directory", whole, {"file": "{dir}/passwd/holds"})
     for number, text in enumerate(("", "{", "[]", json.dumps({k: v for k, v in CONFIG.items() if k != "ends"}),
-                                   *(json.dumps({**CONFIG, "prometheus_url": "", **more}) for more in ({"disk": 1}, {"ends": []}, {"max_age": 1.5}, {"disk_from": "x"}, {"new": 1})))):  # fmt: skip
+                                   *(json.dumps({**CONFIG, "prometheus_url": "", **more}) for more in ({"disk": 1}, {"ends": []}, {"max_age": 1.5}, {"max_age": "1"}, {"new": 1})))):  # fmt: skip
         add(f"a config of no use {number}", whole=text)
     add("a config from before", whole, {"disk_from": 0, "_comment": "x"})
     for args in ((), ("a", "b"), ("{dir}/none.json",), ("--help",)):
@@ -226,6 +226,7 @@ def cases():
     return found
 
 
+FEWER = (19, 17, "the age is in every config, so no other stands in for it")
 BREAKS = [
     ("submit_holds", '> FRESH:', '>= FRESH:'),
     ("submit_holds", 'if kind == "hard" and', 'if'),
@@ -237,14 +238,12 @@ BREAKS = [
     ("submit_holds", "if n is None:", "if not n:\n            n = 0\n        if n is None:"),
     ("submit_holds", "f.read().splitlines()[1:]", "f.read().splitlines()"),
     ("submit_holds", "and not why.startswith(ENDED)", ""),
-    ("submit_holds", '<= cfg.get("max_age", MAX_AGE)', '< cfg.get("max_age", MAX_AGE)'),
+    ("submit_holds", '<= cfg["max_age"]', '< cfg["max_age"]'),
     ("submit_holds", " or (unknown and accounts.unnamed(accounts.name_of(uid)))", ""),
     ("submit_holds", "(unknown and accounts.unnamed(accounts.name_of(uid)))", "unknown"),
-    ("submit_holds", "MAX_AGE = 1800", "MAX_AGE = 1900"),
     ("submit_holds", "{**standing, **found}", "found"),
     ("submit_holds", "        if failed:\n            return UNKNOWN\n", ""),
     ("submit_holds", 'write_atomic(cfg["file"], text(held, now), mode=0o644)', 'write_atomic(cfg["file"], text(held, now), mode=0o600)'),
     ("submit_holds", "{' '.join(why.split())}", "{why}"),
-    ("submit_holds", '    if "max_age" in cfg:\n', "    if True:\n        cfg = {\"max_age\": 1800, **cfg}\n"),
     ("submit_holds", '{n:,.0f} files', '{n:.0f} files'),
 ]  # fmt: skip

@@ -14,10 +14,14 @@ pub(super) const DAY: f64 = 86400.0;
 /// three looks, should this program be gone.
 pub(super) const PURGE_MINUTES: i64 = 15;
 
-const KEYS: [(&str, Kind); 10] = [
+const KEYS: [(&str, Kind); 14] = [
     ("level", Kind::Whole),
     ("timeouts", Kind::Map),
     ("period_days", Kind::Number),
+    ("overdue_days", Kind::Number),
+    ("reserved_nodes", Kind::Whole),
+    ("hostengine", Kind::Text),
+    ("program", Kind::Text),
     ("drain_on_failure", Kind::Flag),
     ("reservation_prefix", Kind::Text),
     ("textfile_dir", Kind::Text),
@@ -25,12 +29,6 @@ const KEYS: [(&str, Kind); 10] = [
     ("metrics_file", Kind::Text),
     ("state_file", Kind::Text),
     ("raw_dir", Kind::Text),
-];
-const OPTIONAL: [(&str, Kind); 4] = [
-    ("hostengine", Kind::Text),
-    ("program", Kind::Text),
-    ("reserved_nodes", Kind::Whole),
-    ("overdue_days", Kind::Number),
 ];
 
 pub(super) struct Config {
@@ -63,7 +61,7 @@ impl Config {
             path,
             Keys {
                 needed: &KEYS,
-                optional: &OPTIONAL,
+                optional: &[],
                 retired: &["budget_seconds"],
             },
         )?);
@@ -76,19 +74,12 @@ impl Config {
         if level < 1 {
             return wrong("level must be 1 or more (dcgmi diag -r)".to_owned());
         }
-        let period_days = config.get("period_days").as_float().unwrap_or(f64::MAX);
-        // A config written before these keys reserves no node, as then.
-        let overdue_days = config
-            .find("overdue_days")
-            .map_or(4.0 * period_days, |days| {
-                days.as_float().unwrap_or(f64::MAX)
-            });
+        let days = |key: &str| config.get(key).as_float().unwrap_or(f64::MAX);
+        let (period_days, overdue_days) = (days("period_days"), days("overdue_days"));
         if !(0.0 < period_days && period_days < overdue_days) {
             return wrong("0 < period_days < overdue_days must hold".to_owned());
         }
-        let reserved_nodes = config
-            .find("reserved_nodes")
-            .map_or(0, |count| count.as_int().unwrap_or(i64::MAX));
+        let reserved_nodes = config.get("reserved_nodes").as_int().unwrap_or(i64::MAX);
         if reserved_nodes < 0 {
             return wrong("reserved_nodes must be 0 or more".to_owned());
         }
@@ -104,10 +95,7 @@ impl Config {
             drain_on_failure: config.get("drain_on_failure").truthy(),
             prefix: text("reservation_prefix"),
             hostengine: text("hostengine"),
-            program: config
-                .find("program")
-                .map_or("dcgmi", Json::text)
-                .to_owned(),
+            program: text("program"),
             textfile: PathBuf::from(text("textfile_dir")).join(text("textfile")),
             kept: PathBuf::from(text("metrics_file")),
             state_file: PathBuf::from(text("state_file")),

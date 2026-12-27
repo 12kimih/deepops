@@ -219,7 +219,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual(element["option_groups"][0]["label"]["text"], "p000 ~ p099")
 
     def test_forms_name_the_fields_their_handlers_read(self):
-        places = {"home": "/data/shared", "scratch": "/fast", "scratch_stale_days": 30}
+        places = {"home": "/data/shared", "scratch": "/fast", "scratch_stale_days": 30, "scratch_kept": False}
         self.assertEqual([b.get("block_id") for b in projects_blocks.new_form(places)["blocks"][:6]],
                          ["name", "purpose", "place", "owners", "members", "viewers"])  # fmt: skip
         place = projects_blocks.new_form(places)["blocks"][2]["element"]
@@ -241,7 +241,7 @@ class Blocks(unittest.TestCase):
         modal views): views.open failed for a project name over 16 characters and the
         owner's click opened nothing. A name that fits keeps it in the title."""
         longest = "a" * 27  # the roster's longest project name (2 to 27 characters)
-        places = {"home": "/data/shared", "scratch": "/fast", "scratch_stale_days": 30}
+        places = {"home": "/data/shared", "scratch": "/fast", "scratch_stale_days": 30, "scratch_kept": False}
         projects = {longest: {"owners": ["bob"], "members": [], "viewers": []}}
         for form in (projects_blocks.manage_form(longest), projects_blocks.purpose_form(longest, "x"),
                      projects_blocks.new_form(places), projects_blocks.join_form(projects, "alice")):  # fmt: skip

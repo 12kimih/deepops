@@ -26,6 +26,7 @@ from ansible_yaml import condition, load, render, role_variables  # noqa: E402
 from cluster_bot import app, commands, rounds, sender  # noqa: E402
 from cluster_tools import job_notice, maintenance_window, slack, usage_report  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 # Every place that makes a client, and whether it says how the cluster tells people: one
 # that does not ("") tells no one, whatever the cluster. A new sender is added here, and
@@ -285,7 +286,7 @@ class Driven(Sent):
         yield "the bot and its rounds", sender.messenger(self.BOT_CFG)
         args = types.SimpleNamespace(dry_run=False, to="")
         yield "the usage report", usage_report.client(
-            {"notify_medium": "none", "slack_token": "xoxb-x", "dm_log_channel": "C0ADMIN", "channel": "C0STATUS",
+            {**REPORT, "notify_medium": "none", "slack_token": "xoxb-x", "dm_log_channel": "C0ADMIN", "channel": "C0STATUS",
              "admin_channel": "C0ADMIN", "admin_mention": "<!subteam^S0ADMINS>"}, args)  # fmt: skip
         window = object.__new__(maintenance_window.Run)
         window._slack, window.rehearsal = None, False
@@ -320,7 +321,7 @@ class Driven(Sent):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "token").write_text("xoxb-x")
             cfg = {"token_file": f"{tmp}/token", "members": {"kim": MEMBER}, "email_domain": "", "prefs_file": "",
-                   "state_file": f"{tmp}/s.json", "coalesce_seconds": 600, "notify_medium": "none"}  # fmt: skip
+                   "state_file": f"{tmp}/s.json", "coalesce_seconds": 600, "dm_metrics": "", "notify_medium": "none"}  # fmt: skip
             Path(tmp, "c.json").write_text(json.dumps(cfg))
             argv = ["job-notice", f"{tmp}/c.json", "-s", "Slurm Job_id=1 Name=x Ended", "kim"]
             env = {"SLURM_JOB_USER": "kim", "SLURM_JOB_ID": "1"}

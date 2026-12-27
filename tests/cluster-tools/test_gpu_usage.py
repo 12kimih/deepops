@@ -14,6 +14,7 @@ from unittest import mock
 import yaml
 
 from common import HERE, run_tool
+from tool_config import rules_file
 from cluster_tools import gpu_usage, render, slurm
 from cluster_tools.prometheus import Error as PrometheusError
 
@@ -202,7 +203,7 @@ class CommandTests(unittest.TestCase):
             rules = (
                 Path(d) / "usage.json"
             )  # the rule on jobs leaving their GPUs idle off: no Prometheus asked
-            rules.write_text(json.dumps({"prometheus_url": ""}))
+            rules.write_text(json.dumps(rules_file({"prometheus_url": ""})))
             env = {"ACCOUNTING": str(path), "CLUSTER_TOOLS_USAGE_CONFIG": str(rules)}
             return run_tool("gpu_usage", *args, env=env)
 
@@ -249,7 +250,7 @@ class CommandTests(unittest.TestCase):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d:
             rules = Path(d) / "usage.json"
-            rules.write_text(json.dumps({"prometheus_url": ""}))
+            rules.write_text(json.dumps(rules_file({"prometheus_url": ""})))
             with mock.patch.dict(os.environ, {"CLUSTER_TOOLS_USAGE_CONFIG": str(rules), "USER": "user1"}), \
                     mock.patch.object(gpu_usage, "mine", return_value=[label, "999999"]), \
                     mock.patch.object(gpu_usage.slurm, "load", load), \

@@ -226,12 +226,7 @@ impl Reports<'_> {
             return Ok(None);
         };
         let kept = Kept::beside(self, "disk-notices.json")?;
-        let mut told = if kept.state.contains_key("told") {
-            kept.map("told")
-        } else {
-            // The daily run's record of before, so that nobody is told again for the move.
-            Kept::beside(self, "disk.json")?.map("told")
-        };
+        let mut told = kept.map("told");
         let rows = over_warn(&report).into_iter().filter(Row::is_told);
         let owned = projects_owned(&report, None)
             .into_iter()

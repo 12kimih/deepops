@@ -24,7 +24,7 @@ class Service:
 
     def __init__(self, entries=None, used=0, budget=100 * G):
         self.entries, self.used, self.budget, self.calls, self.broken = entries or {}, used, budget, [], set()
-        self.more = {}  # what a newer service's listing adds: cleanup, clock_known
+        self.more = {"cleanup": "enforce", "clock_known": True}
 
     def __call__(self, *words):
         self.calls.append(words)
@@ -299,7 +299,7 @@ class Watch(unittest.TestCase):
                 self.service.more = {"cleanup": "enforce", "clock_known": True, **pause}
                 for day in range(62, 120):
                     self.round(day * DAY)
-                self.service.more = {}
+                self.service.more = {"cleanup": "enforce", "clock_known": True}
                 self.assertEqual(self.round(120 * DAY), [("notice", "datasets/coco")], "told again first")
                 self.assertEqual(self.round(133 * DAY), [], "its grace counts from the new notice")
                 self.assertIn("datasets/coco", self.service.entries)
@@ -312,7 +312,8 @@ class Watch(unittest.TestCase):
             name: {"kind": "datasets", "name": name[9:], "requester": "x", "state": "done", "ended": 1, "used": 1}
             for name in ("datasets/a", "datasets/b")
         })  # fmt: skip
-        self.seen = {"told": {"datasets/a": 1, "datasets/b": 1}, "notices": {"datasets/b": 61 * DAY}}
+        self.seen = {"told": {"datasets/a": 1, "datasets/b": 1}, "notices": {"datasets/b": 61 * DAY},
+                     "delivered": {"datasets/b": 61 * DAY}}  # fmt: skip
 
         def say(event, key, entry, **more):
             if event == "notice":

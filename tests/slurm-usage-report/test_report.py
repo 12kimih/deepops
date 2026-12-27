@@ -15,6 +15,7 @@ from cluster_tools import cards, rich, slack, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM, stopped_at  # noqa: E402
 from slurm_reply import Controller, holding, job_reply, record  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 NOW = 1_800_000_000
 
@@ -628,13 +629,13 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(rows, ["alice", "bob", "carol"], "one row per person, each with their own job")
 
 
-CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
+CONFIG = {**REPORT, "channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "prometheus_url": "",
           "slack_token": "t", "user_map": {"alice": "UALICE", "bob": "UBOB"}, "email_domain": "",
           "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
           "people": [], "holds_on": False, "stale_days": 60,
-          "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
+          "io_mounts": ["/home"]}  # fmt: skip
 
 
 def idle_job(jid, user):
@@ -813,58 +814,29 @@ class GpuIndexTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    BASE = {"slack_token": "t", "channel": "#c", "prometheus_url": "", "idle_hours": 2,
+    BASE = {**REPORT, "slack_token": "t", "channel": "#c", "prometheus_url": "", "idle_hours": 2,
             "idle_util_threshold": 0, "user_map": {},
             "email_domain": "", "state_file": "/nonexistent", "admin_channel": "#admin", "admin_mention": "",
             "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
             "people": ["alice"], "holds_on": False, "stale_days": 60,
-            "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
+            "io_mounts": ["/home"]}  # fmt: skip
 
     def load(self, **change):
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/c.json").write_text(json.dumps(dict(self.BASE, **change)))
             return report.load_config(f"{d}/c.json")
 
-    def test_a_config_written_before_the_io_notices_still_loads_and_tells_no_one(self):
-        old = {k: v for k, v in self.BASE.items() if not k.startswith("io_")}
-        with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/c.json").write_text(json.dumps(old))
-            cfg = report.load_config(f"{d}/c.json")
-        self.assertEqual(cfg["io_mounts"], [])
-        self.assertNotIn("io_share", cfg, "2026-12-09: the share is Prometheus' (io_report.judged_share)")
-
-    def test_a_config_written_before_disk_time_still_loads(self):
-        """Before 2026-12-01 io_mounts mapped each mount to its throughput and io_top_jobs
-        picked a node's jobs: a host gets the package before its role rewrites the config."""
-        cfg = self.load(io_mounts={"/home": {"read_bps": 100, "write_bps": 80}}, io_top_jobs=3)
-        self.assertEqual(cfg["io_mounts"], ["/home"])
-        self.assertNotIn("io_top_jobs", cfg)
-
-    def test_a_config_with_the_retired_ways_to_tell_still_loads_and_ignores_them(self):
-        """notify, disk_notify and disk_fill_mentions retired (decision 12), disk_fill and
-        disk_fill_top: a host gets the package before its role rewrites
-        the config."""
-        cfg = self.load(notify=["mention"], disk_notify=["mention"], disk_fill_mentions=3, disk_fill=0.8,
-                        disk_fill_top=5)  # fmt: skip
-        self.assertNotIn("disk_fill", cfg)
-        self.assertNotIn("disk_fill_top", cfg)
+    def test_every_key_is_needed_and_a_retired_one_is_read_by_nothing(self):
+        for key in self.BASE:
+            with self.subTest(key=key), self.assertRaisesRegex(report.ConfigError, f"{key} is missing"):
+                self.load(**{key: None})
+        for key in report.CONFIG_RETIRED:
+            self.assertEqual(self.load(**{key: 3}), self.load(), key)
 
     def test_a_good_config_loads(self):
         self.assertEqual(self.load()["channel"], "#c")
         self.assertEqual(self.load()["idle_cancel"], "report", "no switch: nothing cancelled")
         self.assertEqual(self.load(idle_cancel="off")["idle_cancel"], "off")
-        old = self.load(cancel_after_hours=24)  # written before 2026-12-14: accepted, unread
-        self.assertNotIn("cancel_after_hours", old)
-
-    def test_no_repeat_is_read(self):
-        """Nothing is told again while it lasts. A config still carrying
-        a repeat (written before its role was rerun) loads, and it is never read."""
-        old = self.load(notify_repeat_hours=0, disk_repeat_days=7, io_repeat_hours=6, ssh_repeat_hours=24,
-                        notice_repeat_hours={"resource": 1, "limit": 24, "warning": 168})  # fmt: skip
-        self.assertFalse(
-            {"notify_repeat_hours", "disk_repeat_days", "io_repeat_hours", "ssh_repeat_hours",
-             "notice_repeat_hours"} & set(old)
-        )  # fmt: skip
 
     def test_each_mistake_is_named_before_anything_runs(self):
         for change, word in (({"idle_hours": "2"}, "idle_hours"),
@@ -872,7 +844,8 @@ class ConfigTests(unittest.TestCase):
                              ({"channel": None}, "channel"),
                              ({"people": "alice"}, "people"),
                              ({"io_minutes": 2}, "io_minutes"),
-                             ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts")):  # fmt: skip
+                             ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts"),
+                             ({"io_mounts": {"/home": {}}}, "io_mounts")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
@@ -920,7 +893,7 @@ class CancelTests(unittest.TestCase):
     it idle idle_hours, with no notice before; one DM per person after, for all their
     jobs that went."""
 
-    CFG = {"idle_cancel": "enforce", "channel": "#c", "idle_hours": 24, "idle_util_threshold": 0}
+    CFG = {**REPORT, "idle_cancel": "enforce", "channel": "#c", "idle_hours": 24, "idle_util_threshold": 0}
 
     def job(self, jid, user="u", since=NOW - 30 * 3600):
         return {
@@ -1245,7 +1218,7 @@ class WeeklyTests(unittest.TestCase):
     GPU-hours named as text; a person over both thresholds for repeat_weeks weeks running is
     reported to the administrators, with their numbers and what to do."""
 
-    CFG = {"repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5}
+    CFG = {**REPORT, "repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5}
 
     class Prom:
         def query(self, expr, at=None):

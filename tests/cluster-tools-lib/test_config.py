@@ -236,17 +236,16 @@ def _git(*args):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def _required_at(rev, module):
-    """The keys MODULE's CONFIG_KEYS literal requires at REV, or None where the module is
-    not there (a new tool: its config is new too)."""
+def _keys_at(rev, module, *names):
+    """The keys MODULE's literals of NAMES (CONFIG_KEYS, CONFIG_OPTIONAL) hold at REV, or None
+    where the module is not there (a new tool: its config is new too)."""
     path = "roles/cluster_tools_lib/files/" + module.replace(".", "/") + ".py"
     source = _git("show", f"{rev}:{path}")
     if source is None:
         return None
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "CONFIG_KEYS" for t in node.targets):
-            return {k.value for k in node.value.keys}
-    return None
+    return {k.value for node in ast.parse(source).body
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") in names for t in node.targets)
+            for k in node.value.keys}  # fmt: skip
 
 
 class NewRequiredKeys(unittest.TestCase):
@@ -254,8 +253,9 @@ class NewRequiredKeys(unittest.TestCase):
     playbook that publishes the config, lacks it: until that playbook runs, the tool
     refuses its config, and cluster-tools.yml's staged check refuses the package
     (ARA 243, ARA 262). Against what origin/main has (the merge-base): a new key goes in
-    CONFIG_OPTIONAL, read with a default that behaves as before; it may be required once
-    every host's config has it."""
+    CONFIG_OPTIONAL, read with a default that behaves as before; one that is there already
+    may be required once every host's config has it, which each host says itself
+    (python3 -m cluster_tools.config installed), and the default goes with it."""
 
     def test_no_tool_newly_requires_a_key(self):
         base = _git("merge-base", "HEAD", "origin/main")
@@ -264,7 +264,7 @@ class NewRequiredKeys(unittest.TestCase):
         problems = []
         for role, record in recorded().items():
             module = record["module"]
-            before = _required_at(base, module)
+            before = _keys_at(base, module, "CONFIG_KEYS", "CONFIG_OPTIONAL")
             if before is None:
                 continue
             now = set(importlib.import_module(module).CONFIG_KEYS)
@@ -281,10 +281,11 @@ class NewRequiredKeys(unittest.TestCase):
         parent, commit = _git("rev-parse", "8a9387b5^"), _git("rev-parse", "8a9387b5")
         if not (parent and commit):
             self.skipTest("history not available")
-        added = _required_at(commit, "cluster_tools.container_gc") - _required_at(
-            parent, "cluster_tools.container_gc"
-        )
+        tool = "cluster_tools.container_gc"
+        added = _keys_at(commit, tool, "CONFIG_KEYS") - _keys_at(parent, tool, "CONFIG_KEYS")
         self.assertEqual(added, {"textfile_kept"})
+        self.assertIn("uid_min", _keys_at(commit, tool, "CONFIG_OPTIONAL"))
+        self.assertNotIn("uid_min", _keys_at(commit, tool, "CONFIG_KEYS"))
 
 
 if __name__ == "__main__":

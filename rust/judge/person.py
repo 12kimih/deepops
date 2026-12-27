@@ -2,11 +2,15 @@
 
 import itertools
 import json
+import sys
 from pathlib import Path
 
 import records
 import stub
-from judge import Case
+from judge import ROOT, Case
+
+sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/lib")]
+from tool_config import rules_file  # noqa: E402
 
 _names = itertools.count()
 FIXTURES = Path(__file__).resolve().parents[2] / "tests/cluster-tools/fixtures/slurm-26.05"
@@ -25,7 +29,7 @@ def asked(word, module, name, args, series=None, rules=None, site=None, slurm=No
     slurm = {file: {**data, "jobs": [records.job(**job) for job in data["jobs"]]} if isinstance(data, dict) and "jobs" in data else data
              for file, data in (slurm or {"jobs": {"jobs": [], "meta": {}}}).items()}  # fmt: skip
     given = {
-        "rules.json": rules if isinstance(rules, str) else json.dumps({"prometheus_url": url, **(rules or {})}),
+        "rules.json": rules if isinstance(rules, str) else json.dumps(rules_file({"prometheus_url": url, **(rules or {})})),
         "site.json": json.dumps(SITE if site is None else site),
         "passwd": PASSWD,
         "accounting.json": accounting if isinstance(accounting, str) else json.dumps({"jobs": accounting or [], "meta": {}}),

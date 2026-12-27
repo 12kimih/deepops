@@ -40,7 +40,7 @@ def rows(user, cfg, prom, now, load=slurm.load):
         try:
             jobs = load("jobs_detail")
             out.append(rules.running(user, cfg, jobs, load))
-            out.append(rules.queued(user, jobs, load("associations"), rules.near(cfg), load("qos"), cfg))
+            out.append(rules.queued(user, jobs, load("associations"), load("qos"), cfg))
         except slurm.Error as e:
             out = [rules.unknown(r, str(e)) for r in ("running-limits", "queued-jobs")]
     disk = rules.measured("disk", lambda: rules.disk(user, cfg, prom, now))

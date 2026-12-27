@@ -9,7 +9,6 @@ use ct_text::text::{lines, repr, strip, words};
 use indexmap::IndexMap;
 
 use super::days::dated;
-use super::delivery::adopt_earlier;
 use super::destination::{Destination, Kind, text};
 use super::mounts::mounted;
 use super::{Error, Producer, SUMS_FILE, sha256};
@@ -26,8 +25,7 @@ pub(crate) struct Fetched {
 }
 
 /// Copies a destination's newest daily set of a producer into a directory, read as the
-/// destination's owner. `required` are the files a set must list. The producer's sets from
-/// before its folder are moved into it first, so a test before the next backup finds them.
+/// destination's owner. `required` are the files a set must list.
 pub(crate) fn fetch_newest(
     destination: &Destination,
     producer: &Producer,
@@ -36,7 +34,6 @@ pub(crate) fn fetch_newest(
     time: Duration,
 ) -> Result<Fetched, Error> {
     mounted(&destination.path, time)?;
-    adopt_earlier(destination, producer, time)?;
     let daily = destination
         .root()
         .join(producer.folder)

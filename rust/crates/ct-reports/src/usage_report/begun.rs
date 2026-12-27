@@ -80,15 +80,19 @@ pub(super) fn telling<'k>(begun: &mut Map, keys: impl IntoIterator<Item = &'k st
     any
 }
 
-/// What a state has of cancels begun, without a damaged record.
-pub(super) fn of(kept: &Kept) -> Map {
+/// What a state has of cancels begun, without a damaged record: one that lacks a text, those of
+/// `more` too.
+pub(super) fn of(kept: &Kept, more: &[&str]) -> Map {
     let mut begun = kept.map("begun");
     begun.retain(|_, record| {
         let text = |key: &&str| record.get(key).as_str().is_some();
         matches!(
             record.get("t"),
             Json::Int(_) | Json::Float(_) | Json::Bool(_)
-        ) && ["user", "rule", "label", "said"].iter().all(text)
+        ) && ["user", "rule", "label", "said"]
+            .iter()
+            .chain(more)
+            .all(text)
     });
     begun
 }

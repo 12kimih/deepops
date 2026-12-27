@@ -53,12 +53,10 @@ const KEYS: Keys<'_> = Keys {
         ("state_file", Kind::Text),
         ("coalesce_seconds", Kind::Whole),
         ("prefs_file", Kind::Text),
-    ],
-    optional: &[
-        ("dry_run", Kind::Flag),
         ("dm_metrics", Kind::Text),
         ("notify_medium", Kind::Text),
     ],
+    optional: &[("dry_run", Kind::Flag)],
     retired: &[],
 };
 
@@ -81,10 +79,6 @@ impl Config {
     fn load(path: &str) -> Result<Self, config::Error> {
         let config = Json::Map(config::require(path, KEYS)?);
         let text = |key: &str| config.get(key).text().to_owned();
-        let medium = match config.find("notify_medium") {
-            Some(medium) => Medium::read(medium, path)?,
-            None => Medium::Slack,
-        };
         Ok(Config {
             token_file: text("token_file"),
             members: config.get("members").as_map().cloned().unwrap_or_default(),
@@ -94,7 +88,7 @@ impl Config {
             preferences: text("prefs_file"),
             dry_run: config.get("dry_run").truthy(),
             counts: text("dm_metrics"),
-            medium,
+            medium: Medium::read(config.get("notify_medium"), path)?,
         })
     }
 

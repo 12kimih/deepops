@@ -78,15 +78,12 @@ class Restore(unittest.TestCase):
         self.assertEqual(n, 0)
         self.assertTrue([line for line in lines if "its key is kept again" in line], lines)
 
-    def test_a_copy_not_whole_and_a_copy_without_its_origin_are_refused(self):
+    def test_a_copy_not_whole_and_one_of_no_place_are_refused(self):
         s = FakeChannel()
         ts = s.add("ask <!subteam^S1>", "#status", blocks=rich.blocks("ask"))
         deleted(s, ts)
-        # A copy as the log held them before 2026-12-01: no origin in its payload.
-        log = remove.log("CADMIN")
-        log.record(
-            s, [(t, b) for t, b, _ in remove.log_entry("admin", "CSTATUS", [(s.at(report(s)[0]), [])])]
-        )
+        entry = remove.log_entry("admin", "CSTATUS", [(s.at(report(s)[0]), [])])
+        remove.log("CADMIN").record(s, [(t, b) for t, b, _ in entry])
         n, lines = run(s, dry_run=False)
         self.assertTrue([line for line in lines if "not whole" in line], lines)
         self.assertTrue([line for line in lines if restore.NO_ORIGIN in line], lines)

@@ -82,8 +82,6 @@ class LogicTests(unittest.TestCase):
         seen = {}
         self.assertEqual(reminders.due({"k": 30 * DAY}, [14, 7, 1], seen, 0), [], "seen 30 days off")
         self.assertEqual(reminders.due({"k": 30 * DAY}, [14, 7, 1], seen, 16.5 * DAY), [("k", 14, 14)])
-        old = {"k": [10 * DAY, None]}  # a record kept from before first sight: every stage counts
-        self.assertEqual(reminders.due({"k": 10 * DAY}, [14, 7, 1], old, 0), [("k", 10, 14)])
 
     def test_after_a_pause_only_the_nearest_stage_and_a_failed_message_again(self):
         due = reminders.due({"k": 10 * DAY}, [30, 14, 7, 1], {}, 9.5 * DAY)

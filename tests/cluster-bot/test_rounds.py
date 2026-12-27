@@ -238,9 +238,9 @@ class Rounds(unittest.TestCase):
             "used": 1,
         }
         self.service.entries["datasets/a"] = entry
-        state.write(
-            self.cfg["data"]["seen"], {"told": {"datasets/a": 1}, "notices": {"datasets/a": 61 * DAY}}
-        )
+        told = {"datasets/a": 61 * DAY}
+        seen = {"told": {"datasets/a": 1}, "notices": told, "delivered": told}
+        state.write(self.cfg["data"]["seen"], seen)
         down = Down(slack.Error("Slack chat.postMessage failed: timed out"))
         code, err = self.run_round("shared-data", down, now=75 * DAY)
         self.assertNotIn("datasets/a", self.service.entries, "removed with nobody told")
@@ -256,9 +256,9 @@ class Rounds(unittest.TestCase):
             "used": 1,
         }
         self.service.entries["datasets/a"] = entry
-        state.write(
-            self.cfg["data"]["seen"], {"told": {"datasets/a": 1}, "notices": {"datasets/a": 61 * DAY}}
-        )
+        told = {"datasets/a": 61 * DAY}
+        seen = {"told": {"datasets/a": 1}, "notices": told, "delivered": told}
+        state.write(self.cfg["data"]["seen"], seen)
         self.service.broken.add("remove")
         code, err = self.run_round("shared-data", DMs(), now=75 * DAY)
         self.assertEqual((code, self.last_success("shared-data")), (1, None))

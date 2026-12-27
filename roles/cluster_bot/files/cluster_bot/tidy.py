@@ -88,7 +88,7 @@ def _alert_by_webhook(m, ctx):
 
 
 def _integration_notice(m, ctx):
-    """A notice post (cluster_bot.notices.identify) that the bot did not post: the round
+    """A notice post (cluster_bot.notices.identify, copied) that the bot did not post: the round
     leaves those as another's ("foreign"), and keeps its own."""
     return ctx.notice(m) is not None and not is_own(m, ctx.ids)
 
@@ -149,8 +149,8 @@ class Context:
     def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None, alerts=None):
         self.ids, self.user, self.known, self.alerts = ids, user, dict(known or {}), alerts
         self.today = today or dates.day(time.time())  # the day the run's dates compare with
-        self.notes, self.seen, self.seen_path = notes or {}, notices.entries(dict(seen or {})), seen_path
-        self._recorded = {e["ts"]: nid for nid, e in self.seen.items() if isinstance(e, dict) and e.get("ts")}
+        self.notes, self.seen, self.seen_path = notes or {}, dict(seen or {}), seen_path
+        self._recorded = {e["ts"]: nid for nid, e in self.seen.items() if e.get("ts")}
 
     def ours(self, m):
         """M is the bot's own: the only messages the token may delete."""
@@ -180,7 +180,7 @@ class Context:
         return "a person's"
 
     def notice(self, m):
-        return notices.identify(m, self.notes, self._recorded)[0]
+        return notices.identify(m, self._recorded)[0] or notices.copied(m, self.notes)
 
 
 def poster(m):
@@ -294,7 +294,7 @@ def record_notices(ctx, actions, log, dry_run):
             log(f"  would record {nid} as announced: an integration's copy stands ({a['ts']})")
             continue
         with state.locked(ctx.seen_path, {}) as seen:
-            if nid not in notices.entries(seen):
+            if nid not in seen:
                 seen[nid] = {"date": n.get("date", a["day"]), "digest": n.get("digest", ""),
                              "copy": "an integration's copy, to delete by hand"}  # fmt: skip
                 log(f"  recorded {nid} as announced: the notices round will not post it again")

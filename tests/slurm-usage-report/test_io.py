@@ -17,6 +17,7 @@ from fake_slack import FakeDM, stopped_at  # noqa: E402
 from slurm_reply import Controller, job_reply, record  # noqa: E402
 from cluster_tools import cards, io_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 NOW = 1_800_000_000
 MOUNTS = ["/data", "/home"]
@@ -322,7 +323,7 @@ class Collect(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
+    CFG = dict(REPORT, prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
                io_busy=0.9, io_cancel_after_hours=0, io_cancel_window_hours=3,

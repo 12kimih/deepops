@@ -7,10 +7,11 @@ from pathlib import Path
 from unittest import mock
 
 ROLES = Path(__file__).resolve().parents[2] / "roles"
-sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
+sys.path[:0] = [str(ROLES / "cluster_tools_lib/files"), str(ROLES.parent / "tests/lib")]
 from cluster_tools import rich, site_usage  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 SOURCES = [
     {"name": "s1", "url": "http://s1:9090"},
@@ -332,7 +333,7 @@ class Lacking(unittest.TestCase):
     message is drawn again once it does (2026-12-24: two servers that were off at nine were
     in the day's storage message neither then nor after they came back)."""
 
-    CFG = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
+    CFG = {**REPORT, "sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
            "idle_hours": 1, "people": {}, "disk_mounts": "/"}  # fmt: skip
 
     def test_a_server_without_disks_has_its_part_and_says_why(self):
@@ -403,7 +404,12 @@ class Lacking(unittest.TestCase):
 
 class Periods(unittest.TestCase):
     def test_a_sites_week_has_each_source_in_its_thread(self):
-        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5}
+        cfg = {
+            **REPORT,
+            "sources": site_usage.load(SOURCES[:2], "c.json"),
+            "channel": "C1",
+            "idle_util_threshold": 5,
+        }
         rows = [{"user": "u", "gpu_type": "t1", "qos": "high", "held": 2.0, "idle": 1.0, "source": "s1"}]
         posted = []
 
@@ -430,7 +436,7 @@ class Periods(unittest.TestCase):
 
 class Day(unittest.TestCase):
     def test_the_sites_day_message_is_kept_and_a_new_day_draws_the_last_once_more(self):
-        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
+        cfg = {**REPORT, "sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
                "idle_hours": 1}  # fmt: skip
         rows = [{"user": "u", "gpu_type": "t1", "qos": "high", "held": 4.0, "idle": 1.0, "source": "s2"}]
         rest = {"outside": 0, "waiting": (0, 0), "down": 0, "idle": []}

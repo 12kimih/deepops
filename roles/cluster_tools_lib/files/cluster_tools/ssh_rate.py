@@ -49,20 +49,17 @@ from .render import span
 CONFIG_KEYS = {
     "mode": str,
     "window_minutes": int,
+    "warn_fraction": (int, float),
     "refuse_sessions": int,
     "block_minutes": int,
+    "block_factor": (int, float),
     "block_max_minutes": int,
+    "repeat_hours": (int, float),
     "exempt_users": list,
     "state_dir": str,
     "textfile": str,
     "docs_url": str,
 }
-# The warn level, as a fraction of refuse_sessions (warn_sessions): optional only to the
-# shared check (tests/cluster-tools-lib/test_config.py), load_config refuses a config
-# without it.
-CONFIG_OPTIONAL = {"warn_fraction": (int, float), "block_factor": (int, float), "repeat_hours": (int, float)}
-# A config written before blocks grew (2026-12-20) has neither: none grows (factor 1).
-NO_GROWTH = {"block_factor": 1, "repeat_hours": 0}
 # warn_sessions: the level as a count, which the role worked out apart from the docs
 # (2026-12-09); every config since gives warn_fraction.
 CONFIG_RETIRED = {"warn_sessions": "2026-12-10"}
@@ -84,9 +81,7 @@ def warn_sessions(refuse, fraction):
 
 
 def load_config(path):
-    cfg = require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
-    if "warn_fraction" not in cfg:
-        raise ConfigError(f"{path}: warn_fraction is missing")
+    cfg = require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
     cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
     if cfg["mode"] not in MODES:
         raise ConfigError(f"{path}: mode is one of {', '.join(MODES)}")
@@ -94,21 +89,15 @@ def load_config(path):
         raise ConfigError(f"{path}: warn_sessions is above 0 and at most refuse_sessions")
     if not 0 < cfg["block_minutes"] <= cfg["block_max_minutes"]:
         raise ConfigError(f"{path}: block_minutes is above 0 and at most block_max_minutes")
-    factor, hours = growth(cfg)
-    if factor < 1 or hours < 0:
+    if cfg["block_factor"] < 1 or cfg["repeat_hours"] < 0:
         raise ConfigError(f"{path}: block_factor is at least 1 and repeat_hours at least 0")
     return cfg
-
-
-def growth(cfg):
-    """(block_factor, repeat_hours) of CFG, NO_GROWTH's for a config without them."""
-    return tuple(cfg.get(name, value) for name, value in NO_GROWTH.items())
 
 
 def block_seconds(cfg, repeats):
     """How long a block lasts that is the REPEATS-th repeat (0: the first): block_minutes
     times block_factor for each repeat, up to block_max_minutes."""
-    grown = cfg["block_minutes"] * growth(cfg)[0] ** min(repeats, 64)
+    grown = cfg["block_minutes"] * cfg["block_factor"] ** min(repeats, 64)
     return min(grown, cfg["block_max_minutes"]) * MINUTE
 
 
@@ -218,7 +207,7 @@ def decide(data, cfg, now):
     if len([t for t in data["sessions"] if t >= data["block_start"]]) >= refuse:
         # A repeat: the block before ended within repeat_hours (its end stays recorded).
         last_end = data["blocked_until"]
-        repeats = data["repeats"] + 1 if last_end and now - last_end < growth(cfg)[1] * HOUR else 0
+        repeats = data["repeats"] + 1 if last_end and now - last_end < cfg["repeat_hours"] * HOUR else 0
         data.update(
             blocked_until=now + block_seconds(cfg, repeats), block_start=now, refused=[now], repeats=repeats
         )
@@ -238,7 +227,7 @@ def refused_text(window, count, refuse, until):
 def repeat_text(cfg, repeats):
     """How the blocks grow, said to the person: this one's place among the repeats and
     how long the next lasts. Nothing where blocks do not grow."""
-    factor, hours = growth(cfg)
+    factor, hours = cfg["block_factor"], cfg["repeat_hours"]
     if factor <= 1 or not hours:
         return ""
     hours = f"{hours:g}"
@@ -301,7 +290,7 @@ def metrics(cfg, now):
             # warn refuses no one: a block left from refuse mode is none
             until = float(s.data.get("blocked_until") or 0) if cfg["mode"] == "refuse" else 0
             # A block's end is kept for repeat_hours: the next block within it is a repeat.
-            remembered = until and now - until < growth(cfg)[1] * HOUR
+            remembered = until and now - until < cfg["repeat_hours"] * HOUR
             if not n and until <= now and not remembered:
                 s.data = {}
                 s.save()

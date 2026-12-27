@@ -6,7 +6,7 @@ use ct_text::Json;
 use ct_text::json::Map;
 
 use crate::config::{self, Error, Keys};
-pub use crate::tables::{BARRED, GROUPS, MUST_STOP, NEAR, RULE, RULE_STATES, RULES};
+pub use crate::tables::{BARRED, GROUPS, MUST_STOP, RULE, RULE_STATES, RULES};
 use crate::tables::{RULES_KEYS, RULES_OPTIONAL, RULES_PATH, RULES_RETIRED};
 
 /// The variable that names another rules file.

@@ -533,6 +533,7 @@ def cases():
     return add.made
 
 
+FEWER = (63, 61, "a QoS has no earlier name, and the caller gives no share of its own")
 BREAKS = [
     ("rules", "    load = slurm.once(load)\n", ""),
     ("submit_usage", "        load = slurm.once(load)\n", ""),
@@ -553,11 +554,10 @@ BREAKS = [
     ("submit_usage", "for r in (\"running-limits\", \"queued-jobs\")]\n    else:", "for r in (\"queued-jobs\",)]\n    else:"),
     ("submit_usage", 'rules.unknown(r, str(e))', 'rules.unknown(r, rules.reason(e))'),
     ("submit_usage", 'f"Submissions of {user}"', 'f"Jobs of {user}"'),
-    ("submit_usage", "rules.near(cfg)", "0.9"),
     ("rules", 'PRESSING = ("act", "warn", "?", "ok", "elsewhere")', 'PRESSING = ("warn", "act", "?", "ok", "elsewhere")'),
     ("rules", 'row.mine in ("", tr("해당 없음"))', "True"),
-    ("rules", "return bool(cfg.get(\"queued\", {\"on\": True}))", "return True"),
-    ("rules", 'return float(cfg.get("warn_fraction", NEAR))', "return NEAR"),
+    ("rules", "return bool(cfg[\"queued\"])", "return True"),
+    ("rules", 'return float(cfg["warn_fraction"])', "return 0.9"),
     ("rules", "if now - max(runs.values()) > 2 * DAY:\n        return unknown(\"scratch-purge\"", "if now - min(runs.values()) > 2 * DAY:\n        return unknown(\"scratch-purge\""),
     ("rules", 'return unknown("container-cache", "정리 작업 이틀 넘게 미실행")', 'return row("container-cache", "", "", "off")'),
     ("rules", 'step = tr("알림") if tells(cfg) else tr("목록 등재")', 'step = tr("알림")'),
@@ -584,7 +584,7 @@ BREAKS = [
     ("rules", "slurm.job_tasks(job)\n            by_qos", "1\n            by_qos"),
     ("rules", 'and not counts.get(a.get("account", "")):', "and True:"),
     ("rules", 'if cap is not None and (q.get("name") in mine or by_qos.get(q.get("name"))):', 'if cap is not None and q.get("name") in mine:'),
-    ("rules", 'state = "act" if n >= cap else "warn" if n >= fraction * cap', 'state = "act" if n > cap else "warn" if n >= fraction * cap'),
+    ("rules", 'state = "act" if n >= cap else "warn" if n >= near(cfg) * cap', 'state = "act" if n > cap else "warn" if n >= near(cfg) * cap'),
     ("rules", "sorted(qos_caps, key=order.qos)", "sorted(qos_caps)"),
     ("rules", "sorted(limits, key=order.account)", "sorted(limits)"),
     ("rules", "timedelta(days=14)", "timedelta(days=13)"),

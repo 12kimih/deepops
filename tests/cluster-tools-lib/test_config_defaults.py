@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_tools import login_leftovers, login_load, submit_holds, usage_report  # noqa: E402
+from cluster_tools import login_leftovers, login_load, usage_report  # noqa: E402
 
 DEFAULTS = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
 
@@ -22,7 +22,6 @@ class Defaults(unittest.TestCase):
                 setting = {"login_load_size_seconds": "login_load_tree_size_seconds"}.get(setting, setting)
                 with self.subTest(setting=setting):
                     self.assertEqual(figure, DEFAULTS[setting])
-        self.assertEqual(submit_holds.MAX_AGE, DEFAULTS["submit_holds_max_age"])
 
     def test_a_long_query_waits_for_prometheus_to_say_it_is_too_long(self):
         bound = yaml.safe_load((ROOT / "roles/prometheus/defaults/main.yml").read_text())[

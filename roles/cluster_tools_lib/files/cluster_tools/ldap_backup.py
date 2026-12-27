@@ -143,7 +143,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = sets.deliver(dest, staging, files, day, since, timeout, PRODUCER, dumps(cfg))
+                size = sets.deliver(dest, staging, files, day, since, timeout, PRODUCER)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1

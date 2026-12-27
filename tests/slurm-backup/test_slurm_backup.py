@@ -631,34 +631,6 @@ class Producers(Controller):
                 text = (self.base / "prom" / "ldap-backup.prom").read_text()
                 self.assertIn("ldap_backup_restore_test_status{} 0", text)
 
-    def earlier(self, kind, name, files):
-        """A set where every producer wrote before each had its own folder."""
-        where = self.base / "primary" / kind / name
-        where.mkdir(parents=True)
-        for f in files:
-            (where / f).write_text(f)
-        (where / sb.SUMS_FILE).write_text("".join(f"{sb.sha256(where / f)}  {f}\n" for f in files))
-        return where
-
-    def test_sets_from_before_the_folders_move_into_their_producers(self):
-        self.earlier("daily", "2026-11-19", [sb.DB_FILE, sb.STATE_FILE])
-        self.earlier("daily", "2026-11-18", lb.DUMPS)
-        self.earlier("weekly", "2026-11-15", [sb.DB_FILE, sb.STATE_FILE, sb.MUNGE_FILE])
-        self.earlier("daily", ".2026-11-17.partial", [sb.DB_FILE])
-        into = self.base / "fetched"
-        into.mkdir()
-        # The restore test before the first backup since finds the sets made before.
-        found, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60, sb.PRODUCER)
-        self.assertEqual((found, problems), (self.base / "primary" / "slurm" / "daily" / "2026-11-19", []))
-        self.assertEqual(os.listdir(self.base / "primary" / "daily"), ["2026-11-18"], "the directory's stay")
-        self.assertFalse((self.base / "primary" / "weekly").exists(), "emptied, gone")
-        self.assertEqual(self.sets("slurm", "weekly"), ["2026-11-15"])
-        self.assertEqual(self.run_on("2026-11-21", 6), 0)
-        self.assertEqual(self.sets("slurm"), ["2026-11-19", "2026-11-21"], "pruned with the moved ones")
-        self.assertEqual(self.ldap_on("2026-11-21"), 0)
-        self.assertFalse((self.base / "primary" / "daily").exists())
-        self.assertEqual(self.sets("ldap"), ["2026-11-18", "2026-11-21"])
-
 
 class Main(unittest.TestCase):
     def test_usage(self):

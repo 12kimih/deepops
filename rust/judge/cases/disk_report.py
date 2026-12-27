@@ -253,7 +253,7 @@ BREAKS = [
     ("disk_report", 'if v > 0 and nxt.get(k)', "if nxt.get(k)"),
     ("disk_report", "now - last >= PURGE_AGAIN", "now - last > PURGE_AGAIN"),
     ("disk_report", 'entry["listed"] > last and', 'entry["listed"] >= last and'),
-    ("disk_report", 'bool(enforced.get(k[0], 1))', 'bool(enforced.get(k[0], 0))'),
+    ("disk_report", 'bool(enforced.get(k[0]))', 'bool(enforced.get(k[0], 1))'),
     ("disk_report", 'len(words) == 4 and words[0] == "purge"', 'words[0] == "purge" and len(words) > 3'),
     ("disk_report", 'max(out.get((words[1], words[2]), 0), at)', "at"),
     ("disk_report", "before = series(prom, used, labels, at=since)", "before = series(prom, used, labels, at=now)"),

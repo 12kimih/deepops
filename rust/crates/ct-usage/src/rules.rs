@@ -14,7 +14,7 @@ use std::io;
 
 use ct_prom::Prometheus;
 use ct_site::Site;
-use ct_site::rules::{NEAR, by_id};
+use ct_site::rules::by_id;
 use ct_slurm::read::Once;
 use ct_sys::exits::Failure;
 use ct_text::Json;
@@ -131,12 +131,12 @@ impl From<Unread> for Failure {
 pub fn tells(rules: &Map) -> bool {
     rules
         .get("notify_medium")
-        .is_none_or(|medium| medium.text() != "none")
+        .is_some_and(|medium| medium.text() != "none")
 }
 
 /// Whether the cluster has caps of Slurm's on a person's jobs to measure.
 pub fn has_caps(rules: &Map) -> bool {
-    rules.get("queued").is_none_or(Json::truthy)
+    rules.get("queued").is_some_and(Json::truthy)
 }
 
 /// How full a limit is a warning, as a share of it.
@@ -144,7 +144,7 @@ pub fn near(rules: &Map) -> f64 {
     rules
         .get("warn_fraction")
         .and_then(Json::as_float)
-        .unwrap_or(NEAR)
+        .unwrap_or(1.0)
 }
 
 /// So many of what is counted one by one.

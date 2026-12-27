@@ -112,6 +112,9 @@ class AccountNotices(unittest.TestCase):
             self.assertEqual([m for m, *_ in dms.sent], ["UC", "UB"])
 
 
+LISTING = {"used": 0, "budget": 1, "cleanup": "enforce", "clock_known": True}
+
+
 class SharedData(unittest.TestCase):
     def setUp(self):
         self.entries = {}
@@ -121,7 +124,7 @@ class SharedData(unittest.TestCase):
     def service(self, *words):
         if words[0] == "remove":
             self.entries.pop(f"{words[1]}/{words[2]}")
-        return {"entries": self.entries, "used": 0, "budget": 1} if words[0] == "list" else {}
+        return LISTING | {"entries": self.entries} if words[0] == "list" else {}
 
     def say(self, event, key, entry, **more):
         if key in self.failing:
@@ -307,7 +310,7 @@ class Start(unittest.TestCase):
         cfg = {"bot_token_file": str(bot), "app_token_file": str(app_token), "channels": {"help": "#h", "admin": "#a"},
                "command": "/c", "members": {}, "admins": [], "admin_mention": "", "pending": f"{d}/p",
                "reminders": f"{d}/r", "welcomed": f"{d}/w", "dm_log": {"channel": ""}, "prefs_file": f"{d}/f",
-               "ssh": {}, "bans": {"hosts": {}}, "leave": {}, **changes}  # fmt: skip
+               "ssh": {}, "bans": {"hosts": {}}, "leave": {}, "help_channel": "#h", "rounds": {"metrics": d}, **changes}  # fmt: skip
         for k in [k for k, v in cfg.items() if v is None]:
             del cfg[k]
         path = Path(d, "config.json")

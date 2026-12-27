@@ -357,15 +357,6 @@ class Watch(unittest.TestCase):
         self.round()
         self.assertEqual(self.records(), [], "what it banned before is not new")
 
-    def test_a_record_from_before_read_keeps_telling_new_bans(self):
-        self.round()
-        self.seen["read"] = list(self.seen.pop("read_at"))
-        self.hosts["node1"].down = True
-        self.hosts["login"].banned = [BAN, {**BAN, "ip": "198.51.100.9"}]
-        self.round()
-        self.assertIn("New bans\n1 address", self.logged())
-        self.assertIn("node1: bans as of an earlier look", rich.read(self.lists()[0]["blocks"]))
-
     def test_a_deleted_list_is_posted_again(self):
         self.round()
         self.slack.messages.clear()

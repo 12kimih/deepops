@@ -40,7 +40,7 @@ pub struct Bill {
 }
 
 /// The keys a bill must have, each with the Python's name of its kind.
-const KEYS: [(&str, &str); 11] = [
+const KEYS: [(&str, &str); 12] = [
     ("recipients", "list"),
     ("start_day", "int"),
     ("rates", "dict"),
@@ -52,6 +52,7 @@ const KEYS: [(&str, &str); 11] = [
     ("smtp", "dict"),
     ("sender", "str"),
     ("dir", "str"),
+    ("energy", "str"),
 ];
 
 fn is_a(kind: &str, value: &Json) -> bool {
@@ -93,12 +94,7 @@ impl Bill {
                 return Err(wrong(&format!("bill.{key} is missing or not a {kind}")));
             }
         }
-        let energy = match given.find("energy") {
-            None => "",
-            Some(energy) => energy
-                .as_str()
-                .ok_or_else(|| wrong("bill.energy is not a str"))?,
-        };
+        let energy = given.get("energy").text();
         let recipients = given.get("recipients").items();
         let is_address = |to: &Json| to.as_str().is_some_and(|to| to.contains('@'));
         if recipients.is_empty() || !recipients.iter().all(is_address) {

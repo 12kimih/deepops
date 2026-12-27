@@ -107,8 +107,7 @@ impl Reports<'_> {
     /// a report this cluster does not run: after every report, so whatever went wrong with a pin the
     /// next run puts right.
     pub(super) fn pin_reports(&self, slack: &mut Slack, kept: &Record) -> Result<(), Failure> {
-        let runs = self.config.reports.as_deref();
-        let is_on = |run: &str| runs.is_none_or(|runs| runs.iter().any(|on| on == run));
+        let is_on = |run: &str| self.config.reports.iter().any(|on| on == run);
         let kinds = PINNED_REPORTS.iter().map(|report| {
             let (family, run) = match report {
                 Report::Usage => (DAY_KEY, "hourly"),

@@ -898,7 +898,7 @@ def measure(host, cfg, now):
         for kind, b in (("warn", warn), ("hard", hard)):
             if b:
                 values[key("disk_quota_project_limit_bytes", kind=kind, **labels)] = b * 1024
-    unreported = set(cfg.get("unreported") or [])
+    unreported = set(cfg["unreported"])
     for mount in cfg.get("filesystems") or {}:
         values[key("disk_quota_filesystem_reported", filesystem=mount)] = int(mount not in unreported)
     values[key("disk_quota_last_success_timestamp_seconds")] = int(now)
@@ -1121,22 +1121,23 @@ CONFIG_KEYS = {
     "textfile": str,
     "scan": dict,
     "scan_textfile": str,
+    "scan_textfile_kept": str,
     "scan_top": int,
     "scan_max_entries": int,
+    "scan_folders": list,
     "stale_days": int,
+    "unreported": list,
+    "increase": dict,
 }
 
 
-# scan_textfile_kept: the scan's kept copy that survives a reboot; without it (a config
-# written before it existed) none is written, as before.
-# unreported: the filesystems the daily disk report leaves out; without it (a config
-# written before it existed) every one is reported, as before.
+# scan_textfile_kept: the scan's kept copy that survives a reboot. unreported: the filesystems
+# the daily disk report leaves out.
 # scan_folders: the directories whose folders are collaboration folders the cluster keeps
 # (the shared space's projects): each one's last use is exported from the scan
-# (cluster_tools.cleanup project_values); none without it.
+# (cluster_tools.cleanup project_values).
 # increase: the temporary increases people ask for themselves (cluster_tools.disk_increase),
-# {filesystem, state, rule}; none without it.
-CONFIG_OPTIONAL = {"scan_textfile_kept": str, "unreported": list, "scan_folders": list, "increase": dict}
+# {filesystem, state, rule}; {} for none.
 INCREASE_KEYS = {"filesystem": str, "state": str, "rule": dict}
 
 
@@ -1159,7 +1160,7 @@ def take_steps(steps, check):
 
 def load_config(path):
     """The config roles/disk_quota writes (cluster_tools.config); "-" reads it from stdin."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg = config.require(path, CONFIG_KEYS)
     if cfg.get("increase"):
         disk_increase.check(cfg["increase"], INCREASE_KEYS, cfg["filesystems"], path)
     return cfg
@@ -1218,7 +1219,7 @@ def main(argv=None):
                 write_textfile(
                     cfg["scan_textfile"],
                     render(scan(host, cfg, time.time())),
-                    cfg.get("scan_textfile_kept", ""),
+                    cfg["scan_textfile_kept"],
                 )
             return OK
         whole = take_steps(steps_for(host, cfg, args[1], time.time()), check)

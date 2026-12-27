@@ -25,7 +25,7 @@ FIXTURES = ROOT / "tests/cluster-tools/fixtures/slurm-25.11"
 NOW = 1_800_000_000
 HOUR = 3600
 CFG = {"level": 2, "timeouts": {"1": 600, "2": 1200}, "period_days": 7,
-       "reserved_nodes": 1, "overdue_days": 28, "drain_on_failure": True, "reservation_prefix": "gpu-diag"}  # fmt: skip
+       "reserved_nodes": 1, "overdue_days": 28, "hostengine": "", "program": "dcgmi", "drain_on_failure": True, "reservation_prefix": "gpu-diag"}  # fmt: skip
 
 
 def node(name, state=("IDLE",), gres="gpu:a10:8(S:0-1)", reservation="", **more):
@@ -761,11 +761,6 @@ class Config(unittest.TestCase):
             path = Path(d, "c.json")
             path.write_text(json.dumps(config(d)))
             gd.load_config(path)
-            newer = ("reserved_nodes", "overdue_days")
-            earlier = {k: v for k, v in config(d, budget_seconds=9).items() if k not in newer}
-            path.write_text(json.dumps(earlier))
-            cfg = gd.load_config(path)
-            self.assertEqual((cfg["reserved_nodes"], cfg["overdue_days"]), (0, 28), "reserves none, as then")
             for wrong in (
                 {"level": 3},
                 {"period_days": 0},

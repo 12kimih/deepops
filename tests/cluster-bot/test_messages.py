@@ -71,7 +71,7 @@ def messages():
     )
     yield "projects, none", {"type": "home", "blocks": projects_blocks.home("carol", {}, "/home/shared")}
     yield "new project", projects_blocks.new_form({"home": "/home/shared", "scratch": "/scratch",
-                                                   "scratch_stale_days": 60})  # fmt: skip
+                                                   "scratch_stale_days": 60, "scratch_kept": False})  # fmt: skip
     yield "data notice", data_blocks.notice_dm("/home/shared/data/x", 60, 0)
     texts = {
         "welcome": onboarding.welcome(CONNECT, "/cluster", "alice"),

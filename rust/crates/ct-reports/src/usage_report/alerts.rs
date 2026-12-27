@@ -65,7 +65,7 @@ impl State {
             cancelled: file.map("cancelled"),
             asked: file.map("asked"),
             enforced: file.map("enforced"),
-            begun: begun::of(&file),
+            begun: begun::of(&file, &["key"]),
             file,
         }
     }
@@ -488,18 +488,15 @@ impl Reports<'_> {
         parts.extend(late.iter().filter_map(|(job, record)| {
             let text = |key: &str| record.get(key).text();
             let kind = Alert::of(text("rule"))?;
-            let key = Some(text("key")).filter(|key| !key.is_empty());
             let part = Part {
                 rule: kind.id(),
-                key: key.unwrap_or(job).to_owned(),
+                key: text("key").to_owned(),
                 text: text("said").to_owned(),
                 of: None,
                 job: Some(job.clone()),
             };
-            // As its own run judged it; a record from before that was kept says nothing of it.
-            let is_told = record.find("told").map(Json::truthy);
-            let is_told = is_told.unwrap_or(kind != Alert::UnrunnableJob);
-            Some((text("user"), is_told, part))
+            // As its own run judged it.
+            Some((text("user"), record.get("told").truthy(), part))
         }));
         if !sends {
             parts.clear();

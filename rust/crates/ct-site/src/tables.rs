@@ -6,6 +6,12 @@ use crate::rules::Rule;
 /// Keys of the rules file, with their kinds.
 pub const RULES_KEYS: &[(&str, Kind)] = &[
     ("prometheus_url", Kind::Text),
+    ("warn_fraction", Kind::Number),
+    ("notify_medium", Kind::Text),
+    ("queued", Kind::Map),
+    ("qos_order", Kind::List),
+    ("account_order", Kind::List),
+    ("job_accounts", Kind::List),
 ];
 
 /// Keys of the rules file, with their kinds.
@@ -21,14 +27,8 @@ pub const RULES_OPTIONAL: &[(&str, Kind)] = &[
     ("qos_licenses", Kind::Map),
     ("cpu_job_license", Kind::Text),
     ("ssh", Kind::Map),
-    ("queued", Kind::Map),
     ("person_alerts", Kind::List),
     ("ends_dir", Kind::Text),
-    ("warn_fraction", Kind::Number),
-    ("notify_medium", Kind::Text),
-    ("qos_order", Kind::List),
-    ("account_order", Kind::List),
-    ("job_accounts", Kind::List),
 ];
 
 /// Keys an older rules file may still have.
@@ -245,9 +245,6 @@ pub const MUST_STOP: &str = "금지 (종료 필요)";
 
 /// The Python's `rules.RULE`.
 pub const RULE: &str = "규정:";
-
-/// How full a limit is a warning, for a rules file that does not say.
-pub const NEAR: f64 = 0.9;
 
 /// What a tool that runs only when its rule is on reads.
 pub const MODES: &[&str] = &["enforce", "report"];

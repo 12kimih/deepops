@@ -184,8 +184,8 @@ CONFIG_KEYS = {
 # dates are given, and kept, only while the filesystem is fuller than this fraction (null:
 # off); down_to_fill: to as many units as bring it down to this one (null: above_fill).
 # removed: the record of each run's removals by person ("": none kept). projects_kept:
-# the collaboration folders are walked and measured, never listed nor removed (false, the
-# default of an older config: they are cleaned as a person's directory is).
+# the collaboration folders are walked and measured, never listed nor removed (false: they
+# are cleaned as a person's directory is).
 CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str, "mode": str,
                    "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str,
                    "above_fill": (int, float, type(None)), "down_to_fill": (int, float, type(None)),

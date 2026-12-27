@@ -71,13 +71,10 @@ impl Config {
                     ("slices", Kind::List),
                     ("textfile", Kind::Text),
                     ("state_file", Kind::Text),
-                ],
-                optional: &[
-                    ("scontrol", Kind::Text),
                     ("mounts", Kind::List),
-                    ("mmpmon", Kind::Text),
-                    ("mmdiag", Kind::Text),
+                    ("scontrol", Kind::Text),
                 ],
+                optional: &[("mmpmon", Kind::Text), ("mmdiag", Kind::Text)],
                 retired: &[],
             },
         )?;
@@ -91,7 +88,13 @@ impl Config {
             .ok_or_else(|| Failure::CannotRun(format!("{path}: slices must be cgroup paths")))?;
         let text = |key| config.get(key).text().to_owned();
         let or = |key, usual: &str| config.get(key).as_str().unwrap_or(usual).to_owned();
-        let mounts = config.get("mounts").items().iter();
+        let mounts = config.get("mounts").items().iter().map(|mount| {
+            let path = mount.as_str().filter(|path| path.starts_with('/'));
+            path.map(str::to_owned)
+        });
+        let mounts = mounts.collect::<Option<Vec<String>>>().ok_or_else(|| {
+            Failure::CannotRun(format!("{path}: mounts must be the paths they are on"))
+        })?;
         Ok(Config {
             proc_root: text("proc_root"),
             cgroup_root: text("cgroup_root"),
@@ -99,8 +102,8 @@ impl Config {
             slices,
             textfile: text("textfile"),
             state_file: text("state_file"),
-            scontrol: or("scontrol", "scontrol"),
-            mounts: mounts.map(|mount| mount.text().to_owned()).collect(),
+            scontrol: text("scontrol"),
+            mounts,
             mmpmon: or("mmpmon", scale::MMPMON),
             mmdiag: or("mmdiag", scale::MMDIAG),
         })

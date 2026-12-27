@@ -16,6 +16,7 @@ from fake_slack import FakeDM, stopped_at  # noqa: E402
 from cluster_tools import prom as prom_text  # noqa: E402
 from cluster_tools import ssh_rate  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
+from tool_config import REPORT  # noqa: E402
 
 NOW = 1_800_000_000
 
@@ -37,7 +38,7 @@ def counts(sessions, blocked=(), start=NOW - 5):
     sessions and each of BLOCKED is refused, from START."""
     with tempfile.TemporaryDirectory() as d:
         cfg = {"mode": "refuse", "window_minutes": 10, "warn_sessions": 90, "refuse_sessions": 100,
-               "block_minutes": 10, "block_max_minutes": 60, "exempt_users": [], "state_dir": d,
+               "block_minutes": 10, "block_factor": 1, "block_max_minutes": 60, "repeat_hours": 0, "exempt_users": [], "state_dir": d,
                "textfile": os.path.join(d, "out.prom"), "docs_url": ""}  # fmt: skip
         for login, n in sessions.items():
             state = {"sessions": [NOW - 60 + i * 0.1 for i in range(n)]}
@@ -49,7 +50,7 @@ def counts(sessions, blocked=(), start=NOW - 5):
 
 
 class Run(unittest.TestCase):
-    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
+    CFG = dict(REPORT, prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, ssh_rate=True)  # fmt: skip
 
     def run_ssh(self, text, state, now=NOW, cfg=None):
@@ -98,12 +99,6 @@ class Run(unittest.TestCase):
             self.assertEqual(self.run_ssh(gone, d, cleared), [])
             again = self.run_ssh(later, d, cleared + 300)
             self.assertEqual([p[0] for p in again], ["ULEE"], "a new block after it cleared")
-
-    def test_a_record_of_a_warning_is_forgotten(self):
-        with tempfile.TemporaryDirectory() as d:
-            Path(d, "ssh.json").write_text(json.dumps({"told": {"ssh warn login kim": NOW - 60}}))
-            self.assertEqual(self.run_ssh(counts({"kim": 95}), d), [])
-            self.assertEqual(json.loads(Path(d, "ssh.json").read_text())["told"], {})
 
     def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
         """Told is a DM Slack confirmed. One for a person with no Slack
