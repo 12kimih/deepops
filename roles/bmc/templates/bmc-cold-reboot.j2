@@ -38,6 +38,13 @@ if [ ! -c "$device" ]; then
     mark no-dev
     exit 0
 fi
+# systemd-shutdown runs its hooks side by side, mdadm's own among them, and the power
+# cut below waits for none: an array with external metadata (Intel's IMSM, DDF) is marked
+# clean by a program, not by the kernel, and cut off before that it resyncs at boot. The
+# same wait first (mdadm(8) --wait-clean: other arrays return at once).
+if command -v mdadm >/dev/null 2>&1; then
+    timeout 10 mdadm --wait-clean --scan >/dev/null 2>&1 || log "an md array was not marked clean"
+fi
 # IPMI Set Power Cycle Interval (chassis, 0Bh): the seconds the power stays off.
 ipmi raw 0x00 0x0b {{ '0x%02x' | format(bmc_cold_reboot_off_seconds | int) }} >/dev/null 2>&1 || log "the BMC refused the power cycle interval; it keeps its own"
 mark cycling
@@ -48,5 +55,5 @@ if ! ipmi chassis power cycle; then
 fi
 log "the BMC power-cycles the chassis, off for {{ bmc_cold_reboot_off_seconds }} s"
 # The BMC cuts the power within seconds; the warm reboot waits for it until then: five
-# BMC calls of at most 5 s and this wait stay inside systemd-shutdown's 90 s limit.
+# BMC calls of at most 5 s, mdadm's 10 s and this wait stay inside systemd-shutdown's 90 s limit.
 sleep "${BMC_COLD_REBOOT_WAIT:-45}"

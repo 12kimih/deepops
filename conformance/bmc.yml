@@ -16,6 +16,8 @@ upstreams:
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19), read: 2026-12-06}
+      - {url: "https://www.supermicro.com/en/support/faqs/faq.php?faq=24740", title: Supermicro FAQ 24740 (fan modes; read in the web archive's copy), read: 2026-12-28}
+      - {url: https://www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf, title: "IPMI 2.0 specification, revision 1.1 (6.12, 22.30, 28.9, 31.6; read in the web archive's copy)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c, title: ipmitool source lib/ipmi_lanp.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/ipmishell.c, title: ipmitool source src/ipmishell.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_user.c, title: ipmitool source lib/ipmi_user.c, read: 2026-12-06}
@@ -54,12 +56,11 @@ upstreams:
         code: ["roles/bmc/tasks/power_restore.yml#Set what the BMC does when mains power returns", roles/bmc/defaults/main.yml#bmc_power_restore_policy]
         verdict: conforms
       - id: fan-mode
-        text: Supermicro boards take their fan mode through their own command, netfn 0x30 command 0x45 (0x00 reads, 0x01 <mode> sets; 0 standard, 1 full, 2 optimal, 4 heavy I/O). No document of Supermicro's that names it was found; read on X11 and X12 boards, reading answers one of these modes.
-        source: "observed: raw 0x30 0x45 0x00 answered 01 and 02 on Supermicro X11 and X12 boards (2026-12-23)"
+        text: 'Supermicro''s own answer for the fan mode is its web interface or its tool: "ipmicfg -fan 0 -> this command reduces the fan speed to Standard", 0 Standard, 1 Full, 2 Optimal. The role sends the raw command under it, netfn 0x30 command 0x45 (0x00 reads, 0x01 <mode> sets; 4 is heavy I/O), which no document of Supermicro''s names.'
+        source: https://www.supermicro.com/en/support/faqs/faq.php?faq=24740
         code: ["roles/bmc/tasks/fan_mode.yml#Set the fan mode", roles/bmc/defaults/main.yml#bmc_fan_mode]
-        verdict: open
-        finding: Supermicro publishes no reference of its raw fan mode command
-        until: 2027-03-31
+        verdict: deviates
+        reason: ipmicfg is a download no repository carries, and ipmitool is on the host. The mode numbers are the documented ones, the command answered so on X11 and X12 boards, and the role refuses any board that is not Supermicro's and reads the mode before it sets one.
       - id: user-password
         text: user test <id> <16|20> [<password>] and user set password <id> [<password> [<16|20>]].
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
@@ -88,19 +89,15 @@ upstreams:
         code: ["roles/bmc/tasks/password.yml#Require a BMC password exec passes through unchanged"]
         verdict: conforms
       - id: kcs-password-format
-        text: Setting the password over KCS needs no BMC credentials, and newer BMCs need the 20-byte format; ipmitool(1) documents the <16|20> choice but not which BMCs need which.
-        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        text: '"A session-less connection is unauthenticated ... The System Interface and IPMB are examples" (6.12.1): over KCS no BMC credentials are needed. "For IPMI v2.0, the BMC shall support 20-byte passwords (keys) for all supported user IDs that have configurable passwords"; a password stored as 16 bytes is padded with zeros and is what an IPMI v1.5 session needs (22.30). The role stores 20 bytes, and a site with BMCs of 1.5 sets 16; the test asks in the size it was set in, or it fails.'
+        source: https://www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf
         code: [roles/bmc/defaults/main.yml#bmc_password_format]
-        verdict: open
-        finding: "cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords)"
-        until: 2027-01-05
+        verdict: conforms
       - id: raw-layouts
-        text: The cold reboot hook's raw commands (Add SEL Entry 0x0a 0x44, Set Power Cycle Interval 0x00 0x0b).
-        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        text: Add SEL Entry (storage 0Ah, 44h) takes the 16 bytes of a record, its first two a placeholder for the record ID; record types E0h to FFh are "non-timestamped OEM SEL records", 13 bytes of the sender's own (31.6). Set Power Cycle Interval (chassis 00h, 0Bh) takes one byte, "Power Cycle Interval in seconds. 1-based. 00h = no delay", and "The setting is non-volatile" (28.9). The hook sends these.
+        source: https://www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf
         code: [roles/bmc/templates/bmc-cold-reboot.j2, roles/bmc/defaults/main.yml#bmc_cold_reboot_off_seconds]
-        verdict: open
-        finding: "cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts)"
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: package-name
         kind: other
@@ -146,12 +143,10 @@ upstreams:
         code: ["roles/bmc/templates/bmc-cold-reboot.j2#systemd-shutdown's 90 s limit"]
         verdict: conforms
       - id: parallel-mdadm
-        text: The hook runs in parallel with mdadm.shutdown, so the power cut can land while mdadm --wait-clean waits for an external-metadata (IMSM/DDF) array; matters only where the cold-reboot host has one.
+        text: 'systemd-shutdown runs its hooks side by side, so the power cut could land while mdadm.shutdown waits for an array with external metadata (IMSM, DDF) to be marked clean. The hook waits for the same itself first, at most 10 seconds: mdadm(8) --wait-clean "will return with success if the array uses external metadata and we successfully waited. For native arrays, this returns immediately".'
         source: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
-        code: [roles/bmc/templates/bmc-cold-reboot.j2]
-        verdict: open
-        finding: "cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable)"
-        until: 2027-01-05
+        code: [roles/bmc/templates/bmc-cold-reboot.j2#mdadm --wait-clean --scan]
+        verdict: conforms
     assumptions:
       - id: hook-dir-not-shipped
         kind: path

@@ -219,8 +219,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | alertmanager | Alertmanager | `v0.35.0` | 12 requirements |  |
 | apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
-| bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `fan-mode` (Supermicro publishes no reference of its raw fan mode command, 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
-| bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
+| bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
+| bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | break_glass | pam_exec, pam-auth-update and authselect | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | bubblewrap | bubblewrap (Rocky Linux package) | `rocky-9, rocky-10` | 2 requirements |  |

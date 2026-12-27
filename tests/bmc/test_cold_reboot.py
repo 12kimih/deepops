@@ -56,6 +56,7 @@ class ColdReboot(unittest.TestCase):
                 "ipmitool": f'echo "ipmitool $*" >> {calls}\nexit {ipmitool_status}',
                 "timeout": f'echo "timeout $1" >> {calls}\nshift\nexec "$@"',
                 "sleep": f'echo "sleep $*" >> {calls}',
+                "mdadm": f'echo "mdadm $*" >> {calls}',
             }.items():
                 path = bin_dir / name
                 path.write_text(f"#!/bin/sh\n{body}\n")
@@ -84,6 +85,8 @@ class ColdReboot(unittest.TestCase):
         self.assertEqual(ipmi[2], sel("cycling"))
         self.assertEqual(ipmi[3], "ipmitool -I open chassis power cycle")
         self.assertEqual(calls[-1], "sleep 45")
+        # An md array with external metadata is clean before the power goes.
+        self.assertLess(calls.index("mdadm --wait-clean --scan"), calls.index(ipmi[3]))
 
     def test_the_off_time_is_one_byte_of_seconds(self):
         with tempfile.TemporaryDirectory() as d:
@@ -108,13 +111,14 @@ class ColdReboot(unittest.TestCase):
         self.assertEqual([c for c in calls if c.startswith("ipmitool")][-1], sel("no-answer"))
 
     def test_systemd_shutdown_can_run_it_within_its_hook_timeout(self):
-        # systemd-shutdown kills a hook after 90 s: three BMC calls of at most 10 s and
-        # the wait stay under, and the role installs it executable.
+        # systemd-shutdown kills a hook after 90 s: five BMC calls of at most 5 s, mdadm's
+        # 10 s and the wait stay under, and the role installs it executable.
         with tempfile.TemporaryDirectory() as d:
             text = render(d).read_text()
         self.assertIn("timeout 5 ipmitool", text)
         self.assertIn(":-45}", text)
-        self.assertLess(5 * 5 + 45, 90)
+        self.assertIn("timeout 10 mdadm", text)
+        self.assertLess(5 * 5 + 10 + 45, 90)
         tasks = (ROOT / "roles/bmc/tasks/main.yml").read_text()
         self.assertIn("src: bmc-cold-reboot.j2", tasks)
         self.assertIn('mode: "0755"', tasks)
