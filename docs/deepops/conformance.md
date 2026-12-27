@@ -286,7 +286,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_gpu_plugin | NVIDIA device plugin on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
-| kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other)<br>`selinux-package` (identity KRB-2 c, parked other) |
+| kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other) |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements |  |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 20 requirements |  |
 | lmod | Lmod | `9.5.1` | 22 requirements |  |

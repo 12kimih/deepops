@@ -23,7 +23,7 @@ upstreams:
       - id: role-state
         text: The role is a 2016 Galaxy import (min_ansible_version 1.4, Ubuntu precise to saucy) with no state (present, absent, kept), no component record and no removal path.
         source: "observed: roles/kerberos_client/meta/main.yml and meta/.galaxy_install_info"
-        code: [roles/kerberos_client/meta/main.yml, roles/kerberos_client/tasks/main.yml]
+        code: [roles/kerberos_client/meta/main.yml#min_ansible_version, roles/kerberos_client/tasks/main.yml#Copy the client configuration file, roles/kerberos_client/defaults/main.yml#kerberos_client_realm_name]
         verdict: open
         finding: identity KRB-1
         until: 2027-01-05
@@ -44,12 +44,10 @@ upstreams:
         code: [roles/kerberos_client/vars/main.yml#kerberos_client_ubuntu_pkg]
         verdict: conforms
       - id: selinux-package
-        text: python3-selinux is installed on Ubuntu, where it has no use.
-        source: "observed: roles/kerberos_client/vars/main.yml, Ubuntu 24.04 (AppArmor, not SELinux)"
+        text: SELinux's Python bindings are installed on the RHEL family alone; Ubuntu runs AppArmor and has no use for them.
+        source: 'observed: roles/kerberos_client/vars/main.yml'
         code: [roles/kerberos_client/vars/main.yml#kerberos_client_ubuntu_pkg]
-        verdict: open
-        finding: identity KRB-2 c
-        until: 2027-01-05
+        verdict: conforms
       - id: boolean-syntax
         text: 'A boolean the template renders as True or False is read: MIT compares it without case with y, yes, true, t, 1, on and n, no, false, nil, 0, off (profile_parse_boolean), and refuses any other word.'
         source: "https://raw.githubusercontent.com/krb5/krb5/krb5-1.21.3-final/src/util/profile/prof_get.c"

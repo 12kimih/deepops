@@ -6,7 +6,6 @@ kerberos_client_redhat_pkg:
   - cyrus-sasl-gssapi
 
 kerberos_client_ubuntu_pkg:
-  - python3-selinux
   - krb5-user
   - libsasl2-modules-gssapi-mit
   - libpam-krb5
