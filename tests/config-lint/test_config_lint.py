@@ -158,6 +158,20 @@ class Order(Configs):
             self.order(spec, "AllowQos: low,high_t1,high_t2\n"), ["order: config/group_vars/all.yml:1"]
         )
 
+    def test_one_way_of_counting_a_person_s_cpus(self):
+        """The middle QoS of three counted CPUs, its neighbours the license of CPU-only jobs."""
+        spec = (
+            "qos:\n  low:\n    max_tres_per_user: {license/cpu: 8}\n"
+            "  medium:\n    priority: 9\n    max_tres_per_user: {cpu: 4}\naccounts: {}\n"
+        )
+        marked = "slurm_job_submit_policy:\n  cpu_job_license: cpu\n"
+        self.order(spec, marked)
+        self.assertEqual(cl.check_cpu_caps(), ["cpu-caps: config/files/slurm/accounting.yml:4"])
+        self.order(spec.replace("{cpu: 4}", "{license/cpu: 4}"), marked)
+        self.assertEqual(cl.check_cpu_caps(), [])
+        self.order(spec, 'slurm_job_submit_policy:\n  cpu_job_license: ""\n')
+        self.assertEqual(cl.check_cpu_caps(), [], "no license marks them: cpu is the one way")
+
 
 class ChannelIds(Configs):
     """A channel taken by #name stops working the day it is renamed: a warning, never a

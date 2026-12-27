@@ -67,6 +67,10 @@ order      every list of QoS a config writes (the accounting file's own QoS, pre
            qos, a person's qos, a partition's AllowQos) ascends by their priority, those
            of one priority as the accounting file lists them: the order sq, qos, usage and
            every message have, so Slurm's files and commands show no other.
+cpu-caps   where the submit policy marks each CPU-only job's CPUs with a license
+           (cpu_job_license), every QoS caps a person's CPUs by that license: one way of
+           counting on the whole ladder, and none that counts GPU jobs' CPUs once they
+           may run on the QoS too.
 reach      every role default a config's value reads (through other config values too)
            is loaded wherever the setting is read: each role reading the setting has the
            role defining it among its dependencies, all the way down, or deploy_defaults
@@ -1166,17 +1170,24 @@ def check_cluster_names():
 QOS_LISTS = {"qos", "preempt", "allowqos", "denyqos"}
 
 
+def accounting_files(tree):
+    """(path, spec) of each accounting file of a config's TREE: its accounts and QoS."""
+    for rel in tree.files():
+        if rel.startswith("files/slurm/") and rel.endswith((".yml", ".yaml")):
+            spec = settings.load(tree.text(rel) or "")
+            if isinstance(spec, dict) and "accounts" in spec and isinstance(spec.get("qos"), dict):
+                yield rel, spec
+
+
 def qos_ranks(tree):
     """{QoS: its place} by the accounting file of a config's TREE: by priority, the lowest
     first, then as the file lists them; a partition's own (its QOS=), which no job runs on,
     after them all. {} where the config has none."""
     declared, own = {}, set()
+    for _, spec in accounting_files(tree):
+        declared = spec["qos"]
     for rel in tree.files():
-        if rel.startswith("files/slurm/") and rel.endswith((".yml", ".yaml")):
-            spec = settings.load(tree.text(rel) or "")
-            if isinstance(spec, dict) and "accounts" in spec and isinstance(spec.get("qos"), dict):
-                declared = spec["qos"]
-        elif rel.startswith("group_vars/"):
+        if rel.startswith("group_vars/"):
             own |= set(re.findall(r"(?m)^[ -]*QOS: *(\w+)", tree.text(rel) or ""))
     ranked = plugin_modules.load("plugins/filter/accounts.py").qos_by_priority(declared)
     return {name: place for place, name in enumerate(sorted(ranked, key=lambda name: name in own))}
@@ -1215,6 +1226,24 @@ def check_order():
                     problems.append(
                         found("order", f"{label}/{rel}", number, f"QoS ascend by priority: {want}", private)
                     )
+    return problems
+
+
+CPU_JOB_LICENSE = re.compile(r"(?m)^[^#\n]*\bcpu_job_license: *[\"']?(\w+)")
+
+
+def check_cpu_caps():
+    problems = []
+    for label, tree, private in configs():
+        texts = [tree.text(rel) or "" for rel in tree.files() if rel.startswith("group_vars/")]
+        marked = next((m[1] for m in map(CPU_JOB_LICENSE.search, texts) if m), None)
+        for rel, spec in accounting_files(tree) if marked else ():
+            for name, qos in spec["qos"].items():
+                if "cpu" not in ((qos or {}).get("max_tres_per_user") or {}):
+                    continue
+                number = 1 + (tree.text(rel) or "").split(f"\n  {name}:")[0].count("\n") + 1
+                what = f"QoS {name} caps a person's CPUs by cpu, the others by license/{marked}: write that"
+                problems.append(found("cpu-caps", f"{label}/{rel}", number, what, private))
     return problems
 
 
@@ -1581,6 +1610,7 @@ CHECKS = {
     "machines": check_machines,
     "mapping-keys": check_mapping_keys,
     "order": check_order,
+    "cpu-caps": check_cpu_caps,
     "reach": check_reach,
     "shadow": check_shadow,
     "copies": check_copies,
