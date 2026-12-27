@@ -17,6 +17,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
+import ansible_yaml  # noqa: E402
 from command_launcher import install  # noqa: E402
 
 
@@ -152,6 +153,17 @@ class Lock(Made):
 
 
 class Switch(Made):
+    def test_the_role_names_what_the_tool_says_is_not_on_the_rust(self):
+        play = ansible_yaml.load(ROOT / "roles/cluster_tools_lib/tasks/side.yml")
+        steps = {t["name"]: t for task in play for t in task.get("block", [task])}
+        msg = steps["Say which programs are not on the Rust, and why"]["debug"]["msg"]
+        self.binary("r1")
+        self.deploy(MEASURES, ACTS)
+        named = lambda: ansible_yaml.render(msg, {"cluster_tools_lib_side_status": {"stdout_lines": self.tell("status")[1].splitlines()}})  # fmt: skip # noqa: E731
+        self.assertEqual(named(), [], "all on it")
+        self.tell("back", MEASURES, "it counted wrong")
+        self.assertEqual(named(), [f"{MEASURES}: python  held back by person: it counted wrong"])
+
     def test_a_program_goes_over_and_back_at_its_next_start(self):
         self.assertEqual(self.run_it(MEASURES, "x"), "python first x")
         self.binary("r1")

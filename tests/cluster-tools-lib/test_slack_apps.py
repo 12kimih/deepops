@@ -13,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import ansible_yaml  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 from cluster_tools import slack_apps as sa  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
@@ -178,6 +180,19 @@ class Run(unittest.TestCase):
         _, out, _, _ = self.run_it(fake)
         self.assertEqual(fake.writes(), [])
         self.assertIn("is its manifest.", out)
+
+    def test_the_role_reads_the_tool_s_own_words(self):
+        """roles/slack_defaults tells a change, and what to say of it, by a word of the output."""
+        play = ansible_yaml.load(ROOT / "roles/slack_defaults/tasks/app_manifest.yml")
+        steps = {t["name"]: t for task in play for t in task.get("block", [task])}
+        changed = steps["Keep the cluster's apps as their manifests"]["changed_when"]
+        told = steps["Say what changed in the apps"]["when"]
+        self.declare("grafana_sign_in")
+        for apps, check, expected in (({"A1": OURS}, False, (False, False)), ({"A1": edited()}, True, (False, True)),
+                                      ({"A1": edited()}, False, (True, True))):  # fmt: skip
+            out = self.run_it(FakeSlack(apps, managed={"A1"}), check=check)[1]
+            said = {"_slack_app_run": {"stdout": out, "skipped": False}}
+            self.assertEqual(tuple(ansible_yaml.condition(w, said) for w in (changed, told)), expected, out)
 
     def test_an_app_not_managed_yet_is_connected_then_read_and_updated(self):
         self.declare("grafana_sign_in")
