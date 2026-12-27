@@ -68,12 +68,14 @@ nvidia.com/gpu
 # MIG profiles available on the NVIDIA A100 40GB
 nvidia.com/mig-1g.5gb
 nvidia.com/mig-2g.10gb
+nvidia.com/mig-3g.20gb
 nvidia.com/mig-4g.20gb
 nvidia.com/mig-7g.40gb
 
 # MIG profiles available on the NVIDIA A100 80GB
 nvidia.com/mig-1g.10gb
 nvidia.com/mig-2g.20gb
+nvidia.com/mig-3g.40gb
 nvidia.com/mig-4g.40gb
 nvidia.com/mig-7g.80gb
 ```

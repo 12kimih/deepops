@@ -15,18 +15,20 @@ description: Test Ansible playbooks across Ubuntu versions on target machines
 4. To test another OS version: reprovision targets with the new OS, re-run playbook, verify again
 
 ## Test Matrix
-| Playbook | Inventory groups needed | Test on 24.04 | Test on 22.04 |
-|----------|------------------------|---------------|---------------|
-| k8s-cluster.yml | kube_control_plane, kube_node, etcd | yes | yes |
-| slurm-cluster.yml | slurm-master, slurm-node | yes | yes |
-| ngc-ready-server.yml | (any host group) | yes | yes |
+| Playbook | Inventory groups needed |
+|----------|------------------------|
+| k8s-cluster.yml | kube_control_plane, kube_node, etcd |
+| slurm-cluster.yml | slurm-master, slurm-node |
+| ngc-ready-server.yml | (any host group) |
+
+Each on Ubuntu 24.04 and on every other release its components are offered on (docs/deepops/platforms.md).
 
 ## MAAS Users
 If using MAAS dynamic inventory (`scripts/maas_inventory.py`), the deploy script automates provisioning:
 ```bash
 ./scripts/maas_deploy.sh --status                      # check VM state
 ./scripts/maas_deploy.sh --os noble --profile k8s      # deploy + tag for K8s
-./scripts/maas_deploy.sh --os jammy --profile slurm    # deploy + tag for Slurm
+./scripts/maas_deploy.sh --os resolute --profile slurm # deploy + tag for Slurm
 ./scripts/maas_deploy.sh --profile k8s --tags-only     # re-tag without redeploying
 ./scripts/maas_deploy.sh --release                     # release VMs
 ```

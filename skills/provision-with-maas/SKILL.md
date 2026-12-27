@@ -25,7 +25,7 @@ deployed machine tags into Ansible inventory.
   Commission each target to `Ready`, sync the requested Ubuntu image, and add
   an SSH public key that the operator can use after deployment.
 - The MAAS series follows the controller's Ubuntu release (`maas_series`: 3.8 on
-  26.04, 3.7 on 24.04, 3.5 on 22.04).
+  26.04, 3.7 on 24.04).
 
 ## Procedure
 
@@ -126,7 +126,7 @@ MAAS_MACHINES="node01 node02 node03" \
   ./scripts/maas_deploy.sh --os noble --profile slurm
 ```
 
-Use `--os jammy` for Ubuntu 22.04. The default is `noble`. The script:
+Use `--os resolute` for Ubuntu 26.04. The default is `noble`. The script:
 
 1. Resolves every hostname to a MAAS system ID and stops if any is absent.
 2. Releases deployed machines and waits up to 600 seconds for every machine to

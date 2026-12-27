@@ -1,6 +1,6 @@
 # Monitoring checks
 
-`test_alert_rules.py` runs `alert-rules*.test.yml` (one file per evaluation interval) through `promtool test rules`: synthetic
+`test_alert_rules.py` runs `alert-rules*.test.yml` (`-long` by the hour, the others by the minute) through `promtool test rules`: synthetic
 series against the shipped alert rules in `roles/prometheus/files/rules/`. Each case runs against the
 rule files it reads (its alerts' files, and those recording the series they read, to any depth), and
 one empty case per file loads every rule file. Add a case with
@@ -15,7 +15,7 @@ cd tests/monitoring && python3 -m unittest discover -s . -v
 
 promtool comes from `$PROMTOOL`, else `promtool` on PATH, when it is the version of the
 Prometheus image the role deploys (`prometheus_container`); else it is copied once out of
-that image (docker) into `~/.cache/deepops/image-tools` (`scripts/deepops/image_tool.py`), so the checks use the deployed version (another version's
+that image (docker), beside the clone's git objects (`scripts/deepops/image_tool.py`), so the checks use the deployed version (another version's
 query engine answers differently). Without such a promtool or docker the tests are
 skipped.
 

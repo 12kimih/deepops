@@ -133,20 +133,22 @@ the site's package-trust process before transfer; do not turn off GPG checking.
 
 ### Enterprise Linux/RPM
 
-Configure the target distribution repositories plus EPEL, Docker CE, CUDA,
-`libnvidia-container`, and `nvidia-container-toolkit`. For EL9, download the
+Configure the target distribution repositories plus EPEL, Docker CE, CUDA
+and `nvidia-container-toolkit`. For EL9, download the
 checked-in documentation's complete additional-repository set into the
 top-level repo-ID directories created by `reposync`:
 
 ```bash
 for repo_id in epel docker-ce-stable cuda-rhel9-x86_64 \
-  libnvidia-container nvidia-container-toolkit; do
+  nvidia-container-toolkit; do
   sudo dnf reposync --repoid="${repo_id}" --download-metadata \
     --download-path=/var/repos
 done
 ```
 
-Use `cuda-rhel8-x86_64` instead on EL8. Compare the final IDs and package
+Use `cuda-rhel10-x86_64` instead on EL10. Take `docker-ce-stable` from the repo
+file of the target's own distribution (`linux/rocky` or `linux/rhel` on
+download.docker.com). Compare the final IDs and package
 contents with `/etc/yum.repos.d/` and the enabled workload on a connected
 reference host; distribution repositories remain a separate prerequisite.
 
@@ -199,7 +201,7 @@ reference host; distribution repositories remain a separate prerequisite.
    ```
 
    and set `enroot_release_base_url: "http://package-server/downloads/enroot"`.
-   Enterprise Linux uses `enroot-${v}-${r}.el8.<arch>.rpm` and
+   Enterprise Linux, 9 and 10 alike, uses `enroot-${v}-${r}.el8.<arch>.rpm` and
    `enroot+caps-${v}-${r}.el8.<arch>.rpm` from the same release.
 
    Replace `package-server` with the mirror host.
@@ -210,7 +212,7 @@ reference host; distribution repositories remain a separate prerequisite.
    `package_repos_epel_key` to the mirrored EPEL release package and key.
 
    DCGM needs no separate file mirror: the `nvidia_dcgm` role installs
-   `dcgm_pkg_name` (`datacenter-gpu-manager`) from the CUDA package
+   `dcgm_pkg_name` (`datacenter-gpu-manager-4-cuda<major>`) from the CUDA package
    repository, so it is covered by the CUDA repository mirror below: verify
    the DCGM package is present in the mirrored CUDA repo content.
 
@@ -403,11 +405,12 @@ reference host; distribution repositories remain a separate prerequisite.
    `/path/to/staging`; create the ISO files without elevated privileges:
 
    ```bash
-   genisoimage -o /path/to/staging/packages.iso /var/repos
-   genisoimage -o /path/to/staging/images.iso /tmp/images
-   genisoimage -o /path/to/staging/charts.iso /tmp/charts
-   genisoimage -o /path/to/staging/kubespray-offline.iso /tmp/kubespray-offline
-   genisoimage -o /path/to/staging/keys.iso /var/repos/keys
+   # -R -J keep the long file names; a plain ISO 9660 image cuts them short.
+   genisoimage -R -J -o /path/to/staging/packages.iso /var/repos
+   genisoimage -R -J -o /path/to/staging/images.iso /tmp/images
+   genisoimage -R -J -o /path/to/staging/charts.iso /tmp/charts
+   genisoimage -R -J -o /path/to/staging/kubespray-offline.iso /tmp/kubespray-offline
+   genisoimage -R -J -o /path/to/staging/keys.iso /var/repos/keys
    cp /tmp/deepops-source.tar.gz /path/to/staging/
    cd /path/to/staging
    sha256sum packages.iso images.iso charts.iso kubespray-offline.iso keys.iso \
@@ -491,7 +494,7 @@ sha256sum -c SHA256SUMS
    R=/var/www/html/repos
    pub() { test -d "/var/repos/$1/repodata" && sudo install -d "$2" && sudo cp -a "/var/repos/$1/." "$2/"; }
    pub epel                     "$R/epel"
-   pub docker-ce-stable         "$R/download.docker.com/linux/rhel/9/x86_64/stable"
+   pub docker-ce-stable         "$R/download.docker.com/linux/rocky/9/x86_64/stable"   # rhel for RHEL
    pub nvidia-container-toolkit "$R/nvidia.github.io/libnvidia-container/stable/rpm/x86_64"
    pub cuda-rhel9-x86_64        "$R/developer.download.nvidia.com/compute/cuda/repos/rhel9/x86_64"
    # and the CUDA repository's key files (*.pub) into that last directory
@@ -833,7 +836,7 @@ not claims that this complete procedure was live-tested in an air gap.
   optional NHC, Pyxis, HPC SDK, or monitoring component.
 - **Bare `nvidia-smi` over SSH reports `No devices were found` on a Slurm
   node:** DeepOps may hide GPUs from ordinary SSH sessions. Trust the
-  validator's `srun` job; do not diagnose the driver from the bare SSH result.
+  validator's GPU job; do not diagnose the driver from the bare SSH result.
 - **Slurm validator reports `gpu_job_ok: false`:** inspect its `failures` list.
   If it reports driver errors, follow `skills/diagnose-driver-install/`; if the
   node is down/drained, inspect its Slurm reason before resuming it.

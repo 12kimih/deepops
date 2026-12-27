@@ -20,7 +20,7 @@ explains them).
 | `chrony_service_state` / `_enabled` | `started` / `true` | the service |
 | `chrony_upstream` | three `pool N.pool.ntp.org` lines | chrony.conf source lines |
 | `chrony_serve_hosts` | `[]` | inventory hosts that serve the rest |
-| `chrony_serve_networks` | `cluster_networks` | whom a serving host answers |
+| `chrony_serve_networks` | `cluster_trusted_sources` | whom a serving host answers |
 | `chrony_serve_orphan_stratum` | `10` | stratum served with no upstream left |
 | `chrony_config_logdir` | `/var/log/chrony` | chrony's log directory |
 
