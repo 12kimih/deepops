@@ -57,7 +57,7 @@ from . import (
     commands,
     data_blocks,
     home_blocks,
-    increase_blocks,
+    quota_blocks,
     onboarding,
     projects_blocks,
     reminders,
@@ -70,8 +70,8 @@ from .bans import UnbanFeature, address
 from .data import SERVICE as SHARED_DATA
 from .data import DataFeature, size_of
 from .data import check as data_check
-from .increase import REASON, IncreaseFeature
-from .increase import SERVICE as DISK_INCREASE
+from .quota import REASON, QuotaFeature
+from .quota import SERVICE as QUOTA_INCREASE
 from .prefs import Prefs
 from .projects import ProjectFeature, notify_deployed
 from .remote import Remote
@@ -146,7 +146,7 @@ def refused_token(dms):
     return ""
 
 
-def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=None, *, dms):
+def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=None, *, dms):
     """The app; DMS (messenger(cfg)) sends everything: no handler takes Bolt's own client."""
     from slack_bolt import App  # the venv's; imported here so the logic tests need no Slack
     from slack_bolt.error import BoltUnhandledRequestError
@@ -406,24 +406,24 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if req["user"]:
             submit(slack_id, req)
 
-    # Temporary larger disk limits (cluster_bot.increase): the request, or giving it back.
-    def increase_command(body, respond):
+    # Temporary larger disk limits (cluster_bot.quota): the request, or giving it back.
+    def quota_command(body, respond):
         user = user_of(body["user_id"])
         if not user:
             answer(respond, NOT_IN_ROSTER)
             return
         try:
-            mine, now = increase.of(user)
+            mine, now = quota.of(user)
         except Failed as e:
-            print(f"cluster-bot: increase: the increases could not be read: {e}", file=sys.stderr)
+            print(f"cluster-bot: quota: the increases could not be read: {e}", file=sys.stderr)
             answer(respond, "임시 증량 현황을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
             return
-        fs = increase.filesystem
-        view = increase_blocks.back_form(fs, mine) if mine else increase_blocks.ask_form(fs, now, REASON)
+        fs = quota.filesystem
+        view = quota_blocks.back_form(fs, mine) if mine else quota_blocks.ask_form(fs, now, REASON)
         open_form(body, view)
 
-    @app.view("increase.ask")
-    def increase_ask(ack, body, view):
+    @app.view("quota.ask")
+    def quota_ask(ack, body, view):
         reason = " ".join((view["state"]["values"]["reason"]["v"]["value"] or "").split())
         if not reason:
             ack(response_action="errors", errors={"reason": "사유를 입력하세요"})
@@ -431,14 +431,14 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         ack()
         user = user_of(body["user"]["id"])
         if user:
-            submit(body["user"]["id"], {"kind": "increase", "op": "ask", "user": user, "reason": reason})
+            submit(body["user"]["id"], {"kind": "quota", "op": "ask", "user": user, "reason": reason})
 
-    @app.view("increase.back")
-    def increase_back(ack, body, view):
+    @app.view("quota.back")
+    def quota_back(ack, body, view):
         ack()
         user = user_of(body["user"]["id"])
         if user:
-            submit(body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
+            submit(body["user"]["id"], {"kind": "quota", "op": "back", "user": user})
 
     def help_command(body, respond, before=""):
         footer = home_blocks.help_footer(cfg["help_channel"], cfg.get("admin_group", ""))
@@ -460,7 +460,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         "unban": unban_command,
         "project": project_command,
         "data": data_command,
-        "increase": increase_command,
+        "quota": quota_command,
         "usage": usage_command,
         "help": help_command,
     }
@@ -745,7 +745,7 @@ def main(argv=None):
         return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
 
     kinds = commands.features(cfg)
-    features, join, unban, project, data, increase = {}, None, None, None, None, None
+    features, join, unban, project, data, quota = {}, None, None, None, None, None
     if "unban" in kinds:
         hosts = {name: remote(addr, BANS) for name, addr in cfg["bans"]["hosts"].items()}
         unban = features["unban"] = UnbanFeature(hosts, cfg["command"])
@@ -754,10 +754,10 @@ def main(argv=None):
         data = features["data"] = DataFeature(
             remote(settings["host"], SHARED_DATA), settings["kinds"], settings["root"]
         )
-    if "increase" in kinds:
-        settings = cfg["increase"]
-        increase = features["increase"] = IncreaseFeature(
-            remote(settings["host"], DISK_INCREASE), settings["filesystem"]
+    if "quota" in kinds:
+        settings = cfg["quota"]
+        quota = features["quota"] = QuotaFeature(
+            remote(settings["host"], QUOTA_INCREASE), settings["filesystem"]
         )
     if "join" in kinds:
         from . import github, people_roster  # the roster module the role installs
@@ -775,7 +775,7 @@ def main(argv=None):
                 {**settings, "gid_min": p["gid_min"]},
             )
     engine = Engine(features, cfg["pending"])
-    app = build(cfg, engine, join, unban, project, data, increase, dms=dms)
+    app = build(cfg, engine, join, unban, project, data, quota, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
     events = event_sources(cfg)

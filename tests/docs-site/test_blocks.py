@@ -575,14 +575,14 @@ class Blocks(unittest.TestCase):
     def test_the_temporary_increase_is_said_where_people_can_ask_for_it(self):
         q = {"/home": {"block_hard_bytes": 10 * 2**40, "block_warn_bytes": 9 * 2**40,
                        "inode_hard": 30000000, "inode_warn": 27000000}}  # fmt: skip
-        rule = {"filesystem": "/home", "amount": 5 * 2**40, "places": 5, "guaranteed_days": 30,
+        rule = {"filesystem": "/home", "factor": 1.5, "places": 5, "guaranteed_days": 30,
                 "max_days": 90, "notice_days": 3, "fill": 0.8}  # fmt: skip
         on = dict(DATA, quota=q, policy=dict(DATA["policy"], quota_increase=rule),
                   bot={"command": "/cluster", "subcommands": []}, services=dict(DATA["services"], bot=True))  # fmt: skip
         text = blocks.quota_section(on)
         for part in (
-            "`/cluster increase`",
-            "5 TiB 늘어납니다",
+            "`/cluster quota`",
+            "한도가 1.5배로 늘어납니다",
             "5명까지",
             "30일은 보장되고 최장 90일",
             "80% 이상",

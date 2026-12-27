@@ -5,7 +5,7 @@
     disk-quota CONFIG.json metrics           usage and limits (textfile)
     disk-quota CONFIG.json scan              the folders worth cleaning (textfile, weekly)
     disk-quota CONFIG.json serve             the bot's requests about the temporary
-                                             increases (cluster_tools.disk_increase)
+                                             increases (cluster_tools.quota_increase)
 
 Each step is printed as it is taken (or would be, with --check), one line each. A limit
 that cannot be set is said, and the rest are set all the same: one person's refusal leaves
@@ -95,7 +95,7 @@ drop:
   disk_quota_exception_until_timestamp_seconds{filesystem,user}
 
 With "increase" ({"filesystem", "state", "rule"}) people ask for a temporary larger limit
-on that filesystem themselves, and the rule gives it (cluster_tools.disk_increase): the
+on that filesystem themselves, and the rule gives it (cluster_tools.quota_increase): the
 metrics run does its round and adds what is held to each person's own limit, the files
 with the space. The kernel has it with that run, or at once after the bot's request:
 
@@ -142,7 +142,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, disk_increase, proc, shares, sizes, state, storage_scale
+from . import cleanup, config, quota_increase, proc, shares, sizes, state, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import matching, write_atomic, write_textfile
@@ -210,7 +210,7 @@ LIMIT_KEYS = ("block_hard", "inode_hard")
 FROM = "from"
 # Not a level: a temporary larger limit ({factor, from, until}, Unix times).
 EXCEPTION = "exception"
-# Not a level: what a temporary increase adds (cluster_tools.disk_increase.held).
+# Not a level: what a temporary increase adds (cluster_tools.quota_increase.held).
 INCREASE = "increase"
 LEFT_AS_IS = "not a person, left as it is"
 TIB_KIB = 1024**3
@@ -1058,15 +1058,15 @@ def with_increases(cfg, now):
     settings = cfg.get("increase")
     if not settings:
         return cfg
-    doc = state.read(settings["state"], disk_increase.empty())
-    mount, more = settings["filesystem"], disk_increase.held(doc, now)
+    doc = state.read(settings["state"], quota_increase.empty())
+    mount, more = settings["filesystem"], quota_increase.held(doc, now)
     limits = {user: {**lim, **({INCREASE: more[user]} if user in more else {})}
               for user, lim in cfg["filesystems"][mount].items()}  # fmt: skip
     return {**cfg, "filesystems": {**cfg["filesystems"], mount: limits}}
 
 
 def space(host, cfg, now):
-    """What the increases' filesystem has now, as disk_increase.advance reads it: its size
+    """What the increases' filesystem has now, as quota_increase.advance reads it: its size
     and use, and each person's use and own limit in bytes."""
     mount = cfg["increase"]["filesystem"]
     size, used = host.space(mount)
@@ -1080,15 +1080,15 @@ def space(host, cfg, now):
 def increase_round(host, cfg, now):
     """The increases' round of the metrics run."""
     settings = cfg["increase"]
-    with state.locked(settings["state"], disk_increase.empty(), who="disk-quota") as doc:
-        disk_increase.advance(doc, now, settings["rule"], space(host, cfg, now))
+    with state.locked(settings["state"], quota_increase.empty(), who="disk-quota") as doc:
+        quota_increase.advance(doc, now, settings["rule"], space(host, cfg, now))
 
 
 def serve(host, cfg, original, now):
     """The answer to the bot's request ORIGINAL; what it changed is in the kernel after it."""
     if not cfg.get("increase"):
         raise Error("this host gives no increases (disk_quota_increase)")
-    said = disk_increase.serve(cfg["increase"], original, now, partial(space, host, cfg, now))
+    said = quota_increase.serve(cfg["increase"], original, now, partial(space, host, cfg, now))
     for _, action in due_steps(host, with_increases(cfg, now), now):
         action()
     return said
@@ -1136,7 +1136,7 @@ CONFIG_KEYS = {
 # scan_folders: the directories whose folders are collaboration folders the cluster keeps
 # (the shared space's projects): each one's last use is exported from the scan
 # (cluster_tools.cleanup project_values).
-# increase: the temporary increases people ask for themselves (cluster_tools.disk_increase),
+# increase: the temporary increases people ask for themselves (cluster_tools.quota_increase),
 # {filesystem, state, rule}; {} for none.
 INCREASE_KEYS = {"filesystem": str, "state": str, "rule": dict}
 
@@ -1162,7 +1162,7 @@ def load_config(path):
     """The config roles/disk_quota writes (cluster_tools.config); "-" reads it from stdin."""
     cfg = config.require(path, CONFIG_KEYS)
     if cfg.get("increase"):
-        disk_increase.check(cfg["increase"], INCREASE_KEYS, cfg["filesystems"], path)
+        quota_increase.check(cfg["increase"], INCREASE_KEYS, cfg["filesystems"], path)
     return cfg
 
 

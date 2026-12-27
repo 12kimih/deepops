@@ -53,7 +53,7 @@ the cluster's name, `/<cluster>`; alone, it is the help):
 - `/<cluster> unban`: ask to lift a ban after failed logins
 - `/<cluster> project`: start a collaboration folder
 - `/<cluster> data`: ask for public data stored once for everyone
-- `/<cluster> increase`: ask for a temporary larger disk limit, or give it back
+- `/<cluster> quota`: ask for a temporary larger disk limit, or give it back
 - `/<cluster> usage`: where you stand against every rule, as the usage command shows it
 - `/<cluster> help`: this list
 <!-- END GENERATED: bot-subcommands -->
@@ -383,7 +383,7 @@ What the bot does by itself, on other hosts and in the channels, is not the Sock
 |---|---|---|
 | `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans (`cluster_bot_share_bans`), then keeps the ban list |
 | `cluster-bot-shared-data` | 10 min | tells whose download ended; the shared data's cleanup notices and removals |
-| `cluster-bot-disk-increases` | 5 min | tells who the temporary disk limits' rule started, told an end or ended; keeps their list in the status channel |
+| `cluster-bot-quota-increases` | 5 min | tells who the temporary disk limits' rule started, told an end or ended; keeps their list in the status channel |
 | `cluster-bot-docs-notices` | 15 min | keeps the announcement channel like the docs site's `notices.json` |
 | `cluster-bot-channel-guides` | 15 min | keeps each channel's purpose, topic, canvas and bookmarks like its `channels.json` |
 
@@ -425,7 +425,7 @@ lists the bot's account in `/etc/localusers` (`roles/slurm`, `cluster_bot_access
 |---|---|---|---|
 | `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP, ban IP... |
 | `shared-data` | `roles/shared_space` (while there is a bot) | `cluster-shared-data <config> serve` | the shared data requests' downloads and cleanup |
-| `disk-increase` | `roles/disk_quota` (on `cluster_disk_increase.host`, while there is a bot) | `disk-quota <config> serve` | the temporary larger disk limits: the list, a request, giving one back |
+| `quota-increase` | `roles/disk_quota` (on `cluster_quota_increase.host`, while there is a bot) | `disk-quota <config> serve` | the temporary larger disk limits: the list, a request, giving one back |
 | `scratch-cleanup` | `roles/scratch_space` (while the usage report runs on another host) | `scratch-space-purge <config> serve` | `removed`: the record of the cleanup's last run, for the DM after it |
 
 The same way in serves the cluster's other programs that use a service there
@@ -669,6 +669,6 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
 | `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
 | Database `cluster_bot` | Its state where its host holds the cluster's database server (`is_db_host`): the same documents, a row each in `documents`, reached as the bot's account (unix_socket); the files there are moved in once. With the database on every failover host (`roles/galera`), the host that takes the bot over takes its state too |
-| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-disk-increases.*`, `cluster-bot-docs-notices.*`, `cluster-bot-channel-guides.*` | The rounds that act on other hosts and those that keep the channels, each a oneshot and its timer (`cluster_bot.rounds`) |
+| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-quota-increases.*`, `cluster-bot-docs-notices.*`, `cluster-bot-channel-guides.*` | The rounds that act on other hosts and those that keep the channels, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
 | `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only, and each other client's (`cluster_bot_access_clients`) for its services alone |

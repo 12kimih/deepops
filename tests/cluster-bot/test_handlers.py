@@ -419,7 +419,7 @@ class Handlers(Harness):
 
     def test_a_request_the_cluster_has_not_is_answered_with_those_it_has(self):
         self.engine.features = {"unban": object()}
-        for word in ("join", "leave", "project", "data", "increase"):
+        for word in ("join", "leave", "project", "data", "quota"):
             with self.subTest(word=word):
                 self.respond.reset_mock()
                 body = {"user_id": "UALICE", "trigger_id": "T", "text": word}
@@ -618,11 +618,11 @@ class NobodyTold(Harness):
             },
         }
         shared = mock.Mock(kinds=["datasets"], root="/s")
-        rule = {"amount": 1 << 40, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3}
+        rule = {"factor": 1.5, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3}
         now = {"rule": rule, "running": [], "waiting": []}
-        increase = mock.Mock(of=mock.Mock(return_value=(None, now)), filesystem="/home")
+        quota = mock.Mock(of=mock.Mock(return_value=(None, now)), filesystem="/home")
         self.app = app.build(off, self.engine, self.join, unban=mock.Mock(), project=mock.Mock(), data=shared,
-                             increase=increase, dms=sender.messenger(off))  # fmt: skip
+                             quota=quota, dms=sender.messenger(off))  # fmt: skip
         rows = mock.patch.object(app, "usage_lines", return_value=["row"])  # its rows ask Prometheus
         rows.start()
         self.addCleanup(rows.stop)

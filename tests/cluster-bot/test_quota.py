@@ -1,4 +1,4 @@
-"""The bot's temporary disk limits (cluster_bot.increase): the request goes to the quota
+"""The bot's temporary disk limits (cluster_bot.quota): the request goes to the quota
 host's rule, everyone is told once, and the list keeps the reasons."""
 
 import sys
@@ -9,13 +9,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 for path in ("roles/cluster_bot/files", "roles/cluster_tools_lib/files"):
     sys.path.insert(0, str(ROOT / path))
-from cluster_bot import increase, increase_blocks  # noqa: E402
-from cluster_bot.requests import Engine  # noqa: E402
-from cluster_tools import disk_increase as di  # noqa: E402
+from cluster_bot import quota, quota_blocks  # noqa: E402
+from cluster_bot.requests import Engine, Failed  # noqa: E402
+from cluster_tools import quota_increase as di  # noqa: E402
 from cluster_tools.slack import Error, NotDelivered  # noqa: E402
 
 T, DAY, NOW = 1024**4, 86400, 1_800_000_000
-RULE = {"amount": 5 * T, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3, "fill": 0.8}
+RULE = {"factor": 1.5, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3, "fill": 0.8}
 
 
 class Host:
@@ -27,7 +27,7 @@ class Host:
     def __call__(self, op, *words):
         has = {"size": 100 * T, "used": 20 * T, "people": {}, "limits": {"ann": 10 * T, "bob": 10 * T}}
         if op == "ask":
-            di.ask(self.doc, *words, self.now, RULE)
+            di.ask(self.doc, *words, self.now, has)
         elif op == "back":
             di.give_back(self.doc, *words, self.now)
         elif op == "told":
@@ -36,15 +36,15 @@ class Host:
         return di.listing(self.doc, self.now, RULE, has)
 
 
-class Increase(unittest.TestCase):
+class Quota(unittest.TestCase):
     def setUp(self):
         self.host = Host()
-        self.feature = increase.IncreaseFeature(self.host, "/home")
-        self.engine = Engine({"increase": self.feature}, "/nonexistent/pending.json")
+        self.feature = quota.QuotaFeature(self.host, "/home")
+        self.engine = Engine({"quota": self.feature}, "/nonexistent/pending.json")
         self.seen, self.said, self.cards, self.changes = {}, [], [], []
 
     def ask(self, user, op="ask"):
-        return self.engine.submit({"kind": "increase", "op": op, "user": user, "reason": "a big dataset"})
+        return self.engine.submit({"kind": "quota", "op": op, "user": user, "reason": "a big dataset"})
 
     def round(self, say=None):
         def keep(slack, channel, key, card, thread, record):
@@ -54,9 +54,9 @@ class Increase(unittest.TestCase):
         def append(slack, channel, ts, entry, mark):
             self.changes.append(str(entry))
 
-        with mock.patch.object(increase, "keep", keep), mock.patch.object(increase, "append", append):
+        with mock.patch.object(quota, "keep", keep), mock.patch.object(quota, "append", append):
             say = say or (lambda login, text: self.said.append((login, text)))
-            return increase.round_(self.feature, None, "#status", self.seen, say, self.host.now)
+            return quota.round_(self.feature, None, "#status", self.seen, say, self.host.now)
 
     def test_the_answer_says_it_started_and_no_second_message_follows(self):
         out = self.ask("ann")
@@ -118,6 +118,17 @@ class Increase(unittest.TestCase):
         self.assertEqual(sorted(u for u, _ in self.said), sorted(f"u{n}" for n in range(230)))
         self.assertLessEqual(max(words), di.MOST)
 
+    def test_someone_without_a_limit_is_told_so(self):
+        self.feature.run = lambda op, *words: (
+            self.host("list") if op == "list" else self.fail_with("no limit")
+        )
+        out = self.ask("ann")
+        self.assertEqual(out.status, "refused")
+        self.assertIn("늘릴 개인 한도가 없습니다", out.text)
+
+    def fail_with(self, why):
+        raise Failed(why)
+
     def test_a_second_request_is_refused_and_giving_back_ends_it(self):
         self.ask("ann")
         self.assertEqual(self.ask("ann").status, "refused")
@@ -126,12 +137,10 @@ class Increase(unittest.TestCase):
 
     def test_the_forms_say_the_rule_and_what_a_person_has(self):
         now = self.host("list")
-        self.assertIn(
-            "30일은 보장되고 최장 90일", str(increase_blocks.ask_form("/home", now, increase.REASON))
-        )
+        self.assertIn("30일은 보장되고 최장 90일", str(quota_blocks.ask_form("/home", now, quota.REASON)))
         self.ask("ann")
         mine, _ = self.feature.of("ann")
-        self.assertIn("쓰는 중", str(increase_blocks.back_form("/home", mine)))
+        self.assertIn("쓰는 중", str(quota_blocks.back_form("/home", mine)))
 
     def test_no_list_while_nobody_asked(self):
         self.round()

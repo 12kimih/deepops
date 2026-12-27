@@ -132,7 +132,7 @@ To do: `journalctl -u cluster-bot-bans` on the host says why: Slack out of reach
 
 Evidence: Services, Host up for.
 
-Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed between the banning hosts, their list kept (ban-list, by the bans' round), the shared data's removals due, what the temporary disk limits' rule did told (disk-increases), the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). It tells of a round that keeps failing, and of one whose bot or timer stopped. A deploy drops the figure of a round that runs there no more.
+Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed between the banning hosts, their list kept (ban-list, by the bans' round), the shared data's removals due, what the temporary disk limits' rule did told (quota-increases), the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). It tells of a round that keeps failing, and of one whose bot or timer stopped. A deploy drops the figure of a round that runs there no more.
 
 ## cluster-tools.yml
 

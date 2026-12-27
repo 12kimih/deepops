@@ -355,16 +355,16 @@ class Driven(Sent):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rounds, "data_watch", watch):
             cfg["data"]["seen"] = f"{tmp}/seen.json"
             rounds.data_rounds(dms, types.SimpleNamespace(root="/r"), cfg, {"kim": MEMBER}.get)()
-            cfg["increase"] = {
+            cfg["quota"] = {
                 "host": "h",
                 "filesystem": "/home",
                 "channel": "C0STATUS",
                 "seen": f"{tmp}/i.json",
             }
             cfg["ssh"] = {"key": "", "user": "", "known_hosts": ""}
-            with mock.patch.object(rounds.increase, "round_",
+            with mock.patch.object(rounds.quota, "round_",
                                    lambda feature, dms, channel, seen, say: say("kim", "started") or []):  # fmt: skip
-                rounds.increase_round(cfg, dms)
+                rounds.quota_round(cfg, dms)
         self.assertEqual(made, [False])
         self.assertTrue(self.wire.sent, "the administrators' log is kept")
         self.assertEqual(self.wire.to_people(), [])

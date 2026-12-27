@@ -428,7 +428,7 @@ class Units(unittest.TestCase):
     SITE = {"cluster_bot_state": "present", "slack_bot_token": "xoxb-x", "slack_app_token": "xapp-x",
             "slack_channel_targets": {"status": "C1", "admin": "C2", "help": "", "announce": ""},
             "cluster_bot_connect": {"docs_url": "https://docs.example/"}, "_cluster_bot_ban_hosts": ["n1"],
-            "_cluster_bot_data_hosts": [], "_cluster_bot_increase_hosts": [], "cluster_notify_medium": "none"}  # fmt: skip
+            "_cluster_bot_data_hosts": [], "_cluster_bot_quota_hosts": [], "cluster_notify_medium": "none"}  # fmt: skip
 
     def site(self, name, **values):
         return render(
@@ -454,20 +454,20 @@ class Units(unittest.TestCase):
         source = Path(app.__file__).read_text()
         own = {m.replace(" ", "-") for m in re.findall(r'every\(\w+, "([^"]+)"', source)}
         self.assertEqual(set(self.site("_cluster_bot_rounds_off")),
-                         {"shared-data", "disk-increases", "docs-notices"} | own)  # fmt: skip
+                         {"shared-data", "quota-increases", "docs-notices"} | own)  # fmt: skip
         self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_people=True)))
 
     def test_the_manifest_offers_what_the_config_does(self):
         """_cluster_bot_offers is of the config's own parts, as features() reads them."""
         whole, offers = self.VARS["_cluster_bot_cfg"], self.VARS["_cluster_bot_offers"]
-        some = {"_cluster_bot_data_hosts": ["n1"], "_cluster_bot_increase_hosts": ["n1"], "cluster_bot_github_repo": "a/b",
+        some = {"_cluster_bot_data_hosts": ["n1"], "_cluster_bot_quota_hosts": ["n1"], "cluster_bot_github_repo": "a/b",
                 "_cluster_bot_addresses": {"n1": "a"}, "_cluster_bot_projects": {"root": "/s"}}  # fmt: skip
         none = {"_cluster_bot_ban_hosts": [], "_cluster_bot_addresses": {}, "cluster_bot_github_repo": "",
                 "_cluster_bot_projects": {"root": "/s"}}  # fmt: skip
         for values in (some, none):
             of = lambda vars_, part, key: render(  # noqa: E731
                 vars_[part][key] if key else vars_[part], {**self.VARS, **SITE, **self.SITE, **values})  # fmt: skip
-            keys = {"github": "repo", "projects": None, "bans": "hosts", "data": "host", "increase": "host"}
+            keys = {"github": "repo", "projects": None, "bans": "hosts", "data": "host", "quota": "host"}
             self.assertEqual(set(keys), set(offers))
             made = [{part: ({key: of(v, part, key)} if key else of(v, part, None)) for part, key in keys.items()}
                     for v in (whole, offers)]  # fmt: skip

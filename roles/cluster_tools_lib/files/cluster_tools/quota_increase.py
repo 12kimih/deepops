@@ -1,16 +1,17 @@
-"""disk_increase: a person's temporary larger disk limit, asked for and given by rule.
+"""quota_increase: a person's temporary larger disk limit, asked for and given by rule.
 
-    from cluster_tools import disk_increase
-    disk_increase.ask(doc, user, reason, now, rule) a request; refused with Refused
-    disk_increase.give_back(doc, user, now)         the person ends theirs, or withdraws it
-    disk_increase.advance(doc, now, rule, disk)     one round: what starts, is told to end, ends
-    disk_increase.held(doc, now)                    what the quota tool adds to each limit
-    disk_increase.serve(settings, request, now, disk)   the bot's request, and a round
+    from cluster_tools import quota_increase
+    quota_increase.ask(doc, user, reason, now, disk) a request; refused with Refused
+    quota_increase.give_back(doc, user, now)         the person ends theirs, or withdraws it
+    quota_increase.advance(doc, now, rule, disk)     one round: what starts, is told to end, ends
+    quota_increase.held(doc, now)                    what the quota tool adds to each limit
+    quota_increase.serve(settings, request, now, disk)   the bot's request, and a round
 
 cluster_tools.disk_quota does the rounds, sets the limits and serves the bot's requests
 (ARITY); this module holds the rule alone and touches no filesystem.
 
-RULE is the site's (roles/disk_quota disk_quota_increase): amount (bytes added), places (how
+RULE is the site's (roles/disk_quota disk_quota_increase): factor (times a person's own
+limit, as an administrator's exception is written: cluster_tools.disk_quota), places (how
 many people hold one at once), guaranteed_days (nobody is asked to give it back before),
 max_days, notice_days (an increase ends so many days after its person is told) and fill
 (the share of the filesystem increases may take it to). DISK is what the filesystem has
@@ -44,12 +45,16 @@ from .exits import CannotRun
 DAY = 86400
 YEAR = 365 * DAY
 RULE_KEYS = {
-    "amount": int, "places": int, "guaranteed_days": int, "max_days": int, "notice_days": int,
+    "factor": (int, float), "places": int, "guaranteed_days": int, "max_days": int, "notice_days": int,
     "fill": (int, float),
 }  # fmt: skip
 # Why an increase ends, as its record says it.
 MAX, HANDOVER, FULL, RETURNED, LEFT = "max", "handover", "full", "returned", "left"
 STARTED, ENDING, ENDED, WAITING = "started", "ending", "ended", "waiting"
+
+
+# Refused's word for someone with no limit of their own there: a share of none is none.
+NO_LIMIT = "no limit"
 
 
 class Refused(CannotRun):
@@ -71,10 +76,10 @@ def check(settings, keys, filesystems, where):
     rule = settings["rule"]
     if settings["filesystem"] not in filesystems:
         raise ConfigError(f"{where}: increase: {settings['filesystem']} has no limits to raise")
-    if not (0 < rule["fill"] <= 1 and rule["amount"] > 0 and rule["places"] > 0
+    if not (0 < rule["fill"] <= 1 and rule["factor"] > 1 and rule["places"] > 0
             and 0 < rule["notice_days"] < rule["guaranteed_days"] < rule["max_days"]):  # fmt: skip
         raise ConfigError(
-            f"{where}: increase: needs 0 < fill <= 1 and notice_days < guaranteed_days < max_days"
+            f"{where}: increase: needs factor > 1, 0 < fill <= 1 and notice_days < guaranteed_days < max_days"
         )
 
 
@@ -114,13 +119,16 @@ def _event(doc, kind, record, now):
         k: record[k] for k in ("user", "amount", "reason", "asked", "started", "ends", "why")}})  # fmt: skip
 
 
-def ask(doc, user, reason, now, rule):
+def ask(doc, user, reason, now, disk):
     """USER's request, waiting from NOW; the round that follows starts it where it may."""
+    if not disk["limits"].get(user):
+        raise Refused(NO_LIMIT)
     if any(r["user"] == user and not r["ended"] for r in doc["increases"]):
         raise Refused("one already")
     if not reason.strip():
         raise Refused("no reason")
-    record = {"user": user, "amount": int(rule["amount"]), "reason": " ".join(reason.split()), "asked": int(now),
+    # What it adds is known once it starts: a share of the person's own limit then.
+    record = {"user": user, "amount": 0, "reason": " ".join(reason.split()), "asked": int(now),
               "started": 0, "ends": 0, "why": "", "ended": 0}  # fmt: skip
     doc["increases"].append(record)
     return record
@@ -143,10 +151,16 @@ def _tell_end(doc, record, why, now, rule):
     _event(doc, ENDING, record, now)
 
 
-def _may_grow(record, disk):
+def _adds(record, disk, rule):
+    """What RECORD adds to its person's own limit: what it was given, or would be now."""
+    own = disk["limits"].get(record["user"], 0)
+    return record["amount"] if record["started"] else int(own * (rule["factor"] - 1))
+
+
+def _may_grow(record, disk, rule):
     """What RECORD's person may still write with the increase."""
     user = record["user"]
-    return max(0, disk["limits"].get(user, 0) + record["amount"] - disk["people"].get(user, 0))
+    return max(0, disk["limits"].get(user, 0) + _adds(record, disk, rule) - disk["people"].get(user, 0))
 
 
 def _over(record, disk):
@@ -164,7 +178,7 @@ def _givers(doc, now, rule):
 def advance(doc, now, rule, disk):
     """DOC after one round at NOW; its new events are in doc["events"]."""
     for r in list(doc["increases"]):
-        if not r["ended"] and r["user"] not in disk["limits"]:  # left: no limit to raise
+        if not r["ended"] and not disk["limits"].get(r["user"]):  # left, or no limit any more
             if r["started"]:
                 r.update(ends=int(now), ended=int(now), why=LEFT)
             else:
@@ -198,10 +212,10 @@ def _start_waiting(doc, now, rule, disk, room):
         staying = [x for x in now_running if not x["ends"]]
 
         def fits(others, r=r):
-            return disk["used"] + sum(_may_grow(x, disk) for x in others) + _may_grow(r, disk) <= room
+            return disk["used"] + sum(_may_grow(x, disk, rule) for x in [*others, r]) <= room
 
         if len(now_running) < rule["places"] and fits(now_running) and disk["used"] < room:
-            r["started"] = int(now)
+            r.update(amount=_adds(r, disk, rule), started=int(now))
             _event(doc, STARTED, r, now)
             continue
         if not r.get("told"):
@@ -251,12 +265,12 @@ def serve(cfg, original, now, disk):
     words = bot_serve.request(original, ARITY)
     rule, path = cfg["rule"], cfg["state"]
     with state.locked(path, empty(), who="disk-quota") as doc:
+        has = disk()
         if words[0] == "ask":
-            ask(doc, words[1], words[2], now, rule)
+            ask(doc, words[1], words[2], now, has)
         elif words[0] == "back":
             give_back(doc, words[1], now)
         elif words[0] == "told":
             told(doc, [int(w) for w in words[1:]])
-        has = disk()
         advance(doc, now, rule, has)
         return listing(doc, now, rule, has)

@@ -104,7 +104,7 @@ groups:
       # Each of the bot's rounds records its last success only when it did all it had
       # to (cluster_bot.rounds): the bans passed between the banning hosts, their list
       # kept (ban-list, by the bans' round), the shared data's removals due, what the
-      # temporary disk limits' rule did told (disk-increases), the channels kept as the docs
+      # temporary disk limits' rule did told (quota-increases), the channels kept as the docs
       # site says, and the Socket Mode bot's own rounds (reminders, account and project
       # notices). It tells of a round that keeps failing, and of one whose bot or timer
       # stopped. A deploy drops the figure of a round that runs there no more.
@@ -124,7 +124,7 @@ groups:
             banned on the others.{{ else if eq $labels.round "ban-list" }}The pinned
             list of banned addresses and its canvas are not kept up to date.{{ else if eq $labels.round "shared-data" }}Unused
             shared data is not removed and nobody is told that a download ended.{{
-            else if eq $labels.round "disk-increases" }}Nobody is told that a temporary
+            else if eq $labels.round "quota-increases" }}Nobody is told that a temporary
             larger disk limit begins or ends.{{
             else if eq $labels.round "channel-guides" }}The channels' guides in Slack
             are not kept up to date.{{ else if eq $labels.round "docs-notices" }}The
@@ -138,6 +138,6 @@ groups:
             cluster-bot`. The usual causes are a host out of reach and a refused key.{{
             end }}
           # evidence: fact('Last success {value:duration} ago');
-          #   units('cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-disk-increases|cluster-bot-docs-notices|cluster-bot-channel-guides');
+          #   units('cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-quota-increases|cluster-bot-docs-notices|cluster-bot-channel-guides');
           #   booted()
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-disk-increases|cluster-bot-docs-notices|cluster-bot-channel-guides)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-quota-increases|cluster-bot-docs-notices|cluster-bot-channel-guides)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

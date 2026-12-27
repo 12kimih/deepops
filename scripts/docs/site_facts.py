@@ -71,7 +71,7 @@ Facts:
             inodes_per_tib), and the most an approved exception gives there
             (exception_bytes: policy's quota_exception, disk_quota_exception_bounds);
             policy's quota_increase is the rule of the ones people ask for themselves
-            (cluster_disk_increase, its amount in bytes), {} where the site gives none
+            (cluster_quota_increase), {} where the site gives none
   dates     the site's announced dates (config schedule.yml), so a page states each
             once: every name's day, YYYY-MM-DD; only date values pass
   times     the names of the schedule that carry an hour, YYYY-MM-DDTHH:MM (a day and
@@ -173,7 +173,6 @@ from deepops_bool import to_bool  # noqa: E402
 from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, pools, ssh_rate, submit_holds  # noqa: E402
-import sizes  # noqa: E402  (plugins/module_utils)
 from cluster_tools import (  # noqa: E402
     cli as tools_cli,
     qos as cluster_qos,
@@ -1443,7 +1442,7 @@ def bot(settings_, on):
     kinds = module.features({
         "github": {"repo": settings_.get("cluster_bot_github_repo")}, "projects": shared_space,
         "bans": {"hosts": "fail2ban" in on}, "data": {"host": shared_space},
-        "increase": {"host": settings_.get("cluster_disk_increase")},
+        "quota": {"host": settings_.get("cluster_quota_increase")},
     })  # fmt: skip
     return {
         "command": settings_.get("cluster_bot_command"),
@@ -1453,9 +1452,9 @@ def bot(settings_, on):
 
 def quota_increase(s):
     """The rule of the temporary larger limits people ask for themselves
-    (cluster_disk_increase) with its amount in bytes, or {}; its host is the site's own."""
-    rule = {k: v for k, v in (s.get("cluster_disk_increase") or {}).items() if k != "host"}
-    return {**rule, "amount": sizes.parse(rule["amount"], "quota")} if rule else {}
+    (cluster_quota_increase), or {}; its host is the site's own."""
+    rule = {k: v for k, v in (s.get("cluster_quota_increase") or {}).items() if k != "host"}
+    return rule
 
 
 def submit_policy(p):

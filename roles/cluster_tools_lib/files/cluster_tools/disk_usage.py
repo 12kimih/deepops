@@ -53,7 +53,7 @@ EXCEPTION = (
     ("from", "disk_quota_exception_from_timestamp_seconds"),
     ("until", "disk_quota_exception_until_timestamp_seconds"),
 )
-# A temporary increase the person asked for (cluster_tools.disk_increase): what it adds,
+# A temporary increase the person asked for (cluster_tools.quota_increase): what it adds,
 # and its end once told.
 INCREASE = (
     ("bytes", "disk_quota_increase_bytes"),

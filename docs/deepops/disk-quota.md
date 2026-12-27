@@ -124,16 +124,16 @@ ended after (`disk_quota_exception_factor`, `disk_quota_exception_from_timestamp
 
 ## Temporary increases people ask for
 
-`cluster_disk_increase` (`roles/deploy_defaults`) lets people ask for a larger limit
-themselves, on one filesystem, with `/<cluster> increase` in Slack. No administrator
-approves: a rule gives it (`cluster_tools.disk_increase`), so everyone is treated alike.
+`cluster_quota_increase` (`roles/deploy_defaults`) lets people ask for a larger limit
+themselves, on one filesystem, with `/<cluster> quota` in Slack. No administrator
+approves: a rule gives it (`cluster_tools.quota_increase`), so everyone is treated alike.
 
 ```yaml
 # group_vars: the host whose quotas limit the filesystem, and the rule
-cluster_disk_increase:
+cluster_quota_increase:
   host: <home server>
   filesystem: /home
-  amount: 5T            # added to the person's own limit, the files in proportion
+  factor: 1.5           # times the person's own limit, space and files alike
   places: 5             # how many hold one at once
   guaranteed_days: 30   # nobody is asked to give theirs back before
   max_days: 90
@@ -153,9 +153,11 @@ cluster_disk_increase:
   than their own limit are told their end, the lowest in priority first, only as many as
   bring it under.
 - One a person, running or waiting. It can be given back at any time.
+- Someone with no limit of their own there has none to raise and is told so. A limit that
+  changes meanwhile is the one that holds after the end.
 
 The quota tool's metrics run does the round (`disk_quota_metrics_interval`) and sets the
-limits; its document, `disk-increases.json` in the state directory, keeps the year the
+limits; its document, `quota-increases.json` in the state directory, keeps the year the
 priority counts. After an end the person's own limit holds again: files stay, and writes
 fail until they are under it.
 

@@ -1,22 +1,22 @@
-"""The Slack forms, answers and list of temporary larger disk limits (cluster_bot.increase):
+"""The Slack forms, answers and list of temporary larger disk limits (cluster_bot.quota):
 the forms and what a person is told in Korean, the list in the status channel in English."""
 
-from cluster_tools import cards, dates, disk_increase, rich  # the cluster's library (PYTHONPATH)
+from cluster_tools import cards, dates, quota_increase, rich  # the cluster's library (PYTHONPATH)
 from cluster_tools.render import size
 from cluster_tools.slack import escape, pages
 
 from .blocks import field
 
-DAY = disk_increase.DAY
+DAY = quota_increase.DAY
 WHY = {
-    disk_increase.MAX: "최대 기간",
-    disk_increase.HANDOVER: "다음 대기자에게 양보",
-    disk_increase.FULL: "스토리지 사용률 기준 초과",
+    quota_increase.MAX: "최대 기간",
+    quota_increase.HANDOVER: "다음 대기자에게 양보",
+    quota_increase.FULL: "스토리지 사용률 기준 초과",
 }
 WHY_EN = {
-    disk_increase.MAX: "longest time reached",
-    disk_increase.HANDOVER: "handed over to the next in line",
-    disk_increase.FULL: "the filesystem is too full",
+    quota_increase.MAX: "longest time reached",
+    quota_increase.HANDOVER: "handed over to the next in line",
+    quota_increase.FULL: "the filesystem is too full",
 }
 
 
@@ -31,17 +31,17 @@ def _view(callback, submit, blocks):
 
 
 def ask_form(filesystem, now, longest):
-    """The request, with the rule NOW (disk_increase.listing) and who has one."""
+    """The request, with the rule NOW (quota_increase.listing) and who has one."""
     rule = now["rule"]
     text = "\n".join([
-        f"- 승인 없이 {filesystem} 한도가 {size(rule['amount'])} 늘어납니다. 동시에 {rule['places']}명까지 쓸 수 있습니다 "
+        f"- 승인 없이 {filesystem} 한도가 {rule['factor']:g}배로 늘어납니다. 동시에 {rule['places']}명까지 쓸 수 있습니다 "
         f"(지금 사용 {len(now['running'])}명, 대기 {len(now['waiting'])}명).",
         f"- 자리나 {filesystem}의 여유가 부족하면 대기했다가 자동으로 시작합니다. 최근 1년 동안 적게 쓴 사람이 먼저입니다.",
         f"- {rule['guaranteed_days']}일은 보장되고 최장 {rule['max_days']}일입니다. "
         f"끝나기 {rule['notice_days']}일 전에 DM으로 알려 드립니다.",
         "- 사유는 현황 채널에 공개됩니다.",
     ])  # fmt: skip
-    return _view("increase.ask", "신청", [
+    return _view("quota.ask", "신청", [
         *rich.blocks(text),
         field("reason", "사유", {"type": "plain_text_input", "max_length": longest}),
     ])  # fmt: skip
@@ -57,7 +57,7 @@ def back_form(filesystem, row):
         text = f"{filesystem} 임시 증량을 쓰는 중입니다 ({dates.day(row['started'])} 시작)."
     kept = (f"반납하면 한도가 바로 {size(row['limit'])}로 돌아갑니다. "
             "그보다 많이 쓰고 있으면 줄일 때까지 새로 쓸 수 없습니다.")  # fmt: skip
-    return _view("increase.back", "반납", rich.blocks(text + ("\n" + kept if row["started"] else "")))
+    return _view("quota.back", "반납", rich.blocks(text + ("\n" + kept if row["started"] else "")))
 
 
 def started(filesystem, row, rule):
@@ -72,13 +72,13 @@ def waiting(filesystem, place):
 
 
 def event(filesystem, e, now):
-    """What the person of the event E (disk_increase) is told."""
-    if e["kind"] == disk_increase.STARTED:
+    """What the person of the event E (quota_increase) is told."""
+    if e["kind"] == quota_increase.STARTED:
         return started(filesystem, e, now["rule"])
-    if e["kind"] == disk_increase.WAITING:
+    if e["kind"] == quota_increase.WAITING:
         place = next((i for i, r in enumerate(now["waiting"], 1) if r["user"] == e["user"]), 1)
         return waiting(filesystem, place)
-    if e["kind"] == disk_increase.ENDING:
+    if e["kind"] == quota_increase.ENDING:
         return (f"{filesystem} 임시 증량 종료 예정: {dates.minute(e['ends'])} ({WHY.get(e['why'], '반납')}). "
                 f"종료 후 한도 {size(e['limit'])}, 초과분은 정리 전까지 새 쓰기 실패.")  # fmt: skip
     return f"{filesystem} 임시 증량 종료: 한도 {size(e['limit'])}."
@@ -97,9 +97,7 @@ def _line(row, rule):
 def card(filesystem, now):
     """The list: (text, blocks)."""
     rule, name = now["rule"], "Temporary disk limits"
-    facts = (
-        f"{filesystem}, +{size(rule['amount'])} each: {len(now['running'])} of {rule['places']} places in use"
-    )
+    facts = f"{filesystem}, x{rule['factor']:g} each: {len(now['running'])} of {rule['places']} places in use"
     parts = [facts, *(
         cards.sub(label, "\n".join(_line(r, rule) for r in now[key]))
         for label, key in (("In use", "running"), ("Waiting", "waiting")) if now[key]

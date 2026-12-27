@@ -13,9 +13,9 @@ ROUND is one of
                 administrators' ban list (cluster_bot.bans.round_)
   shared-data   the shared data's round: whose download ended, the cleanup's notices
                 and removals (cluster_bot.data.watch)
-  disk-increases
+  quota-increases
                 who the temporary larger disk limits' rule started, told an end or
-                ended is told, and the list kept (cluster_bot.increase.round_)
+                ended is told, and the list kept (cluster_bot.quota.round_)
   docs-notices  the announcement channel made what the docs site's notices.json says
                 (cluster_bot.notices.round_)
   channel-guides
@@ -78,7 +78,7 @@ from cluster_tools.prom import key, parse
 from cluster_tools.site import host_key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
-from . import bans, channels, data_blocks, increase, remove
+from . import bans, channels, data_blocks, quota, remove
 from . import notices as docs_notices
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature
@@ -240,24 +240,22 @@ def data_round(cfg, dms):
         return [f"the shared data could not be listed: {e}"]
 
 
-def increase_round(cfg, dms):
+def quota_round(cfg, dms):
     """The temporary disk limits' round; its failures, one line each."""
-    settings = cfg.get("increase") or {}
+    settings = cfg.get("quota") or {}
     if not settings.get("host"):
         return []
-    feature = increase.IncreaseFeature(
-        remote(cfg, settings["host"], increase.SERVICE), settings["filesystem"]
-    )
+    feature = quota.QuotaFeature(remote(cfg, settings["host"], quota.SERVICE), settings["filesystem"])
     slack_of, told = {u: s for s, u in cfg["members"].items()}.get, tells(cfg)
 
     def say(login, text):
         # Nobody is told (tells), or not linked to Slack: the list still names them.
         if told:
-            dms.dm(slack_of(login) or "", text, kind="disk-increase", login=login)
+            dms.dm(slack_of(login) or "", text, kind="quota-increase", login=login)
 
     try:
         with state.locked(settings["seen"], {}, partial=True) as seen:
-            return increase.round_(feature, dms, settings["channel"], seen, say)
+            return quota.round_(feature, dms, settings["channel"], seen, say)
     except Failed as e:
         return [f"the increases could not be read: {e}"]
 
@@ -300,7 +298,7 @@ def guides_round(cfg, dms):
 ROUNDS = {
     "bans": bans_round,
     "shared-data": data_round,
-    "disk-increases": increase_round,
+    "quota-increases": quota_round,
     "docs-notices": docs_notices_round,
     "channel-guides": guides_round,
 }

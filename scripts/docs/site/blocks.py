@@ -1392,8 +1392,8 @@ def quota_increase(data):
         return ""
     place = _place(rule["filesystem"])
     return (
-        f"- **{place} 임시 증량**: 잠시 더 필요하면 Slack에서 `{bot_['command']} increase`로 신청하세요. "
-        f"사유를 적으면 승인 없이 한도가 {size(rule['amount'])} 늘어납니다.\n"
+        f"- **{place} 임시 증량**: 잠시 더 필요하면 Slack에서 `{bot_['command']} quota`로 신청하세요. "
+        f"사유를 적으면 승인 없이 용량과 파일 수 한도가 {rule['factor']:g}배로 늘어납니다.\n"
         f"    - 동시에 {rule['places']}명까지 쓸 수 있습니다. 자리나 {place}의 여유가 부족하면 대기했다가 자동으로 시작합니다. "
         "최근 1년 동안 적게 쓴 사람이 먼저입니다.\n"
         f"    - {rule['guaranteed_days']}일은 보장되고 최장 {rule['max_days']}일입니다. 그 사이에 대기자가 있거나 "

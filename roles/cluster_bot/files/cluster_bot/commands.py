@@ -56,8 +56,8 @@ SUBCOMMANDS = (
         "ask for public data stored once for everyone",
     ),
     Sub(
-        "increase",
-        "increase",
+        "quota",
+        "quota",
         "스토리지 한도 임시 증량 신청, 반납",
         "ask for a temporary larger disk limit, or give it back",
     ),
@@ -190,7 +190,7 @@ def features(cfg):
         "project": names("github", "repo") and bool(cfg.get("projects")),
         "unban": names("bans", "hosts"),
         "data": names("data", "host"),
-        "increase": names("increase", "host"),
+        "quota": names("quota", "host"),
     }
     return {kind for kind, on in kinds.items() if on}
 

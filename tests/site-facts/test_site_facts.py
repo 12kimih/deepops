@@ -488,12 +488,12 @@ class Cluster(unittest.TestCase):
 
 class Quota(unittest.TestCase):
     def test_the_temporary_increases_rule_is_public_without_its_host(self):
-        text = ("cluster_disk_increase: {host: h1, filesystem: /data, amount: 5T, places: 5, guaranteed_days: 30,"
+        text = ("cluster_quota_increase: {host: h1, filesystem: /data, factor: 1.5, places: 5, guaranteed_days: 30,"
                 " max_days: 90, notice_days: 3, fill: 0.8}\n")  # fmt: skip
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, text, {"h1": 'disk_quota_filesystems: {"/data": {block_hard: 2T}}\n'})
             rule = sf.public(sf.facts(config))["policy"]["quota_increase"]
-        self.assertEqual((rule["filesystem"], rule["amount"]), ("/data", 5 * 2**40))
+        self.assertEqual((rule["filesystem"], rule["factor"]), ("/data", 1.5))
         self.assertNotIn("host", rule)
 
     def test_the_bot_offers_the_requests_it_takes(self):
@@ -506,7 +506,7 @@ class Quota(unittest.TestCase):
         repo = {"cluster_bot_github_repo": "lab/config"}
         self.assertEqual(names(**repo), ["join", "leave", "usage", "help"])
         self.assertIn("project", names("shared_space", **repo))
-        self.assertIn("increase", names(cluster_disk_increase={"amount": "5T"}))
+        self.assertIn("quota", names(cluster_quota_increase={"factor": 1.5}))
 
     def test_limited_filesystems_with_derived_files_and_warnings(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,11 +1,11 @@
 """Temporary larger disk limits as a feature of the request engine (cluster_bot.requests),
 and their round: who is told what, and the list everyone reads.
 
-    feature = IncreaseFeature(Remote(quota host, ..., SERVICE), filesystem)
+    feature = QuotaFeature(Remote(quota host, ..., SERVICE), filesystem)
     round_(feature, slack, channel, seen, say)   one round: its failures
 
-Someone asks (/<cluster> increase: why), and the rule decides alone, no administrator: the
-quota host's service (cluster_tools.disk_increase, offered by roles/disk_quota) starts the
+Someone asks (/<cluster> quota: why), and the rule decides alone, no administrator: the
+quota host's service (cluster_tools.quota_increase, offered by roles/disk_quota) starts the
 increase or lets it wait, tells an end to who must give theirs back, and ends it. The bot
 only passes requests on and tells what the service says happened (its events), each until
 one round told it. req: user, reason, op (ask, back).
@@ -16,21 +16,21 @@ The list in the status channel holds everyone's reason: one message kept up to d
 
 import time
 
-from cluster_tools.disk_increase import MOST  # the cluster's library (PYTHONPATH)
+from cluster_tools.quota_increase import MOST, NO_LIMIT  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import Error, NotDelivered, append, keep  # the cluster's library (PYTHONPATH)
 
-from . import increase_blocks
+from . import quota_blocks
 from .requests import Failed, Feature, Refused
 
 # The quota host's service for the bot (roles/disk_quota offers it by this name).
-SERVICE = "disk-increase"
+SERVICE = "quota-increase"
 # The list's key among the messages the bot keeps, and its changes' under it.
-LIST, CHANGES = "disk-increases", "disk-increase-changes"
+LIST, CHANGES = "quota-increases", "quota-increase-changes"
 # The longest reason the form takes (a line of the list).
 REASON = 200
 
 
-class IncreaseFeature(Feature):
+class QuotaFeature(Feature):
     def __init__(self, run, filesystem):
         self.run, self.filesystem = run, filesystem
 
@@ -52,18 +52,23 @@ class IncreaseFeature(Feature):
         if req["op"] == "back":
             self.run("back", user)
             return f"{self.filesystem} 임시 증량 반납 완료.", {}
-        now = self.run("ask", user, req["reason"])
+        try:
+            now = self.run("ask", user, req["reason"])
+        except Failed as e:
+            if str(e) == NO_LIMIT:
+                raise Refused(f"{self.filesystem}에 늘릴 개인 한도가 없습니다") from None
+            raise
         # The answer to the request tells its own events: no second DM of the round.
         mine = [e for e in now["events"] if e["user"] == user]
         if mine:
             self.run("told", *(e["id"] for e in mine))
         for r in now["running"]:
             if r["user"] == user:
-                return increase_blocks.started(self.filesystem, r, now["rule"]), {}
+                return quota_blocks.started(self.filesystem, r, now["rule"]), {}
         place = next((i for i, r in enumerate(now["waiting"], 1) if r["user"] == user), 0)
         if not place:
             raise Failed(f"the increase of {user} was not recorded")
-        return increase_blocks.waiting(self.filesystem, place), {}
+        return quota_blocks.waiting(self.filesystem, place), {}
 
     def describe(self, req):
         if req["op"] == "back":
@@ -72,8 +77,8 @@ class IncreaseFeature(Feature):
 
     def describe_en(self, req):
         if req["op"] == "back":
-            return f"give back the temporary {self.filesystem} increase"
-        return f"temporary {self.filesystem} increase ({req['reason']})"
+            return f"give back the temporary {self.filesystem} quota"
+        return f"temporary {self.filesystem} quota ({req['reason']})"
 
 
 def _state(row):
@@ -92,7 +97,7 @@ def round_(feature, slack, channel, seen, say, now=None):
         if len(told) == MOST:
             feature.run("told", *told)
             told = []
-        text = increase_blocks.event(feature.filesystem, event, listed)
+        text = quota_blocks.event(feature.filesystem, event, listed)
         try:
             say(event["user"], text)
         except NotDelivered:
@@ -107,12 +112,12 @@ def round_(feature, slack, channel, seen, say, now=None):
         f"{r['user']} {r['asked']}": {**r, "state": _state(r)} for r in listed["running"] + listed["waiting"]
     }
     before = seen.get("rows", {})
-    changes = increase_blocks.changes(before, rows)
+    changes = quota_blocks.changes(before, rows)
     if not rows and not seen.get("list"):
         return failures  # nobody ever asked: no list of nothing
     try:
         seen["list"] = keep(
-            slack, channel, LIST, increase_blocks.card(feature.filesystem, listed), None, seen.get("list")
+            slack, channel, LIST, quota_blocks.card(feature.filesystem, listed), None, seen.get("list")
         )
         if changes:
             append(slack, seen["list"]["channel"], seen["list"]["ts"], changes, f"{CHANGES} {int(now)}")

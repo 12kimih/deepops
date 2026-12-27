@@ -1,4 +1,4 @@
-"""cluster_tools.disk_increase: who gets a temporary larger limit, when it starts and ends."""
+"""cluster_tools.quota_increase: who gets a temporary larger limit, when it starts and ends."""
 
 import json
 import os
@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import config, disk_increase as di  # noqa: E402
+from cluster_tools import config, quota_increase as di  # noqa: E402
 from cluster_tools import disk_quota as dq  # noqa: E402
 
 T = 1024**4
 DAY = 86400
 NOW = 1_800_000_000
-RULE = {"amount": 5 * T, "places": 2, "guaranteed_days": 30, "max_days": 90, "notice_days": 3, "fill": 0.8}
+RULE = {"factor": 1.5, "places": 2, "guaranteed_days": 30, "max_days": 90, "notice_days": 3, "fill": 0.8}
 
 
 def disk(used, people=None, size=100, limit=10):
@@ -32,7 +32,7 @@ class Rounds(unittest.TestCase):
         self.doc = di.empty()
 
     def ask(self, user, day=0):
-        di.ask(self.doc, user, "a dataset", NOW + day * DAY, RULE)
+        di.ask(self.doc, user, "a dataset", NOW + day * DAY, disk(0, {user: 0}))
 
     def round(self, day, d):
         """The kinds of the events of a round on DAY: [(kind, user)]."""
@@ -53,12 +53,35 @@ class Rounds(unittest.TestCase):
         self.assertEqual(self.round(90, disk(20)), [(di.ENDED, "ann")])
         self.assertEqual(self.held(90), [])
 
+    def test_it_is_a_share_of_the_persons_own_limit_when_it_starts(self):
+        self.ask("ann")
+        self.round(0, disk(20, limit=16))
+        self.assertEqual(di.held(self.doc, NOW), {"ann": {"bytes": 8 * T, "ends": 0}})
+        self.round(1, disk(20))
+        self.assertEqual(di.held(self.doc, NOW + DAY)["ann"]["bytes"], 8 * T, "what was given stays")
+
+    def test_someone_without_a_limit_has_none_to_raise(self):
+        for none in ({}, {"ann": 0}):
+            with self.subTest(limits=none), self.assertRaisesRegex(di.Refused, di.NO_LIMIT):
+                di.ask(self.doc, "ann", "a dataset", NOW, {**disk(20), "limits": none})
+        self.ask("ann")
+        self.round(0, disk(20))
+        self.round(1, disk(20, limit=0))
+        self.assertEqual(self.held(1), [], "the limit was lifted while it was raised")
+
+    def test_a_limit_changed_meanwhile_is_the_one_it_returns_to(self):
+        """The increase holds what it adds, never the limit it was added to."""
+        self.ask("ann")
+        self.round(0, disk(20))
+        self.assertEqual(di.listing(self.doc, NOW, RULE, disk(20, limit=12))["running"][0]["limit"], 12 * T)
+        self.assertNotIn("limit", self.doc["increases"][0])
+
     def test_one_a_person_and_a_reason(self):
         self.ask("ann")
         with self.assertRaises(di.Refused):
             self.ask("ann")
         with self.assertRaises(di.Refused):
-            di.ask(self.doc, "bob", "  ", NOW, RULE)
+            di.ask(self.doc, "bob", "  ", NOW, disk(0))
 
     def test_it_starts_only_while_all_that_may_be_written_fits(self):
         # 63 used and 15 allowed of which 12.7 used: 2.3 more, and ann's own 15.
@@ -157,7 +180,7 @@ class Quota(unittest.TestCase):
             "warn_fraction": 0.9, "inodes_per_tib": 1000, "increase": self.settings,
         }  # fmt: skip
 
-    def test_the_limit_grows_by_the_amount_and_the_files_with_it(self):
+    def test_the_limit_grows_by_the_increase_and_the_files_with_it(self):
         di.serve(self.settings, "ask ann 'a dataset'", NOW, lambda: disk(20))
         cfg = dq.with_increases(self.cfg, NOW)
         want = dq.wanted(cfg["filesystems"]["/home"], cfg, NOW)

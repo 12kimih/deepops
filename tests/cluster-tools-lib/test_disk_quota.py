@@ -1021,11 +1021,11 @@ class Accounting(unittest.TestCase):
 
 
 class Increases(unittest.TestCase):
-    """The temporary increases (cluster_tools.disk_increase) as the tool sets them."""
+    """The temporary increases (cluster_tools.quota_increase) as the tool sets them."""
 
     def test_the_bots_request_is_in_the_kernel_at_once_and_giving_back_too(self):
         with tempfile.TemporaryDirectory() as scratch:
-            rule = {"amount": 10 * 1024**3, "places": 5, "guaranteed_days": 30, "max_days": 90,
+            rule = {"factor": 1.5, "places": 5, "guaranteed_days": 30, "max_days": 90,
                     "notice_days": 3, "fill": 0.8}  # fmt: skip
             cfg = {**CFG, "increase": {"filesystem": "/", "state": f"{scratch}/i.json", "rule": rule}}
             host = FakeHost(quota_file=True, on=True, csv=f"alice,ok,ok,{GB},0,{20 * GB},,10,0,500000,\n")
@@ -1039,7 +1039,7 @@ class Increases(unittest.TestCase):
             self.assertEqual(limits(), [["setquota", "-u", "alice", "0", str(30 * GB), "0", "750000", "/"]])
             values = dq.measure(host, dq.with_increases(cfg, NOW), NOW)[0]
             self.assertEqual(
-                values[prom.key("disk_quota_increase_bytes", filesystem="/", user="alice")], rule["amount"]
+                values[prom.key("disk_quota_increase_bytes", filesystem="/", user="alice")], 10 * 1024**3
             )
             host.csv = f"alice,ok,ok,{GB},0,{30 * GB},,10,0,750000,\n"
             dq.serve(host, cfg, "back alice", NOW + 60)
