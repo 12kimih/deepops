@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -199,6 +201,36 @@ class Importers(unittest.TestCase):
         self.assertIn("The package before it is live again and its services run.", self.said)
         self.assertEqual(os.readlink(self.live), before)
         self.assertTrue(self.up())
+
+    def test_a_run_after_a_cut_one_finds_the_way_back(self):
+        """The run cut after its switch leaves the new release live, its note, and the service down:
+        the next run left it so, on a release that never ran."""
+        self.start()
+        before = os.path.dirname(os.readlink(self.live))
+        self.assertTrue(self.move(), self.said)
+        note = self.lib / "came-from"
+        self.assertFalse(note.exists(), "the switch ended")
+        self.assertNotEqual(os.path.dirname(os.readlink(self.live)), before)
+        note.write_text(f"{before}\n")  # as the cut run leaves them: the note, the service down
+        self.stop()
+        (self.dir / "start.py").write_text(
+            "import time, pathlib, cluster_bot.remove as r\n"
+            "time.sleep(1)\nassert 'log_title' in pathlib.Path(r.__file__).read_text()\ntime.sleep(600)\n"
+        )
+        self.assertFalse(self.move(), self.said)
+        self.assertIn("The package before it is live again and its services run.", self.said)
+        self.assertEqual(os.path.dirname(os.readlink(self.live)), before)
+        self.assertFalse(note.exists(), "the way back ended")
+        self.assertTrue(self.up())
+
+    def test_the_way_back_is_noted_before_the_switch(self):
+        names = [
+            t["name"]
+            for t in yaml.safe_load((ROOT / "roles/cluster_tools_lib/tasks/release.yml").read_text())
+        ]
+        order = ["Note it until the services are up", "Make the release the live package",
+                 "Bring each service still running an older package onto this one", "Note that the switch ended"]  # fmt: skip
+        self.assertEqual([n for n in names if n in order], order)
 
     def test_a_program_that_cannot_start_from_the_release_stops_it_before_the_switch(self):
         self.start()

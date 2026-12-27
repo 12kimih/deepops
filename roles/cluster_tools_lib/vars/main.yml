@@ -69,6 +69,8 @@ cluster_tools_lib_config_validate: >-
 # switches them, kept beside them; the controller's built archives, named by content.
 _cluster_tools_lib_releases: "{{ cluster_tools_lib_dir }}/releases"
 _cluster_tools_lib_release_tool: "{{ cluster_tools_lib_dir }}/release.py"
+# The release that was live before a switch whose services are not known to be up yet.
+_cluster_tools_lib_came_from: "{{ cluster_tools_lib_dir }}/came-from"
 # The release this run publishes; in a run that publishes none (--tags leaving the role
 # out), the live package (LIVE -> RELEASE/cluster_tools, the same layout): the site-end
 # checks run whatever the tags, against what the tools run on.

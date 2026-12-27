@@ -135,6 +135,32 @@
     get_checksum: false
   register: cluster_tools_lib_live
 
+# The release to go back to: the live one before this run's switch, or the one before the
+# switch of a run that was cut before its services were up (the note below). Without the note
+# the next run took the release it found live for one that had run, and had nothing to go
+# back to where its services did not stay up.
+- name: Read which release a switch that did not end came from
+  ansible.builtin.slurp:
+    src: "{{ _cluster_tools_lib_came_from }}"
+  register: cluster_tools_lib_unended
+  failed_when: false  # none: the last switch ended
+
+- name: Settle which release to go back to
+  ansible.builtin.set_fact:
+    cluster_tools_lib_before: "{{ '' if _before == _cluster_tools_lib_release_dir else _before }}"
+  vars:
+    _before: >-
+      {{ (cluster_tools_lib_unended.content | b64decode | trim) if cluster_tools_lib_unended.content is defined
+         else (cluster_tools_lib_live.stat.lnk_target | default('')) | dirname }}
+
+- name: Note it until the services are up
+  ansible.builtin.copy:
+    content: "{{ cluster_tools_lib_before }}\n"
+    dest: "{{ _cluster_tools_lib_came_from }}"
+    mode: "0644"
+  changed_when: false  # gone by the end of the run
+  when: cluster_tools_lib_before | length > 0
+
 # A bot installed before its program was in the release has a copy of its own, first on
 # its path: from here it follows the live package (files/release.py, adopt).
 - name: Let the bot's own copy of its program follow the live package
@@ -144,14 +170,13 @@
     unless: [sh, -c, 'test -L "$1" || ! test -d "$1"', sh, "{{ _cluster_tools_lib_bot_copy }}"]
   when: cluster_tools_lib_live.stat.exists
 
-# KEEP is the release the live path held, kept for a rollback; the first switch replaces
-# the package's earlier real directory, so there is none.
+# KEEP is the release to go back to; the first switch replaces the package's earlier real
+# directory, so there is none.
 - name: Make the release the live package
   change_command:
     argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", switch,
            "{{ cluster_tools_lib_dir }}/cluster_tools", "{{ _cluster_tools_lib_release_dir }}",
-           "{{ (cluster_tools_lib_live.stat.lnk_target | default('')) | dirname | basename }}"]
-  register: cluster_tools_lib_switched
+           "{{ cluster_tools_lib_before | basename }}"]
   when: >-
     not (cluster_tools_lib_live.stat.islnk | default(false))
     or cluster_tools_lib_live.stat.lnk_target != _cluster_tools_lib_release_dir ~ '/cluster_tools'
@@ -186,12 +211,21 @@
   check_mode: false  # read-only
   when: cluster_tools_lib_consumer_states is not skipped
 
+# After a switch that did not end, one that is down counts too: a run cut in the restarts
+# leaves a service failed or between two attempts, and only one that is active can be older
+# than the live package. Any other time a service is down for a reason of its own.
 # Restarted and watched: one that does not stay up puts the release before this one back,
 # with which it ran, and fails the play. Nothing else of the play has run yet.
 - name: Bring each service still running an older package onto this one
   vars:
-    _before: "{{ (cluster_tools_lib_live.stat.lnk_target | default('')) | dirname }}"
-    _stale: "{{ cluster_tools_lib_stale.stdout_lines | default([]) | reject('in', cluster_tools_lib_not_yet) | list }}"
+    # systemctl shows a unit's properties in its own order, Id before ActiveState.
+    _down: >-
+      {{ cluster_tools_lib_consumer_states.stdout | default('')
+         | regex_findall('(?m)^Id=(.+)\n(?:.+\n)*?ActiveState=(?:failed|activating)$')
+         if cluster_tools_lib_unended.content is defined else [] }}
+    _stale: >-
+      {{ (cluster_tools_lib_stale.stdout_lines | default([]) + _down) | unique
+         | reject('in', cluster_tools_lib_not_yet) | list }}
   block:
     - name: Restart each service still running an older cluster_tools package
       change_command:
@@ -201,15 +235,21 @@
     - name: Put the release before this one back
       change_command:
         argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", switch,
-               "{{ cluster_tools_lib_dir }}/cluster_tools", "{{ _before }}", "{{ cluster_tools_lib_release.hash }}"]
-      when: cluster_tools_lib_switched is changed and _before | length > 0
+               "{{ cluster_tools_lib_dir }}/cluster_tools", "{{ cluster_tools_lib_before }}", "{{ cluster_tools_lib_release.hash }}"]
+      when: cluster_tools_lib_before | length > 0
 
     - name: Restart the services on it
       change_command:
         argv: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'restart', _cluster_tools_lib_up_seconds] + _stale }}"
       register: cluster_tools_lib_back
       failed_when: false  # said below
-      when: cluster_tools_lib_switched is changed and _before | length > 0
+      when: cluster_tools_lib_before | length > 0
+
+    - name: Note that the way back ended
+      ansible.builtin.file:
+        path: "{{ _cluster_tools_lib_came_from }}"
+        state: absent
+      changed_when: false
 
     - name: Say which service did not stay up
       ansible.builtin.fail:
@@ -219,5 +259,11 @@
           {{ 'The package before it is live again and '
              ~ ('its services run.' if cluster_tools_lib_back.rc | default(0) == 0
                 else 'a service did not stay up on it either.')
-             if cluster_tools_lib_switched is changed and _before | length > 0
+             if cluster_tools_lib_before | length > 0
              else 'There is no package before it to put back.' }}
+
+- name: Note that the switch ended
+  ansible.builtin.file:
+    path: "{{ _cluster_tools_lib_came_from }}"
+    state: absent
+  changed_when: false

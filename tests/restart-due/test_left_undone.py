@@ -25,6 +25,21 @@ class LeftUndone(unittest.TestCase):
     def runs(self, path, name, **known):
         return condition(named(path, name)[1], {**(named(path, name)[0].get("vars") or {}), **known})
 
+    def test_a_service_a_cut_restart_left_down_is_restarted(self):
+        path = "roles/cluster_tools_lib/tasks/release.yml"
+        wanted = named(path, "Bring each service still running an older package onto this one")[0]["vars"]
+        states = (("up", "active"), ("failed", "failed"), ("again", "activating"), ("off", "inactive"))
+        shown = "\n\n".join(f"Id={u}.service\nActiveState={s}\nActiveEnterTimestamp=@1" for u, s in states)
+        known = {
+            **wanted,
+            "cluster_tools_lib_consumer_states": {"stdout": shown},
+            "cluster_tools_lib_stale": {"stdout_lines": ["old.service"]},
+            "cluster_tools_lib_not_yet": [],
+        }
+        for note, found in (({"content": "eA=="}, ["old.service", "failed.service", "again.service"]),
+                            ({"failed": False}, ["old.service"])):  # fmt: skip
+            self.assertEqual(render(wanted["_stale"], {**known, "cluster_tools_lib_unended": note}), found)
+
     def test_an_export_that_is_missing_is_exported(self):
         path, name = "roles/nfs/tasks/server.yml", "Export what is missing"
         exports = [{"path": "/export/home/"}, {"path": "/export/data"}]
