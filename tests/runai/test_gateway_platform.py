@@ -79,6 +79,7 @@ class PlatformPath(unittest.TestCase):
                             "ansible_python_interpreter": sys.executable,
                             "runai_kubectl": str(HERE / "bin/kubectl"),
                             "helm_bin": str(HERE / "bin/helm"),
+                            "deepops_dir": str(self.state / "deepops"),
                             "runai_work_dir": str(self.state / "work"),
                             "runai_mode": "platform",
                             "runai_platform_exposure": "gateway",
