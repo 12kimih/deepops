@@ -17,7 +17,8 @@
 # Python library docker or requests, which a host whose containers run by systemd units has no
 # reason to hold (a component that went from twenty such hosts could not take its container
 # along, 2026-12-27). No Docker on the host: no container to remove. Docker installed but not
-# answering: stop, the record kept, rather than lose the containers from it.
+# answering: stop, the record kept, rather than lose the containers from it. A node image
+# holds the packages and no daemon runs in it, so it never had a container: nobody is asked.
 - name: List the host's containers
   ansible.builtin.command:
     # 127 where there is no docker, which the module itself gives as 2.
@@ -31,7 +32,7 @@
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
-  when: component_record_orphans.container | length > 0
+  when: component_record_orphans.container | length > 0 and not deepops_image_build | bool
 
 - name: Stop when Docker is installed but does not answer
   ansible.builtin.assert:
@@ -41,7 +42,7 @@
       wanted, but Docker does not answer on {{ inventory_hostname }}:
       {{ component_record_docker.stderr | default('') }}. Bring Docker back and run again.
     quiet: true
-  when: component_record_orphans.container | length > 0
+  when: component_record_orphans.container | length > 0 and not deepops_image_build | bool
 
 # With its anonymous volumes; a named one stays.
 - name: Remove containers

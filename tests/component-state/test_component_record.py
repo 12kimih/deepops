@@ -407,11 +407,14 @@ class UnitOrder(unittest.TestCase):
 class Run(unittest.TestCase):
     """The role itself, on files and directories in a scratch directory."""
 
-    def play(self, action, items, check=False, legacy=None, fails=False):
+    def play(self, action, items, check=False, legacy=None, fails=False, image=False):
         argv = ["ansible-playbook", "-i", "localhost,", str(self.playbook), "-e", json.dumps(
-            {"record": str(self.record), "action": action, "items": items, "legacy": legacy or {}})]  # fmt: skip
+            {"record": str(self.record), "action": action, "items": items, "legacy": legacy or {},
+             "deepops_image_build": image})]  # fmt: skip
+        env = unrecorded.env(ANSIBLE_CALLBACK_RESULT_FORMAT="json")
+        env["PATH"] = f"{self.base}/bin:{env['PATH']}"
         done = subprocess.run(argv + (["--check"] if check else []), cwd=ROOT, capture_output=True, text=True,
-                              env=unrecorded.env(ANSIBLE_CALLBACK_RESULT_FORMAT="json"), timeout=unrecorded.TIMEOUT)  # fmt: skip
+                              env=env, timeout=unrecorded.TIMEOUT)  # fmt: skip
         if fails:
             self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
             self.output = done.stdout + done.stderr
@@ -463,6 +466,21 @@ class Run(unittest.TestCase):
         # A directory named deepops a host never had is no evidence: a preview of the
         # removal on such a host (grafana's dashboards on a node without Grafana) is clean.
         self.assertEqual(self.play("absent", [f"dir:{self.base}/dashboards/deepops"], check=True), 0)
+
+    def test_a_silent_docker_stops_a_host_and_no_node_image(self):
+        # No daemon runs in an image: the container a component let go there was asked for,
+        # and the build of every image stopped at it (2026-12-27).
+        docker = self.base / "bin" / "docker"
+        docker.parent.mkdir()
+        docker.write_text("#!/bin/sh\necho 'failed to connect to the docker API' >&2\nexit 1\n")
+        docker.chmod(0o755)
+        self.play("present", ["container:c"])
+        self.play("absent", [], fails=True)
+        self.assertIn("Docker does not answer", self.output)
+        self.assertIn("container:c", json.loads(self.record.read_text())["items"], "kept for the next run")
+        self.play("absent", [], image=True)
+        self.assertEqual(self.removed["container"], [])
+        self.assertEqual(json.loads(self.record.read_text()), EMPTY)
 
     def test_a_record_that_cannot_be_read_is_named_and_left(self):
         # "Expecting value: line 1 column 1 (char 0); nothing done" named no file.
