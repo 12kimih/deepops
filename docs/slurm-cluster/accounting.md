@@ -62,6 +62,12 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
   `require_gres_totals: true`, a maximum on a typed GPU (`gres/gpu:a100`) needs one on
   `gres/gpu`, at most the sum of the typed ones: a request naming no type counts
   against no typed limit.
+- What a key does depends on `slurm.conf`, and Slurm takes a setting without effect
+  without a word. The run refuses one, with the reason: a limit without `limits` (or
+  `safe`, `all`) in `AccountingStorageEnforce`, a list of QoS that leaves out a declared
+  one without `qos` there, a QoS that preempts without `PreemptType=preempt/qos`, a
+  priority or a share whose `PriorityWeightQOS`, `PriorityWeightAssoc` or
+  `PriorityWeightFairshare` is 0, Slurm's default.
 - `defaults.account` and `defaults.member` state a setting once for every account
   (root aside) and every association; any setting may be defaulted but QoS (and an
   account's description).

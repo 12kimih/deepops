@@ -519,6 +519,51 @@ class Plan(unittest.TestCase):
         self.assertEqual(len(acct.check_tres_limits(s, [])), 2)
         self.assertEqual(acct.check_tres_limits(s, None), [])  # not given: not checked
 
+    def test_a_setting_slurm_conf_leaves_without_effect(self):
+        # Slurm takes each of these without a word and acts on none (accounting.html "Limit
+        # Enforcement": "even if you have limits set, they will not be enforced").
+        weights = {"qos": 1, "fairshare": 1000, "assoc": 1}
+        on = ["associations", "limits", "qos"]
+        s = copy(SPEC)
+        s["accounts"]["a"]["priority"] = 5
+        s["accounts"]["a"]["fairshare"] = 3
+        self.assertEqual(acct.check_effect(s, on, "preempt/qos", weights), [])
+        self.assertEqual(acct.check_effect(s, ["ALL"], "preempt/qos", weights), [])
+        self.assertEqual(acct.check_effect(s, ["safe", "qos"], "preempt/qos", weights), [])
+        self.assertEqual(acct.check_effect(s, None), [])  # not given: not checked
+        errors = acct.check_effect(s, ["associations", "qos"], "preempt/qos", weights)
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(errors[0], "no limits: .* sets .*qos high_a grp_tres")
+        self.assertRegex(
+            acct.check_effect(s, ["limits"], "preempt/qos", weights)[0], "no qos: .* account a qos"
+        )
+        errors = acct.check_effect(s, on, "", weights)
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(errors[0], "PreemptType is not preempt/qos: .* sets qos high_a preempt$")
+        self.assertEqual(len(acct.check_effect(s, on, "preempt/partition_prio", weights)), 1)
+        errors = acct.check_effect(s, on, "preempt/qos", {})
+        self.assertEqual(len(errors), 2)
+        self.assertRegex(" ".join(errors), "PriorityWeightFairshare is 0")
+        self.assertRegex(" ".join(errors), "PriorityWeightAssoc is 0: .* sets account a priority$")
+        # Without preemption the QoS's own order counts by its weight alone.
+        self.assertRegex(" ".join(acct.check_effect(s, on, "", {})), "PriorityWeightQOS is 0")
+
+    def test_an_accounting_file_of_names_alone_needs_nothing(self):
+        spec = {
+            "qos": {"low": {"description": "low"}},
+            "accounts": {"a": {"description": "a", "default_qos": "low"}},
+        }
+        self.assertEqual(acct.check_effect(spec, []), [])
+
+    def test_a_list_of_every_qos_withholds_none(self):
+        spec = {"qos": {"low": {}, "high": {}}, "accounts": {"a": {"qos": ["low", "high"]}}}
+        self.assertEqual(acct.check_effect(spec, []), [])
+        spec["accounts"]["a"]["qos"] = ["low"]
+        self.assertRegex(acct.check_effect(spec, [])[0], "no qos: .* sets account a qos$")
+
+    def test_every_need_has_its_reason(self):
+        self.assertEqual({f.needs for f in spec_utils.FIELDS} - {""}, set(spec_utils.IDLE))
+
     def test_descriptions_compare_without_case(self):
         # sacctmgr stores QoS descriptions lowercased; a capitalised spec is not a change.
         s = copy(SPEC)
@@ -919,7 +964,7 @@ class Database:
         spec = {"qos": {"low": {}, "part": {}}, "accounts": {"root": {"qos": ["low"], "default_qos": "low"}}}
         self.params = {"spec": spec, "cluster": "c1", "sacctmgr": "sacctmgr", "prune": True, "new_qos_only": False,
                        "revoke": [], "priority_weights": {}, "priority_flags": [], "preempted_grace_time": None,
-                       "accounting_storage_tres": None, "preserve_case_user": True, "removal_limit": 0.25,
+                       "accounting_storage_tres": None, "preserve_case_user": True, "enforce": None, "preempt_type": "", "removal_limit": 0.25,
                        "clusters": list(clusters), "retired_clusters": [], "conf_qos": ["part"], **params}  # fmt: skip
 
     def warn(self, text):

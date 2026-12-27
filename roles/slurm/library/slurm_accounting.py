@@ -137,6 +137,18 @@ options:
         sum of its typed limits.
     type: list
     elements: str
+  enforce:
+    description:
+      - AccountingStorageEnforce from slurm.conf. When given, a setting I(spec) makes that
+        slurm.conf leaves without effect fails the run (a limit without C(limits), an
+        association's QoS without C(qos), a QoS that preempts without
+        PreemptType=preempt/qos, a priority or a share whose PriorityWeight is 0).
+    type: list
+    elements: str
+  preempt_type:
+    description: PreemptType from slurm.conf, for I(enforce)'s check.
+    type: str
+    default: ""
   preserve_case_user:
     description:
       - Whether slurmdbd.conf's Parameters has PreserveCaseUser. Without it slurmdbd stores
@@ -535,23 +547,28 @@ def check_qos_tiers(spec, weights, flags):
 
 
 # TRES slurmctld counts without AccountingStorageTRES naming them (slurm.conf(5): "By
-# default Billing, CPU, Energy, Memory, Node, FS/Disk, Pages and VMem are tracked").
+# default Billing, CPU, Energy, Memory, Node, FS/Disk, Pages, Pids, and VMem are tracked").
 # The rest (gres/, license/, bb/, ...) counts only once named there.
-DEFAULT_TRES = {"billing", "cpu", "energy", "mem", "node", "fs/disk", "pages", "vmem"}
+DEFAULT_TRES = {"billing", "cpu", "energy", "mem", "node", "fs/disk", "pages", "pids", "vmem"}
 
 
-def tres_limits(spec):
-    """(who, field key, kind, {TRES: value}) of every TRES map SPEC sets: on its QoS, its
-    accounts and its members' associations."""
+def entities(spec):
+    """(who, what it is, its settings) of every QoS, account and member's association SPEC
+    declares."""
     accounts = desired_accounts(spec)
-    entities = [(f"qos {n}", QOS, q) for n, q in sorted(desired_qos(spec).items())]
-    entities += [(f"account {n}", ASSOC, a) for n, a in sorted(accounts.items())]
-    entities += [
+    out = [(f"qos {n}", QOS, q) for n, q in sorted(desired_qos(spec).items())]
+    out += [(f"account {n}", ASSOC, a) for n, a in sorted(accounts.items())]
+    out += [
         (f"{user}@{account}", ASSOC, a)
         for user, u in sorted(desired_users(spec, accounts, {}).items())
         for account, a in sorted(u["associations"].items())
     ]
-    for who, on, entity in entities:
+    return out
+
+
+def tres_limits(spec):
+    """(who, field key, kind, {TRES: value}) of every TRES map SPEC sets."""
+    for who, on, entity in entities(spec):
         for f in fields(on):
             if f.kind.tres and entity[f.key]:
                 yield who, f.key, f.kind.tres, entity[f.key]
@@ -594,6 +611,42 @@ def check_tres_limits(spec, tracked=None, totals=False):
                     f"limits ({sum(values)}): requests naming no type could pass all of them"
                 )
     return errors
+
+
+def check_effect(spec, enforce, preempt_type="", weights=None):
+    """The errors of what SPEC sets and slurm.conf leaves without effect (Field.needs, IDLE):
+    one line for each reason, with who sets what. ENFORCE is AccountingStorageEnforce,
+    None: not given, not checked. `safe` implies limits, `all` every one of them
+    (slurm.conf(5)); the order of the QoS counts under preempt/qos as well, which takes the
+    jobs of the lowest first (preempt.html "Preemption Design and Operation"). A list of
+    every declared QoS keeps nobody from one, so it needs nothing."""
+    if enforce is None:
+        return []
+    enforce = {e.strip().lower() for e in enforce}
+    weights = {k: int(v or 0) for k, v in (weights or {}).items()}
+    by_qos = (preempt_type or "").strip().lower().removeprefix("preempt/") == "qos"
+    has = {
+        "limits": bool(enforce & {"limits", "safe", "all"}),
+        "qos": bool(enforce & {"qos", "all"}),
+        "preempt": by_qos,
+        "qos_priority": by_qos or bool(weights.get("qos")),
+        "assoc_priority": bool(weights.get("assoc")),
+        "fairshare": bool(weights.get("fairshare")),
+    }
+    every = set(desired_qos(spec))
+    idle = {}
+    for who, on, entity in entities(spec):
+        for f in fields(on):
+            value = entity.get(f.key)
+            if not f.needs or has[f.needs] or value in (None, f.default, (), [], {}):
+                continue
+            if f.needs != "qos" or not every <= set(value):
+                idle.setdefault(f.needs, []).append(f"{who} {f.key}")
+    return [
+        f"{acct_spec.IDLE[need]}, and the accounting file sets {', '.join(who[:5])}"
+        + (f" and {len(who) - 5} more" if len(who) > 5 else "")
+        for need, who in idle.items()
+    ]
 
 
 def check_conf_qos(spec, conf_qos):
@@ -663,6 +716,8 @@ def main():
             "priority_flags": {"type": "list", "elements": "str", "default": []},
             "preempted_grace_time": {"type": "int"},
             "accounting_storage_tres": {"type": "list", "elements": "str"},
+            "enforce": {"type": "list", "elements": "str"},
+            "preempt_type": {"type": "str", "default": ""},
             "preserve_case_user": {"type": "bool", "default": False},
             "removal_limit": {"type": "float", "default": 0.25},
             "clusters": {"type": "list", "elements": "str"},
@@ -689,6 +744,9 @@ def converge(module):
             spec, module.params["accounting_storage_tres"], bool(spec.get("require_gres_totals"))
         )
         errors += check_conf_qos(spec, module.params["conf_qos"])
+        errors += check_effect(
+            spec, module.params["enforce"], module.params["preempt_type"], module.params["priority_weights"]
+        )
         if module.params["prune"]:
             errors += default_qos_problems(spec)
     except ValueError as exc:

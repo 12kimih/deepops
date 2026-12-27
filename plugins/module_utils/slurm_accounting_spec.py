@@ -290,6 +290,7 @@ class Field(NamedTuple):
     on: str  # QOS, ASSOC (an account's and a member's association) or ACCOUNT (its record)
     default: object = None  # what Slurm holds when it is not set (None: no limit)
     keep: bool = False  # left out of the spec: Slurm's value is left alone, not cleared
+    needs: str = "limits"  # what slurm.conf must set for it to act (IDLE's key), "" for nothing
 
 
 QOS, ASSOC, ACCOUNT = "qos", "association", "account"
@@ -305,16 +306,16 @@ QOS, ASSOC, ACCOUNT = "qos", "association", "account"
 # its option parser and its format parser both resolve to the option meant (MinPrioThresh:
 # "MinPrioThreshold" is too long for the QoS parser's "MinPrioThresh").
 FIELDS = (
-    Field("priority", "Priority", "Priority", COUNT, QOS, 0),
-    Field("preempt", "Preempt", "Preempt", NAMES, QOS, ()),
-    Field("preempt_mode", "PreemptMode", "PreemptMode", MODE, QOS, "cluster"),
-    Field("flags", "Flags", "Flags", FLAGS, QOS, ()),
+    Field("priority", "Priority", "Priority", COUNT, QOS, 0, needs="qos_priority"),
+    Field("preempt", "Preempt", "Preempt", NAMES, QOS, (), needs="preempt"),
+    Field("preempt_mode", "PreemptMode", "PreemptMode", MODE, QOS, "cluster", needs="preempt"),
+    Field("flags", "Flags", "Flags", FLAGS, QOS, (), needs=""),
     Field("grp_tres", "GrpTRES", "GrpTRES", TRES, QOS),
     Field("max_tres_per_user", "MaxTRESPU", "MaxTRESPU", TRES, QOS),
     Field("max_wall", "MaxWall", "MaxWall", MINUTES, QOS),
-    Field("usage_factor", "UsageFactor", "UsageFactor", NUMBER, QOS, 1.0),
-    Field("grace_time", "GraceTime", "GraceTime", SECONDS, QOS, 0),
-    Field("preempt_exempt_time", "PreemptExemptTime", "PreemptExemptTime", TIME, QOS),
+    Field("usage_factor", "UsageFactor", "UsageFactor", NUMBER, QOS, 1.0, needs=""),
+    Field("grace_time", "GraceTime", "GraceTime", SECONDS, QOS, 0, needs="preempt"),
+    Field("preempt_exempt_time", "PreemptExemptTime", "PreemptExemptTime", TIME, QOS, needs=""),
     Field("grp_jobs", "GrpJobs", "GrpJobs", COUNT, QOS),
     Field("grp_jobs_accrue", "GrpJobsAccrue", "GrpJobsAccrue", COUNT, QOS),
     Field("grp_submit_jobs", "GrpSubmitJobs", "GrpSubmit", COUNT, QOS),
@@ -334,13 +335,13 @@ FIELDS = (
     Field("max_tres_per_node", "MaxTRESPerNode", "MaxTRESPerNode", TRES, QOS),
     Field("max_tres_run_mins_per_account", "MaxTRESRunMinsPA", "MaxTRESRunMinsPA", TRES, QOS),
     Field("max_tres_run_mins_per_user", "MaxTRESRunMinsPU", "MaxTRESRunMinsPU", TRES, QOS),
-    Field("min_prio_threshold", "MinPrioThresh", "MinPrioThres", COUNT, QOS),
+    Field("min_prio_threshold", "MinPrioThresh", "MinPrioThres", COUNT, QOS, needs=""),
     Field("min_tres_per_job", "MinTRES", "MinTRES", MIN_TRES, QOS),
-    Field("usage_threshold", "UsageThreshold", "UsageThres", NUMBER, QOS),
-    Field("description", "Description", "Descr", TEXT, QOS, keep=True),
-    Field("fairshare", "Fairshare", "Share", SHARES, ASSOC, 1),
-    Field("priority", "Priority", "Priority", COUNT, ASSOC),
-    Field("qos", "QOS", "QOS", NAMES, ASSOC, keep=True),
+    Field("usage_threshold", "UsageThreshold", "UsageThres", NUMBER, QOS, needs=""),
+    Field("description", "Description", "Descr", TEXT, QOS, keep=True, needs=""),
+    Field("fairshare", "Fairshare", "Share", SHARES, ASSOC, 1, needs="fairshare"),
+    Field("priority", "Priority", "Priority", COUNT, ASSOC, needs="assoc_priority"),
+    Field("qos", "QOS", "QOS", NAMES, ASSOC, keep=True, needs="qos"),
     Field("max_submit_jobs", "MaxSubmitJobs", "MaxSubmit", COUNT, ASSOC),
     Field("grp_jobs", "GrpJobs", "GrpJobs", COUNT, ASSOC),
     Field("grp_jobs_accrue", "GrpJobsAccrue", "GrpJobsAccrue", COUNT, ASSOC),
@@ -355,10 +356,23 @@ FIELDS = (
     Field("max_tres_mins_per_job", "MaxTRESMins", "MaxTRESMins", TRES, ASSOC),
     Field("max_tres_per_node", "MaxTRESPerNode", "MaxTRESPerNode", TRES, ASSOC),
     Field("max_wall", "MaxWall", "MaxWall", MINUTES, ASSOC),
-    Field("default_qos", "DefaultQOS", "Def QOS", NAME, ASSOC, keep=True),
-    Field("description", "Description", "Descr", TEXT, ACCOUNT, keep=True),
-    Field("organization", "Organization", "Org", TEXT, ACCOUNT, keep=True),
+    Field("default_qos", "DefaultQOS", "Def QOS", NAME, ASSOC, keep=True, needs=""),
+    Field("description", "Description", "Descr", TEXT, ACCOUNT, keep=True, needs=""),
+    Field("organization", "Organization", "Org", TEXT, ACCOUNT, keep=True, needs=""),
 )
+
+
+# Why a setting whose Field.needs slurm.conf does not have does nothing (accounting.html
+# "Limit Enforcement", qos.html "Configuration", priority_multifactor.html: the default
+# weight of each factor is 0). slurm_accounting refuses a spec that sets one.
+IDLE = {
+    "limits": "AccountingStorageEnforce has no limits: slurmctld holds no job to any limit",
+    "qos": "AccountingStorageEnforce has no qos: anybody may run in every QoS",
+    "preempt": "PreemptType is not preempt/qos: no QoS preempts another",
+    "qos_priority": "PriorityWeightQOS is 0: a job's QoS adds nothing to its priority",
+    "assoc_priority": "PriorityWeightAssoc is 0: an association's priority adds nothing to a job's",
+    "fairshare": "PriorityWeightFairshare is 0: shares add nothing to a job's priority",
+}
 
 
 def fields(on):

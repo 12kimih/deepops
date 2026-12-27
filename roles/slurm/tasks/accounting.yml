@@ -27,6 +27,10 @@
     preserve_case_user: "{{ _slurm_preserve_case_user }}"
     # What slurmctld counts, so a QoS limit on anything else fails the run.
     accounting_storage_tres: "{{ (_slurm_conf_values.accountingstoragetres | default('')).split(',') | select | list }}"
+    # What makes the declaration act: a limit, a QoS or a share slurm.conf leaves without
+    # effect fails the run, where Slurm takes it without a word.
+    enforce: "{{ (_slurm_conf_values.accountingstorageenforce | default('')).split(',') | select | list }}"
+    preempt_type: "{{ _slurm_conf_values.preempttype | default('') }}"
     # A preempted job gets as long to stop as one at its time limit: slurm.conf's
     # KillWait (Slurm's default 30 s when unset), one value for both.
     preempted_grace_time: "{{ _slurm_conf_rendered | slurm_kill_wait }}"
