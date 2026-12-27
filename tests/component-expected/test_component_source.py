@@ -168,6 +168,7 @@ class SharedDefaults(unittest.TestCase):
         component_source.PLATFORMS,
         component_source.RETIRED,
         component_source.PEOPLE,
+        component_source.STATES,
     }
 
     @classmethod
@@ -245,7 +246,7 @@ class SharedDefaults(unittest.TestCase):
             missed += [f"{component}: {n}" for n in sorted(least & ours - moved)]
             # The most it may: also what the roles behind it name, and the playbooks.
             files = {p for r in reached for p in self.closure.role_files(r)} | self.closure.playbooks({role})
-            files |= self.closure.named(files)
+            files |= set(self.closure.named(files))
             most = reads(brought(role), component, {w for p in files for w in self.closure.words(p)})
             moved_for_nothing += [f"{component}: {n}" for n in sorted(moved - most)]
         self.assertEqual(missed, [], "a change of these reaches the component and does not move it")
@@ -399,9 +400,69 @@ class Digest(unittest.TestCase):
                 finally:  # a failed case leaves the next ones their own fixture
                     self.edit(rel, new, old)
 
+    def test_a_filter_moves_who_names_it_and_a_value_its_default_works_out(self):
+        """2026-12-28: 102 components were behind on every host for a function none of them names."""
+        (self.repo / "plugins/filter/used.py").write_text(
+            "def inner(x):\n    return str(x)\n\n\ndef mine(x):\n    return inner(x)\n\n\ndef another(x):\n    return x\n\n\n"
+            "class FilterModule:\n    def filters(self):\n        return {'myfilter': mine, 'another': another}\n"
+        )
+        before = self.digests()
+        self.edit("plugins/filter/used.py", "return x\n", "return x or 1\n")
+        self.assertEqual(self.moved(before, self.digests()), set(), "another function of the file")
+        self.edit("plugins/filter/used.py", "str(x)", "str(x or 2)")
+        self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
+        self.edit("roles/helper/defaults/main.yml", '"{{ helper_inner }}"', '"{{ helper_inner | another }}"')
+        before = self.digests()
+        self.edit("plugins/filter/used.py", "return x or 1\n", "return x or 3\n")
+        self.assertEqual(
+            self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")}, "through a default it reads"
+        )
+
+    def test_a_comment_moves_nobody(self):
+        before = self.digests()
+        self.edit(
+            "roles/app/tasks/main.yml",
+            "- ansible.builtin.include_role:\n    name: helper",
+            "# Why.\n- name: Set up\n  ansible.builtin.include_role:\n    name: helper",
+        )
+        self.edit("roles/app/defaults/main.yml", "app_setting: plain", "app_setting: plain  # as it is")
+        self.edit("roles/helper/tasks/setup.yml", "- ansible", "\n- ansible")
+        self.edit("roles/app/templates/app.conf.j2", "{# roster_unread #}", "{# more words #}")
+        self.edit("playbooks/app.yml", "- hosts", "# For all\n- hosts")
+        self.assertEqual(self.moved(before, self.digests()), set())
+
+    def test_a_state_counts_by_what_it_comes_to_on_the_host(self):
+        """deepops_components is worked out from every group and every component's rules: read by its
+        text, a host more anywhere, or a rule of another component, put all that ask it behind."""
+        managed = self.repo / component_source.MANAGED_FILE
+        managed.parent.mkdir(parents=True, exist_ok=True)
+        rules = (
+            "deepops_component_registry:\n  app:\n    rules: [{switch: true, group: g}]\n"
+            "  other:\n    rules: [{switch: true, group: rest}]\n"
+            'deepops_components: "{{ deepops_component_registry | components_desired(groups, inventory_hostname) }}"\n'
+        )
+        managed.write_text(rules)
+        self.edit(
+            "roles/other/tasks/main.yml",
+            "- ansible",
+            "- ansible.builtin.command: x\n  when: deepops_components.app == 'present'\n- ansible",
+        )
+        git(self.repo, "add", "-A")
+        before = self.digests()
+        managed.write_text(rules.replace("group: rest", "group: all"))
+        self.assertEqual(
+            self.moved(before, self.digests()), set(), "the rule of a component nobody asks about"
+        )
+        managed.write_text(rules.replace("group: g", "group: all"))
+        self.assertEqual(self.moved(before, self.digests()), {("n2", "other")}, "app is present on n2 now")
+
     def test_component_record_has_its_own_digest(self):
         before = self.digests()
-        self.edit("roles/component_record/tasks/main.yml", "record", "record2")
+        self.edit(
+            "roles/component_record/tasks/main.yml",
+            "ansible.builtin.debug:\n    msg: record",
+            "ansible.builtin.command: record",
+        )
         self.assertEqual(
             self.moved(before, self.digests()), {("n1", "component_record"), ("n2", "component_record")}
         )

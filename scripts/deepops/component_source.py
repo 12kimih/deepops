@@ -35,14 +35,19 @@ has its own digest too, recorded by every play that pulls it in whole: its whole
 left out of the roles that pull it in, and only its parts they include with tasks_from
 (a tool's config, a command) count for them. So a package fix is one playbook, not every
 tool's.
-Files are compared by git blob id, so an unrelated commit moves no digest, and a working
-tree with uncommitted changes hashes what is on disk; a config file in YAML by what it
-says, so a comment or the layout moves none (2026-12-09: one comment in people.yml put
-every component of every host behind).
+Files count by what they say to whoever reads them (source_meaning.py): YAML and templates as
+parsed, a filter's file by the functions that are named, a module by its syntax tree, what is put
+on a host by its text. So a comment, a new filter beside another, and an unrelated commit move no
+digest, and a working tree with uncommitted changes hashes what is on disk; a config file in YAML
+the same (2026-12-09: one comment in people.yml put every component of every host behind). A
+component's state (deepops_components) counts by what it comes to on the host.
 
   component_source.py [--config DIR] digest [--hosts H1,H2]
       {host: {component: digest}} as JSON, for the hosts named (default: all), and
       under "component_record" the record's own.
+  component_source.py wide [--from REV]
+      what of this checkout puts ten components or more behind on every host, as land.py
+      says of a change before it lands: a narrower one may do.
 
 What a play records at its end is of_play() (plugins/action/play_sources.py, run by
 component_record's tasks_from sources).
@@ -69,6 +74,7 @@ import deepops_machines  # noqa: E402
 import platforms  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
+import source_meaning  # noqa: E402
 import yaml_load  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +90,7 @@ TASK_INCLUDES = (
 PLAYBOOK_IMPORTS = ("ansible.builtin.import_playbook", "import_playbook")
 SKIP_PARTS = ("molecule",)
 FILTERS, ACTIONS, MODULE_UTILS = "plugins/filter", "plugins/action", "plugins/module_utils"
+CONTROLLERS = "scripts/deepops/"
 # The Python that reads a variable by its name (Ansible's task_vars, settings.py).
 BY_NAME = ("scripts/", "plugins/action/", "plugins/lookup/", "plugins/vars/", "plugins/callback/")
 # A repository path named in a file: a script a task runs, an awk file it ships.
@@ -95,7 +102,8 @@ DIGEST_LENGTH = 16
 # Part of every digest: raised when the digests hosts recorded may be wrong, so that each
 # component is deployed once more. 2: a play recorded a role it had used a part of as
 # deployed whole (2026-12-23).
-RECORDS = 2
+# 3: a file counts by what it says, a filter by the function named (2026-12-28).
+RECORDS = 3
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
 # What a deploy only asks before it changes a host: it stops the deploy or lets it go on and
@@ -125,6 +133,14 @@ PLAY_HOSTS = re.compile(
 )
 OWN_GROUPS = re.compile(r"(?<![\w.'\"])group_names\b")
 REGISTRY = "deepops_component_registry"
+# Each component's state on the host, worked out from the map above, the switches and the whole
+# inventory. It counts by what it comes to there (component_expected.desired) for the components
+# that are asked of it, never by how: a new kind of rule for one component put a hundred others
+# behind on every host, and a host more in any group would have (2026-12-28).
+STATES = "deepops_components"
+STATE_ASKED = re.compile(
+    rf"\b{STATES}\b(?:\.(?P<attribute>\w+)|\[\s*['\"](?P<item>\w+)['\"]\s*\]|\.get\(\s*['\"](?P<got>\w+)['\"])?"
+)
 # Each platform's roles not yet ported there (roles/platforms): a role's play reads only
 # whether its own roles are among them (platform_refusal, components_desired).
 PLATFORMS = "deepops_platforms"
@@ -140,6 +156,9 @@ ROSTER = "roster"  # the role whose digest counts them all (playbooks/roster.yml
 HOLDERS = re.compile(
     r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|holders|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
 )
+# Filters a text of ours names: after a |, or by name to map, select and reject.
+FILTER_NAMED = re.compile(r"\|\s*(\w+)|\b(?:map|select|reject)\(\s*['\"](\w+)['\"]")
+LANDS = "lands"  # how a file is named (Closure.named): put on a host, or run there, by its path
 # The checkout's directories no component is installed from, so no digest reads them.
 UNREAD = ("docs", "tests", "conformance", "skills", ".github")
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
@@ -173,6 +192,13 @@ def _tasks(items):
 def _role_of(rel):
     parts = PurePosixPath(rel).parts
     return parts[1] if len(parts) > 2 and parts[0] == "roles" and parts[1] != "galaxy" else None
+
+
+def wider(a, b):
+    """Of two ways a file is named (Closure.named), what covers both."""
+    if LANDS in (a, b):
+        return LANDS
+    return source_meaning.ALL if source_meaning.ALL in (a, b) else a | b
 
 
 def _wanted(rel):
@@ -288,11 +314,18 @@ class Closure:
             self._texts[rel] = self.tree.text(rel) or ""
         return self._texts[rel]
 
-    def blob_id(self, rel):
-        """REL's blob id, worked out for a file some digest holds (the tree's are 4,000)."""
-        if rel not in self._ids:
-            self._ids[rel] = self.tree.blob_id(rel)
-        return self._ids[rel]
+    def says(self, rel, names=source_meaning.ALL):
+        """The id of what REL says (source_meaning.py) by the NAMES of it that are reached, worked
+        out for a file some digest holds (the tree's are 4,000); its blob's where it LANDS."""
+        if (rel, names) not in self._ids:
+            text = self.text(rel)
+            said = text if names == LANDS else source_meaning.said(rel, text, names, self._document(rel))
+            own = said == text
+            self._ids[rel, names] = self.tree.blob_id(rel) if own else source_meaning.digest(said)[:40]
+        return self._ids[rel, names]
+
+    def _document(self, rel):
+        return self.parsed(rel) if rel.endswith((".yml", ".yaml")) else None
 
     def parsed(self, rel):
         if rel not in self._parsed:
@@ -360,20 +393,17 @@ class Closure:
         """{filter name: its plugin file}, from each file's filters() mapping."""
         out = {}
         for rel in self.files:
-            if not (rel.startswith(FILTERS + "/") and rel.endswith(".py")):
-                continue
-            try:
-                module = ast.parse(self.text(rel))
-            except SyntaxError:
-                continue
-            for node in ast.walk(module):
-                if isinstance(node, ast.FunctionDef) and node.name == "filters":
-                    for sub in ast.walk(node):
-                        if isinstance(sub, ast.Dict):
-                            for key in sub.keys:
-                                if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                                    out[key.value] = rel
+            if rel.startswith(FILTERS + "/") and rel.endswith(".py"):
+                out.update(dict.fromkeys(source_meaning.python(self.text(rel)).table, rel))
         return out
+
+    def filters_named(self, text):
+        """{filter plugin: the names in it that the filters TEXT uses stand on}."""
+        used = {}
+        for m in FILTER_NAMED.finditer(COMMENT.sub("", text)):
+            if (name := m.group(1) or m.group(2)) in self.filters:
+                used.setdefault(self.filters[name], set()).add(name)
+        return {rel: source_meaning.python(self.text(rel)).filters(names) for rel, names in used.items()}
 
     def role_files(self, role):
         return tuple(self._role_files.get(role, ()))
@@ -584,47 +614,70 @@ class Closure:
             )
         return self._people_tagged[role]
 
-    def _direct(self, rel):
-        """The plugins, repository files and sibling modules REL names itself."""
-        if rel in self._direct_refs:
-            return self._direct_refs[rel]
-        text, more = self.text(rel), set()
+    def _direct(self, rel, names):
+        """{the plugins, repository files and sibling modules REL names itself: the names of
+        each that are reached, ALL, or LANDS}; NAMES: how REL itself is named."""
+        if (rel, names) in self._direct_refs:
+            return self._direct_refs[rel, names]
+        text, more = self.text(rel), {}
+
+        def add(path, how):
+            more[path] = wider(more[path], how) if path in more else how
+
         if rel.endswith((".yml", ".yaml", ".j2")) or "/templates/" in rel:
-            for name in re.findall(r"\|\s*(\w+)", text) + re.findall(
-                r"\b(?:map|select|reject)\(\s*['\"](\w+)['\"]", text
-            ):
-                if name in self.filters:
-                    more.add(self.filters[name])
+            for path, reached in self.filters_named(text).items():
+                add(path, reached)
             for name in re.findall(r"(?m)^[\s-]*(\w+)\s*:", text):
                 if name in self.actions:
-                    more.add(f"{ACTIONS}/{name}.py")
+                    add(f"{ACTIONS}/{name}.py", source_meaning.ALL)
         if rel.endswith((".yml", ".yaml", ".j2")):
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", "{#")))
-            more |= {p for p in REPO_PATH.findall(code) if not p.startswith("plugins/callback/")}
+            lands = {p for p in REPO_PATH.findall(code) if not p.startswith("plugins/callback/")}
             for directory in REPO_DIRECTORY.findall(code):
-                more |= {p for p in self.blobs if p.startswith(f"{directory}/")}
+                lands |= {p for p in self.blobs if p.startswith(f"{directory}/")}
             # Another role's files taken by a glob (roles/x/files/y/*.py: a program that is
             # in this role's release).
             for glob in REPO_GLOB.findall(code):
-                more |= {p for p in self.blobs if fnmatch.fnmatchcase(p, glob) and _wanted(p)}
+                lands |= {p for p in self.blobs if fnmatch.fnmatchcase(p, glob) and _wanted(p)}
+            for path in lands:  # a tool of the controller's is run there and lands nowhere
+                add(path, source_meaning.ALL if path.startswith(CONTROLLERS) else LANDS)
         if rel.endswith(".py"):
-            for name in re.findall(r"module_utils[./](\w+)", text):
-                more.add(f"{MODULE_UTILS}/{name}.py")
-            here = PurePosixPath(rel).parent
-            for a, b in re.findall(r"(?m)^\s*(?:from\s+(\w+)\s+import|import\s+(\w+))", text):
-                more.add((here / f"{a or b}.py").as_posix())
-        self._direct_refs[rel] = {p for p in more if p in self.blobs and p != rel and p not in CHECKS}
-        return self._direct_refs[rel]
+            here = PurePosixPath(rel).parent.as_posix()
+            if names == LANDS or not source_meaning.passes(rel):  # what it imports is put beside it
+                for name in re.findall(r"module_utils[./](\w+)", text):
+                    add(f"{MODULE_UTILS}/{name}.py", LANDS)
+                for a, b in re.findall(r"(?m)^\s*(?:from\s+(\w+)\s+import|import\s+(\w+))", text):
+                    add(f"{here}/{a or b}.py", LANDS)
+            else:
+                reached = source_meaning.python(text).reach(names)
+                for name, taken in [
+                    *reached.imports.items(),
+                    *((f[:-3], source_meaning.ALL) for f in reached.files),
+                ]:
+                    for where in dict.fromkeys((MODULE_UTILS, here)):
+                        add(f"{where}/{name}.py", taken)
+        self._direct_refs[rel, names] = {
+            p: how for p, how in more.items() if p in self.blobs and p != rel and p not in CHECKS
+        }
+        return self._direct_refs[rel, names]
 
-    def named(self, files):
-        """The plugins and repository files FILES name, and the modules those import, to
-        any depth."""
-        found, todo = set(), sorted(files)
+    def named(self, files, more=()):
+        """{the plugins and repository files FILES name, and MORE ({file: names}), with the
+        modules those import, to any depth: the names of each that are reached, ALL, or LANDS}."""
+        found, todo = (
+            {},
+            [(rel, source_meaning.ALL) for rel in sorted(files)] + sorted(dict(more).items(), key=str),
+        )
+        for rel, how in dict(more).items():
+            found[rel] = how
         while todo:
-            for path in self._direct(todo.pop()):
-                if path not in found and path not in files:
-                    found.add(path)
-                    todo.append(path)
+            for path, how in self._direct(*todo.pop()).items():
+                if path in files:
+                    continue
+                now = how if path not in found else wider(found[path], how)
+                if path not in found or now != found[path]:
+                    found[path] = now
+                    todo.append((path, now))
         return found
 
     def inert(self, role):
@@ -643,7 +696,7 @@ class Closure:
                 for task in _tasks(self.parsed(rel)):
                     if any(k in task for k in ("block", "rescue", "always")):
                         continue
-                    if not any(k in INERT_MODULES for k in task):
+                    if not any(k in INERT_MODULES or f"{ACTIONS}/{k}.py" in CHECKS for k in task):
                         ok = False
             self._inert[role] = ok and bool(self.role_files(role))
         return self._inert[role]
@@ -720,7 +773,8 @@ class Closure:
         files |= self.playbooks({role})
         if any(not self.role_files(r) for r in roles) and REQUIREMENTS in self.blobs:
             files.add(REQUIREMENTS)  # a Galaxy role: pinned there
-        files |= self.named(files)
+        how = {**dict.fromkeys(files, source_meaning.ALL), **self.named(files)}
+        files = set(how)
         texts = [self.text(p) for p in sorted(files)]
         exprs = [e for p in sorted(files) for e in self.expressions(p)]
         words = set().union(*(self.words(p) for p in sorted(files)))
@@ -745,7 +799,7 @@ class Closure:
             if name in taken:
                 continue
             rel, value = entries[name]
-            if name == RETIRED:
+            if name in (RETIRED, STATES):  # STATES: by their value on the host (Sources.digest)
                 continue
             if name == REGISTRY and isinstance(value, dict):
                 value = {k: v for k, v in value.items() if k in quoted}
@@ -778,7 +832,13 @@ class Closure:
                 names.add(more)
                 if more in entries:
                     todo.append(more)
-        lines = [f"{p} {self.blob_id(p)}" for p in sorted(files)]
+        # The filters those values use: what a default comes to is worked out by them.
+        by_values = self.filters_named(
+            "\n".join(t for _, value in taken.values() for t in settings.templates(value))
+        )
+        for rel, names_of in self.named((), by_values).items():
+            how[rel] = wider(how[rel], names_of) if rel in how else names_of
+        lines = [f"{p} {self.says(p, how[p])}" for p in sorted(how)]
         # What the code names of a collection, a module's or a filter's full name
         # (ansible.posix.mount), brings its version: a bump put nothing behind (2026-12-26).
         said = COMMENT.sub("", code)
@@ -850,6 +910,18 @@ def inventory_reads(texts):
     return every, frozenset(named), own, frozenset(member)
 
 
+def states_asked(texts):
+    """The components whose state (STATES) TEXTS (expressions) ask for by name, None where one
+    asks for more than that: every one's."""
+    names = set()
+    for text in texts:
+        for m in STATE_ASKED.finditer(text):
+            if (name := m.group("attribute") or m.group("item") or m.group("got")) in (None, "get", "items"):
+                return None
+            names.add(name)
+    return names
+
+
 config_files = settings.config_files
 
 
@@ -884,16 +956,19 @@ _HASHED = object()  # a setting a host leaves at a default its files already cou
 
 
 class Sources:
-    """Each component's digest per host, for one deepops tree and one config."""
+    """Each component's digest per host, for one deepops tree and one config. STATES: what
+    component_expected.desired() gives for them, where the caller has it."""
 
-    def __init__(self, tree, config, owner_map):
+    def __init__(self, tree, config, owner_map, states=None):
         self.closure = Closure(tree)
+        if states is not None:
+            self.states = states
         self.config, self.owner_map = config, owner_map
         self.components = recorded(tree)
         self.components[RECORD] = RECORD
         self._code = {}
         self._config_blobs = {}
-        self._config_files = {}
+        self._config_files, self._parsed = {}, {}
         self._resolved = {}
         self._owner_roles = {n: o.roles for n, o in owner_map.items()}
         # The settings only the config sets (no role's default): a role reads them with a
@@ -908,7 +983,9 @@ class Sources:
             roles, lines, names, texts, exprs, words = self.closure.code(component, role)
             # the settings it reads: every one its own role owns, and of the roles it
             # pulls in, those its code names
-            owned = {n for n, r in self._owner_roles.items() if role in r or (r & roles and n in names)}
+            owned = {n for n, r in self._owner_roles.items() if role in r or (r & roles and n in names)} - {
+                STATES
+            }
             # and those of roles it never runs that its code reads (words(): not a comment,
             # a task's name or a program's prose, which put every component behind at
             # each change of the roster): their defaults never reach it, only a config
@@ -924,6 +1001,7 @@ class Sources:
                 n for text in texts for expr in settings.JINJA.findall(text)
                 if expr.startswith("{{") and re.search(r"\bhostvars\b", expr) for n in IDENTIFIER.findall(expr)
             }  # fmt: skip
+            outside -= {STATES}
             self._code[component] = (
                 lines,
                 owned | outside,
@@ -932,8 +1010,24 @@ class Sources:
                 config_files(texts),
                 inventory_reads(exprs),
                 roles_read(exprs),
+                states_asked(exprs),
             )
         return self._code[component]
+
+    @functools.cached_property
+    def states(self):
+        """{host: {component: its state there}} (component_expected.desired)."""
+        import component_expected  # it reads this file's closure
+
+        return component_expected.desired(self.closure.tree, self.config, self.owner_map)
+
+    def states_of(self, host, asked):
+        """What the components ASKED (states_asked()) come to on HOST; one whose state only the
+        host can tell by its entry of the map."""
+        registry = (self.closure.parsed(MANAGED_FILE) or {}).get(REGISTRY) or {}
+        states = self.states.get(host, {})
+        names = registry if asked is None else asked & set(registry)
+        return {n: states.get(n) or _value(registry[n]) for n in sorted(names)}
 
     def holders(self, resolved, roles):
         """The entries of the people holding one of ROLES, or None where the site gives
@@ -941,8 +1035,7 @@ class Sources:
         rosters = [
             data[PEOPLE]
             for rel in sorted(self.rosters(resolved))
-            if isinstance(data := settings.load(self.config.tree.text(rel)), dict)
-            and isinstance(data.get(PEOPLE), dict)
+            if isinstance(data := self._config_data(rel), dict) and isinstance(data.get(PEOPLE), dict)
         ]
         if len(rosters) != 1:
             return None
@@ -961,6 +1054,13 @@ class Sources:
                 files |= {f for f in config_files(settings.templates(value)) if f.endswith(YAML_FILES)}
                 todo.extend(settings.names_read(value))
         return {rel for rel in files if self._in_config(rel)}
+
+    def _config_data(self, rel):
+        """The YAML of the config's file REL, parsed once: each host's every reader asks for the
+        roster (7 s of a digest's run, 2026-12-28)."""
+        if rel not in self._parsed:
+            self._parsed[rel] = settings.load(self.config.tree.text(rel))
+        return self._parsed[rel]
 
     def _in_config(self, rel):
         """Whether REL is a file of the config, asked of git once: each host's every
@@ -1018,7 +1118,7 @@ class Sources:
         return out
 
     def digest(self, host, component, resolved=None):
-        lines, owned, _, fleet, paths, reads, roles = self.code(component)
+        lines, owned, _, fleet, paths, reads, roles, asked = self.code(component)
         exprs = []
         resolved = resolved if resolved is not None else self.resolved(host)
         values = {}
@@ -1047,7 +1147,7 @@ class Sources:
             elif (name := todo.pop()) == PEOPLE and name not in followed:
                 people = True
                 continue
-            if name in values or name in followed:
+            if name in values or name in followed or name == STATES:
                 continue
             followed.add(name)
             if name in fleet:
@@ -1068,6 +1168,10 @@ class Sources:
                 paths = paths | config_files(settings.templates(value))
                 exprs += settings.evaluated(value)
                 todo.extend(n for n in settings.names_read(value) if n in resolved and n not in values)
+        more = states_asked(exprs)
+        asked = None if None in (asked, more) else asked | more
+        if asked is None or asked:
+            values[STATES] = self.states_of(host, asked)
         h = hashlib.sha256(f"{RECORDS}\n".encode())
         h.update("\n".join(lines).encode())
         h.update(b"\nconfig\n")
@@ -1229,13 +1333,44 @@ def of_play(config_dir, hosts, images, roles):
     return applied(out, roles, records)
 
 
+# Fewer components than this behind by one file are no news.
+WIDE = 10
+
+
+def behind_by(before, after):
+    """{what decides components: how many of AFTER's (a tree) it puts behind, on every host that has
+    them, for one that recorded what BEFORE's says}, the most first; and how many there are."""
+    was, now = Closure(before), Closure(after)
+    held, moved = recorded(before), {}
+    components = recorded(after)
+    for name, role in components.items():
+        if name in held:
+            for line in set(was.code(name, held[name])[1]) ^ set(now.code(name, role)[1]):
+                moved.setdefault(line.partition(" ")[0], set()).add(name)
+    by_file = {}
+    for what, names in moved.items():
+        by_file.setdefault(what.partition(":")[0], set()).update(names)
+    counts = {rel: len(names) for rel, names in by_file.items()}
+    return dict(sorted(counts.items(), key=lambda c: (-c[1], c[0]))), len(components)
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("--config", default=os.environ.get("DEEPOPS_CONFIG_DIR", str(ROOT / "config")))
     sub = parser.add_subparsers(dest="command", required=True)
     dg = sub.add_parser("digest", help="each host's component digests, as JSON")
     dg.add_argument("--hosts", help="comma-separated (default: every inventory host)")
+    wide = sub.add_parser("wide", help=f"what since REV puts {WIDE} components or more behind, a line each")
+    wide.add_argument("--from", dest="rev", default="origin/main", help="REV (default: origin/main)")
     args = parser.parse_args(argv)
+    if args.command == "wide":
+        counts, all_of_them = behind_by(settings.Tree(ROOT, rev=args.rev), settings.Tree(ROOT))
+        for what, count in counts.items():
+            if count >= WIDE:
+                print(
+                    f"{count} of {all_of_them} components are behind on every host that has them, through {what}"
+                )
+        return 0
     if args.hosts:
         data, _ = cached(args.config)
         out = {h: data.get(h, {}) for h in args.hosts.split(",") if h}

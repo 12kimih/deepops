@@ -213,7 +213,7 @@ class Sources(unittest.TestCase):
                 with self.subTest(file=rel, directory=directory):
                     inside = {p for p in self.closure.blobs if p.startswith(f"{directory}/")}
                     self.assertTrue(inside)
-                    self.assertLessEqual(inside, self.closure.named([rel]))
+                    self.assertLessEqual(inside, set(self.closure.named([rel])))
 
     def test_everything_recorded_has_its_playbook(self):
         """A digest the alert and sync.py compare names the playbook that brings its hosts

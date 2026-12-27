@@ -164,9 +164,18 @@ or a run from another operator's machine.
   one that reads them all counts none (who is in the roster is the digest of the role
   `roster`, whose playbook, `roster.yml`, applies it everywhere it is read), and what only checks before a change (`CHECKS`) counts for none. A vars file vaulted whole hides its names from all this;
   `config_lint.py vaulted` refuses one (vault each value inline).
-  Files count by git blob id, so an unrelated commit changes nothing and a working tree
-  with uncommitted changes counts as it is; a config file in YAML (the roster) counts by
-  what it says, so a comment changes nothing. component_record itself is left out of every
+  Files count by what they say to whoever reads them (`scripts/deepops/source_meaning.py`),
+  never by their text where a parser takes them: a comment, a blank line, a task's name, a task
+  that only checks, a page of documentation change nothing. YAML counts as parsed, in its
+  order; a template as Jinja parses it, every character it writes; a module and the
+  controller's Python by their syntax tree; a file of filters by the functions that are named,
+  with what they call. What is put on a host as a file counts by its text, its comments too, and
+  so does what no parser takes. A component's state (`deepops_components`) counts by what it
+  comes to on the host, for the components that are asked of it: worked out from the whole map
+  and every group, it put a hundred components behind for a rule of one (2026-12-28). A
+  working tree with uncommitted changes counts as it is, a config file in YAML (the
+  roster) as parsed. `land.py` says what of a change puts ten components or more behind on
+  every host (`component_source.py wide`): often a narrower one does. component_record itself is left out of every
   closure and has its own digest (`record_source`). So is a shared role's whole run (kind
   `shared`, next section, the cluster_tools package): a fix to the package is one
   playbook for the package, not one for every tool that pulls it in, while the parts a

@@ -74,7 +74,7 @@ class Scenario:
                 if _part(rel) not in ("tasks", "meta", "molecule", *SETTINGS):
                     self.files.add(rel)
             entries.update(closure.entries(name))
-        self.files |= closure.named(self.files)
+        self.files |= set(closure.named(self.files))
         words = set().union(*(closure.words(p) for p in self.files))
         self.settings, todo = set(), sorted(words & set(entries))
         while todo:

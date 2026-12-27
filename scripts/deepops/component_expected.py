@@ -588,6 +588,7 @@ def state(config_dir, rev=None, config_rev=None):
     )
     named = {p for row in playbooks.values() for p in row.values()}
     states = desired(tree, config, owner_map)
+    sources = component_source.Sources(tree, config, owner_map, states).all()
     registry = (component_source._load(tree.text(component_source.MANAGED_FILE)) or {}).get(
         component_source.REGISTRY
     ) or {}
@@ -595,7 +596,7 @@ def state(config_dir, rev=None, config_rev=None):
         states.setdefault(host, {}).update(row)
     return State(
         expected(config, owner_map, expressions(tree)),
-        component_source.Sources(tree, config, owner_map).all(),
+        sources,
         playbooks,
         holds,
         states,
