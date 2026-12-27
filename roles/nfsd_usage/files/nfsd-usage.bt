@@ -21,7 +21,17 @@
 // - rq_addr is the client's sockaddr: a sockaddr_in (family 2, AF_INET) holds the
 //   address at byte 4, in network order.
 // Maps keyed by [the IPv4 address's 4 bytes read as a u32 (0: not IPv4), uid, device].
-// Nothing is cleared: each print is the total since this program started.
+// Nothing is cleared: each print is the total since this program started. A map that is full
+// takes no new key, and that client or person would go uncounted from then on without a
+// word: past three quarters of max_map_keys the program ends after a print, and its
+// service starts it again from 0 (a counter reset to Prometheus). @requests has the keys
+// of every other: each read, write and commit is a request. Counted here (@keys, of the
+// keys @seen; two threads that meet may count one too few), as bpftrace 0.20 never
+// finishes a program with len() of such a map in it.
+
+config = {
+	max_map_keys = 8192
+}
 
 kfunc:sunrpc:svc_process
 {
@@ -78,6 +88,10 @@ kfunc:sunrpc:svc_send
 	$r = args.rqstp;
 	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
 	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	if (@seen[$a, $r->rq_cred.cr_uid.val, @dev[tid]] == 0) {
+		@seen[$a, $r->rq_cred.cr_uid.val, @dev[tid]] = 1;
+		@keys++;
+	}
 	@requests[$a, $r->rq_cred.cr_uid.val, @dev[tid]] = count();
 	if (@start[tid] != 0) {
 		@service_ns[$a, $r->rq_cred.cr_uid.val, @dev[tid]] = sum(nsecs - @start[tid]);
@@ -96,10 +110,15 @@ interval:s:30
 	print(@writes);
 	print(@commits);
 	printf("nfsd-usage end %llu\n", nsecs);
+	if (@keys > 6144) {
+		exit();
+	}
 }
 
 END
 {
 	clear(@dev);
 	clear(@start);
+	clear(@seen);
+	clear(@keys);
 }
