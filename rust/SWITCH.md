@@ -12,7 +12,8 @@ does what it did before, and the binary beside the package, which nothing runs.
 
 **The first condition.** No program goes over on any host before the molecule scenario
 `cluster_tools_lib/side` has passed with a real systemd: it is what shows that a failing unit takes its
-program back. It has not passed yet; this line goes with the commit that says it has.
+program back. It passed on 2026-12-27 on each platform (Ubuntu 24.04 and 26.04, Rocky Linux 9 and
+10), and passes again before a change of the way over goes to a host.
 
 ## One host, one program
 
@@ -368,8 +369,8 @@ proposal:
 `tests/cluster-tools-lib/test_side.py` and `test_release_build.py`: the launcher, the command and
 the release tool themselves, with stand-ins for the binary, the judge and systemctl. The molecule
 scenario `cluster_tools_lib/side` is for the same with systemd: a unit whose Rust fails, its next
-turn on the Python, the verdict, and a deploy over a person's hold. It has not run yet (the first
-condition, above). Its plays have, with a stand-in for systemctl, in a mount namespace with every directory they write in memory:
+turn on the Python, the verdict, and a deploy over a person's hold. It has passed on every platform
+(the first condition, above). Its plays have run too, with a stand-in for systemctl, in a mount namespace with every directory they write in memory:
 the program went over, an empty list took everything away again, and a second run of that changed
 nothing.
 
