@@ -18,6 +18,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -299,6 +300,14 @@ class Runs(unittest.TestCase):
         self.addCleanup(proc.kill)
         self.assertEqual(proc.stdout.readline().strip(), "held")
         return proc
+
+    def test_a_holder_the_table_missed_once_is_looked_for_again(self):
+        tables = [[], [("1", True)], [(str(os.getpid()), False)]]
+        with mock.patch.object(run_lock.deploy_lock, "_table", side_effect=tables):
+            self.assertEqual(len(run_lock.deploy_lock.holders("/any")), 1)
+        with mock.patch.object(run_lock.deploy_lock, "_table", return_value=[]) as table:
+            self.assertEqual(run_lock.deploy_lock.holders("/any"), [])
+        self.assertEqual(table.call_count, run_lock.deploy_lock.READS)
 
     def test_a_preview_holds_the_sync_back(self):
         held = Path(self.env["HOME"], "held")

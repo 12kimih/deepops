@@ -217,10 +217,20 @@ def hold_run(inventory, system_id, holder, wait=0, say=print):
     return held, None
 
 
+# How often holders() reads the table of locks before it says that nobody holds one.
+READS = 5
+
+
 def holders(path, locks="/proc/locks"):
     """Who holds PATH's lock: account and command line, or the pid alone where /proc does
-    not show its process."""
-    return [_process(pid) for pid, waits in _table(path, locks) if not waits]
+    not show its process. The kernel gives the table a page a read, counting lines: a lock
+    let go between two reads moves the rest up, one of them past the reader. A table without
+    a holder is therefore read again, READS times in all."""
+    for _ in range(READS):
+        found = [pid for pid, waits in _table(path, locks) if not waits]
+        if found:
+            break
+    return [_process(pid) for pid in found]
 
 
 def waiting(path, locks="/proc/locks"):
