@@ -252,7 +252,9 @@ class Gateway:
         self.assertEqual(self.curl("/", name="192-0-2-1.example.net")[0], "000")
 
     def test_grafanas_metrics_stay_inside(self):
-        self.assertEqual(self.curl("/metrics")[0], "404")
+        for path in ("/metrics", "/metrics/", "/metrics/plugins/some-datasource", "//metrics/plugins/x"):
+            with self.subTest(path=path):
+                self.assertEqual(self.curl(path)[0], "404")
 
     def test_a_web_socket_is_passed_on(self):
         _, body = self.curl(

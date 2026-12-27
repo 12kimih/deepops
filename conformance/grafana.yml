@@ -22,7 +22,7 @@ upstreams:
       - {url: https://grafana.com/docs/grafana/v13.4/administration/provisioning/, title: "Provisioning, whole", read: 2026-12-28}
       - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/, title: Upgrade guide, read: 2026-12-10}
       - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.0/, title: Upgrade to Grafana v13.0, read: 2026-12-10}
-      - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/, title: "Upgrade to Grafana v13.4, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/, title: "Upgrade to Grafana v13.4, whole but for PostgreSQL (the role runs on SQLite)", read: 2026-12-28}
       - {url: https://github.com/grafana/grafana/releases/tag/v13.4.0, title: "Release notes v13.4.0 (read through the GitHub releases API)", read: 2026-12-10}
       - {url: https://github.com/grafana/grafana/blob/v13.4.0/conf/defaults.ini, title: "conf/defaults.ini at v13.4.0 (compared with v13.3.2)", read: 2026-12-10}
       - {url: https://github.com/grafana/grafana/blob/v13.4.0/pkg/storage/unified/resource/manifest_watcher.go, title: "Search manifest watcher at v13.4.0 (compared with v13.3.2)", read: 2026-12-10}
@@ -121,9 +121,9 @@ upstreams:
         code: [roles/grafana/templates/grafana.ini.j2#hide_version]
         verdict: conforms
       - id: hardening-metrics
-        text: '"By default, metrics from Grafana itself can be accessed without authentication. This can lead to information leakage": Grafana listens on loopback and the gateway in front of it answers no request for /metrics.'
+        text: '"By default, metrics from Grafana itself can be accessed without authentication. This can lead to information leakage": Grafana listens on loopback and the gateway in front of it answers no request for /metrics or for the plugins'' ("Metrics available at HTTP URL /metrics and /metrics/plugins/:pluginId").'
         source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/
-        code: ["roles/web_gateway/templates/deepops-web-gateway.conf.j2#location = /metrics", roles/prometheus_paths/defaults/main.yml#grafana_listen_address]
+        code: ["roles/web_gateway/templates/deepops-web-gateway.conf.j2#location = /metrics", "roles/web_gateway/templates/deepops-web-gateway.conf.j2#location ^~ /metrics/", roles/prometheus_paths/defaults/main.yml#grafana_listen_address]
         verdict: conforms
       - id: hardening-opt-in
         text: 'The page also names a __Host- or __Secure- cookie prefix, a Content-Security-Policy and enforce_domain, "built-in security features that you can opt-in to".'

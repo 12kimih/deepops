@@ -130,8 +130,12 @@ server {
         limit_req_status 429;
         proxy_pass http://web_gateway_grafana;
     }
-    # Grafana's own metrics, open to whoever reaches it.
+    # Grafana's own metrics and its plugins' (/metrics/plugins/ID), open to whoever reaches
+    # it.
     location = /metrics {
+        return 404;
+    }
+    location ^~ /metrics/ {
         return 404;
     }
 {% if web_gateway_readers | bool %}
