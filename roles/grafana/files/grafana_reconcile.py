@@ -214,6 +214,19 @@ def reconcile(api, folders, dashboards_path, retired, retired_folders, check):
     return actions
 
 
+def admin_of(path, user):
+    """The admin user (USER where it names none) and password of the grafana.ini at PATH.
+    Three double quotes around a value are the file's, not the value's: Grafana asks for
+    them where a password has a # or ;."""
+    ini = configparser.ConfigParser(interpolation=None)
+    if not ini.read(path):
+        raise OSError(f"{path} cannot be read")
+    password = ini.get("security", "admin_password")
+    if len(password) >= 6 and password.startswith('"""') and password.endswith('"""'):
+        password = password[3:-3]
+    return ini.get("security", "admin_user", fallback=user), password
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--url", required=True)
@@ -237,11 +250,7 @@ def main(argv=None):
         if args.password_stdin:
             password = sys.stdin.readline().rstrip("\n")
         else:
-            ini = configparser.ConfigParser(interpolation=None)
-            if not ini.read(args.ini):
-                raise OSError(f"{args.ini} cannot be read")
-            user = ini.get("security", "admin_user", fallback=user)
-            password = ini.get("security", "admin_password")
+            user, password = admin_of(args.ini, user)
         api = Grafana(args.url, user, password)
         actions = reconcile(
             api,

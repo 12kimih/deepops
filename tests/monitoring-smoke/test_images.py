@@ -49,9 +49,13 @@ from ansible_yaml import render, role_variables  # noqa: E402
 
 ANSIBLE = Path(sys.executable).with_name("ansible-playbook")
 TEST_PASSWORD = "smoke-test-only"
+GRAFANA_PASSWORD = "smoke#test;only"
+# As the role runs it and checks its configuration (roles/alertmanager vars).
+STRICT = role_variables("alertmanager")["_alertmanager_features"]
 # What a site sets for the optional parts, so those parts render (and are checked) too.
 SITE = {
-    "grafana_cfg_pass": TEST_PASSWORD,
+    # Whole in grafana.ini though # and ; start a comment there.
+    "grafana_cfg_pass": GRAFANA_PASSWORD,
     "grafana_root_url": "https://grafana.example.com/",
     "grafana_port": throwaway_slapd.free_port(),  # it listens on loopback alone
     "ldap_suffix": "dc=example,dc=internal",
@@ -236,7 +240,7 @@ class MonitoringImages(unittest.TestCase):
         shutil.copytree(rendered / "alertmanager", config)
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", config / "templates")
         check = docker("run", "--rm", "-u", f"{os.getuid()}", "--mount", f"type=bind,src={config},dst=/etc/alertmanager,readonly", "--entrypoint", "amtool", image,
-                       "check-config", "/etc/alertmanager/alertmanager.yml", check=False)  # fmt: skip
+                       "check-config", STRICT, "/etc/alertmanager/alertmanager.yml", check=False)  # fmt: skip
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
         # Warnings (a tunnel, an exposed listener) reach Slack without the mention that
         # pages; only critical alerts carry it.
@@ -264,7 +268,7 @@ class MonitoringImages(unittest.TestCase):
                            check=False)  # fmt: skip
             self.assertEqual(route.stdout.strip(), receiver, route.stdout + route.stderr)
         with Container(
-            image, 9093, "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/data",
+            image, 9093, "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/data", STRICT,
             mounts=[f"type=bind,src={config},dst=/etc/alertmanager,readonly"],
         ) as am:  # fmt: skip
             wait_http(am.url + "/-/ready")
@@ -351,7 +355,7 @@ class MonitoringImages(unittest.TestCase):
             ids.append(docker(
                 "run", "--rm", "-d", "--network=host", "-u", f"{os.getuid()}:{os.getgid()}",
                 "--mount", f"type=bind,src={etc},dst=/etc/alertmanager,readonly", image,
-                "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/data",
+                "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/data", STRICT,
                 "--web.config.file=/etc/alertmanager/web.yml", f"--web.listen-address={address}:{port}",
                 "--cluster.settle-timeout=10s", *args,
             ).stdout.strip())  # fmt: skip
@@ -416,11 +420,13 @@ class MonitoringImages(unittest.TestCase):
             wait_http(f"{here}/api/health", timeout=90)
         except OSError:
             self.fail(docker("logs", name, check=False).stderr[-3000:])
+        with urllib.request.urlopen(f"{here}/api/health", timeout=5) as health:
+            self.assertNotIn("version", json.load(health), "who has not signed in is told no version")
         with self.assertRaises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(f"{here}/api/search", timeout=5)
         refused.exception.close()
         self.assertEqual(refused.exception.code, 401, "nobody sees a dashboard without signing in")
-        auth = f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}"
+        auth = f"{default('grafana', 'grafana_cfg_user')}:{GRAFANA_PASSWORD}"
         for _ in range(60):  # provisioning finishes shortly after the health check
             found = json.loads(wait_http(f"{here}/api/search?type=dash-db", timeout=5, auth=auth))
             if set(expected) <= {d["uid"] for d in found}:

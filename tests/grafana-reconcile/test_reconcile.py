@@ -8,6 +8,7 @@ of the provider whose directory holds them. (Behaviour checked against Grafana 1
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -17,6 +18,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from ansible_yaml import render, role_variables  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("reconcile", ROOT / "roles/grafana/files/grafana_reconcile.py")
 reconcile = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reconcile)
@@ -264,6 +268,27 @@ class ReconcileTests(unittest.TestCase):
                     self.assertEqual(reconcile.main(argv + base + ["--check"]), 0)
                     self.assertFalse(json.loads(out.getvalue())["changed"])
                     self.assertEqual(reconcile.main(argv + base), 1, "the run itself fails")
+
+
+class Admin(unittest.TestCase):
+    """The script reads the file Grafana reads: what the role writes there is the password."""
+
+    def read(self, text):
+        with tempfile.NamedTemporaryFile("w", suffix=".ini") as ini:
+            ini.write(text)
+            ini.flush()
+            return reconcile.admin_of(ini.name, "admin")
+
+    def test_the_password_the_role_writes(self):
+        template = (ROOT / "roles/grafana/templates/grafana.ini.j2").read_text()
+        for password in ("plain", "a#b;c", "50%", 'quote"d'):
+            values = {**role_variables("prometheus_paths"), **role_variables("grafana"), "ansible_managed": "x",
+                      "grafana_cfg_user": "boss", "grafana_cfg_pass": password, "deepops_components": {},
+                      "grafana_root_url": "", "ldap_suffix": "dc=x", "ldap_server_hosts": ["h"], "ldap_server_names": ["h"]}  # fmt: skip
+            self.assertEqual(self.read(render(template, values)), ("boss", password))
+
+    def test_a_file_from_before_the_quotes(self):
+        self.assertEqual(self.read("[security]\nadmin_password = plain\n"), ("admin", "plain"))
 
 
 if __name__ == "__main__":

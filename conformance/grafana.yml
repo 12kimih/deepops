@@ -19,10 +19,10 @@ upstreams:
       - {url: https://grafana.com/docs/grafana/v13.4/administration/data-source-management/, title: "Data source management (permissions)", read: 2026-12-26}
       - {url: https://grafana.com/docs/grafana/v13.4/administration/organization-management/, title: Manage organizations, read: 2026-12-26}
       - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-grafana/, title: "Configure Grafana ([snapshots], [public_dashboards])", read: 2026-12-26}
-      - {url: https://grafana.com/docs/grafana/v13.4/administration/provisioning/, title: Provisioning, read: 2026-12-10}
+      - {url: https://grafana.com/docs/grafana/v13.4/administration/provisioning/, title: "Provisioning, whole", read: 2026-12-28}
       - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/, title: Upgrade guide, read: 2026-12-10}
       - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.0/, title: Upgrade to Grafana v13.0, read: 2026-12-10}
-      - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/, title: Upgrade to Grafana v13.4, read: 2026-12-10}
+      - {url: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/, title: "Upgrade to Grafana v13.4, whole", read: 2026-12-28}
       - {url: https://github.com/grafana/grafana/releases/tag/v13.4.0, title: "Release notes v13.4.0 (read through the GitHub releases API)", read: 2026-12-10}
       - {url: https://github.com/grafana/grafana/blob/v13.4.0/conf/defaults.ini, title: "conf/defaults.ini at v13.4.0 (compared with v13.3.2)", read: 2026-12-10}
       - {url: https://github.com/grafana/grafana/blob/v13.4.0/pkg/storage/unified/resource/manifest_watcher.go, title: "Search manifest watcher at v13.4.0 (compared with v13.3.2)", read: 2026-12-10}
@@ -32,6 +32,12 @@ upstreams:
       - {url: https://grafana.com/security/security-advisories/cve-2026-88965/, title: CVE-2026-88965 advisory, read: 2026-12-10}
       - {url: https://grafana.com/security/security-advisories/cve-2026-111006/, title: CVE-2026-111006 advisory, read: 2026-12-10}
       - {url: https://grafana.com/security/security-advisories/cve-2026-89048/, title: CVE-2026-89048 advisory, read: 2026-12-10}
+      - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/installation/docker/, title: "Run Grafana Docker image, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-docker/, title: "Configure a Grafana Docker image, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/administration/back-up-grafana/, title: "Back up Grafana, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/set-up-grafana-monitoring/, title: "Set up Grafana monitoring, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/, title: "Configure security hardening, whole", read: 2026-12-28}
+      - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-database-encryption/, title: "Configure database encryption, whole but for the key management services (Enterprise)", read: 2026-12-28}
     requirements:
       - id: security-fixes
         text: 'The advisories of the fixes released since the audit, against 13.4.0. CVE-2026-107561 and CVE-2026-88960 (13.3.2) are fixed ">=13.3.2", so 13.4.0 has them. CVE-2026-88965 is fixed ">=13.4.0"; "Instances where user signup is disabled, which is the default configuration, are not affected" (allow_sign_up = false here). CVE-2026-111006 is fixed in 13.3.3 (">=13.3.3 <13.4.0") and in no 13.4 release yet: 13.4.0 serves "the full download URL of each plugin configured for installation at startup" to unauthenticated visitors, which exposes a credential in such a URL; it takes [plugins] preinstall, preinstall_sync or GF_INSTALL_PLUGINS, which the role sets none of (a site template that adds them with a credential would be exposed). CVE-2026-89048 (Jaeger data source path traversal by a Viewer) has no fix for 13.2 and later; the role provisions a Prometheus data source only.'
@@ -98,6 +104,46 @@ upstreams:
         source: "observed: tests/grafana-sign-in and tests/web-gateway, 2026-12-13"
         code: [tests/grafana-sign-in/test_sign_in.py, tests/web-gateway/test_gateway.py]
         verdict: conforms
+      - id: edition
+        text: '"The recommended and default edition of Grafana is Grafana Enterprise. It is free and includes all the features of the OSS edition": the role runs grafana/grafana, the open source one, in the Alpine image the page recommends.'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/installation/docker/
+        code: [roles/grafana/defaults/main.yml#grafana_container]
+        verdict: deviates
+        reason: deepops installs open source software where it does the work; Enterprise is under a commercial licence, and what it adds needs a paid one.
+      - id: hardening-cookies
+        text: '"Set to true if you host Grafana behind HTTPS" (cookie_secure); cookie_samesite stays lax, as "If you want to use OAuth/SAML for login, it is necessary to configure this attribute as lax".'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/
+        code: [roles/grafana/templates/grafana.ini.j2#cookie_secure]
+        verdict: conforms
+      - id: hardening-version
+        text: '"If set to true, the Grafana server hides the running version number for unauthenticated users."'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/
+        code: [roles/grafana/templates/grafana.ini.j2#hide_version]
+        verdict: conforms
+      - id: hardening-metrics
+        text: '"By default, metrics from Grafana itself can be accessed without authentication. This can lead to information leakage": Grafana listens on loopback and the gateway in front of it answers no request for /metrics.'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/
+        code: ["roles/web_gateway/templates/deepops-web-gateway.conf.j2#location = /metrics", roles/prometheus_paths/defaults/main.yml#grafana_listen_address]
+        verdict: conforms
+      - id: hardening-opt-in
+        text: 'The page also names a __Host- or __Secure- cookie prefix, a Content-Security-Policy and enforce_domain, "built-in security features that you can opt-in to".'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-security-hardening/
+        code: [roles/grafana/templates/grafana.ini.j2]
+        verdict: deviates
+        reason: None is on. The gateway answers for its own names alone, which is what enforce_domain guards; the policy's template names the sites panels may load from, so a site that wants it writes it.
+      - id: passwords-wrapped
+        text: '"If the password contains # or ; you have to wrap it with triple quotes": a bare one is cut there without a word.'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-grafana/
+        code: [roles/grafana/templates/grafana.ini.j2#admin_password, roles/grafana/templates/grafana.ini.j2#client_secret]
+        verdict: conforms
+      - id: secret-key
+        text: 'Grafana encrypts the secrets in its database under data keys "themselves encrypted with a single key encryption key (KEK), configured through the secret_key attribute", "that you can change when you configure a new Grafana instance". The role sets none, so the key is the one every Grafana ships with, and whoever reads the database or a copy of it reads the logs data source''s password. On an existing instance it "Cannot be changed without requiring an update to data source settings to re-encode them".'
+        source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-database-encryption/
+        code: ["roles/grafana/templates/grafana.ini.j2#[security]"]
+        verdict: open
+        finding: apps reading of 2026-12-28 (the published secret_key)
+        class: risk
+        until: 2027-01-12
     assumptions:
       - id: anonymous-viewer
         kind: other

@@ -284,7 +284,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | gpu_operator | GPU Operator on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
-| grafana | Grafana | `13.4.0` | 13 requirements |  |
+| grafana | Grafana | `13.4.0` | 20 requirements | `secret-key` (apps reading of 2026-12-28 (the published secret_key), 2026-12-31 risk) |
 | grafana | VictoriaLogs data source plugin | `0.36.1` | 2 requirements |  |
 | grafana | Grafana's container on the host (SELinux, AppArmor, host firewall, the host's Python) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04, ubuntu-26.04` | 9 requirements |  |
