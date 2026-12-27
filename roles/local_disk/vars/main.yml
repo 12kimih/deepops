@@ -3,7 +3,8 @@
 # filesystem's label, where it is mounted, its mount options, whether it is mounted
 # before local-fs.target (early), the directories it holds as {path: mode}, each bound
 # into place from the filesystem, and the component whose per-login instance parents
-# (roles/login_private_dirs) it holds too where that component is on the host. Each
+# (roles/login_private_dirs) it holds too where that component is on the host. waits is the
+# mark that keeps the binds for the next boot, in /run, which a boot empties. Each
 # use is the component of its name; one host's disks serve one use. Role vars: structure,
 # never set.
 local_disk_uses:
@@ -25,6 +26,7 @@ local_disk_uses:
     options: nodev,nosuid,usrquota
     early: true
     dirs: {/tmp: "1777", /var/tmp: "1777"}
+    waits: /run/deepops-local-tmp-waits
     private: login_private_dirs
 
 # The uses whose component is on this host (deepops_components, roles/deploy_defaults):

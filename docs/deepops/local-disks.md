@@ -60,14 +60,24 @@ systemd-tmpfiles and every service find the directories in place.
 
 local_tmp makes the filesystem and mounts it at `/var/lib/local-tmp` at once, and writes
 the binds for the next boot: a bind over the live `/tmp` would hide what runs now keeps
-there (sockets, tmux sessions, each service's private directories). The run asks for the
-reboot (`/var/run/reboot-required`, `roles/maintenance`). What is on the disk survives a
+there (sockets, tmux sessions, each service's private directories). A service with
+`PrivateTmp=` pulls these mounts in as it starts, so a mark in `/run`
+(`/run/deepops-local-tmp-waits`, `ConditionPathExists=!`) has them skipped until a boot
+empties it. The run asks for the
+reboot (`/var/run/reboot-required`, `roles/maintenance`). Where SELinux is on, the disk's
+directories get the labels of those they stand for (`semanage fcontext -e`): with the disk's
+own, systemd could make no service's private directory there. What is on the disk survives a
 reboot; the host's own systemd-tmpfiles rule cleans it daily by age (Rocky Linux and Ubuntu
 26.04: 10 days in `/tmp`, 30 in `/var/tmp`; Ubuntu 24.04: `/tmp` emptied at boot too,
 `/var/tmp` never), and roles/login_private_dirs keeps each person's instances by the same
 rule. On Ubuntu 26.04 `/tmp` is otherwise in memory, a tmpfs systemd's own `tmp.mount`
 puts there: the bind's entry in `/etc/fstab` takes its place on a host that names a disk,
 and a host that names none keeps it.
+
+A host deployed before 2026-12-28 and not rebooted since may have one of the two bound
+already (`findmnt /tmp /var/tmp`; the role's run names it): the files that were there are on
+the root filesystem still, under the mount, and a program that has one open keeps it. Copy
+out what is wanted (`mount --bind / /mnt`, then `/mnt/var/tmp`) and reboot.
 
 ### A limit for each person
 

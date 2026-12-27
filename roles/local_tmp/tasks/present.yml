@@ -39,14 +39,6 @@
     mode: "0644"
   register: _local_tmp_limits_written
 
-- name: Set the limit at every boot, and now when it changed
-  systemd_unit:
-    name: "{{ _local_tmp_limits_unit }}"
-    enabled: true
-    state: current
-    written: "{{ _local_tmp_limits_written is changed }}"
-    daemon_reload: due
-
 - name: Say a host without disks keeps its temporary directories
   ansible.builtin.debug:
     msg: >-
@@ -103,6 +95,66 @@
       loop_control:
         label: "{{ item.path }}"
 
+    # Labelled as what they stand for: with the disk's own label (unlabeled_t) systemd may make
+    # no service's private directory there, and each service with PrivateTmp= fails to start.
+    # The rule stays, so a relabel keeps it.
+    - name: Install what sets SELinux file contexts
+      repo_package:
+        name: "{{ deepops_selinux_packages }}"
+        state: present
+      when: deepops_selinux_packages | length > 0
+
+    - name: Have SELinux label them as the directories they are bound to
+      community.general.sefcontext:
+        target: "{{ item.source }}"
+        substitute: "{{ item.path }}"
+        state: present
+      loop: "{{ _local_tmp_dirs }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: deepops_selinux | bool
+
+    - name: Label them so now
+      change_command:
+        argv: "{{ ['restorecon'] + _labelled }}"
+        unless: "{{ ['sh', '-c', '[ -z \"$(restorecon -nv \"$@\")\" ]', 'sh'] + _labelled }}"
+      vars:
+        _labelled: "{{ [_local_tmp.root] + _local_tmp_dirs | map(attribute='source') | list }}"
+      when: deepops_selinux | bool
+
+    - name: Read which directories are on the disk now
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, LABEL, --mountpoint, "{{ item.path }}"]
+      loop: "{{ _local_tmp_dirs }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: local_tmp_live
+      changed_when: false
+      failed_when: local_tmp_live.rc not in [0, 1]  # 1: not a mount point
+      check_mode: false  # read-only; --check needs the result
+      when: not deepops_containerized | bool
+
+    # Before the entries: the first service with PrivateTmp= to start would pull them in, over
+    # the live directories. The boot empties /run, and mounts them.
+    - name: Keep the binds for the next boot
+      ansible.builtin.copy:
+        dest: "{{ _local_tmp.waits }}"
+        content: "The binds of {{ _local_tmp_moving | join(', ') }} wait for the next boot (roles/local_tmp).\n"
+        owner: root
+        group: root
+        mode: "0644"
+      when: _local_tmp_moving | length > 0 and not deepops_containerized | bool
+
+    - name: Say which directory was moved while the host ran
+      ansible.builtin.debug:
+        msg: >-
+          {{ _local_tmp_dirs | map(attribute='path') | reject('in', _local_tmp_moving) | join(', ') }} of
+          {{ inventory_hostname }} is on the disk already and {{ _local_tmp_moving | join(', ') }} is not: a
+          service that started pulled it in, over the files that were there. They are on the root
+          filesystem still, under the mount; a program that has one open keeps it. The reboot asked
+          for moves the rest (docs/deepops/local-disks.md).
+      when: _local_tmp_moving | length > 0 and _local_tmp_moving | length < _local_tmp_dirs | length
+
     # Written now, mounted at the next boot: a bind over the live /tmp would hide what
     # runs now keeps there (its sockets, tmux's, each service's private directories).
     - name: Bind the directories into place from the next boot
@@ -122,18 +174,6 @@
         label: "{{ local_tmp_bind.file }}"
       when: not deepops_containerized | bool
 
-    - name: Read which directories are on the disk now
-      ansible.builtin.command:
-        argv: [findmnt, --noheadings, --output, LABEL, --mountpoint, "{{ item.path }}"]
-      loop: "{{ _local_tmp_dirs }}"
-      loop_control:
-        label: "{{ item.path }}"
-      register: local_tmp_live
-      changed_when: false
-      failed_when: local_tmp_live.rc not in [0, 1]  # 1: not a mount point
-      check_mode: false  # read-only; --check needs the result
-      when: not deepops_containerized | bool
-
     - name: Ask for the reboot that moves them
       ansible.builtin.include_role:
         name: maintenance
@@ -143,6 +183,16 @@
           put {{ _local_tmp_moving | join(', ') }} on the local disk (the filesystem
           {{ _local_tmp.label }} is mounted at {{ _local_tmp.root }} meanwhile)
       when: _local_tmp_moving | length > 0 and not ansible_check_mode
+
+# After the filesystem is mounted: before it, the unit's own condition skips it, and the limit held
+# only from the next run or boot (2026-12-28).
+- name: Set the limit at every boot, and now when it changed
+  systemd_unit:
+    name: "{{ _local_tmp_limits_unit }}"
+    enabled: true
+    state: current
+    written: "{{ _local_tmp_limits_written is changed }}"
+    daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

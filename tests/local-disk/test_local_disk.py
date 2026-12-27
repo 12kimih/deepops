@@ -158,7 +158,8 @@ class Making(unittest.TestCase):
 
 class Mounts(unittest.TestCase):
     USE = {"label": "local-tmp", "root": "/var/lib/local-tmp", "options": "nodev,nosuid", "early": True,
-           "dirs": {"/tmp": "1777", "/var/tmp": "1777"}, "private": "login_private_dirs"}  # fmt: skip
+           "dirs": {"/tmp": "1777", "/var/tmp": "1777"}, "private": "login_private_dirs",
+           "waits": "/run/deepops-local-tmp-waits"}  # fmt: skip
 
     def test_the_filesystem_then_each_directory_bound_from_it(self):
         mounts = ld.local_disk_mounts(self.USE)
@@ -183,6 +184,7 @@ class Mounts(unittest.TestCase):
         self.assertEqual(conds[1]["conditions"], [
             "ConditionPathIsMountPoint=/var/lib/local-tmp",
             "ConditionPathIsDirectory=/var/lib/local-tmp/var-tmp",
+            "ConditionPathExists=!/run/deepops-local-tmp-waits",
         ])  # fmt: skip
 
     def test_each_logins_instances_go_there_too(self):
@@ -320,8 +322,35 @@ class LocalTmp(unittest.TestCase):
             [
                 "ConditionPathIsMountPoint=/var/lib/local-tmp",
                 "ConditionPathIsDirectory=/var/lib/local-tmp/tmp",
+                "ConditionPathExists=!/run/deepops-local-tmp-waits",
             ],
         )
+
+    def test_the_mark_and_the_labels_come_before_the_binds(self):
+        """A service with PrivateTmp= pulled /var/tmp in over the live one before the reboot,
+        and on unlabelled directories systemd could make it no private one: hostnamed did not
+        start on a login host of Rocky Linux 10 (2026-12-28)."""
+        names = [t["name"] for t in TMP]
+        bind = names.index("Bind the directories into place from the next boot")
+        for name in ("Label them so now", "Keep the binds for the next boot"):
+            self.assertLess(names.index(name), bind, name)
+        mark = task("Keep the binds for the next boot", TMP)
+        moving = {"_local_tmp_moving": ["/tmp"], "deepops_containerized": False}
+        self.assertTrue(condition(mark["when"], moving))
+        self.assertFalse(
+            condition(mark["when"], {**moving, "_local_tmp_moving": []}), "a boot has moved them"
+        )
+        rule = task("Have SELinux label them as the directories they are bound to", TMP)
+        self.assertEqual(rule["sefcontext"]["substitute"], "{{ item.path }}")
+
+    def test_the_limit_is_set_once_the_filesystem_is_mounted(self):
+        """Its unit is skipped where the filesystem is not mounted: set before the mount, it held
+        only from the next run or boot (2026-12-28)."""
+        names = [t["name"] for t in TMP]
+        limit = names.index("Set the limit at every boot, and now when it changed")
+        self.assertGreater(limit, names.index("Mount the filesystem"))
+        unit = (ROOT / "roles/local_tmp/templates/local-tmp-limits.service.j2").read_text()
+        self.assertIn("ConditionPathIsMountPoint={{ _local_tmp.root }}", unit)
 
     def test_the_directories_move_at_the_next_boot(self):
         binds = task("Bind the directories into place from the next boot", TMP)

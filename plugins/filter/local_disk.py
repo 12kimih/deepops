@@ -74,13 +74,19 @@ def local_disk_mounts(use, private=False):
 
 def local_disk_bind_conditions(use, private=False):
     """[{path, conditions}]: each directory of USE bound into place, with the conditions
-    its mount unit needs met to be mounted: the use's filesystem mounted at its root, and
-    the directory on it (a drop-in of the unit, written where the binds are)."""
+    its mount unit needs met to be mounted: the use's filesystem mounted at its root, the
+    directory on it, and no mark that the binds wait for the next boot (USE's waits): a
+    service with PrivateTmp= pulls the mounts of /tmp and /var/tmp in as it starts (a drop-in
+    of the unit, written where the binds are)."""
     root = str(use["root"]).rstrip("/")
     return [
         {
             "path": d["path"],
-            "conditions": [f"ConditionPathIsMountPoint={root}", f"ConditionPathIsDirectory={d['source']}"],
+            "conditions": [
+                f"ConditionPathIsMountPoint={root}",
+                f"ConditionPathIsDirectory={d['source']}",
+                f"ConditionPathExists=!{use['waits']}",
+            ],
         }
         for d in local_disk_dirs(use, private)
     ]
