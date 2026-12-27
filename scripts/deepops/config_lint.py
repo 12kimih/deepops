@@ -1298,8 +1298,7 @@ def role_closures():
     """{role: itself and every role its meta dependencies load, all the way down}."""
     deps = {}
     for path in tracked("roles/*/meta/main.yml"):
-        parts = Path(path).parts
-        role = parts[parts.index("roles") + 1]
+        role = Path(path).relative_to(ROOT).parts[1]  # a clone may lie below a roles/ of its own
         data = settings.load(Path(path).read_text()) or {}
         listed = data.get("dependencies") or [] if isinstance(data, dict) else []
         deps[role] = [d.get("role") if isinstance(d, dict) else d for d in listed]
@@ -1327,22 +1326,21 @@ def role_words():
     """{role: every identifier its rendered files evaluate}."""
     words = {}
     for path in tracked("roles"):
-        parts = Path(path).parts
-        at = parts.index("roles")
-        if len(parts) < at + 4 or parts[at + 2] not in ROLE_READ_DIRS:
+        parts = Path(path).relative_to(ROOT).parts
+        if len(parts) < 4 or parts[2] not in ROLE_READ_DIRS:
             continue
         try:
             text = Path(path).read_text()
         except (OSError, UnicodeDecodeError):
             continue
-        if path.suffix in (".yml", ".yaml") and parts[at + 2] != "templates":
+        if path.suffix in (".yml", ".yaml") and parts[2] != "templates":
             try:
                 found_words = evaluated_words(settings.load(text))
             except Exception:  # a file YAML cannot read is read as a template
                 found_words = set(WORD.findall(" ".join(JINJA.findall(text))))
         else:
             found_words = set(WORD.findall(" ".join(JINJA.findall(text))))
-        words.setdefault(parts[at + 1], set()).update(found_words)
+        words.setdefault(parts[1], set()).update(found_words)
     return words
 
 

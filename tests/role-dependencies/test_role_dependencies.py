@@ -47,7 +47,7 @@ def load(path):
 @functools.cache
 def named():
     """{role: the roles its meta names}."""
-    found = {p.parts[p.parts.index("roles") + 1]: [] for p in tracked("roles") if p.is_file()}
+    found = {p.relative_to(ROOT).parts[1]: [] for p in tracked("roles") if p.is_file()}
     for path in tracked("roles/*/meta/main.yml"):
         found[path.parent.parent.name] = [name(d) for d in load(path).get("dependencies") or []]
     return found

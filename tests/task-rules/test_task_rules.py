@@ -525,9 +525,10 @@ def command_line(args):
 
 def template_path(path, src):
     """The role template a task renders; a `{{ var }}` src is resolved from the role defaults."""
-    if "roles" not in path.parts:
+    parts = path.relative_to(ROOT).parts
+    if parts[0] != "roles":
         return None
-    role = ROOT / "roles" / path.parts[path.parts.index("roles") + 1]
+    role = ROOT / "roles" / parts[1]
     var = re.fullmatch(r"\{\{\s*(\w+)\s*\}\}", src)
     if var:
         defaults = role / "defaults" / "main.yml"
