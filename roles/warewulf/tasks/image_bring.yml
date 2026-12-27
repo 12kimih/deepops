@@ -28,13 +28,9 @@
     # downloaded layers are Warewulf's cache's, so a second import takes seconds.
     - name: Import it from the Warewulf project's own
       change_command:
-        argv:
-          - wwctl
-          - image
-          - import
-          - --force
-          - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
-          - "{{ _warewulf_set_image_name }}"
+        argv: >-
+          {{ deepops_fetched + ['wwctl', 'image', 'import', '--force',
+              warewulf_images[warewulf_node_platform] | warewulf_image_source, _warewulf_set_image_name] }}
 
 # What an import with --syncuser does (OpenHPC 4.2.1 section 5.3), by the image play's own
 # steps: --syncuser stops at a name only the image has on a number of the server's, and

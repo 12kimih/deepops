@@ -553,6 +553,7 @@ BRING = """
         warewulf_node_platform: rocky-9
         warewulf_chroot_dir: {chroots}
         _warewulf_image_built: {built}
+        deepops_fetched: [sh, {fetched}, "60"]
 """
 
 
@@ -567,10 +568,18 @@ class ImageBrought(unittest.TestCase):
         self.names = {n: self.dir / n for n in ("chroots", "log", "built")}
         self.names["chroots"].mkdir()
         (self.dir / "bin").mkdir()
-        for name, body in {"wwctl": WWCTL.format(**self.names), "chroot": "#!/bin/sh\n"}.items():
+        for name, body in {
+            "wwctl": WWCTL.format(**self.names),
+            "chroot": "#!/bin/sh\n",
+            "sleep": "#!/bin/sh\n",
+        }.items():
             (self.dir / "bin" / name).write_text(body)
             (self.dir / "bin" / name).chmod(0o755)
-        (self.dir / "play.yml").write_text(BRING.format(role=ROOT / "roles/warewulf", **self.names))
+        (self.dir / "play.yml").write_text(
+            BRING.format(
+                role=ROOT / "roles/warewulf", fetched=ROOT / "plugins/packages/fetched.sh", **self.names
+            )
+        )
 
     def bring(self, cut=""):
         """(exit status, what wwctl was asked for) of one run."""

@@ -29,12 +29,20 @@
   roles:
     - role: deploy_defaults  # ngc_ready_*
   tasks:
+    - name: Fetch the image of each NGC container
+      change_command:
+        argv: "{{ deepops_fetched + ['docker', 'pull', item] }}"
+      loop: ["{{ ngc_ready_cuda_container }}", "{{ ngc_ready_pytorch_container }}", "{{ ngc_ready_tensorflow_container }}"]
+      tags:
+        - test
+        - never
+
     # -t test: each NGC container sees this server's GPUs. Docker hands a container GPUs
     # only when it asks (no nvidia default runtime), so each asks for all of them, and
     # each is removed once it exits.
     - name: Run the GPU check in each NGC container
       change_command:
-        argv: "{{ ['docker', 'run', '--rm', '--gpus', 'all', '--name', 'ngc-ready-' ~ item.name, item.image] + item.command }}"
+        argv: "{{ ['docker', 'run', '--pull', 'never', '--rm', '--gpus', 'all', '--name', 'ngc-ready-' ~ item.name, item.image] + item.command }}"
       loop:
         - {name: cuda, image: "{{ ngc_ready_cuda_container }}", command: [nvidia-smi, -L]}
         - name: pytorch

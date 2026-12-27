@@ -105,7 +105,7 @@ _alertmanager_validate: >-
   if [ -e {{ alertmanager_config_dir }}/alertmanager.yml ]; then cp {{ alertmanager_config_dir }}/alertmanager.yml "$d/";
   else printf "templates: [/etc/alertmanager/templates/*.tmpl]\nroute: {receiver: none}\nreceivers: [{name: none}]\n" > "$d/alertmanager.yml"; fi;
   cp "$1" "$d/${2#{{ alertmanager_config_dir }}/}"; chmod -R a+rX "$d";
-  docker run --rm -u 0 --entrypoint amtool --mount type=bind,src="$d",dst=/etc/alertmanager,readonly
+  docker run --pull never --rm -u 0 --entrypoint amtool --mount type=bind,src="$d",dst=/etc/alertmanager,readonly
   {{ alertmanager_container }} check-config {{ _alertmanager_features }} /etc/alertmanager/alertmanager.yml' sh %s
 
 # The acknowledged alerts (alertmanager_acknowledged) as silences: cluster_tools.alert_acknowledged.

@@ -218,7 +218,11 @@ transaction. What a run installs or upgrades is downloaded first, broken transfe
 `deepops_package_download_limit` in all (an hour, `roles/deepops_paths`), and installed from
 the package manager's cache: a download that is not through by then fails with nothing
 installed, and what came stays for the next run (`plugins/packages/bounded.sh`, for
-`repo_package` and for every `apt-get` and `dnf` command line of the roles).
+`repo_package` and for every `apt-get` and `dnf` command line of the roles). An image or a
+repository another command fetches (`docker pull`, `wwctl image import`, git) is ended after
+`deepops_fetch_limit` (an hour) and tried three times in all, each going on from what came
+before (`plugins/packages/fetched.sh`, `deepops_fetched`); a `docker run` of a task names
+`--pull never`, its image fetched first.
 A repository whose index changed after `repo_package` judged the install (`refuse`, the
 packages held back) is judged and downloaded once more, and the task's message says so; one
 that changes again fails with nothing installed.

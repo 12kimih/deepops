@@ -35,7 +35,7 @@
 
     - name: Pull {{ container_image }}
       change_command:
-        cmd: docker pull {{ container_image | quote }}
+        argv: "{{ deepops_fetched + ['docker', 'pull', container_image] }}"
       register: container_image_pull
       changed_when: true
       when: container_image_local.rc != 0

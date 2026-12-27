@@ -23,6 +23,12 @@
       vars:
         container_service_removed: "{{ slurm_build_container }}"
 
+    - name: Fetch the build image
+      ansible.builtin.include_role:
+        name: container_image
+      vars:
+        container_image: "{{ slurm_build_image }}"
+
     # The build directory at the same path; the repository (for pyxis, the
     # published Slurm) and the CUDA repository's definition (package_repos, for the
     # NVML package) read-only. The proxy's variables go by name (--env NAME takes the
@@ -30,7 +36,7 @@
     - name: Start the build container
       change_command:
         argv: >-
-          {{ ['docker', 'run', '--detach', '--name', slurm_build_container, '--pull', 'always', '--network', 'host',
+          {{ ['docker', 'run', '--detach', '--name', slurm_build_container, '--pull', 'never', '--network', 'host',
               '--cpus', cluster_tools_lib_usable_cpus | string]
              + (proxy_env | map('regex_replace', '^', '--env=') | list)
              + ['--mount', 'type=bind,src=' ~ _slurm_build_account.home ~ ',dst=' ~ _slurm_build_account.home]

@@ -21,7 +21,7 @@
         update_performed: true
 
     - name: Update firmware if required
-      ansible.builtin.shell: "docker run --rm -ti --privileged --mount type=bind,src=/,dst=/hostfs -e NVSM_MODE=1 {{ firmware_update_repo }}:{{ firmware_update_tag }} set_flags AUTO=1 update_fw {{ target_fw }} {{ inactive_parameter }} {{ force_parameter }} > {{ fw_dir }}/fw-update.json"
+      ansible.builtin.shell: "docker run --pull never --rm -ti --privileged --mount type=bind,src=/,dst=/hostfs -e NVSM_MODE=1 {{ firmware_update_repo }}:{{ firmware_update_tag }} set_flags AUTO=1 update_fw {{ target_fw }} {{ inactive_parameter }} {{ force_parameter }} > {{ fw_dir }}/fw-update.json"
       vars: {ansible_pipelining: false, ansible_ssh_use_tty: true}  # a terminal (check-firmware.yml)
 
     - name: "Parse FW Update output"

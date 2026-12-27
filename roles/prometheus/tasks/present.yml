@@ -313,7 +313,7 @@
   vars:
     managed_dir_path: "{{ prometheus_config_dir }}/rules"
     managed_dir_sources: "{{ prometheus_rule_sources }}"
-    managed_dir_validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
+    managed_dir_validate: "docker run --pull never --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
     managed_dir_notify: [Reload prometheus]
 
 # The rules written per value of the site config (templates/rules: one rule per measured
@@ -329,7 +329,7 @@
     managed_dir_path: "{{ prometheus_config_dir }}/rules-rendered"
     managed_dir_sources: "{{ prometheus_rendered_rule_sources }}"
     managed_dir_template: true
-    managed_dir_validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
+    managed_dir_validate: "docker run --pull never --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
     managed_dir_notify: [Reload prometheus]
 
 # An exporter of hardware (DCGM's of GPUs, IPMI's of a BMC) is scraped where the host's
@@ -428,7 +428,7 @@
     owner: root
     group: root
     mode: "0644"
-    validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check config --syntax-only /check.yml"
+    validate: "docker run --pull never --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check config --syntax-only /check.yml"
   notify: Reload prometheus
 
 # The times an alert's text gives are the host's own (scripts/deepops/alert_evidence.py): the

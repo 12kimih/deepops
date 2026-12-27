@@ -103,7 +103,7 @@
     # git names each submodule it registers or checks out; a converged tree says nothing.
     - name: Make sure kubespray is at the correct version
       change_command:
-        argv: [git, submodule, update, --init]
+        argv: [sh, "{{ playbook_dir }}/../plugins/packages/fetched.sh", "3600", git, submodule, update, --init]
         chdir: "{{ playbook_dir | dirname }}"
       register: k8s_submodule
       changed_when: ansible_check_mode or ((k8s_submodule.stdout + k8s_submodule.stderr) | trim | length > 0)
