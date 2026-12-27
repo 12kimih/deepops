@@ -116,6 +116,14 @@ class Clearing(unittest.TestCase):
         self.assertFalse(holds(self.CHECK, v))
         self.assertEqual(self.cleared(v), [])
 
+    def test_a_disk_is_cleared_in_one_wipefs_under_its_lock(self):
+        """wipefs(8) recommends --lock against udevd, which reads a disk as it changes."""
+        [line] = [
+            x for x in str(task("Clear the disks the site lets go")).split("\\n") if "wipefs --all" in x
+        ]
+        self.assertIn("wipefs --all --quiet --lock -- ", line)
+        self.assertEqual(line.count("wipefs"), 1)
+
     def test_a_disk_in_use_is_never_cleared(self):
         for said in ("refused: /dev/disk/by-id/a is in use (mounted or swap)",
                      "refused: /dev/disk/by-id/a is not a whole disk",

@@ -75,7 +75,8 @@
 
     # Each partition's signatures, then the disk's (its partition table, both GPT
     # copies), in one wipefs, which opens each exclusively (refused while in use) and,
-    # once all are erased, has the kernel read the now empty table again (wipefs(8)).
+    # once all are erased, has the kernel read the now empty table again; each under its
+    # lock, as "it's recommended to avoid collisions with udevd" (wipefs(8)).
     - name: Clear the disks the site lets go
       change_command:
         argv:
@@ -83,7 +84,7 @@
           - -c
           - |
             d=$(readlink -f -- "$1")
-            wipefs --all --quiet -- $(lsblk --list --noheadings --paths --output NAME -- "$d" | tail -n +2) "$d" && udevadm settle
+            wipefs --all --quiet --lock -- $(lsblk --list --noheadings --paths --output NAME -- "$d" | tail -n +2) "$d" && udevadm settle
           - clear-disk
           - "{{ item.item }}"
       loop: "{{ local_disk_found.results | selectattr('stdout', 'match', '^holds') | selectattr('item', 'in', local_disk_wipe) | list }}"
