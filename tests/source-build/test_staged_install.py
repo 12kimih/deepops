@@ -76,6 +76,15 @@ class StagedInstall(unittest.TestCase):
         self.assertEqual(sorted(self.labelled), [f"{host}/usr/local/{p}" for p in (
             "bin/tool", "share", "share/man", "share/man/man1", "share/man/man1/tool.1")])  # fmt: skip
 
+    def test_an_installed_tree_is_labelled_without_a_build(self):
+        self.install(self.stage("1", {"/opt/apps/tool/x": "x", "/opt/apps/tool/y": "y"}))
+        files, dirs = mod.manifest_paths(self.manifest)
+        (self.host / "opt/apps/tool/y").unlink()  # one a person removed is no failure
+        asked = []
+        wrong = mod.mislabelled(str(self.host), files | dirs, lambda p: asked.append(p) or p.endswith("/x"))
+        self.assertEqual(wrong, ["/opt/apps/tool/x"], "what was right is no change")
+        self.assertEqual(len(asked), 4)
+
     def test_a_file_a_package_or_another_install_owns_is_refused(self):
         # Overwritten and listed, it went with this install's removal or next version.
         (self.host / "usr/local/bin/pkg-tool").write_text("p")

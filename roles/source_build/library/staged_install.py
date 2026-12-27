@@ -31,7 +31,11 @@ short_description: Copy a DESTDIR stage into place under a manifest, or remove w
 options:
   stage: {type: path, description: The DESTDIR tree (state=present).}
   manifest: {type: path, required: true}
-  state: {type: str, choices: [present, absent], default: present}
+  state:
+    type: str
+    choices: [present, absent, labelled]
+    default: present
+    description: labelled gives what the manifest lists the SELinux label of its place, and installs nothing.
   root: {type: path, default: /, description: Where the stage goes (the manifest lists paths below it).}
 """
 
@@ -120,12 +124,17 @@ def copy_into_place(root, stage, files, dirs, relabel):
     return made
 
 
+def mislabelled(root, paths, relabel):
+    """The PATHS below ROOT whose label RELABEL put right (or would, under --check), sorted."""
+    return [p for p in sorted(paths) if os.path.lexists(at(root, p)) and relabel(at(root, p))]
+
+
 def main():
     module = AnsibleModule(
         argument_spec={
             "stage": {"type": "path"},
             "manifest": {"type": "path", "required": True},
-            "state": {"type": "str", "choices": ["present", "absent"], "default": "present"},
+            "state": {"type": "str", "choices": ["present", "absent", "labelled"], "default": "present"},
             "root": {"type": "path", "default": "/"},
         },
         required_if=[("state", "present", ["stage"])],
@@ -143,6 +152,13 @@ def main():
             removed = sorted(old_files)
         diff = deepops_diff.actions([f"remove {path}" for path in removed] + [f"remove {manifest}"])
         module.exit_json(changed=changed, removed=removed, diff=diff if changed else {})
+
+    if module.params["state"] == "labelled":
+        wrong = mislabelled(
+            root, old_files | old_dirs, lambda p: module.set_default_selinux_context(p, False)
+        )
+        diff = deepops_diff.actions([f"label {path}" for path in wrong])
+        module.exit_json(changed=bool(wrong), labelled=len(wrong), diff=diff if wrong else {})
 
     stage = module.params["stage"].rstrip("/")
     new_files, new_dirs = staged(stage)
