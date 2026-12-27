@@ -103,10 +103,9 @@ Run the diagnostics playbook:
 # NOTE: If SSH requires a password, add: `-k`
 # NOTE: If sudo on remote machine requires a password, add: `-K`
 # NOTE: If SSH user is different than current user, add: `-u ubuntu`
-# NOTE: We specify the connection type as paramiko_ssh to collect stdout from the firmware container
 # NOTE: Forks is specified as the number of nodes in the batch (40), allowing each DGX to run commands in parallel
 # Collect diagnostic info
-ansible-playbook -l slurm-node --connection=paramiko_ssh --forks 40 playbooks/nvidia-dgx/nvidia-dgx-diag.yml
+ansible-playbook -l slurm-node --forks 40 playbooks/nvidia-dgx/nvidia-dgx-diag.yml
 ```
 
 > Note: The below tasks may take 15+ minutes per DGX; the playbook will timeout if it is errored or hung, do not cancel the playbook while it is running.
@@ -174,10 +173,9 @@ Run the firmware update playbook:
 # NOTE: If SSH requires a password, add: `-k`
 # NOTE: If sudo on remote machine requires a password, add: `-K`
 # NOTE: If SSH user is different than current user, add: `-u ubuntu`
-# NOTE: We specify the connection type as paramiko_ssh to collect stdout from the firmware container
 
 # Update all firmware
-ansible-playbook -l slurm-node --connection=paramiko_ssh --forks 40 playbooks/nvidia-dgx/nvidia-dgx-fw-update.yml
+ansible-playbook -l slurm-node --forks 40 playbooks/nvidia-dgx/nvidia-dgx-fw-update.yml
 
 # Reset the BMC on all nodes after a BMC firmware update
 ansible slurm-node --forks 40 -ba "ipmitool mc reset cold"

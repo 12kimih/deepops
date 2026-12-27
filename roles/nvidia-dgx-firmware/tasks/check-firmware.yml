@@ -8,14 +8,18 @@
     name: docker
     state: started
 
+# `docker run -ti` ends without a terminal. ssh gives a task one (-tt) where both settings
+# below say so, which ansible.cfg turns off for every other task.
 - name: Check firmware manifest
   ansible.builtin.shell: "docker run -ti --rm --privileged  --mount type=bind,src=/,dst=/hostfs {{ firmware_update_repo }}:{{ firmware_update_tag }} show_fw_manifest | tee {{ fw_dir }}/fw-manifests{{ run_diagnostics_type }}.log"
   register: firmware_manifest
+  vars: {ansible_pipelining: false, ansible_ssh_use_tty: true}
 
 # Checking the firmware versions can take a long time; the output is kept in fw-versions<type>.log
 - name: Check firmware version
   ansible.builtin.shell: "docker run -ti --rm --privileged  --mount type=bind,src=/,dst=/hostfs {{ firmware_update_repo }}:{{ firmware_update_tag }} show_version | tee {{ fw_dir }}/fw-versions{{ run_diagnostics_type }}.log"
   register: firmware_versions_response
+  vars: {ansible_pipelining: false, ansible_ssh_use_tty: true}
 
 - name: Print show_fw_manifest output
   ansible.builtin.debug:

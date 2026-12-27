@@ -4,6 +4,7 @@ it needs is asked for); its outcome is judged right; a component is out of date 
 its Up-To-Date column; and dcgmi asks the host engine on its socket."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from ansible_yaml import ROOT, condition, load, render, role_defaults  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 ROLE = "roles/nvidia-dgx-firmware"
 VARS = yaml.safe_load((ROOT / ROLE / "vars/main.yml").read_text())
@@ -37,6 +39,14 @@ def named(path, name):
     return found
 
 
+def tasks_in(items):
+    """Every task of a tasks file, those of its blocks too."""
+    for t in items or []:
+        yield t
+        for key in ("block", "rescue", "always"):
+            yield from tasks_in(t.get(key))
+
+
 def parsed(lines):
     """parse_manifest.py parse_update_json over the update's output LINES (dicts)."""
     with tempfile.TemporaryDirectory() as d:
@@ -45,6 +55,22 @@ def parsed(lines):
         done = subprocess.run([sys.executable, str(PARSER), "parse_update_json", str(out)],
                               capture_output=True, text=True, check=True)  # fmt: skip
     return done.stdout
+
+
+class Terminal(unittest.TestCase):
+    def test_a_container_run_with_a_terminal_asks_ssh_for_one(self):
+        """`docker run -t` ends where its stdin is no terminal. The pinned ssh plugin passes
+        -tt for a task without pipelining whose use_tty is on; ansible.cfg has both the other
+        way for every other task."""
+        ours = {"ansible_pipelining": False, "ansible_ssh_use_tty": True}
+        runs = []
+        for path in tracked(f"{ROLE}/tasks/*.yml"):
+            runs += [(path.name, t) for t in tasks_in(yaml.safe_load(path.read_text()))
+                     if re.search(r"docker run[^|]* -(ti|it)\b", str(t.get("ansible.builtin.shell", "")))]  # fmt: skip
+        self.assertEqual(len(runs), 3)
+        for name, task in runs:
+            with self.subTest(name, task=task["name"]):
+                self.assertEqual({k: task.get("vars", {}).get(k) for k in ours}, ours)
 
 
 class DrainGate(unittest.TestCase):
