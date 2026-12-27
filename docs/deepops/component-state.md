@@ -351,9 +351,9 @@ as well stops that too ([Holding Slurm back](../slurm-cluster/slurm-upgrade.md#h
 
 A role's coverage starts with its first whole run: until then it has no digest and
 ComponentNotDeployed does not compare it; a component (not the other kinds) wanted
-present there is ComponentNeverDeployed's. Slurm and MUNGE are `permanent`, not yet
-components: their absent path, which makes them a component with `removal: explicit`,
-comes with the rework of the Slurm templates, and a run of slurm.yml limited by `--tags`
+present there is ComponentNeverDeployed's. Slurm and MUNGE are `permanent`, not
+components: no deploy removes them ([Uninstalling Slurm](../slurm-cluster/slurm-uninstall.md)
+is done by hand). A run of slurm.yml limited by `--tags`
 (the prolog and epilog) records nothing, so a fix there stays unlisted until slurm.yml
 runs whole.
 
@@ -411,10 +411,9 @@ exporters, then their dashboards, then Alertmanager, then Prometheus and Grafana
 report and metrics before cluster_tools_lib; HPC SDK registration before Lmod; NFS
 clients before the server.
 - Reboot-class and access-class components never go implicitly: the NVIDIA driver,
-  authentication (NIS, the directory, Kerberos), fail2ban (its removal lifts every
-  ban), Slurm itself and MUNGE once they are components (permanent until then: What a
-  deploy records), and the NFS server (unexporting /home hangs every
-  client, as on 2026-11-18). Their registry entry
+  Docker, authentication (NIS, the directory), fail2ban (its removal lifts every
+  ban), the Storage Scale client, and the NFS server (unexporting /home hangs every
+  client, as on 2026-11-18), among others. Their registry entry
   says `removal: explicit`; where no rule holds the map gives `kept` and the role does
   nothing. The site retires one by naming it in `deepops_component_removals`: it goes
   from every host no rule wants it on and stays where one does. Naming a component

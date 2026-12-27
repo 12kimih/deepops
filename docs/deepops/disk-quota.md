@@ -208,8 +208,7 @@ itself, with no deploy, on a filesystem whose quotas are on (it never turns quot
 counts afresh: a filesystem not ready, its mount options missing, is left to
 `playbooks/generic/disk-quota.yml`). Then the day's series goes, and the limit is
 enforced like any other, the submit holds included. The day is the notice a site gave
-everyone already past the new limit; it replaced the holds' own grace date, so the hold, the
-report and the kernel always agree.
+everyone already past the new limit, and the hold, the report and the kernel all go by it.
 
 ## Project quotas
 
@@ -364,11 +363,12 @@ who has freed space; `SubmitHoldsStale` warns at half of it without a run, and
 `SubmitHoldsMaxAgeNotReported` when the writer's config predates the setting. A site's
 own `job_submit.lua` (not the role's template) does not read the holds.
 
-Turning them on: set the switch and the date, run
+Turning them on: set the switches, run
 `playbooks/slurm-cluster/submit-holds.yml`, then `playbooks/slurm-cluster/slurm.yml`
 (`slurm-jobs.yml` where the site holds Slurm back) so the controllers' `job_submit.lua` reads
 the file (`--check --diff` first, both).
-Announce the date before it comes.
+A limit people should know of before it holds them has a `from` day
+([above](#announced-first-enforced-from-a-day)).
 
 ## Mount options
 

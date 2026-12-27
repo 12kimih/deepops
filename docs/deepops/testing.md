@@ -36,9 +36,7 @@ and with the machine to itself. If origin/main moved under the check all the sam
 push made without the script), it rebases and checks again, so what is pushed is always
 what was checked. If only the site config's origin moved, the full check stands and
 just the steps that judge the config run on its new commit (`check.sh --config`). A waiting push says behind whom, and a
-push that died holds no place. Checking at the same time and pushing in turn was the
-earlier way: every push made the checks of the others stale, so the later of two
-always checked twice and ten starved each other. `scripts/check.sh` takes its share of
+push that died holds no place. `scripts/check.sh` takes its share of
 the CPUs among the runs alive again before each step, so a run that began beside
 others speeds up when they end.
 
@@ -159,9 +157,8 @@ again before each step; the push's check has two shares.
 
 ### A step whose inputs did not change is not run again
 
-Every commit hook and every push ran all of the check's thousand steps, some 13,000
-CPU-seconds, whatever the commit changed. `scripts/check.sh` now keeps each step's pass
-with what the step read
+All of the check's thousand steps are some 13,000 CPU-seconds, whatever a commit changes.
+`scripts/check.sh` therefore keeps each step's pass with what the step read
 ([`scripts/deepops/check_cache.py`](../../scripts/deepops/check_cache.py)), and a later
 run whose step finds all of it as it was prints `cached` for it and does not run it; the
 summary counts the steps run and cached. What a step read is what the kernel saw it do:
@@ -372,7 +369,7 @@ checked out. Work in another worktree on a detached HEAD or a branch of its own.
 
 Public DeepOps pull requests are validated with GitHub Actions for setup, linting, CodeQL, and every role's Molecule scenarios. Those checks catch many packaging and role-regression issues, but they do not replace deployment validation on real GPU systems.
 
-The goal of DeepOps validation is to prevent bugs from being introduced into the code base and to identify when changes in third-party platforms have affected the DeepOps deployment mechanisms. In general, Kubernetes and Slurm deployment issues are detected and resolved with urgency. Many components of DeepOps are third-party open source tools that may silently fail or change without notice. The team will make a best-effort to resolve these issues and include regression tests, however there may be times where a fix is unavailable. Historically, this has been an issue with Rook-Ceph and Kubeflow, and those GitHub communities are best equipped to help with resolutions.
+The goal of DeepOps validation is to prevent bugs from being introduced into the code base and to identify when changes in third-party platforms have affected the DeepOps deployment mechanisms. In general, Kubernetes and Slurm deployment issues are detected and resolved with urgency. Many components of DeepOps are third-party open source tools that may silently fail or change without notice. The team will make a best-effort to resolve these issues and include regression tests, however there may be times where a fix is unavailable; the component's own community is then best equipped to help.
 
 ### Testing Method
 

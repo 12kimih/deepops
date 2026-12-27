@@ -26,6 +26,8 @@ Updating a cluster deployed with DeepOps
       - [Major version upgrades](#major-version-upgrades)
     - [Updating OS packages](#updating-os-packages)
       - [On Ubuntu](#on-ubuntu)
+      - [On Rocky Linux: holding a minor release](#on-rocky-linux-holding-a-minor-release)
+      - [Every month, on its own (Slurm clusters)](#every-month-on-its-own-slurm-clusters)
       - [On RHEL](#on-rhel)
   - [Updating Slurm clusters](#updating-slurm-clusters)
     - [Overview](#overview-2)
@@ -88,7 +90,7 @@ If you plan to perform a more graceful upgrade, we recommend that you upgrade ea
 ### Re-deploying the full cluster
 
 **Warning:** re-deploying the cluster will remove any persistent volumes stored on the cluster.
-By default, persistent volumes are stored on the first Kubernetes management node under `/export/deepops_nfs` as defined by the Ansible variables `k8s_nfs_server` and `k8s_nfs_export_path`, and exported using the NFS client provisioner. As a result of running the below `reset.yml`, all PVs stored in this directory will be moved to `/export_deepops_nfs/archived_<pv_uuid>`; however it is advised that you manually ensure your critical data is backed up on external storage before trying this procedure.
+By default, persistent volumes are stored on the first Kubernetes management node under `/export/deepops_nfs` as defined by the Ansible variables `k8s_nfs_server` and `k8s_nfs_export_path`, and exported using the NFS client provisioner. As a result of running the below `reset.yml`, all PVs stored in this directory will be moved to `/export/deepops_nfs/archived-<name>`; however it is advised that you manually ensure your critical data is backed up on external storage before trying this procedure.
 
 In some instances, you may want to start fresh with a newly-deployed Kubernetes cluster, rather than upgrading existing components.
 
@@ -140,15 +142,15 @@ This means that you may need to upgrade multiple times between your current vers
 Other cluster components managed by Kubespray may have similar staged-upgrade requirements.
 For example, the network plugin version installed by an older DeepOps release may need to be upgraded through an intermediate DeepOps/Kubespray release before a newer Kubespray release will accept it.
 
-For example, to upgrade from Kubernetes version 1.19.9 and 1.21.1, you might use a workflow like this:
+For example, to upgrade from Kubernetes version 1.34.6 to 1.36.4, you might use a workflow like this:
 
 ```bash
-# Starting at version v1.19.9
-ansible-playbook -e kube_version=v1.20.7 submodules/kubespray/upgrade-cluster.yml
-ansible-playbook -e kube_version=v1.21.1 submodules/kubespray/upgrade-cluster.yml
+# Starting at version 1.34.6
+ansible-playbook -e kube_version=1.35.8 submodules/kubespray/upgrade-cluster.yml
+ansible-playbook -e kube_version=1.36.4 submodules/kubespray/upgrade-cluster.yml
 ```
 
-Where each version of Kubernetes in the chain should be supported by the Kubespray release in use.
+Where each version of Kubernetes in the chain should be supported by the Kubespray release in use, and is written as its checksums file has it, without a leading `v`.
 
 ##### Troubleshooting: failure to drain node when Kubeflow is installed
 
@@ -161,13 +163,9 @@ In this case, you can work around the issue by disabling the Istio pod disruptio
    ```bash
    kubectl -n istio-system get pdb
    NAME                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
-   cluster-local-gateway    1               N/A               1                     3m40s
-   istio-galley             1               N/A               0                     3m40s
+   cluster-local-gateway    1               N/A               0                     3m40s
    istio-ingressgateway     1               N/A               0                     3m40s
-   istio-pilot              1               N/A               0                     3m40s
-   istio-policy             1               N/A               1                     3m40s
-   istio-sidecar-injector   1               N/A               1                     3m40s
-   istio-telemetry          1               N/A               0                     3m40s
+   istiod                   1               N/A               0                     3m40s
    ```
 1. Save the pod disruption configuration to a file
    ```bash
@@ -178,30 +176,18 @@ In this case, you can work around the issue by disabling the Istio pod disruptio
    $ for x in $(kubectl -n istio-system get pdb  | grep -v NAME | awk '{print $1}'); do echo ${x}; kubectl -n istio-system delete pdb ${x}; done
    cluster-local-gateway
    poddisruptionbudget.policy "cluster-local-gateway" deleted
-   istio-galley
-   poddisruptionbudget.policy "istio-galley" deleted
    istio-ingressgateway
    poddisruptionbudget.policy "istio-ingressgateway" deleted
-   istio-pilot
-   poddisruptionbudget.policy "istio-pilot" deleted
-   istio-policy
-   poddisruptionbudget.policy "istio-policy" deleted
-   istio-sidecar-injector
-   poddisruptionbudget.policy "istio-sidecar-injector" deleted
-   istio-telemetry
-   poddisruptionbudget.policy "istio-telemetry" deleted
+   istiod
+   poddisruptionbudget.policy "istiod" deleted
    ```
 1. Proceed with your Kubernetes upgrade
 1. Once the upgrade is complete, restore the pod disruption budget configuration
    ```bash
    kubectl apply -f config/istio-pdb.yaml
    poddisruptionbudget.policy/cluster-local-gateway created
-   poddisruptionbudget.policy/istio-galley created
    poddisruptionbudget.policy/istio-ingressgateway created
-   poddisruptionbudget.policy/istio-pilot created
-   poddisruptionbudget.policy/istio-policy created
-   poddisruptionbudget.policy/istio-sidecar-injector created
-   poddisruptionbudget.policy/istio-telemetry created
+   poddisruptionbudget.policy/istiod created
    ```
 
 #### Update verification
@@ -304,26 +290,24 @@ To check which version of this stack was deployed by default using your deployme
 ```bash
 helm list -n monitoring
 NAME                    NAMESPACE       REVISION        UPDATED                                 STATUS          CHART                           APP VERSION
-kube-prometheus-stack   monitoring      1               2021-10-14 15:27:58.663573206 +0000 UTC deployed        kube-prometheus-stack-10.0.2    0.42.1
+kube-prometheus-stack   monitoring      1               <time>                                  deployed        kube-prometheus-stack-92.14.0   <version>
 ```
 
-Here, the deployed version of kube-prometheus-stack is 10.0.2.
+Here, the deployed version of kube-prometheus-stack is 92.14.0, the one `scripts/k8s/deploy_monitoring.sh` pins (`HELM_PROMETHEUS_CHART_VERSION`).
 
-The procedure for updating the stack will be different depending on whether it is a minor version update of the kube-prometheus-stack (e.g., 10.0.2 to 10.3.4) or a major update (e.g., 10.x to 11.x).
+The procedure for updating the stack will be different depending on whether it is a minor version update of the kube-prometheus-stack (the first number stays) or a major update (it changes).
 
 #### Minor version upgrades
 
 To perform a minor version upgrade, run:
 
 ```bash
-helm upgrade -n monitoring kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 10.3.4
+helm upgrade -n monitoring kube-prometheus-stack prometheus-community/kube-prometheus-stack --version <version>
 ```
-
-Substituting your desired version number.
 
 #### Major version upgrades
 
-For DeepOps 26.12 upgrades from 88.6.5 to 92.14.0, follow the
+For the upgrade from 88.6.5 to 92.14.0, follow the
 [pinned monitoring upgrade procedure](../k8s-cluster/monitoring-upgrade-92.md),
 including CRD updates and rotating control-plane scrape credentials.
 
