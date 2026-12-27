@@ -409,6 +409,23 @@ def name_problem(name):
     return ""
 
 
+def _associations(spec):
+    """(where, options) of every association SPEC states options for: an account's own, a
+    member's in it, a user's in an account."""
+    accounts, users = spec.get("accounts") or {}, spec.get("users") or {}
+    for name, a in accounts.items():
+        if isinstance(a, dict):
+            yield f"accounts.{name}", a
+            for m in a.get("members") or [] if isinstance(a.get("members"), list) else []:
+                if isinstance(m, dict):
+                    yield f"accounts.{name}.members", m
+    for user, u in users.items() if isinstance(users, dict) else ():
+        held = u.get("accounts") if isinstance(u, dict) else None
+        for account, options in held.items() if isinstance(held, dict) else ():
+            if isinstance(options, dict):
+                yield f"users.{user}.accounts.{account}", options
+
+
 def _references(spec):
     """(where, name) of every account and QoS name SPEC states: the QoS and accounts it
     declares, and each name it refers to (preempt, an association's qos and default_qos,
@@ -428,28 +445,20 @@ def _references(spec):
         elif value is not None:
             yield where, value
 
-    def association(where, options):
-        if isinstance(options, dict):
-            yield from listed(f"{where}.qos", options.get("qos"))
-            yield from listed(f"{where}.default_qos", options.get("default_qos"))
-
     for name, q in qos.items():
         if isinstance(q, dict):
             yield from listed(f"qos.{name}.preempt", preempts(qos, name))
+    for where, options in _associations(spec):
+        yield from listed(f"{where}.qos", options.get("qos"))
+        yield from listed(f"{where}.default_qos", options.get("default_qos"))
     for name, a in accounts.items():
         if isinstance(a, dict):
-            yield from association(f"accounts.{name}", a)
             yield from listed(f"accounts.{name}.parent", a.get("parent"))
-            for m in a.get("members") or [] if isinstance(a.get("members"), list) else []:
-                yield from association(f"accounts.{name}.members", m)
     for user, u in users.items() if isinstance(users, dict) else ():
         if isinstance(u, dict):
             yield from listed(f"users.{user}.default_account", u.get("default_account"))
-            for account, options in (
-                (u.get("accounts") or {}).items() if isinstance(u.get("accounts"), dict) else ()
-            ):
+            for account in u.get("accounts") if isinstance(u.get("accounts"), dict) else ():
                 yield f"users.{user}.accounts", account
-                yield from association(f"users.{user}.accounts.{account}", options)
 
 
 def check_top(spec):
@@ -546,11 +555,23 @@ def member_problems(options, where):
 EVERY_OTHER = "all"
 
 
-def preempts(declared, name):
-    """The QoS that NAME of DECLARED preempts: its list, or every other one for
-    EVERY_OTHER."""
+def held_qos(spec):
+    """The QoS an association of SPEC may use, and BUILTIN_QOS where root has no default: what
+    a job may run on. A partition's own (its QOS=, a limit its jobs are held to) is none."""
+    out = set() if ((spec.get("accounts") or {}).get(ROOT) or {}).get("default_qos") else {BUILTIN_QOS}
+    for _, options in _associations(spec):
+        given = options.get("qos")
+        out |= set(given if isinstance(given, (list, tuple)) else [given]) | {options.get("default_qos")}
+    return out - {None}
+
+
+def preempts(declared, name, held=None):
+    """The QoS that NAME of DECLARED preempts: its list, or for EVERY_OTHER each other one of
+    HELD (held_qos(); without it, every other one declared)."""
     given = (declared.get(name) or {}).get("preempt")
-    return sorted(set(declared) - {name}) if given == EVERY_OTHER else given
+    if given != EVERY_OTHER:
+        return given
+    return [q for q in declared if q != name and (not held or q in held)]
 
 
 def desired_qos(spec, preempted_grace_time=None):
@@ -558,7 +579,8 @@ def desired_qos(spec, preempted_grace_time=None):
     preempted_grace_time (slurm.conf's KillWait, one value for every way a job is made
     to stop) when it is given."""
     declared = spec.get("qos") or {}
-    declared = {n: {**(q or {}), "preempt": preempts(declared, n)} for n, q in declared.items()}
+    held = held_qos(spec)
+    declared = {n: {**(q or {}), "preempt": preempts(declared, n, held)} for n, q in declared.items()}
     preempted = {p for q in declared.values() for p in ((q or {}).get("preempt") or [])}
     out = {}
     for name, q in declared.items():

@@ -355,7 +355,8 @@ def cmd_qos(args):
     path = args.file
     spec = accounting(path.parent)
     qos_of = None if spec is None else people.account_qos(spec)
-    declared = None if spec is None else set(spec.get("qos") or {})
+    by_priority = plugin_modules.load("plugins/filter/accounts.py").qos_by_priority
+    declared = None if spec is None else by_priority(spec.get("qos") or {})
     qos, grant = args.grant or args.revoke, bool(args.grant)
 
     def change(text):

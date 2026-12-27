@@ -1683,7 +1683,8 @@ def roster_qos(text, login, qos, account, grant=True, qos_of=None, declared_qos=
     """TEXT with QOS granted to LOGIN in ACCOUNT (GRANT) or taken from them: their own
     association's QoS list, the account's (_base_qos) with QOS added or removed. A list
     that comes back to the account's is written no more. QOS_OF: account_qos of the
-    accounting file; DECLARED_QOS: its QoS."""
+    accounting file; DECLARED_QOS: its QoS in their order (qos_by_priority), which the list
+    is written in."""
     rt, doc = _round_trip(text)
     entry = _member_entry(doc, login, "a QoS")
     shared = doc.get("member_accounts") or {}
@@ -1707,6 +1708,8 @@ def roster_qos(text, login, qos, account, grant=True, qos_of=None, declared_qos=
     if not grant and qos == (options or {}).get("default_qos"):
         raise EditError(f"{qos} is {login}'s default QoS in {account}: change that first")
     new = current + [qos] if grant else [q for q in current if q != qos]
+    place = {name: at for at, name in enumerate(declared_qos or ())}
+    new.sort(key=lambda name: place.get(name, len(place)))
     if options is None:
         options = _flow({})
         if own is None:

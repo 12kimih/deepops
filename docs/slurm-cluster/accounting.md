@@ -20,7 +20,7 @@ defaults:
 accounts:
   team-a:
     parent: lab
-    qos: [high, low]
+    qos: [low, high]
     max_jobs: 16                      # per user, unless the member sets its own
     members: [alice, {user: bob, max_jobs: 2}]
 ```

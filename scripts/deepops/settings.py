@@ -249,17 +249,22 @@ def load(text):
         return None
 
 
+def nodes(text):
+    """TEXT's YAML documents as nodes, each with its line; [] for a vault-encrypted file or
+    text that is not YAML."""
+    if text is None or text.lstrip().startswith("$ANSIBLE_VAULT"):
+        return []
+    try:
+        return [n for n in yaml.compose_all(text, Loader=_Loader) if n is not None]
+    except yaml.YAMLError:
+        return []
+
+
 def duplicate_keys(text):
     """(line, key) for each key that appears twice in one mapping of TEXT, its later
     occurrences: Ansible keeps the last and only warns, so the first is silently lost.
     Nothing for a vault-encrypted file or text that is not YAML."""
-    if text is None or text.lstrip().startswith("$ANSIBLE_VAULT"):
-        return []
-    try:
-        nodes = list(yaml.compose_all(text, Loader=_Loader))
-    except yaml.YAMLError:
-        return []
-    found, stack = [], [n for n in nodes if n is not None]
+    found, stack = [], nodes(text)
     while stack:
         node = stack.pop()
         if isinstance(node, yaml.MappingNode):

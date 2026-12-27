@@ -122,7 +122,7 @@ class Derive(unittest.TestCase):
             people.people_accounting({"people": self.p}),
             {
                 "alice": {
-                    "accounts": {"admin": {"qos": ["high_a", "low", "urgent"]}, "team-a": {}},
+                    "accounts": {"admin": {"qos": ["low", "high_a", "urgent"]}, "team-a": {}},
                     "default_account": "team-a",
                 },
                 "bob": {"accounts": {"team-a": {}}},

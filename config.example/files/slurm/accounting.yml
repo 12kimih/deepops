@@ -62,10 +62,10 @@ accounts:
   team-a:
     parent: lab
     max_jobs: 16                   # running jobs per member; a member's own (people.yml
-    qos: [high_a, low]             # accounts: {team-a: {max_jobs: 4}}) wins
+    qos: [low, high_a]             # accounts: {team-a: {max_jobs: 4}}) wins
   team-b:
     parent: lab
-    qos: [high_b, low]
+    qos: [low, high_b]
   admin:
     priority: 5000                 # first within any tier; team quotas still apply
     max_submit_jobs: 500

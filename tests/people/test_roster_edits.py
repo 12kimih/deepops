@@ -126,15 +126,17 @@ class Qos(unittest.TestCase):
     def test_grant_writes_the_accounts_list_with_it_and_revoke_takes_it_back(self):
         account = people.qos_account(ROSTER, "carol", "pi", True, QOS_OF)
         self.assertEqual(account, "gpu", "the account others hold it in")
-        text = people.roster_qos(ROSTER, "carol", "pi", account, True, QOS_OF, set(ACCOUNTING["qos"]))
-        self.assertEqual(person(text, "carol")["accounts"], {"gpu": {"qos": ["high", "low", "pi"]}})
+        text = people.roster_qos(ROSTER, "carol", "pi", account, True, QOS_OF, list(ACCOUNTING["qos"]))
+        self.assertEqual(
+            person(text, "carol")["accounts"], {"gpu": {"qos": ["low", "high", "pi"]}}, "by priority"
+        )
         self.assertEqual(people.roster_qos(text, "carol", "pi", "gpu", True, QOS_OF), text, "no change")
         self.assertEqual(people.roster_qos(text, "carol", "pi", "gpu", False, QOS_OF), ROSTER, "as it was")
         self.assertEqual(people.qos_account(text, "carol", "pi", False, QOS_OF), "gpu")
 
     def test_what_cannot_be_granted_is_refused(self):
         with self.assertRaisesRegex(people.EditError, "QoS nope is not declared"):
-            people.roster_qos(ROSTER, "carol", "nope", "gpu", True, QOS_OF, set(ACCOUNTING["qos"]))
+            people.roster_qos(ROSTER, "carol", "nope", "gpu", True, QOS_OF, list(ACCOUNTING["qos"]))
         with self.assertRaisesRegex(people.EditError, "carol does not hold account lab"):
             people.roster_qos(ROSTER, "carol", "pi", "lab", True, QOS_OF)
         with self.assertRaisesRegex(people.EditError, "are not known: no Slurm accounting file"):

@@ -90,7 +90,7 @@ people:
     shell: /bin/bash   # bash or zsh: the cluster's environment reaches no other
     slack: U0ALICE01
     accounts:
-      admin: {qos: [high_a, low, urgent]}
+      admin: {qos: [low, high_a, urgent]}
       team-a: {}
     default_account: team-a
     roles: [admin, docker]

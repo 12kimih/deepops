@@ -63,6 +63,10 @@ mapping-keys
 cluster-names
            cluster_info's name and title follow the one scheme of names
            (cluster_tools.site.names: <org>-cluster, '<Org> cluster').
+order      every list of QoS a config writes (the accounting file's own QoS, preempt and
+           qos, a person's qos, a partition's AllowQos) ascends by their priority, those
+           of one priority as the accounting file lists them: the order sq, qos, usage and
+           every message have, so Slurm's files and commands show no other.
 reach      every role default a config's value reads (through other config values too)
            is loaded wherever the setting is read: each role reading the setting has the
            role defining it among its dependencies, all the way down, or deploy_defaults
@@ -122,6 +126,7 @@ import sys
 import tokenize
 from pathlib import Path
 
+import yaml
 from ansible.plugins.inventory import detect_range, expand_hostname_range
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -129,6 +134,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tool
 import cli  # noqa: E402
 from cluster_tools import site as cluster_site  # noqa: E402  (the clusters' naming scheme)
 from cluster_tools import sizes  # noqa: E402  (plugins/module_utils/sizes.py, the rule of a size)
+import plugin_modules  # noqa: E402
 import settings  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
@@ -1127,6 +1133,62 @@ def check_cluster_names():
     return problems
 
 
+# Where a config lists QoS, each under one of these keys (in Slurm's files, lower case).
+QOS_LISTS = {"qos", "preempt", "allowqos", "denyqos"}
+
+
+def qos_ranks(tree):
+    """{QoS: its place} by the accounting file of a config's TREE: by priority, the lowest
+    first, then as the file lists them; a partition's own (its QOS=), which no job runs on,
+    after them all. {} where the config has none."""
+    declared, own = {}, set()
+    for rel in tree.files():
+        if rel.startswith("files/slurm/") and rel.endswith((".yml", ".yaml")):
+            spec = settings.load(tree.text(rel) or "")
+            if isinstance(spec, dict) and "accounts" in spec and isinstance(spec.get("qos"), dict):
+                declared = spec["qos"]
+        elif rel.startswith("group_vars/"):
+            own |= set(re.findall(r"(?m)^[ -]*QOS: *(\w+)", tree.text(rel) or ""))
+    ranked = plugin_modules.load("plugins/filter/accounts.py").qos_by_priority(declared)
+    return {name: place for place, name in enumerate(sorted(ranked, key=lambda name: name in own))}
+
+
+def qos_lists(node, key=""):
+    """(line, names) of each list of QoS below the YAML NODE: a sequence, a comma-separated
+    string, or the accounting file's mapping of them, whose own order is one as well."""
+    if isinstance(node, yaml.MappingNode):
+        if key == "qos":
+            yield node.start_mark.line + 1, [k.value for k, _ in node.value]
+        for k, v in node.value:
+            yield from qos_lists(v, str(k.value).lower())
+    elif isinstance(node, yaml.SequenceNode):
+        if key in QOS_LISTS:
+            yield node.start_mark.line + 1, [v.value for v in node.value if isinstance(v, yaml.ScalarNode)]
+        for v in node.value:
+            yield from qos_lists(v)
+    elif isinstance(node, yaml.ScalarNode) and key in QOS_LISTS and "," in node.value:
+        yield node.start_mark.line + 1, [name.strip() for name in node.value.split(",")]
+
+
+def check_order():
+    problems = []
+    for label, tree, private in configs():
+        ranks = qos_ranks(tree)
+        for rel in tree.files() if ranks else ():
+            if not rel.endswith((".yml", ".yaml")):
+                continue
+            for number, names in (
+                at for node in settings.nodes(tree.text(rel) or "") for at in qos_lists(node)
+            ):
+                known = [name for name in names if name in ranks]
+                if known != sorted(known, key=ranks.get):
+                    want = ", ".join(sorted(known, key=ranks.get))
+                    problems.append(
+                        found("order", f"{label}/{rel}", number, f"QoS ascend by priority: {want}", private)
+                    )
+    return problems
+
+
 # A config value naming a key of a mapping setting (`{{ cluster_info.dashboard_url }}`)
 # the setting does not have: Ansible fails the task that renders it, on the hosts, at
 # deploy time (a login banner that named a key moved elsewhere failed every node).
@@ -1489,6 +1551,7 @@ CHECKS = {
     "broadcast": check_broadcast,
     "machines": check_machines,
     "mapping-keys": check_mapping_keys,
+    "order": check_order,
     "reach": check_reach,
     "shadow": check_shadow,
     "copies": check_copies,

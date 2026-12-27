@@ -95,8 +95,8 @@ alone. On a cluster with nothing else behind, an edit is those playbooks and not
   `people_data_dirs` names it (`{"/data": "0750"}`: `/data/<login>`), and goes with the
   person's files at a purge.
 - **A QoS beyond the account's** is the person's own association's QoS list: the
-  account's QoS with that one added (`accounts: {gpu: {qos: [high, low, pi]}}`, with
-  `pi` the PI's QoS, declared in the accounting file). Without `--account` it goes in the
+  account's QoS with that one added, by priority (`accounts: {gpu: {qos: [low, high, pi]}}`,
+  with `pi` the PI's QoS, declared in the accounting file). Without `--account` it goes in the
   account the roster already grants it in. `--revoke` takes it back, and a list that is
   the account's again is no longer written.
 - **Accounts** that `member_accounts` gives every member are everyone's: adding one

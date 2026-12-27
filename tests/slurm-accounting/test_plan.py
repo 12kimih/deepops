@@ -191,12 +191,25 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s)
         self.assertIn(f"preempt={','.join(others)}", next(c for c in cmds if "name=urgent" in c))
         s["qos"]["later"] = {"priority": 0}
+        s["accounts"]["a"]["qos"] = [*s["accounts"]["a"].get("qos", []), "later"]
         want = acct.desired_qos(s, 30)
-        self.assertEqual(want["urgent"]["preempt"], sorted([*others, "later"]))
+        self.assertEqual(sorted(want["urgent"]["preempt"]), sorted([*others, "later"]))
         self.assertEqual(
             (want["later"]["grace_time"], want["urgent"]["grace_time"]), (30, 0), "preempted, so its grace"
         )
         acct.acct_spec.check_top(s)
+
+    def test_a_partition_s_own_qos_is_no_job_s_so_nothing_preempts_it(self):
+        """The GPU partitions' QOS= stood among what the emergency tier preempts, though no
+        association may use it and no job runs on it (2026-12-28)."""
+        s = copy(SPEC)
+        s["qos"]["urgent"] = {"priority": 20000, "preempt": "all"}
+        s["qos"]["gpu"] = {"max_tres_per_user": {"license/high": 1}}
+        want = acct.desired_qos(s, 30)
+        self.assertNotIn("gpu", want["urgent"]["preempt"])
+        self.assertEqual(want["gpu"]["grace_time"], 0, "nor does it take a preempted one's grace")
+        s["users"] = {"carol": {"accounts": {"a": {"qos": ["low", "gpu"]}}}}
+        self.assertIn("gpu", acct.desired_qos(s, 30)["urgent"]["preempt"], "one person holding it is enough")
 
     def test_account_priority_and_tres_clearing(self):
         s = copy(SPEC)

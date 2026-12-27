@@ -114,6 +114,51 @@ class ClusterNames(Configs):
         self.assertEqual(cl.check_cluster_names(), [])
 
 
+class Order(Configs):
+    """The partitions of one cluster took `urgent,high,low` where sq, qos and every message
+    said low first: a site's lists were its own to order (2026-12-28)."""
+
+    ACCOUNTING = (
+        "qos:\n  low: {}\n  high: {priority: 20, preempt: [low]}\naccounts:\n  a: {qos: [low, high]}\n"
+    )
+
+    def order(self, accounting=ACCOUNTING, site="x: 1\n"):
+        (self.site / "files/slurm").mkdir(parents=True, exist_ok=True)
+        (self.site / "files/slurm/accounting.yml").write_text(accounting)
+        self.write("x: 1\n", site)
+        return cl.check_order()
+
+    def test_lists_that_ascend_pass(self):
+        self.assertEqual(self.order(site="p:\n  - {PartitionName: g, AllowQos: 'low,high'}\n"), [])
+        self.assertEqual(self.order(site="p:\n  - {PartitionName: g, AllowQos: ALL, qos: other}\n"), [])
+
+    def test_every_list_is_held_to_it(self):
+        site = "p:\n  - PartitionName: g\n    AllowQos: high,low\n  - PartitionName: h\n    DenyQos: [high, low]\n"
+        self.assertEqual(self.order(site=site), [f"order: config/group_vars/all.yml:{n}" for n in (3, 5)])
+        spec = self.ACCOUNTING.replace("[low, high]", "[high, low]")
+        self.assertEqual(self.order(spec), ["order: config/files/slurm/accounting.yml:5"])
+        spec = "qos:\n  high: {priority: 20}\n  low: {}\naccounts: {}\n"
+        self.assertEqual(
+            self.order(spec), ["order: config/files/slurm/accounting.yml:2"], "the file's own order"
+        )
+
+    def test_a_person_s_list_is_too(self):
+        (self.site / "people.yml").write_text("people:\n  carol: {accounts: {a: {qos: [high, low]}}}\n")
+        self.assertEqual(self.order(), ["order: config/people.yml:2"])
+
+    def test_a_partition_s_own_qos_stands_after_those_jobs_run_on(self):
+        spec = self.ACCOUNTING.replace("accounts:", "  gpu: {}\naccounts:")
+        site = "p:\n  - PartitionName: g\n    QOS: gpu\n"
+        self.assertEqual(self.order(spec, site), [])
+
+    def test_qos_of_one_priority_stand_as_the_file_lists_them(self):
+        spec = "qos:\n  low: {}\n  high_t2: {priority: 9}\n  high_t1: {priority: 9}\naccounts: {}\n"
+        self.assertEqual(self.order(spec, "AllowQos: low,high_t2,high_t1\n"), [])
+        self.assertEqual(
+            self.order(spec, "AllowQos: low,high_t1,high_t2\n"), ["order: config/group_vars/all.yml:1"]
+        )
+
+
 class ChannelIds(Configs):
     """A channel taken by #name stops working the day it is renamed: a warning, never a
     failure, so a site moves to the IDs when it can."""
