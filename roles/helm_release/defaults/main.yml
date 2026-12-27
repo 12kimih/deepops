@@ -11,11 +11,17 @@
 #         chart: netapp-trident/trident-operator   # repo/chart, or a chart name with repo:
 #         version: "100.2610.2"
 #         repo: https://netapp.github.io/trident-helm-chart   # optional (helm --repo)
-#         repo_username: "$oauthtoken"       # optional, a repository that needs credentials;
-#         repo_password: "{{ vault_... }}"   # never on a command line
 #         helm_values: {}                    # the release's user-supplied values
 #         sensitive: false                   # values hold secrets: hide them in output
 #         wait: true                         # helm --wait (present only)
+#         namespace_labels: {}               # labels the namespace has (present only), such as
+#                                            # the Pod Security level the chart's pods need
+#         secrets: []                        # Secrets its pods read ({name, type, data}, the
+#                                            # data in base64), made in the namespace first;
+#                                            # with absent, removed by name
+#         openapi_validation: true           # false: helm --disable-openapi-validation, for a
+#                                            # chart whose upgrade hook brings the CRDs its own
+#                                            # resources are written for
 #         state: present                     # present, or absent (helm uninstall)
 #
 # present touches the release only when it is missing, not deployed, on another chart
