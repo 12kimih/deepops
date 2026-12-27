@@ -56,8 +56,7 @@ deb http://archive.ubuntu.com/ubuntu/ <release-name> main multiverse universe
 deb http://archive.ubuntu.com/ubuntu/ <release-name>-updates main multiverse universe
 ```
 
-where `<release-name>` is the name of the Ubuntu release you want to mirror.
-This is `bionic` for Ubuntu 18.04, `focal` for Ubuntu 20.04, `jammy` for Ubuntu 22.04, and `noble` for Ubuntu 24.04.
+where `<release-name>` is the name of the Ubuntu release you want to mirror: `noble` for Ubuntu 24.04, `resolute` for Ubuntu 26.04.
 
 ### Docker repository
 
@@ -73,18 +72,11 @@ deb https://download.docker.com/linux/ubuntu <release-name> stable
 https://download.docker.com/linux/ubuntu/gpg
 ```
 
-where `<release-name>` is the name of the Ubuntu release you want to mirror.
-This is `bionic` for Ubuntu 18.04, `focal` for Ubuntu 20.04, `jammy` for Ubuntu 22.04, and `noble` for Ubuntu 24.04.
+where `<release-name>` is the name of the Ubuntu release you want to mirror, as above.
 
 ### NVIDIA CUDA repository
 
 #### APT Configuration
-
-**Ubuntu 22.04**
-
-```bash
-deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64 /
-```
 
 **Ubuntu 24.04**
 
@@ -92,18 +84,24 @@ deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64 /
 deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64 /
 ```
 
-#### GPG Key Validation
-
-**Ubuntu 22.04**
+**Ubuntu 26.04**
 
 ```bash
-https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/3bf863cc.pub
+deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64 /
 ```
+
+#### GPG Key Validation
 
 **Ubuntu 24.04**
 
 ```bash
 https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/3bf863cc.pub
+```
+
+**Ubuntu 26.04**
+
+```bash
+https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64/60DF8A40.pub
 ```
 
 ### NVIDIA Container Toolkit
@@ -124,7 +122,7 @@ https://nvidia.github.io/libnvidia-container/gpgkey
 
 The following DEB files are not installed from an APT repository, but installed ad-hoc from direct URLs or file paths.
 
-- _CUDA keyring_: `cuda-keyring_1.1-1_all.deb` comes from the mirrored CUDA repository itself (`package_repos_cuda_base`), installed by `roles/package_repos` wherever a role needs the CUDA repository (DCGM, the CUDA toolkit, the driver with `nvidia_driver_install_method: nvidia_repo`) and checked against `package_repos_cuda_keyring_checksums`: no separate download. On Ubuntu that keyring is what apt trusts; the `3bf863cc.pub` keys above are only for checking the mirror by hand
+- _CUDA keyring_: `cuda-keyring_1.1-1_all.deb` comes from the mirrored CUDA repository itself (`package_repos_cuda_base`), installed by `roles/package_repos` wherever a role needs the CUDA repository (DCGM, the CUDA toolkit, the driver with `nvidia_driver_install_method: nvidia_repo`) and checked against `package_repos_cuda_keyring_checksums`: no separate download. On Ubuntu that keyring is what apt trusts; the `.pub` keys above are only for checking the mirror by hand
 - _NVIDIA Enroot_: Download from [Enroot releases](https://github.com/NVIDIA/enroot/releases/)
 
 ## Downloading package repositories on a machine with Internet access

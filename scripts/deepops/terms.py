@@ -22,7 +22,7 @@ under not. Titles are nouns: a title idiom (title_not) is refused in titles only
 title ends a sentence (titles: endings) unless its file is exempt (titles: exempt, each
 with why). The title positions
 (titles()): Markdown headings, bold-only lines and a list item's bold lead, table header
-rows, a Slack guide's title, table and bookmark (slack/*.md front matter); in Python a
+rows, a Slack guide's title, table and bookmark (its front matter); in Python a
 Slack header block, a modal title, a **bold** lead in a string, a form field's label, a
 button, a table() header and cluster_tools.cards' header, part label and fact label; a Grafana dashboard's or panel's title; an alert's summary.
 """

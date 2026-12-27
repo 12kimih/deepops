@@ -22,8 +22,7 @@ and BaseOS 8 for Red Hat Enterprise Linux 10 and Rocky Linux 10
 ([guide](https://docs.nvidia.com/dgx/dgx-el10-user-guide/installing_dgx_software.html)).
 The role stops there; it never installs another release's stack.
 
-The DGX OS 4 to 6 (Ubuntu 18.04 to 22.04) and RHEL 7 and 8 paths have been removed
-([Platforms](platforms.md)); the role stops on any release its tables do not name. The
+The role stops on any release its tables do not name. The
 Red Hat path is not yet ported to Rocky Linux ([Platforms](platforms.md)).
 
 ## Official References
@@ -93,8 +92,6 @@ ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<dgx group>
 ```
 
 On Red Hat, add `-e maintenance_dnf_nobest=true` for the guide's `dnf update --nobest`.
-The old switches (`dgx_os6_upgrade_packages`, `dgx_os7_upgrade_packages`,
-`dgx_redhat_upgrade_packages`, `dgx_full_upgrade`) are refused with this pointer.
 
 ## Validation
 

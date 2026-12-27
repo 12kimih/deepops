@@ -72,7 +72,7 @@ To deploy the NGC-Ready playbook offline, you will need to configure your server
 
 On Ubuntu, the cluster deploys point the distribution archive at your mirror (`package_repos_ubuntu_mirrors`, applied by `playbooks/generic/os-updates.yml`); this NGC-ready playbook does not import it, so run that playbook first or configure the archive yourself. On Red Hat family systems, configure your servers to use your offline distribution mirrors directly.
 
-On Ubuntu 24.04 servers, you should edit `/etc/apt/sources.list.d/ubuntu.sources` (`/etc/apt/sources.list` on older releases) to replace references to the Ubuntu distribution servers with your own mirror.
+On Ubuntu servers, you should edit `/etc/apt/sources.list.d/ubuntu.sources` to replace references to the Ubuntu distribution servers with your own mirror.
 For example,
 
 _Replace this..._
@@ -150,8 +150,7 @@ nvidia_container_toolkit_repo_base_url: "http://<your-package-mirror>/<your-path
 
 ### Configure DeepOps to use your mirrors for HTTP downloads
 
-Current NVIDIA Container Toolkit installs do not need a standalone `nvidia-docker` wrapper file.
-Use this section only for other direct HTTP downloads required by the roles you enable.
+Use this section only for direct HTTP downloads required by the roles you enable.
 
 The third-party package repositories come from one role, `roles/package_repos`.
 Point it at your mirrors; the layout below each base URL stays the upstream one.

@@ -29,7 +29,7 @@ the user docs' troubleshooting page, whose headings are the readers' own questio
 
 A title is, by format: a Markdown heading, a bold-only line or a list item's bold lead,
 a table header row, a Slack guide's `title`, `table` and `bookmark` (front matter of
-`slack/*.md`); in Python a Slack header block, a modal title, a `**bold**` lead in a
+`scripts/docs/site/guides/*.md`); in Python a Slack header block, a modal title, a `**bold**` lead in a
 string, a form field's label, a button and a `table()` header; a Grafana dashboard's or
 panel's `title`; an alert's `summary`. Code blocks hold no titles.
 

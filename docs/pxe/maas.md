@@ -29,7 +29,7 @@ By default, this playbook will set up a single-node MAAS install which can then 
 
 In most cases, you will use MAAS to provision the OS on multiple bare-metal servers.
 However, MAAS can also be used to provision VMs, and this guide will walk through an example using two virtual machines for ease of demonstration.
-This guide was originally written using MAAS 2.8; current MAAS releases are 3.x.
+The steps in the web interface were written with MAAS 2.8; the 3.x releases the playbook installs may name or place some of them otherwise.
 
 MAAS has a lot of different configuration options which are outside the scope of this guide.
 For the best reference on how to use MAAS in general, see the [documentation on maas.io](https://maas.io/docs).
@@ -221,10 +221,7 @@ then commission them and provision them by selecting them as a group in the Mach
 
 ## Creating a DGX OS image installable by MAAS
 
-NVIDIA DGX OS 5 is installable by MAAS by creating a custom OS image.
-The code is located in the `submodules/packer-maas/dgxos5` directory. For more information, see: https://github.com/DeepOps/packer-maas/tree/master/dgxos5
-
-There is no image recipe for later DGX OS releases. For DGX OS 7, deploy Ubuntu 24.04 with MAAS and then install the [DGX Software Stack](../deepops/dgx-software-stack.md).
+There is no image recipe for the DGX OS release DeepOps deploys to: the one in `submodules/packer-maas/dgxos5` is DGX OS 5's. For DGX OS 7, deploy Ubuntu 24.04 with MAAS and then install the [DGX Software Stack](../deepops/dgx-software-stack.md).
 
 ## Dynamic Inventory
 

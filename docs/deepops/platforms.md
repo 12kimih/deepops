@@ -82,8 +82,3 @@ this table; `tests/platforms` checks both.
    the last platform, `tests/platforms` asks for the role's `platforms_role` to go too.
 4. Run them on the platform (`scripts/deepops/molecule.py test ROLE@PLATFORM`), and commit
    the shorter list only when they pass.
-
-## Retired
-
-Ubuntu 22.04 and EL 8 are no longer platforms: their tables, task files and branches
-were removed. A host still on one is refused by the check above.

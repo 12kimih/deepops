@@ -2,10 +2,10 @@
 # maas_deploy.sh: Deploy, tag, and manage MAAS VMs for testing
 #
 # Usage:
-#   ./scripts/maas_deploy.sh [OPTIONS] [distro_series]
+#   ./scripts/maas_deploy.sh [OPTIONS]
 #
 # Options:
-#   --os <noble|jammy>      Ubuntu series to deploy (default: noble)
+#   --os <noble|resolute>   Ubuntu series to deploy (default: noble)
 #   --profile <k8s|slurm>   Apply MAAS tags for inventory grouping after deploy
 #   --tags-only             Just apply/update tags without redeploying
 #   --release               Release all VMs back to MAAS
@@ -20,7 +20,7 @@
 #
 # Examples:
 #   ./scripts/maas_deploy.sh --os noble --profile k8s
-#   ./scripts/maas_deploy.sh --os jammy --profile slurm
+#   ./scripts/maas_deploy.sh --os resolute --profile slurm
 #   ./scripts/maas_deploy.sh --profile k8s --tags-only
 #   ./scripts/maas_deploy.sh --status
 #   ./scripts/maas_deploy.sh --release
@@ -230,7 +230,7 @@ import json, sys
 m = json.load(sys.stdin)
 tags = ', '.join(m.get('tag_names', []))
 series = m.get('distro_series', '')
-series_map = {'noble': '24.04', 'jammy': '22.04', 'focal': '20.04', 'bionic': '18.04'}
+series_map = {'noble': '24.04', 'resolute': '26.04'}
 if series and m.get('osystem') == 'ubuntu':
     os_info = 'Ubuntu ' + series_map.get(series, series)
 elif series:
