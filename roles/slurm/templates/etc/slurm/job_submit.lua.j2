@@ -151,8 +151,17 @@
 --                          must fit it. An update of --time moves a job on one of them to
 --                          the one that holds the new limit. {} = the account's default.
 --   GPU_PARTITION_QOS      the QoS a job in a partition of GPU_TYPE_TO_PARTITION that
---                          names none runs on, a CPU-only one too. "" = the account's
---                          default.
+--                          names none runs on, a CPU-only one too where the next is "".
+--                          "" = the account's default.
+--   GPU_PARTITION_CPU_QOS  the QoS of every CPU-only job in such a partition, and of no
+--                          other job: one with the flag NoReserve. Slurm plans by whole
+--                          nodes, so a CPU job that waits for cores holds a later GPU job
+--                          back beside free GPUs, and a GPU job that waits holds back a CPU
+--                          job beside free cores. A job on such a QoS plans nothing ahead:
+--                          it starts at once where its cores are free and holds nobody
+--                          back (backfill.c QOS_FLAG_NO_RESERVE; seen both ways on
+--                          26.05.6). For nodes that keep their GPUs' cores apart, or it
+--                          would take what a GPU job was planned on. "" = GPU_PARTITION_QOS.
 --   QOS_LICENSES           a license each job of a QoS carries, one of it: {high = "high"}.
 --                          A limit on that license in a QoS several partitions share
 --                          (their QOS=, MaxTRESPerUser=license/high=1) counts the jobs of
@@ -234,6 +243,7 @@ local TIME_QOS              = {
 {% endfor %}
 }
 local GPU_PARTITION_QOS     = {{ lua_str(p.gpu_partition_qos) }}
+local GPU_PARTITION_CPU_QOS = {{ lua_str(p.gpu_partition_cpu_qos) }}
 local QOS_LICENSES          = {
 {% for qos, license in p.qos_licenses | dictsort %}
     [{{ lua_str(qos) }}] = {{ lua_str(license) }},
@@ -1665,9 +1675,15 @@ end
 -- specification", "Requested node configuration is not available"), refused here with
 -- the reason.
 
+-- The QoS a job of KIND gets on GPU nodes, "" where the policy gives none.
+local function qos_on_gpu_nodes(kind)
+    if kind == "cpu" and GPU_PARTITION_CPU_QOS ~= "" then return GPU_PARTITION_CPU_QOS end
+    return GPU_PARTITION_QOS
+end
+
 -- The QoS a job of KIND bound for PARTITION may name, where the policy hands it its
 -- account (ACCOUNTS, not one of ACCOUNTS_KEPT) and so knows the QoS that account holds:
--- a CPU-only job the time tiers in a CPU partition and GPU_PARTITION_QOS on GPU nodes; a
+-- a CPU-only job the time tiers in a CPU partition and qos_on_gpu_nodes on GPU nodes; a
 -- GPU job one its partitions take (their AllowQos in PARTS), so a time tier only where GPU
 -- jobs run on it too. Root's jobs are left to Slurm.
 -- allows: whether one says so; nil where none lists any.
@@ -1694,7 +1710,7 @@ end
 local function qos_told(partition, parts)
     local out = {}
     for _, qos in ipairs(QOS_TOLD) do
-        if allows(partition, qos, parts) then
+        if qos ~= GPU_PARTITION_CPU_QOS and allows(partition, qos, parts) then
             out[#out + 1] = "'" .. qos .. "'"
         end
     end
@@ -1717,9 +1733,15 @@ local function check_qos(job_desc, partition, kind, admin, parts)
                        "gives (%s). Remove --qos and submit again.", qos, table.concat(tiers, ", "))
         return slurm.ERROR
     end
-    if kind == "cpu" and nodes == "gpu" and GPU_PARTITION_QOS ~= "" and qos ~= GPU_PARTITION_QOS then
+    local side = qos_on_gpu_nodes("cpu")
+    if kind == "cpu" and nodes == "gpu" and side ~= "" and qos ~= side then
         slurm.log_user("QoS '%s' is not for CPU-only jobs on GPU nodes: they run on QoS '%s'. " ..
-                       "Remove --qos and submit again.", qos, GPU_PARTITION_QOS)
+                       "Remove --qos and submit again.", qos, side)
+        return slurm.ERROR
+    end
+    if GPU_PARTITION_CPU_QOS ~= "" and qos == GPU_PARTITION_CPU_QOS and (kind == "gpu" or nodes == "cpu") then
+        slurm.log_user("QoS '%s' is for CPU-only jobs on GPU nodes alone, which get it by themselves. " ..
+                       "Remove --qos and submit again.", qos)
         return slurm.ERROR
     end
     if kind == "gpu" and TIME_TIER_OF[qos] and qos ~= GPU_PARTITION_QOS
@@ -1823,7 +1845,7 @@ local function check_gpus_per_socket(req, partition)
 end
 
 -- What a job of KIND in PARTITION leaves with: its account (not root's, ADMIN: root is
--- in no account of ACCOUNTS), its QoS (by time in a CPU partition, GPU_PARTITION_QOS in
+-- in no account of ACCOUNTS), its QoS (by time in a CPU partition, qos_on_gpu_nodes in
 -- a GPU one) and the license of its QoS. After every check, so a refused job is shown as
 -- submitted.
 local function settle_job(job_desc, partition, kind, admin)
@@ -1834,8 +1856,8 @@ local function settle_job(job_desc, partition, kind, admin)
     if not is_nonempty(job_desc.qos) then
         if nodes == "cpu" and #TIME_TIERS > 0 then
             job_desc.qos = time_tier(job_desc.time_limit)
-        elseif nodes == "gpu" and GPU_PARTITION_QOS ~= "" then
-            job_desc.qos = GPU_PARTITION_QOS
+        elseif nodes == "gpu" and qos_on_gpu_nodes(kind) ~= "" then
+            job_desc.qos = qos_on_gpu_nodes(kind)
         end
     end
     if next(LICENSED) ~= nil then
@@ -2129,9 +2151,9 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         -- given there: a time tier may be one that preempts GPU jobs.
         local before, after = partition_kind(rec_partition), partition_kind(partition)
         if before ~= after and after ~= nil and not rec.want and not is_nonempty(job_desc.qos) and
-           (TIME_TIER_OF[job_rec.qos or ""] or job_rec.qos == GPU_PARTITION_QOS) then
+           (TIME_TIER_OF[job_rec.qos or ""] or job_rec.qos == qos_on_gpu_nodes("cpu")) then
             local limit = is_set(job_desc.time_limit, slurm.NO_VAL) and job_desc.time_limit or job_rec.time_limit
-            local own = after == "gpu" and GPU_PARTITION_QOS or (#TIME_TIERS > 0 and time_tier(limit) or "")
+            local own = after == "gpu" and qos_on_gpu_nodes("cpu") or (#TIME_TIERS > 0 and time_tier(limit) or "")
             if own ~= "" and own ~= job_rec.qos then job_desc.qos = own end
         end
         -- Its account goes with its nodes, and is not the user's to change: Slurm takes any

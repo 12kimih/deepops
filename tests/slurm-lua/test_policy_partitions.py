@@ -226,6 +226,23 @@ class PolicyPartitions(unittest.TestCase):
         self.assertEqual(check({"Licenses": "cpu:100000"}, cpu_job_license="cpu")[0], 0)
         self.assertIn("does not declare: cpu", check(cpu_job_license="cpu")[1])
 
+    def test_a_qos_that_plans_nothing_ahead_is_for_nodes_that_keep_their_gpus_cores(self):
+        kept = {"restricted": True}
+        more = {
+            "_slurm_cpu_twins": {"h100-long": "h100-long.cpu"},
+            "_slurm_partition_cores": {"a100": kept, "h100": kept, "h100-long": {"restricted": False}},
+            "slurm_accounting_file": "x.yml",
+            "slurm_accounting_declared": {"qos": {"side": {"flags": ["NoReserve"]}, "low": {}}},
+        }
+        code, out = check(variables=more, gpu_partition_cpu_qos="side")
+        self.assertEqual(code, 0, out)
+        code, out = check(variables=more, gpu_partition_cpu_qos="low")
+        self.assertNotEqual(code, 0)
+        self.assertIn("QoS low, which the accounting file must declare with flags", out)
+        code, out = check(variables={**more, "_slurm_cpu_twins": {}}, gpu_partition_cpu_qos="side")
+        self.assertNotEqual(code, 0)
+        self.assertRegex(out, r"which these partitions do not:\s+h100-long")
+
     def test_time_tiers_end_open(self):
         good = [{"qos": "short", "max": "1-00:00:00"}, {"qos": "long"}]
         code, out = check(time_qos=good)

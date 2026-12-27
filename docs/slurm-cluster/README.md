@@ -187,7 +187,13 @@ person competes for apart: what somebody had of one then takes nothing from thei
 fairshare on the other. Where every node has GPUs, one account does. `time_qos` gives a
 job in a CPU partition that names no QoS the first tier whose `max` holds its `--time`
 (and moves it when an update changes the time), and `gpu_partition_qos` gives one in a
-GPU partition its QoS.
+GPU partition its QoS. `gpu_partition_cpu_qos` gives CPU-only jobs there one of their own,
+with `flags: [NoReserve]` in the accounting file: Slurm plans by whole nodes, so a CPU job
+that waits for cores holds back a GPU job beside free GPUs, and a GPU job that waits holds
+back a CPU job beside free cores ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).
+On that QoS a job plans nothing ahead: it starts at once where cores are free and holds
+nobody back. It needs nodes that keep their GPUs a share of the cores, or it would take
+what a GPU job was planned on; the role refuses it elsewhere, and a QoS without the flag.
 `qos_licenses` puts one license of a name on every job of the QoS it lists, for a limit
 Slurm has no other way to say: a partition QoS the GPU partitions share
 (`QOS=` on each, `MaxTRESPerUser=license/<name>=1`) then lets each person run one job of

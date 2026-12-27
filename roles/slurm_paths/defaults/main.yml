@@ -243,7 +243,9 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # job is charged to, gpu on GPU nodes (CPU-only jobs there too), cpu in cpu_partitions,
 # unless it names a kept one), time_qos ([{qos, max}] shortest first, the last without max: the QoS a job in
 # cpu_partitions naming none runs on, by its --time), gpu_partition_qos (the QoS a job in
-# a GPU partition naming none runs on, "" = its account's default), qos_licenses (QoS -> license: one
+# a GPU partition naming none runs on, "" = its account's default), gpu_partition_cpu_qos
+# (the QoS of every CPU-only job there, one with the flag NoReserve, so that it holds no GPU
+# job back and starts where cores are free; "" = gpu_partition_qos), qos_licenses (QoS -> license: one
 # of it on each job of that QoS, for a per-person limit that counts several QoS
 # together; on its GPU jobs alone), cpu_job_license (a license each CPU-only job in
 # cpu_partitions carries, one for each CPU it will hold: a QoS's max_tres_per_user
@@ -273,6 +275,7 @@ slurm_job_submit_policy_defaults:
   accounts: {cpu: "", gpu: "", kept: []}
   time_qos: []
   gpu_partition_qos: ""
+  gpu_partition_cpu_qos: ""
   qos_licenses: {}
   cpu_job_license: ""
   gpus_per_node_by_qos: {}

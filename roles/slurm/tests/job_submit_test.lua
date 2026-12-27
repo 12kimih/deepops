@@ -1289,6 +1289,34 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X36 on the QoS it runs on", t.qos, nil)
     check("X36 its license left", t.licenses, nil)
     PARTS = {}
+    -- A QoS of its own for CPU-only jobs on GPU nodes: theirs, by themselves, and nobody else's.
+    swap("local GPU_PARTITION_CPU_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_CPU_QOS = "side"')
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]])
+    PARTS = {cpu = {allow_qos = "low,medium,high"}, x8 = {allow_qos = "side,low,high"}}
+    t = {partition = "x8", num_tasks = 4}
+    check("X30 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
+    check("X30 gets their CPU jobs' QoS", t.qos, "side")
+    t = {partition = "x8", num_tasks = 4, qos = "side"}
+    check("X31 by name as well", submit(t), slurm.SUCCESS)
+    check("X32 no other there", submit({partition = "x8", num_tasks = 4, qos = "low"}), slurm.ERROR)
+    check("X32 told which", logged("they run on QoS 'side'"), true)
+    t = {gres = "gpu:8"}
+    check("X33 a GPU job", submit(t), slurm.SUCCESS)
+    check("X33 keeps the partitions' QoS", t.qos, "low")
+    check("X34 a GPU job naming it", submit({gres = "gpu:8", qos = "side"}), slurm.ERROR)
+    check("X34 told whose it is", logged("which get it by themselves"), true)
+    check("X35 a CPU job on CPU nodes naming it", submit({num_tasks = 4, qos = "side"}), slurm.ERROR)
+    check("X36 a GPU job on a CPU tier", submit({gres = "gpu:8", qos = "medium"}), slurm.ERROR)
+    check("X36 is not told of it", logged("'side'"), false)
+    t = {partition = "x8", shared = 1}
+    check("X37 a CPU job moved to GPU nodes", modify(t, {partition = "cpu", qos = "medium", account = "cpu", time_limit = 60}), slurm.SUCCESS)
+    check("X37 takes it", t.qos, "side")
     PLUGIN = saved
 end
 

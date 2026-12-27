@@ -290,6 +290,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  accounts: {cpu: cpu, gpu: gpu, kept: [admin]}  # gpu for jobs with GPUs, cpu for jobs without
 #  time_qos: [{qos: high, max: 1-00:00:00}, {qos: medium, max: 7-00:00:00}, {qos: low}]  # CPU jobs naming no QoS
 #  gpu_partition_qos: low  # GPU-partition jobs naming no QoS
+#  gpu_partition_cpu_qos: ""  # CPU-only jobs there: a QoS with flags [NoReserve], which hold no GPU job back
 #  qos_licenses: {high: high}  # with MaxTRESPerUser=license/high=1 on a partition QoS the GPU partitions share
 #  cpu_job_license: ""  # cpu: a license a CPU for CPU-only jobs, for a QoS's cap on theirs alone (license/cpu=256)
 #  gpus_per_node_by_qos: {}  # a QoS's own counts: {lab: [1, 2, 4, 8]}

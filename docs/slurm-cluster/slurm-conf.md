@@ -261,7 +261,11 @@ may sit on a core near a GPU, whose job then gets one farther off.
 Slurm plans by whole nodes. A job that waits for a node holds back every later job there that
 would still run when it is planned to start, in another partition too and whatever the two
 need, so a GPU job may stand beside free GPUs behind a CPU job that waits for cores, and a CPU
-job beside free cores behind a GPU job. Two settings change that, both off, each with a price:
+job beside free cores behind a GPU job. Two settings change that, both off, each with a price. A third way
+has none, where CPU-only jobs may have a QoS of their own on GPU nodes:
+`gpu_partition_cpu_qos` of the submit policy ([README](README.md)), whose flag `NoReserve`
+frees both directions; the two below are for a cluster whose people's QoS must stay on
+their CPU jobs:
 
 | Setting | What it does | Its price |
 |---|---|---|

@@ -65,6 +65,16 @@
         _default: "{{ _policy.default_gpu_type }}"
         _undeclared: "{{ (_policy.qos_licenses.values() | list + ([_policy.cpu_job_license] | select | list)) | reject('in', _slurm_conf_licenses) | unique | list }}"
         _tiers: "{{ _policy.time_qos }}"
+        # A QoS that plans nothing ahead starts where cores are free now, whatever was planned
+        # on them: only where the GPUs' cores are kept apart is that nobody's loss.
+        _side: "{{ _policy.gpu_partition_cpu_qos }}"
+        _side_open: >-
+          {{ _gpu | unique | reject('in', _slurm_cpu_twins)
+             | reject('in', _slurm_partition_cores | dict2items | selectattr('value.restricted') | map(attribute='key'))
+             | list if _side else [] }}
+        _side_reserves: >-
+          {{ _side | length > 0 and slurm_accounting_file | length > 0
+             and 'noreserve' not in (((slurm_accounting_declared.qos | default({}, true))[_side] | default({}, true)).flags | default([], true) | map('lower')) }}
         _bad_tiers: >-
           {{ _tiers | length > 0 and (
                (_tiers | rejectattr('qos', 'defined') | list | length > 0)
@@ -80,6 +90,8 @@
           - _bad_ends | length == 0
           - _undeclared | length == 0
           - not _bad_tiers
+          - _side_open | length == 0
+          - not _side_reserves
         fail_msg: >-
           slurm_job_submit_policy does not match the partitions:
           {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
@@ -89,7 +101,9 @@
           {{- ('the nodes of a GPU partition have different threads per core, so no DefCpuPerGPU is right on them all (CR_ONE_TASK_PER_CORE counts it in cores); give each kind its own partition: ' ~ _mixed | join(', ') ~ '. ') if _mixed else '' }}
           {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
           {{- ('qos_licenses or cpu_job_license names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
-          {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none.' if _bad_tiers else '' }}
+          {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none. ' if _bad_tiers else '' }}
+          {{- ('gpu_partition_cpu_qos is for nodes that keep their GPUs a share of the cores (RestrictedCoresPerGPU, or the <partition>.cpu the role adds), which these partitions do not: ' ~ _side_open | join(', ') ~ '. ') if _side_open else '' }}
+          {{- ('gpu_partition_cpu_qos names QoS ' ~ _side ~ ', which the accounting file must declare with flags: [NoReserve].') if _side_reserves else '' }}
         quiet: true
       when: slurm_job_submit_template is match('.*[.]j2$')
 
