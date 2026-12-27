@@ -347,7 +347,7 @@ os_updates_lists_max_age_seconds $OS_UPDATES_LISTS_MAX_AGE" ;;
 esac
 # The services that run with a library or program an update has replaced since they started:
 # the fix is on the disk and not in them. needrestart only lists them here
-# (os_updates_restart_services), in a log nobody reads. needrestart(1) -b, -l: libraries
+# (os_updates_restart_services); OsServicesOutdated says when one runs so for too long. needrestart(1) -b, -l: libraries
 # alone, for a program; dnf-plugins-core needs-restarting --services. None where neither is.
 outdated_apt() {
     command -v needrestart >/dev/null 2>&1 || return 0

@@ -1910,6 +1910,8 @@ tests:
         values: '0x50'
       - series: 'os_updates_apt_ok{host="n", instance="n:9100"}'
         values: '1x50'
+      - series: 'deepops_os_updates_overdue_seconds{host="prom", instance="prom:9100"}'
+        values: '3456000x50'
     alert_rule_test:
       - eval_time: 2d
         alertname: OsUnattendedUpgradesBehind
@@ -1933,10 +1935,44 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
               title: "Updates waiting for long"
-              summary: "Updates have waited on m for over 40 days"
+              summary: "Updates have waited on m past the monthly update"
               description: "It runs older software than the other hosts. The monthly update did not reach it."
               action: "Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`, on other than compute nodes in a maintenance."
-              evidence: "Pending since 1970-01-02 00:00. Pending packages: unattended 15. Slurm state: no data."
+              evidence: "Pending since 1970-01-02 00:00. Allowed: 40d 0h 0m 0s. Pending packages: unattended 15. Slurm state: no data."
+
+  - name: services that run what an update replaced warn past the maintenance period, not where the host boots an image
+    interval: 1d
+    input_series:
+      - series: 'deepops_os_updates_overdue_seconds{host="prom", instance="prom:9100"}'
+        values: '3456000x50'
+      - series: 'os_updates_services_outdated_since_seconds{host="m", instance="m:9100"}'
+        values: '86400x50'
+      - series: 'os_updates_service_outdated_info{host="m", instance="m:9100", service="ssh.service"}'
+        values: '1x50'
+      - series: 'os_updates_service_outdated_info{host="m", instance="m:9100", service="chrony.service"}'
+        values: '1x50'
+      # none outdated
+      - series: 'os_updates_services_outdated_since_seconds{host="n", instance="n:9100"}'
+        values: '0x50'
+      # boots an image: its fixes come with the next one
+      - series: 'os_updates_services_outdated_since_seconds{host="i", instance="i:9100"}'
+        values: '86400x50'
+      - series: 'warewulf_node_image_info{host="ctl", instance="ctl:9100", node="i", image="node"}'
+        values: '1x50'
+    alert_rule_test:
+      - eval_time: 40d
+        alertname: OsServicesOutdated
+        exp_alerts: []
+      - eval_time: 42d
+        alertname: OsServicesOutdated
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              title: "Services run old code"
+              summary: "Services on m still run what an update replaced long ago"
+              description: "What the update fixed, security holes too, is not fixed in them until they start again."
+              action: "Restart m in a maintenance. For one that may stop at once, run `sudo systemctl restart SERVICE` on the host."
+              evidence: "The longest since 1970-01-02 00:00. Services: chrony.service, ssh.service. Allowed: 40d 0h 0m 0s. Slurm state: no data."
 
   - name: updates piled up past the threshold warn whatever their age, while apt plans
     interval: 1h

@@ -205,9 +205,9 @@ SOURCES = {
     # How many people's failed user managers are a host's fault, the textfile each
     # prometheus.yml run writes (prometheus_user_managers_failed, rules host.yml).
     "user_managers_failed": r"deepops_user_managers_failed_threshold",
-    # How many pending packages call for a maintenance window, the textfile each
-    # prometheus.yml run writes (prometheus_os_updates_piled_up, rules os-updates.yml).
-    "os_updates_piled_up": r"deepops_os_updates_piled_up_threshold",
+    # How many pending packages call for a maintenance window and how long one may wait, the
+    # textfile each prometheus.yml run writes (prometheus_os_updates_*, rules os-updates.yml).
+    "os_updates_thresholds": r"deepops_os_updates_(piled_up_threshold|overdue_seconds)",
     # The GPU counts a job may hold on a node, the cluster's and a partition's or a QoS's
     # own, the textfile each prometheus.yml run writes from slurm_job_submit_policy (rules
     # slurm.yml GpuJobPerNodeCount); no sample while nothing limits them.

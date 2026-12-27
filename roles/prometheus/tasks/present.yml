@@ -96,8 +96,9 @@
       deepops_user_managers_failed_threshold {{ prometheus_user_managers_failed | int }}
 
 # How many pending packages on one host call for a maintenance window
-# (prometheus_os_updates_piled_up), as a series OsUpdatesPiledUp compares with.
-- name: Publish the pending updates' threshold
+# (prometheus_os_updates_piled_up), and how long an update may wait there or in the services
+# that run (prometheus_os_updates_overdue_days), as series the alerts compare with.
+- name: Publish the pending updates' thresholds
   ansible.builtin.include_role:
     name: textfile_keep
   vars:
@@ -106,6 +107,9 @@
       # HELP deepops_os_updates_piled_up_threshold How many pending packages on one host call for a maintenance window (prometheus_os_updates_piled_up).
       # TYPE deepops_os_updates_piled_up_threshold gauge
       deepops_os_updates_piled_up_threshold {{ prometheus_os_updates_piled_up | int }}
+      # HELP deepops_os_updates_overdue_seconds How long an update may wait on a host, and a service run what one replaced (prometheus_os_updates_overdue_days).
+      # TYPE deepops_os_updates_overdue_seconds gauge
+      deepops_os_updates_overdue_seconds {{ prometheus_os_updates_overdue_days | int * 86400 }}
 
 # The GPU types the site renamed (slurm_gpu_types_renamed): what was recorded under an
 # old name is read as the new by whoever reads this Prometheus (the usage reports, this

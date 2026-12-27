@@ -16,7 +16,7 @@
 # polkit) restarts on its own security update, the distribution's normal behavior. Held
 # packages are upgraded in a maintenance window (roles/maintenance, deepops-upgrade) or a
 # rolling update's reboot; os-updates-metrics counts them pending until then
-# (OsUpdatesOverdue after 40 days). A deploy-time install that would upgrade or remove one
+# (OsUpdatesOverdue). A deploy-time install that would upgrade or remove one
 # is refused unless its role owns that stack (plugins/action/repo_package.py).
 os_updates_held_back:
   "linux-*": the kernel and its modules; a new one takes effect only at a reboot
@@ -47,7 +47,8 @@ os_updates_held_back:
   "enroot*": the container tool jobs run, with its capabilities
 
 # Whether needrestart may restart services after an upgrade. When false it only lists
-# them, so an upgrade never restarts nfs-server, slurmctld or similar under running jobs.
+# them, so an upgrade never restarts nfs-server, slurmctld or similar under running jobs;
+# the metrics name each until it restarts (OsServicesOutdated past the maintenance period).
 os_updates_restart_services: false
 
 # Packages an apt hold may pin (shell-style globs). Any other hold is released: a hold

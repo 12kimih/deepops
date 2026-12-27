@@ -2014,15 +2014,27 @@ Why: Security fixes unattended upgrades installs itself (not held back), pending
 
 ### OsUpdatesOverdue
 
-**Updates waiting for long.** Updates have waited on {host} for over 40 days (severity `warning`)
+**Updates waiting for long.** Updates have waited on {host} past the monthly update (severity `warning`)
 
 Effect: It runs older software than the other hosts. The monthly update did not reach it.
 
 To do: Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}`, on other than compute nodes in a maintenance.
 
-Evidence: Pending packages, Slurm state.
+Evidence: Allowed, Pending packages, Slurm state.
 
-Why: Every update, the held-back stacks included, pending past a monthly rolling round (roles/rolling_updates) with room to spare: a host outside the round (the controller, the NFS server) waits for a maintenance window, or the round stopped.
+Why: Every update, the held-back stacks included, pending past a monthly rolling round (roles/rolling_updates) with room to spare: a host outside the round (the controller, the NFS server) waits for a maintenance window, or the round stopped. How long is prometheus_os_updates_overdue_days (deepops_os_updates_overdue_seconds).
+
+### OsServicesOutdated
+
+**Services run old code.** Services on {host} still run what an update replaced long ago (severity `warning`)
+
+Effect: What the update fixed, security holes too, is not fixed in them until they start again.
+
+To do: Restart {host} in a maintenance. For one that may stop at once, run `sudo systemctl restart SERVICE` on the host.
+
+Evidence: Services, Allowed, Slurm state.
+
+Why: An update is on the disk and a service still runs what it replaced: needrestart only lists them (os_updates_restart_services), so that none restarts under running jobs. They wait for the same maintenance as the updates held back, and no longer. Not a host that boots an image: its fixes come with the next image, and what was installed by hand meanwhile is gone at the reboot that brings it.
 
 ### OsUpdatesPiledUp
 

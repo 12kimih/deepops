@@ -144,7 +144,7 @@ upstreams:
         expect: {os_updates_restart_services: false}
         verdict: conforms
       - id: outdated-services-seen
-        text: With 'l' a library's security fix is not in effect in running daemons until they restart; the guide has them kept so "until they are restarted manually (so plan to restart them during a suitable maintenance window)". The metrics name each service that runs replaced code (needrestart -b, dnf needs-restarting --services) and since when; no alert speaks of it.
+        text: With 'l' a library's security fix is not in effect in running daemons until they restart; the guide has them kept so "until they are restarted manually (so plan to restart them during a suitable maintenance window)". The metrics name each service that runs replaced code (needrestart -b, dnf needs-restarting --services) and since when, and OsServicesOutdated warns past the maintenance period (prometheus_os_updates_overdue_days).
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
         code: [roles/os_updates/files/os-updates-metrics#os_updates_service_outdated_info, roles/os_updates/defaults/main.yml#os_updates_restart_services]
         verdict: conforms

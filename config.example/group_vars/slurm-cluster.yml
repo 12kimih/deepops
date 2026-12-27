@@ -1093,6 +1093,9 @@ hpcsdk_install_in_path: false
 # gateway, with the token site-secrets.yml makes (docs/slurm-cluster/slurm-monitor.md).
 #prometheus_readers: []
 #prometheus_readers: [192.0.2.10, 192.0.2.11]  # example
+# Days an update may wait on a host, or a service run what one replaced, past the site's
+# maintenance period (OsUpdatesOverdue, OsServicesOutdated).
+#prometheus_os_updates_overdue_days: 40
 # Pending packages on one host at which OsUpdatesPiledUp asks for a maintenance window.
 #prometheus_os_updates_piled_up: 100
 
