@@ -140,7 +140,9 @@ fixes reach the hosts without deepops in the way:
    the hosts' unattended updates install them. A newer release comes with the next
    platform (a `distro` record).
 2. The project's own signed package repository, where it has one (nginx.org, Docker,
-   NVIDIA, Grafana): the repository's key is pinned by checksum.
+   NVIDIA, Grafana): the repository's key is pinned by checksum. The unattended updates
+   take from it only where its role says so (`unattended`, roles/package_repos: nginx,
+   within its pinned branch); the rest wait for a maintenance window.
 3. The project's own release files, pinned by checksum, for what the distribution ships
    without security support (Ubuntu's universe) and the project publishes itself
    (fail2ban's signed `.deb`, TigerVNC's packages).
@@ -321,11 +323,11 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netapp-trident | Trident | `26.10.2` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
 | netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
-| netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 11 requirements |  |
+| netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 12 requirements |  |
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements |  |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
-| nginx | nginx packages | `1.30` | 4 requirements |  |
+| nginx | nginx packages | `1.30` | 6 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements |  |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements |  |
 | nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
@@ -349,11 +351,11 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |
 | openhpc_software | OpenHPC 4.x development components (Rocky Linux 10) | `4.2.1` | 5 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 5 requirements |  |
-| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 12 requirements |  |
+| os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
 | os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | os_updates | Rocky Linux repositories (dnf) | `rocky-9, rocky-10` | 2 requirements |  |
-| os_updates | dnf-automatic | `rocky-9, rocky-10` | 8 requirements | `vendor-without-advisories` (base documents, 2026-12-28 (vendor packages without advisories), 2027-01-05 other) |
+| os_updates | dnf-automatic | `rocky-9, rocky-10` | 8 requirements |  |
 | package_mirror | dnf reposync and createrepo_c (Rocky Linux packages) | `rocky-9, rocky-10` | 6 requirements |  |
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | package_repos | apt sources, keys and pins (package_repos) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
@@ -376,8 +378,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
-| serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
-| serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
+| serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
+| serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 7 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
 | slurm | Slurm | `26.11.1` | 82 requirements |  |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |

@@ -23,9 +23,9 @@ upstreams:
       - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-journald.service.html, title: systemd-journald.service(8) (systemd 255), read: 2026-12-10}
       - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-journald.service.html, title: systemd-journald.service(8) (systemd 252), read: 2026-12-10}
       - {url: https://www.freedesktop.org/software/systemd/man/257/systemd-journald.service.html, title: "systemd-journald.service(8) (systemd 257: also the journal.storage credential)", read: 2026-12-10}
-      - {url: https://www.freedesktop.org/software/systemd/man/252/journalctl.html, title: "journalctl(1) (systemd 252: --flush, --header, --system)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/journalctl.html, title: "journalctl(1) (systemd 252, whole but for its environment variables and examples; used: --flush, --header, --system)", read: 2026-12-28}
       - {url: https://www.freedesktop.org/software/systemd/man/257/journalctl.html, title: journalctl(1) (systemd 257; the same text), read: 2026-12-10}
-      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-tmpfiles.html, title: "systemd-tmpfiles(8) (systemd 252 and 257: --create, --prefix)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-tmpfiles.html, title: "systemd-tmpfiles(8) (systemd 252 and 257; used: --create, --prefix)", read: 2026-12-28}
       - {url: https://github.com/systemd/systemd/blob/v252/tmpfiles.d/systemd.conf.in, title: "tmpfiles.d/systemd.conf (systemd 252; 257's /var/log/journal lines are the same)", read: 2026-12-10}
       - {url: https://github.com/systemd/systemd/blob/v252/src/journal/journald-server.c, title: "journald-server.c (systemd 252 and 257: system_journal_open, in 257 server_system_journal_open, and server_flush_to_var)", read: 2026-12-10}
       - {url: https://github.com/systemd/systemd/blob/v252/src/libsystemd/sd-journal/journal-file.c, title: "journal-file.c (systemd 252 and 257: journal_file_print_header, the --header format)", read: 2026-12-10}

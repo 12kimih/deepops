@@ -16,7 +16,7 @@ upstreams:
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "https://docs.broadcom.com/doc/12352476", title: "LSI/Broadcom StorCLI Reference Manual, Rev. F (2013)", read: 2026-12-06}
-      - {url: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf", title: "Broadcom StorCLI 12Gb/s MegaRAID Tri-Mode User Guide 1.8, MR-TM-StorCLI-UG108 (2022): Patrol Read, Consistency Check, Virtual Drive Consistency Check Commands", read: 2026-12-07}
+      - {url: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf", title: "Broadcom StorCLI 12Gb/s MegaRAID Tri-Mode User Guide 1.8, MR-TM-StorCLI-UG108 (2022): installation, command syntax, logging, system commands, Patrol Read, Consistency Check, Virtual Drive Consistency Check Commands (not the commands that change drives and volumes)", read: 2026-12-28}
       - {url: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.y879dc08b4b7d6c62/Manual_MR-TM-SW-UG112_20220610.pdf", title: "Broadcom 12Gb/s MegaRAID Tri-Mode Software User Guide, MR-TM-SW-UG112 (2022): Consistency Check, Patrol Read", read: 2026-12-07}
       - {url: "https://internet-lab.ru/sites/internet-lab.ru/files/special-files/megaraid_sm/MSM_MR_help/MSM_MR_help-3-27.html", title: "MegaRAID Storage Manager help: Background Suspend / Resume Support", read: 2026-12-07}
     requirements:

@@ -19,7 +19,13 @@ upstreams:
       - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/kernel-parameters.txt, title: Linux v6.8 kernel-parameters.txt, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/torvalds/linux/v7.0/Documentation/admin-guide/kernel-parameters.txt, title: "Linux v7.0 kernel-parameters.txt (Ubuntu 26.04; console= the same)", read: 2026-12-26}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man8/update-grub.8.html, title: "update-grub(8), GRUB 2.14 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v252/man/systemd-getty-generator.xml, title: "systemd-getty-generator(8), systemd 252, whole", read: 2026-12-28}
     requirements:
+      - id: serial-login
+        text: 'The generator "instantiates serial-getty@.service on the kernel consoles": "it is sufficient to redirect the kernel console with a kernel command line argument such as console= to get both kernel messages and a getty prompt on a serial TTY". So the role enables no getty of its own.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd-getty-generator.xml
+        code: ["roles/serial_console/tasks/main.yml#Configure the serial console"]
+        verdict: conforms
       - id: grub-terminal
         text: GRUB_TERMINAL "overrides both GRUB_TERMINAL_INPUT and GRUB_TERMINAL_OUTPUT"; values console and serial.
         source: https://www.gnu.org/software/grub/manual/grub/grub.html
@@ -81,7 +87,13 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v5.14/Documentation/admin-guide/serial-console.rst", title: Linux v5.14 serial-console.rst, read: 2026-12-11}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.12/Documentation/admin-guide/serial-console.rst", title: Linux v6.12 serial-console.rst, read: 2026-12-11}
       - {url: https://www.gnu.org/software/grub/manual/grub/grub.html, title: GNU GRUB manual (GRUB_TERMINAL), read: 2026-12-11}
+      - {url: https://github.com/systemd/systemd/blob/v252/man/systemd-getty-generator.xml, title: "systemd-getty-generator(8), systemd 252, whole", read: 2026-12-28}
     requirements:
+      - id: serial-login
+        text: 'The generator "instantiates serial-getty@.service on the kernel consoles": "it is sufficient to redirect the kernel console with a kernel command line argument such as console= to get both kernel messages and a getty prompt on a serial TTY". So the role enables no getty of its own.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd-getty-generator.xml
+        code: ["roles/serial_console/tasks/main.yml#Configure the serial console"]
+        verdict: conforms
       - id: el-all-entries
         text: '"grubby --update-kernel=ALL --args=..." adds a parameter "to each /boot/loader/entries/<entry>.conf file", and --remove-args takes one out of each; "There is no need to update boot menu for the systems the use the GRUB boot loader" (RHEL 10; RHEL 9 4.5).'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries"

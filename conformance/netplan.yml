@@ -22,6 +22,8 @@ upstreams:
       - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/netplan_cli/cli/commands/generate.py, title: "netplan 1.2 generate.py (the systemd generator, then configure)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/netplan_cli/cli/commands/apply.py, title: "netplan 1.2 apply.py (configure in place of generate)", read: 2026-12-26}
       - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Netplan 1.2)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/netplan-yaml.md, title: "Netplan YAML configuration (1.2, 1.1.2 the same file): the top level, matching, and the properties the role or roles/bmc reads or writes (not the device types a site may use)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/security.md, title: "Netplan security (1.2), whole", read: 2026-12-28}
     requirements:
       - id: try-rollback
         text: A remote change uses netplan try so a bad configuration rolls back, to "prevent an administrator being permanently locked out"; it "can be confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals". The role keeps the configuration and arms a systemd timer that puts it back.
@@ -40,9 +42,14 @@ upstreams:
         code: [roles/way_back/tasks/check.yml#Refuse while an earlier change is unfinished, roles/way_back/tasks/arm.yml#Arm the way back]
         verdict: conforms
       - id: file-mode
-        text: netplan YAML readable by root only (netplan warns on world-readable files); written 0600.
-        source: "observed: netplan.io 1.1.2-8ubuntu1~24.04.3 CLI source under /usr/share/netplan/netplan_cli"
+        text: '"The recommended set of file permissions is to have all YAML files owned by and only readable/writable by the root user (chmod 600)"; written 0600 (netplan also warns on world-readable files).'
+        source: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/security.md
         code: [roles/netplan/tasks/apply.yml]
+        verdict: conforms
+      - id: yaml-reference
+        text: 'version is 2, "the only value supported"; renderer "defaults to networkd if not defined", as the role reads it; an "optional" device "is not required for booting", which the BMC leg is. netplan_config is passed on as the site wrote it, so the page''s deprecated gateway4 and gateway6 are the site''s to avoid.'
+        source: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/netplan-yaml.md
+        code: [roles/bmc/templates/netplan-bmc-mgmt.yaml.j2, "roles/netplan/tasks/main.yml#Let boot wait for the configured links", roles/netplan/templates/netplan.yaml.j2]
         verdict: conforms
       - id: validate
         text: netplan generate exits non-zero on a parse error; the role runs it before applying and puts the copy back when it is refused.

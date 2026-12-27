@@ -16,7 +16,7 @@ upstreams:
     documents:
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c, title: "rpm 4.16 lib/fsm.c (SUFFIX_RPMORIG, SUFFIX_RPMSAVE, SUFFIX_RPMNEW)", read: 2026-12-11}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md, title: "rpm 4.19.1.1 spec file format (%config(noreplace))", read: 2026-12-11}
-      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16 (--queryformat, :fflags)", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16, whole (used: --queryformat, :fflags)", read: 2026-12-28}
     requirements:
       - id: rpmnew-offer
         text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file with the same name on the installed machine": a .rpmnew is the package''s offer beside the site''s file, gone once the file is the package''s again.'

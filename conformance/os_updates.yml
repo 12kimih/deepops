@@ -18,6 +18,7 @@ upstreams:
       - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
       - {url: https://documentation.ubuntu.com/server/how-to/software/automatic-updates/, title: "Automatic updates (Ubuntu Server, 2026; Allowed-Origins and Package-Blacklist as before)", read: 2026-12-26}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man8/unattended-upgrade.8.html, title: "unattended-upgrade(8), 2.12ubuntu9 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md, title: "unattended-upgrades' README, 2.12, whole", read: 2026-12-28}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt.conf.5.html, title: "apt.conf(5), apt 3.2 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (APT 3; Linux kernel 7.0)", read: 2026-12-26}
     requirements:
@@ -37,6 +38,11 @@ upstreams:
         text: Security (and ESM security) origins only; the page uses Allowed-Origins, the role Origins-Pattern, and unattended-upgrade reads both.
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
         code: [roles/os_updates/vars/main.yml#_os_updates_apt_origins, roles/os_updates_defaults/defaults/main.yml#os_updates_policy]
+        verdict: conforms
+      - id: vendor-origins
+        text: 'Origins-Pattern "allows you to give a list of (glob-style) patterns to match against", "origin" being the Origin field of the repository''s Release file, and "will upgrade a package if" one matches: a role''s own repository adds its origin from a file of its own (nginx.org''s "Origin: nginx"), read after the list deepops clears and fills. A pattern takes every package of that origin, so only a repository that is one vendor''s for one role gives it. It "will check for conffile prompts before the install and holds back any package that requires them": a release that changes its own copy of a file the role writes (nginx.conf) waits, counted as pending, until OsUnattendedUpgradesBehind speaks.'
+        source: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md
+        code: [roles/package_repos/vars/main.yml#_package_repos_unattended_origin, roles/package_repos/tasks/unattended.yml, tests/package-repos/test_unattended.py]
         verdict: conforms
       - id: blacklist-regex
         text: Package-Blacklist entries are Python regular expressions that "behave as if the ^ character is present at the start" (unattended-upgrade uses re.match).
@@ -286,11 +292,10 @@ upstreams:
         code: ["roles/os_updates/templates/deepops-upgrade.j2#deepops-upgrade \"$@\" upgrade", "roles/os_updates/tasks/redhat.yml#Install the full upgrade and Slurm's reboot program"]
         verdict: conforms
       - id: vendor-without-advisories
-        text: 'upgrade_type security takes "only those with an issued security advisory", and nginx.org''s and MariaDB''s repositories issue none (no updateinfo in their repomd.xml; Docker''s has it), as Ubuntu''s unattended upgrade takes the distribution''s security archives alone. MariaDB is held back on purpose. nginx is neither held nor ever upgraded unattended on any platform: its security releases (1.30.6 to 1.30.9 within two months, two of them for HTTP/2, which the web gateway serves) wait for a maintenance window, and no alert names them as security updates.'
+        text: 'upgrade_type security takes "only those with an issued security advisory", and nginx.org''s and MariaDB''s repositories issue none (no updateinfo in their repomd.xml; Docker''s has it), as Ubuntu''s unattended upgrade takes the distribution''s security archives alone. So what a role names of its own repository (roles/package_repos, unattended: nginx, whose releases 1.30.6 to 1.30.9 all fixed security holes within two months) is upgraded beside them: on Ubuntu as one more origin, on the RHEL family by a step of dnf-automatic''s unit, never past the branch its role pins and never what is held back (MariaDB, Docker). The pending-updates metric counts it as the unattended run''s to install, so OsUnattendedUpgradesBehind speaks where the run fails.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/automatic.rst
-        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes", roles/os_updates/vars/main.yml#_os_updates_apt_origins, roles/nginx/vars/main.yml#nginx_repo]
-        verdict: open
-        finding: base documents, 2026-12-28 (vendor packages without advisories)
+        code: [roles/package_repos/tasks/unattended.yml, roles/os_updates/templates/deepops-vendor-upgrade.j2, "roles/os_updates/tasks/redhat.yml#Run it after dnf-automatic", roles/os_updates/files/os-updates-metrics#vendor_of, tests/package-repos/test_unattended.py]
+        verdict: conforms
     assumptions:
       - id: el9-options
         kind: config-path

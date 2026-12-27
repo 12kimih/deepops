@@ -15,8 +15,8 @@ upstreams:
     documents:
       - {url: https://www.freedesktop.org/software/systemd/man/252/locale.conf.html, title: "locale.conf(5), systemd 252 (Rocky Linux 9.9's 252-79.el9_9.1)", read: 2026-12-11}
       - {url: https://www.freedesktop.org/software/systemd/man/257/locale.conf.html, title: "locale.conf(5), systemd 257 (Rocky Linux 10.3's 257-33.el10; the same text)", read: 2026-12-11}
-      - {url: https://www.freedesktop.org/software/systemd/man/257/localectl.html, title: "localectl(1), systemd 257 (set-locale; 252 the same)", read: 2026-12-11}
-      - {url: https://www.freedesktop.org/software/systemd/man/252/timedatectl.html, title: "timedatectl(1), systemd 252 (set-timezone; 257 the same)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/localectl.html, title: "localectl(1), systemd 257; 252 whole (used: set-locale, the same)", read: 2026-12-28}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/timedatectl.html, title: "timedatectl(1), systemd 252, its commands (set-timezone; 257 the same)", read: 2026-12-28}
     requirements:
       - id: locale-conf
         text: >-

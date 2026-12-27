@@ -16,6 +16,8 @@ upstreams:
       - {url: "https://nginx.org/en/docs/http/request_processing.html", title: "How nginx processes a request", read: 2026-12-28}
       - {url: "https://nginx.org/en/security_advisories.html", title: "nginx security advisories", read: 2026-12-28}
       - {url: "https://nginx.org/en/CHANGES-1.30", title: "CHANGES, 1.30.0 to 1.30.9", read: 2026-12-28}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (includepkgs; 4.20.0 the same)", read: 2026-12-28}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man5/apt_preferences.5.html, title: "apt_preferences(5), apt 3.2 (specific-form records)", read: 2026-12-28}
     requirements:
       - id: dynamic-modules
         text: 'nginx.org ships each dynamic module as a package of its own (nginx-module-<name>, built for one nginx release), and load_module, in the main context, loads it; none is installed unless a role that uses nginx names it (nginx_modules).'
@@ -24,9 +26,19 @@ upstreams:
         expect: {nginx_modules: []}
         verdict: conforms
       - id: vendor-repository
-        text: 'nginx.org''s repository as its page sets it up: the signing key whose fingerprints it lists (8540A6F1..., 573BFD6B..., 9E9BE90E...), apt preferring its packages ("Pin: release o=nginx", 900) on Ubuntu, module_hotfixes=true on the RHEL family; the stable branch pinned.'
+        text: 'nginx.org''s repository as its page sets it up: the signing key whose fingerprints it lists (8540A6F1..., 573BFD6B..., 9E9BE90E...), apt preferring its packages (900) on Ubuntu, module_hotfixes=true on the RHEL family. The repository''s stable packages go on to the next branch at the same address, so where the page pins the origin ("Pin: release o=nginx") the role pins the branch (apt "version 1.30.*", dnf includepkgs), and no upgrade of a host leaves it. Every release of it is taken unattended (conformance/os_updates.yml, vendor-without-advisories).'
         source: https://nginx.org/en/linux_packages.html
         code: [roles/nginx/vars/main.yml#nginx_repo, roles/nginx/vars/main.yml#nginx_packages]
+        verdict: conforms
+      - id: branch-dnf
+        text: 'includepkgs: "Include packages of this repository, specified by a name or a glob ... DNF will exclude any package in the repository that doesn''t match this list": of nginx.org''s repository dnf sees the pinned branch''s nginx and modules alone.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst
+        code: [roles/nginx/vars/main.yml#includepkgs, tests/package-repos/test_unattended.py]
+        verdict: conforms
+      - id: branch-apt
+        text: '"The first specific-form record matching an available package version determines the priority of the package version": the branch''s versions of nginx and its modules have 900, another branch''s the default 500, so the branch is the candidate whatever the repository adds. A version pin names no origin; neither Ubuntu release has nginx 1.30 of its own (24.04 has 1.24, 26.04 has 1.28). Pinned to 1.28 where nginx.org has 1.30 as well, 1.28.1 went to 1.28.3 unattended and stayed there in a full upgrade (Rocky Linux 9.9 and Ubuntu 24.04 guests, 2026-12-28).'
+        source: https://manpages.ubuntu.com/manpages/resolute/man5/apt_preferences.5.html
+        code: [roles/nginx/vars/main.yml#nginx_repo, tests/package-repos/test_unattended.py]
         verdict: conforms
       - id: slurmdbd-proxy
         text: 'A TCP proxy passes a connection to the next server of the group when one does not answer (proxy_next_upstream, on by default); max_fails=0 never sets a server aside ("The zero value disables the accounting of attempts"), backup servers are asked when the first is not there; proxy_timeout, 10 minutes by default, closes a silent connection.'

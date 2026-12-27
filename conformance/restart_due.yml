@@ -14,8 +14,8 @@ upstreams:
     upstream: 'git https://github.com/systemd/systemd v(\d+)'
     release_notes: https://github.com/systemd/systemd/blob/main/NEWS
     documents:
-      - {url: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml, title: "systemctl(1) (255: daemon-reload, enable --no-reload)", read: 2026-12-26}
-      - {url: https://github.com/systemd/systemd/blob/v255/docs/ENVIRONMENT.md, title: "Known Environment Variables (255: SYSTEMCTL_SKIP_SYSV)", read: 2026-12-27}
+      - {url: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml, title: "systemctl(1) (255; its unit commands and unit file commands to disable; used: daemon-reload, enable --no-reload)", read: 2026-12-28}
+      - {url: https://github.com/systemd/systemd/blob/v255/docs/ENVIRONMENT.md, title: "Known Environment Variables (255; those of every tool and of systemctl)", read: 2026-12-28}
       - {url: https://github.com/systemd/systemd/blob/v255/man/org.freedesktop.systemd1.xml, title: "org.freedesktop.systemd1(5) (255: NeedDaemonReload, the manager's timestamps)", read: 2026-12-26}
       - {url: https://github.com/systemd/systemd/blob/v252/src/core/unit.c, title: "unit.c (252, 255, 257, 259: unit_need_daemon_reload, fragment_mtime_newer)", read: 2026-12-26}
       - {url: https://github.com/systemd/systemd/blob/v252/src/core/load-dropin.h, title: "load-dropin.h (252 to 256 look for drop-ins through unit_path_cache; 257 and 259 do not)", read: 2026-12-26}
@@ -71,7 +71,7 @@ upstreams:
         verdict: conforms
         reason: An enabled unit is enabled again without a reload, and a link that made is followed by one.
       - id: enable-init-script
-        text: '"$SYSTEMCTL_SKIP_SYSV=1 -- if set, do not call SysV compatibility hooks." Without it systemctl enable of a service that has an init script runs systemd-sysv-install, on Ubuntu update-rc.d twice, which reloads systemd each time, --no-reload or not.'
+        text: '"$SYSTEMCTL_SKIP_SYSV=1 -- if set, do not call SysV compatibility hooks." Without it systemctl enable of a service that has an init script runs systemd-sysv-install, on Ubuntu update-rc.d twice, which reloads systemd each time, --no-reload or not. The page promises no stability for its variables ("we make no stability guarantees"), so the scenario enables such a service and looks for a reload.'
         source: https://github.com/systemd/systemd/blob/v255/docs/ENVIRONMENT.md
         code: ["plugins/action/systemd_unit.py#SYSTEMCTL_SKIP_SYSV", roles/restart_due/molecule/default/verify.yml]
         verdict: conforms
