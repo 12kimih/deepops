@@ -87,6 +87,29 @@ class Hours(unittest.TestCase):
         self.assertEqual(len(found), 2)
         self.assertEqual(ub.hours(found, SPAN)[("bob", "acct")], [3.0, 0.0])
 
+    def test_the_hours_of_each_day_are_the_hours_of_the_period(self):
+        """Runs across several midnights, requeued at one, ended within the second they began."""
+        runs = [
+            job(1, "alice", at(D(2026, 11, 14), 7), at(D(2026, 11, 20), 11) + 17, cpus=3, gpus=1),
+            job(2, "alice", at(D(2026, 11, 20), 9), at(D(2026, 11, 21)), cpus=7),
+            job(2, "alice", at(D(2026, 11, 21)), at(D(2026, 11, 23)) + 1, cpus=7),
+            job(3, "alice", at(D(2026, 11, 21)), at(D(2026, 11, 21)), cpus=128, gpus=8),
+            job(4, "alice", at(D(2026, 11, 7), 5), at(D(2026, 12, 11), 3), cpus=5, elapsed=1000001),
+        ]
+        found = self.runs(runs)
+        days = {SPAN[0] + n * ub.DAY: {"alice": "lab-a"} for n in range(30)}
+        [whole], [cut] = ub.hours(found, SPAN).values(), ub.hours(found, SPAN, groups=days).values()
+        for one, other in zip(whole, cut):
+            self.assertAlmostEqual(one, other, places=6)
+
+    def test_a_run_read_after_now_is_given_no_more_than_up_to_now(self):
+        start, now = at(D(2026, 11, 30)), at(D(2026, 12, 10), 9)
+        going = job(1, "alice", start, 0, cpus=64, elapsed=now + 45 - start)
+        ended = job(2, "bob", start, now + 30, cpus=64)
+        used = ub.hours(self.runs([going, ended], now=now), SPAN)
+        for user in ("alice", "bob"):
+            self.assertAlmostEqual(used[(user, "acct")][0], 64 * 240.0, places=6)
+
     def test_a_run_still_going_counts_up_to_now(self):
         r = job(1, "alice", at(D(2026, 12, 9), 20), 0, cpus=1, elapsed=2 * 3600)
         used = ub.hours(self.runs([r], now=at(D(2026, 12, 9), 22)), SPAN)

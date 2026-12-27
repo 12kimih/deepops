@@ -14,9 +14,10 @@ it held its resources), read a day at a time:
 
 A run that crosses a period's edge counts the part within it: its elapsed time (which
 leaves out time suspended) in the share of its wall time inside the period. A run still
-going counts up to now. A run of the administrators' maintenance (cluster_tools.accounting:
-in a MAINT reservation, or in a partition only admin_groups may use) is in no person's or
-group's figure: the bill shows its hours on their own line, so the totals still add up.
+going counts up to now, and not the seconds more sacct has of it by the time it is read. A
+run of the administrators' maintenance (cluster_tools.accounting: in a MAINT reservation, or
+in a partition only admin_groups may use) is in no person's or group's figure: the bill
+shows its hours on their own line, so the totals still add up.
 
 Each person's hours go to their group: groups maps a login to one (a roster attribute,
 roles/slurm_usage_report), and without a map a job's own Slurm account is its group. A
@@ -205,7 +206,8 @@ def hours(found, span, maintenance=False, groups=None):
         inside = max(0, min(end, hi) - max(start, lo))
         if wall <= 0 or inside <= 0:
             continue
-        h = elapsed * inside / wall / 3600
+        # sacct was read after NOW: a run still going has some seconds more there than it is given.
+        h = min(elapsed, wall) * inside / wall / 3600
         rec = out.setdefault((user, account), [0.0, 0.0])
         rec[0] += h * cpus
         rec[1] += h * gpus

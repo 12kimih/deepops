@@ -165,7 +165,8 @@ pub(super) fn within(runs: &Runs, period: Period, maintenance: bool) -> Used {
         if wall <= 0.0 || inside <= 0.0 {
             continue;
         }
-        let hours = float(run.elapsed) * inside / wall / 3600.0;
+        // sacct was read after `now`: a run still going has some seconds more there than it is given.
+        let hours = float(run.elapsed).min(wall) * inside / wall / 3600.0;
         let key = (run.user.clone(), run.account.clone());
         let figures = Figures::new(hours * float(run.cpus), hours * float(run.gpus));
         out.hours.entry(key).or_default().add(figures);

@@ -302,6 +302,21 @@ def cases():
     }.items():  # fmt: skip
         groups = since("2026-12-20", {"bob": "lab-c", "vendor": "lab-c", "": "lab-c"}, {"bob": "lab-b", "vendor": "lab-b", "": "lab-b", "alice": "lab-a"})  # fmt: skip
         add(f"by energy, {name}", {**slurm(*runs), **ledger(groups=groups), **energy()}, by_energy)
+    # sacct is read some seconds after the bill's own moment, and a run may end between the two.
+    later = [
+        run(46, "alice", "2026-12-18 07:00", "", 64, 2, elapsed=int(NOW["JUDGE_NOW"]) - at("2026-12-18 07:00") + 45),
+        run(47, "bob", "2027-01-09 08:00", "2027-01-10 09:01", 16, 1), run(48, "carol", "2027-01-08 00:00", "", 8, 1, elapsed=3600),
+    ]  # fmt: skip
+    midnights = [
+        run(49, "alice", "2026-12-18 07:00", "2026-12-19 00:00", 3, 1), run(49, "alice", "2026-12-19 00:00", "2026-12-23 11:11", 3, 1),
+        run(50, "bob", "2026-12-20 00:00", "2026-12-20 00:00", 128, 8), run(51, "bob", "2026-12-20 23:59", "2026-12-21 00:00", 7), run(52, "carol", "2026-12-15 13:07", "2026-12-24 01:01", 5, 1, elapsed=500000),
+    ]  # fmt: skip
+    for name, runs in {
+        "runs that still go as they are read": later,
+        "runs across midnights": midnights,
+    }.items():
+        add(name, slurm(*runs))
+        add(f"by energy, {name}", {**slurm(*runs), **ledger(), **energy()}, by_energy)
     apart = ledger("2026-12-10")
     for name in ("2026-12-10", "2026-12-11", "2026-12-20"):  # days from before the minutes were kept apart
         kept = json.loads(apart[f"ledger/days/{name}.json"])
@@ -485,7 +500,8 @@ BREAKS = [
     (B, "STATE_WAIT = 600", "STATE_WAIT = 300"),
     (B, "wall = end - start\n        inside", "wall = max(1, elapsed)\n        inside"),
     (B, "inside = max(0, min(end, hi) - max(start, lo))", "inside = wall if lo <= start < hi else 0"),
-    (B, "h = elapsed * inside / wall / 3600", "h = inside / 3600"),
+    (B, "h = min(elapsed, wall) * inside / wall / 3600", "h = inside / 3600"),
+    (B, "h = min(elapsed, wall) * inside / wall / 3600", "h = elapsed * inside / wall / 3600"),
     (B, "found[(r.get(\"cluster\"), r.get(\"job_id\"), start)]", "found[(r.get(\"cluster\"), r.get(\"job_id\"))]"),
     (B, "found[(r.get(\"cluster\"), r.get(\"job_id\"), start)]", "found[(r.get(\"job_id\"), start)]"),
     (B, "end = now if end in UNSET_TIMES or end > now else end", "end = start if end in UNSET_TIMES else end"),
