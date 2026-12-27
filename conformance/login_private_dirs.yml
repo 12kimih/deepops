@@ -34,12 +34,11 @@ upstreams:
         code: [roles/login_private_dirs/templates/tmpfiles.conf.j2, roles/login_private_dirs/tasks/present.yml#Check the instance directories are root's with mode 0000]
         verdict: conforms
       - id: last-in-session
-        text: '"For the <service>s you need polyinstantiation ... put the following line in /etc/pam.d/<service> as the last line for session group". The profile ends common-session, and sshd''s stack runs pam_motd, pam_mail, pam_limits, pam_env and pam_selinux open after it: probably harmless, not stated, not tested.'
+        text: '"For the <service>s you need polyinstantiation ... put the following line in /etc/pam.d/<service> as the last line for session group". On the Debian family the profile ends common-session, which sshd includes before session lines of its own (pam_motd, pam_mail, pam_limits, pam_env, pam_selinux open).'
         source: "man:pam_namespace(8)"
-        code: [roles/login_private_dirs/templates/pam-profile.j2]
-        verdict: open
-        finding: storage L1
-        until: 2027-01-05
+        code: [roles/login_private_dirs/vars/main.yml#_login_private_dirs_profile, roles/login_private_dirs/molecule/default/verify.yml#Check what runs after the instance is mounted is known to leave it alone]
+        verdict: deviates
+        reason: 'Only pam-auth-update''s common-* files take a profile; a line at the end of /etc/pam.d/sshd would be a hand edit of a conffile, for each service apart. What follows neither mounts nor changes directory: it prints the message of the day and the mail notice, sets limits and the environment, and pam_selinux finds no SELinux there. The scenario logs in through the stock stack and fails when a release adds another module after it. On the RHEL family the distribution''s own order holds (rhel-service-stacks).'
       - id: shared-root
         text: With a shared / the module makes the instance mounts private by itself (or mount_private says so).
         source: "man:pam_namespace(8)"
@@ -66,4 +65,4 @@ upstreams:
         code: [roles/login_private_dirs/templates/tmpfiles.conf.j2]
         verdict: conforms
     commands:
-      - {command: "echo x > /tmp/f (in an SSH login: another person's login does not see it)", needs: [line-format, instance-parent, last-in-session, shared-root]}
+      - {command: "echo x > /tmp/f (in an SSH login: another person's login does not see it)", needs: [line-format, instance-parent, shared-root]}

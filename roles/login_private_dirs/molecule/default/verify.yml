@@ -69,6 +69,26 @@
           - "'pam_namespace.so' in stack_files.results[0].content | b64decode"
           - "'pam_namespace.so' not in stack_files.results[1].content | b64decode"
 
+    # pam_namespace(8) wants its line last in the session group; the Debian family's sshd has
+    # lines of its own after common-session (vars/main.yml). A release that adds another is
+    # to be looked at first.
+    - name: Read sshd's own session lines
+      ansible.builtin.slurp:
+        src: /etc/pam.d/sshd
+      register: sshd_stack
+
+    - name: Check what runs after the instance is mounted is known to leave it alone
+      ansible.builtin.assert:
+        that:
+          - "'@include common-session' in sshd_stack.content | b64decode"
+          - follows | difference(['pam_motd.so', 'pam_mail.so', 'pam_limits.so', 'pam_env.so', 'pam_selinux.so']) == []
+        fail_msg: "{{ follows | join(', ') }}"
+      vars:
+        follows: >-
+          {{ (sshd_stack.content | b64decode).split('@include common-session') | last
+             | regex_findall('(?m)^session\\s.*?(pam_\\w+\\.so)') | unique }}
+      when: debian
+
     # A login whose instance cannot be set up: on the Debian family it proceeds with the
     # shared /tmp (the role's module is optional, never a lockout); on the RHEL family the
     # distribution's sshd requires the module and refuses it. pam_namespace refuses an

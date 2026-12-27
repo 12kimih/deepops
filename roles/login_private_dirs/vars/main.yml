@@ -32,6 +32,10 @@ _login_private_dirs_sockets:
 # systemd-user, openssh-server's sshd: "session required pam_namespace.so"), so the
 # role writes no PAM line and only checks they do; it does nothing until a directory is
 # named.
+# pam_namespace(8) asks for the line "as the last line for session group" of a service. The
+# profile ends common-session, and sshd's own stack goes on after including it: pam_motd,
+# pam_mail, pam_limits, pam_env and pam_selinux, none of which mounts anything or looks at
+# /tmp, so the instance stands as it would at the end (molecule reads that list).
 _login_private_dirs_profile: "{{ ansible_facts.os_family == 'Debian' }}"
 _login_private_dirs_login_stacks: [sshd, login]
 # The stacks of what keeps the caller's view (sudo, cron), which must not call it: the
