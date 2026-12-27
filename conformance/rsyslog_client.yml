@@ -23,6 +23,7 @@ upstreams:
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2312.0 (a size parameter's suffixes)", read: 2026-12-15}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2512.0 (the same suffixes)", read: 2026-12-26}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2604.0/doc/source/configuration/templates.rst, title: "Templates, reserved names (8.2604)", read: 2026-12-26}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/tutorials/reliable_forwarding.rst", title: "Reliable Forwarding of syslog Messages (8.2512)", read: 2026-12-28}
     requirements:
       - id: forward-format
         text: 'RSYSLOG_ForwardFormat is the reserved "High-precision forwarding format", the time with its fraction and zone, where omfwd''s own default has whole seconds and no zone or year; the log server''s parser reads both, and its files show the fraction where their format has one. A search (roles/log_search) then shows several hosts'' lines in their order.'
@@ -63,4 +64,9 @@ upstreams:
         text: The log server does not forward to itself; the absent path adopts the forward file of earlier versions by its shape.
         source: "observed: no forward drop-in on the log server, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
         code: [roles/rsyslog_client/vars/main.yml#_rsyslog_client_legacy_shapes]
+        verdict: conforms
+      - id: reliable-forwarding
+        text: 'The queue of the forwarding action as the guide has it: action.resumeRetryCount "-1", queue.type "LinkedList", a queue.filename unique in the configuration, queue.saveOnShutdown "on", over TCP; "If you need a truly reliable solution, you need to look into RELP".'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/tutorials/reliable_forwarding.rst
+        code: [roles/rsyslog_client/templates/99-forward-syslog.conf]
         verdict: conforms

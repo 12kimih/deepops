@@ -224,8 +224,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | break_glass | pam_exec, pam-auth-update and authselect | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | bubblewrap | bubblewrap (Rocky Linux package) | `rocky-9, rocky-10` | 2 requirements |  |
-| chrony | chrony | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
-| chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
+| chrony | chrony | `ubuntu-24.04, ubuntu-26.04` | 15 requirements |  |
+| chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 17 requirements |  |
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
 | cluster_bot | slack-sdk | `3.53.0` | 3 requirements |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
@@ -310,7 +310,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements | `thread-memory` (storage N3 unverified claim, 2027-01-05 other) |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
-| nginx | nginx packages | `1.30` | 3 requirements |  |
+| nginx | nginx packages | `1.30` | 4 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements |  |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements |  |
 | nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
@@ -338,7 +338,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | os_updates | Rocky Linux repositories (dnf) | `rocky-9, rocky-10` | 2 requirements |  |
-| os_updates | dnf-automatic | `rocky-9, rocky-10` | 7 requirements |  |
+| os_updates | dnf-automatic | `rocky-9, rocky-10` | 8 requirements | `vendor-without-advisories` (base documents, 2026-12-28 (vendor packages without advisories), 2027-01-05 other) |
 | package_mirror | dnf reposync and createrepo_c (Rocky Linux packages) | `rocky-9, rocky-10` | 6 requirements |  |
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | package_repos | apt sources, keys and pins (package_repos) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
@@ -354,8 +354,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | restart_due | systemd | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
-| rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
-| rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 12 requirements | `rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
+| rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
+| rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements | `rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
 | runai | KAI Scheduler chart | `v0.18.11` | pending |  |
 | runai | Run:ai control plane chart | `3.0.33` | pending |  |
 | runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |

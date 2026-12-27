@@ -17,8 +17,8 @@ upstreams:
     documents:
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (Rocky Linux 9)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.20.0 (Rocky Linux 10; the same text but optional_metadata_types, $releasever_major/_minor and variable expansion)", read: 2026-12-10}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (options; install, remove, autoremove, mark, makecache, shell, swap; Metadata Synchronization; Configuration Files Replacement Policy)", read: 2026-12-10}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.3.0/doc/config_manager.rst, title: "dnf config-manager(8), dnf-plugins-core 4.3.0 (4.7.0's is the same text)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpmkeys.8, title: "rpmkeys(8), rpm 4.16 (--checksig; rpm 4.19.1.1's docs/man/rpmkeys.8.md is the same text)", read: 2026-12-10}
       - {url: https://wiki.rockylinux.org/teams/rel_eng/repo/, title: "Rocky Linux Repositories (base repositories, CRB, EPEL; 2026-11-19)", read: 2026-12-10}

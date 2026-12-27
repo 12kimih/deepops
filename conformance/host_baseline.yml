@@ -128,10 +128,10 @@ upstreams:
     roles: [host_baseline]
     release_notes: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
     documents:
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Remove, Autoremove, Mark and Repoquery commands)", read: 2026-12-10}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-10}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.20.0 (clean_requirements_on_remove, installonlypkgs, protected_packages, protect_running_kernel)", read: 2026-12-10}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (the same options)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.20.0", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (Mark command; repoquery --extras, --upgrades, --unneeded, --latest-limit; --setopt), read installed (dnf-4.14.0-31.el9)", read: 2026-12-20}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (skip_if_unavailable, protected_packages), read installed (dnf-4.14.0-31.el9)", read: 2026-12-20}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16 (query options, erase options)", read: 2026-12-10}

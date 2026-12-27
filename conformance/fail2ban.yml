@@ -242,3 +242,7 @@ upstreams:
         text: '"%postun server: %systemd_postun_with_restart fail2ban.service" and "%preun server: %systemd_preun fail2ban.service": an upgrade restarts a running fail2ban, a removal stops and disables it.'
         source: https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec
         code: [roles/fail2ban/tasks/absent.yml]
+      - id: epel-leaves-off
+        kind: service
+        text: 'fail2ban-server''s install enables nothing (the preset leaves fail2ban.service off) and its jail.conf turns no jail on: the metapackage''s fail2ban-firewalld, which the role does not install, is what adds a drop-in.'
+        source: 'observed: fail2ban-server 1.1.0-6 for EL9 and EL10, rpm -qp --scripts and its files, 2026-12-28'

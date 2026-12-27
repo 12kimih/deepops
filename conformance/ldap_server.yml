@@ -387,5 +387,9 @@ upstreams:
         text: 'An ldapSubEntry (a password policy entry) is left out of a search whose filter does not name the class: lib389 searches with "(|(objectclass=*)(objectclass=ldapsubentry))" to see them, and so does ldap_tree (not checked against a running server).'
         source: "observed: lib389/_mapped_object.py, python3-lib389 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
         code: [roles/ldap_server/library/ldap_tree.py#EVERY]
+      - id: dirsrv-sysctl
+        kind: maintainer-script
+        text: '389-ds-base ships /usr/lib/sysctl.d/70-dirsrv.conf (vm.swappiness 20, net.ipv4.tcp_fastopen 1027, net.core.default_qdisc fq_codel, tcp_max_syn_backlog 4096 and others) and runs sysctl --system at each install and upgrade: a file of ours that sorts after it wins, on every run. Nothing of the package listens or starts until dscreate makes an instance.'
+        source: 'observed: 389-ds-base 2.9.0-6.el9_9 and 3.3.0-7.el10_3, rpm -qp --scripts and their files, 2026-12-28'
     commands:
       - {command: "LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://SERVER -D uid=ME,ou=people,SUFFIX -W", needs: [dirsrv-ssf, dirsrv-tls, dirsrv-anonymous]}

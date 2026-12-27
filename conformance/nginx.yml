@@ -12,6 +12,10 @@ upstreams:
       - {url: https://nginx.org/en/linux_packages.html, title: "nginx: Linux packages (Ubuntu 24.04 noble and 26.04 resolute, RHEL and derivatives 9.x and 10.x)", read: 2026-12-26}
       - {url: https://nginx.org/en/docs/stream/ngx_stream_proxy_module.html, title: Module ngx_stream_proxy_module, read: 2026-12-23}
       - {url: https://nginx.org/en/docs/stream/ngx_stream_upstream_module.html, title: Module ngx_stream_upstream_module, read: 2026-12-23}
+      - {url: "https://nginx.org/en/docs/control.html", title: "Controlling nginx", read: 2026-12-28}
+      - {url: "https://nginx.org/en/docs/http/request_processing.html", title: "How nginx processes a request", read: 2026-12-28}
+      - {url: "https://nginx.org/en/security_advisories.html", title: "nginx security advisories", read: 2026-12-28}
+      - {url: "https://nginx.org/en/CHANGES-1.30", title: "CHANGES, 1.30.0 to 1.30.9", read: 2026-12-28}
     requirements:
       - id: dynamic-modules
         text: 'nginx.org ships each dynamic module as a package of its own (nginx-module-<name>, built for one nginx release), and load_module, in the main context, loads it; none is installed unless a role that uses nginx names it (nginx_modules).'
@@ -28,6 +32,11 @@ upstreams:
         text: 'A TCP proxy passes a connection to the next server of the group when one does not answer (proxy_next_upstream, on by default); max_fails=0 never sets a server aside ("The zero value disables the accounting of attempts"), backup servers are asked when the first is not there; proxy_timeout, 10 minutes by default, closes a silent connection.'
         source: https://nginx.org/en/docs/stream/ngx_stream_upstream_module.html
         code: [roles/slurm/templates/slurmdbd-proxy.conf.j2#max_fails=0, roles/slurm/templates/slurmdbd-proxy.conf.j2#proxy_timeout]
+        verdict: conforms
+      - id: default-site
+        text: 'nginx.org''s rpm has conf.d/default.conf, a site on port 80, as %config(noreplace): removed, it is back after the next upgrade; changed, it is left as it is. The role empties it and never removes it.'
+        source: 'observed: nginx.org''s 1.30.8 upgraded to 1.30.9 by dnf on bare Rocky Linux 9.9 and 10.3 guests, the file removed (the welcome page on port 80) and emptied (nothing listens there), 2026-12-28'
+        code: ["roles/nginx/tasks/main.yml#Close nginx.org's default site", tests/nginx/test_default_site.py]
         verdict: conforms
     assumptions:
       - id: package-layout

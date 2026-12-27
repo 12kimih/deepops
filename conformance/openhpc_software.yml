@@ -81,7 +81,7 @@ upstreams:
     roles: [openhpc_software]
     release_notes: https://github.com/openhpc/ohpc/releases/tag/v4.2.1.GA
     documents:
-      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (section 3.2, section 8, Appendix B)", read: 2026-12-26}
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (whole but the test suite and the package lists, Appendix C and E)", read: 2026-12-26}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/lmod/SPECS/lmod.spec, title: "lmod-ohpc spec at v4.2.1.GA (the modules.sh alternative at priority 50)", read: 2026-12-26}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/modules-defaults/SPECS/modules-defaults.spec, title: "modules-defaults-*-ohpc spec at v4.2.1.GA (provides and obsoletes lmod-defaults-*)", read: 2026-12-26}
     requirements:

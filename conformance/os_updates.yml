@@ -244,12 +244,12 @@ upstreams:
     roles: [os_updates]
     release_notes: https://dnf.readthedocs.io/en/latest/release_notes.html
     documents:
-      - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic (configuration file sections), read: 2026-12-11}
+      - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic, read: 2026-12-11}
       - {url: https://dnf.readthedocs.io/en/latest/command_ref.html, title: "DNF Command Reference (upgrade, --refresh, --comment)", read: 2026-12-26}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html, title: DNF needs-restarting Plugin, read: 2026-12-16}
       - {url: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html, title: DNF post-transaction-actions Plugin, read: 2026-12-16}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/automatic.rst, title: "DNF Automatic, dnf 4.20.0 (Rocky Linux 10)", read: 2026-12-26}
-      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Check-Update, Repoquery)", read: 2026-12-26}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0", read: 2026-12-26}
       - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/needs_restarting.rst, title: "dnf needs-restarting, dnf-plugins-core 4.7.0", read: 2026-12-26}
       - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/post-transaction-actions.rst, title: "dnf post-transaction-actions, dnf-plugins-core 4.7.0 (the same text)", read: 2026-12-26}
     requirements:
@@ -288,6 +288,12 @@ upstreams:
         source: https://dnf.readthedocs.io/en/latest/command_ref.html
         code: ["roles/os_updates/templates/deepops-upgrade.j2#deepops-upgrade \"$@\" upgrade", "roles/os_updates/tasks/redhat.yml#Install the full upgrade and Slurm's reboot program"]
         verdict: conforms
+      - id: vendor-without-advisories
+        text: 'upgrade_type security takes "only those with an issued security advisory", and nginx.org''s and MariaDB''s repositories issue none (no updateinfo in their repomd.xml; Docker''s has it), as Ubuntu''s unattended upgrade takes the distribution''s security archives alone. MariaDB is held back on purpose. nginx is neither held nor ever upgraded unattended on any platform: its security releases (1.30.6 to 1.30.9 within two months, two of them for HTTP/2, which the web gateway serves) wait for a maintenance window, and no alert names them as security updates.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/automatic.rst
+        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes", roles/os_updates/vars/main.yml#_os_updates_apt_origins, roles/nginx/vars/main.yml#nginx_repo]
+        verdict: open
+        finding: base documents, 2026-12-28 (vendor packages without advisories)
     assumptions:
       - id: el9-options
         kind: config-path

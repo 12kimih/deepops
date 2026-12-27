@@ -21,6 +21,7 @@ upstreams:
       - {url: https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability, title: 6-day and IP Address Certificates are Generally Available, read: 2026-12-13}
       - {url: https://www.rfc-editor.org/rfc/rfc8738, title: "RFC 8738: ACME IP Identifier Validation Extension", read: 2026-12-13}
       - {url: https://www.rfc-editor.org/rfc/rfc6066#section-3, title: "RFC 6066 section 3: Server Name Indication", read: 2026-12-13}
+      - {url: "https://nginx.org/en/docs/http/configuring_https_servers.html", title: "Configuring HTTPS servers", read: 2026-12-28}
     requirements:
       - id: http2-directive
         text: 'HTTP/2 is switched on by "http2 on" in the server (ngx_http_v2_module, 1.25.1), the listen parameter being deprecated.'

@@ -13,7 +13,7 @@ upstreams:
     roles: [openhpc_repos]
     release_notes: https://github.com/openhpc/ohpc/releases/tag/v3.7.GA
     documents:
-      - {url: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v3.7) Install Guide, Rocky 9/x86_64 + Warewulf + Slurm (sections 2, 3.1, Appendix B and F)", read: 2026-12-15}
+      - {url: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v3.7) Install Guide, Rocky 9/x86_64 + Warewulf + Slurm (sections 2, 3.1, Appendix B and F; the rest by what differs from 4.2.1's)", read: 2026-12-15}
       - {url: https://github.com/openhpc/ohpc/blob/v3.7.GA/components/admin/ohpc-release/SPECS/release.spec, title: "ohpc-release 3-1 spec at v3.7.GA (its .repo file, key file and requirements; unchanged from v3.6.GA)", read: 2026-12-15}
     requirements:
       - &el-repos
@@ -83,7 +83,7 @@ upstreams:
     roles: [openhpc_repos]
     release_notes: https://github.com/openhpc/ohpc/releases/tag/v4.2.1.GA
     documents:
-      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (sections 2, 3.1, Appendix B and F)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (whole but the test suite and the package lists, Appendix C and E)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.GA/openhpc_4.2-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2) Install Guide, Rocky 10 (the same sections; 4.2.1 adds the munge key note to Appendix B)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/ohpc-release/SPECS/release.spec, title: "ohpc-release 4-1 spec at v4.2.1.GA", read: 2026-12-10}
     requirements:

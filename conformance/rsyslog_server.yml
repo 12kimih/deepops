@@ -26,6 +26,10 @@ upstreams:
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2512.0 (the same suffixes)", read: 2026-12-26}
       - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone; --reload)", read: 2026-12-11}
       - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 2.4.3 (rule, source address, port; Example 3)", read: 2026-12-11}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/reference/parameters/imtcp-maxsessions.rst", title: "imtcp MaxSessions (8.2512)", read: 2026-12-28}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/reference/parameters/imtcp-keepalive.rst", title: "imtcp KeepAlive (8.2512)", read: 2026-12-28}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/reference/parameters/omfile-dynafilecachesize.rst", title: "omfile dynaFileCacheSize (8.2512)", read: 2026-12-28}
+      - {url: "https://github.com/rsyslog/rsyslog/blob/v8.2604.0/runtime/tcpsrv.c", title: "rsyslog 8.2604.0, tcpsrv.c (SessAccept; 8.2312.0, 8.2506.0 and 8.2512.0 compared)", read: 2026-12-28}
     requirements:
       - id: retention
         text: '"If not specified, the age-by field defaults to abcmABM", so access time counts for files and directories, and a directory someone reads would stay (relatime renews atime once a day): the rule on the client logs ages by modification alone (mM:90d). A day folder last written in 2020 and read the same day went with systemd-tmpfiles --clean (systemd 259, Ubuntu 26.04, 2026-12-26).'
@@ -89,4 +93,14 @@ upstreams:
         text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections" (on Rocky Linux 10.3, firewalld 2.4.3: ssh, dhcpv6-client and cockpit, observed; the same on 9.9 by the node_exporter record): 514/tcp (firewalld''s rsh service; its syslog service is 514/udp) is closed to the clients until opened. The role opens no port; the syslog docs open it to the cluster''s own sources with a rich rule (rule family source address, port port protocol, accept), --permanent and then --reload.'
         source: https://docs.rockylinux.org/guides/security/firewalld/
         code: [docs/misc/syslog.md]
+        verdict: conforms
+      - id: sessions
+        text: 'imtcp MaxSessions, 200 by default, "Sets the maximum number of sessions supported". Until 8.2512 a listener on epoll entered no session in the table the limit counts; 8.2604, Rocky Linux 9.9''s and 10.3''s, enters each and drops the next one ("too many tcp sessions - dropping incoming request"). Of 230 hosts connected to 8.2604 the lines of 200 arrived, on both releases, and of all 230 with the role''s settings (2026-12-28). KeepAlive is off by default, so a host that lost its power keeps its session. The role sets both, by the number of hosts.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2604.0/runtime/tcpsrv.c
+        code: [roles/rsyslog_server/templates/01-deepops-listen.conf#maxSessions, roles/rsyslog_server/defaults/main.yml#rsyslog_server_senders, tests/rsyslog/test_server_filing.py]
+        verdict: conforms
+      - id: open-files
+        text: '"If the file name is generated with the hostname in it and you have 100 different hosts, a cache size of 100 would ensure that files are opened once and then stay open"; 10 by default, and "a too-low cache size can be a very considerable performance bottleneck".'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/doc/source/reference/parameters/omfile-dynafilecachesize.rst
+        code: [roles/rsyslog_server/templates/01-deepops-listen.conf#dynaFileCacheSize, roles/rsyslog_server/defaults/main.yml#rsyslog_server_senders]
         verdict: conforms
