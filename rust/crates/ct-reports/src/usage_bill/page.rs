@@ -55,6 +55,18 @@ fn maintenance(model: &Model) -> String {
     format!("관리자 유지보수 작업 (합계 제외): CPU {cpu} h, GPU {gpu} h")
 }
 
+/// Who changed group within the period, one after the other; "" for nobody.
+pub(super) fn moved(model: &Model) -> String {
+    let each = model.moved.iter().map(|one| {
+        let (user, had, now, day) = (&one.user, &one.had, &one.now, one.day);
+        format!("{user} ({had} → {now}, {day}부터)")
+    });
+    each.collect::<Vec<_>>().join(", ")
+}
+
+/// How it is introduced.
+pub(super) const MOVED: &str = "기간 중 소속이 바뀐 사용자";
+
 fn section(model: &Model, section: &Section, out: &mut String) {
     let (class, compares) = (section.of.class(), model.compares(section));
     push!(out, "<h2 class='{class}'>{}</h2>", escape(&section.title));
@@ -121,6 +133,9 @@ pub fn page(model: &Model, host: &str) -> String {
         model.groups,
         escape(&maintenance(model))
     );
+    if !model.moved.is_empty() {
+        push!(out, "<p class='m'>{MOVED}: {}</p>", escape(&moved(model)));
+    }
     for one in model.sections() {
         section(model, one, &mut out);
     }
@@ -149,9 +164,11 @@ pub fn body(model: &Model) -> String {
             model.groups
         ),
         maintenance(model),
-        String::new(),
-        model.billed.title.clone(),
     ];
+    if !model.moved.is_empty() {
+        lines.push(format!("{MOVED}: {}", moved(model)));
+    }
+    lines.extend([String::new(), model.billed.title.clone()]);
     for (i, row) in model.billed.rows.iter().enumerate() {
         let (value, share) = (with_commas(row.value, 2), percent(row.share));
         lines.push(format!("{}. {}: {value} ({share})", i + 1, row.name));

@@ -2,8 +2,10 @@
 counts within it, the groups, the report, the workbook and the mail. Slurm and the mail
 server are stand-ins; nothing is sent."""
 
+import contextlib
 import datetime
 import email
+import io
 import json
 import os
 import sys
@@ -16,11 +18,12 @@ from unittest import mock
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/cluster-tools-lib")]
 from cluster_tools import accounting  # noqa: E402
 from cluster_tools import config  # noqa: E402
 from cluster_tools import usage_bill as ub  # noqa: E402
 from cluster_tools import xlsx  # noqa: E402
+import test_energy_ledger  # noqa: E402
 
 D = datetime.date
 SPAN = (D(2026, 11, 10), D(2026, 12, 9))
@@ -245,7 +248,8 @@ class Report(unittest.TestCase):
         ledger = {"labs": [{"lab": "lab-a", "direct_kwh": 60.0, "common_kwh": 10.0, "total_kwh": 70.0, "percent": 70.0},
                            {"lab": ub.energy_ledger.UNASSIGNED, "direct_kwh": 20.0, "common_kwh": 10.0,
                             "total_kwh": 30.0, "percent": 30.0}],
-                  "pool": {"total_kwh": 20.0}, "pool_split": "equal", "charged_by_rating_kwh": 5.0}  # fmt: skip
+                  "pool": {"total_kwh": 20.0}, "pool_split": "equal", "charged_by_rating_kwh": 5.0,
+                  "charged_by_rating_days": ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-20"]}  # fmt: skip
         people, groups = ub.tally(Groups.used, bill())
         m = ub.report(bill(), SPAN, people, groups, {}, power=ledger,
                       power_before={"labs": [{"lab": "lab-a", "percent": 50.0}]})  # fmt: skip
@@ -255,7 +259,7 @@ class Report(unittest.TestCase):
         )
         self.assertEqual(last["rows"], [("lab-a", "직접 60.0 + 공동 10.0", 70.0, 70.0, 50.0),
                                         (ub.UNASSIGNED, "직접 20.0 + 공동 10.0", 30.0, 30.0, None)])  # fmt: skip
-        self.assertIn("정격 전력 x 시간으로 계산(5.0 kWh)", m["note"])
+        self.assertIn("정격 전력 x 시간으로 계산: 5.0 kWh (2026-11-10 ~ 2026-11-12, 2026-11-20).", m["note"])
         self.assertNotIn("170", m["note"])
         self.assertIn("직접 60.0 + 공동 10.0", ub.render_html(m))
 
@@ -429,6 +433,87 @@ class Running(unittest.TestCase):
         self.assertEqual(message_id(model), message_id(Report.model(self)))
         others = {message_id({**model, "cpu": model["cpu"] + 1}), message_id(model, "c2"), message_id(model)}
         self.assertEqual(len(others), 3)
+
+    def test_by_energy_the_hours_go_by_the_lab_of_each_day(self):
+        """The energy went by the day's lab and the hours by the roster of now: one bill had a
+        person's hours under one lab and their energy under another."""
+
+        def lab(day, user):
+            return {"alice": "lab-a" if day < D(2026, 11, 20) else "lab-b", "bob": "lab-b",
+                    "carol": "" if day < D(2026, 11, 21) else "lab-c"}[user]  # fmt: skip
+
+        users = ("alice", "bob", "carol")
+        days = {}
+        day = SPAN[0]
+        while day <= SPAN[1]:
+            days[day] = {"complete": True, "incomplete": [], "nodes": {}, "shared": {}, "labs_active": [],
+                         "groups": {u: lab(day, u) for u in users}, "jobs": []}  # fmt: skip
+            day += ub.DAY
+        crossing = job(1, "alice", at(D(2026, 11, 19), 22), at(D(2026, 11, 20), 4), cpus=1, gpus=1)
+        later = job(2, "carol", at(D(2026, 11, 25)), at(D(2026, 11, 25), 1), cpus=1)
+        cfg = {"pool_split": "users", "bill_figure": "allocated"}
+
+        def period_days(cfg, first, last):
+            if first != SPAN[0]:
+                raise ub.energy_ledger.Incomplete("the ledger began later")
+            return days
+
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(ub.energy_ledger, "load_config", return_value=cfg),
+            mock.patch.object(ub.energy_ledger, "period_days", period_days),
+        ):
+            ub.run(bill(dir=d, energy="/e.json"), today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9), log=lambda *_: None,
+                   read=lambda day: [crossing, later], maint=accounting.Maintenance(), sender=lambda b, m: {})  # fmt: skip
+            page = Path(d, "cluster_report_20261110_20261209.html").read_text()
+            with zipfile.ZipFile(Path(d, "cluster_report_20261110_20261209.xlsx")) as z:
+                groups, first = (
+                    z.read("xl/worksheets/sheet2.xml").decode(),
+                    z.read("xl/worksheets/sheet1.xml").decode(),
+                )
+        self.assertIn("alice (lab-a → lab-b, 2026-11-20부터)", page)
+        self.assertIn("alice (lab-a → lab-b, 2026-11-20부터)", first)
+        self.assertNotIn("carol (", page.split("사용자별")[0], "had no hours before the lab")
+        for name, cpu in (("lab-a", 2.0), ("lab-b", 4.0), ("lab-c", 1.0)):
+            self.assertRegex(groups, f">{name}</t></is></c><c r=.C.. *><v>{cpu}</v>")
+
+    def test_a_roster_put_right_afterwards_is_no_move(self):
+        """Somebody stood under the wrong lab from the middle of the period on. As the ledger has
+        it they moved; once the roster is right and the days are put under it, they never did."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "ledger.json")
+            right = test_energy_ledger.config(dir=d, textfile_dir=d, metrics_file=f"{d}/kept.prom",
+                                              members={"alice": {"group": "lab-a", "ends": ""}}, bill_figure="allocated")  # fmt: skip
+            path.write_text(json.dumps(right))
+            Path(d, "days").mkdir()
+            day = SPAN[0]
+            while day <= SPAN[1]:
+                led = test_energy_ledger.ledger(
+                    jobs=[test_energy_ledger.row("alice", 2.0)],
+                    groups={"alice": "lab-a" if day < D(2026, 11, 20) else "lab-b"},
+                )
+                Path(d, "days", f"{day}.json").write_text(json.dumps({**led, "end": 1, "computed": 5}))
+                day += ub.DAY
+            found = {
+                n: job(n, "alice", at(on), at(on, 2), cpus=1)
+                for n, on in enumerate((D(2026, 11, 11), D(2026, 11, 25)))
+            }
+            runs = ub.runs(
+                SPAN, at(D(2026, 12, 10)), read=lambda _: list(found.values()), maint=accounting.Maintenance()
+            )
+
+            def billed():
+                power, by_day = ub.energy(bill(energy=str(path)), SPAN)
+                used = ub.hours(runs, SPAN, groups=by_day)
+                labs = {r["lab"]: r["direct_kwh"] for r in power["labs"] if r["direct_kwh"]}
+                return ub.moves(by_day, used), {group: v[0] for (_, group), v in used.items()}, labs
+
+            self.assertEqual(billed(), ([("alice", "lab-a", "lab-b", D(2026, 11, 20))],
+                                        {"lab-a": 2.0, "lab-b": 2.0}, {"lab-a": 20.0, "lab-b": 40.0}))  # fmt: skip
+            words = ["day", str(path), "--from", "2026-11-20", "--to", "2026-12-09", "--labs-of-now"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ub.energy_ledger.main(words), 0)
+            self.assertEqual(billed(), ([], {"lab-a": 4.0}, {"lab-a": 60.0}))
 
     def test_a_day_the_ledger_lacks_refuses_a_bill_by_energy(self):
         sent, r = [], job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))

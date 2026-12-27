@@ -12,6 +12,7 @@ clock, in local time:
                            writes another day as weekday_minute does
     period(start, end)  -> "2026-11-30 14:00 ~ 2026-12-07 14:00"
     days(start, end)    -> "2026-11-30 ~ 2026-12-06": whole days, END the midnight after the last
+    listed(of)          -> "2026-12-10 ~ 2026-12-15, 2026-12-20": the days OF, those in a row as one
     weekday_minute(t)   -> "2026-12-09(수) 02:00": a moment people plan by (a maintenance
                            window's notice), the weekday beside the date
     rounded(text)       -> TEXT with each duration Prometheus wrote in it in two units at
@@ -72,6 +73,16 @@ def period(start, end):
 
 def days(start, end):
     return f"{day(start)} ~ {day(_local(end) - timedelta(days=1))}"
+
+
+def listed(of):
+    rows = []
+    for t in sorted(of):
+        if rows and rows[-1][-1] + timedelta(days=1) == t:
+            rows[-1][1:] = [t]
+        else:
+            rows.append([t])
+    return ", ".join(" ~ ".join(map(day, row)) for row in rows)
 
 
 def weekday_minute(t):

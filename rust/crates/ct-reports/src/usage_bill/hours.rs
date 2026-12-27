@@ -1,5 +1,6 @@
 //! What each job held, from Slurm's accounting, and whose it was.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use ct_slurm::{Error, Kind, Slurm};
@@ -8,6 +9,7 @@ use ct_sys::{signals, time};
 use ct_text::Json;
 use ct_text::number::float;
 use indexmap::IndexMap;
+use jiff::civil::Date;
 
 use super::config::Bill;
 use super::period::Period;
@@ -56,6 +58,12 @@ impl Figures {
         self.gpu += other.gpu;
         self.none = false;
     }
+
+    /// Whether the bill counts them, held by this person: some hours, of somebody it does not
+    /// leave out.
+    fn is_billed_to(&self, user: &str, exclude: &BTreeSet<String>) -> bool {
+        (self.cpu > 0.0 || self.gpu > 0.0) && !user.is_empty() && !exclude.contains(user)
+    }
 }
 
 /// One run of a job, as it is billed.
@@ -74,8 +82,15 @@ pub(super) struct Run {
 
 /// A run is one by its cluster, its job and its start: each day it touched holds it again.
 type Runs = IndexMap<(String, i64, i64), Run>;
-/// The hours of each person under each account.
-pub type Used = IndexMap<(String, String), Figures>;
+/// The hours of each person under each account, or under each group they had.
+#[derive(Debug, Clone, Default)]
+pub struct Used {
+    pub hours: IndexMap<(String, String), Figures>,
+    /// Whether they stand under the groups of each day already ([`by_day`]).
+    pub is_grouped: bool,
+}
+/// Everyone's group on each day of a period, as the energy ledger has them.
+pub(super) type Labs = BTreeMap<Date, IndexMap<String, String>>;
 
 /// A day's records; asked again for a while where Slurm does not answer.
 fn read(slurm: &Slurm, options: &[String; 2]) -> Result<Vec<Json>, Failure> {
@@ -143,7 +158,7 @@ pub(super) fn runs(
 pub(super) fn within(runs: &Runs, period: Period, maintenance: bool) -> Used {
     let from = float(time::midnight(period.first));
     let to = float(time::midnight(days::after(period.last)));
-    let mut out = Used::new();
+    let mut out = Used::default();
     for run in runs.values().filter(|run| run.maintenance == maintenance) {
         let wall = run.end - run.start;
         let inside = (run.end.min(to) - run.start.max(from)).max(0.0);
@@ -153,7 +168,66 @@ pub(super) fn within(runs: &Runs, period: Period, maintenance: bool) -> Used {
         let hours = float(run.elapsed) * inside / wall / 3600.0;
         let key = (run.user.clone(), run.account.clone());
         let figures = Figures::new(hours * float(run.cpus), hours * float(run.gpus));
-        out.entry(key).or_default().add(figures);
+        out.hours.entry(key).or_default().add(figures);
+    }
+    out
+}
+
+/// The hours of the runs that are not maintenance, each day's under the person's group of that day.
+pub(super) fn by_day(runs: &Runs, labs: &Labs) -> Used {
+    let mut out = Used {
+        is_grouped: true,
+        ..Used::default()
+    };
+    for (&day, groups) in labs {
+        let day = Period {
+            first: day,
+            last: day,
+        };
+        for ((user, _), figures) in within(runs, day, false).hours {
+            let group = groups.get(&user).cloned().unwrap_or_default();
+            out.hours.entry((user, group)).or_default().add(figures);
+        }
+    }
+    out
+}
+
+/// A person who changed group within a period.
+#[derive(Debug, Clone)]
+pub struct Move {
+    pub(super) user: String,
+    pub(super) had: String,
+    pub(super) now: String,
+    /// The first day under the one after.
+    pub(super) day: Date,
+}
+
+/// Whoever is billed for hours under more than one group, with each change: who changed without any
+/// under the one before is told in no two ways.
+pub(super) fn moves(labs: &Labs, used: &Used, exclude: &BTreeSet<String>) -> Vec<Move> {
+    let mut under: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for ((user, group), figures) in &used.hours {
+        if figures.is_billed_to(user, exclude) {
+            under.entry(user).or_default().insert(group);
+        }
+    }
+    under.retain(|_, groups| groups.len() > 1);
+    let mut out = Vec::new();
+    for user in under.into_keys() {
+        let mut had: Option<&str> = None;
+        for (&day, groups) in labs {
+            let now = groups.get(user).map(String::as_str);
+            let now = now.filter(|group| !group.is_empty()).unwrap_or(UNASSIGNED);
+            if let Some(had) = had.filter(|had| *had != now) {
+                out.push(Move {
+                    user: user.to_owned(),
+                    had: had.to_owned(),
+                    now: now.to_owned(),
+                    day,
+                });
+            }
+            had = Some(now);
+        }
     }
     out
 }
@@ -176,12 +250,11 @@ pub struct Tally {
 pub fn tally(used: &Used, bill: &Bill) -> Tally {
     let mut groups: IndexMap<String, Figures> = IndexMap::new();
     let mut split: IndexMap<&str, IndexMap<String, Figures>> = IndexMap::new();
-    for ((user, account), figures) in used {
-        let nothing = figures.cpu <= 0.0 && figures.gpu <= 0.0;
-        if user.is_empty() || bill.exclude.contains(user) || nothing {
+    for ((user, account), figures) in &used.hours {
+        if !figures.is_billed_to(user, &bill.exclude) {
             continue;
         }
-        let group = if bill.groups.is_empty() {
+        let group = if used.is_grouped || bill.groups.is_empty() {
             account.as_str()
         } else {
             bill.groups.get(user).map_or("", String::as_str)

@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 
 use super::hours::Figures;
 use super::model::{Model, Section};
+use super::page::{MOVED, moved};
 use crate::xlsx::{Cell, Sheet};
 
 fn count(number: usize) -> Cell {
@@ -76,7 +77,7 @@ fn figure_cells(of: &Both<'_>) -> impl Iterator<Item = Cell> {
 pub fn sheets(model: &Model) -> Vec<Sheet> {
     let title = model.group_title.as_str();
     let (all, repairs) = (model.total, model.maintenance);
-    let summary = vec![
+    let mut summary = vec![
         heads(&["항목", "값"]),
         vec!["기간".into(), model.period.to_string().into()],
         vec!["CPU 사용량(h)".into(), total(all, all.cpu)],
@@ -93,6 +94,9 @@ pub fn sheets(model: &Model) -> Vec<Sheet> {
             total(repairs, repairs.gpu),
         ],
     ];
+    if !model.moved.is_empty() {
+        summary.push(vec![MOVED.into(), moved(model).into()]);
+    }
     let hours = ["CPU(h)", "CPU 비율(%)", "GPU(h)", "GPU 비율(%)"];
     let mut groups = vec![heads(&[&["순위", title], &hours[..]].concat())];
     for (i, (name, of)) in both(&model.by_group).into_iter().enumerate() {

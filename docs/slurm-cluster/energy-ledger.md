@@ -85,7 +85,10 @@ A lab is the roster attribute `energy_ledger_group_attribute` (the same one the 
 groups by, `slurm_usage_report_bill_group_attribute`); with none, the Slurm account. A
 person not in the roster on that day is `(unassigned)`. The labs active on a day and
 each person's lab are kept in the day's file from its first computation, so a day
-computed again after someone left still charges their lab.
+computed again after someone left still charges their lab, and someone who moves is charged
+to each lab for their days in it. A mistake of the roster is no move: once it is corrected
+there, `energy-ledger day --from DAY --to DAY --labs-of-now` puts everyone under their lab
+of now on those days and computes nothing again. It would undo a real move within them.
 
 ## Gaps
 
@@ -94,9 +97,9 @@ A minute without a sample is interpolated between its neighbours when the gap is
 day before or after. A longer gap is not guessed: its energy
 goes to no one and the day is marked incomplete, with the minutes missing per node. The
 report charges a run its rated figure for the minutes its nodes were not measured, beside
-its allocated one for those that were, and says how many kWh the ratings gave. (A day
-computed before these minutes were kept apart gives such a run its rated figure for the
-whole day; computed again it does not.) A
+its allocated one for those that were, and says how many kWh the ratings gave and on which
+days; so does the bill. (A day computed before these minutes were kept apart gives such a
+run its rated figure for the whole day; computed again it does not.) A
 GPU node whose GPU metrics are missing has no measured figure that day; the rated and
 allocated figures stand. A GPU run that no GPU names as its own (the mapping above is
 missing) is marked as well. Neither makes the day incomplete, since no bill uses the
@@ -117,6 +120,7 @@ names the file, until it is put back from a backup or, with none, moved away:
 ```bash
 sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --date 2026-01-31
 sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --from 2026-01-10 --to 2026-01-31
+sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --from 2026-01-10 --to 2026-01-12 --labs-of-now
 sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --month 2026-01
 sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --from 2026-01-10 --to 2026-02-09 --json
 ```
@@ -138,6 +142,8 @@ the days that were incomplete. `energy_ledger_bill_figure` names the figure a bi
 energy would use (default: none, all three shown).
 
 With `slurm_usage_report_bill_by_energy: true` the bill's last table is this report's
-totals over the bill's own period, mailed with it; the runs of
-`slurm_usage_report_bill_exclude` are then part of the common pool. A day the ledger lacks
+totals over the bill's own period, mailed with it, and its hours go by the ledger's labs too,
+each day's by the lab the person had that day; who has hours under two labs is named with the
+day they changed. The runs of
+`slurm_usage_report_bill_exclude` are part of the common pool. A day the ledger lacks
 refuses the bill: compute it (`energy-ledger day --date`) and start the bill again.

@@ -4,6 +4,9 @@
                                                        and every day before it the ledger
                                                        lacks within catch_up_days)
     energy-ledger day CONFIG --from DAY --to DAY       those days, computed again
+    energy-ledger day CONFIG --from DAY --to DAY --labs-of-now
+                                                       those days as they are, each person
+                                                       under the roster's lab of now
     energy-ledger report CONFIG [--month YYYY-MM | --from DAY --to DAY] [--json] [--write]
                                                        each lab's energy over a period
     energy-ledger publish CONFIG                       the month so far, as metrics
@@ -55,7 +58,8 @@ report nothing has no measured figure that day (rated and allocated stand).
 The ledger is one JSON file per day under dir/days, replaced whole by a re-run (a day
 can be redone while Prometheus keeps it, 90 days by default; one it holds less of than
 when the day was computed stays as it is); the labs active that day
-and each person's lab are kept from its first run (the roster has no start dates). On the 1st, the month
+and each person's lab are kept from its first run (the roster has no start dates), until a
+mistake of the roster is corrected by hand (--labs-of-now). On the 1st, the month
 that ended is reported to dir/reports.
 Python 3.9 or newer, standard library only.
 """
@@ -69,7 +73,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import order, slurm, vocab
+from . import dates, order, slurm, vocab
 from .cli import run_main
 from .config import ConfigError, require
 from .files import matching, read_state, write_atomic, write_textfile
@@ -520,7 +524,7 @@ def report(days, cfg, exclude=()):
     logins in EXCLUDE (who operate the cluster and pay for none) are the pool's, beside
     the maintenance."""
     labs, pool = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}
-    rated_for = 0.0  # what charged() took from the ratings
+    rated_for, rated_days = 0.0, []  # what charged() took from the ratings, and the days it did
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
     unknown = {"runs": {}, "kwh": 0.0}  # unknown_runs(): their seconds by run, what they are charged
@@ -554,7 +558,9 @@ def report(days, cfg, exclude=()):
                 continue
             rec = lab(lab_of(job, led.get("groups")))
             rec["direct"] += charged(job)
-            rated_for += by_rating(job)
+            if by_rating(job):
+                rated_for += by_rating(job)
+                rated_days += [day] if rated_days[-1:] != [day] else []
             rec["measured"] += job["measured_kwh"]
             rec["rated"] += job["rated_kwh"]
         active = led.get("labs_active") or []
@@ -600,6 +606,7 @@ def report(days, cfg, exclude=()):
         "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": idle,
                  "shared_hosts_kwh": shared_hosts, "maintenance_kwh": pool["maintenance"]},
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
+        "charged_by_rating_days": [d.isoformat() for d in rated_days],
         "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
                          "kwh": unknown["kwh"], "job_ids": sorted({j for j, _ in unknown["runs"]})},
         "incomplete_days": gaps(days, wall=True), "measured_incomplete_days": gaps(days, wall=False),
@@ -617,6 +624,11 @@ def gaps(days, wall):
         if mine:
             out[d.isoformat()] = mine
     return out
+
+
+def _listed(days):
+    """DAYS, as the report's model has them, in a text."""
+    return dates.listed(datetime.date.fromisoformat(d) for d in days)
 
 
 def _pct(value, total):
@@ -653,7 +665,8 @@ def render_text(model):
     if model["charged_by_rating_kwh"]:
         out += [
             "",
-            f"Charged by the ratings, where nodes were not measured: {model['charged_by_rating_kwh']:.1f} kWh",
+            f"Charged by the ratings, for the minutes nodes were not measured: {model['charged_by_rating_kwh']:.1f} kWh "
+            f"({_listed(model['charged_by_rating_days'])})",
         ]
     unknown = model["unknown_runs"]
     if unknown["count"]:
@@ -746,16 +759,34 @@ def _lost(before, led):
     return sum(now for now, _ in lacked) - sum(then for _, then in lacked)
 
 
-def make_days(cfg, days):
+def relabel(cfg, day):
+    """DAY's ledger with each person of the roster under their lab of now, and the labs active
+    by it; nothing is computed again. Who left the roster since keeps the lab they had. How
+    many people changed."""
+    led = read_day(cfg, day)
+    if led is None:
+        raise RuntimeError("the ledger does not have it")
+    had = led.get("groups") or {}
+    now = {**had, **{n: m["group"] for n, m in cfg["members"].items()}}
+    led["groups"], led["labs_active"] = now, labs_active(cfg["members"], day)
+    write_atomic(str(day_path(cfg, day)), json.dumps(led, indent=1, sort_keys=True) + "\n")
+    return sum(had.get(n) != lab for n, lab in now.items())
+
+
+def make_days(cfg, days, labs_of_now=False):
     """Each of DAYS in turn, a line on each; those that failed. One that cannot be computed
-    keeps none of the others back."""
+    keeps none of the others back. LABS_OF_NOW: relabel() alone."""
     failed = []
     for day in days:
         try:
+            if labs_of_now:
+                print(f"{day}: {relabel(cfg, day)} people under another lab than before")
+                continue
             led = make_day(cfg, day)
         except (slurm.Error, OSError, RuntimeError, ValueError) as e:
             failed.append(day)
-            print(f"energy-ledger: {day} is not computed: {e}", file=sys.stderr)
+            done = "relabelled" if labs_of_now else "computed"
+            print(f"energy-ledger: {day} is not {done}: {e}", file=sys.stderr)
             continue
         print(
             f"{day}: {len(led['jobs'])} runs, "
@@ -836,6 +867,8 @@ def main(argv=None):
     d.add_argument("--date", type=datetime.date.fromisoformat)
     d.add_argument("--from", dest="first", type=datetime.date.fromisoformat, help="with --to: those days")
     d.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
+    d.add_argument("--labs-of-now", action="store_true",
+                   help="compute nothing: put each person of those days under their lab of now")  # fmt: skip
     r = sub.add_parser("report", help="each lab's energy over a period")
     r.add_argument("config")
     r.add_argument("--month", type=_month, help="YYYY-MM (default: the last month that ended)")
@@ -848,6 +881,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.command == "day" and ((args.first is None) != (args.last is None) or (args.date and args.first)):
         ap.error("--from and --to go together, without --date")
+    if args.command == "day" and args.labs_of_now and not (args.date or args.first):
+        ap.error("--labs-of-now needs the days: --date, or --from and --to")
     return run_main("energy-ledger", lambda: _main(ap, args))
 
 
@@ -863,7 +898,7 @@ def _main(ap, args):
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
             todo = [d for d in todo if d == today - datetime.timedelta(days=1) or lacks(cfg, d)]
-        failed = make_days(cfg, todo)
+        failed = make_days(cfg, todo, args.labs_of_now)
         publish(cfg, today)
         if today.day == 1 and not (args.date or args.first):
             first = (today - datetime.timedelta(days=1)).replace(day=1)

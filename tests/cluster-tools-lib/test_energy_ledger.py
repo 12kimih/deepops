@@ -306,6 +306,40 @@ class Report(unittest.TestCase):
         self.assertAlmostEqual(direct["A"], kwh(100, 7) + kwh(400, 3), places=5)
         self.assertAlmostEqual(model["charged_by_rating_kwh"], kwh(400, 3), places=5)
         self.assertEqual(job(led, 2)["unmeasured_rated_kwh"], 0.0, "it had ended before the gap")
+        self.assertEqual(model["charged_by_rating_days"], [self.D1.isoformat()])
+        self.assertRegex(
+            el.render_text(model), r"minutes nodes were not measured: \S+ kWh \(2026-\d\d-\d\d\)"
+        )
+
+    def test_a_node_that_draws_more_than_its_rating_is_charged_what_it_drew(self):
+        """Its rating for the whole day was less than the measured minutes alone: with six minutes
+        missing the lab paid too little."""
+        led = day(
+            [run(1, 0, 1440, ["c1"], 100, user="a1")],
+            {"c1": [900.0] * 1000 + [None] * 6 + [900.0] * 434},
+            compute_nodes=["c1"],
+            minutes=1440,
+        )
+        led.update(groups={"a1": "A"}, labs_active=["A"])
+        [lab] = el.report({self.D1: led}, config())["labs"]
+        self.assertAlmostEqual(lab["direct_kwh"], kwh(900, 1434) + kwh(400, 6), places=4)
+        self.assertGreater(lab["direct_kwh"], kwh(400, 1440), "the rating of the whole day")
+
+    def test_a_day_not_measured_at_all_is_the_rating_alone(self):
+        led = day(
+            [run(1, 0, 1440, ["c1"], 100, user="a1")],
+            {"c1": [None] * 1440},
+            compute_nodes=["c1"],
+            minutes=1440,
+        )
+        led.update(groups={"a1": "A"}, labs_active=["A"])
+        new = el.report({self.D1: led}, config())
+        self.assertAlmostEqual(new["labs"][0]["direct_kwh"], kwh(400, 1440), places=4)
+        self.assertAlmostEqual(new["charged_by_rating_kwh"], kwh(400, 1440), places=4)
+        for row_ in led["jobs"]:  # as the days from before the minutes were kept apart have it
+            del row_["unmeasured_rated_kwh"]
+        old = el.report({self.D1: led}, config())
+        self.assertEqual(old, new, "the same bill of the day either way")
 
     def test_the_excluded_logins_runs_are_the_pools(self):
         model = el.report({self.D1: ledger(jobs=[row("a1", 4.0), row("b1", 6.0)])}, config(), {"b1"})
@@ -482,6 +516,33 @@ class Files(unittest.TestCase):
                 ):  # fmt: skip
                     self.assertEqual(el.main(["day", str(path)]), status, began)
                 self.assertIn("no report of 2026-12: the ledger has no 2026-12-", said.getvalue())
+
+    def test_a_mistake_of_the_roster_is_put_right_without_computing_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, textfile_dir=d, metrics_file=f"{d}/kept.prom",
+                         members={"a1": {"group": "B", "ends": ""}, "new": {"group": "C", "ends": "2026-12-01"}})  # fmt: skip
+            path, days = Path(d, "c.json"), Path(d, "days")
+            path.write_text(json.dumps(cfg))
+            days.mkdir()
+            led = {
+                **ledger(jobs=[row("a1", 4.0), row("gone", 1.0)], groups={"a1": "A", "gone": "A"}),
+                "end": 1,
+                "computed": 5,
+            }
+            days.joinpath("2026-12-15.json").write_text(json.dumps(led))
+            words = ["day", str(path), "--from", "2026-12-15", "--to", "2026-12-16", "--labs-of-now"]
+            said, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(said), contextlib.redirect_stdout(out):
+                self.assertEqual(el.main(words), 1)
+            self.assertEqual(out.getvalue(), "2026-12-15: 2 people under another lab than before\n")
+            self.assertIn("2026-12-16 is not relabelled: the ledger does not have it", said.getvalue())
+            now = el.read_day(cfg, datetime.date(2026, 12, 15))
+            self.assertEqual(
+                (now["groups"], now["labs_active"]), ({"a1": "B", "gone": "A", "new": "C"}, ["B"])
+            )
+            self.assertEqual((now["jobs"], now["computed"]), (led["jobs"], 5))
+            with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+                el.main(["day", str(path), "--labs-of-now"])
 
     def test_a_run_the_controller_does_not_know_is_said_and_still_charged(self):
         """A run whose end never reached accounting was charged each day without a word."""

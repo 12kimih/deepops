@@ -118,6 +118,18 @@ fn lost_minutes(before: &Day, now: &Map) -> i64 {
         .sum()
 }
 
+/// What a day computed is said to have.
+fn state(day: &Map) -> String {
+    let runs = day.get("jobs").map_or(0, |jobs| jobs.items().len());
+    let lacks = day.get("incomplete").unwrap_or(&Json::Null).items();
+    let lacks: Vec<&str> = lacks.iter().map(Json::text).collect();
+    if lacks.is_empty() {
+        format!("{runs} runs, complete")
+    } else {
+        format!("{runs} runs, incomplete: {}", lacks.join("; "))
+    }
+}
+
 struct Ledger {
     config: Config,
     slurm: Slurm,
@@ -227,30 +239,56 @@ impl Ledger {
         }
     }
 
-    /// Each of the days in turn, a line on each; whether all were computed. One that cannot be
-    /// keeps none of the others back.
-    fn make_days(&self, days: &[Date]) -> Result<bool, Failure> {
+    /// Puts each person of the roster under their lab of now on a kept day, and the labs active by
+    /// it; nothing is computed again. Who left the roster since keeps the lab they had. How many
+    /// people changed.
+    fn relabel(&self, day: Date) -> Result<usize, Failure> {
+        let path = self.path(day);
+        let Some(Json::Map(mut kept)) = kept::read(&path)? else {
+            return Err(Failure::NoAnswer("the ledger does not have it".to_owned()));
+        };
+        let had = kept.get("groups").and_then(Json::as_map).cloned();
+        let had = had.unwrap_or_default();
+        let mut now = had.clone();
+        for (login, member) in &self.config.members {
+            now.insert(login.as_str(), member.group.as_str().into());
+        }
+        let moved = now
+            .iter()
+            .filter(|(login, lab)| had.get(login) != Some(*lab));
+        let moved = moved.count();
+        let active = self.labs_active(day).into_iter().map(Json::from).collect();
+        kept.insert("groups", Json::Map(now));
+        kept.insert("labs_active", Json::List(active));
+        write_atomic(&path, &(dumps(&Json::Map(kept), KEPT) + "\n"), 0o644)?;
+        Ok(moved)
+    }
+
+    /// Each of the days in turn, a line on each; whether all were made. One that cannot be keeps
+    /// none of the others back. `labs_of_now`: [`Ledger::relabel`] alone.
+    fn make_days(&self, days: &[Date], labs_of_now: bool) -> Result<bool, Failure> {
         let mut all = true;
         for day in days {
-            let made = match self.make_day(*day) {
-                Ok(made) => made,
+            let made = if labs_of_now {
+                self.relabel(*day)
+                    .map(|moved| format!("{moved} people under another lab than before"))
+            } else {
+                self.make_day(*day).map(|made| state(&made))
+            };
+            match made {
+                Ok(said) => output::write(&format!("{day}: {said}\n"))?,
                 Err(stopped @ (Failure::Stopped { .. } | Failure::Closed)) => return Err(stopped),
                 Err(failure) => {
                     all = false;
+                    let not = if labs_of_now {
+                        "relabelled"
+                    } else {
+                        "computed"
+                    };
                     let why = words::of(&failure);
-                    output::say(&format!("{PROGRAM}: {day} is not computed: {why}"));
-                    continue;
+                    output::say(&format!("{PROGRAM}: {day} is not {not}: {why}"));
                 }
-            };
-            let runs = made.get("jobs").map_or(0, |jobs| jobs.items().len());
-            let lacks = made.get("incomplete").unwrap_or(&Json::Null).items();
-            let lacks: Vec<&str> = lacks.iter().map(Json::text).collect();
-            let state = if lacks.is_empty() {
-                "complete".to_owned()
-            } else {
-                format!("incomplete: {}", lacks.join("; "))
-            };
-            output::write(&format!("{day}: {runs} runs, {state}\n"))?;
+            }
         }
         Ok(all)
     }
@@ -403,6 +441,8 @@ fn asked(words: &[String]) -> (Parser, Result<Given, Failure>) {
         date("--date", "date"),
         date("--from", "first").help("with --to: those days"),
         date("--to", "last"),
+        Arg::flag(&["--labs-of-now"])
+            .help("compute nothing: put each person of those days under their lab of now"),
     ];
     let is_month = |text: &str| days::parse(&format!("{text}-01")).is_some();
     let month = Arg::option(&["--month"]).checked("_month", is_month);
@@ -436,6 +476,10 @@ fn asked(words: &[String]) -> (Parser, Result<Given, Failure>) {
         if days && (has("first") != has("last") || (has("date") && has("first"))) {
             return Err(parser.refuse("--from and --to go together, without --date"));
         }
+        if days && given.on("labs_of_now") && !has("date") && !has("first") {
+            let why = "--labs-of-now needs the days: --date, or --from and --to";
+            return Err(parser.refuse(why));
+        }
         Ok(given)
     });
     (parser, given)
@@ -459,7 +503,7 @@ fn day_command(ledger: &Ledger, parser: &Parser, given: &Given) -> Result<u8, Fa
             .filter(|day| *day == yesterday || ledger.lacks(*day))
             .collect()
     };
-    let mut all = ledger.make_days(&todo)?;
+    let mut all = ledger.make_days(&todo, given.on("labs_of_now"))?;
     ledger.publish(today)?;
     if today.day() == 1 && by_hand.is_none() {
         let first = yesterday.first_of_month();

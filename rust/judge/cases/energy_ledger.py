@@ -251,6 +251,24 @@ def cases():
             usual,
             env={"JUDGE_NOW": str(at("2026-12-01 00:20"))},
         )
+    # Each person under their lab of now, on days that are kept: nothing is computed again.
+    kept = {f"ledger/days/{name}.json": day_file(name, [row("alice", 1.5), row("gone", 2.0)], groups=groups, labs_active=["old"])
+            for name, groups in {"2026-12-20": {"alice": "before", "gone": "x"}, "2026-12-21": {}, "2026-12-23": {"alice": "lab-a"}}.items()}  # fmt: skip
+    kept["ledger/days/2026-12-24.json"] = "{"
+    now = ("--labs-of-now",)
+    for words in (("--date", "2026-12-20"), ("--date", "2026-12-21"), ("--date", "2026-12-22"), ("--date", "2026-12-24"), ("--from", "2026-12-20", "--to", "2026-12-24"), ("--from", "2026-12-23", "--to", "2026-12-20"), ()):  # fmt: skip
+        add(
+            f"the labs of now, {' '.join(words) or 'no day named'}",
+            (*day, *words, *now),
+            {**slurm(), **kept},
+            usual,
+        )
+    members = {
+        **CONFIG["members"],
+        "gone": {"group": "", "ends": ""},
+        "alice": {"group": "before", "ends": "2026-12-20"},
+    }
+    add("the labs of now, of another roster", (*day, "--from", "2026-12-20", "--to", "2026-12-23", *now), {**slurm(), **kept}, {**usual, "members": members})  # fmt: skip
     add(
         "the end of February in a leap year",
         ("day", "{dir}/c.json"),
@@ -378,6 +396,14 @@ def cases():
 
 F = "energy_ledger"
 BREAKS = [
+    (F, 'now = {**had, **{n: m["group"] for n, m in cfg["members"].items()}}', 'now = {**{n: m["group"] for n, m in cfg["members"].items()}, **had}'),
+    (F, 'led["groups"], led["labs_active"] = now, labs_active(cfg["members"], day)', 'led["groups"] = now'),
+    (F, "return sum(had.get(n) != lab for n, lab in now.items())", "return sum(had.get(n) != lab for n, lab in now.items() if n in had)"),
+    (F, "if args.command == \"day\" and args.labs_of_now and not (args.date or args.first):", "if False:"),
+    (F, "rated_days += [day] if rated_days[-1:] != [day] else []", "rated_days += [day]"),
+    (F, 'return job.get("unmeasured_rated_kwh", job["rated_kwh"])', 'return job["rated_kwh"]'),
+    (F, 'if "unmeasured_rated_kwh" in job or job.get("allocated_complete", True):', 'if job.get("allocated_complete", True):'),
+    (F, 'row_of(r)["unmeasured_rated_j"] += (gpus_n * gw + cpus * cw) * overlap', 'row_of(r)["unmeasured_rated_j"] += gpus_n * gw * overlap'),
     (F, "beyond = max_gap + 1 if max_gap else 0", "beyond = 0"),
     (F, "if 0 < i and j < n and j - i <= max_gap:", "if 0 < i and j < n and j - i < max_gap:"),
     (F, "scale = 1 / total if total > 1 else 1\n            for (r, *_), s in zip(active, shares):", "scale = 1\n            for (r, *_), s in zip(active, shares):"),

@@ -76,6 +76,15 @@ class Forms(unittest.TestCase):
         start, end = datetime(2026, 12, 21), datetime(2026, 12, 28)
         self.assertEqual(dates.days(start, end), "2026-12-21 ~ 2026-12-27")
 
+    def test_days_in_a_row_are_listed_as_one(self):
+        def said(*of):
+            return dates.listed(date.fromisoformat(d) for d in of)
+
+        self.assertEqual(said(), "")
+        self.assertEqual(said("2026-12-10"), "2026-12-10")
+        self.assertEqual(said("2027-01-01", "2026-12-20", "2026-12-31", "2026-12-10", "2026-12-11", "2026-12-12"),
+                         "2026-12-10 ~ 2026-12-12, 2026-12-20, 2026-12-31 ~ 2027-01-01")  # fmt: skip
+
     def test_a_duration_in_two_units(self):
         for given, said in (("1d 2h 3m 4s", "1d 2h"), ("3h 12m 5s ago", "3h 12m ago"), ("2m 5s", "2m"),
                             ("41s", "41s"), ("5h", "5h"), ("in 3 days", "in 3 days")):  # fmt: skip

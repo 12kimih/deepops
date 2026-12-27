@@ -22,22 +22,30 @@ pub struct Job {
     pub rated: f64,
     /// Whether its nodes were measured the whole time.
     pub complete: bool,
+    /// Its rated energy for the minutes they were not; None in a day computed before they were
+    /// kept apart.
+    pub unmeasured_rated: Option<f64>,
 }
 
 impl Job {
-    /// What it is charged by its ratings: all of it where its nodes were not measured the whole
-    /// time.
+    /// What it is charged by its ratings: the minutes its nodes were not measured, or all of it
+    /// where the day does not keep them apart.
     pub fn by_rating(&self) -> f64 {
-        if self.complete { 0.0 } else { self.rated }
+        if self.complete {
+            0.0
+        } else {
+            self.unmeasured_rated.unwrap_or(self.rated)
+        }
     }
 
-    /// Its own energy in the report: its allocated figure, or its rated one, which needs no
-    /// measurement. Nothing instead would let whoever ran while the monitoring was away go free.
+    /// Its own energy in the report: its allocated figure, and its rated one for the minutes its
+    /// nodes were not measured. Nothing for them would let whoever ran while the monitoring was
+    /// away go free.
     pub fn charged(&self) -> f64 {
-        if self.complete {
-            self.allocated
+        if self.unmeasured_rated.is_some() || self.complete {
+            self.allocated + self.by_rating()
         } else {
-            self.rated
+            self.by_rating()
         }
     }
 }
@@ -86,7 +94,7 @@ fn run_of(row: &Entry<'_>) -> Result<(String, i64), Wrong> {
 fn job(row: Entry<'_>) -> Result<Job, Wrong> {
     let run = run_of(&row)?;
     let row = row.named(&format!("run {}", run.0));
-    let complete = "allocated_complete";
+    let (complete, apart) = ("allocated_complete", "unmeasured_rated_kwh");
     Ok(Job {
         run,
         user: row.text("user")?.to_owned(),
@@ -96,6 +104,7 @@ fn job(row: Entry<'_>) -> Result<Job, Wrong> {
         measured: row.amount("measured_kwh")?,
         rated: row.amount("rated_kwh")?,
         complete: !row.has(complete) || row.flag(complete)?,
+        unmeasured_rated: row.has(apart).then(|| row.amount(apart)).transpose()?,
     })
 }
 
@@ -183,7 +192,7 @@ pub(super) mod tests {
         "nodes": {"g1": {"partition": "gpu", "idle_allocated_kwh": 1, "idle_measured_kwh": 0.5, "wall_kwh": 9.5, "wall_missing_minutes": 0}},
         "shared": {"login": {"wall_kwh": 2.5}}, "groups": {"alice": "lab-a"}, "labs_active": ["lab-a"], "computed": 90000,
         "jobs": [{"job_id": "7_1", "start": 60, "user": "alice", "account": "a", "maintenance": false, "allocated_complete": true,
-            "allocated_kwh": 5.5, "measured_kwh": 5, "rated_kwh": 7}],
+            "allocated_kwh": 5.5, "measured_kwh": 5, "rated_kwh": 7, "unmeasured_rated_kwh": 1}],
         "unknown_runs": [{"job_id": "7_1", "start": 60, "seconds": 9}]}"#;
 
     /// The value with the one at a path replaced, or taken out.
@@ -236,6 +245,7 @@ pub(super) mod tests {
             (&["jobs", "0", "allocated_kwh"], FIGURES, false),
             (&["jobs", "0", "measured_kwh"], FIGURES, false),
             (&["jobs", "0", "rated_kwh"], FIGURES, false),
+            (&["jobs", "0", "unmeasured_rated_kwh"], FIGURES, true),
             (&["nodes", "g1", "idle_allocated_kwh"], FIGURES, false),
             (&["nodes", "g1", "idle_measured_kwh"], FIGURES, false),
             (&["nodes", "g1", "wall_kwh"], FIGURES, false),

@@ -4,10 +4,12 @@ use ct_site::Site;
 use ct_site::facts::names;
 use ct_text::number::general;
 use indexmap::IndexMap;
+use jiff::civil::Date;
 
 use super::config::{Bill, Rates};
-use super::hours::{Figures, Tally, UNASSIGNED, Used, tally};
+use super::hours::{Figures, Move, Tally, UNASSIGNED, Used, tally};
 use super::period::Period;
+use crate::days::listed;
 use crate::energy_ledger::config::Split;
 use crate::energy_ledger::report::{self, Report};
 use crate::figures::with_commas;
@@ -28,8 +30,9 @@ pub struct Power {
     pub labs: Vec<Lab>,
     pub pool: f64,
     pub split: Split,
-    /// What runs are charged by their nodes' ratings.
+    /// What runs are charged by their nodes' ratings, and the days with minutes that were.
     pub by_rating: f64,
+    pub rated_days: Vec<Date>,
 }
 
 impl Power {
@@ -46,6 +49,7 @@ impl Power {
             pool: report.pool.total,
             split: report.split,
             by_rating: report.by_rating,
+            rated_days: report.rated_days.clone(),
         }
     }
 }
@@ -119,6 +123,8 @@ pub struct Model {
     pub(super) has_before: bool,
     /// The hours of the administrators' maintenance, in no other figure.
     pub(super) maintenance: Figures,
+    /// Who changed group within the period.
+    pub(super) moved: Vec<Move>,
 }
 
 impl Model {
@@ -240,10 +246,11 @@ fn energy_section(title: &str, now: &Power, before: Option<&Power>) -> (Section,
         with_commas(now.pool, 1)
     );
     if now.by_rating != 0.0 {
-        let by_rating = with_commas(now.by_rating, 1);
-        note.push_str(" 전력을 재지 못한 동안의 잡은 정격 전력 x 시간으로 계산(");
-        note.push_str(&by_rating);
-        note.push_str(" kWh).");
+        note.push_str(" 전력을 재지 못한 시간만은 잡의 정격 전력 x 시간으로 계산: ");
+        note.push_str(&with_commas(now.by_rating, 1));
+        note.push_str(" kWh (");
+        note.push_str(&listed(&now.rated_days));
+        note.push_str(").");
     }
     let section = Section {
         title: format!("{title}별 전력량"),
@@ -290,13 +297,14 @@ fn rated_section(bill: &Bill, rows: Vec<Row>) -> (Section, String) {
 }
 
 /// The bill of a period: its hours and those of the period before, the hours of maintenance, and,
-/// by energy, what the ledger says of the two periods.
+/// by energy, what the ledger says of the two periods and who changed group.
 pub fn model(
     bill: &Bill,
     period: Period,
     (used, before): (&Used, &Used),
     maintenance: Figures,
     power: Option<(&Power, Option<&Power>)>,
+    moved: Vec<Move>,
 ) -> Model {
     let (now, earlier) = (tally(used, bill), tally(before, bill));
     let title = &bill.group_title;
@@ -345,5 +353,6 @@ pub fn model(
         billed,
         has_before: !earlier.groups.is_empty(),
         maintenance,
+        moved,
     }
 }

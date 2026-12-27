@@ -105,6 +105,11 @@ fn keep(smtp: &Smtp, mail: &Mail, refused: &Json) -> Result<Vec<Refusal>, SendEr
     Ok(refused.items().iter().map(refuse).collect())
 }
 
+fn dates(given: &Json) -> Vec<jiff::civil::Date> {
+    let days = given.items().iter();
+    days.filter_map(|day| days::parse(day.text())).collect()
+}
+
 fn power(given: &Json) -> Option<Power> {
     let splits = [Split::Equal, Split::Users, Split::Direct];
     let named = given.get("pool_split").text();
@@ -120,6 +125,7 @@ fn power(given: &Json) -> Option<Power> {
         pool: number(given.dig(&["pool", "total_kwh"])),
         split: splits.into_iter().find(|split| split.name() == named)?,
         by_rating: number(given.get("charged_by_rating_kwh")),
+        rated_days: dates(given.get("charged_by_rating_days")),
     })
 }
 
@@ -130,7 +136,10 @@ fn used(rows: &Json) -> Used {
         let key = (at(0).text().to_owned(), at(1).text().to_owned());
         (key, Figures::new(number(&at(2)), number(&at(3))))
     };
-    rows.items().iter().map(row).collect()
+    Used {
+        hours: rows.items().iter().map(row).collect(),
+        is_grouped: false,
+    }
 }
 
 fn shown(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
@@ -145,6 +154,7 @@ fn shown(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
         (&used(&at(2)), &used(&at(3))),
         maintenance,
         now.as_ref().map(|now| (now, before.as_ref())),
+        Vec::new(),
     );
     xlsx::put(Path::new("book.xlsx"), &xlsx::bytes(&sheets(&model)))?;
     let path = Path::new("page.html");

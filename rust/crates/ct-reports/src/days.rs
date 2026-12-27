@@ -20,6 +20,25 @@ pub fn span(first: Date, last: Date) -> impl Iterator<Item = Date> {
         .take_while(move |day| *day <= last)
 }
 
+/// Days in a text, those in a row as one: "2026-12-10 ~ 2026-12-15, 2026-12-20".
+pub fn listed(days: &[Date]) -> String {
+    let mut rows: Vec<(Date, Date)> = Vec::new();
+    for day in days {
+        match rows.last_mut() {
+            Some((_, last)) if after(*last) == *day => *last = *day,
+            _ => rows.push((*day, *day)),
+        }
+    }
+    let text = |(first, last): &(Date, Date)| {
+        if first == last {
+            first.to_string()
+        } else {
+            format!("{first} ~ {last}")
+        }
+    };
+    rows.iter().map(text).collect::<Vec<_>>().join(", ")
+}
+
 /// Today, by the host's own clock.
 pub fn today() -> Date {
     time::local(time::seconds_now()).date()

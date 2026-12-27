@@ -13,6 +13,7 @@ use jiff::civil::Date;
 
 use super::config::Split;
 use super::kept::Day;
+use crate::days::listed;
 use crate::figures::percent_of;
 
 /// The lab of who has none.
@@ -84,8 +85,9 @@ pub struct Report {
     measured_total: f64,
     pub pool: Pool,
     measured_pool: f64,
-    /// What runs are charged by their ratings.
+    /// What runs are charged by their ratings, and the days with minutes that were.
     pub by_rating: f64,
+    pub rated_days: Vec<Date>,
     unknown: UnknownRuns,
     /// The days with minutes without wall power, and those of which only the measured figure
     /// lacks some.
@@ -190,7 +192,8 @@ pub fn report(
     let (mut by_rating, mut measured_pool, mut measured_total) = (0.0, 0.0, 0.0);
     let mut pools: Vec<(f64, &[String])> = Vec::new();
     let order = SiteOrder::load();
-    for day in days.values() {
+    let mut rated_days: Vec<Date> = Vec::new();
+    for (date, day) in days {
         let mut today = 0.0;
         for (name, node) in &day.nodes {
             let place = if node.partition.is_empty() {
@@ -236,7 +239,13 @@ pub fn report(
             };
             let lab = labs.of(if name.is_empty() { UNASSIGNED } else { name });
             lab.direct += job.charged();
-            by_rating += job.by_rating();
+            let rated = job.by_rating();
+            if rated != 0.0 {
+                by_rating += rated;
+                if rated_days.last() != Some(date) {
+                    rated_days.push(*date);
+                }
+            }
             lab.measured += job.measured;
             lab.rated += job.rated;
         }
@@ -276,6 +285,7 @@ pub fn report(
         pool,
         measured_pool,
         by_rating,
+        rated_days,
         unknown,
         incomplete: gaps(days, true),
         measured_incomplete: gaps(days, false),
@@ -346,6 +356,15 @@ impl Report {
             ),
             ("measured_pool_kwh", self.measured_pool.into()),
             ("charged_by_rating_kwh", self.by_rating.into()),
+            (
+                "charged_by_rating_days",
+                Json::List(
+                    self.rated_days
+                        .iter()
+                        .map(|day| day.to_string().into())
+                        .collect(),
+                ),
+            ),
             (
                 "unknown_runs",
                 object([
@@ -442,8 +461,9 @@ impl Report {
         if self.by_rating != 0.0 {
             out.push(String::new());
             out.push(format!(
-                "Charged by the ratings, where nodes were not measured: {:.1} kWh",
-                self.by_rating
+                "Charged by the ratings, for the minutes nodes were not measured: {:.1} kWh ({})",
+                self.by_rating,
+                listed(&self.rated_days)
             ));
         }
         if !self.unknown.runs.is_empty() {

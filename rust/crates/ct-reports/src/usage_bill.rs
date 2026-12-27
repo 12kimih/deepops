@@ -37,13 +37,15 @@ use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object, parse};
 use ct_text::text;
 
+use hours::Labs;
+
 use crate::accounting::Maintenance;
 use crate::energy_ledger::Unusable;
 use crate::{days, energy_ledger, words, xlsx};
 
 pub use book::sheets;
 pub use config::{Bill, Rates};
-pub use hours::{Figures, Used, tally};
+pub use hours::{Figures, Move, Used, tally};
 pub use model::{Lab, Model, Power, model};
 pub use page::{body, page};
 pub use period::Period;
@@ -259,21 +261,22 @@ fn make_directory(path: &Path) -> Result<(), Failure> {
     }
 }
 
-/// Each group's energy in a period, as the ledger reports it: None where the bill uses none, an
-/// error with the days the ledger lacks.
+/// Each group's energy in a period, as the ledger reports it, and each day's groups where the bill
+/// has any: None where it uses none, an error with the days the ledger lacks.
 fn energy(
     config: Option<&energy_ledger::config::Config>,
     exclude: &BTreeSet<String>,
     period: Period,
-) -> Result<Option<Power>, Unusable> {
+    has_groups: bool,
+) -> Result<Option<(Power, Option<Labs>)>, Unusable> {
     let Some(config) = config else {
         return Ok(None);
     };
     let days = energy_ledger::period(config, period.first, period.last)?;
     let how = (config.pool_split, config.bill_figure.as_str());
-    Ok(Some(Power::of(&energy_ledger::report::report(
-        &days, how, exclude,
-    ))))
+    let power = Power::of(&energy_ledger::report::report(&days, how, exclude));
+    let labs = days.into_iter().map(|(day, kept)| (day, kept.groups));
+    Ok(Some((power, has_groups.then(|| labs.collect()))))
 }
 
 fn unusable(why: Unusable) -> Failure {
@@ -325,26 +328,43 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
              nothing ran; nothing sent"
         )));
     }
-    let used = hours::within(&runs, period, false);
-    let spent = hours::within(&runs, period, true);
-    let before = hours::runs(&slurm, period.before(), now, &maintenance)?;
-    let before = hours::within(&before, period.before(), false);
     let ledger = match bill.energy.as_str() {
         "" => None,
         path => Some(energy_ledger::config::Config::load(path)?),
     };
-    let power = energy(ledger.as_ref(), &bill.exclude, period).map_err(unusable)?;
+    let of = |period| {
+        energy(
+            ledger.as_ref(),
+            &bill.exclude,
+            period,
+            !bill.groups.is_empty(),
+        )
+    };
+    // By energy the hours go by the ledger's groups, each day's to the one the person had then.
+    let hours_of = |runs: &_, period, labs: Option<&Labs>| match labs {
+        Some(labs) => hours::by_day(runs, labs),
+        None => hours::within(runs, period, false),
+    };
+    let (power, labs) = of(period).map_err(unusable)?.unzip();
+    let labs = labs.flatten();
+    let used = hours_of(&runs, period, labs.as_ref());
+    let spent = hours::within(&runs, period, true);
     // Where the ledger began within the period before there is no change to show.
-    let power_before = match energy(ledger.as_ref(), &bill.exclude, period.before()) {
+    let (power_before, labs_before) = match of(period.before()) {
         Err(Unusable::Missing(_)) => None,
         read => read.map_err(unusable)?,
-    };
+    }
+    .unzip();
+    let before = hours::runs(&slurm, period.before(), now, &maintenance)?;
+    let before = hours_of(&before, period.before(), labs_before.flatten().as_ref());
+    let moved = labs.map(|labs| hours::moves(&labs, &used, &bill.exclude));
     let model = model(
         bill,
         period,
         (&used, &before),
-        Figures::sum(spent.values()),
+        Figures::sum(spent.hours.values()),
         power.as_ref().map(|now| (now, power_before.as_ref())),
+        moved.unwrap_or_default(),
     );
     let page = page(&model, host);
     let base = bill.directory.join(format!("cluster_report_{key}"));

@@ -28,8 +28,10 @@ where it is not.
 With energy (the energy ledger's configuration, cluster_tools.energy_ledger) that last
 figure is each group's energy in kWh instead, and the rates are not used: what its runs
 reserved, priced at what their nodes really drew, plus its share of the common pool (idle
-nodes, the shared hosts, maintenance, the runs of exclude). The CPU and GPU hours stay as
-they are. A day the ledger lacks refuses the bill.
+nodes, the shared hosts, maintenance, the runs of exclude). The hours go by the ledger's
+groups then, each day's to the group the person had that day, and the bill names whoever
+changed group within the period, so that it says one thing of a person. A day the ledger
+lacks refuses the bill.
 
 The bill is in Korean: the mail's body is the HTML report, and the same report and a
 workbook (cluster_tools.xlsx: summary, groups, combined figure, people) are attached,
@@ -182,9 +184,18 @@ def runs(span, now, read=read_day, attempts=ATTEMPTS, wait=WAIT_SECONDS, sleep=t
     return found
 
 
-def hours(found, span, maintenance=False):
+def hours(found, span, maintenance=False, groups=None):
     """{(user, account): [CPU-hours, GPU-hours]} of FOUND (runs()) within SPAN: the runs
-    of maintenance with MAINTENANCE, the others without."""
+    of maintenance with MAINTENANCE, the others without. With GROUPS ({day: {login: group}},
+    every day of SPAN) each day's hours stand under the person's group of that day in the
+    account's place."""
+    if groups is not None:
+        out = {}
+        for day, of in groups.items():
+            for (user, _), (cpu, gpu) in hours(found, (day, day), maintenance).items():
+                rec = out.setdefault((user, of.get(user) or ""), [0.0, 0.0])
+                rec[0], rec[1] = rec[0] + cpu, rec[1] + gpu
+        return out
     lo, hi = _epoch(span[0]), _epoch(span[1] + DAY)
     out = {}
     for user, account, cpus, gpus, start, end, elapsed, maint in found.values():
@@ -220,12 +231,40 @@ def tally(used, bill):
     return people, groups
 
 
+def _by_day(bill, groups):
+    """BILL as tally() takes it for hours that stand under GROUPS' own already."""
+    return bill if groups is None else {**bill, "groups": {}}
+
+
 def energy(bill, span):
-    """SPAN's energy by group, as the ledger reports it; None where the bill uses none."""
+    """(SPAN's energy by group, as the ledger reports it, each day's {login: group}); (None,
+    None) where the bill uses none."""
     if not bill["energy"]:
-        return None
+        return None, None
     cfg = energy_ledger.load_config(bill["energy"])
-    return energy_ledger.report(energy_ledger.period_days(cfg, *span), cfg, set(bill["exclude"]))
+    days = energy_ledger.period_days(cfg, *span)
+    groups = {day: led.get("groups") or {} for day, led in days.items()} if bill["groups"] else None
+    return energy_ledger.report(days, cfg, set(bill["exclude"])), groups
+
+
+def moves(groups, used, exclude=()):
+    """[(login, group before, group after, the first day of it)] of whoever has hours of USED
+    (hours() by GROUPS, {day: {login: group}}) under more than one group, as tally() counts
+    them without the logins in EXCLUDE: who changed group without any under the one before is
+    told in no two ways."""
+    under = {}
+    for (user, group), figures in used.items():
+        if user and user not in exclude and max(figures) > 0:
+            under.setdefault(user, set()).add(group)
+    out = []
+    for user in sorted(u for u, names in under.items() if len(names) > 1):
+        had = None
+        for day, of in sorted((groups or {}).items()):
+            now = of.get(user) or UNASSIGNED
+            if had is not None and now != had:
+                out.append((user, had, now, day))
+            had = now
+    return out
 
 
 def combined(figures, rates):
@@ -287,17 +326,19 @@ def energy_section(bill, now, earlier):
         }[now["pool_split"]]
     )  # fmt: skip
     if now["charged_by_rating_kwh"]:
-        note += f" 전력을 재지 못한 동안의 잡은 정격 전력 x 시간으로 계산({now['charged_by_rating_kwh']:,.1f} kWh)."
+        days = dates.listed(datetime.date.fromisoformat(d) for d in now["charged_by_rating_days"])
+        note += (f" 전력을 재지 못한 시간만은 잡의 정격 전력 x 시간으로 계산: {now['charged_by_rating_kwh']:,.1f} kWh "
+                 f"({days}).")  # fmt: skip
     return {
         "title": f"{gt}별 전력량", "kind": "combined", "name": gt, "unit": "전력량(kWh)", "rows": rows,
     }, note  # fmt: skip
 
 
-def report(bill, span, people, groups, earlier, maintenance=None, power=None, power_before=None):
+def report(bill, span, people, groups, earlier, maintenance=None, power=None, power_before=None, moved=()):
     """The bill's model: what the HTML, the workbook and the mail's text all show.
     EARLIER: the period before's groups; MAINTENANCE: {cpu, gpu}, the hours of the
-    administrators' maintenance, in no figure. POWER and POWER_BEFORE: energy() of SPAN
-    and of the period before."""
+    administrators' maintenance, in no figure. POWER and POWER_BEFORE: energy()'s report of
+    SPAN and of the period before. MOVED: moves()."""
     maintenance = maintenance or {"cpu": 0.0, "gpu": 0.0}
     rates, gt = bill["rates"], bill["group_title"]
     total = {k: sum(g[k] for g in groups.values()) for k in ("cpu", "gpu")}
@@ -346,7 +387,7 @@ def report(bill, span, people, groups, earlier, maintenance=None, power=None, po
         "cpu": total["cpu"], "gpu": total["gpu"], "combined": total["combined"], "money": money,
         "people": len(people), "groups": len(groups), "note": note, "sections": sections,
         "has_before": bool(earlier), "rates": rates, "currency": bill["currency"],
-        "maintenance": maintenance,
+        "maintenance": maintenance, "moved": list(moved),
     }  # fmt: skip
 
 
@@ -376,6 +417,12 @@ def _maintenance_line(model):
     return f"관리자 유지보수 작업 (합계 제외): CPU {m['cpu']:,.2f} h, GPU {m['gpu']:,.2f} h"
 
 
+def _moved_line(model):
+    """Who changed group within the period; "" for nobody."""
+    said = [f"{user} ({had} → {now}, {dates.day(day)}부터)" for user, had, now, day in model["moved"]]
+    return f"기간 중 소속이 바뀐 사용자: {', '.join(said)}" if said else ""
+
+
 def render_html(model, host=""):
     e = html.escape
     out = [f"<html><head><meta charset='utf-8'><style>{STYLE}</style></head><body><div class='c'>",
@@ -384,6 +431,8 @@ def render_html(model, host=""):
            f"<td>CPU: <b>{model['cpu']:,.2f} h</b></td><td>GPU: <b>{model['gpu']:,.2f} h</b></td>",
            f"<td>활성 사용자: <b>{model['people']}</b></td><td>활성 {e(model['group_title'])}: <b>{model['groups']}</b></td>",
            "</tr></table>", f"<p class='m'>{e(_maintenance_line(model))}</p>"]  # fmt: skip
+    if model["moved"]:
+        out.append(f"<p class='m'>{e(_moved_line(model))}</p>")
     for sec in model["sections"]:
         trend = sec["name"] != "사용자" and model["has_before"]
         out.append(f"<h2 class='{sec['kind']}'>{e(sec['title'])}</h2>")
@@ -419,6 +468,8 @@ def workbook_sheets(model):
                [f"활성 {gt} 수", model["groups"]], ["계산 기준", model["note"]],
                ["유지보수 CPU 사용량(h, 합계 제외)", round(model["maintenance"]["cpu"], 2)],
                ["유지보수 GPU 사용량(h, 합계 제외)", round(model["maintenance"]["gpu"], 2)]]  # fmt: skip
+    if model["moved"]:
+        summary.append(["기간 중 소속이 바뀐 사용자", _moved_line(model).partition(": ")[2]])
     by = {s["title"]: s for s in model["sections"]}
     cpu, gpu = by[f"{gt}별 CPU"], by[f"{gt}별 GPU"]
     group_rows = {}
@@ -449,7 +500,8 @@ def workbook_sheets(model):
 def text_body(model):
     lines = [model["title"], f"기간: {_fmt_span(model['span'])}", "",
              f"CPU {model['cpu']:,.2f} h, GPU {model['gpu']:,.2f} h, 활성 사용자 {model['people']}, "
-             f"활성 {model['group_title']} {model['groups']}", _maintenance_line(model), "",
+             f"활성 {model['group_title']} {model['groups']}", _maintenance_line(model),
+             *([_moved_line(model)] if model["moved"] else []), "",
              model["sections"][-1]["title"]]  # fmt: skip
     lines += [
         f"{i}. {n}: {v:,.2f} ({_pct(s)})"
@@ -583,19 +635,22 @@ def _run(
     if not found:
         raise RuntimeError(f"no job ran within {_fmt_span(span)} by Slurm's accounting database: "
                        "slurmdbd not ready, or nothing ran; nothing sent")  # fmt: skip
-    people, groups = tally(hours(found, span), bill)
-    spent = hours(found, span, maintenance=True)
-    maintenance = {"cpu": sum(v[0] for v in spent.values()), "gpu": sum(v[1] for v in spent.values())}
-    _, earlier = tally(hours(runs(before(span), now, read, maint=maint), before(span)), bill)
     try:
-        power = energy(bill, span)
+        power, by_day = energy(bill, span)
     except energy_ledger.Incomplete as e:
         raise RuntimeError(f"{e}; nothing sent") from e
+    used = hours(found, span, groups=by_day)
+    people, groups = tally(used, _by_day(bill, by_day))
+    spent = hours(found, span, maintenance=True)
+    maintenance = {"cpu": sum(v[0] for v in spent.values()), "gpu": sum(v[1] for v in spent.values())}
     try:
-        power_before = energy(bill, before(span))
+        power_before, by_day_before = energy(bill, before(span))
     except energy_ledger.Incomplete:
-        power_before = None  # the ledger began within it: no change to show
-    model = report(bill, span, people, groups, earlier, maintenance, power, power_before)
+        power_before = by_day_before = None  # the ledger began within it: no change to show
+    found_before = runs(before(span), now, read, maint=maint)
+    _, earlier = tally(hours(found_before, before(span), groups=by_day_before), _by_day(bill, by_day_before))
+    moved = moves(by_day, used, bill["exclude"]) if by_day else ()
+    model = report(bill, span, people, groups, earlier, maintenance, power, power_before, moved)
     page = render_html(model, host)
     base = os.path.join(bill["dir"], f"cluster_report_{key(span)}")
     write_atomic(base + ".html", page, mode=0o600)

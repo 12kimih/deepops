@@ -36,6 +36,8 @@ struct Account<'a> {
     measured_gpu: f64,
     rated: f64,
     allocated: f64,
+    /// The rated energy of the minutes its node's power is not known.
+    unmeasured_rated: f64,
     measured_complete: bool,
     allocated_complete: bool,
 }
@@ -122,6 +124,7 @@ impl<'a> Ledger<'a> {
             measured_gpu: 0.0,
             rated: 0.0,
             allocated: 0.0,
+            unmeasured_rated: 0.0,
             measured_complete: true,
             allocated_complete: true,
         });
@@ -223,9 +226,10 @@ impl<'a> Ledger<'a> {
                 account.rated += one.rated(rating) * one.seconds;
             });
             let Some(watts) = watts else {
-                self.each(&active, |account, _| {
+                self.each(&active, |account, one| {
                     account.allocated_complete = false;
                     account.measured_complete = false;
+                    account.unmeasured_rated += one.rated(rating) * one.seconds;
                 });
                 continue;
             };
@@ -396,6 +400,7 @@ fn job_row(account: &Account<'_>) -> Json {
         ("measured_gpu_kwh", kwh(account.measured_gpu).into()),
         ("rated_kwh", kwh(account.rated).into()),
         ("allocated_kwh", kwh(account.allocated).into()),
+        ("unmeasured_rated_kwh", kwh(account.unmeasured_rated).into()),
     ])
 }
 

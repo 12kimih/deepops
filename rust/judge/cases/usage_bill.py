@@ -77,8 +77,8 @@ REPAIRS = [
 WINDOWS = "window|MAINT,IGNORE_JOBS\nclass|DAILY\n"
 
 
-def ledger(first="2026-12-10", last="2027-01-09", lack=(), more=None):
-    """The ledger's files of a period, but for the days of LACK."""
+def ledger(first="2026-12-10", last="2027-01-09", lack=(), more=None, groups=None):
+    """The ledger's files of a period, but for the days of LACK; GROUPS(day): {login: group} of it."""
     r, out, t = random.Random(9), {}, at(f"{first} 00:00")
     while t <= at(f"{last} 00:00"):
         name = strftime("%Y-%m-%d", localtime(t))
@@ -101,6 +101,7 @@ def ledger(first="2026-12-10", last="2027-01-09", lack=(), more=None):
                 {"g1": node(kwh(30), kwh(20), kwh(80))},
                 {"login": {"wall_kwh": kwh(4)}},
                 **(more or {}),
+                **({"groups": groups(name)} if groups else {}),
             )
         t += DAY
     return out
@@ -164,6 +165,9 @@ def power(seed, split="users"):
         "pool": {"total_kwh": r.random() * 5000},
         "pool_split": split,
         "charged_by_rating_kwh": r.choice((0.0, r.random() * 100)),
+        "charged_by_rating_days": [
+            f"2026-12-{d:02d}" for d in sorted(r.sample(range(1, 32), r.randint(1, 9)))
+        ],
     }
 
 
@@ -275,6 +279,35 @@ def cases():
         {**slurm(*EDGES), **ledger(more={"complete": False, "incomplete": ["g1: wall 9 min"]}), **energy()},
         by_energy,
     )
+    # Each day's hours go to the group the person had that day, and who moved is named.
+    since = lambda day, had, now: lambda name: now if name >= day else had  # noqa: E731
+    had = {"alice": "lab-a", "bob": "연구실 나", "carol": "lab-c", "zoe": "<b>x</b>"}
+    for name, groups in {
+        "somebody moves": since("2026-12-20", had, {**had, "alice": "lab-b"}),
+        "somebody moves as their job runs": since("2027-01-01", had, {**had, "carol": "lab-a", "eve": "lab-b"}),
+        "somebody moves and comes back": lambda name: {**had, "carol": "lab-b" if "2026-12-15" <= name < "2026-12-18" else "lab-c"},
+        "somebody comes into the roster": since("2026-12-25", {k: v for k, v in had.items() if k != "carol"}, had),
+        "somebody leaves it, by a group of no name": since("2027-01-05", had, {**had, "carol": "", "zoe": "lab-a"}),
+        "somebody moved before the period": since("2026-12-01", had, {**had, "carol": "lab-a", "bob": "lab-a"}),
+        "nobody has a group": lambda name: {},
+    }.items():  # fmt: skip
+        for before in ("2026-11-10", "2026-12-10"):
+            add(f"by energy, {name}, the ledger from {before}", {**slurm(*EDGES, *KINDS, *REPAIRS, flags=WINDOWS), **ledger(before, groups=groups), **energy()}, by_energy)  # fmt: skip
+        add(f"by energy, {name}, billed by account", {**slurm(*EDGES, *KINDS), **ledger("2026-11-10", groups=groups), **energy()}, {**by_energy, "groups": {}})  # fmt: skip
+    for name, runs in {
+        "somebody the bill leaves out moves": [run(41, "vendor", "2026-12-18 00:00", "2026-12-22 00:00", 4, 1), *EDGES],
+        "a node held by nobody moves": [run(42, "", "2026-12-18 00:00", "2026-12-22 00:00", 4, 1), *EDGES],
+        "somebody moves whose only job before had no unit": [run(43, "bob", "2026-12-18 00:00", "2026-12-19 00:00", 0), run(43, "bob", "2026-12-21 00:00", "2026-12-22 00:00", 4)],
+        "two move": [run(44, "bob", "2026-12-18 00:00", "2026-12-22 00:00", 4, 1), run(45, "alice", "2026-12-18 00:00", "2026-12-22 00:00", 1)],
+    }.items():  # fmt: skip
+        groups = since("2026-12-20", {"bob": "lab-c", "vendor": "lab-c", "": "lab-c"}, {"bob": "lab-b", "vendor": "lab-b", "": "lab-b", "alice": "lab-a"})  # fmt: skip
+        add(f"by energy, {name}", {**slurm(*runs), **ledger(groups=groups), **energy()}, by_energy)
+    apart = ledger("2026-12-10")
+    for name in ("2026-12-10", "2026-12-11", "2026-12-20"):  # days from before the minutes were kept apart
+        kept = json.loads(apart[f"ledger/days/{name}.json"])
+        kept["jobs"] = [{k: v for k, v in of.items() if k != "unmeasured_rated_kwh"} for of in kept["jobs"]]
+        apart[f"ledger/days/{name}.json"] = json.dumps(kept)
+    add("by energy, days of both forms", {**slurm(*EDGES), **apart, **energy()}, by_energy)
     add("by energy, its config is not there", slurm(*EDGES), {"energy": "{dir}/none.json"})
     add("by energy, its config is wrong", {**slurm(*EDGES), **energy(pool_split="x")}, by_energy)
     sent = {
@@ -437,6 +470,18 @@ def cases():
 
 B = "usage_bill"
 BREAKS = [
+    (B, "hours(found, (day, day), maintenance).items()", "hours(found, span, maintenance).items()"),
+    (B, 'out.setdefault((user, of.get(user) or ""), [0.0, 0.0])', 'out.setdefault((user, _), [0.0, 0.0])'),
+    (B, "return bill if groups is None else", "return bill if True else"),
+    (B, "if len(names) > 1):", "if names):"),
+    (B, "if user and user not in exclude and max(figures) > 0:", "if user and max(figures) > 0:"),
+    (B, "if user and user not in exclude and max(figures) > 0:", "if user not in exclude and max(figures) > 0:"),
+    (B, "if user and user not in exclude and max(figures) > 0:", "if user and user not in exclude:"),
+    (B, "if had is not None and now != had:", "if had is None or now != had:"),
+    (B, "now = of.get(user) or UNASSIGNED", "now = of.get(user, UNASSIGNED)"),
+    (B, 'if bill["groups"] else None\n    return energy_ledger', 'if True else None\n    return energy_ledger'),
+    (B, "power_before = by_day_before = None", "power_before, by_day_before = None, by_day"),
+    (B, 'dates.listed(datetime.date.fromisoformat(d) for d in now["charged_by_rating_days"])', '", ".join(now["charged_by_rating_days"])'),
     (B, "STATE_WAIT = 600", "STATE_WAIT = 300"),
     (B, "wall = end - start\n        inside", "wall = max(1, elapsed)\n        inside"),
     (B, "inside = max(0, min(end, hi) - max(start, lo))", "inside = wall if lo <= start < hi else 0"),
@@ -457,7 +502,7 @@ BREAKS = [
     (B, "if diff > 0.01 else", "if diff > 0 else"),
     (B, "if group not in earlier or before_total[kind] <= 0:", "if before_total[kind] <= 0:"),
     (B, 'for r in now["labs"] if r["total_kwh"] > 0', 'for r in now["labs"]'),
-    (B, "power = energy(bill, span)\n", "power = energy({**bill, \"exclude\": []}, span)\n"),
+    (B, "power, by_day = energy(bill, span)\n", "power, by_day = energy({**bill, \"exclude\": []}, span)\n"),
     (B, "    if not force and not dry_run:\n        if key(span) in state[\"sending\"]:", "    if not dry_run:\n        if key(span) in state[\"sending\"]:"),
     (B, "if key(span) in state[\"sending\"]:", "if False:"),
     (B, "    state[\"sending\"][key(span)] = _moment(now)\n    _write_state(state_path, state)\n", ""),
