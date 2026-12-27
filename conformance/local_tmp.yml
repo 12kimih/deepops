@@ -48,6 +48,11 @@ upstreams:
         source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml
         code: [plugins/filter/local_disk.py#DEVICE_TIMEOUT]
         verdict: conforms
+      - id: wipe-lock
+        text: '--lock "Use exclusive BSD lock for device or file it operates ... The default is not to use any lock at all, but it''s recommended to avoid collisions with udevd or other tools", in the wipefs of every platform (2.37.4, 2.39.3, 2.40.2, 2.41.3): a disk is cleared under it.'
+        source: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc
+        code: ["roles/local_disk/tasks/make.yml#Clear the disks the site lets go", tests/local-disk/test_local_disk.py]
+        verdict: conforms
       - id: wipe-in-one-call
         text: 'wipefs "calls the BLKRRPART ioctl when it has erased a partition-table signature to inform the kernel about the change ... when all specified signatures from all specified devices are already erased. This feature can be used to wipe content on partitions devices as well as partition table on a disk device, for example by wipefs -a /dev/sdc1 /dev/sdc2 /dev/sdc". A disk the site lets go is cleared so, its partitions then itself.'
         source: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc

@@ -274,7 +274,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
 | disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
-| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `lan-reverse-zones` (base documents, 2026-12-28 (reverse lookups of private addresses), 2027-01-05 other) |
+| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9, rocky-10` | 2 requirements |  |
@@ -312,7 +312,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements |  |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 20 requirements |  |
 | lmod | Lmod | `9.5.1` | 22 requirements |  |
-| local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
+| local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | log_search | VictoriaLogs | `v1.57.0` | 8 requirements |  |

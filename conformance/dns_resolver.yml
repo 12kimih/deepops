@@ -38,12 +38,11 @@ upstreams:
         code: [roles/dns_resolver/templates/unbound.conf.j2#local-zone, roles/dns_resolver/defaults/main.yml#dns_resolver_block_action, roles/dns_resolver/defaults/main.yml#dns_resolver_blocked_domains]
         verdict: conforms
       - id: lan-reverse-zones
-        text: 'By default unbound answers every reverse lookup of a private address itself, NXDOMAIN, and never asks the upstreams. unblock-lan-zones "allows Unbound when running as dns service on a host where it provides service for that host, to put out all of the queries for the lan upstream", which is what this role runs; insecure-lan-zones "is usually required whenever unblock-lan-zones is used". A site whose resolvers know the names of its private addresses gets none of them on its hosts.'
+        text: 'unblock-lan-zones "allows Unbound when running as dns service on a host where it provides service for that host, to put out all of the queries for the lan upstream"; without it unbound answers every reverse lookup of a private address itself, NXDOMAIN.'
         source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
-        code: ["roles/dns_resolver/templates/unbound.conf.j2#forward-zone:", roles/dns_resolver/defaults/main.yml#dns_resolver_upstreams]
-        verdict: open
-        finding: base documents, 2026-12-28 (reverse lookups of private addresses)
-        until: 2027-01-05
+        code: ["roles/dns_resolver/templates/unbound.conf.j2#forward-zone:"]
+        verdict: deviates
+        reason: 'Left at its default. RFC 6303 has a resolver answer for the private reverse zones itself, so that such questions do not go out to the site''s or the world''s servers, and the page says the filtering "also stops potential data leakage about the local network to the upstream DNS servers". The names of the cluster''s own hosts come from their hosts file.'
       - id: loopback-only
         text: Listen on loopback only, with access-control allowing 127.0.0.0/8.
         source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
