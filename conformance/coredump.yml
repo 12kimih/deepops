@@ -15,18 +15,17 @@ upstreams:
       - {url: https://www.freedesktop.org/software/systemd/man/255/coredump.conf.html, title: coredump.conf(5) (systemd 255), read: 2026-12-06}
       - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html, title: systemd-coredump(8) (systemd 255), read: 2026-12-06}
       - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/slurm.conf.html, title: "slurm.conf (26.11: PropagateResourceLimits)", read: 2026-12-28}
       - {url: https://www.freedesktop.org/software/systemd/man/259/coredump.conf.html, title: coredump.conf(5) (systemd 259), read: 2026-12-26}
       - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-coredump.html, title: systemd-coredump(8) (systemd 259), read: 2026-12-26}
       - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-system.conf.html, title: "systemd-system.conf(5) (systemd 259: DefaultLimitCORE=, drop-ins)", read: 2026-12-26}
       - {url: http://changelogs.ubuntu.com/changelogs/pool/main/s/systemd/systemd_259.9-0ubuntu0.1/changelog, title: "changelog of Ubuntu 26.04's systemd (the core limit drop-ins)", read: 2026-12-26}
     requirements:
       - id: stored-cores-age
-        text: 'Ubuntu''s /usr/lib/tmpfiles.d/systemd.conf has "d /var/lib/systemd/coredump 0755 root root 2w", so stored cores stay two weeks, not the three days the role''s comment says (aged by atime too, so a core someone reads stays longer).'
+        text: 'Ubuntu''s /usr/lib/tmpfiles.d/systemd.conf has "d /var/lib/systemd/coredump 0755 root root 2w": stored cores stay two weeks, as the role''s comment says (aged by atime too, so a core someone reads stays longer).'
         source: "observed: /usr/lib/tmpfiles.d/systemd.conf, Ubuntu 24.04, systemd 255.4-1ubuntu8.19"
         code: [roles/coredump/defaults/main.yml#coredump_state]
-        verdict: open
-        finding: monitoring coredump CONTRADICTS-DOCS (cores stay two weeks)
-        until: 2027-01-05
+        verdict: conforms
       - id: size-bounds
         text: The size bounds MaxUse (10%) and KeepFree (15%) of the core directory's filesystem apply; the role adds no settings by default.
         source: https://www.freedesktop.org/software/systemd/man/255/coredump.conf.html
@@ -45,12 +44,10 @@ upstreams:
         verdict: deviates
         reason: A GPU job's process holds up to hundreds of GiB, and a job takes its submitter's limit; cores nobody asked for would fill the root disk of a node up to MaxUse. The role's contract is the same on every platform, no core unless its owner raises ulimit -c.
       - id: job-core-limit
-        text: 'The role''s claim that the limit is "ulimit -c, which a Slurm job takes from where it was submitted" holds only with PropagateResourceLimits that includes CORE (the repository default); with PropagateResourceLimits=NONE a job gets slurmd''s limits and a user must raise ulimit -c inside the job.'
-        source: "observed: scontrol show config on a cluster with PropagateResourceLimits=NONE, Slurm 26.05.6"
-        code: [roles/coredump/defaults/main.yml#coredump_state, roles/slurm/defaults/main.yml]
-        verdict: open
-        finding: monitoring coredump unverified claim (job core size limit)
-        until: 2027-01-05
+        text: slurmd takes the soft limits PropagateResourceLimits names "from the user's process environment on the submit node" and applies them to the job; with neither parameter set "the default action is to propagate all limits", and "If the user limits are not propagated, the limits from the slurmd daemon will be propagated to the user's job". roles/slurm propagates all but MEMLOCK, so a job has the submitter's ulimit -c; where a site propagates none, the user raises it inside the job. The role's comment says both.
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [roles/coredump/defaults/main.yml#coredump_state, roles/slurm/defaults/main.yml#PropagateResourceLimitsExcept]
+        verdict: conforms
       - id: user-path
         text: A user's core from a job is listed to them by coredumpctl; no test runs this as an ordinary user (not in adm) in a job, and the user docs never mention cores.
         source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html

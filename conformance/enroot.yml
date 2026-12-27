@@ -139,12 +139,10 @@ upstreams:
         code: [roles/enroot/defaults/main.yml#enroot_config]
         verdict: conforms
       - id: credentials
-        text: Credentials in $ENROOT_CONFIG_PATH/.credentials; NGC needs both nvcr.io and authn.nvidia.com lines ("both endpoints are required").
+        text: Credentials go in $ENROOT_CONFIG_PATH/.credentials, in netrc format; for NGC "both endpoints are required", a line for nvcr.io and one for authn.nvidia.com. The users' page shows both lines and why (src/docker.sh takes the user from the registry's line and hands the file to curl for the token host), and the user-path step checks a person's own file for both.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md
-        code: [roles/enroot/defaults/main.yml#enroot_config, docs/container/docker-login.md]
-        verdict: open
-        finding: containers E2
-        until: 2027-01-05
+        code: [docs/container/docker-login.md#machine authn.nvidia.com login, scripts/validation/validate_user_paths.py#def enroot_credentials(ctx)]
+        verdict: conforms
       - id: upgrade
         text: A release is installed and upgraded with apt install ./*.deb (Debian-based) and dnf install of its RPMs (RHEL-based), the +caps package with its flavor.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md

@@ -176,12 +176,10 @@ upstreams:
         code: [roles/slurm/tasks/node-access.yml#Set the PAM lines pam_slurm_adopt conflicts with, roles/pam_profile/vars/main.yml#_pam_profile_authselect_takes]
         verdict: conforms
       - id: adopt-deny
-        text: '"Production environments should consider setting both action_adopt_failure and action_generic_failure to deny after successful testing; otherwise, plugin failures may allow users to log in unconfined." The module line sets neither, in the restricting and the unrestricted variant.'
+        text: '"Production environments should consider setting both action_adopt_failure and action_generic_failure to deny after successful testing; otherwise, plugin failures may allow users to log in unconfined." Both are deny on the module''s line, where node access is restricted and where it is not.'
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml]
-        verdict: open
-        finding: scheduler S2
-        until: 2027-01-05
+        code: [roles/slurm/vars/main.yml#slurm_pam_adopt_options, roles/slurm/vars/main.yml#slurm_pam_account_block, roles/slurm/tasks/node-access.yml#Configure /etc/pam.d/sshd to restrict node access without jobs]
+        verdict: conforms
       - id: admin-bypass
         text: Operators keep access through pam_listfile stacked before pam_slurm_adopt ("Administrative Access"); the doc's onerr=fail equals Linux-PAM's default (PAM_SERVICE_ERR).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html

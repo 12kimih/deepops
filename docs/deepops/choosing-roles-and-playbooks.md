@@ -47,7 +47,7 @@ Different layers; the monitoring stack uses the exporter.
 
 ## Crash dumps
 
-- `playbooks/generic/coredump.yml` (`coredump` role) -- hands crashing processes to **systemd-coredump** on every host, in place of apport's core handler on Ubuntu (apport itself stays). Every crash is logged to the journal; a core is stored only within the process's core size limit (`ulimit -c`, which a Slurm job takes from where it was submitted), readable by its owner with `coredumpctl`, and kept three days. `coredump_settings` sets coredump.conf over systemd's bounds.
+- `playbooks/generic/coredump.yml` (`coredump` role) -- hands crashing processes to **systemd-coredump** on every host, in place of apport's core handler on Ubuntu (apport itself stays). Every crash is logged to the journal; a core is stored only within the process's core size limit (`ulimit -c`, which a Slurm job takes from where it was submitted unless the site's `PropagateResourceLimits` leaves it out), readable by its owner with `coredumpctl`, and kept two weeks (the distribution's own rule). `coredump_settings` sets coredump.conf over systemd's bounds.
 
 ## Disk quotas (login nodes, /home)
 

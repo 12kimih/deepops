@@ -91,12 +91,10 @@ upstreams:
         code: [roles/disk_quota/defaults/main.yml#disk_quota_scan_read_iops, roles/disk_quota/templates/disk-quota-scan.service.j2#IOReadIOPSMax]
         verdict: conforms
       - id: nfs-write-errors
-        text: 'The role and the user documents say a write past a hard limit fails at once. That holds on the server; an NFS client caches writes, and the server''s EDQUOT comes back at write-back: flushing at close "gives the NFS client an opportunity to report write errors to the application via the return code from close(2)". A program that does not check close() or fsync() loses data at the limit, and the documents do not warn.'
+        text: 'An NFS client caches writes, and the server''s EDQUOT comes back at write-back: flushing at close "gives the NFS client an opportunity to report write errors to the application via the return code from close(2)". The setting''s comment, the command and the quota page say so: past a hard limit a write fails at once on the filesystem itself, on an NFS client at a later write, fsync or close, and a program that checks neither can lose what it wrote.'
         source: "man:nfs(5)"
-        code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#only one the kernel enforces]
-        verdict: open
-        finding: storage D2
-        until: 2027-01-05
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#only one the kernel enforces, docs/deepops/disk-quota.md#A program that does not check `close` and `fsync`]
+        verdict: conforms
       - id: io-class
         text: 'The role says "the block layer''s schedulers here read only its class, and the idle class can starve"; mq-deadline promotes a waiting lower-class request after prio_aging_expire (10 s), so starvation is bounded. The mq-deadline and ioprio kernel documents were not read.'
         source: "observed: /sys/block/*/queue/scheduler and iosched/prio_aging_expire, kernel 6.8.0 (Ubuntu 24.04)"

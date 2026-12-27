@@ -216,7 +216,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 <!-- BEGIN GENERATED: conformance -->
 | Component | Upstream | Version | Record | Open (finding, due and class) |
 |---|---|---|---|---|
-| alertmanager | Alertmanager | `v0.35.0` | 12 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05 other)<br>`api-auth` (monitoring Alertmanager RISK (unauthenticated API open to users), 2026-12-31 risk)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05 other) |
+| alertmanager | Alertmanager | `v0.35.0` | 12 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05 other)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05 other) |
 | apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
 | bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `fan-mode` (Supermicro publishes no reference of its raw fan mode command, 2027-01-05 other)<br>`cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
@@ -233,7 +233,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 9 requirements |  |
 | cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 6 requirements |  |
 | cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
-| coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
+| coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
@@ -249,7 +249,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
-| disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
+| disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 6 requirements | `upgrade-restart` (os-base D-F2, 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements | `docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
@@ -258,7 +258,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements |  |
-| enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
+| enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other) |
 | fail2ban | fail2ban | `1.1.1` | 12 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
@@ -364,7 +364,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
-| slurm | Slurm | `26.11.1` | 82 requirements | `adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
+| slurm | Slurm | `26.11.1` | 82 requirements | `sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |

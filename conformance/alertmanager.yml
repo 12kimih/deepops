@@ -36,13 +36,10 @@ upstreams:
         finding: monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix)
         until: 2027-01-05
       - id: api-auth
-        text: '"Any user with access to the Alertmanager HTTP endpoint has access to its data. They can create and resolve alerts. They can create, modify and delete silences." The API listens on every address of the host network, unauthenticated, so every user of a login node that runs it can silence any alert or post one; basic auth and TLS (--web.config.file) are not used.'
+        text: '"Any user with access to the Alertmanager HTTP endpoint has access to its data. They can create and resolve alerts. They can create, modify and delete silences. Operators who do not configure any form of authentication must exercise caution". The API asks for basic authentication (web.yml, --web.config.file) with the password of alertmanager_web_password_file, and a run stops when that file is missing or empty; a lone Alertmanager listens on 127.0.0.1, one of several over TLS. Only a site that sets the file''s name to "" leaves the API open.'
         source: https://prometheus.io/docs/operating/security/
-        code: [roles/alertmanager/tasks/present.yml#Run Alertmanager]
-        verdict: open
-        finding: monitoring Alertmanager RISK (unauthenticated API open to users)
-        class: risk
-        until: 2027-01-05
+        code: [roles/alertmanager/tasks/present.yml#Require basic authentication on the API, roles/alertmanager/tasks/present.yml#Refuse to leave the Alertmanager API open for want of its password, roles/alertmanager/defaults/main.yml#alertmanager_listen_address, roles/prometheus_paths/defaults/main.yml#alertmanager_web_password_file]
+        verdict: conforms
       - id: repeat-vs-retention
         text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; every route''s repeat_interval (1440h: an alert is said once) outlasts the default retention (120h), so the role sets the retention to twice it.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
