@@ -2,6 +2,7 @@
 judge reads what it said (a cluster without CR_ONE_TASK_PER_CORE failed gpu_allocation
 on exit 1 with a right allocation; a shell without `module` failed shell_env)."""
 
+import json
 import os
 import stat
 import subprocess
@@ -56,6 +57,47 @@ class GpuAllocation(unittest.TestCase):
         self.assertIn("whole_cores=1", text)
         with self.assertRaisesRegex(vup.Fail, "in cores of 2 CPUs"):
             vup.judge_gpu_allocation(text, rc)
+
+
+class SshAdopt(unittest.TestCase):
+    """The step passes when the ssh session is in the batch script's own job, whatever Slurm
+    names the job's directory (it looked for job_<id>, which 26.05 does not write)."""
+
+    cases = json.loads((ROOT / "tests/lib/slurm_cgroups.json").read_text())["cases"]
+
+    def said(self, batch, session):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "batch").write_text(batch + "\n")
+            (Path(d) / "session").write_text(session + "\n")
+            ssh = Path(d) / "ssh"
+            ssh.write_text(f"#!/bin/sh\ncat {d}/session\n")
+            ssh.chmod(0o755)
+            probe = vup.STEPS["job_ssh_adopt"].probe
+            self.assertIn("mine=$(job_dir </proc/self/cgroup)", probe)
+            done = subprocess.run(
+                ["bash", "-c", probe.replace("</proc/self/cgroup", f"<{d}/batch")],
+                env=dict(os.environ, PATH=f"{d}:{SYSTEM}", SLURMD_NODENAME="n", SLURM_JOB_ID="1000"),
+                capture_output=True, text=True, timeout=bounds.CHILD,
+            )  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_each_kind_of_directory(self):
+        unified = [c for c in self.cases if c["cgroup"].startswith("0::")]
+        jobs = [c for c in unified if c["kind"] == "job"]
+        self.assertGreater(len(jobs), 5)
+        for c in unified:
+            with self.subTest(c["name"]):
+                adopted = "adopted=1" if c["kind"] == "job" else "adopted=0"
+                self.assertEqual(self.said(c["cgroup"], c["cgroup"]), adopted)
+
+    def test_another_job_or_none_is_not_adopted(self):
+        batch = "0::/system.slice/slurmstepd.scope/s5K1KKYAYG5D00/step_batch/user/task_0"
+        extern = "0::/system.slice/slurmstepd.scope/s5K1KKYAYG5D00/step_extern/user/task_0"
+        self.assertEqual(self.said(batch, extern), "adopted=1")
+        self.assertEqual(self.said(batch, extern.replace("s5K1", "s6K1")), "adopted=0")
+        self.assertEqual(self.said(batch, "0::/user.slice/user-1001.slice/session-3.scope"), "adopted=0")
+        self.assertEqual(self.said(batch, "Access denied by pam_slurm_adopt"), "adopted=0")
 
 
 class Ctx:

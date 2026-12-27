@@ -1573,11 +1573,17 @@ job_step(
     " echo \"ranks=$(srun --overlap --mpi=pmix -n2 bash -c 'echo $PMIX_RANK' | sort -u | wc -l)\"",
     judge_keys(ranks="2"),
 )
+# The session is in the job when its directory under Slurm's scope is the batch script's own,
+# whatever that is called: the job's SLUID from Slurm 26.05 on, job_<id> before
+# (cgroup.conf(5) CgroupJobIdPaths; the cases of tests/lib/slurm_cgroups.json).
 job_step(
     "job_ssh_adopt",
     "job-cpu",
-    'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SLURMD_NODENAME" cat /proc/self/cgroup 2>&1'
-    ' | grep -q "job_$SLURM_JOB_ID" && echo "adopted=1" || echo "adopted=0"',
+    r"""job_dir() { sed -nE 's#^0::(/[^/]+\.slice)+/([^/]+_)?slurmstepd(_[^/]+)?\.scope/([^/]+)/.*#\4#p'; }
+mine=$(job_dir </proc/self/cgroup)
+theirs=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SLURMD_NODENAME" cat /proc/self/cgroup | job_dir)
+[ -n "$mine" ] && [ "$theirs" = "$mine" ] && echo "adopted=1" || echo "adopted=0"
+""",
     judge_keys(adopted="1"),
     covers=[r"ssh \S+ .*"],
 )
