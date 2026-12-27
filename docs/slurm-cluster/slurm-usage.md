@@ -7,6 +7,8 @@ login node; Slurm starts the work on the compute nodes.
   - [The cluster's state](#the-clusters-state)
   - [Batch jobs](#batch-jobs)
   - [One command, several nodes](#one-command-several-nodes)
+  - [One job, parts of different kinds](#one-job-parts-of-different-kinds)
+  - ["Requested node configuration is not available"](#requested-node-configuration-is-not-available)
   - [Interactive jobs](#interactive-jobs)
   - [Containers](#containers)
   - [MPI](#mpi)

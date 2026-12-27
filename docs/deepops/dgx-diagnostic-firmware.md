@@ -181,6 +181,8 @@ ansible-playbook -l slurm-node --forks 40 playbooks/nvidia-dgx/nvidia-dgx-fw-upd
 ansible slurm-node --forks 40 -ba "ipmitool mc reset cold"
 ```
 
+> Note: Known limit: the update container runs in the terminal of its SSH session. A connection that ends while a component is written can end the container with it, and the playbook cannot tell what was written. Run the playbook from a machine whose connection to the nodes stays up (in tmux, on the same network). After a connection that dropped, check on the node that no update container still runs (`docker ps`) and what it wrote in `fw-update.json` (`/opt/deepops/nvfw`) before you run it again, and do not reboot the node until then.
+
 Updating firmware might require rebooting the systems, depending on what portion of the firmware is being updated. The playbook does not reboot: it asks for the reboot (roles/maintenance `reboot_request`), and `playbooks/utilities/apt-upgrade.yml -e hostlist=<nodes>` reboots each node drained and checks it before it takes jobs again. The new firmware is verified on the next run after that reboot, when nothing is left to update. However, certain components require a system power cycle. This can be disruptive and must be done manually. Follow the guidance in playbook output to safely shutdown these nodes and power cycle them through the BMC. If the Playbook output does not end with a message indicating a power cycle is needed, this step may be skipped.
 
 > Note, power cycling an entire datacenter's worth of DGX nodes may trigger a datacenter power alarm or trip a breaker. It is recommended to power cycle systems in batches with a several minute delay in-between or to alert the operations team when performing these actions.
