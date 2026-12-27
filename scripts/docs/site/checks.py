@@ -241,6 +241,24 @@ def typed_values(root, data):
     return out
 
 
+# An hour of the calendar as a page writes one: 매일 09:00, 월요일 9:00, 매월 1일 09:00.
+HOUR = re.compile(
+    r"(?:매일|매주|[월화수목금토일]요일(?:마다)?|매월 \d{1,2}일)(?: 오전| 오후)? *\d{1,2}(?::\d{2}|시)"
+)
+
+
+def typed_hours(root, data):
+    """When a report comes is its schedule's to say (site.json reports, the reports:NAME
+    block), in the pages as in the channels' topics and guides: an hour typed beside a report
+    is wrong the day the schedule moves, and typed_values knows today's alone."""
+    names = [t for t in (data.get("report_titles") or {}).values() if t]
+    said = re.compile("|".join(["현황", "리포트", "보고서", *map(re.escape, names)]))
+    return [f"{rel(root, page)}: {m[0]}: when a report comes is a generated block (reports:NAME)"
+            for page in pages(root, ("docs", "snippets"), news=False)
+            for line in outside_blocks(page.read_text()).splitlines() if said.search(line)
+            for m in HOUR.finditer(line)]  # fmt: skip
+
+
 def environment_by_hand(root, data):
     """The cluster sets the users' variables (user_environment); a page telling people to
     set one teaches a value that goes stale, or overrides the cluster's."""
@@ -846,7 +864,7 @@ def particles(root, data):
 # Every check, in the order the hook runs them.
 CHECKS = (
     dates_outside_news, unrenderable_blocks, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
-    typed_values, environment_by_hand, stand_ins, time_bound, privilege, evasion, dates_used, shared_paths, features_off, terms, layout,
+    typed_values, typed_hours, environment_by_hand, stand_ins, time_bound, privilege, evasion, dates_used, shared_paths, features_off, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
     heading_parentheses, agent_conduct, slurm_names,
 )  # fmt: skip

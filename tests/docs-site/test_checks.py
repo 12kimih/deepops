@@ -265,6 +265,19 @@ class EachCheck(unittest.TestCase):
     def test_a_value_typed_by_hand(self):
         self.assertNames(checks.typed_values, "docs/guide/index.md", "\n2시간 동안 쓰지 않은 GPU\n", "2시간")
 
+    def test_an_hour_typed_beside_a_report(self):
+        """Any hour: the schedule moved from the morning to midnight, and a page that named the
+        old one named no value the cluster's data has."""
+        page = "docs/guide/index.md"
+        for hour in ("매일 09:00", "월요일 9:00", "매월 1일 00:15", "매일 9시"):
+            with self.subTest(hour=hour):
+                self.assertNames(
+                    checks.typed_hours, page, f"\n스토리지 사용 현황({hour})으로 봅니다.\n", hour
+                )
+        block = "<!-- BEGIN GENERATED: reports:disk -->매일 00:05<!-- END GENERATED: reports:disk -->"
+        for good in (f"\n스토리지 사용 현황({block})으로 봅니다.\n", "\n월요일 10:00에 회의합니다.\n"):
+            self.assertEqual(self.problems(checks.typed_hours, page, good), [])
+
     def test_a_period_is_the_datas_only_where_its_rule_runs(self):
         """The account end's grace is typed nowhere, since its setting can change; a period
         of a rule the cluster does not run is a site's own words."""

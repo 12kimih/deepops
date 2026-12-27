@@ -167,7 +167,7 @@ Generators:
                   what a preempted job gets at once (slurm.preempt_user_signal), as a
                   sentence on the preemption, a sentence on --signal, a table cell
   reports:NAME    when the status channel's report NAME runs (site.json reports), as
-                  the channels' guides say it (channels.py when): 매일 09:00
+                  the channels' guides say it (channels.py when): 매일 00:05
 
 Standard library only.
 """

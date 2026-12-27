@@ -10,11 +10,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+import yaml
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "lib")]
 import sitekit  # noqa: E402
 import channels  # noqa: E402
 import site_facts  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
+ROOT = Path(__file__).resolve().parents[2]
 DATA = dict(
     sitekit.data(),
     services=dict(sitekit.data()["services"], bot=True),
@@ -123,6 +127,51 @@ class Guides(unittest.TestCase):
         self.assertEqual(channels.when("*-*-* 09:30"), "매일 09:30")
         with self.assertRaisesRegex(ValueError, "teach"):
             channels.when("*:0/5")
+
+
+class OneHour(unittest.TestCase):
+    """When a report comes stands in its schedule alone (roles/slurm_usage_report): the topic, the
+    canvas and the pages are filled from it, and no text beside them names an hour."""
+
+    HOUR = re.compile(r"\b[0-2]?\d:[0-5]\d\b")
+
+    def test_the_guides_say_the_schedules_hours_and_type_none(self):
+        for path in sorted(channels.GUIDES.glob("*.md")):
+            with self.subTest(guide=path.name):
+                self.assertEqual(self.HOUR.findall(path.read_text()), [])
+        reports = {
+            "usage": "hourly",
+            "disk": "*-*-* 01:02:00",
+            "weekly": "Tue *-*-* 03:04:00",
+            "monthly": "*-*-05 06:07:00",
+        }
+        data = dict(DATA, reports=reports, report_titles={k: k for k in reports})
+        for shown in (channels.fill("[[reports:inline]]", data), channels.fill("[[reports]]", data)):
+            for when in ("매일 01:02", "화요일 03:04", "매월 5일 06:07"):
+                self.assertIn(when, shown)
+            self.assertEqual(len(self.HOUR.findall(shown)), 3, "no other")
+
+    def test_the_operators_page_names_the_roles_hours(self):
+        role = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
+        cluster = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
+        page = (ROOT / "docs/slurm-cluster/slurm-monitor.md").read_text()
+        text = " ".join(
+            page[
+                page.index("The reports go by the calendar") : page.index(
+                    "On the first of every month it posts"
+                )
+            ].split()
+        )
+        at = [
+            role[f"slurm_usage_report_{run}_schedule"].split()[-1][:5]
+            for run in ("disk", "weekly", "monthly")
+        ]
+        at.append(cluster["cluster_morning_time"][:5])
+        self.assertEqual(set(self.HOUR.findall(text)), set(at))
+        for path in tracked(
+            "roles/cluster_tools_lib/files/cluster_tools/*.py", "roles/cluster_bot/files/cluster_bot/*.py"
+        ):
+            self.assertNotIn("09:00", (ROOT / path).read_text(), path)
 
 
 # What each cluster is, as far as the guides go: one that serves people, one that has no
