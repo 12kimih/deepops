@@ -2208,7 +2208,7 @@ tests:
             exp_annotations:
               title: "Last-resort logins not reported"
               summary: "A last-resort login on n1 would not be reported"
-              description: "For three hours logins there have not been checked for the last-resort account."
+              description: "For six hours logins there have not been checked for the last-resort account."
               action: "On the host, check `grep -r break-glass /etc/pam.d` and the cron service (`systemctl status cron`, on Rocky Linux `crond`). playbooks/generic/break-glass.yml puts the login hook back."
               evidence: "Last ran: 10h 0m 0s ago. Services: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
@@ -2216,7 +2216,7 @@ tests:
             exp_annotations:
               title: "Last-resort logins not reported"
               summary: "A last-resort login on n2 would not be reported"
-              description: "For three hours logins there have not been checked for the last-resort account."
+              description: "For six hours logins there have not been checked for the last-resort account."
               action: "On the host, check `grep -r break-glass /etc/pam.d` and the cron service (`systemctl status cron`, on Rocky Linux `crond`). playbooks/generic/break-glass.yml puts the login hook back."
               evidence: "Last ran: not since the boot. Services: no data. Host up for: 12h 0m 0s."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"

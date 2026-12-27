@@ -56,7 +56,7 @@ Evidence: Last run, Last success, Services, Host up for.
 
 **Last-resort account used.** The last-resort account {user} logged in on {host} (severity `info`)
 
-Effect: A {service} session on {tty} from {rhost} by {how}, opened .
+Effect: A {service} session on {tty} from {rhost} by {how}, opened {value}.
 
 To do: Ask the administrators whether one of them used it. If nobody did, treat it as a break-in: `last {user}` on the host lists its sessions.
 
@@ -66,13 +66,13 @@ Evidence: Last-resort sessions in the last day.
 
 **Last-resort logins not reported.** A last-resort login on {host} would not be reported (severity `warning`, after `3h`)
 
-Effect: For three hours logins there have not been checked for the last-resort account.
+Effect: For six hours logins there have not been checked for the last-resort account.
 
 To do: On the host, check `grep -r break-glass /etc/pam.d` and the cron service (`systemctl status cron`, on Rocky Linux `crond`). playbooks/generic/break-glass.yml puts the login hook back.
 
 Evidence: Last ran, Services, Host up for.
 
-Why: The hook's own heartbeat: no session of a last-resort account and a hook that no longer runs look the same without it. root's hourly session by cron runs the hook on every host (roles/break_glass); three hours are three of them missed. The second half is a host that should report (deepops_break_glass_expected_info, from the config) and has no heartbeat since it booted.
+Why: The hook's own heartbeat: no session of a last-resort account and a hook that no longer runs look the same without it. root's hourly session by cron runs the hook on every host (roles/break_glass); three of them missed, and none for three hours more, is six hours unchecked. The second half is a host that should report (deepops_break_glass_expected_info, from the config) and has no heartbeat since it booted.
 
 ## cluster-bot.yml
 
@@ -120,19 +120,19 @@ To do: Run `playbooks/generic/cluster-bot.yml`, which names what to deploy on {t
 
 Evidence: Not read.
 
-Why: A host that answers the ban round and keeps the bot out, or cannot do what it asks (cluster_bot.rounds REFUSED; one that is off is HostDown's). It was a failed unit on the bot's host, and the bot's own words in the ban list (2026-12-26).
+Why: A host that answers the ban round and keeps the bot out, or cannot do what it asks (cluster_bot.rounds REFUSED; one that is off is HostDown's).
 
 ### ClusterBotRoundStale
 
 **Slack bot's regular work stopped.** The cluster bot on {host} has not finished its {round} work for 3 hours (severity `warning`)
 
-Effect: An address banned on one host is not banned on the others. / The pinned list of banned addresses and its canvas are not kept up to date. / Unused shared data is not removed and nobody is told that a download ended. / The channels' guides in Slack are not kept up to date. / The announcement channel does not show the docs site's notices. / What this work does for people in Slack is not done.
+Effect: An address banned on one host is not banned on the others. / The pinned list of banned addresses and its canvas are not kept up to date. / Unused shared data is not removed and nobody is told that a download ended. / Nobody is told that a temporary larger disk limit begins or ends. / The channels' guides in Slack are not kept up to date. / The announcement channel does not show the docs site's notices. / What this work does for people in Slack is not done.
 
 To do: `journalctl -u cluster-bot-bans` on the host says why: Slack out of reach, or a channel whose tabs only its managers may change. / Read why on the host: `journalctl -u cluster-bot-{round}` where it has a timer of its own, else `journalctl -u cluster-bot`. The usual causes are a host out of reach and a refused key.
 
 Evidence: Services, Host up for.
 
-Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed between the banning hosts, their list kept (ban-list, by the bans' round), the shared data's removals due, the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too. A deploy drops the figure of a round that runs there no more.
+Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed between the banning hosts, their list kept (ban-list, by the bans' round), the shared data's removals due, what the temporary disk limits' rule did told (disk-increases), the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). It tells of a round that keeps failing, and of one whose bot or timer stopped. A deploy drops the figure of a round that runs there no more.
 
 ## cluster-tools.yml
 
@@ -358,7 +358,7 @@ To do: Nothing. {user} was told by DM.
 
 Evidence: Removed in the last hour.
 
-Why: A container of a person's the node stopped and removed (cluster_tools.host_evidence; its volumes stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it. Named ContainerStopped until 2026-12-14, when the node only stopped it: its history starts again under this name.
+Why: A container of a person's the node stopped and removed (cluster_tools.host_evidence; its volumes stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ## disk-quota.yml
 
@@ -514,7 +514,7 @@ To do: Usually a program retries a failing login. The people refused now are nam
 
 Evidence: Packets rejected in 10m, Refused now, Destinations in 10m, Rejected in 10m on the host, Hosts rejecting new connections now.
 
-Why: New outbound connections on a limited port (every TCP port but the web's and the denied ones, egress_policy) past a limit. Renamed 2026-12-14 from EgressSshRejected and EgressSshUserRejected (the limit had covered SSH alone): the history of both starts again under the new names.
+Why: New outbound connections on a limited port (every TCP port but the web's and the denied ones, egress_policy) past a limit.
 
 ### EgressConnectionsUserRejected
 
@@ -766,7 +766,7 @@ Why: 0 is no look yet (cluster_tools.gpu_diag_idle publishes it at the deploy): 
 
 ### HostHandChanges
 
-**Changes made by hand.** Changes made by hand wait on {value} hosts: of kind {kind} (severity `warning`, class `backlog`, after `1d`)
+**Changes made by hand.** Changes made by hand wait on {value} hosts: {value} of kind {kind} (severity `warning`, class `backlog`, after `1d`)
 
 Effect: A later deploy or upgrade may undo them, or be broken by them.
 
@@ -1200,7 +1200,7 @@ Why: A unit the host starts at boot that ran and was stopped is inactive, not fa
 
 Effect: What they kept out can get in, though their service looks fine.
 
-To do: `systemctl reload ` on the host loads them again. `ausearch -m NETFILTER_CFG` names the program that removed them, where auditd runs.
+To do: `systemctl reload {table}` on the host loads them again. `ausearch -m NETFILTER_CFG` names the program that removed them, where auditd runs.
 
 Evidence: Missing on the host, Host up for.
 
@@ -1232,13 +1232,13 @@ Why: A host whose journal is in memory (host_evidence_boots_judged 0) forgets ea
 
 ### HostBootedAfterCrash
 
-**Host crashed.** {host} went down without shutting down and came back at (severity `warning`, after `5m`)
+**Host crashed.** {host} went down without shutting down and came back at {value} (severity `warning`, after `5m`)
 
 Effect: Its jobs were lost. It lost power, crashed or was reset.
 
 To do: `journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel elist` what its hardware recorded.
 
-Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Files of its journal that could not be read (a boot in one counts as a crash), Booted the same way in the last hour.
+Evidence: BMC event log, Power supplies the BMC detected anew (all of them: it lost the mains), Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Files of its journal that could not be read (a boot in one counts as a crash), Booted the same way in the last hour.
 
 Why: A host that went down without shutting down (its journal has no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 
@@ -1420,7 +1420,7 @@ Effect: Jobs and logins on this host wait for their files. Only this host is slo
 
 To do: See the "NFS and disks" dashboard for what this host asks of the storage.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind {mountpoint} over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 Why: One node's reads or writes on a watched mount slow for 15 minutes while the other nodes' are not: its network or its own queue. Several slow at once are the server's (NfsServerSlow, NfsClientStalled): said once, not once a node.
 
@@ -1432,7 +1432,7 @@ Effect: Jobs and logins there wait for their files. The storage's server or its 
 
 To do: See the "NFS and disks" dashboard for the disk's load and who causes it.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind {mountpoint} over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 Why: Several nodes slow for an hour without stalling: the server or its disk. An hour, because shorter spells came with a stall, which tells them.
 
@@ -1444,7 +1444,7 @@ Effect: Jobs and logins there stand still until it answers. The storage's server
 
 To do: See above, and the "NFS and disks" dashboard, for who loads the disk. `usage io --user NAME` shows one person's part.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind {mountpoint} over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 ### IoBasisMeasuredMissing
 
@@ -1724,7 +1724,7 @@ Why: The window is over and a work it carried is not done (skipped: something wa
 
 ### MaintenanceWindowNotLoaded
 
-**Maintenance not known to its host.** {host} does not know the maintenance of (severity `warning`, after `2h`)
+**Maintenance not known to its host.** {host} does not know the maintenance of {value} (severity `warning`, after `2h`)
 
 Effect: Nothing would run at its start. The schedule and what the host holds differ.
 
@@ -1744,7 +1744,7 @@ To do: On the host, `journalctl -u maintenance-window` says why and `systemctl l
 
 Evidence: Services, Host up for.
 
-Why: The tool looks every few minutes; when it stops, a window's start goes unseen.
+Why: The tool looks every maintenance_window_interval (a minute); when it stops, a window's start goes unseen.
 
 ## monitoring.yml
 
@@ -1756,7 +1756,7 @@ Why: Firing while alerts can reach Slack. Alertmanager sends it to an external h
 
 ### PrometheusRuleEvaluationFailing
 
-**Some alerts cannot be judged.** The alerts of the group cannot be judged (severity `warning`)
+**Some alerts cannot be judged.** The alerts of the group {rule_group} cannot be judged (severity `warning`)
 
 Effect: A fault they watch for would go unseen.
 
@@ -1766,7 +1766,7 @@ Evidence: Failures in 10m, Groups failing.
 
 ### PrometheusRuleEvaluationsMissed
 
-**Some alerts come late.** The alerts of the group are not judged in time (severity `warning`, after `10m`)
+**Some alerts come late.** The alerts of the group {rule_group} are not judged in time (severity `warning`, after `10m`)
 
 Effect: They come late or not at all. The monitoring host is short of CPU or disk, or heavy queries keep it busy.
 
@@ -1830,7 +1830,7 @@ To do: Write each into alertmanager_acknowledged with a reason and an end, and r
 
 Evidence: Silences.
 
-Why: A silence made by hand (amtool, the web page): nobody else sees it or why, and it outlives its reason. Acknowledgements belong in alertmanager_acknowledged (roles/ alertmanager), which deepops keeps as its own silences and never counts here.
+Why: A silence made by hand (amtool, the web page): nobody else sees it or why, and it outlives its reason. Acknowledgements belong in alertmanager_acknowledged (roles/alertmanager), which deepops keeps as its own silences and never counts here.
 
 ### AlertAcknowledgementPast
 
@@ -2148,7 +2148,7 @@ To do: Run `ansible-playbook -K {playbook} -l {host}`.
 
 Evidence: Installed, Expected.
 
-Why: Every host at the same version can still be behind the repository: a pin bumped, the checkout synced, the component's playbook not run. The expected versions are each role's own record expression resolved per host from the role defaults and the site config (deepops:component_pin:info, below, from the expected component state scripts/deepops/component_expected.py writes at each prometheus.yml run and each sync.py move). A component whose version only the host can work out is named unchecked, with the reason, at the head of that file. One alert a component across its hosts, not one a host: a pin moved reaches every host of the component at once, and each was a message. Work waiting for a run (class backlog, roles/alertmanager), as ComponentNotDeployed.
+Why: Every host at the same version can still be behind the repository: a pin bumped, the checkout synced, the component's playbook not run. The expected versions are each role's own record expression resolved per host from the role defaults and the site config (deepops:component_pin:info, above, from the expected component state scripts/deepops/component_expected.py writes at each prometheus.yml run and each sync.py move). A component whose version only the host can work out is named unchecked, with the reason, at the head of that file. One alert a component across its hosts, not one a host: a pin moved reaches every host of the component at once, and each was a message. Work waiting for a run (class backlog, roles/alertmanager), as ComponentNotDeployed.
 
 ### ComponentNotDeployed
 
@@ -2156,7 +2156,7 @@ Why: Every host at the same version can still be behind the repository: a pin bu
 
 Effect: These hosts still work as before the change.
 
-To do: Run `uv run scripts/deepops/deploy.py --only -l {host}`. / Run the playbook that applies the role. Without `--only` and `-l` it deploys everything that waits.
+To do: Run `uv run scripts/deepops/deploy.py --only {playbook} -l {host}`. / Run the playbook that applies the role. Without `--only` and `-l` it deploys everything that waits.
 
 Evidence: Components.
 
@@ -2178,7 +2178,7 @@ Evidence: Components, Nodes that boot it.
 
 Effect: These hosts may lack what the others have.
 
-To do: Run `uv run scripts/deepops/deploy.py --only -l {host}`. / Run the playbook that applies the role. Without `--only` and `-l` it deploys everything that waits.
+To do: Run `uv run scripts/deepops/deploy.py --only {playbook} -l {host}`. / Run the playbook that applies the role. Without `--only` and `-l` it deploys everything that waits.
 
 Evidence: Components.
 
@@ -2896,7 +2896,7 @@ To do: `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the hos
 
 Evidence: GPU memory, Their processes on GPUs in no job, Held by.
 
-Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. A computing node ends it once it has run a minute (cluster_end_gpu_processes, GpuProcessEnded); one that still runs after minutes is where the rule only reports, or would not end. The person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told), the notices' record has it; the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. a system account's are not a person's (a diagnostic, a burn-in: owner="system"). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs are used outside jobs (gpu_outside_mode off) the processes are listed for the usage reports, and are no rule's.
+Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. A computing node ends it once it has run a minute (cluster_end_gpu_processes, GpuProcessEnded); one that still runs after minutes is where the rule only reports, or would not end. The person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told), the notices' record has it; the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. A system account's are not a person's (a diagnostic, a burn-in: owner="system"). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs are used outside jobs (gpu_outside_mode off) the processes are listed for the usage reports, and are no rule's.
 
 ### GpuProcessEnded
 

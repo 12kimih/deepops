@@ -357,7 +357,7 @@ groups:
       # Every host at the same version can still be behind the repository: a pin bumped,
       # the checkout synced, the component's playbook not run. The expected versions are
       # each role's own record expression resolved per host from the role defaults and the
-      # site config (deepops:component_pin:info, below, from the expected component state
+      # site config (deepops:component_pin:info, above, from the expected component state
       # scripts/deepops/component_expected.py writes at each prometheus.yml run and each
       # sync.py move). A component whose version only the host can work out is named
       # unchecked, with the reason, at the head of that file.

@@ -276,7 +276,7 @@ groups:
       # Each job's estimated disk time on each measured mount is
       # job_mount:disk_seconds_estimated:rate5m, its node's disk time there in each
       # direction split across the node's jobs by that share: a rule per measured mount,
-      # rendered from io_fairness_models (roles/prometheus templates/rules/io-mounts.yml.j2:
+      # rendered from io_fairness_models (roles/prometheus templates/rules/io-mounts.yml:
       # a node's jobs times its mounts is many to many, which PromQL joins one mount at a
       # time). An estimate: syscall I/O counts local files, page cache and pipes too, the
       # traffic of processes outside jobs is put on the jobs, and calls are not the

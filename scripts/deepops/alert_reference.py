@@ -23,9 +23,15 @@ import yaml_load  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = "docs/slurm-cluster/alerts.md"
 ACTION = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}", re.S)
-LABEL = re.compile(r"^\$labels\.(\w+)$|^(?:\$\w+)?\.Labels\.(\w+)$")
+# A label as it is, or one a function rewrites (reReplaceAll).
+LABEL = re.compile(r"^(?:reReplaceAll .* )?\$labels\.(\w+)$|^(?:\$\w+)?\.Labels\.(\w+)$", re.S)
+# The value as it is, one of its forms (a time, a printf), or a query's.
+VALUE = re.compile(r'^\$value|^printf "[^"]*" \$value$|^\(toTime \$value\)|\| value$')
 # A list's separator: written before every item but the first, so no part of the text.
 SEPARATOR = re.compile(r"\{\{-?\s*if \$i\s*-?\}\}.*?\{\{-?\s*end\s*-?\}\}", re.S)
+
+# What a sentence says before its colon, a remark in brackets included.
+LEAD = re.compile(r"((?:[^:()]|\([^()]*\))+):")
 
 # A word for one and its word for several: the reference has the latter.
 PLURAL = re.compile(r"\{\{ if eq \$value 1\.0 \}\}[^{}]*\{\{ else \}\}([^{}]*)\{\{ end \}\}")
@@ -41,7 +47,7 @@ def plain(template):
         label = LABEL.match(inner)
         if label:
             return "{" + (label.group(1) or label.group(2)) + "}"
-        if inner.startswith("$value") or re.match(r'printf "[^"]*" \$value$', inner):
+        if VALUE.search(inner):
             return "{value}"
         if inner.startswith("else"):
             return " / "
@@ -60,9 +66,11 @@ def comments(lines, index):
 
 
 def leads(evidence):
-    """What an evidence template lists: each sentence's lead."""
-    text = ACTION.sub("", evidence)
-    return [s.split(":")[0].strip() for s in text.split(".") if ":" in s and s.split(":")[0].strip()]
+    """What an evidence template lists: each sentence's lead, to its first colon outside
+    brackets."""
+    text = ACTION.sub("", re.sub(r"\{\{-?\s*\$m\s*-?\}\}", "{mountpoint}", evidence))
+    found = (LEAD.match(sentence) for sentence in text.split("."))
+    return [lead for m in found if m and (lead := " ".join(m.group(1).split()))]
 
 
 def alerts(root=ROOT):

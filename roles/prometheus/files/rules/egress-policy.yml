@@ -138,9 +138,7 @@ groups:
           evidence: "Exposed listeners of the user: {{ with printf `(egress_policy_user_listener{user=%q, exposed=\"true\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((egress_policy_user_listener{user=%q, exposed=\"true\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"address\" (sortByLabel \"port\" (sortByLabel \"proto\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ $s.Labels.address }} {{ $s.Labels.port }}/{{ $s.Labels.proto }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # New outbound connections on a limited port (every TCP port but the web's and the
-      # denied ones, egress_policy) past a limit. Renamed 2026-12-14 from
-      # EgressSshRejected and EgressSshUserRejected (the limit had covered SSH alone): the
-      # history of both starts again under the new names.
+      # denied ones, egress_policy) past a limit.
       - alert: EgressConnectionsRejected
         expr: sum by (host, reason) (increase(egress_policy_rejected_packets_total{reason=~"connection_.*"}[10m])) > 0
         keep_firing_for: 15m

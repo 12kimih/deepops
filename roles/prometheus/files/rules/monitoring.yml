@@ -141,8 +141,8 @@ groups:
           #   rows('Sent in 1h', 'sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0', '{integration} {value:count}', none='none')
           evidence: "Failed in 1h: {{ with query `increase(alertmanager_notifications_failed_total[1h]) > 0` }}{{ range $i, $s := sortByLabel \"integration\" (sortByLabel \"reason\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sent in 1h: {{ with query `sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0` }}{{ range $i, $s := sortByLabel \"integration\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # A silence made by hand (amtool, the web page): nobody else sees it or why, and it
-      # outlives its reason. Acknowledgements belong in alertmanager_acknowledged (roles/
-      # alertmanager), which deepops keeps as its own silences and never counts here.
+      # outlives its reason. Acknowledgements belong in alertmanager_acknowledged
+      # (roles/alertmanager), which deepops keeps as its own silences and never counts here.
       - alert: AlertSilencedByHand
         expr: deepops_alert_silences_by_hand > 0
         for: 10m

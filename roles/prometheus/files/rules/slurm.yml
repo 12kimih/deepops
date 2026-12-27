@@ -207,7 +207,7 @@ groups:
       # person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts
       # told), the notices' record has it; the alert stays
       # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
-      # above, once the card is busy with no job holding it. a system account's are not
+      # above, once the card is busy with no job holding it. A system account's are not
       # a person's (a diagnostic, a burn-in: owner="system"). Only while the figures are young: node_exporter serves
       # a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs
       # are used outside jobs (gpu_outside_mode off) the processes are listed for the

@@ -157,7 +157,8 @@ groups:
           # evidence: fact("The config's window starts {value:time}");
           #   rows("The host's window starts", 'maintenance_window_start_timestamp_seconds{host=%q, window=%q}', '{value:time}', by=('host', 'window'), none='none is set')
           evidence: "The config's window starts {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. The host's window starts: {{ with printf `maintenance_window_start_timestamp_seconds{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}none is set{{ end }}."
-      # The tool looks every few minutes; when it stops, a window's start goes unseen.
+      # The tool looks every maintenance_window_interval (a minute); when it stops, a
+      # window's start goes unseen.
       - alert: MaintenanceWindowStale
         expr: time() - maintenance_window_last_success_timestamp_seconds > 1200
         keep_firing_for: 15m

@@ -100,8 +100,7 @@ groups:
       # A container of a person's the node stopped and removed (cluster_tools.host_evidence;
       # its volumes stay): its owner is told by DM, and the administrators read it in the
       # notices' record (class user). It stands minutes, so the run that tells people
-      # (every 5) sees it. Named ContainerStopped until 2026-12-14, when the node only
-      # stopped it: its history starts again under this name.
+      # (every 5) sees it.
       - alert: ContainerRemoved
         expr: |
           time() - max by (instance, host, user, process) (rule_ended_timestamp_seconds{rule="container-outside-slurm"}) < 10 * 60

@@ -30,8 +30,8 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The hook's own heartbeat: no session of a last-resort account and a hook that no
       # longer runs look the same without it. root's hourly session by cron runs the hook on
-      # every host (roles/break_glass); three hours are three of them missed. The second
-      # half is a host that should report (deepops_break_glass_expected_info, from the
+      # every host (roles/break_glass); three of them missed, and none for three hours more,
+      # is six hours unchecked. The second half is a host that should report (deepops_break_glass_expected_info, from the
       # config) and has no heartbeat since it booted.
       - alert: BreakGlassHookStale
         expr: |
@@ -48,7 +48,7 @@ groups:
         annotations:
           title: "Last-resort logins not reported"
           summary: "A last-resort login on {{ $labels.host }} would not be reported"
-          description: "For three hours logins there have not been checked for the last-resort account."
+          description: "For six hours logins there have not been checked for the last-resort account."
           action: >-
             On the host, check `grep -r break-glass /etc/pam.d` and the cron service
             (`systemctl status cron`, on Rocky Linux `crond`).

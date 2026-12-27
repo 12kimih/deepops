@@ -269,6 +269,20 @@ class Rules(unittest.TestCase):
             ),
             "{user} at {value} x",
         )
+        # A value in one of its forms and a label a function rewrites leave no hole.
+        self.assertEqual(
+            alert_reference.plain(
+                'opened {{ (toTime $value).Local.Format "15:04" }}, {{ . | first | value }} of '
+                '{{ reReplaceAll "_" "-" $labels.table }}'
+            ),
+            "opened {value}, {value} of {table}",
+        )
+        self.assertEqual(
+            alert_reference.leads(
+                "Seen anew (all of them: no mains): {{ $s.Value }}. Behind {{ $m }}: a: b."
+            ),
+            ["Seen anew (all of them: no mains)", "Behind {mountpoint}"],
+        )
 
     def test_no_case_expects_a_template_error(self):
         # A template that fails prints its error as the annotation, and a case written
