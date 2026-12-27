@@ -152,7 +152,8 @@ class Harness(unittest.TestCase):
         CFG["prefs_file"] = self.prefs
         self.unanswered = os.path.join(tmp.name, "requests.prom")
         CFG["requests"] = {"metrics": self.unanswered}
-        self.engine = mock.Mock(features={"join": object()})
+        # Every request, as a cluster that has them all; one without some: test_a_request_the_cluster_has_not.
+        self.engine = mock.Mock(features={s.feature: object() for s in commands.SUBCOMMANDS if s.feature})
         self.engine.approvers.return_value = []  # held for the administrators
         self.engine.submit.return_value = mock.Mock(status="done", text="ok", request={})
         self.join = mock.Mock(teams=mock.Mock(return_value=["team-a"]))
@@ -415,6 +416,19 @@ class Handlers(Harness):
         )
         self.assertFalse(sender.tells(cfg))
         self.assertTrue(sender.tells(CFG))
+
+    def test_a_request_the_cluster_has_not_is_answered_with_those_it_has(self):
+        self.engine.features = {"unban": object()}
+        for word in ("join", "leave", "project", "data", "increase"):
+            with self.subTest(word=word):
+                self.respond.reset_mock()
+                body = {"user_id": "UALICE", "trigger_id": "T", "text": word}
+                self.call("command", "/cluster", body=body)
+                said = str(self.respond.call_args.kwargs)
+                self.assertIn(f"/cluster {word}", said)
+                self.assertIn("없는 기능", said)
+                self.assertIn("/cluster unban", said)
+        self.assertEqual(self.dms.views(), [])
 
     def test_data_opens_its_form_and_checks_it_before_a_request(self):
         shared = mock.Mock(kinds=["datasets", "models"], root="/home/shared")

@@ -1429,27 +1429,22 @@ def _whole(x):
     return int(x) if float(x).is_integer() else round(x, 1)
 
 
-# The bot's request kinds (cluster_bot.commands Sub.feature) that live in the shared
-# space: a collaboration folder and shared data, offered only where it is on.
-SHARED_SPACE_REQUESTS = ("project", "data")
-
-
-def bot(settings_, shared_space=True):
+def bot(settings_, on):
     """{command, subcommands: [{name, help}]}: the one slash command and the subcommands
-    it offers, in their order, each with its Korean help line (cluster_bot.commands);
-    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS, the requests
-    that become pull requests (accounts, collaboration folders) only where the bot has the
-    repository for them (cluster_bot_github_repo), and the temporary disk limits only where the site gives them (cluster_disk_increase)."""
+    it offers, in their order, each with its Korean help line, by the rule the bot itself
+    goes by (cluster_bot.commands features) over what its config is made of: SETTINGS_ and
+    the components some host runs (ON: components_on)."""
     spec = importlib.util.spec_from_file_location(
         "cluster_bot_commands", ROOT / "roles/cluster_bot/files/cluster_bot/commands.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    kinds = {s.feature for s in module.SUBCOMMANDS} - (set() if shared_space else set(SHARED_SPACE_REQUESTS))
-    if not settings_.get("cluster_bot_github_repo"):
-        kinds -= {"join", "project"}
-    if not settings_.get("cluster_disk_increase"):
-        kinds -= {"increase"}
+    shared_space = "shared_space" in on
+    kinds = module.features({
+        "github": {"repo": settings_.get("cluster_bot_github_repo")}, "projects": shared_space,
+        "bans": {"hosts": "fail2ban" in on}, "data": {"host": shared_space},
+        "increase": {"host": settings_.get("cluster_disk_increase")},
+    })  # fmt: skip
     return {
         "command": settings_.get("cluster_bot_command"),
         "subcommands": [{"name": s.name, "help": s.ko} for s in module.offered(kinds)],
@@ -1738,7 +1733,7 @@ def facts(config):
         else {"kept": kept}
         if kept
         else {},
-        "bot": bot(s, svc["shared_space"]) if svc["bot"] else {},
+        "bot": bot(s, on) if svc["bot"] else {},
         "login": login_limits(config, s, on),
         "services": svc,
         "paths": paths(s, on),

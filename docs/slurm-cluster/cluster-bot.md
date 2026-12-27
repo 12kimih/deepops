@@ -63,7 +63,9 @@ Slack's slash commands are not namespaced (the app installed last wins a name) a
 workspace answers to its own. The subcommands are one table (`cluster_bot/commands.py`,
 `SUBCOMMANDS`) that the dispatcher, the help, the Home tab, the Slack app manifest and
 the list above all come from (`scripts/docs/generate.py`); a test requires a handler for
-each, and no command name Slack uses itself. App commands do not run inside message
+each, and no command name Slack uses itself. Which of them a cluster has is one rule over the
+bot's config (`cluster_bot.commands` `features`): the bot, its help, the hint Slack shows
+beside the command and the user docs all go by it. App commands do not run inside message
 threads: use them in a channel or the bot's DM.
 
 Features: account requests, unban requests, collaboration folders and shared data
@@ -539,6 +541,9 @@ export PYTHONPATH=../../cluster_tools_lib/files
 python3 -m cluster_bot.commands manifest /<cluster> <cluster>-bot [EXTRA SCOPE ...]
 python3 -m cluster_bot.commands manifest channels <cluster>-bot
 ```
+
+The hint of the first names only what every cluster has; with the bot's config on standard
+input (`< /etc/cluster-bot/config.json`), as the deploy gives it, what this one has.
 
 (`cluster_bot_extra_scopes`: scopes the app keeps for other tools, incoming-webhook when
 Alertmanager posts through the app's webhook).

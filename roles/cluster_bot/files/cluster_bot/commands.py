@@ -1,6 +1,8 @@
 """The bot's one slash command and its subcommands: the single table everything reads.
 
     SUBCOMMANDS                    (name, feature, Korean help, English help) in order
+    features(cfg)                  -> the request kinds the cluster takes, by the bot's config
+    offered(features)              -> its subcommands
     parse(text)                    -> (subcommand, rest): "join", "", or "help" for none
     help_lines(command, features)  -> the help a person sees (the /<cluster> help reply)
     groups(command, features)      -> [(title, list)] of the commands, the help's and the
@@ -8,7 +10,7 @@
     cluster_lines(names)           -> the cluster commands a login has (cluster_commands:
                                    the bot host's cluster_tools_commands), each with what
                                    its own definition says (COMMAND.summary_ko)
-    manifest(command, name)        -> the Slack app manifest (python -m cluster_bot.commands)
+    manifest(command, name, features=...)   the Slack app manifest (python -m cluster_bot.commands)
     quiet_manifest(shape, name)    -> the manifest of an app nobody talks to: every SHAPE
                                    but people
     SHAPES                         what an app is for, each shape the ones before it and more
@@ -23,7 +25,10 @@ Slack slash commands are not namespaced: the most recently installed app's wins,
 (cluster_bot_command, /<cluster_info.name> by default, so clusters can share a workspace), and
 every request is a subcommand of it. The dispatcher (cluster_bot.app), the help text,
 the Home tab, the manifest and the docs all come from SUBCOMMANDS: a subcommand added
-here is everywhere at once, and the tests require a handler for each.
+here is everywhere at once, and the tests require a handler for each. What a cluster has of
+them is features() alone, which the bot's start, the manifest and the user docs' data
+(scripts/docs/site_facts.py) ask: the manifest listed them all, and one cluster's app
+offered the folders and shared data only another has (2026-12-28).
 """
 
 import json
@@ -173,6 +178,23 @@ def parse(text):
     return (name if name in NAMES else "help"), (words[1] if len(words) > 1 else "")
 
 
+def features(cfg):
+    """The request kinds the cluster takes, by CFG, the bot's config (roles/cluster_bot): each
+    where the config names what does it. A project is a pull request, as an account is."""
+
+    def names(part, key):
+        return bool((cfg.get(part) or {}).get(key))
+
+    kinds = {
+        "join": names("github", "repo"),
+        "project": names("github", "repo") and bool(cfg.get("projects")),
+        "unban": names("bans", "hosts"),
+        "data": names("data", "host"),
+        "increase": names("increase", "host"),
+    }
+    return {kind for kind, on in kinds.items() if on}
+
+
 def offered(features):
     """The subcommands this cluster runs, by FEATURES (request kinds)."""
     return [s for s in SUBCOMMANDS if s.feature is None or s.feature in features]
@@ -240,9 +262,10 @@ SHORTCUT_DESCRIPTION = "봇이 올린 메시지 삭제 (관리자 전용)"
 EVENTS = ("app_home_opened",)
 
 
-def manifest(command, name=APP_NAME, extra_scopes=()):
+def manifest(command, name=APP_NAME, extra_scopes=(), features=()):
     """The Slack app manifest: NAME (the existing app's, so an import renames nothing),
-    one slash command whose usage hint lists the subcommands, the message shortcut that
+    one slash command whose usage hint lists the subcommands of FEATURES (features(); none
+    given, those every cluster has), the message shortcut that
     deletes one of the bot's messages (SHORTCUT), every scope a feature
     needs (SCOPES) and EXTRA_SCOPES the app keeps for what is not this code's (an
     incoming webhook another tool posts through), the events and Socket Mode; every
@@ -260,7 +283,7 @@ def manifest(command, name=APP_NAME, extra_scopes=()):
                 {
                     "command": command,
                     "description": "Cluster requests; help lists them",  # Slack keeps it short
-                    "usage_hint": "|".join(NAMES),
+                    "usage_hint": "|".join(s.name for s in offered(features)),
                     "should_escape": False,
                 }
             ],
@@ -324,20 +347,25 @@ def doc_lines(command):
 
 
 USAGE = (
-    "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]]"
+    "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]] [< CONFIG.json]"
     f" | manifest {'|'.join(SHAPES[:-1])} [APP NAME [EXTRA SCOPE ...]] | docs /COMMAND"
 )
 
 
 def main(argv=None):
-    """USAGE: the manifest of an app people talk to, or of another SHAPE (quiet_manifest), as
-    JSON, which Slack's manifest editor takes; or the doc lines."""
+    """USAGE: the manifest of an app people talk to, its hint for the bot's config on standard
+    input (features()), or of another SHAPE (quiet_manifest), as JSON, which Slack's manifest
+    editor takes; or the doc lines."""
     argv = sys.argv[1:] if argv is None else argv
     what, of, rest = (argv + ["", ""])[0], (argv + ["", ""])[1], argv[2:]
     if what == "manifest" and (of.startswith("/") or of in SHAPES[:-1]):
         name = rest[0] if rest else APP_NAME
-        make = manifest if of.startswith("/") else quiet_manifest
-        print(json.dumps(make(of, name, rest[1:]), indent=2))
+        if of.startswith("/"):
+            text = "" if sys.stdin.isatty() else sys.stdin.read()
+            made = manifest(of, name, rest[1:], features(json.loads(text)) if text.strip() else ())
+        else:
+            made = quiet_manifest(of, name, rest[1:])
+        print(json.dumps(made, indent=2))
         return 0
     if what == "docs" and of.startswith("/"):
         print("\n".join(doc_lines(of)))

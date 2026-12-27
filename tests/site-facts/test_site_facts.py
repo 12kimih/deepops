@@ -46,7 +46,7 @@ class Facts(unittest.TestCase):
             self.assertTrue(c["summary_ko"], f"{name}: Command(summary_ko=...)")
 
     def test_the_bots_subcommands_in_order_with_their_korean_help(self):
-        out = sf.bot({"cluster_bot_command": "/c"})
+        out = sf.bot({"cluster_bot_command": "/c"}, {"fail2ban"})
         self.assertEqual(out["command"], "/c")
         self.assertEqual(out["subcommands"][-1]["name"], "help")
         self.assertTrue(all(s["help"] for s in out["subcommands"]))
@@ -497,14 +497,15 @@ class Quota(unittest.TestCase):
         self.assertNotIn("host", rule)
 
     def test_the_bot_offers_the_requests_it_takes(self):
-        def names(**settings):
-            return [s["name"] for s in sf.bot({"cluster_bot_command": "/c", **settings})["subcommands"]]
+        def names(*on, **settings):
+            return [s["name"] for s in sf.bot({"cluster_bot_command": "/c", **settings}, on)["subcommands"]]
 
-        without = names()
-        for name in ("join", "leave", "project", "increase"):
-            self.assertNotIn(name, without)
-        self.assertIn("unban", without)
-        self.assertLessEqual({"join", "leave", "project"}, set(names(cluster_bot_github_repo="lab/config")))
+        self.assertEqual(names(), ["usage", "help"])
+        self.assertEqual(names("fail2ban"), ["unban", "usage", "help"])
+        self.assertEqual(names("shared_space"), ["data", "usage", "help"])
+        repo = {"cluster_bot_github_repo": "lab/config"}
+        self.assertEqual(names(**repo), ["join", "leave", "usage", "help"])
+        self.assertIn("project", names("shared_space", **repo))
         self.assertIn("increase", names(cluster_disk_increase={"amount": "5T"}))
 
     def test_limited_filesystems_with_derived_files_and_warnings(self):
@@ -779,11 +780,6 @@ class OnlyWhatRuns(unittest.TestCase):
         self.assertTrue({"shared_stale_days", "shared_grace_days"} <= set(every["policy"]))
         storage = next(s for s in every["commands"]["usage"]["subcommands"] if s["name"] == "storage")
         self.assertIn("/scratch", storage["summary_ko"])
-
-    def test_the_bot_offers_no_folder_or_data_without_the_shared_space(self):
-        names = [s["name"] for s in sf.bot({"cluster_bot_command": "/c"}, shared_space=False)["subcommands"]]
-        self.assertFalse({"project", "data"} & set(names))
-        self.assertIn("unban", names)
 
 
 class InteractiveTeamQos(unittest.TestCase):

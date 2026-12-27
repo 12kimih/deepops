@@ -3,6 +3,8 @@ dispatcher, the help, the Home tab, the manifest and the docs all read; the mani
 scopes cover every Slack method the repository calls; no name Slack uses itself."""
 
 import ast
+import contextlib
+import io
 import json
 import os
 import re
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -86,6 +89,29 @@ class Commands(unittest.TestCase):
                 if old.search(line) and "SLACK_BUILTINS" not in line and '"/leave"' not in line:
                     found.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")
         self.assertEqual(found, [], "write the subcommand: /cluster join, or 'the join request'")
+
+    def test_what_a_cluster_offers_follows_its_config_alone(self):
+        """The bot's start, the app's manifest and the docs' data ask features(): the hint
+        of one cluster's command named folders and shared data only another has."""
+        every = {"github": {"repo": "lab/config"}, "projects": {"root": "/s"}, "bans": {"hosts": {"n1": "a"}},
+                 "data": {"host": "n1"}, "increase": {"host": "n1"}}  # fmt: skip
+        self.assertEqual(commands.features(every), {s.feature for s in commands.SUBCOMMANDS if s.feature})
+        self.assertEqual(commands.features({}), set())
+        only = {"github": {"repo": ""}, "projects": {}, "bans": {"hosts": {"n1": "a"}}, "data": {"host": ""}}
+        self.assertEqual(commands.features(only), {"unban"})
+        self.assertEqual(commands.features({"projects": {"root": "/s"}}), set(), "no repository, no project")
+
+    def test_the_manifests_hint_names_what_the_cluster_has(self):
+        def hint(config):
+            with (
+                mock.patch("sys.stdin", io.StringIO(config)),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                self.assertEqual(commands.main(["manifest", "/c", "c-bot"]), 0)
+            return json.loads(out.getvalue())["features"]["slash_commands"][0]["usage_hint"]
+
+        self.assertEqual(hint('{"bans": {"hosts": {"n1": "a"}}}'), "unban|usage|help")
+        self.assertEqual(hint(""), "usage|help", "no config: only what every cluster has")
 
     def test_parse(self):
         self.assertEqual(commands.parse(""), ("help", ""))

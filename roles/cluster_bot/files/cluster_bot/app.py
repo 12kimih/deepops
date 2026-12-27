@@ -287,12 +287,12 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if sent.status_code != 200:
             print(f"cluster-bot: an answer Slack refused: {sent.status_code} {sent.body}", file=sys.stderr)
 
+    # The subcommands' handlers: each is asked only where the cluster takes its request
+    # (cluster_command).
     def join_command(body, respond):
-        if join is None or user_of(body["user_id"]):
-            text = "이 클러스터에서는 Slack으로 계정을 신청할 수 없습니다."
-            if join:
-                text = "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user_of(body["user_id"]))
-            answer(respond, text)
+        user = user_of(body["user_id"])
+        if user:
+            answer(respond, "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user))
             return
         try:
             teams = join.teams()
@@ -314,7 +314,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
 
     def leave_command(body, respond):
         user = user_of(body["user_id"])
-        if join is None or not user:
+        if not user:
             answer(respond, "정리할 계정이 없습니다.")
             return
         leave = cfg.get("leave") or {}
@@ -341,10 +341,8 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
             submit(slack_id, req)
 
     def unban_command(body, respond):
-        if unban is None or not user_of(body["user_id"]):
-            text = (NOT_IN_ROSTER if unban
-                    else "이 클러스터에서는 Slack으로 차단 해제를 신청할 수 없습니다.")  # fmt: skip
-            answer(respond, text)
+        if not user_of(body["user_id"]):
+            answer(respond, NOT_IN_ROSTER)
             return
         open_form(body, bans_blocks.unban_form())
 
@@ -376,22 +374,15 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         return [x for x in found if x], [s for s, x in zip(slack_ids, found) if not x]
 
     def project_command(body, respond):
-        if project is None or not user_of(body["user_id"]):
-            text = (
-                NOT_IN_ROSTER
-                if project
-                else "이 클러스터에서는 Slack으로 공동작업 폴더를 신청할 수 없습니다."
-            )
-            answer(respond, text)
+        if not user_of(body["user_id"]):
+            answer(respond, NOT_IN_ROSTER)
             return
         open_form(body, projects_blocks.new_form(cfg["projects"]["places"]))
 
     # Shared data (cluster_bot.data): the request form.
     def data_command(body, respond):
-        if data is None or not user_of(body["user_id"]):
-            text = (NOT_IN_ROSTER if data
-                    else "이 클러스터에서는 Slack으로 공유 데이터를 신청할 수 없습니다.")  # fmt: skip
-            answer(respond, text)
+        if not user_of(body["user_id"]):
+            answer(respond, NOT_IN_ROSTER)
             return
         open_form(body, data_blocks.form(data.kinds))
 
@@ -418,10 +409,8 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
     # Temporary larger disk limits (cluster_bot.increase): the request, or giving it back.
     def increase_command(body, respond):
         user = user_of(body["user_id"])
-        if increase is None or not user:
-            text = (NOT_IN_ROSTER if increase
-                    else "이 클러스터에서는 Slack으로 스토리지 임시 증량을 신청할 수 없습니다.")  # fmt: skip
-            answer(respond, text)
+        if not user:
+            answer(respond, NOT_IN_ROSTER)
             return
         try:
             mine, now = increase.of(user)
@@ -451,11 +440,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if user:
             submit(body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
 
-    def help_command(body, respond):
+    def help_command(body, respond, before=""):
         footer = home_blocks.help_footer(cfg["help_channel"], cfg.get("admin_group", ""))
-        answer(
-            respond, commands.help_lines(command, engine.features, footer, cfg.get("cluster_commands") or [])
-        )
+        text = commands.help_lines(command, engine.features, footer, cfg.get("cluster_commands") or [])
+        answer(respond, before + text)
 
     def usage_command(body, respond):
         login = user_of(body["user_id"])
@@ -488,6 +476,9 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         if body.get("command") != command:
             unanswered.record(unanswered_metrics, body, "renamed")
         name, _ = commands.parse(body.get("text", ""))
+        if name not in {s.name for s in commands.offered(engine.features)}:
+            help_command(body, respond, f"이 클러스터에는 없는 기능입니다: `{command} {name}`\n\n")
+            return
         handlers[name](body, respond)
 
     @app.action("project.new")
@@ -753,29 +744,30 @@ def main(argv=None):
     def remote(host, service):
         return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
 
+    kinds = commands.features(cfg)
     features, join, unban, project, data, increase = {}, None, None, None, None, None
-    if cfg["bans"]["hosts"]:
+    if "unban" in kinds:
         hosts = {name: remote(addr, BANS) for name, addr in cfg["bans"]["hosts"].items()}
         unban = features["unban"] = UnbanFeature(hosts, cfg["command"])
-    settings = cfg.get("data") or {}
-    if settings.get("host"):
+    if "data" in kinds:
+        settings = cfg["data"]
         data = features["data"] = DataFeature(
             remote(settings["host"], SHARED_DATA), settings["kinds"], settings["root"]
         )
-    settings = cfg.get("increase") or {}
-    if settings.get("host"):
+    if "increase" in kinds:
+        settings = cfg["increase"]
         increase = features["increase"] = IncreaseFeature(
             remote(settings["host"], DISK_INCREASE), settings["filesystem"]
         )
-    gh = cfg.get("github") or {}
-    if gh.get("repo"):
+    if "join" in kinds:
         from . import github, people_roster  # the roster module the role installs
 
+        gh = cfg["github"]
         repo = github.Repo(github.App(gh["app_id"], gh["installation_id"], gh["key_file"]), gh["repo"])
         settings = {**cfg["roster"], "base": gh["base"]}
         join = JoinFeature(repo, people_roster, settings)
         features.update(join=join, leave=LeaveFeature(repo, people_roster, settings))
-        if cfg.get("projects"):
+        if "project" in kinds:
             p = cfg["projects"]
             project = features["project"] = ProjectFeature(
                 repo,
