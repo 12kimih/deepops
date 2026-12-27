@@ -131,18 +131,40 @@
   tags:
     - nfs
 
-# exports(5) changes take effect with exportfs -ra, without restarting nfsd: a restart
-# drops every client's state and has hung nfsd before. A line exportfs cannot read is
+# exports(5) changes take effect with a reload of nfs-server (exportfs -r), without
+# restarting nfsd: a restart drops every client's state and has hung nfsd before. The host is
+# asked, not this run: whether the file is newer than what nfsd last read, and whether an
+# export is missing (its directory was made after the file was read), so a run cut short
+# between the two is made good by the next. A line exportfs cannot read is
 # skipped, and the export it named stops at once under its clients; so what is exported
 # afterwards is compared with nfs_exports, and a difference puts the previous file back.
 - name: Load the exports
-  when: nfs_exports_copy is changed or nfs_export_dirs is changed
   tags:
     - nfs
   block:
-    - name: Load the exports
+    - name: Have nfsd read an exports file it has not read
+      systemd_unit:
+        name: "{{ nfs_server_daemon }}"
+        state: current
+        start: false  # its start, below, reads the file
+        reloads: true
+        reads: /etc/exports
+        written: "{{ nfs_exports_copy is changed }}"
+
+    - name: Read what is exported by now
+      ansible.builtin.command:
+        argv: [exportfs, -s]
+      register: nfs_exported_now
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      failed_when: nfs_exported_now.rc != 0 and not ansible_check_mode  # a preview before the install
+
+    - name: Export what is missing
       change_command:
         argv: [exportfs, -ra]
+      when: >-
+        nfs_exports | map(attribute='path') | map('regex_replace', '/+$', '')
+        | difference((nfs_exported_now.stdout_lines | default([])) | map('split') | map('first') | list) | length > 0
 
     - name: Require every export to be exported
       ansible.builtin.include_tasks:
