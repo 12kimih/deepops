@@ -114,7 +114,7 @@ class SiteTests(unittest.TestCase):
         meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
         self.assertEqual(
             defaults["cluster_tools_lib_derived_info"]["scratch_root"],
-            "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
+            "{{ scratch_space_root if slurm_enable_scratch_space | bool else false }}",
         )
         self.assertIn("deploy_defaults", [d["role"] for d in meta["dependencies"]])
 
@@ -183,11 +183,13 @@ class SiteTests(unittest.TestCase):
             {
                 "folders_weighed": "{{ groups | machines | map('extract', hostvars) | selectattr('disk_quota_scan', "
                 "'defined') | selectattr('disk_quota_scan') | list | length > 0 }}",
-                "scratch_root": "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
-                "shared_root": "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}",
+                "scratch_root": "{{ scratch_space_root if slurm_enable_scratch_space | bool else false }}",
+                "shared_root": "{{ shared_space_root if slurm_enable_shared_space | bool else false }}",
             },
         )
         self.assertTrue({"scratch_space_defaults", "shared_space_defaults"} <= set(deps))
+        for fact in cli.FEATURES.values():  # empty, it is not published, and the feature reads as on
+            self.assertNotIn("''", derived[fact], fact)
 
     def test_the_help_names_a_feature_only_where_it_runs(self):
         from cluster_tools import cli
@@ -212,6 +214,33 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(cli.said(text), "folders; shared data")
         finally:
             cli.features(None)
+
+    def test_a_feature_that_is_off_is_told_through_the_published_file(self):
+        """The facts as publish.yml writes them: it leaves an empty one out, and the help reads
+        a fact that is not there as a feature that runs. An off scratch space was empty, so
+        `usage --help` told of scratch files on clusters without one (2026-12-28)."""
+        from ansible_yaml import render, role_variables
+        from cluster_tools import cli
+
+        tasks = load(ROOT / "roles/cluster_tools_lib/tasks/publish.yml")
+        [copy] = [t["copy"] for t in tasks if t["name"] == "Publish the site facts"]
+        derived = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")["cluster_tools_lib_derived_info"]
+        text = ("folders", ("scratch", " and scratch files"), ("shared", "; shared data"))
+        for on, said in ((True, "folders and scratch files; shared data"), (False, "folders")):
+            values = {**role_variables("cluster_tools_lib"), "cluster_info": {"name": "c1"},
+                      "slurm_enable_scratch_space": on, "slurm_enable_shared_space": on}  # fmt: skip
+            values["cluster_tools_lib_derived_info"] = {
+                k: derived[k] for k in ("scratch_root", "shared_root")
+            }
+            published = render(copy["content"], values)
+            published = published if isinstance(published, str) else json.dumps(published)
+            with self.subTest(on=on), tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "cluster.json"
+                path.write_text(published)
+                with mock.patch.object(site, "PATH", str(path)):
+                    site._read.cache_clear()
+                    self.assertEqual(cli.said(text), said)
+        site._read.cache_clear()
 
     def test_every_fact_a_program_reads_is_published(self):
         # A key read but published by neither dict is always missing on a host.
