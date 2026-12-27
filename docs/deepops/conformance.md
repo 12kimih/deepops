@@ -381,7 +381,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 7 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
-| slurm | Slurm | `26.11.1` | 82 requirements |  |
+| slurm | Slurm | `26.11.1` | 95 requirements | `serializer-choice` (SerializerPlugins=json,yaml,url-encoded,json-patch proposed, a new default on running clusters, 2027-01-05 other)<br>`memory-for-the-system` (MemSpecLimit auto beside CoreSpecCount auto proposed, a new default that takes memory from jobs, 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |

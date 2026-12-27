@@ -46,12 +46,12 @@ templates left out.
                        slurm_partition_conf_defaults | combine(slurm_partition_conf)) }}
     {{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}       -> {nodes, partitions}
 
-Timers. slurm_timer_problems: Slurm's timers that must agree, on a rendered slurm.conf.
+Agreement. slurm_conf_problems: Slurm's settings that must agree, on a rendered slurm.conf.
 
-    {{ lookup('template', slurm_conf_template) | slurm_timer_problems }}   -> [] when fine
+    {{ lookup('template', slurm_conf_template) | slurm_conf_problems }}   -> [] when fine
 
-Each timer is set on its own line, but several only work in relation to another, and
-nothing in Slurm refuses a pair that disagrees: it drains nodes or aborts jobs at run
+Each is set on its own line, but several only work in relation to another, and nothing in
+Slurm refuses a pair that disagrees: it drains nodes, aborts jobs or answers nobody at run
 time instead. The relations here are the ones slurm.conf(5) states; an unset key takes
 Slurm's documented default.
 
@@ -60,6 +60,9 @@ Slurm's documented default.
     CompleteWait          == 0 or >= KillWait + 2 (the two values the manual recommends)
     BatchStartTimeout     >= PrologTimeout         (a prolog inside its own limit must not
                                                     abort a batch launch or an srun)
+    PriorityDecayHalfLife >  0 or a PriorityUsageResetPeriod (else usage only grows)
+    MetricsType           without PrivateData or MetricsAuthUsers, which open its endpoints
+                          to a token alone; Prometheus asks without one
 
 The time a job gets to stop cleanly (KillWait) also bounds a preempted job's grace:
 roles/slurm passes it to the slurm_accounting module (preempted_grace_time).
@@ -1468,7 +1471,7 @@ def _int(values, key, default):
     return int(raw) if raw is not None and raw.lstrip("-").isdigit() else default
 
 
-def slurm_timer_problems(conf):
+def slurm_conf_problems(conf):
     v = slurm_conf_values(conf)
     problems = []
     message = _int(v, "MessageTimeout", _default_int("MessageTimeout"))
@@ -1493,6 +1496,22 @@ def slurm_timer_problems(conf):
             f"BatchStartTimeout={batch} is below the prolog's limit ({prolog}): a prolog that "
             "is slow but within its limit aborts the batch launch or the srun"
         )
+    reset = v.get("priorityusageresetperiod", "none").lower()
+    if v.get("prioritydecayhalflife", "7-0") in ("0", "0-0", "00:00:00") and reset == "none":
+        problems.append(
+            "PriorityDecayHalfLife=0 without a PriorityUsageResetPeriod: no usage is ever forgotten"
+        )
+    if v.get("metricstype"):
+        shared = "ignore_private_data" in v.get("metricsparameters", "").lower().split(",")
+        shut = "MetricsAuthUsers" if v.get("metricsauthusers") else ""
+        if not shut and v.get("privatedata", "none").lower() != "none" and not shared:
+            shut = "PrivateData"
+        if shut:
+            problems.append(
+                f"{shut} shuts slurmctld's metrics endpoints to who has no token, Prometheus too: with "
+                "PrivateData, MetricsParameters=ignore_private_data opens them to everybody, and "
+                'MetricsType: "" serves none'
+            )
     return problems
 
 
@@ -1767,7 +1786,7 @@ class FilterModule:
             "slurm_conf_diff": slurm_conf_diff,
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,
-            "slurm_timer_problems": slurm_timer_problems,
+            "slurm_conf_problems": slurm_conf_problems,
             "slurm_conf_cluster": slurm_conf_cluster,
             "slurm_conf_values": slurm_conf_values,
             "slurm_conf_node_values": slurm_conf_node_values,

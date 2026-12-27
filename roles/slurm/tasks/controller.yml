@@ -300,13 +300,13 @@
   tags:
     - always
 
-- name: Check slurm.conf's timers agree with each other
+- name: Check slurm.conf's settings agree with each other
   ansible.builtin.assert:
     that: _problems | length == 0
     fail_msg: "slurm.conf: {{ _problems | join('; ') }} (plugins/filter/slurm_conf.py)"
     quiet: true
   vars:
-    _problems: "{{ lookup('ansible.builtin.template', slurm_conf_template) | slurm_timer_problems }}"
+    _problems: "{{ lookup('ansible.builtin.template', slurm_conf_template) | slurm_conf_problems }}"
   tags:
     - config
 

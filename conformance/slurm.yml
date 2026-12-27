@@ -17,20 +17,27 @@ upstreams:
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
       - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#slurm.spec", title: "Release tarball 26.11.1: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: "Quick Start Administrator Guide (26.11; whole)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/platforms.html, title: "Platforms (26.11): the operating systems and databases supported", read: 2026-12-26}
       - {url: https://slurm.schedmd.com/related_software.html, title: Related Software (26.11), read: 2026-12-26}
-      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.11)", read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/upgrades.html, title: "Upgrade Guide (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting and Resource Limits (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/resource_limits.html, title: "Resource Limits (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/qos.html, title: "Quality of Service (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/priority_multifactor.html, title: "Multifactor Priority Plugin (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/fair_tree.html, title: "Fair Tree Fairshare Algorithm (26.11; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/slurm.conf.html, title: "slurm.conf(5) (26.11.1; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/cgroup.conf.html, title: "cgroup.conf(5) (26.11.1; whole)", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/gres.conf.html, title: "gres.conf(5) (26.11.1; whole)", read: 2026-12-28}
       - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
-      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: "pam_slurm_adopt (26.11; whole)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/preempt.html, title: "Preemption (26.11; whole)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.11), read: 2026-12-23}
       - {url: https://www.freedesktop.org/software/systemd/man/255/logind.conf.html, title: "logind.conf(5) (systemd 255: RemoveIPC=)", read: 2026-12-28}
@@ -113,6 +120,75 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_dbd_conf_defaults, roles/slurm/vars/main.yml#_slurm_preserve_case_user,
                "roles/slurm/tasks/controller.yml#Check slurmdbd keeps the users' case", roles/slurm/tasks/accounting.yml#Apply the Slurm accounting declaration, plugins/module_utils/slurm_accounting_spec.py#user_name_problems, plugins/filter/logins.py#same_but_case]
         verdict: conforms
+      - id: limits-in-effect
+        text: '"To enable any limit enforcement you must at least have AccountingStorageEnforce=limits in your slurm.conf. Otherwise, even if you have limits set, they will not be enforced" ("Limit Enforcement"); "''qos'' described below is still needed if you want to enforce access to the qos"; "The QOS will only influence job scheduling priority when the multi-factor priority plugin is loaded and a non-zero "PriorityWeightQOS" has been defined", and "will only determine job preemption when the "PreemptType" is defined as "preempt/qos"" (qos.html); "The default weight for each factor is 0" (priority_multifactor.html). Slurm says nothing of a setting so left without effect; the role refuses an accounting file that makes one.'
+        source: https://slurm.schedmd.com/accounting.html
+        code: [roles/slurm/library/slurm_accounting.py#def check_effect, plugins/module_utils/slurm_accounting_spec.py#IDLE, roles/slurm/tasks/accounting.yml#Apply the Slurm accounting declaration]
+        verdict: conforms
+      - id: typed-gres-limits
+        text: 'A limit on a typed GRES is not enforced on a request that names no type; "The only way to enforce such a limit is to combine the specification of the limit with a job submit plugin that forces the user to always request a specific type model" ("Specific limits over GRES"). The accounting file asks for a total on the untyped GRES instead (require_gres_totals), and the submit policy can refuse or fill in an untyped request (strict_gpu_type, default_gpu_type).'
+        source: https://slurm.schedmd.com/resource_limits.html
+        code: [roles/slurm/library/slurm_accounting.py#def check_tres_limits, roles/slurm_paths/defaults/main.yml#slurm_job_submit_policy_defaults]
+        verdict: conforms
+      - id: tracked-gres-totals
+        text: '"it is recommended to always track the untyped counterpart for any typed GRES that are tracked" (AccountingStorageTRES).'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [roles/slurm/vars/main.yml#AccountingStorageTRES]
+        verdict: conforms
+      - id: spool-dir
+        text: 'SlurmdSpoolDir "Must be writable by user root. Permissions must be set to 755 so that job scripts can be executed from this directory" ("FILE AND DIRECTORY PERMISSIONS"). The directory is root''s, as slurmd makes it where it is missing: its owner could put another file in the place of a script slurmd starts.'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: ["roles/slurm/tasks/job_scripts.yml#Create slurmd's spool directory"]
+        verdict: conforms
+      - id: log-rotation
+        text: '"It is recommended that the logrotate utility be used to ensure that various log files do not become too large", the daemons sent SIGUSR2 after it ("LOGGING"); the role rotates weekly, eight kept, where the sample takes size=5M and five.'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [roles/slurm/templates/etc/logrotate.d/slurm]
+        verdict: conforms
+      - id: settings-agree
+        text: 'If PriorityDecayHalfLife is 0, "PriorityUsageResetPeriod must be set to some interval"; PrivateData "causes metrics plugins endpoints to be restricted (plus enable JWT authentication for querying) and available only for SlurmUser and root, unless MetricsAuthUsers or MetricsParameters=ignore_private_data are configured", and Prometheus asks without a token; UnkillableStepTimeout, HealthCheckTimeout, CompleteWait and BatchStartTimeout each hold in relation to another setting.'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [plugins/filter/slurm_conf.py#def slurm_conf_problems, "roles/slurm/tasks/controller.yml#Check slurm.conf's settings agree with each other"]
+        verdict: conforms
+      - id: gres-drain
+        text: '"Drain a node before changing the count of records with File parameters ... Failure to do so will result in any job using those GRES being aborted" (gres.conf(5), and Gres in slurm.conf(5)). Such a change is refused until the operator accepts it.'
+        source: https://slurm.schedmd.com/gres.conf.html
+        code: [plugins/filter/slurm_conf.py#def slurm_conf_risky, "roles/slurm/tasks/conf-change.yml#Refuse a change that costs running jobs or the controller's state"]
+        verdict: conforms
+      - id: no-downgrade
+        text: '"Reverting an upgrade (or downgrading) is not supported once any of the Slurm daemons have been started" ("Reverting an Upgrade").'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/version.yml#Refuse a Slurm version change Slurm does not support]
+        verdict: conforms
+      - id: users-resolve
+        text: '"There must be a uniform user and group name space (including UIDs and GIDs) across the cluster. It is not necessary to permit user logins to the control hosts (SlurmctldHost), but the users and groups must be resolvable on those hosts" ("User and Group Identification"). Every host of the cluster, the controllers too, takes its people from the one roster, as local accounts or from the directory.'
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/people, roles/sssd_client]
+        verdict: conforms
+      - id: separate-hosts
+        text: '"It is recommended to have single-purpose nodes in a production cluster" and "good practice to run the slurmdbd daemon on a different machine than the controller. On larger systems, we also recommend that the database used by slurmdbd be on a separate machine" ("Node Types").'
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm_paths/defaults/main.yml#slurm_db_hosts]
+        verdict: deviates
+        reason: slurmctld, slurmdbd and their database share the slurm-master hosts. The clusters this role is for have one management host, or three that fail over; the database is held to a share of the host's memory (slurm_db_buffer_pool_percent), slurmdbd reaches it over a local socket no network can, and a second machine for it would be one more whose loss stops accounting.
+      - id: state-save-nfs
+        text: 'With a backup controller the StateSaveLocation is shared: "We do not recommend using NFS to make the directory accessible to both hosts, but do recommend a shared mount that is accessible to the two controllers and allows low-latency reads and writes to the disk".'
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm_paths/defaults/main.yml#slurm_enable_ha, roles/slurm_paths/defaults/main.yml#slurm_ha_state_save_location, roles/slurm/tasks/controller.yml#Refuse a state directory only this controller has]
+        verdict: deviates
+        reason: A backup slurmctld is off unless a site asks for it (slurm_enable_ha), and the site then names the tree (slurm_ha_state_save_location), whose default is deepops' shared directory whatever serves that. The role can tell a network filesystem from a local one, not a fast one from a slow one, and refuses only the local one, which would lose the queue.
+      - id: serializer-choice
+        text: 'From 26.11 "Both json and xjson provide application/json ... When SerializerPlugins is not set, all plugins found on the system are loaded and which of the two serves application/json is not defined"; xjson writes floating-point numbers in exponential notation and replaces code points Slurm does not accept. The build has both, SerializerPlugins is unset, and the cluster tools read --json.'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults, roles/slurm/defaults/main.yml#slurm_required_plugins]
+        verdict: open
+        finding: SerializerPlugins=json,yaml,url-encoded,json-patch proposed, a new default on running clusters
+      - id: memory-for-the-system
+        text: '"Either MemSpecLimit should be set or RealMemory should be defined with less than the actual amount of memory for a node to ensure that all system/non-job processes will have sufficient memory at all times" (cgroup.conf(5), EXAMPLE). CoreSpecCount is worked out for every node; MemSpecLimit only where a site gives it, or people log in to the node, and RealMemory is the memory found, rounded down to a GiB.'
+        source: https://slurm.schedmd.com/cgroup.conf.html
+        code: [roles/slurm/defaults/main.yml#slurm_node_policy_defaults, plugins/filter/slurm_conf.py#RealMemory]
+        verdict: open
+        finding: MemSpecLimit auto beside CoreSpecCount auto proposed, a new default that takes memory from jobs
       - id: state-save-local
         text: StateSaveLocation on a low-latency local disk.
         source: https://slurm.schedmd.com/quickstart_admin.html

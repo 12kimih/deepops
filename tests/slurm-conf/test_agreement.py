@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""slurm_timer_problems: the Slurm timers that must agree (slurm.conf(5)); the role's
+"""slurm_conf_problems: the Slurm settings that must agree (slurm.conf(5)); the role's
 template satisfies them. Pure checks on text; nothing is contacted."""
 
 import sys
@@ -10,14 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
 
-timers = in_tree.load("plugins/filter/slurm_conf.py")
+slurm_conf = in_tree.load("plugins/filter/slurm_conf.py")
 
 
 def problems(text):
-    return timers.slurm_timer_problems(text)
+    return slurm_conf.slurm_conf_problems(text)
 
 
-class Timers(unittest.TestCase):
+class Agreement(unittest.TestCase):
     def test_slurms_defaults_agree(self):
         self.assertEqual(problems(""), [])
 
@@ -40,6 +40,25 @@ class Timers(unittest.TestCase):
         self.assertEqual(
             len(problems("PrologEpilogTimeout=600\nPrologTimeout=900\nBatchStartTimeout=600")), 1
         )
+
+    def test_usage_is_forgotten_by_decay_or_by_a_reset(self):
+        self.assertEqual(len(problems("PriorityDecayHalfLife=0")), 1)
+        self.assertEqual(problems("PriorityDecayHalfLife=0\nPriorityUsageResetPeriod=MONTHLY"), [])
+        self.assertEqual(problems("PriorityDecayHalfLife=14-0"), [])
+
+    def test_metrics_prometheus_can_read(self):
+        served = "MetricsType=metrics/openmetrics\n"
+        self.assertEqual(problems(served), [])
+        self.assertRegex(problems(served + "PrivateData=jobs")[0], "^PrivateData shuts")
+        self.assertEqual(
+            problems(served + "PrivateData=jobs,usage\nMetricsParameters=ignore_private_data"), []
+        )
+        # MetricsAuthUsers wins over ignore_private_data (slurm.conf(5) MetricsParameters).
+        self.assertRegex(
+            problems(served + "MetricsAuthUsers=a\nMetricsParameters=ignore_private_data")[0],
+            "^MetricsAuthUsers shuts",
+        )
+        self.assertEqual(problems("PrivateData=jobs"), [])
 
     def test_comments_are_not_settings(self):
         self.assertEqual(problems("#PrologEpilogTimeout=600"), [])
