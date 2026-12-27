@@ -572,6 +572,14 @@ esac
             m.warnings, ["After removing mariadb-server-10.6, fwupd, restarted meanwhile: mariadb.service."]
         )
 
+    def test_a_preview_blames_no_restart_on_a_change_it_did_not_make(self):
+        (self.root / "started").write_text("")
+        (self.root / "invocation").write_text("a2\n")
+        m = self.module(check=True)
+        with self.assertRaises(Done):
+            guard_module.verify(m)
+        self.assertEqual(m.warnings, [])
+
     def test_after_a_reboot_a_new_invocation_is_no_restart(self):
         (self.root / "started").write_text("")
         (self.root / "invocation").write_text("a2\n")
