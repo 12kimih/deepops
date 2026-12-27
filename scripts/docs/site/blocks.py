@@ -128,8 +128,9 @@ Generators:
                   or that there are none: it appears when the cluster sets limits
   quota:each:M    "사용자당 5 TB까지 쓸 수 있고, " for mount M, or nothing
   bot:section, bot:unban, bot:leave, bot:data, bot:project, bot:join, bot:unban_agents
-                  the /<cluster> command's requests, or whom to ask while the cluster runs
-                  no bot (site.json services.bot); bot:data and bot:project only with the
+                  the /<cluster> command's requests, or whom to ask where the cluster runs
+                  no bot (site.json services.bot) or the bot does not take that request
+                  (bot.subcommands); bot:data and bot:project only with the
                   shared space
   login:limits    the login nodes' per-person limits as a sentence (CPUs, memory,
                   processes), or that none is set
@@ -1449,44 +1450,57 @@ def off(data, feature, name):
 
 def bot(data, name):
     """The /<cluster> command as the cluster runs it (site.json services.bot): its
-    requests, or whom to ask while there is no bot. A collaboration folder and shared data
-    are the shared space's: refused where it is off (services.shared_space)."""
+    requests, or whom to ask where there is no bot or the bot does not take that request
+    (site.json bot.subcommands). A collaboration folder and shared data are the shared
+    space's: refused where it is off (services.shared_space)."""
     b = data.get("bot") or {}
-    on = data["services"]["bot"]
-    subs = {s["name"] for s in b.get("subcommands", [])}
+    subs = {s["name"] for s in b.get("subcommands", [])} if data["services"]["bot"] else set()
     if name in ("data", "project"):
         off(data, "shared_space", f"bot:{name}")
-
-    def cmd(sub):
-        if sub not in subs:
-            raise SystemExit(f"bot:{name}: the bot has no {sub} (site.json bot.subcommands)")
-        return f"`{b['command']} {sub}`"
-
     if name == "section":
-        if not on:
+        if not subs:
             return "\n"
         mine = "내 신청과 공동작업 폴더를" if "project" in subs else "내 신청을"
         return ("## 봇으로 하는 신청\n\n아래 항목은 Slack의 클러스터 봇으로 신청하세요.\n"
                 "명령은 어느 채널에서 입력해도 됩니다.\n\n" + bot_subcommands(data)
                 + f"\n관리자가 승인하면 봇이 DM으로 알려 드립니다. 봇의 홈 탭에서 {mine} 확인할 수 있습니다.\n")  # fmt: skip
-    if name == "join":
-        return (f"아직 계정이 없다면 Slack에서 {cmd('join')}으로 신청하세요.\n" if on
-                else "아직 계정이 없다면 관리자에게 신청하세요.\n")  # fmt: skip
-    if name == "unban_agents":  # the agent rules' register: the agent reports, the person asks
-        return (f"차단되면 사용자에게 보고한다. 해제는 사용자가 Slack에서 {cmd('unban')}으로 신청한다.\n" if on
-                else "차단되면 사용자에게 보고한다. 해제는 사용자가 관리자에게 요청한다.\n")  # fmt: skip
-    if name == "unban":
-        return f"{cmd('unban')}으로 해제를 신청하세요.\n" if on else "관리자에게 해제를 요청하세요.\n"
-    if name == "leave":
-        return (f"졸업 등으로 계정을 정리할 때는 {cmd('leave')}로 신청하세요.\n" if on
-                else "졸업 등으로 계정을 정리할 때는 관리자에게 알려 주세요.\n")  # fmt: skip
-    if name == "data":
-        return (f"필요한 데이터는 {cmd('data')}로 신청하세요. 공유 데이터로 받아 드립니다.\n" if on
-                else "필요한 데이터는 관리자에게 요청하세요.\n")  # fmt: skip
-    if name == "project":
-        return (f"여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 {cmd('project')}로 신청하세요.\n" if on
-                else "여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 관리자에게 요청하세요.\n")  # fmt: skip
-    raise SystemExit(f"unknown generated block: bot:{name}")
+    if name not in BOT_ASKS:
+        raise SystemExit(f"unknown generated block: bot:{name}")
+    sub, by_command, by_hand = BOT_ASKS[name]
+    return (by_command.format(cmd=f"`{b['command']} {sub}`") if sub in subs else by_hand) + "\n"
+
+
+# Each block that says how to ask for something: the bot's subcommand, the sentence with
+# it ({cmd}), and the one where the bot does not take it.
+BOT_ASKS = {
+    "join": (
+        "join",
+        "아직 계정이 없다면 Slack에서 {cmd}으로 신청하세요.",
+        "아직 계정이 없다면 관리자에게 신청하세요.",
+    ),
+    "leave": (
+        "leave",
+        "졸업 등으로 계정을 정리할 때는 {cmd}로 신청하세요.",
+        "졸업 등으로 계정을 정리할 때는 관리자에게 알려 주세요.",
+    ),
+    "unban": ("unban", "{cmd}으로 해제를 신청하세요.", "관리자에게 해제를 요청하세요."),
+    # The agent rules' register: the agent reports, the person asks.
+    "unban_agents": (
+        "unban",
+        "차단되면 사용자에게 보고한다. 해제는 사용자가 Slack에서 {cmd}으로 신청한다.",
+        "차단되면 사용자에게 보고한다. 해제는 사용자가 관리자에게 요청한다.",
+    ),
+    "data": (
+        "data",
+        "필요한 데이터는 {cmd}로 신청하세요. 공유 데이터로 받아 드립니다.",
+        "필요한 데이터는 관리자에게 요청하세요.",
+    ),
+    "project": (
+        "project",
+        "여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 {cmd}로 신청하세요.",
+        "여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 관리자에게 요청하세요.",
+    ),
+}
 
 
 def quota(data, arg):
@@ -1649,7 +1663,7 @@ def body(data, name):
         return login_private_dirs(data)
     if name == "login:limits:parts":  # the limits alone, as a notice's noun phrase lists them
         return ", ".join(login_parts(data)) + "\n"
-    if kind == "bot" and arg in ("section", "unban", "leave", "data", "project", "join", "unban_agents"):
+    if kind == "bot" and (arg == "section" or arg in BOT_ASKS):
         return bot(data, arg)
     if name == "bot:command":
         return f"{data['bot']['command']}\n"

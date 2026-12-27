@@ -495,6 +495,17 @@ class Quota(unittest.TestCase):
         self.assertEqual((rule["filesystem"], rule["amount"]), ("/data", 5 * 2**40))
         self.assertNotIn("host", rule)
 
+    def test_the_bot_offers_the_requests_it_takes(self):
+        def names(**settings):
+            return [s["name"] for s in sf.bot({"cluster_bot_command": "/c", **settings})["subcommands"]]
+
+        without = names()
+        for name in ("join", "leave", "project", "increase"):
+            self.assertNotIn(name, without)
+        self.assertIn("unban", without)
+        self.assertLessEqual({"join", "leave", "project"}, set(names(cluster_bot_github_repo="lab/config")))
+        self.assertIn("increase", names(cluster_disk_increase={"amount": "5T"}))
+
     def test_limited_filesystems_with_derived_files_and_warnings(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, "disk_quota_inodes_per_tib: 1000\n",
@@ -757,6 +768,7 @@ class OnlyWhatRuns(unittest.TestCase):
 
     def test_a_cluster_that_runs_them_all(self):
         on = "slurm_enable_cluster_bot: true\nslurm_enable_shared_space: true\nslurm_enable_scratch_space: true\n"
+        on += "cluster_bot_github_repo: lab/config\n"
         with tempfile.TemporaryDirectory() as tmp:
             every = sf.public(sf.facts(site(tmp, on)))
         self.assertEqual((every["services"]["slack"], every["services"]["shared_space"]), (True, True))

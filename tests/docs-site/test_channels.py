@@ -18,7 +18,7 @@ import site_facts  # noqa: E402
 DATA = dict(
     sitekit.data(),
     services=dict(sitekit.data()["services"], bot=True),
-    bot=site_facts.bot({"cluster_bot_command": "/lab-cluster"}),
+    bot=site_facts.bot({"cluster_bot_command": "/lab-cluster", "cluster_bot_github_repo": "lab/config"}),
 )
 GUIDE = """---
 purpose: Notices only

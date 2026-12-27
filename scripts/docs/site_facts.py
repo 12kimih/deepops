@@ -1431,14 +1431,17 @@ SHARED_SPACE_REQUESTS = ("project", "data")
 def bot(settings_, shared_space=True):
     """{command, subcommands: [{name, help}]}: the one slash command and the subcommands
     it offers, in their order, each with its Korean help line (cluster_bot.commands);
-    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS, and the
-    temporary disk limits only where the site gives them (cluster_disk_increase)."""
+    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS, the requests
+    that become pull requests (accounts, collaboration folders) only where the bot has the
+    repository for them (cluster_bot_github_repo), and the temporary disk limits only where the site gives them (cluster_disk_increase)."""
     spec = importlib.util.spec_from_file_location(
         "cluster_bot_commands", ROOT / "roles/cluster_bot/files/cluster_bot/commands.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     kinds = {s.feature for s in module.SUBCOMMANDS} - (set() if shared_space else set(SHARED_SPACE_REQUESTS))
+    if not settings_.get("cluster_bot_github_repo"):
+        kinds -= {"join", "project"}
     if not settings_.get("cluster_disk_increase"):
         kinds -= {"increase"}
     return {

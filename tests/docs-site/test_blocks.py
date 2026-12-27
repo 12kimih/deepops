@@ -644,8 +644,8 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.bot(off, "section"), "\n")
         for name in ("unban", "leave", "data"):
             self.assertNotIn("/c", blocks.bot(off, name))
-        with self.assertRaises(SystemExit):
-            blocks.bot(dict(on, bot={"command": "/c", "subcommands": []}), "unban")
+        none = dict(on, bot={"command": "/c", "subcommands": []})
+        self.assertEqual(blocks.bot(none, "unban"), blocks.bot(off, "unban"), "a request it does not take")
         with self.assertRaises(SystemExit):
             blocks.body(off, "bot:command")
 
@@ -1068,6 +1068,15 @@ class FromTheData(unittest.TestCase):
         off = dict(d, services=dict(d["services"], bot=False), bot={})
         self.assertIn("관리자", blocks.body(off, "bot:join"))
         self.assertIn("관리자", blocks.body(off, "bot:unban_agents"))
+
+    def test_a_request_the_bot_does_not_take_goes_to_the_administrators(self):
+        d = self.data()
+        subs = [s for s in d["bot"]["subcommands"] if s["name"] not in ("join", "leave")]
+        d = dict(d, bot=dict(d["bot"], subcommands=subs))
+        for name in ("bot:join", "bot:leave"):
+            self.assertIn("관리자", blocks.body(d, name), name)
+            self.assertNotIn("/c", blocks.body(d, name), name)
+        self.assertIn("`/c unban`", blocks.body(d, "bot:unban"))
 
 
 class NobodyTold(unittest.TestCase):
