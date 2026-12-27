@@ -1,0 +1,21 @@
+---
+# nginx for a caller that has it answer on a port, as roles/web_gateway does.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Install nginx for the caller's port
+      ansible.builtin.include_role:
+        name: nginx
+        public: true
+      vars:
+        nginx_ports: [8443]
+
+    - name: Write the caller's site
+      ansible.builtin.copy:
+        content: "server { listen 8443; location / { return 200 'the caller'; } }\n"
+        dest: "{{ nginx_http_dir }}/caller.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload nginx

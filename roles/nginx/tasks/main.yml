@@ -8,6 +8,19 @@
     restart_due_handler: Reload nginx
     restart_due_reloads: true
 
+# "Address already in use" is an error of its log alone: reloaded, nginx keeps what it had
+# and its unit stays active (the web gateway beside the registry cache's proxy, whose
+# container held 443, 2026-12-28).
+- name: Refuse a port of the caller's another holds
+  ansible.builtin.include_role:
+    name: container_service
+    tasks_from: held
+  vars:
+    container_service_held: {unit: nginx.service, port: "{{ nginx_port }}"}
+  loop: "{{ nginx_ports }}"
+  loop_control:
+    loop_var: nginx_port
+
 - name: Add nginx.org's repository
   ansible.builtin.include_role:
     name: package_repos

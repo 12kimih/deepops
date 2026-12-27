@@ -25,9 +25,12 @@
 
 - name: Refuse a port another holds, {{ _container_service.unit }}
   ansible.builtin.assert:
-    that: container_service_port_holders.foreign | length == 0
+    that: _others | length == 0
     fail_msg: >-
       {{ _container_service.unit }}: port {{ _container_service_port }} is held by
-      {{ container_service_port_holders.foreign | map(attribute='label') | join(', ') }};
+      {{ _others | map(attribute='label') | join(', ') }};
       move the service to a free port.
     quiet: true
+  vars:
+    # A service that is no container holds it by its own unit (tasks/held.yml).
+    _others: "{{ container_service_port_holders.foreign | rejectattr('unit', 'equalto', _container_service.unit) | list }}"

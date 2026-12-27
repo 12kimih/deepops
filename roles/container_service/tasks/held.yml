@@ -1,0 +1,12 @@
+---
+# tasks_from: held, for a service of the host that is no container (roles/nginx): its port
+# freed of people's processes and refused where any other unit holds it, as a container's is
+# (port.yml), in each run and before the service is written. One that cannot bind its port
+# may stay active and say so in its log alone: nginx does, when it is reloaded.
+#   vars: container_service_held: {unit: nginx.service, port: 443}
+- name: Free the port, or refuse one another holds, {{ container_service_held.unit }}
+  ansible.builtin.include_tasks: port.yml
+  vars:
+    _container_service: "{{ {'unit': container_service_held.unit} }}"
+    _container_service_port: "{{ container_service_held.port }}"
+  when: not deepops_image_build | bool

@@ -1,0 +1,42 @@
+---
+# The caller's site is served, and a port another service holds is refused by its name: nginx
+# itself stays active without it.
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Ask the caller's site
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8443/
+        return_content: true
+      register: verify_site
+
+    - name: It is nginx that answers
+      ansible.builtin.assert:
+        that: verify_site.content == 'the caller'
+
+    - name: Have another service hold a port
+      ansible.builtin.command:
+        argv: [systemd-run, --unit, verify-holder, python3, -m, http.server, "8444"]
+        creates: /run/systemd/transient/verify-holder.service
+
+    - name: Wait for it
+      ansible.builtin.wait_for:
+        port: 8444
+        timeout: 30
+
+    - name: Give nginx the port another holds
+      block:
+        - name: Apply the role with that port
+          ansible.builtin.include_role:
+            name: nginx
+          vars:
+            nginx_ports: [8443, 8444]
+
+        - name: Never reached
+          ansible.builtin.fail:
+            msg: the role accepted a port another service holds
+      rescue:
+        - name: It was refused, with who holds it
+          ansible.builtin.assert:
+            that: "'nginx.service: port 8444 is held by python3' in ansible_failed_result.msg and 'verify-holder.service' in ansible_failed_result.msg"
