@@ -2,15 +2,18 @@
 (cluster_bot.account_queue): each step once and in order, a stop and a removal never both."""
 
 import json
+import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-for path in ("roles/cluster_bot/files", "roles/cluster_tools_lib/files"):
-    sys.path.insert(0, str(ROOT / path))
+PACKAGES = [str(ROOT / p) for p in ("roles/cluster_bot/files", "roles/cluster_tools_lib/files")]
+for path in PACKAGES:
+    sys.path.insert(0, path)
 from cluster_bot import account_form, account_queue as aq  # noqa: E402
 from cluster_tools import bot_serve  # noqa: E402
 
@@ -94,6 +97,23 @@ class Requests(unittest.TestCase):
         self.assertEqual(said["detail"], "it's $(id); no")
         self.put(B)
         self.assertEqual(len(self.queue.report(B, "applying", "x" * 5000)["detail"]), aq.DETAIL_LONGEST)
+
+    def test_the_service_answers_one_request_or_says_why_not(self):
+        self.put()
+        cfg = Path(self.queue.path).with_name("config.json")
+        cfg.write_text(json.dumps({"account_queue": self.queue.path}))
+
+        def ask(request, path=cfg):
+            env = {**os.environ, "SSH_ORIGINAL_COMMAND": request, "PYTHONPATH": os.pathsep.join(PACKAGES)}
+            return subprocess.run([sys.executable, "-m", "cluster_bot.account_queue", str(path)],
+                                  capture_output=True, text=True, env=env)  # fmt: skip
+
+        self.assertEqual([r["key"] for r in json.loads(ask("waiting").stdout)["requests"]], [A])
+        refused = ask(f"report {A} done")
+        self.assertEqual((refused.returncode, refused.stdout), (1, ""))
+        self.assertEqual(refused.stderr, f"account-requests: {A} is approved: it cannot become done\n")
+        cfg.write_text("{}")
+        self.assertIn("no account requests here", ask("waiting").stderr)
 
     def test_the_channel_is_told_each_state_once(self):
         self.put()

@@ -19,15 +19,21 @@ held in between, until the day the provisioning machine sets: approved -> applyi
 are being removed: "removing" is refused after a stop and a stop after "removing", both
 under the document's one lock, so of the two only one happens.
 
+    python -m cluster_bot.account_queue CONFIG      that service, the request in
+                                                    SSH_ORIGINAL_COMMAND (bot_serve)
+
 A step reported twice is the same step (a report whose answer was lost is sent again); one
 out of order is refused. Finished requests stay KEEP_DAYS, for the channel and the record.
 """
 
 import json
+import os
 import re
+import sys
 import time
 
-from cluster_tools import bot_serve, state
+from cluster_tools import bot_serve, config, state
+from cluster_tools.exits import NoAnswer
 
 from . import account_form
 
@@ -131,3 +137,25 @@ def serve(queue, original):
     if words[0] == "waiting":
         return json.dumps({"requests": queue.waiting()}, ensure_ascii=False)
     return json.dumps(queue.report(*words[1:]), ensure_ascii=False)
+
+
+def main(argv=None):
+    args = (sys.argv if argv is None else argv)[1:]
+    if len(args) != 1:
+        print("usage: account_queue CONFIG  (the request in SSH_ORIGINAL_COMMAND)", file=sys.stderr)
+        return 2
+    try:
+        cfg = config.read(args[0])
+        path = cfg.get("account_queue")
+        if not isinstance(path, str) or not path:
+            raise config.ConfigError(f"{args[0]}: account_queue is missing: no account requests here")
+        state.configure(cfg.get("state"))
+        print(serve(Queue(path), os.environ.get("SSH_ORIGINAL_COMMAND")))
+    except (Refused, bot_serve.Error, config.ConfigError, NoAnswer) as e:
+        print(f"account-requests: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
