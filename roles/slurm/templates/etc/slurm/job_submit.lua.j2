@@ -134,11 +134,15 @@
 --                          approval ("YYYY-MM-DD", this host's time zone). The day
 --                          after, new jobs are refused with no deploy and no timer;
 --                          jobs queued by then still run. Never routed to either.
---   ACCOUNTS               the account a job is charged to, by what it holds:
---                          {cpu = "<account>", gpu = "<account>"}, the gpu one for a job
---                          with GPUs, the cpu one for a job without, on GPU nodes too (its
---                          cores are what it uses). A job naming an account of
---                          ACCOUNTS_KEPT keeps it. {} = the job's own or default account.
+--   ACCOUNTS               the account a job is charged to, by the nodes it is for:
+--                          {cpu = "<account>", gpu = "<account>"}, the cpu one in
+--                          CPU_PARTITIONS, the gpu one on GPU nodes, for a CPU-only job
+--                          there too: fairshare then weighs what a person had of the nodes
+--                          they wait for. (Charged to cpu, such a job went ahead of every
+--                          GPU job of its QoS while the cpu account had used less: Fair
+--                          Tree ranks a sibling account's people as one block.) An update
+--                          keeps to it as well. A job naming an account of ACCOUNTS_KEPT
+--                          keeps it. {} = the job's own or default account.
 --   ACCOUNTS_KEPT          accounts a job may name and keep (the administrators').
 --   TIME_QOS               the QoS a job in CPU_PARTITIONS that names none runs on, by its
 --                          time limit: {{qos, max_minutes}, ...} shortest first, the first
@@ -1582,11 +1586,10 @@ local function counts_cpus(partition)
     return false
 end
 
--- The account of a job of KIND ("cpu" or "gpu"), unless it named a kept one.
-local function set_account(job_desc, kind)
-    local account = ACCOUNTS[kind]
-    if account == nil or KEPT_ACCOUNT[job_desc.account or ""] then return end
-    job_desc.account = account
+-- The account of a job of KIND ("cpu" or "gpu") for PARTITION (ACCOUNTS); nil where the
+-- policy gives none. A list that names a GPU partition too is GPU nodes, as for its QoS.
+local function account_of(partition, kind)
+    return ACCOUNTS[kind == "gpu" and kind or partition_kind(partition) or kind]
 end
 
 -- The first TIME_QOS tier whose max holds LIMIT minutes (nil or NO_VAL: none given).
@@ -1700,7 +1703,7 @@ end
 
 local function check_qos(job_desc, partition, kind, admin, parts)
     local qos = job_desc.qos
-    if admin or not is_nonempty(qos) or ACCOUNTS[kind] == nil
+    if admin or not is_nonempty(qos) or account_of(partition, kind) == nil
        or KEPT_ACCOUNT[job_desc.account or ""] then
         return slurm.SUCCESS
     end
@@ -1824,7 +1827,9 @@ end
 -- a GPU one) and the license of its QoS. After every check, so a refused job is shown as
 -- submitted.
 local function settle_job(job_desc, partition, kind, admin)
-    if not admin then set_account(job_desc, kind) end
+    if not admin and not KEPT_ACCOUNT[job_desc.account or ""] then
+        job_desc.account = account_of(partition, kind) or job_desc.account
+    end
     local nodes = partition_kind(partition)
     if not is_nonempty(job_desc.qos) then
         if nodes == "cpu" and #TIME_TIERS > 0 then
@@ -2128,6 +2133,13 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
             local limit = is_set(job_desc.time_limit, slurm.NO_VAL) and job_desc.time_limit or job_rec.time_limit
             local own = after == "gpu" and GPU_PARTITION_QOS or (#TIME_TIERS > 0 and time_tier(limit) or "")
             if own ~= "" and own ~= job_rec.qos then job_desc.qos = own end
+        end
+        -- Its account goes with its nodes, and is not the user's to change: Slurm takes any
+        -- account they are in, and one that has used less puts the job ahead of its QoS.
+        local named = is_nonempty(job_desc.account) and job_desc.account or nil
+        if (named ~= nil or (waits and before ~= after)) and not KEPT_ACCOUNT[named or job_rec.account or ""] then
+            local own = account_of(partition, (rec.want or rec.problem ~= nil) and "gpu" or "cpu")
+            if own ~= nil and own ~= (named or job_rec.account) then job_desc.account = own end
         end
         if waits and next(LICENSED) ~= nil and (is_nonempty(job_desc.qos) or job_desc.licenses ~= nil
                                       or is_nonempty(job_desc.partition)) then

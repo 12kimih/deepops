@@ -180,11 +180,14 @@ job. `gpu_nodes_gpu_only` refuses a CPU-only job in a GPU partition, for nodes w
 where cores are left over). `partition_access` opens a partition to the people it lists only, each until the end
 of a day or until taken off: an approval that has ended needs no deploy and no timer.
 So that people need name neither an account nor a QoS, `accounts` charges each job to
-the `gpu` account when it holds GPUs and to the `cpu` one when it does not, on GPU nodes
-too (a `kept` account such as the administrators' stays); `time_qos` gives a job in a CPU
-partition that names no QoS the first tier whose `max` holds its `--time` (and moves it
-when an update changes the time), and `gpu_partition_qos` gives one in a GPU partition
-its QoS.
+the `gpu` account on GPU nodes, a CPU-only job there too, and to the `cpu` one in a CPU
+partition (a `kept` account such as the administrators' stays; an update of a waiting job
+keeps to the rule). It is for a cluster whose CPU and GPU nodes are two pools that each
+person competes for apart: what somebody had of one then takes nothing from their
+fairshare on the other. Where every node has GPUs, one account does. `time_qos` gives a
+job in a CPU partition that names no QoS the first tier whose `max` holds its `--time`
+(and moves it when an update changes the time), and `gpu_partition_qos` gives one in a
+GPU partition its QoS.
 `qos_licenses` puts one license of a name on every job of the QoS it lists, for a limit
 Slurm has no other way to say: a partition QoS the GPU partitions share
 (`QOS=` on each, `MaxTRESPerUser=license/<name>=1`) then lets each person run one job of

@@ -1142,7 +1142,10 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X10 only the policy's one, others kept", t.licenses, "matlab:2,high:1")
     t = {partition = "x4", num_tasks = 8}
     check("X11 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
-    check("X11 charged for its cores", t.account, "cpu")
+    check("X11 charged to the account of the nodes it waits for", t.account, "gpu")
+    t = {partition = "cpu,x4", num_tasks = 8}
+    check("X11 a list with GPU nodes", submit(t), slurm.SUCCESS)
+    check("X11 theirs as well", t.account, "gpu")
     check("X11 the GPU partitions' QoS, no time tier", t.qos, "low")
     t = {gres = "gpu:h200:2", qos = "lab"}
     check("X12 the lab's QoS takes 2 GPUs", submit(t), slurm.SUCCESS)
@@ -1169,6 +1172,21 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     t = {time_limit = 60}
     check("X17 less time", modify(t, rec), slurm.SUCCESS)
     check("X17 the shortest tier", t.qos, "short")
+    -- Slurm lets a person move a waiting job to any account they are in.
+    for _, c in ipairs({
+        {"a GPU job to the CPU account", {account = "cpu"}, {partition = "x8", qos = "low", account = "gpu", tres_per_node = "gres/gpu:h100:8"}, "gpu"},
+        {"a CPU job to the GPU account", {account = "gpu"}, {partition = "cpu", qos = "long", account = "cpu"}, "cpu"},
+        {"to a kept account", {account = "admin"}, {partition = "x8", qos = "low", account = "gpu", tres_per_node = "gres/gpu:h100:8"}, "admin"},
+        {"a CPU job to GPU nodes", {partition = "x4", shared = 1}, {partition = "cpu", qos = "long", account = "cpu", time_limit = 60}, "gpu"},
+        {"back to CPU nodes", {partition = "cpu"}, {partition = "x4", qos = "low", account = "gpu", time_limit = 60}, "cpu"},
+        {"a kept account's to GPU nodes", {partition = "x4", shared = 1}, {partition = "cpu", qos = "long", account = "admin", time_limit = 60}, nil},
+        {"an update of neither", {time_limit = 30}, {partition = "x8", qos = "low", account = "gpu", time_limit = 60, tres_per_node = "gres/gpu:h100:8"}, nil},
+        {"from one GPU partition to another", {partition = "big,x4", shared = 1}, {partition = "x4", qos = "low", account = "gpu", time_limit = 60}, nil},
+    }) do
+        t = c[2]
+        check("X17a " .. c[1], modify(t, c[3]), slurm.SUCCESS)
+        check("X17a its account: " .. c[1], t.account, c[4])
+    end
     rec = {partition = "x8", qos = "low", tres_per_node = "gres/gpu:h100:8"}
     t = {qos = "high"}
     check("X18 moved to high", modify(t, rec), slurm.SUCCESS)

@@ -240,8 +240,8 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # or without one until taken off), and
 # interactive_gpu_qos (Lua patterns, one of which an srun/salloc GPU job's QoS must match,
 # [] = no rule), accounts ({cpu: account, gpu: account, kept: [accounts]}: the account a
-# job is charged to, gpu for one with GPUs, cpu for one without, unless it names a kept
-# one), time_qos ([{qos, max}] shortest first, the last without max: the QoS a job in
+# job is charged to, gpu on GPU nodes (CPU-only jobs there too), cpu in cpu_partitions,
+# unless it names a kept one), time_qos ([{qos, max}] shortest first, the last without max: the QoS a job in
 # cpu_partitions naming none runs on, by its --time), gpu_partition_qos (the QoS a job in
 # a GPU partition naming none runs on, "" = its account's default), qos_licenses (QoS -> license: one
 # of it on each job of that QoS, for a per-person limit that counts several QoS
