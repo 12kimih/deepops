@@ -23,7 +23,7 @@ nodes with no GPU.
 - `easy-build` -- build software with **EasyBuild**.
 - `nvidia_cuda_toolkit` -- CUDA toolkits as modules (above).
 
-Both sit on top of `lmod` and coexist. (The Spack role was retired in 2026-11.)
+Both sit on top of `lmod` and coexist.
 
 ## GPU telemetry: agent vs exporter
 
@@ -78,7 +78,7 @@ Different layers; the monitoring stack uses the exporter.
   architecture for each version: confirm `mofed_doca_version` for your adapter and OS
   on NVIDIA's DOCA downloads page, and validate on RDMA hardware, before deploying.
 - `nvidia-network-operator` -- SR-IOV, RDMA and Multus for Kubernetes pods, from NVIDIA
-  Network Operator's Helm chart (the retired `roce_backend` wired them by hand).
+  Network Operator's Helm chart.
 
 ## Time synchronization
 

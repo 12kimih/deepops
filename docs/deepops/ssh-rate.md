@@ -74,8 +74,8 @@ shows only "Connection closed". So a refusal is never silent:
 
 - the person gets a DM when it starts, and again only once no block of theirs was seen
   for 15 minutes (`slurm-usage-report --ssh`, every 5 minutes on the report's host);
-- the administrators get one line per refusal in their channel and the alert
-  `SshLoginRefused` (`SshSessionRateHigh` at the warning level, info);
+- the administrators read it in the notices' daily record (`slack_dm_log_channel`), and the
+  dashboards show the alert `SshLoginRefused` (`SshSessionRateHigh` at the warning level);
 - `usage`, `/<cluster> usage` and the bot's Home tab show the row
   "SSH 접속 빈도" (cluster_tools.rules `ssh-rate`).
 

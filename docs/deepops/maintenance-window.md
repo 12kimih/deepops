@@ -245,6 +245,7 @@ them. Run the rehearsal, then `maintenance-window.yml` again.
 | `MaintenanceWindowNotRun` | the start passed and no run began |
 | `MaintenanceWindowHeld` | a run held |
 | `MaintenanceWindowWorkNotDone` | the window is over and a work was not done |
+| `MaintenanceWindowNotLoaded` | the schedule's window is not the one its host holds |
 | `MaintenanceWindowStale` | the tool has not looked for 20 minutes |
 
 ## The announcement
