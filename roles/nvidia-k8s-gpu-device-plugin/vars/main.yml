@@ -11,7 +11,8 @@ _k8s_gpu_plugin_found: >-
 _k8s_gpu_plugin_others: >-
   {{ _k8s_gpu_plugin_found | map(attribute='name') | map('regex_replace', '^', 'helm uninstall ')
      | zip(_k8s_gpu_plugin_found | map(attribute='namespace')) | map('join', ' --namespace ')
-     | difference(['helm uninstall ' ~ k8s_gpu_plugin_release_name ~ ' --namespace ' ~ k8s_gpu_plugin_namespace]) }}
+     | difference(['helm uninstall ' ~ k8s_gpu_plugin_release_name ~ ' --namespace ' ~ k8s_gpu_plugin_namespace])
+     | sort }}
 
 # The class of the nvidia runtime roles/nvidia_container_toolkit gives containerd
 # ("a RuntimeClass needs to be defined", README, Preparing your GPU Nodes).

@@ -114,8 +114,8 @@ class OnePlugin(unittest.TestCase):
         self.assertEqual(
             self.others(ours, ("nvidia-device-plugin", "default", "nvidia-device-plugin-0.20.2"),
                         ("gpu-feature-discovery", "default", "gpu-feature-discovery-0.20.2")),
-            ["helm uninstall nvidia-device-plugin --namespace default",
-             "helm uninstall gpu-feature-discovery --namespace default"],
+            ["helm uninstall gpu-feature-discovery --namespace default",
+             "helm uninstall nvidia-device-plugin --namespace default"],
         )  # fmt: skip
 
 
