@@ -40,6 +40,12 @@ pub(super) struct Asks<'a> {
     pub(super) site: &'a Site,
 }
 
+/// The longest --time a job may ask on some of a `QoS`'s partitions; None for no limit.
+pub(super) struct Longest {
+    pub(super) partitions: Vec<String>,
+    pub(super) seconds: Option<i64>,
+}
+
 /// Limits by TRES, as Slurm lists them.
 pub(super) type Tres = IndexMap<String, Json>;
 
@@ -60,8 +66,9 @@ pub(super) struct Row {
     /// Every GPU column some `QoS` limits, this one or not.
     pub(super) gpu: Vec<(String, Quota)>,
     max_wall_seconds: Option<i64>,
-    /// The longest --time a job on it may ask.
-    pub(super) max_time_seconds: Option<i64>,
+    /// The longest --time a job on it may ask, the partitions of one figure together; one at
+    /// least.
+    pub(super) times: Vec<Longest>,
     pub(super) exempt_seconds: Option<i64>,
     pub(super) grace_seconds: Option<i64>,
     pub(super) per_user: Tres,
@@ -172,20 +179,25 @@ impl Partitions {
         !self.allowed.contains_key(EVERY) || self.allowed.len() > 1
     }
 
-    /// The longest --time of a job whose `QoS` allows so many minutes: its partitions' own where
-    /// that is shorter.
-    fn time(&self, partitions: &[String], wall: Option<i64>) -> Option<i64> {
-        let limits = || partitions.iter().filter_map(|name| self.longest.get(name));
-        if limits().any(Option::is_none) {
-            return wall;
+    /// The longest --time of a job whose `QoS` allows so many minutes, on each of these: the
+    /// partition's own where that is shorter, unless the `QoS` holds over it.
+    fn times(&self, partitions: &[String], wall: Option<i64>, over: bool) -> Vec<Longest> {
+        let wall = wall.filter(|&minutes| minutes != 0);
+        let mut found: IndexMap<Option<i64>, Vec<String>> = IndexMap::new();
+        for name in partitions {
+            let own = self.longest.get(name).copied().flatten();
+            let own = own.filter(|&minutes| minutes != 0 && !over);
+            let longest = wall.into_iter().chain(own).min();
+            found.entry(longest).or_default().push(name.clone());
         }
-        let Some(longest) = limits().flatten().copied().filter(|&time| time != 0).max() else {
-            return wall;
+        if found.is_empty() {
+            found.insert(wall, Vec::new());
+        }
+        let time = |(minutes, partitions)| Longest {
+            partitions,
+            seconds: seconds(minutes),
         };
-        Some(match wall {
-            Some(wall) if wall != 0 => wall.min(longest),
-            _ => longest,
-        })
+        found.into_iter().map(time).collect()
     }
 }
 
@@ -238,13 +250,21 @@ struct Beside<'a> {
     threads: HashMap<&'a str, i64>,
     order: &'a SiteOrder,
     preempted_by: IndexMap<&'a str, Vec<&'a str>>,
+    /// The `QoS` the person may submit against.
+    mine: &'a BTreeSet<String>,
     /// None where the jobs were not read.
     used: Option<GpusUsed>,
 }
 
 impl Beside<'_> {
+    /// Whether it is a partition's own, against which nobody submits.
+    fn own(&self, name: &str) -> bool {
+        self.partitions.assigned.contains_key(name) && !self.mine.contains(name)
+    }
+
+    /// Those people submit against, in their order.
     fn ranked<'b>(&self, names: impl Iterator<Item = &'b str>) -> Vec<String> {
-        let mut names: Vec<&str> = names.collect();
+        let mut names: Vec<&str> = names.filter(|name| !self.own(name)).collect();
         names.sort_by_cached_key(|name| self.order.qos(name));
         names.into_iter().map(str::to_owned).collect()
     }
@@ -265,11 +285,7 @@ impl Beside<'_> {
         let partitions = self.partitions.taking(name);
         let over =
             names(qos.get("flags")).any(|flag| flag.to_uppercase() == "PARTITION_TIME_LIMIT");
-        let longest = if over {
-            wall
-        } else {
-            self.partitions.time(&partitions, wall)
-        };
+        let times = self.partitions.times(&partitions, wall, over);
         let set = |value: &Json| num(value).filter(|&seconds| seconds != 0);
         let threads = partitions
             .iter()
@@ -288,7 +304,7 @@ impl Beside<'_> {
             mine,
             gpu: types.iter().map(quota).collect(),
             max_wall_seconds: seconds(wall),
-            max_time_seconds: seconds(longest),
+            times,
             exempt_seconds: set(qos.dig(&["preempt", "exempt_time"])),
             grace_seconds: set(limits.get("grace_time")),
             per_user: listed(limits.dig(&["max", "tres", "per", "user"])),
@@ -332,6 +348,7 @@ impl Model {
             threads: replies.nodes.map(partition_threads).unwrap_or_default(),
             order: &order,
             preempted_by,
+            mine: &granted.mine,
             used: replies.jobs.map(gpu_used),
         };
         let mut partition_qos = IndexMap::new();
@@ -427,6 +444,15 @@ fn tres_json(tres: &Tres) -> Json {
     Json::Map(pairs.collect::<Map>())
 }
 
+impl Longest {
+    fn to_json(&self) -> Json {
+        object([
+            ("partitions", self.partitions.clone().into()),
+            ("seconds", self.seconds.into()),
+        ])
+    }
+}
+
 impl Own {
     fn to_json(&self) -> Json {
         object([
@@ -454,7 +480,10 @@ impl Row {
             ("mine", self.mine.into()),
             ("gpu", Json::Map(self.gpu.iter().map(quota).collect())),
             ("max_wall_seconds", self.max_wall_seconds.into()),
-            ("max_time_seconds", self.max_time_seconds.into()),
+            (
+                "times",
+                Json::List(self.times.iter().map(Longest::to_json).collect()),
+            ),
             ("exempt_seconds", self.exempt_seconds.into()),
             ("grace_seconds", self.grace_seconds.into()),
             (

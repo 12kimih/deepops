@@ -22,8 +22,10 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
     let rows = &model.rows;
     let exempt = rows.iter().any(|row| row.exempt_seconds.is_some());
     let grace = rows.iter().any(|row| row.grace_seconds.is_some());
+    // Where the time differs by partition, each line says whose it is.
+    let partitions = model.partitions_shown || rows.iter().any(|row| row.times.len() > 1);
     let mut columns = vec![Column::left("NAME").capped(NAME_MOST)];
-    if model.partitions_shown {
+    if partitions {
         columns.push(Column::left("PARTITIONS").wrapping());
     }
     columns.extend([
@@ -63,17 +65,19 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
             Style::In(base)
         };
         let mut cells: Vec<Cell> = vec![vec![(row.name.clone(), name)]];
-        if model.partitions_shown {
-            cells.push(plain(
-                row.partitions.as_deref().unwrap_or_default().join(","),
-            ));
+        let Some((first, others)) = row.times.split_first() else {
+            continue;
+        };
+        if partitions {
+            cells.push(plain(first.partitions.join(",")));
         }
         cells.push(plain(row.priority.to_string()));
         cells.push(plain(row.preempts.join(",")));
         cells.push(plain(row.preempted_by.join(",")));
         let quotas = row.gpu.iter().zip(&figures);
         cells.extend(quotas.map(|((_, quota), &wide)| quota.cell(theme, bar, wide)));
-        cells.push(time(row.max_time_seconds));
+        let at = cells.len();
+        cells.push(time(first.seconds));
         if exempt {
             cells.push(time(row.exempt_seconds));
         }
@@ -88,6 +92,12 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
                 ..Frame::default()
             },
         );
+        for longest in others {
+            let mut cells = vec![Vec::new(), plain(longest.partitions.join(","))];
+            cells.resize(at, Vec::new());
+            cells.push(time(longest.seconds));
+            grid.row(cells);
+        }
     }
     grid
 }

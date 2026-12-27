@@ -7,7 +7,8 @@ use crate::theme::Piece;
 
 impl Grid<'_> {
     /// The rows as records, for a width no table fits: each row's first cell, then a line for
-    /// each other column with a value, its header (under its group's label) before it.
+    /// each other column with a value, its header (under its group's label) before it. A row
+    /// whose first cell is empty goes on with the record above.
     pub(super) fn records(&self, title: &str, tally: &[Piece]) -> String {
         let (theme, cols) = (self.theme, self.theme.cols);
         let key = |(c, column): (usize, &Column)| {
@@ -49,6 +50,7 @@ impl Grid<'_> {
             let (spaces, body) = (indented(&cell_text(first)).0, cell_text(first));
             let lead = width(&frame.prefix) + spaces;
             let heads: Vec<Cell> = match first.as_slice() {
+                _ if ct_text::text::strip(&body).is_empty() => Vec::new(),
                 [(_, style)] => {
                     let room = cols.saturating_sub(2 + lead).max(WRAP_MIN);
                     let lines = wrap(indented(&body).1, room);

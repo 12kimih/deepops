@@ -102,14 +102,14 @@ Facts:
             blocks.py partitions:table)
   qos       the QoS people's jobs run on (the accounting file's, in slurm_qos_shown, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
-            partitions, tier (1 the lowest priority), preempt, max_wall_seconds,
+            partitions, tier (1 the lowest priority), preempt, times (the longest --time by
+            partition: [{partitions, seconds (None: no limit)}], those of one figure together),
             max_cpus_per_person, own (granted to people one by one, on no account),
             shares_license ([] or the QoS whose jobs count against one license with it),
             running_per_person (that license's limit a person), by_time (where the
             submit policy's time_qos picks it: {max_seconds (None: open), first}),
-            gpu_default (the submit policy's gpu_partition_qos), and where jobs with and
-            without GPUs share it (time_qos names a QoS a partition with GPUs takes):
-            max_gpu_seconds (the longest time those partitions give it, None elsewhere)
+            gpu_default (the submit policy's gpu_partition_qos), shared (jobs with and
+            without GPUs both run on it: time_qos names a QoS a partition with GPUs takes)
             and cpus_of_cpu_jobs (max_cpus_per_person counts CPU-only jobs alone, the
             policy's cpu_job_license)} (blocks.py qos:table);
             a site's own guard rules may keep it private, as the partitions
@@ -174,7 +174,13 @@ from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, pools, ssh_rate, submit_holds  # noqa: E402
 import sizes  # noqa: E402  (plugins/module_utils)
-from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm, vocab  # noqa: E402
+from cluster_tools import (  # noqa: E402
+    cli as tools_cli,
+    qos as cluster_qos,
+    site as cluster_site,
+    slurm as cluster_slurm,
+    vocab,
+)
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
@@ -290,14 +296,14 @@ PUBLIC = {
         "partitions",
         "tier",
         "preempt",
-        "max_wall_seconds",
+        "times",
         "max_cpus_per_person",
         "own",
         "shares_license",
         "running_per_person",
         "by_time",
         "gpu_default",
-        "max_gpu_seconds",
+        "shared",
         "cpus_of_cpu_jobs",
     },  # each
     "chat": {"channels", "admin_group", "kept"},
@@ -1611,16 +1617,14 @@ def qos_table(config, parts, policy):
         for key, n in ((q or {}).get("max_tres_per_user") or {}).items():
             if str(key).startswith("license/"):
                 caps[str(key)[len("license/") :]] = int(n)
-    limit = {p["name"]: p["max_time_seconds"] for p in parts if p["gpus"]}
+    limit = {p["name"]: p["max_time_seconds"] for p in parts}
+    with_gpus = {p["name"] for p in parts if p["gpus"]}
     out = []
     for name in shown:
         q = every[name] or {}
         lic = licenses.get(name)
         wall = accounting.seconds(q["max_wall"]) if q.get("max_wall") else None
-        on_gpus = [
-            min(filter(None, (limit[p], wall)), default=None) for p in allowed.get(name, []) if p in limit
-        ]
-        shared = name in limits and bool(on_gpus)
+        flags = {str(flag).lower() for flag in _names_of(q.get("flags"))}
         # A limit on the license of a job's CPUs (cpu_job_license) is one on CPUs.
         most = q.get("max_tres_per_user") or {}
         cpus = most.get("cpu", most.get(f"license/{policy.get('cpu_job_license')}"))
@@ -1629,8 +1633,8 @@ def qos_table(config, parts, policy):
             "partitions": allowed.get(name, []),
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
             "preempt": sorted((n for n in _names_of(accounting.preempts(every, name)) if n in shown), key=shown.index),
-            "max_wall_seconds": wall,
-            "max_gpu_seconds": max((n or 0 for n in on_gpus), default=0) or None if shared else None,
+            "times": cluster_qos.times(allowed.get(name, []), limit, wall, "partitiontimelimit" in flags),
+            "shared": name in limits and not with_gpus.isdisjoint(allowed.get(name, [])),
             "cpus_of_cpu_jobs": cpus is not None and "cpu" not in most,
             "max_cpus_per_person": int(cpus) if cpus is not None else None,
             "own": name not in listed,

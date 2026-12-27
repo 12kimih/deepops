@@ -586,7 +586,7 @@ class Grid:
     header, WRAP_MIN columns or its longest word (up to WORD_MAX), the one narrowed
     first that adds the fewest lines. A table too wide even so, or whose rows would wrap
     to more than TALL lines on average, shows each row as a record instead: its first cell, then a line for each other
-    column's header and value. So no table runs past the width, however narrow.
+    column's header and value; a row whose first cell is empty goes on with the record above. So no table runs past the width, however narrow.
     GROUPS, [(label, first column, last column)], puts a line above the headers naming
     each run of columns that share a meaning (── A10 ── over its HIGH and LOW), so the
     headers below stay short words; a group is never narrower than its label.
@@ -805,7 +805,7 @@ class Grid:
             lead = width(prefix) + spaces
             room = max(self.WRAP_MIN, cols - 2 - lead)
             heads = [" " * spaces + h for h in wrap(first.lstrip(), room)] if len(cells[0]) == 1 else [first]
-            for i, h in enumerate(heads):
+            for i, h in enumerate(heads if first.strip() else ()):
                 body = (
                     t.paint(cells[0][0][1], h)
                     if len(cells[0]) == 1

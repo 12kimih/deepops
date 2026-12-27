@@ -297,14 +297,15 @@ class Slurm(unittest.TestCase):
             (config / "files/slurm").mkdir(parents=True)
             (config / "files/slurm/slurm.conf").write_text(
                 "ClusterName=c\nPreemptType=preempt/qos\nNodeName=n1 CPUs=4\n"
-                "PartitionName=p Nodes=n1 AllowQos=fast,slow QOS=shape\n"
-                "PartitionName=q Nodes=n1 AllowQos=slow,lab\n"
+                "PartitionName=p Nodes=n1 AllowQos=fast,slow,over QOS=shape MaxTime=30-0\n"
+                "PartitionName=q Nodes=n1 AllowQos=slow,lab,over MaxTime=1-0\n"
             )
             (config / "files/accounting.yml").write_text(
                 "qos:\n"
                 "  fast: {priority: 200, preempt: [slow], max_wall: 1-00:00:00, max_tres_per_user: {cpu: 8}}\n"
                 "  slow: {priority: 100}\n"
                 "  lab: {priority: 200, max_wall: 7-00:00:00}\n"
+                "  over: {priority: 300, max_wall: 60-00:00:00, flags: [PartitionTimeLimit]}\n"
                 "  shape: {max_tres_per_user: {license/fast: 1}}\n"
                 "  diag: {priority: 100}\n"
                 "accounts:\n"
@@ -317,15 +318,18 @@ class Slurm(unittest.TestCase):
             }
             got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})}
         self.assertEqual(
-            list(got), ["slow", "fast", "lab"], "by priority, the lowest first, then as the file lists them"
+            list(got),
+            ["slow", "fast", "lab", "over"],
+            "by priority, the lowest first, then as the file lists them",
         )
         self.assertEqual(
-            {n: (q["partitions"], q["tier"], q["preempt"], q["max_wall_seconds"], q["max_cpus_per_person"], q["own"])
+            {n: (q["partitions"], q["tier"], q["preempt"], [(t["partitions"], t["seconds"]) for t in q["times"]], q["max_cpus_per_person"], q["own"])
              for n, q in got.items()},
             {
-                "fast": (["p"], 2, ["slow"], 86400, 8, False),
-                "slow": (["p", "q"], 1, [], None, None, False),
-                "lab": (["q"], 2, [], 604800, None, True),
+                "fast": (["p"], 2, ["slow"], [(["p"], 86400)], 8, False),
+                "slow": (["p", "q"], 1, [], [(["p"], 30 * 86400), (["q"], 86400)], None, False),
+                "lab": (["q"], 2, [], [(["q"], 86400)], None, True),
+                "over": (["p", "q"], 3, [], [(["p", "q"], 60 * 86400)], None, True),
             },
         )  # fmt: skip
         self.assertEqual(
@@ -334,7 +338,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual((got["slow"]["shares_license"], got["slow"]["running_per_person"]), ([], None))
         self.assertEqual(
             [got[n]["by_time"] for n in got],
-            [{"max_seconds": None, "first": False}, {"max_seconds": 86400, "first": True}, None],
+            [{"max_seconds": None, "first": False}, {"max_seconds": 86400, "first": True}, None, None],
         )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 

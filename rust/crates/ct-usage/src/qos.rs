@@ -40,8 +40,9 @@ Reading the table:
   Under PrivateData=jobs only your own jobs are visible, so usage reads low.
   The any column is a quota on GPUs of every type together (gres/gpu=N).
   A limit of 0 is not a full quota: that QoS may not use that GPU type at all.
-  MAX WALL is the longest --time a job on it may ask: its MaxWall, or its partitions'
-  MaxTime where shorter, unless the QoS holds over them (PartitionTimeLimit).
+  MAX WALL is the longest --time a job on it may ask: its MaxWall, or the partition's
+  MaxTime where shorter, unless the QoS holds over it (PartitionTimeLimit). Partitions
+  that differ in it have a line each, those with the same figure together.
   EXEMPT is how long a job runs before it may be preempted; GRACE how long a
   preempted job has, after its signal, to stop before Slurm stops it.
   A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",

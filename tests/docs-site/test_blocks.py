@@ -970,19 +970,19 @@ class FromTheData(unittest.TestCase):
         """2026-12-14: a page typed its QoS by hand; the table comes from the accounting
         file, how a job gets each from the submit policy."""
         rows = [
-            {"name": "fast", "partitions": ["p"], "tier": 2, "preempt": ["slow"], "max_wall_seconds": 86400,
+            {"name": "fast", "partitions": ["p"], "tier": 2, "preempt": ["slow"], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": 1024, "own": False, "shares_license": [], "running_per_person": None,
              "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
-            {"name": "slow", "partitions": ["p"], "tier": 1, "preempt": [], "max_wall_seconds": None,
+            {"name": "slow", "partitions": ["p"], "tier": 1, "preempt": [], "times": [{"partitions": ["p"], "seconds": None}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
              "by_time": {"max_seconds": None, "first": False}, "gpu_default": False},
-            {"name": "gpu", "partitions": ["g"], "tier": 1, "preempt": [], "max_wall_seconds": 86400,
+            {"name": "gpu", "partitions": ["g"], "tier": 1, "preempt": [], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
              "by_time": None, "gpu_default": True},
-            {"name": "top", "partitions": ["g"], "tier": 2, "preempt": ["gpu"], "max_wall_seconds": 86400,
+            {"name": "top", "partitions": ["g"], "tier": 2, "preempt": ["gpu"], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": ["top", "lab"], "running_per_person": 1,
              "by_time": None, "gpu_default": False},
-            {"name": "lab", "partitions": ["g"], "tier": 2, "preempt": [], "max_wall_seconds": 604800,
+            {"name": "lab", "partitions": ["g"], "tier": 2, "preempt": [], "times": [{"partitions": ["g"], "seconds": 604800}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": True, "shares_license": ["top", "lab"], "running_per_person": 1,
              "by_time": None, "gpu_default": False},
         ]  # fmt: skip
@@ -993,7 +993,7 @@ class FromTheData(unittest.TestCase):
                 "| QoS | 파티션 | 단계 | 선점하는 QoS | 최대 실행 시간 | 사용자당 CPU | 사용자당 동시 실행 잡 | 대상 잡 |",
                 "|---|---|---|---|---|---|---|---|",
                 "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함) |",
-                "| `slow` | `p` | 1 | 없음 | 파티션 한도 | - | - | `--time`이 하루보다 긴 CPU 잡 |",
+                "| `slow` | `p` | 1 | 없음 | 제한 없음 | - | - | `--time`이 하루보다 긴 CPU 잡 |",
                 "| `gpu` | `g` | 1 | 없음 | 하루 | - | - | GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
                 "| `top` | `g` | 2 | `gpu` | 하루 | - | `top`, `lab` 합산 1개 | `--qos=top` 옵션을 지정한 잡 |",
                 "| `lab` | `g` | 2 | 없음 | 7일 | - | `top`, `lab` 합산 1개 | `--qos=lab` 옵션을 지정한 잡 (승인받은 사용자만) |",
@@ -1003,21 +1003,27 @@ class FromTheData(unittest.TestCase):
             blocks.body(dict(self.data(), qos=[]), "qos:table")
 
     def test_the_qos_table_says_what_a_qos_of_both_kinds_of_jobs_gives_each(self):
-        base = {"preempt": [], "own": False, "cpus_of_cpu_jobs": True, "partitions": ["p", "g"]}
+        base = {
+            "preempt": [],
+            "own": False,
+            "cpus_of_cpu_jobs": True,
+            "partitions": ["p", "g", "h"],
+            "shared": True,
+        }
         rows = [
-            {**base, "name": "low", "tier": 1, "max_wall_seconds": 30 * 86400, "max_gpu_seconds": 86400,
+            {**base, "name": "low", "tier": 1, "times": [{"partitions": ["p"], "seconds": 30 * 86400}, {"partitions": ["g", "h"], "seconds": 86400}],
              "max_cpus_per_person": 1024, "shares_license": [], "running_per_person": None,
              "by_time": {"max_seconds": None, "first": False}, "gpu_default": True},
-            {**base, "name": "high", "tier": 2, "max_wall_seconds": 86400, "max_gpu_seconds": 86400,
+            {**base, "name": "high", "tier": 2, "times": [{"partitions": ["p", "g", "h"], "seconds": 86400}],
              "max_cpus_per_person": 256, "shares_license": ["high"], "running_per_person": 1,
              "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
         ]  # fmt: skip
         self.assertEqual(
             blocks.body(dict(self.data(), qos=rows), "qos:table").splitlines()[2:],
             [
-                "| `low` | `p`, `g` | 1 | 없음 | CPU 잡 30일, GPU 잡 하루 | 1,024개 (CPU 잡만 집계) | - | "
+                "| `low` | `p`, `g`, `h` | 1 | 없음 | `p`: 30일<br>`g`, `h`: 하루 | 1,024개 (CPU 잡만 집계) | - | "
                 "`--time`이 하루보다 긴 CPU 잡, GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
-                "| `high` | `p`, `g` | 2 | 없음 | 하루 | 256개 (CPU 잡만 집계) | 1개 (GPU 잡만 집계) | "
+                "| `high` | `p`, `g`, `h` | 2 | 없음 | 하루 | 256개 (CPU 잡만 집계) | 1개 (GPU 잡만 집계) | "
                 "`--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함), `--qos=high` 옵션을 지정한 GPU 잡 |",
             ],
         )

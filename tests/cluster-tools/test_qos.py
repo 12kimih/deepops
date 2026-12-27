@@ -171,7 +171,7 @@ class TieredTests(unittest.TestCase):
             _qos("short", 30, ["long"], wall=1440, per_user=[("cpu", "", 256)]),
             _qos("long", 10, wall=43200),
             _qos("low", 10, wall=1440),
-            _qos("high", 20, ["low"], wall=1440),
+            _qos("high", 20, ["low", "gpuq"], wall=1440),
             _qos("lab", 20, wall=10080, flags=["PARTITION_TIME_LIMIT"]),
             _qos("gpuq", 0, per_user=[("license", "high", 1)]),
         ]}  # fmt: skip
@@ -210,11 +210,53 @@ class TieredTests(unittest.TestCase):
             m["partition_qos"]["gpuq"], {"partitions": ["big", "small"], "per_user": {"license/high": 1}}
         )
 
-    def test_the_longest_time_is_the_partitions_unless_the_qos_holds_over_it(self):
+    def test_the_partitions_own_qos_is_in_no_list_of_the_others(self):
+        """`urgent` named the partitions' QoS among what it preempts: no job runs on that."""
         rows = {r["name"]: r for r in self.model()["qos"]}
-        self.assertEqual(rows["low"]["max_time_seconds"], 86400)
-        self.assertEqual(rows["lab"]["max_time_seconds"], 7 * 86400)
-        self.assertEqual(rows["long"]["max_time_seconds"], 30 * 86400)
+        self.assertEqual(rows["high"]["preempts"], ["low"])
+
+    def test_the_longest_time_is_the_partitions_unless_the_qos_holds_over_it(self):
+        rows = {r["name"]: r["times"] for r in self.model()["qos"]}
+        self.assertEqual(rows["low"], [{"partitions": ["big", "small"], "seconds": 86400}])
+        self.assertEqual(rows["lab"], [{"partitions": ["small"], "seconds": 7 * 86400}])
+        self.assertEqual(rows["long"], [{"partitions": ["cpu"], "seconds": 30 * 86400}])
+
+    def test_the_longest_time_by_partition_where_it_differs(self):
+        """A QoS of 30 days read so on the GPU partitions too, which end a job after one."""
+        month, day = 30 * 86400, 86400
+        times = {"cpu": month, "a": day, "b": day, "open": None, "zero": 0}
+        self.assertEqual(
+            qos.times(["cpu", "a", "b"], times, month, False),
+            [{"partitions": ["cpu"], "seconds": 30 * 86400}, {"partitions": ["a", "b"], "seconds": 86400}],
+        )
+        self.assertEqual(qos.times(["a", "cpu", "b"], times, month, True),
+                         [{"partitions": ["a", "cpu", "b"], "seconds": 30 * 86400}])  # fmt: skip
+        self.assertEqual(
+            qos.times(["open", "a", "zero"], times, None, False),
+            [{"partitions": ["open", "zero"], "seconds": None}, {"partitions": ["a"], "seconds": 86400}],
+        )
+        self.assertEqual(qos.times([], {}, 3600, False), [{"partitions": [], "seconds": 3600}])
+        self.assertEqual(qos.times([], {}, None, False), [{"partitions": [], "seconds": None}])
+
+    def test_each_figure_stands_beside_its_partitions(self):
+        m = self.model()
+        low = next(r for r in m["qos"] if r["name"] == "low")
+        low["times"] = [
+            {"partitions": ["big"], "seconds": 30 * 86400},
+            {"partitions": ["small"], "seconds": 86400},
+        ]
+        m["partitions_shown"] = False  # said all the same: a figure needs its partitions
+        text = ANSI.sub("", qos.show(render.Theme(color=False, cols=200), m)).splitlines()
+        at = next(i for i, line in enumerate(text) if " low " in line)
+        self.assertRegex(text[at], r"low +big +10 .* 30-00:00:00$")
+        self.assertEqual(text[at + 1].split(), ["small", "1-00:00:00"])
+        self.assertEqual(text[at].index("big"), text[at + 1].index("small"))
+        narrow = ANSI.sub("", qos.show(render.Theme(color=False, cols=30), m)).splitlines()
+        at = next(i for i, line in enumerate(narrow) if line.strip() == "low" or line.endswith(" low"))
+        record = narrow[at + 1 : at + 8]
+        self.assertEqual([x.split()[-1] for x in record if "PARTITIONS" in x or "MAX WALL" in x],
+                         ["big", "30-00:00:00", "small", "1-00:00:00"])  # fmt: skip
+        self.assertNotIn("", record)
 
     def test_under_the_table_only_the_limits_per_person(self):
         """What a job gets when it names none, the license and the GPUs a node gives are told

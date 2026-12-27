@@ -47,7 +47,8 @@ Generators:
                   CPUs (hardware threads, as Slurm counts them), memory and GPUs, the
                   most one of its nodes declares
   qos:table       the QoS people's jobs run on (site.json qos) as a table: each one's
-                  partitions, priority tier, the QoS it preempts, time limit, the CPUs a
+                  partitions, priority tier, the QoS it preempts, time limit (a line for each group
+                  of partitions where they differ in it), the CPUs a
                   person may hold, how a job gets it (by its time limit, as the GPU
                   partitions' default, else named with --qos) and the jobs a person may
                   run at once where a license caps it
@@ -356,13 +357,22 @@ def _qos_how(q, longest):
             " (`--time`을 지정하지 않은 잡 포함)" if step["first"] else ""
         )
     if step:
-        if q.get("max_gpu_seconds"):
+        if q["shared"]:
             named = f"`--qos={q['name']}` 옵션을 지정한 GPU 잡"
             said += ", " + (_qos_how({**q, "by_time": None}, longest) if q["gpu_default"] else named)
         return said
     if q["gpu_default"]:
         return "GPU 파티션에서 `--qos`를 지정하지 않은 잡"
     return f"`--qos={q['name']}` 옵션을 지정한 잡" + (" (승인받은 사용자만)" if q["own"] else "")
+
+
+def _longest(times):
+    """A QoS's longest --time (site.json qos times): one figure, or a line for each group of
+    partitions that has its own."""
+    said = [_span(t["seconds"]) if t["seconds"] else "제한 없음" for t in times]
+    if len(times) == 1:
+        return said[0]
+    return "<br>".join(f"{', '.join(f'`{p}`' for p in t['partitions'])}: {s}" for t, s in zip(times, said))
 
 
 def qos_table(data):
@@ -386,13 +396,10 @@ def qos_table(data):
             ", ".join(f"`{p}`" for p in r["partitions"]) or "-",
             str(r["tier"]),
             ", ".join(f"`{p}`" for p in r["preempt"]) or "없음",
-            _span(r["max_wall_seconds"]) if r["max_wall_seconds"] else "파티션 한도",
+            _longest(r["times"]),
         ]
-        shared = r.get("max_gpu_seconds")  # jobs with and without GPUs both run on it
-        if shared and shared != r["max_wall_seconds"]:
-            cells[-1] = f"CPU 잡 {cells[-1]}, GPU 잡 {_span(shared)}"
         if cpus:
-            only = " (CPU 잡만 집계)" if shared and r.get("cpus_of_cpu_jobs") else ""
+            only = " (CPU 잡만 집계)" if r["shared"] and r["cpus_of_cpu_jobs"] else ""
             cells.append(
                 f"{r['max_cpus_per_person']:,}개{only}" if r["max_cpus_per_person"] is not None else "-"
             )
@@ -406,7 +413,7 @@ def qos_table(data):
                     if len(group) < 2
                     else f"{', '.join(f'`{g}`' for g in group)} 합산 {n}개"
                 )
-                + (" (GPU 잡만 집계)" if n and shared else "")
+                + (" (GPU 잡만 집계)" if n and r["shared"] else "")
             )
         cells.append(_qos_how(r, longest))
         lines.append("| " + " | ".join(cells) + " |")
