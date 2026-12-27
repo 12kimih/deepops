@@ -6,10 +6,6 @@
   environment:
     ANSIBLE_UNSAFE_WRITES: "1"
   tasks:
-    - name: Stop here on Ubuntu
-      ansible.builtin.meta: end_host
-      when: ansible_facts.os_family != 'RedHat'
-
     - name: Read the nodes Warewulf knows
       ansible.builtin.command:
         argv: [wwctl, node, list, --yaml]

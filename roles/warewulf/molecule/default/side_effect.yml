@@ -12,10 +12,6 @@
     _logins: "/var/lib/warewulf/chroots/{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}-logins"
     _other: "{{ 'rocky-10' if ansible_facts.distribution_major_version == '9' else 'rocky-9' }}"
   tasks:
-    - name: Stop here on Ubuntu
-      ansible.builtin.meta: end_host
-      when: ansible_facts.os_family != 'RedHat'
-
     - name: Give each node its address on the server's network
       ansible.builtin.include_tasks: addresses.yml
 

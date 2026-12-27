@@ -4,8 +4,6 @@
 # site overlays, each node set's image (the nodes', the login's) imported by digest and
 # built, the services configured, a host-based login on a node; then the nodes move to
 # the other release's image (side_effect.yml), and absent.
-# On Ubuntu, where Warewulf publishes no package, present is refused and absent changes
-# nothing.
 provisioner:
   inventory:
     hosts:

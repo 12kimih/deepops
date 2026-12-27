@@ -1,7 +1,7 @@
 ---
 # The NIS master (roles/nis_server): Ubuntu's ypserv 4.2 and yp-tools, unpinned. Written
 # on 2026-12-26 for Ubuntu 24.04 and 26.04, whose packages are the same releases rebuilt.
-# The RHEL family has no NIS since its release 9, so the role stays pending there.
+# The RHEL family has no NIS since its release 9, so the role is not offered there.
 upstreams:
   - name: ypserv
     pin: roles/platforms/vars/main.yml#deepops_platforms

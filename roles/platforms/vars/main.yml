@@ -12,7 +12,8 @@
 #              yet ported to it, or `all` while none is. A role leaves the list once it
 #              installs there as its upstream documents for that platform say (its
 #              conformance/ record) and its scenarios pass there (package_repos, no
-#              managed role, is listed for its scenarios). Each managed role
+#              managed role, is listed for its scenarios); a comment beside one says what
+#              a host must have before that can be shown. Each managed role
 #              depends on this role first (tasks/main.yml): one still pending stops the
 #              play on that platform before it changes the host.
 #   not_offered  the managed roles that will never be ported to it, each with why: what
@@ -27,10 +28,15 @@ deepops_platforms:
     pending:
       - fs_usage
       - miniforge
-      - openhpc_software
-      - package_mirror
-      - storage_scale_client
-      - storage_scale_filesets
+      - storage_scale_client  # needs IBM's licensed .deb packages (its record)
+      - storage_scale_filesets  # needs a Storage Scale cluster
+    not_offered:
+      openhpc_software: >-
+        OpenHPC publishes no packages for Ubuntu
+      package_mirror: >-
+        it mirrors dnf repositories, which no Ubuntu host reads
+      warewulf: >-
+        Warewulf publishes its packages for Enterprise Linux and SUSE, none for Ubuntu
   ubuntu-26.04:
     name: Ubuntu 26.04
     facts: {distribution: Ubuntu, distribution_version: "26.04"}
@@ -58,29 +64,34 @@ deepops_platforms:
       - nis_server
       - node_recovery
       - nvidia-dcgm-exporter
-      - nvidia-dgx
-      - nvidia-dgx-firmware
+      - nvidia-dgx  # needs a DGX
+      - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
       - nvidia-k8s-gpu-feature-discovery
-      - nvidia-mig-manager
+      - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia-network-operator
       - nvidia_cuda
       - nvidia_cuda_toolkit
       - nvidia_hpc_sdk
-      - openhpc_software
       - openmpi
-      - package_mirror
       - prometheus-ipmi-exporter
-      - raid_metrics
-      - raid_policy
+      - raid_metrics  # needs a controller and Broadcom's storcli
+      - raid_policy  # needs a controller and Broadcom's storcli
       - runai
       - scratch_space
-      - storage_scale_client
-      - storage_scale_filesets
+      - storage_scale_client  # needs IBM's licensed .deb packages (its record)
+      - storage_scale_filesets  # needs a Storage Scale cluster
       - thanos
-      - tigervnc
-      - warewulf
+    not_offered:
+      openhpc_software: >-
+        OpenHPC publishes no packages for Ubuntu
+      package_mirror: >-
+        it mirrors dnf repositories, which no Ubuntu host reads
+      tigervnc: >-
+        TigerVNC publishes no package for Ubuntu 26.04, whose GNOME has no X11 session to serve
+      warewulf: >-
+        Warewulf publishes its packages for Enterprise Linux and SUSE, none for Ubuntu
   rocky-9:
     name: Rocky Linux 9
     facts: {distribution: Rocky, distribution_major_version: "9"}
@@ -89,20 +100,18 @@ deepops_platforms:
       - easy-build
       - home_links
       - k8s-internal-container-registry
-      - maas-controller
       - move-home-dirs
       - netapp-trident
-      - netplan
       - nfs-client-provisioner
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
-      - nvidia-dgx
-      - nvidia-dgx-firmware
+      - nvidia-dgx  # needs a DGX
+      - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
       - nvidia-k8s-gpu-feature-discovery
-      - nvidia-mig-manager
+      - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia_cuda
       - nvidia_hpc_sdk
       - openmpi
@@ -111,6 +120,10 @@ deepops_platforms:
       - shared_space
       - tigervnc
     not_offered:
+      maas-controller: >-
+        MAAS asks for an Ubuntu LTS release, and its packages are Ubuntu's
+      netplan: >-
+        NetworkManager keeps the network of Rocky Linux, in profiles of its own; netplan is Ubuntu's
       nis_client: >-
         Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
       nis_server: >-
@@ -133,35 +146,37 @@ deepops_platforms:
       - home_links
       - ingress_policy
       - k8s-internal-container-registry
-      - maas-controller
       - miniforge
       - move-home-dirs
       - nat_gateway
       - netapp-trident
-      - netplan
       - nfs-client-provisioner
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
       - node_recovery
-      - nvidia-dgx
-      - nvidia-dgx-firmware
+      - nvidia-dgx  # needs a DGX
+      - nvidia-dgx-firmware  # needs a DGX
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
       - nvidia-k8s-gpu-feature-discovery
-      - nvidia-mig-manager
+      - nvidia-mig-manager  # needs a GPU MIG divides
       - nvidia_cuda
       - nvidia_hpc_sdk
       - openhpc_software
       - openmpi
       - package_mirror
-      - raid_metrics
-      - raid_policy
+      - raid_metrics  # needs a controller and Broadcom's storcli
+      - raid_policy  # needs a controller and Broadcom's storcli
       - rolling_updates
       - runai
       - shared_data_watch
       - shared_space
     not_offered:
+      maas-controller: >-
+        MAAS asks for an Ubuntu LTS release, and its packages are Ubuntu's
+      netplan: >-
+        NetworkManager keeps the network of Rocky Linux, in profiles of its own; netplan is Ubuntu's
       nis_client: >-
         Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
       nis_server: >-

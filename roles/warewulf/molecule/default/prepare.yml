@@ -23,14 +23,12 @@
         system: true
         create_home: false
         shell: /sbin/nologin
-      when: ansible_facts.os_family == 'RedHat'
 
     - name: Install the package fingerprint's command
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../../../os_updates/files/os-updates-metrics"
         dest: /usr/local/sbin/os-updates-metrics
         mode: "0755"
-      when: ansible_facts.os_family == 'RedHat'
 
     - name: Make a user of the server's
       ansible.builtin.user:
@@ -43,4 +41,4 @@
         name: ssh_keys
         gid: 970
         system: true
-      when: ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9'
+      when: ansible_facts.distribution_major_version == '9'

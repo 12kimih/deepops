@@ -2,7 +2,7 @@
 # The package mirror (roles/package_mirror): dnf's reposync fetches each repository and
 # createrepo_c brings its metadata to what was fetched, both the distribution's packages.
 # Read on 2026-12-26 for Rocky Linux 9 and 10, whose dnf 4 it runs on. What it mirrors are
-# dnf repositories, which no Ubuntu host reads: the role stays pending there.
+# dnf repositories, which no Ubuntu host reads: the role is not offered there.
 upstreams:
   - name: dnf reposync and createrepo_c (Rocky Linux packages)
     pin: roles/platforms/vars/main.yml#deepops_platforms
