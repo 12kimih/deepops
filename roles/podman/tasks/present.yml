@@ -146,6 +146,30 @@
     mode: "0755"
   tags: [people]
 
+# containers-storage.conf(5): "When changing the graphroot location on an SELINUX system,
+# ensure the labeling matches the default locations labels" (a plain `podman run`
+# worked without on Rocky Linux 9.9 and 10.3). The man page's equivalence record (semanage
+# fcontext -a -e) is for one person's directory; these say the same for each below the
+# root, with the types container-selinux gives /var/lib/containers/storage.
+- name: Label people's storage as podman's own (SELinux)
+  when: deepops_selinux | bool
+  tags: [people]
+  block:
+    - name: Install what sets SELinux file contexts
+      repo_package:
+        name: "{{ deepops_selinux_packages }}"
+        state: present
+
+    - name: Set the labels of people's storage
+      community.general.sefcontext:
+        target: "{{ podman_storage_root }}{{ item.below }}"
+        setype: "{{ item.type }}"
+        state: present
+      loop: "{{ _podman_storage_contexts }}"
+      loop_control:
+        label: "{{ item.below }}"
+      register: podman_storage_contexts
+
 # Every account, from every source the host takes them from (the directory too): podman
 # names a person's storage by their UID here (people_here).
 - name: Read the accounts here
@@ -171,6 +195,13 @@
     argv: [systemd-tmpfiles, --create, "{{ _podman_tmpfiles_file }}"]
   changed_when: false
   when: not deepops_containerized | bool
+  tags: [people]
+
+# Once, when the rules above are new: a store of images is hundreds of thousands of files.
+- name: Put the labels on the storage there is
+  change_command:
+    argv: [restorecon, -R, "{{ podman_storage_root }}"]
+  when: podman_storage_contexts is changed
   tags: [people]
 
 # A job's XDG_RUNTIME_DIR now comes from Slurm's task prolog (roles/slurm,

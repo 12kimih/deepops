@@ -346,7 +346,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | people | shadow (Ubuntu's passwd package) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
 | podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
-| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
+| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements |  |
 | prometheus | Prometheus | `v3.17.0` | 10 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |

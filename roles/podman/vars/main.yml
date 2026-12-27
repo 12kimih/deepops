@@ -51,3 +51,10 @@ podman_items: >-
 # The tmpfiles.d file that keeps each user's storage directory; not podman.conf, whose name
 # would put the package's own /usr/lib/tmpfiles.d/podman.conf out of use.
 _podman_tmpfiles_file: /etc/tmpfiles.d/podman-storage.conf
+# The SELinux types below podman_storage_root, as container-selinux has them below
+# /var/lib/containers/storage (container.fc): a directory a person, its layers read-only
+# to containers, its volumes theirs.
+_podman_storage_contexts:
+  - {below: '(/.*)?', type: container_var_lib_t}
+  - {below: '/[^/]+/(artifacts|overlay(-containers|-images|-layers)?)(/.*)?', type: container_ro_file_t}
+  - {below: '/[^/]+/volumes/[^/]+/.*', type: container_file_t}
