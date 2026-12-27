@@ -257,12 +257,12 @@ class Desired(unittest.TestCase):
             self.assertNotIn("default_target", registry)
 
     def test_a_role_its_play_applies_under_a_false_condition_is_left_alone(self):
-        """2026-12-22: kerberos_client, applied only with a realm and configured nowhere,
+        """2026-12-22: a role applied only where it is configured, and configured nowhere,
         was present on every host, so each change of its code put five hosts behind."""
         off = self.states()
-        self.assertEqual({off[h]["kerberos_client"] for h in off}, {"unmanaged"})
-        on = self.states(all={"kerberos_client_realm_name": "EXAMPLE.ORG"})
-        self.assertEqual({on[h]["kerberos_client"] for h in on}, {"present"})
+        self.assertEqual({off[h]["move-home-dirs"] for h in off}, {"unmanaged"})
+        on = self.states(all={"move_home_dirs_enable": True})
+        self.assertEqual({on[h]["move-home-dirs"] for h in on}, {"present"})
 
     def test_the_gate_reads_each_entry_and_each_condition(self):
         values = component_expected.Values({"a": True, "b": False})

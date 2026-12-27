@@ -775,7 +775,6 @@ deepops_managed_roles:
     kind: permanent
     playbook: playbooks/k8s-cluster/container-registry.yml
     user: false
-  kerberos_client: {kind: permanent, playbook: playbooks/generic/authentication.yml, user: false}
   locale: {kind: policy, playbook: playbooks/generic/locale.yml, user: false}
   login_shells:
     kind: permanent

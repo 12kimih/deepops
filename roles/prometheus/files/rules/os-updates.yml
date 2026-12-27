@@ -402,7 +402,7 @@ groups:
       # site holds back (deepops_deploy_holds) is nobody's to deploy yet. Nor is one the
       # deploy leaves alone on the host (state unmanaged: its switch, or the condition its
       # play applies it under, is off there): a run changes nothing of it (2026-12-22:
-      # kerberos_client, configured nowhere, was behind on five hosts).
+      # a role configured nowhere was behind on five hosts).
       - record: deepops:component_pending:info
         expr: |
           max by (host, component) (

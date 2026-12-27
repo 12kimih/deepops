@@ -31,7 +31,8 @@ stale_files_site_rules_here: []
 # a host whose record still holds one (away since, restored from an old image) is rid of what
 # the record says was installed for it (roles/component_record, docs/deepops/component-state.md).
 #   slurm_exporter   slurmctld serves its own metrics since 2026-11
-stale_files_components: [slurm_exporter]
+#   kerberos_client  no site had a realm (2026-12); its record held no files
+stale_files_components: [slurm_exporter, kerberos_client]
 stale_files_state: absent
 stale_files_report: []
 # With a report, also audit what changes how the host behaves without a package's or a

@@ -29,8 +29,6 @@
     - role: deploy_defaults
     - role: move-home-dirs
       when: move_home_dirs_enable | bool
-    - role: kerberos_client
-      when: kerberos_client_realm_name | length > 0
     # The roster's homes, and its local accounts where no LDAP directory holds them, on
     # the account source; before the servers that publish them.
     - role: people

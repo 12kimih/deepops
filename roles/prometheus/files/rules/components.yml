@@ -174,9 +174,6 @@ groups:
         labels: {component: k8s_nfs_client, playbook: playbooks/k8s-cluster/nfs-client-provisioner.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
-        labels: {component: kerberos_client, playbook: playbooks/generic/authentication.yml}
-      - record: deepops:component_playbook:info
-        expr: vector(1)
         labels: {component: ldap_server, playbook: playbooks/generic/ldap-server.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

@@ -33,7 +33,6 @@ EXPLICIT = {
     "nfs_client",
     "nis_server",
     "nis_client",
-    "kerberos_client",
     "people",
     "ldap_server",
     "sssd_client",

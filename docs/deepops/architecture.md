@@ -175,7 +175,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── job_scratch
 │   ├── journald
 │   ├── k8s-internal-container-registry
-│   ├── kerberos_client
 │   ├── kernel_modules
 │   ├── ldap_server
 │   ├── lmod

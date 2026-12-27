@@ -405,7 +405,7 @@ def deployed(tree, config, owner_map, playbooks, registry):
     had such a component deployed whole was never said (2026-12-13: locale on none).
     Unmanaged where each play for the host applies it under a condition (gate()) that is
     false there: the play leaves it alone, so a change of its code is nothing to deploy
-    there (2026-12-22: kerberos_client, off on every host, was behind on five)."""
+    there (2026-12-22: a role off on every host was behind on five)."""
     reach = {group: set(repo_files.imports(tree.text, deploy)) for deploy, group in repo_files.KINDS.items()}
     out = {}
     for host, row in playbooks.items():

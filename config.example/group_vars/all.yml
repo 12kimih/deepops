@@ -773,11 +773,7 @@ docker_iptables_enabled: true
 #  - name: "{{ cluster_sudoers_netgroup }}"
 #    users: "{{ people_admins }}"
 
-# Kerberos configuration
-# Playbook: authentication
-#kerberos_client_realm_name: "example.com"  # example
-#kerberos_client_kdc_hostname: "kerberos"
-#kerberos_client_admin_hostname: "kerberos"
+# The domain of NFSv4's names (idmapd.conf(5) Domain), the same on a server and its clients
 #nfs_idmapd_domain: example.com  # example
 
 
