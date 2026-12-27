@@ -57,6 +57,8 @@ retired-paths
 proxy-credentials
            no proxy URL in group_vars or host_vars holds a user and password: Ansible
            puts `environment:` on each module's command line, readable in ps.
+magic-vars no setting reads Ansible's magic variable `vars` (vars['x'], hostvars[h].vars):
+           it is empty here (kept_variables.py) and gone in ansible-core 2.24.
 mapping-keys
            every `{{ name.key }}` a config's value reads names a key the setting has
            (in a role's defaults or a config), so a renamed key never renders empty.
@@ -130,6 +132,7 @@ import sys
 import tokenize
 from pathlib import Path
 
+import jinja2
 import yaml
 from ansible.plugins.inventory import detect_range, expand_hostname_range
 
@@ -1022,6 +1025,64 @@ def check_vaulted():
 # A proxy URL with a user and password (http://user:pass@proxy) in proxy_env reaches every
 # task that uses it through `environment:`, which Ansible puts on the module's command
 # line, readable in ps by every user of the host.
+def reads_vars(expression):
+    """Whether EXPRESSION (one of settings.evaluated()) reads Ansible's magic variable `vars`, this host's or
+    another's (hostvars[h].vars). It is empty here (kept_variables.py) and gone in ansible-core
+    2.24. The lookup of that name is another thing: it gives a variable by a name worked out."""
+    if "vars" not in expression:
+        return False
+    if not expression.startswith(("{{", "{%")):
+        expression = f"{{{{ {expression} }}}}"
+    body = expression[2:-2].strip("+-")
+    if expression.startswith("{%"):  # read by its words: it is no whole template
+        return re.search(r"(?<![\w.'\"])vars\b(?!\s*=)|hostvars\b.*(\.|['\"])vars\b", body) is not None
+    nodes, tree = jinja2.nodes, settings.JINJA_ENV.parse(f"{{{{ {body} }}}}")
+
+    def is_vars(node):
+        return isinstance(node, nodes.Const) and node.value == "vars"
+
+    def of_a_host(node):
+        return any(n.name == "hostvars" for n in tree_names(node))
+
+    def tree_names(node):
+        return [node] if isinstance(node, nodes.Name) else node.find_all(nodes.Name)
+
+    if any(n.name == "vars" for n in tree.find_all(nodes.Name)):
+        return True
+    if any(n.attr == "vars" and of_a_host(n.node) for n in tree.find_all(nodes.Getattr)):
+        return True
+    if any(is_vars(n.arg) and of_a_host(n.node) for n in tree.find_all(nodes.Getitem)):
+        return True
+    for call in (*tree.find_all(nodes.Call), *tree.find_all(nodes.Filter)):
+        named = getattr(call.node, "name", "") if isinstance(call, nodes.Call) else ""
+        looked_up = named in ("lookup", "query", "q")
+        passed = [*call.args[looked_up:], *(k.value for k in call.kwargs)]
+        if (looked_up or of_a_host(call)) and any(
+            is_vars(n) for a in passed for n in (a, *a.find_all(nodes.Const))
+        ):
+            return True
+    return False
+
+
+def check_magic_vars():
+    """A setting that reads Ansible's magic variable vars (reads_vars)."""
+    problems = []
+    for label, tree, private in configs():
+        for rel in tree.files():
+            text = tree.text(rel) or ""
+            if "vars" not in text:
+                continue
+            if rel.endswith((".yml", ".yaml")):
+                expressions = settings.evaluated(settings.load(text))
+            else:
+                expressions = settings.JINJA.findall(text) if rel.endswith(".j2") or "/" not in rel else []
+            for expression in filter(reads_vars, expressions):
+                line = text[: max(text.find(expression), 0)].count("\n") + 1
+                why = "`vars` is empty; a variable by a name worked out is lookup('vars', NAME)"
+                problems.append(found("magic-vars", f"{label}/{rel}", line, why, private))
+    return problems
+
+
 PROXY_CREDENTIALS = re.compile(r"(?i)proxy[^#\n]*://[^/\s'\"@]+@")
 
 
@@ -1604,6 +1665,7 @@ CHECKS = {
     "duplicates": check_duplicates,
     "vaulted": check_vaulted,
     "proxy-credentials": check_proxy_credentials,
+    "magic-vars": check_magic_vars,
     "broadcast": check_broadcast,
     "machines": check_machines,
     "mapping-keys": check_mapping_keys,

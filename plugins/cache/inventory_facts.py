@@ -26,7 +26,8 @@ run given another one with -i (a test's, a scratch play's) neither reads nor wri
 files, where test hosts once sat beside the site's.
 
 Being the first thing of this repository every command loads, it also makes Ansible's
-copies of the files it reads cheap (scripts/deepops/uncopied_constants.py).
+copies of the files it reads cheap (scripts/deepops/uncopied_constants.py), and a role's
+variables, which it puts together for every host of every task (kept_variables.py).
 """
 
 from __future__ import annotations
@@ -42,9 +43,11 @@ from ansible import context
 from ansible.plugins.cache import BaseFileCacheModule
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "deepops"))
+import kept_variables  # noqa: E402
 import uncopied_constants  # noqa: E402
 
 uncopied_constants.apply()
+kept_variables.apply()
 
 DOCUMENTATION = """
 name: inventory_facts

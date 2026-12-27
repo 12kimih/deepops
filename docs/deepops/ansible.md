@@ -401,6 +401,22 @@ it dear, with the guard each has:
   result. What no task reads of the gathered facts stays out of them
   (`plugins/cache/inventory_facts.py`, `slim`).
 
+**What ansible-core would put together again and again.** `scripts/deepops/kept_variables.py`, applied by the fact
+cache `ansible.cfg` names, keeps a role's defaults and vars once they are put together, and leaves the magic variable
+`vars` empty, a stamped second copy of every variable of the host. Six playbooks with nothing to do on 32 hosts took
+398 s before and 299 s with it. It holds for one version of ansible-core and for the text of the functions it stands
+on: with any other, Ansible works its variables out by itself and says so in one line. Whoever moves the pin reads those functions
+again (`READ`). Nothing may read `vars` (`tests/kept-variables`, and `config_lint.py magic-vars` for a site's
+config); a variable by a name worked out is `lookup('vars', NAME)`. For one run:
+
+```bash
+DEEPOPS_KEPT_VARIABLES=off ansible-playbook ...              # ansible-core's own way
+DEEPOPS_KEPT_VARIABLES=compare ansible-playbook --check ...  # both ways; stops at the first variable that differs
+```
+
+A comparison names the variable, the host and the task, never the value, and says at its end how many answers it
+compared.
+
 What every play pays is kept as cheap: a host's platform is judged once in a run
 ([Platforms](platforms.md#what-a-deploy-does-on-a-platform)), and how the roles depend on
 one another, which a play's record needs, is read once for a state of the checkouts
