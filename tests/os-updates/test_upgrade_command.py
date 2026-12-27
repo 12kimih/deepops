@@ -22,6 +22,8 @@ def values(family):
     return {
         **role_variables("os_updates"),
         "ansible_managed": "Ansible managed",
+        # Its lookup reads this file (roles/deepops_paths).
+        "deepops_package_bounded": ["sh", "-c", (ROOT / "plugins/packages/bounded.sh").read_text()],
         "ansible_facts": {"os_family": family},
     }
 
@@ -40,16 +42,20 @@ def asked(family, *args, rc=0):
 
 class Upgrade(unittest.TestCase):
     def test_the_rhel_family_upgrades_everything_from_fresh_metadata(self):
-        mark = role_variables("os_updates")["deepops_package_mark"]
-        self.assertEqual(asked("RedHat"), ([f"dnf -y --comment={mark}=deepops-upgrade --refresh upgrade"], 0))
+        """Its download first (plugins/packages/bounded.sh), then the upgrade from the cache."""
+        dnf = f"dnf -y --comment={role_variables('os_updates')['deepops_package_mark']}=deepops-upgrade"
         self.assertEqual(
-            asked("RedHat", "--refreshed")[0], [f"dnf -y --comment={mark}=deepops-upgrade upgrade"]
+            asked("RedHat"), ([f"{dnf} --refresh upgrade --downloadonly", f"{dnf} upgrade -C"], 0)
+        )
+        self.assertEqual(
+            asked("RedHat", "--refreshed")[0], [f"{dnf} upgrade --downloadonly", f"{dnf} upgrade -C"]
         )
 
     def test_ubuntu_refreshes_its_lists_unless_the_caller_did(self):
         lines, rc = asked("Debian")
-        self.assertEqual((rc, len(lines)), (0, 3))
-        self.assertTrue(lines[1].endswith(" update") and lines[2].endswith(" dist-upgrade"))
+        self.assertEqual((rc, len(lines)), (0, 4))
+        self.assertTrue(lines[1].endswith(" update") and lines[2].endswith(" dist-upgrade --download-only"))
+        self.assertTrue(lines[3].endswith(" dist-upgrade"))
         lines, _ = asked("Debian", "--refreshed")
         self.assertFalse([x for x in lines if x.endswith(" update")])
 

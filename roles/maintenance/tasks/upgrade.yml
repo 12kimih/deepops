@@ -85,8 +85,17 @@
     - name: Back up and stop the stateful databases the upgrade changes (RHEL family)
       ansible.builtin.include_tasks: stateful_before.yml
 
+    # Within deepops_package_download_limit, then installed from the cache alone: past the
+    # limit the host is as it was.
+    - name: Download the upgrade (RHEL family)
+      ansible.builtin.command:
+        argv: "{{ deepops_package_bounded + ['--fetch', 'dnf', '-y'] + _maintenance_dnf_upgrade }}"
+      environment: "{{ proxy_env }}"
+      changed_when: false  # dnf's cache alone
+
     - name: Upgrade every package (RHEL family)
       ansible.builtin.dnf:
+        cacheonly: "{{ not ansible_check_mode }}"
         lock_timeout: "{{ deepops_package_lock_timeout }}"
         name: "*"
         state: latest

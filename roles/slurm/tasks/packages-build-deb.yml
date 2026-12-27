@@ -161,15 +161,15 @@
       vars:
         _script: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends ca-certificates
+          bounded {{ deepops_package_download_limit }} apt-get install -y -q --no-install-recommends ca-certificates
           apt-get update -q -o APT::Update::Error-Mode=any
-          apt-get install -y -q --no-install-recommends build-essential fakeroot devscripts equivs
+          bounded {{ deepops_package_download_limit }} apt-get install -y -q --no-install-recommends build-essential fakeroot devscripts equivs
 
     - name: Install the build dependencies in the container
       change_command:
         argv: >-
           {{ _as_root + [slurm_build_container, 'mk-build-deps', '--install', '--remove', '--tool',
-                         'apt-get -y -q --no-install-recommends', _tree ~ '/debian/control'] }}
+                         'bounded ' ~ deepops_package_download_limit ~ ' apt-get -y -q --no-install-recommends', _tree ~ '/debian/control'] }}
       when: slurm_build_slurm
 
     - name: Build the packages
@@ -184,8 +184,8 @@
         argv: "{{ _as_root + [slurm_build_container, 'bash', '-ec', _script] }}"
       vars:
         _script: |
-          apt-get install -y -q --no-install-recommends {{ _slurm_debs | map('quote') | join(' ') }}
-          mk-build-deps --install --remove --tool 'apt-get -y -q --no-install-recommends' {{ (_pyxis_tree ~ '/debian/control') | quote }}
+          bounded {{ deepops_package_download_limit }} apt-get install -y -q --no-install-recommends {{ _slurm_debs | map('quote') | join(' ') }}
+          mk-build-deps --install --remove --tool 'bounded {{ deepops_package_download_limit }} apt-get -y -q --no-install-recommends' {{ (_pyxis_tree ~ '/debian/control') | quote }}
       when: slurm_build_pyxis
 
     - name: Build the pyxis package

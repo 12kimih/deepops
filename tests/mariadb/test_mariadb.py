@@ -301,16 +301,27 @@ class Upgrade(unittest.TestCase):
             if t.get("name") == name
         )
         for names, want in ((["mariadb-server"], ["install", "mariadb-server"]), ([], ["dist-upgrade"])):
-            values = {**v, "maintenance_upgrade_packages": names}
+            values = {**v, "deepops_package_bounded": ["bounded"], "maintenance_upgrade_packages": names}
             simulated = render(argv("Simulate the upgrade"), values)
             fetched = render(argv("Download the upgrade while the databases serve (Debian)"), values)
             self.assertEqual(simulated[-len(want) :], want)
             self.assertEqual(fetched[-len(want) :], want)
-            self.assertIn("--download-only", fetched)
-        resolved, fetched = (
+            self.assertEqual(fetched[:3], ["bounded", "--fetch", "apt-get"])
+        # dnf's: the module resolves with these arguments, dnf downloads with their options.
+        resolved = next(
             t["dnf"] for t in _flat(load("roles/maintenance/tasks/stateful_before.yml")) if "dnf" in t
         )
-        self.assertEqual(fetched, {**resolved, "download_only": True})
+        for names, nobest in ((["MariaDB-server"], False), ([], True)):
+            values = {**v, "deepops_package_bounded": ["bounded"], "maintenance_upgrade_packages": names,
+                      "maintenance_dnf_nobest": nobest, "omit": None}  # fmt: skip
+            asked = {k: render(resolved[k], values) for k in ("name", "update_only", "allowerasing", "nobest", "disable_excludes")}  # fmt: skip
+            want = ["bounded", "--fetch", "dnf", "-y"]
+            want += ["--nobest"] if asked["nobest"] else []
+            want += ["--allowerasing"] if asked["allowerasing"] else []
+            want += [f"--disableexcludes={asked['disable_excludes']}"] if asked["disable_excludes"] else []
+            want += ["upgrade"] if asked["update_only"] else ["install", *asked["name"]]
+            fetched = render(argv("Download the upgrade while the databases serve (RHEL family)"), values)
+            self.assertEqual(fetched, want)
 
 
 if __name__ == "__main__":

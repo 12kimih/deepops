@@ -1,0 +1,62 @@
+---
+# The breaking repository made and served, the one the instance has: every other source
+# goes, so the upgrade is of its package alone.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # And what the upgrade itself would install (apt_health.yml's fuser).
+    - name: Install what makes the packages
+      ansible.builtin.package:
+        name: "{{ ['python3'] + (['rpm-build', 'createrepo_c'] if ansible_facts.os_family == 'RedHat' else ['psmisc']) }}"
+        update_cache: true  # an image ships no package lists (Debian family)
+
+    - name: Copy the repository's program
+      ansible.builtin.copy:
+        src: breaking_repo.py
+        dest: /root/breaking_repo.py
+        mode: "0644"
+
+    - name: Make the packages
+      ansible.builtin.command:
+        argv: [python3, /root/breaking_repo.py, build, /srv/breaking]
+        creates: /srv/breaking/repo
+
+    - name: Break the first five transfers of each package
+      ansible.builtin.copy:
+        content: "5\n"
+        dest: /srv/breaking/mode
+        mode: "0644"
+
+    - name: Serve the repository
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=breaking-repo, --collect, python3, /root/breaking_repo.py, serve, /srv/breaking]
+      changed_when: true
+
+    - name: Install the old version of the package to upgrade
+      ansible.builtin.command:
+        argv: "{{ (['rpm', '--install'] if ansible_facts.os_family == 'RedHat' else ['dpkg', '--install']) + ['/srv/breaking/upgraded.old'] }}"
+      changed_when: true
+
+    - name: Take every other repository off the instance
+      ansible.builtin.shell:
+        cmd: rm -rf /etc/yum.repos.d/* /etc/apt/sources.list /etc/apt/sources.list.d/*
+      changed_when: true
+
+    - name: Give it the breaking one (RHEL family)
+      ansible.builtin.copy:
+        content: |
+          [breaking]
+          name=breaking
+          baseurl=http://127.0.0.1:8099/
+          gpgcheck=0
+        dest: /etc/yum.repos.d/breaking.repo
+        mode: "0644"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Give it the breaking one (Debian family)
+      ansible.builtin.copy:
+        content: "deb [trusted=yes] http://127.0.0.1:8099/ ./\n"
+        dest: /etc/apt/sources.list.d/breaking.list
+        mode: "0644"
+      when: ansible_facts.os_family == 'Debian'

@@ -1,0 +1,76 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Let every package come at a crawl
+      ansible.builtin.copy:
+        content: "slow\n"
+        dest: /srv/breaking/mode
+        mode: "0644"
+      changed_when: false
+
+    - name: Note the time
+      ansible.builtin.command: date +%s
+      register: broken_download_start
+      changed_when: false
+
+    - name: Install what will not come in time
+      vars:
+        deepops_package_download_limit: 20
+      block:
+        - name: Install it
+          repo_package:
+            name: crawling
+            state: present
+        - name: Never reached
+          ansible.builtin.fail:
+            msg: a package of a megabyte came at 1 KB/s within 20 seconds
+      rescue:
+        - name: Note how it ended
+          ansible.builtin.set_fact:
+            broken_download_said: "{{ ansible_failed_result.msg }}"
+
+    - name: Note the time again
+      ansible.builtin.command: date +%s
+      register: broken_download_end
+      changed_when: false
+
+    - name: Read what is installed
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Read what the repository was asked for
+      ansible.builtin.slurp:
+        src: /srv/breaking/requests
+      register: broken_download_requests
+
+    - name: The broken ones are here, the crawling one ended in time without a trace
+      vars:
+        asked: "{{ (broken_download_requests.content | b64decode).splitlines() }}"
+        took: "{{ broken_download_end.stdout | int - broken_download_start.stdout | int }}"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages.installed[0].version == '1'
+          - ansible_facts.packages.upgraded | map(attribute='version') | list == ['2']
+          - asked | select('match', 'installed-') | length == 6
+          - asked | select('match', 'upgraded-') | length == 6
+          - "'not downloaded within 20 seconds' in broken_download_said"
+          - "'crawling' not in ansible_facts.packages"
+          - took | int < 60
+        fail_msg: "{{ broken_download_said }}; {{ took }} s; asked {{ asked }}"
+
+    # The one that was ended left nothing in the next one's way: no lock, no half package.
+    - name: Let it come whole
+      ansible.builtin.copy:
+        content: "0\n"
+        dest: /srv/breaking/mode
+        mode: "0644"
+      changed_when: false
+
+    - name: Install it on the next run
+      repo_package:
+        name: crawling
+        state: present
+      changed_when: false
+      timeout: 60

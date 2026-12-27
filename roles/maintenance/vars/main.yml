@@ -14,3 +14,9 @@ maintenance_node_jobs_argv:
 # What apt-get does for the upgrade, simulated, downloaded (stateful_before.yml) and done
 # alike: the packages the caller names, or all of them as deepops-upgrade does.
 _maintenance_apt_upgrade: "{{ ['install'] + maintenance_upgrade_packages if maintenance_upgrade_packages | length > 0 else ['dist-upgrade'] }}"
+# The same of dnf, for its download (the module's arguments in stateful_before.yml and
+# upgrade.yml, as dnf(8) has them; install brings an installed package to the newest).
+_maintenance_dnf_upgrade: >-
+  {{ (['--nobest'] if maintenance_dnf_nobest | bool else [])
+     + (['--allowerasing', '--disableexcludes=all', 'install'] + maintenance_upgrade_packages
+        if maintenance_upgrade_packages | length > 0 else ['upgrade']) }}

@@ -46,7 +46,7 @@
 # held-back stacks wait for a maintenance window there too.
 - name: Upgrade the image's packages with the security fixes
   change_command:
-    argv: "{{ ['dnf', '--comment=' ~ deepops_package_mark ~ '=os_updates', '-y', 'upgrade', '--security'] + (os_updates_held_back | list | map('regex_replace', '^', '--exclude=') | list) }}"
+    argv: "{{ deepops_package_bounded + ['dnf', '--comment=' ~ deepops_package_mark ~ '=os_updates', '-y', 'upgrade', '--security'] + (os_updates_held_back | list | map('regex_replace', '^', '--exclude=') | list) }}"
   register: os_updates_image_upgrade
   changed_when: ansible_check_mode or os_updates_image_upgrade.stdout is not search('(?m)^Nothing to do')
   when:

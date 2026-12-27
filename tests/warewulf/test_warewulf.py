@@ -3,6 +3,7 @@
 import json
 import re
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -802,6 +803,9 @@ class PackageDocs(unittest.TestCase):
             script = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())[
                 "_warewulf_package_docs"
             ]
+            # Its reinstall is bounded, as in a deploy (roles/deepops_paths).
+            bounded = ["sh", "-c", (ROOT / "plugins/packages/bounded.sh").read_text(), "bounded", "60"]
+            script = re.sub(r"\{\{ deepops_package_bounded .*? \}\}", lambda _: shlex.join(bounded), script)
             env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
             rc = subprocess.run(["sh", "-c", script, "sh", action], env=env, capture_output=True).returncode
             log = tmp / "log"
@@ -813,7 +817,8 @@ class PackageDocs(unittest.TestCase):
         rc, log = self.run_script("set", self.DNF)
         self.assertEqual(rc, 0)
         self.assertTrue(log[0].endswith("old-1-1.x86_64 slurm-26.05-1.x86_64"), log)
-        self.assertTrue(log[1].endswith("reinstall slurm-26.05-1.x86_64"), log)
+        self.assertTrue(log[1].endswith("reinstall slurm-26.05-1.x86_64 --downloadonly"), log)
+        self.assertTrue(log[2].endswith("reinstall slurm-26.05-1.x86_64 -C"), log)
 
     def test_a_check_installs_nothing(self):
         rc, log = self.run_script("check", self.DNF)

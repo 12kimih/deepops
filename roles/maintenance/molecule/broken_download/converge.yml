@@ -1,0 +1,15 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Install a package whose first transfers break
+      repo_package:
+        name: installed
+        state: present
+        update_cache: true
+
+    - name: Upgrade every package, their first transfers broken too
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: upgrade

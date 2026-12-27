@@ -12,8 +12,9 @@ from ansible_yaml import load, render, role_variables  # noqa: E402
 from repo_scan import in_container, module, tasks  # noqa: E402
 
 BUILD = load("roles/slurm/tasks/packages-build.yml")
+CONTAINER = load("roles/slurm/tasks/packages-build-container.yml")
 HOME = "/srv/build"
-FILES = [ROOT / f"roles/slurm/tasks/packages-build{part}.yml" for part in ("", "-deb", "-rpm")]
+FILES = [ROOT / f"roles/slurm/tasks/packages-build{part}.yml" for part in ("", "-container", "-deb", "-rpm")]
 # What builds, and what installs a build dependency.
 BUILDS = ("mk-build-deps", "dpkg-buildpackage", "debuild", "apt-get", "rpmbuild", "builddep")
 
@@ -30,10 +31,11 @@ def walk(tasks, outer):
 
 def commands(family, given):
     """{task name: argv} of the build on a host of FAMILY."""
-    around = next(v for t, v in walk(BUILD, {}) if t["name"] == "Start the build container")
-    values = {**role_variables("slurm"), **around, **given}
+    outer = next(t for t in BUILD if t["name"] == "Build the packages")["vars"]
+    around = next(v for t, v in walk(CONTAINER, outer) if t["name"] == "Start the build container")
+    values = {**role_variables("slurm"), **around, "deepops_package_download_limit": 1200, **given}
     form = "deb" if family == "Debian" else "rpm"
-    found = [*walk(BUILD, values), *walk(load(f"roles/slurm/tasks/packages-build-{form}.yml"), values)]
+    found = [*walk(CONTAINER, values), *walk(load(f"roles/slurm/tasks/packages-build-{form}.yml"), values)]
     return {t["name"]: render(t["change_command"]["argv"], {**values, **v}) for t, v in found
             if "docker" in str(t["change_command"]) or "_as_" in str(t["change_command"])}  # fmt: skip
 
@@ -93,7 +95,7 @@ class Commands(unittest.TestCase):
         self.assertGreaterEqual(inside, 11)
 
     def test_the_container_goes_before_the_build_and_however_it_ends(self):
-        clean = next(t for t in BUILD[-1:] + [b for t in BUILD for b in t.get("block", [])] if "always" in t)
+        clean = next(t for t in CONTAINER if "always" in t)
         names = [t["name"] for t in clean["block"]]
         left = names.index("Remove what a build that was stopped left")
         self.assertLess(left, names.index("Start the build container"))

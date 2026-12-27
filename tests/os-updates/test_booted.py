@@ -50,7 +50,9 @@ class Booted(unittest.TestCase):
 
     def test_the_image_takes_the_security_fixes_and_never_the_held_back_stacks(self):
         task = named(REDHAT, "Upgrade the image's packages with the security fixes")
-        argv = render(task["change_command"]["argv"], host("image", "community.general.chroot"))
+        image = host("image", "community.general.chroot") | {"deepops_package_bounded": ["bounded"]}
+        argv = render(task["change_command"]["argv"], image)
+        self.assertEqual(argv.pop(0), "bounded")
         self.assertEqual(argv[0], "dnf")
         self.assertEqual(argv[2:5], ["-y", "upgrade", "--security"])
         excluded = [a.removeprefix("--exclude=") for a in argv[5:]]

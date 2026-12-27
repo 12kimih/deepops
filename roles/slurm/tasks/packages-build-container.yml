@@ -1,0 +1,60 @@
+---
+# The build itself (packages-build.yml): in a container made for it and gone after it, whether
+# it came through or not.
+- name: Build in a clean container
+  vars:
+    # Each step's command, up to the container's name and what runs in it: as root, who
+    # installs, and as the build account, who builds. The container's own environment
+    # (the proxy's) comes with it.
+    _as_root: [docker, exec, --env, DEBIAN_FRONTEND=noninteractive, --workdir, "{{ _slurm_build_account.home }}"]
+    _as_builder: [docker, exec, --user, "{{ _build_ids }}", --env, "HOME={{ _slurm_build_account.home }}"]
+  block:
+    # The container runs outside the operator's slice: capped at what this run may
+    # use there, and the build runs that many jobs.
+    - name: Count the CPUs the build may use
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: usable_cpus
+
+    - name: Remove what a build that was stopped left
+      ansible.builtin.include_role:
+        name: container_service
+        tasks_from: removed
+      vars:
+        container_service_removed: "{{ slurm_build_container }}"
+
+    # The build directory at the same path; the repository (for pyxis, the
+    # published Slurm) and the CUDA repository's definition (package_repos, for the
+    # NVML package) read-only. The proxy's variables go by name (--env NAME takes the
+    # value of docker's own environment): one may hold a password.
+    - name: Start the build container
+      change_command:
+        argv: >-
+          {{ ['docker', 'run', '--detach', '--name', slurm_build_container, '--pull', 'always', '--network', 'host',
+              '--cpus', cluster_tools_lib_usable_cpus | string]
+             + (proxy_env | map('regex_replace', '^', '--env=') | list)
+             + ['--mount', 'type=bind,src=' ~ _slurm_build_account.home ~ ',dst=' ~ _slurm_build_account.home]
+             + (_read | map('regex_replace', '^(.*)$', '--mount=type=bind,src=\1,dst=\1,readonly') | list)
+             + [slurm_build_image, 'sleep', 'infinity'] }}
+      environment: "{{ proxy_env }}"
+      vars:
+        _read: "{{ [slurm_repo_dir] + package_repos_cuda_files[ansible_facts.os_family] }}"
+
+    # Every package it installs is downloaded within deepops_package_download_limit.
+    - name: Give the container the bounded package transaction
+      change_command:
+        argv: [docker, exec, --interactive, "{{ slurm_build_container }}", sh, -c, "cat > /usr/local/bin/bounded && chmod 0755 /usr/local/bin/bounded"]
+        stdin: "{{ deepops_package_bounded[2] }}"
+
+    # A preview has neither the tree unpacked nor the container up.
+    - name: Build the packages of the host's format
+      ansible.builtin.include_tasks: "packages-build-{{ _slurm_pkg.format }}.yml"
+      when: not ansible_check_mode
+
+  always:
+    - name: Remove the build container
+      ansible.builtin.include_role:
+        name: container_service
+        tasks_from: removed
+      vars:
+        container_service_removed: "{{ slurm_build_container }}"

@@ -1,0 +1,8 @@
+---
+# A repository whose transfers break or crawl, served by the instance itself
+# (files/breaking_repo.py): an install (repo_package) and a full upgrade (upgrade.yml) go
+# through when each package's first five transfers break, more than apt-get's and dnf's
+# own tries; a package that comes at 1 KB/s fails within deepops_package_download_limit,
+# nothing installed.
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, verify, destroy]

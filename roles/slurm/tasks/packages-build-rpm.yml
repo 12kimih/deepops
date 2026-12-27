@@ -90,9 +90,9 @@
               with open(path, "w") as f:
                   f.write(re.sub(sys.argv[1], "baseurl=" + sys.argv[2].replace("\\", "\\\\"), text, flags=re.M))
           PY
-              dnf -y -q distro-sync
+              bounded {{ deepops_package_download_limit }} dnf -y -q distro-sync
           fi
-          dnf -y -q install dnf-plugins-core rpm-build gcc make perl
+          bounded {{ deepops_package_download_limit }} dnf -y -q install dnf-plugins-core rpm-build gcc make perl
           dnf -y -q config-manager --set-enabled {{ package_repos_crb_repo | quote }}
 
     - name: Make the source package
@@ -110,8 +110,8 @@
         argv: "{{ _as_root + [slurm_build_container, 'bash', '-ec', _script] }}"
       vars:
         _script: |
-          dnf -y -q builddep {{ _srpm | quote }}
-          dnf -y -q install {{ ([_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
+          bounded {{ deepops_package_download_limit }} dnf -y -q builddep {{ _srpm | quote }}
+          bounded {{ deepops_package_download_limit }} dnf -y -q install {{ ([_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
         _with_requires: "{{ slurm_rpm_build_with | map('extract', _slurm_rpm_build_with_requires) | flatten | unique }}"
       when: slurm_build_slurm
 
@@ -124,7 +124,7 @@
 
     - name: Install this Slurm and pyxis's build dependencies in the container
       change_command:
-        argv: "{{ _as_root + [slurm_build_container, 'dnf', '-y', '-q', 'install', 'make', 'gcc'] + _slurm_rpms }}"
+        argv: "{{ _as_root + [slurm_build_container, 'bounded', deepops_package_download_limit | string, 'dnf', '-y', '-q', 'install', 'make', 'gcc'] + _slurm_rpms }}"
       when: slurm_build_pyxis
 
     - name: Build the pyxis package
