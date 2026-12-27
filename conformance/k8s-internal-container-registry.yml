@@ -16,6 +16,7 @@ upstreams:
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md, title: Distribution's configuration, read: 2026-12-24}
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-10}
       - {url: https://github.com/distribution/distribution/releases/tag/v3.0.0, title: Distribution 3.0.0 release notes (deprecations), read: 2026-12-28}
+      - {url: https://github.com/containerd/containerd/blob/v2.3.5/docs/hosts.md, title: "containerd's registry hosts (hosts.toml)", read: 2026-12-28}
     requirements:
       - id: config-path
         text: 'Distribution 3 reads /etc/distribution/config.yml, where chart 3.0.0 mounts its configuration (configPath, its default).'
@@ -26,6 +27,11 @@ upstreams:
         text: 'From 2.x: the configuration moved to /etc/distribution/config.yml, and the oss and swift storage drivers are gone. The role uses the filesystem driver, whose layout stayed, and names no path.'
         source: https://github.com/distribution/distribution/releases/tag/v3.0.0
         code: ["roles/k8s-internal-container-registry/tasks/main.yml#Install the in-cluster container registry", "scripts/validation/validate_k8s.py#def registry_round"]
+        verdict: conforms
+      - id: nodes
+        text: 'A node reaches a registry on plain HTTP by its host in hosts.toml, whose capabilities are "what operations a host is capable of performing"; the page''s private registry has pull, resolve and push. Without push, a push goes to the https server and fails.'
+        source: https://github.com/containerd/containerd/blob/v2.3.5/docs/hosts.md
+        code: ["config.example/group_vars/k8s_cluster.yml#containerd_registries_mirrors", "scripts/validation/validate_k8s.py#def pulled_by_a_node"]
         verdict: conforms
       - id: persistence
         text: 'persistence.enabled keeps the images on a volume ("PV support on underlying infrastructure"); off, they go with the pod.'

@@ -230,7 +230,7 @@ ansible-playbook --tags container-registry playbooks/k8s-cluster/container-regis
 python3 scripts/validation/validate_k8s.py --registry <a node>:31500   # push, pull, run by a node, delete
 ```
 
-Its images are on a volume of the NFS provisioner's, and containerd on every node pulls them as `registry.local:31500/<image>` over plain HTTP.
+Its images are on a volume of the NFS provisioner's, and containerd on every node pulls and pushes them as `registry.local:31500/<image>` over plain HTTP (`containerd_registries_mirrors`).
 
 ### Load Balancer and Ingress
 

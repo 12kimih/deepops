@@ -302,7 +302,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ipmi_exporter | IPMI exporter | `v1.11.1` | 3 requirements |  |
 | job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | journald | systemd-journald | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 10 requirements |  |
-| k8s-internal-container-registry | twuni docker-registry chart | `3.0.0` | 6 requirements |  |
+| k8s-internal-container-registry | twuni docker-registry chart | `3.0.0` | 7 requirements |  |
 | k8s-internal-container-registry | Registry chart on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | 10 requirements |  |
 | k8s_gpu_plugin | NVIDIA device plugin on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |

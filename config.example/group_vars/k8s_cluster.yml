@@ -81,7 +81,7 @@ containerd_registries_mirrors:
   - prefix: registry.local:31500
     mirrors:
       - host: http://registry.local:31500
-        capabilities: ["pull", "resolve"]
+        capabilities: ["pull", "resolve", "push"]
         skip_verify: true
 
 # Use overlayfs snapshotter (kubespray default, works on ext4/xfs).
