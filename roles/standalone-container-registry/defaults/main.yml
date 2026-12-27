@@ -1,6 +1,5 @@
 ---
-
-standalone_container_registry_image: "registry:3.1.5@sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e"
+# standalone_container_registry_image: roles/standalone_container_registry_defaults.
 # standalone_container_registry_port and _cache_enable: roles/standalone_container_registry_defaults.
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service

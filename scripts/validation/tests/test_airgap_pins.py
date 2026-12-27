@@ -37,7 +37,7 @@ class AirgapPinTests(unittest.TestCase):
 
     def test_registry_images_and_archives_match_role(self):
         registry = yaml.safe_load(
-            (ROOT / "roles/standalone-container-registry/defaults/main.yml").read_text()
+            (ROOT / "roles/standalone_container_registry_defaults/defaults/main.yml").read_text()
         )["standalone_container_registry_image"]
         # The image is pinned as registry:<version>@sha256:<digest>; docs cite the version.
         expected = registry.removeprefix("registry:").split("@", 1)[0]

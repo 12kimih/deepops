@@ -7,7 +7,7 @@
 # mirror.md's trustedrealms example; Docker Hub's mirror page still asks for delete.
 upstreams:
   - name: CNCF Distribution (registry image)
-    pin: roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_image
+    pin: roles/standalone_container_registry_defaults/defaults/main.yml#standalone_container_registry_image
     scheme: semver
     version: "3.1.4"
     roles: [standalone-container-registry]

@@ -80,6 +80,12 @@ upstreams:
         source: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support
         code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"]
         verdict: conforms
+    assumptions:
+      - id: unproven-fabric
+        kind: other
+        text: 'Virtual functions are made on each physical function, pods get them with an address of the pool, and RDMA runs between nodes: seen on no adapter yet. Look first at the SriovNetworkNodeState of each node.'
+        source: "observed: not yet, no Kubernetes node with an NVIDIA adapter at hand (2026-12-28)"
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Create the SR-IOV node policies"]
   - name: "Kubeflow MPI Operator"
     pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_mpi_operator_version"
     scheme: semver

@@ -60,7 +60,17 @@ upstreams:
         source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
         code: [docs/deepops/update-deepops.md]
         verdict: conforms
+      - id: one-plugin
+        text: 'One device plugin per node offers its GPUs; the page installs one release. The role names any other release of these charts, with the command that removes it, and stops.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/nvidia-k8s-gpu-device-plugin/tasks/present.yml#Refuse a second device plugin", "tests/gpu-operator/test_host_software.py"]
+        verdict: conforms
     assumptions:
+      - id: unproven-on-a-gpu
+        kind: other
+        text: 'On a GPU node the pods of the plugin and of GPU Feature Discovery run in the nvidia class, write /var/run/cdi/k8s.device-plugin.nvidia.com-gpu.json, and a pod that asks for nvidia.com/gpu gets it by CDI, one that asks for none sees none: the class and its runtime were proven with a pod without a GPU, the rest on no node yet.'
+        source: "observed: not yet, no Kubernetes node with a GPU at hand (2026-12-28)"
+        code: ["roles/nvidia-k8s-gpu-device-plugin/vars/main.yml#_k8s_gpu_plugin_runtime_values", "roles/nvidia_container_toolkit/templates/containerd-nvidia.toml.j2"]
       - id: hook-path
         kind: path
         text: The plugin's CDI specification names /usr/bin/nvidia-cdi-hook, which nvidia-container-toolkit-base installs on the host.

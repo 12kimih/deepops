@@ -121,6 +121,16 @@ upstreams:
         verdict: not-applicable
         reason: "No deploy here is near that size; the limit is the chart's operator.resources."
     assumptions:
+      - id: unproven-operands
+        kind: other
+        text: 'On a GPU node every operand pod is Running or Completed and the ClusterPolicy is ready: seen on no node yet. Look first at the toolkit (it writes /etc/containerd/conf.d/99-nvidia.toml and signals containerd), then the validator, the device plugin, GPU Feature Discovery and the DCGM exporter; validate_k8s.py --cuda-smoke says whether a pod gets a GPU.'
+        source: "observed: not yet, no Kubernetes node with a GPU at hand (2026-12-28)"
+        code: ["roles/nvidia-gpu-operator/tasks/present.yml", "scripts/validation/validate_k8s.py"]
+      - id: unproven-mig
+        kind: other
+        text: 'MIG Manager applies the profile of the label nvidia.com/mig.config and stops the GPU services of the host around it with the driver on the hosts: seen on no node yet.'
+        source: "observed: not yet, no Kubernetes node with a GPU at hand (2026-12-28)"
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_enable_migmanager", "docs/k8s-cluster/nvidia-mig.md"]
       - id: installed-without-a-gpu
         kind: other
         text: On a cluster without a GPU the operator and Node Feature Discovery run and no operand is scheduled, as no node has the label pci-10de.present.
@@ -175,6 +185,12 @@ upstreams:
           The page says it of Ubuntu 22.04's kernels. Hosts keep their security updates
           (roles/os_updates); by default the driver is the hosts' package, which follows the
           kernel, and the conventional container compiles for the kernel it finds.
+    assumptions:
+      - id: unproven-driver-container
+        kind: other
+        text: 'With gpu_operator_preinstalled_nvidia_software false the driver container compiles 620.70.10 for the kernel of the node on each of the four systems, behind a proxy and with a vGPU licence too: seen on no node yet.'
+        source: "observed: not yet, no Kubernetes node with a GPU at hand (2026-12-28)"
+        code: ["roles/nvidia-gpu-operator/vars/main.yml#_gpu_operator_values"]
   - name: 'GPU Operator on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro

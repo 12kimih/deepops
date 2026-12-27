@@ -1,12 +1,42 @@
 ---
+# The NFS subdir external provisioner (roles/nfs-client-provisioner).
 upstreams:
   - name: "nfs-subdir-external-provisioner chart"
     pin: "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_client_chart_version"
     scheme: semver
     version: "4.0.18"
+    roles: [nfs-client-provisioner]
     release_notes: https://github.com/kubernetes-sigs/nfs-subdir-external-provisioner/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md, title: Helm Chart, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/README.md, title: "Kubernetes NFS Subdir External Provisioner (Helm; the class's parameters; testing)", read: 2026-12-28}
+    requirements:
+      - id: nfs-server
+        text: '"To note again, you must already have an NFS Server": the deploy sets one up on the first control-plane host, or the site names its own.'
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/README.md
+        code: ["roles/deploy_defaults/defaults/main.yml#k8s_deploy_nfs_server", "playbooks/k8s-cluster/nfs-client-provisioner.yml#Make sure the NFS directory exists"]
+        verdict: conforms
+      - id: values
+        text: nfs.server is required and nfs.path is the export's.
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md
+        code: ["roles/nfs-client-provisioner/tasks/present.yml#Install nfs-client-provisioner", "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_server"]
+        verdict: conforms
+      - id: deleted-volumes
+        text: 'storageClass.archiveOnDelete is true by default: the directory of a deleted claim stays on the share as archived-<volume>, until somebody removes it. The role keeps that default; it loses nobody''s data.'
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md
+        code: ["roles/nfs-client-provisioner/tasks/present.yml#Install nfs-client-provisioner"]
+        verdict: conforms
+      - id: default-class
+        text: storageClass.defaultClass makes the class the cluster's default, false in the chart.
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md
+        code: ["roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_default_sc"]
+        verdict: deviates
+        reason: It is the one class of the cluster, and the registry's and the monitoring's claims name none.
+      - id: removal
+        text: helm delete removes all the chart's components; the volumes' directories stay on the share.
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md
+        code: ["roles/nfs-client-provisioner/tasks/absent.yml#Remove the NFS client provisioner"]
+        verdict: conforms
   - name: 'NFS provisioner on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro

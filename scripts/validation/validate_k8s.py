@@ -4,7 +4,8 @@
 Run this anywhere ``kubectl`` can reach the cluster after deploying
 ``playbooks/k8s-cluster.yml``. It checks node readiness, allocatable
 ``nvidia.com/gpu`` resources, GPU stack pod health, and can optionally run a
-CUDA smoke pod that requests one GPU.
+CUDA smoke pod that requests one GPU, and push an image to the cluster's registry
+and pull it back.
 
 The default output is one human-readable line per check. With ``--json`` the
 script prints a JSON object with stable field names so automation and AI
@@ -18,10 +19,14 @@ Exit codes: 0 = all checks passed, 1 = one or more checks failed,
 
 import argparse
 import functools
+import hashlib
 import json
 import shutil
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 # The validators start processes the cluster tools' one way (cluster_tools.proc).
@@ -152,6 +157,65 @@ def run_cuda_smoke(result, image, timeout):
         )
 
 
+OCI = "application/vnd.oci.image.%s.v1+json"
+REGISTRY_IMAGE = "deepops-validate/push"
+
+
+def registry_round(registry, timeout=30):
+    """Push an image to REGISTRY (HOST:PORT, plain HTTP), pull it back, delete it. The first
+    step that did not go right, in words; "" when all did."""
+    base = "http://%s" % registry
+    # The cluster's own address: a proxy for the way out is no way to it.
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def ask(method, url, data=None, headers=None):
+        request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+        with direct.open(request, timeout=timeout) as answer:
+            return answer.headers, answer.read()
+
+    def described(kind, data):
+        return {"mediaType": kind, "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+    layer = ("deepops-validate %s" % time.time()).encode()
+    config = json.dumps(
+        {"architecture": "amd64", "os": "linux", "rootfs": {"type": "layers", "diff_ids": []}}
+    ).encode()
+    manifest = json.dumps(
+        {
+            "schemaVersion": 2,
+            "mediaType": OCI % "manifest",
+            "config": described(OCI % "config", config),
+            "layers": [described("application/octet-stream", layer)],
+        }
+    ).encode()
+    step = "reach it"
+    try:
+        ask("GET", base + "/v2/")
+        step = "push a layer"
+        for blob in (config, layer):
+            where, _ = ask("POST", "%s/v2/%s/blobs/uploads/" % (base, REGISTRY_IMAGE), data=b"")
+            place = urllib.parse.urljoin(base, where["Location"])
+            place += ("&" if "?" in place else "?") + "digest=" + described("", blob)["digest"]
+            ask("PUT", place, data=blob, headers={"Content-Type": "application/octet-stream"})
+        step = "push the image"
+        tag = "%s/v2/%s/manifests/latest" % (base, REGISTRY_IMAGE)
+        ask("PUT", tag, data=manifest, headers={"Content-Type": OCI % "manifest"})
+        step = "pull the image back"
+        _, pulled = ask("GET", tag, headers={"Accept": OCI % "manifest"})
+        digest = json.loads(pulled)["layers"][0]["digest"]
+        _, back = ask("GET", "%s/v2/%s/blobs/%s" % (base, REGISTRY_IMAGE, digest))
+        if pulled != manifest or back != layer:
+            return "what came back is not what was pushed"
+        step = "delete the image"
+        ask("DELETE", tag.replace("latest", described("", manifest)["digest"]))
+    except urllib.error.HTTPError as refused:  # an answer too: read or not, it is closed
+        with refused:
+            return "could not %s: %s" % (step, refused)
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+        return "could not %s: %s" % (step, error)
+    return ""
+
+
 def not_judged(result):
     """What this run says nothing of, each in words."""
     if not result["api_reachable"]:
@@ -164,6 +228,8 @@ def not_judged(result):
         )
     if not result["cuda_smoke_ran"]:
         left.append("whether a pod runs CUDA on a GPU: no smoke pod ran (--cuda-smoke)")
+    if not result["registry_ran"]:
+        left.append("the cluster's registry, where it has one: nothing was pushed (--registry)")
     return left
 
 
@@ -191,6 +257,12 @@ def main():
         action="store_true",
         help="do not fail when the cluster has no allocatable GPUs",
     )
+    parser.add_argument(
+        "--registry",
+        metavar="HOST:PORT",
+        help="push a small image to the cluster's registry, pull it back and delete it "
+        "(playbooks/k8s-cluster/container-registry.yml: a node's name and 31500)",
+    )
     args = parser.parse_args()
 
     if not shutil.which("kubectl"):
@@ -209,6 +281,8 @@ def main():
         "cuda_smoke_ran": False,
         "cuda_smoke_ok": False,
         "cuda_smoke_gpus": 0,
+        "registry_ran": False,
+        "registry_ok": False,
         "not_judged": [],
         "failures": [],
     }
@@ -274,6 +348,12 @@ def main():
         elif args.allow_no_gpus:  # else said above
             result["failures"].append("no allocatable GPU, so the CUDA smoke pod asked for did not run")
 
+    if args.registry:
+        wrong = registry_round(args.registry)
+        result["registry_ran"], result["registry_ok"] = True, not wrong
+        if wrong:
+            result["failures"].append("registry %s: %s" % (args.registry, wrong))
+
     result["not_judged"] = not_judged(result)
     result["ok"] = not result["failures"]
 
@@ -290,6 +370,8 @@ def main():
             "cuda_smoke_ran",
             "cuda_smoke_ok",
             "cuda_smoke_gpus",
+            "registry_ran",
+            "registry_ok",
         ):
             print("%s=%s" % (key, result[key]))
         for left in result["not_judged"]:

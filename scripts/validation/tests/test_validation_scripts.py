@@ -4,6 +4,7 @@ Run with: python3 -m unittest discover scripts/validation/tests
 """
 
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
@@ -11,6 +12,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -108,12 +110,69 @@ class TestK8sSmokeAskedFor(unittest.TestCase):
                 said = json.loads(out.getvalue())
                 self.assertEqual((said["ok"], said["cuda_smoke_ran"]), (ok, False))
                 # What nobody looked at is said: without a GPU ok is of the cluster alone.
-                self.assertEqual(len(said["not_judged"]), 2)
+                self.assertEqual(len(said["not_judged"]), 3)
                 self.assertIn("no node offers a GPU", said["not_judged"][0])
 
     def test_with_a_gpu_and_its_smoke_pod_nothing_is_left(self):
-        seen = {"api_reachable": True, "gpus_allocatable": 8, "cuda_smoke_ran": True}
+        seen = {"api_reachable": True, "gpus_allocatable": 8, "cuda_smoke_ran": True, "registry_ran": True}
         self.assertEqual(validate_k8s.not_judged(seen), [])
+
+
+class TestK8sRegistry(unittest.TestCase):
+    """--registry pushes an image, pulls it back and deletes it, against a registry that keeps
+    what it is given (the distribution API's few calls)."""
+
+    def registry(self, spoil=False, refuse=""):
+        kept, asked = {}, []
+
+        class Registry(http.server.BaseHTTPRequestHandler):
+            def answer(self, code, body=b"", **headers):
+                self.send_response(code)
+                for name, value in {"Content-Length": len(body), **headers}.items():
+                    self.send_header(name, str(value))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def handle_any(self):
+                asked.append(self.command)
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                path, _, query = self.path.partition("?")
+                if self.command == refuse:
+                    self.answer(405)
+                elif self.command == "POST":
+                    self.answer(202, Location=path + "one?_state=s")
+                elif self.command == "PUT":
+                    kept[query.rpartition("digest=")[2] or "manifest"] = body
+                    self.answer(201)
+                elif self.command == "DELETE":
+                    self.answer(202)
+                elif path == "/v2/":
+                    self.answer(200)
+                else:
+                    body = kept["manifest" if "/manifests/" in path else path.rpartition("/")[2]]
+                    self.answer(200, body + b" " if spoil else body)
+
+            do_GET = do_POST = do_PUT = do_DELETE = handle_any
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return validate_k8s.registry_round("127.0.0.1:%d" % server.server_port), asked
+
+    def test_what_was_pushed_comes_back_and_goes(self):
+        wrong, asked = self.registry()
+        self.assertEqual(wrong, "")
+        self.assertEqual(asked, ["GET", "POST", "PUT", "POST", "PUT", "PUT", "GET", "GET", "DELETE"])
+
+    def test_each_failure_is_named(self):
+        self.assertIn("not what was pushed", self.registry(spoil=True)[0])
+        self.assertIn("could not push a layer", self.registry(refuse="POST")[0])
+        self.assertIn("could not delete the image", self.registry(refuse="DELETE")[0])
+        self.assertIn("could not reach it", validate_k8s.registry_round("127.0.0.1:1"))
 
 
 class TestK8sParsers(unittest.TestCase):

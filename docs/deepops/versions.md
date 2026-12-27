@@ -41,7 +41,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | fail2ban | `fail2ban_version` | `1.1.1` |  |
 | grafana | `grafana_container` | `grafana/grafana:13.4.1@sha256:5733544633c2` |  |
 | grafana | `grafana_logs_plugin_version` | `0.36.1` |  |
-| k8s-internal-container-registry | `container_registry_version` | `2.1.0` |  |
+| k8s-internal-container-registry | `container_registry_version` | `3.0.0` |  |
 | lmod | `lmod_version` | `9.5.1` |  |
 | log_search | `log_search_container` | `victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fc` |  |
 | mariadb | `mariadb_branch` | `12.3` |  |
@@ -82,7 +82,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | runai | `runai_platform_prometheus_min_version` | `88.6.5` |  |
 | slurm | `slurm_version` | `26.11.1` |  |
 | slurm | `slurm_pyxis_version` | `0.24.0` |  |
-| standalone-container-registry | `standalone_container_registry_image` | `registry:3.1.5@sha256:4462e9291b96` |  |
+| standalone_container_registry_defaults | `standalone_container_registry_image` | `registry:3.1.5@sha256:4462e9291b96` |  |
 | storage_scale_client | `storage_scale_client_version` | `5.2.3-6.5` |  |
 | storage_scale_client | `storage_scale_client_gskit_version` | `8.0.55-19.1` |  |
 | thanos | `thanos_container` | `quay.io/thanos/thanos:v0.42.5@sha256:0a546b98a8dd` |  |

@@ -40,6 +40,11 @@ upstreams:
         code: ["playbooks/nvidia-software/nvidia-mig.yml#Check whether the MIG configuration is in place", "playbooks/nvidia-software/nvidia-mig.yml#Check whether the MIG mode changes too"]
         verdict: conforms
     assumptions:
+      - id: unproven-mode-change
+        kind: other
+        text: 'With nvidia_drm unloaded the mode of a GPU that needs a reset (Ampere) changes, and the module loads again: the order is tested, the reset was seen on no GPU. A desktop or another user of nvidia_drm keeps it from unloading, and the play then stops there.'
+        source: "observed: not yet, no node to drain for it (2026-12-28)"
+        code: ["playbooks/nvidia-software/nvidia-mig.yml#Unload nvidia_drm"]
       - id: service-names
         kind: service
         text: The package enables nvidia-mig-manager.service, ordered after nvidia-persistenced and nvidia-fabricmanager and before nvidia-gpu-reset.target, and links hooks.yaml to the hooks that fit the GPU.

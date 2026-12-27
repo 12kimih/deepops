@@ -3,6 +3,16 @@
 # the component's state (roles/component_record).
 k8s_gpu_plugin_items: []
 
+# The commands that remove every other release of the plugin's chart and of the one for GPU
+# Feature Discovery alone (tasks/present.yml).
+_k8s_gpu_plugin_found: >-
+  {{ k8s_gpu_plugin_releases.stdout | default('[]', true) | from_json
+     | selectattr('chart', 'match', '(nvidia-device-plugin|gpu-feature-discovery)-[0-9]') | list }}
+_k8s_gpu_plugin_others: >-
+  {{ _k8s_gpu_plugin_found | map(attribute='name') | map('regex_replace', '^', 'helm uninstall ')
+     | zip(_k8s_gpu_plugin_found | map(attribute='namespace')) | map('join', ' --namespace ')
+     | difference(['helm uninstall ' ~ k8s_gpu_plugin_release_name ~ ' --namespace ' ~ k8s_gpu_plugin_namespace]) }}
+
 # The class of the nvidia runtime roles/nvidia_container_toolkit gives containerd
 # ("a RuntimeClass needs to be defined", README, Preparing your GPU Nodes).
 _k8s_gpu_plugin_runtime_class:

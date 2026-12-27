@@ -1,12 +1,61 @@
 ---
+# The registry inside a Kubernetes cluster (roles/k8s-internal-container-registry): the
+# twuni chart around the CNCF Distribution image, whose own record is
+# conformance/standalone_container_registry.yml (one pin for both).
 upstreams:
   - name: "twuni docker-registry chart"
     pin: "roles/k8s-internal-container-registry/defaults/main.yml#container_registry_version"
     scheme: semver
-    version: "2.1.0"
+    version: "3.0.0"
+    roles: [k8s-internal-container-registry]
     release_notes: https://github.com/twuni/docker-registry.helm/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/README.md, title: Docker Registry Helm Chart, read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/values.yaml, title: The chart's values, read: 2026-12-28}
+      - {url: https://github.com/twuni/docker-registry.helm/releases, title: "Releases (2.2.0 to 3.0.0)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md, title: Distribution's configuration, read: 2026-12-24}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-10}
+      - {url: https://github.com/distribution/distribution/releases/tag/v3.0.0, title: Distribution 3.0.0 release notes (deprecations), read: 2026-12-28}
+    requirements:
+      - id: config-path
+        text: 'Distribution 3 reads /etc/distribution/config.yml, where chart 3.0.0 mounts its configuration (configPath, its default).'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/values.yaml
+        code: ["roles/k8s-internal-container-registry/tasks/main.yml#Install the in-cluster container registry"]
+        verdict: conforms
+      - id: migration
+        text: 'From 2.x: the configuration moved to /etc/distribution/config.yml, and the oss and swift storage drivers are gone. The role uses the filesystem driver, whose layout stayed, and names no path.'
+        source: https://github.com/distribution/distribution/releases/tag/v3.0.0
+        code: ["roles/k8s-internal-container-registry/tasks/main.yml#Install the in-cluster container registry", "scripts/validation/validate_k8s.py#def registry_round"]
+        verdict: conforms
+      - id: persistence
+        text: 'persistence.enabled keeps the images on a volume ("PV support on underlying infrastructure"); off, they go with the pod.'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/README.md
+        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_persistence_enabled", "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_default_sc"]
+        expect: {container_registry_persistence_enabled: true}
+        verdict: conforms
+      - id: delete
+        text: 'persistence.deleteEnabled is "the deletion of image blobs and manifests by digest", off by default; without it no image can be removed.'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/README.md
+        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_delete_enabled"]
+        expect: {container_registry_delete_enabled: true}
+        verdict: conforms
+      - id: unprivileged
+        text: 'The pod runs as user and group 1000 with no capability and a read-only root (containerSecurityContext); the provisioner opens a volume''s directory to every user, so it can write there.'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/values.yaml
+        code: ["roles/k8s-internal-container-registry/tasks/main.yml#Install the in-cluster container registry"]
+        verdict: conforms
+      - id: access
+        text: '"Except for registries running on secure local networks, registries should always implement access restrictions", for which TLS comes first; the chart takes secrets.htpasswd and tlsSecretName.'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md
+        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_node_port", docs/k8s-cluster/README.md]
+        verdict: deviates
+        reason: >-
+          The registry is for the cluster's own network, over plain HTTP without a login, and
+          the guide says who can push to it. The standalone registry refuses to take such
+          pushes unless the site allows it by name; whether this one should too is the owner's
+          to decide.
+    own_settings:
+      container_registry_ingress_enabled: 'Whether the registry is reached through an ingress or its NodePort; the site''s choice.'
   - name: 'Registry chart on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -14,14 +63,10 @@ upstreams:
     roles: [k8s-internal-container-registry]
     release_notes: https://github.com/twuni/docker-registry.helm/releases
     documents:
-      - {url: https://raw.githubusercontent.com/twuni/docker-registry.helm/v2.1.0/README.md, title: 'Docker Registry Helm Chart 2.1.0 (Prerequisites Details)', read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/README.md, title: 'Docker Registry Helm Chart (Prerequisites Details)', read: 2026-12-28}
     requirements:
       - id: prerequisites
-        text: '"PV support on underlying infrastructure (if persistence is required)": no operating system is named; the volumes are the NFS provisioners default class.'
-        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v2.1.0/README.md
-        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_persistence_enabled", "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_default_sc"]
-        expect: {container_registry_persistence_enabled: true}
+        text: 'No operating system is named; the volumes are the NFS provisioner''s default class.'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v3.0.0/README.md
+        code: ["roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_default_sc"]
         verdict: conforms
-    own_settings:
-      container_registry_ingress_enabled: 'Whether the registry is reached through an ingress or its NodePort; the sites choice.'
-      container_registry_delete_enabled: 'The charts persistence.deleteEnabled, so images can be removed; the sites choice.'

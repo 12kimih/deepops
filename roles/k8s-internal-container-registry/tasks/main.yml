@@ -10,6 +10,10 @@
       repo: "{{ container_registry_chart_location }}"
       version: "{{ container_registry_version }}"
       helm_values:
+        # The chart writes REPOSITORY:TAG; the digest goes with the tag.
+        image:
+          repository: "{{ standalone_container_registry_image.split(':')[0] }}"
+          tag: "{{ standalone_container_registry_image.split(':', 1)[1] }}"
         persistence: >-
           {{ {'enabled': container_registry_persistence_enabled | bool,
               'deleteEnabled': container_registry_delete_enabled | bool}

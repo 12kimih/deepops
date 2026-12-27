@@ -36,12 +36,26 @@ class OneOwner(unittest.TestCase):
                 self.assertEqual(on_hosts("nvidia_driver", v), preinstalled)
                 self.assertEqual(render(v["gpu_operator_enable_driver"], v), not preinstalled)
 
-    def test_every_gpu_node_has_one_toolkit(self):
-        for preinstalled in (True, False):
-            v = values(OPERATOR, True, preinstalled)
-            self.assertTrue(render(v["gpu_operator_enable_toolkit"], v))
-            self.assertFalse(on_hosts("nvidia_container_toolkit", v), "the Operator brings it")
-        self.assertTrue(on_hosts("nvidia_container_toolkit", values(OPERATOR, False)), "nothing else does")
+    # Every container runtime with each GPU stack that supports it (EarlyRefusals).
+    SUPPORTED = (("containerd", True), ("containerd", False), ("crio", True), ("docker", False))
+
+    def test_every_gpu_node_has_one_toolkit_under_each_runtime(self):
+        """What a deploy does, not only what one file says: the Operator's value, the hosts' rule
+        and the condition on the play that installs it there, together."""
+        (play,) = [p for p in load("playbooks/k8s-cluster.yml")
+                   if str(p.get("import_playbook")).endswith("/nvidia-container-toolkit.yml")
+                   and p["vars"]["deepops_phase"] == "install"]  # fmt: skip
+        for runtime, operator in self.SUPPORTED:
+            for preinstalled in (True, False):
+                with self.subTest(runtime=runtime, operator=operator, preinstalled=preinstalled):
+                    v = values(OPERATOR, operator, preinstalled, runtime)
+                    v["_k8s_runtime_is_docker"] = runtime == "docker"  # the condition's name until 2026-12-28
+                    owners = {
+                        "the Operator": operator and render(v["gpu_operator_enable_toolkit"], v),
+                        "the hosts' role": on_hosts("nvidia_container_toolkit", v)
+                        and condition(play.get("when"), v),
+                    }
+                    self.assertEqual(sum(map(bool, owners.values())), 1, owners)
 
 
 class Runtime(unittest.TestCase):
@@ -79,6 +93,30 @@ class Runtime(unittest.TestCase):
         self.assertTrue(
             Path(role_variables(TOOLKIT)["nvidia_container_toolkit_containerd_dropin"]).match(str(imported))
         )
+
+
+class OnePlugin(unittest.TestCase):
+    """Two device plugins offer a GPU twice: another release is named with its removal."""
+
+    def others(self, *found):
+        import json
+
+        v = values(PLUGIN, False)
+        v["k8s_gpu_plugin_releases"] = {
+            "stdout": json.dumps([dict(zip(("name", "namespace", "chart"), r)) for r in found])
+        }
+        return render(v["_k8s_gpu_plugin_others"], v)
+
+    def test_only_another_release_of_these_charts_is_named(self):
+        ours = ("nvidia-device-plugin", "nvidia-device-plugin", "nvidia-device-plugin-0.20.2")
+        self.assertEqual(self.others(), [])
+        self.assertEqual(self.others(ours, ("x", "gpu-operator", "gpu-operator-v26.7.3")), [])
+        self.assertEqual(
+            self.others(ours, ("nvidia-device-plugin", "default", "nvidia-device-plugin-0.20.2"),
+                        ("gpu-feature-discovery", "default", "gpu-feature-discovery-0.20.2")),
+            ["helm uninstall nvidia-device-plugin --namespace default",
+             "helm uninstall gpu-feature-discovery --namespace default"],
+        )  # fmt: skip
 
 
 class EarlyRefusals(unittest.TestCase):

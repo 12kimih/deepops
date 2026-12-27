@@ -7,6 +7,25 @@
     component_record_action: begin
     component_record_items: "{{ k8s_gpu_plugin_items }}"
 
+# Two plugins on a node both offer its GPUs to the kubelet, and a GPU goes to two pods. Any
+# release of either chart but this one: a person's, or the two this role had in the namespace
+# default before 2026-12-28.
+- name: Look for the cluster's Helm releases
+  ansible.builtin.command:
+    argv: ["{{ helm_bin }}", list, --all-namespaces, --output, json]
+  register: k8s_gpu_plugin_releases
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Refuse a second device plugin
+  ansible.builtin.assert:
+    that: _k8s_gpu_plugin_others | length == 0
+    fail_msg: >-
+      Another release of the NVIDIA device plugin's charts is in the cluster, and two offer
+      the same GPUs twice. Remove what is there first, while no pod uses a GPU, and run this
+      again: {{ _k8s_gpu_plugin_others | join(' && ') }}
+    quiet: true
+
 - name: Define the nvidia runtime class
   change_command:
     argv: ["{{ kubectl_bin }}", apply, -f, "-"]

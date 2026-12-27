@@ -1,6 +1,9 @@
 ---
 # What the cluster's own registry (roles/standalone-container-registry) and its readers
-# (roles/service_ports_defaults; every host's Docker, roles/docker) share, named once.
+# (roles/service_ports_defaults; every host's Docker, roles/docker) share, named once, and
+# the registry's image, which the one inside a Kubernetes cluster runs too
+# (roles/k8s-internal-container-registry).
+standalone_container_registry_image: "registry:3.1.5@sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e"
 
 # The port the registry listens on, plain HTTP.
 standalone_container_registry_port: "5000"

@@ -223,6 +223,8 @@ The default container registry hostname is `registry.local`. To set another host
 ansible-playbook --tags container-registry playbooks/k8s-cluster/container-registry.yml
 ```
 
+Its images are on a volume of the NFS provisioner's, and containerd on every node pulls them as `registry.local:31500/<image>` over plain HTTP. It asks nobody to log in: whoever reaches port 31500 of a node can pull, push and overwrite an image, so keep that port to the cluster's own network.
+
 ### Load Balancer and Ingress
 
 Many K8s applications require the deployment of a Load Balancer and Ingress. To deploy one, or both, of these services, refer to the [Load Balancer and Ingress Guide](ingress.md).

@@ -8,12 +8,10 @@ container_registry_chart_name: "docker-registry"
 container_registry_installed_name: "docker-registry"
 
 container_registry_namespace: "deepops-docker"
-# Pinned to chart 2.x (registry/distribution 2.x). Chart 3.0.0 ships distribution 3.x
-# with breaking config changes (the config mount moved /etc/docker/registry ->
-# /etc/distribution and needs a `configPath` value), so bumping requires reworking
-# the values -- intentionally left on 2.1.0.
-# upstream: hold the 3.x chart moved the config mount and needs configPath (see above)
-container_registry_version: "2.1.0"
+# The image is not the chart's own (3.0.0) but standalone_container_registry_image
+# (roles/standalone_container_registry_defaults): one release of the registry for both kinds.
+# upstream: helm https://twuni.github.io/docker-registry.helm docker-registry
+container_registry_version: "3.0.0"
 container_registry_ingress_enabled: false
 # nginx's m is MiB; Kubernetes' Gi is GiB (its G would be 10^9 bytes).
 container_registry_ingress_size: 4096m
