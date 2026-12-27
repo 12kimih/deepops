@@ -453,7 +453,11 @@ class Programs(unittest.TestCase):
         for name in ("_absent", "_missing"):  # in order: one reads the other
             values[name] = render(check["vars"][name], values)
         self.assertEqual(values["_missing"], ["MailProg=/usr/local/sbin/job-notice"])
-        self.assertFalse(condition(check["assert"]["that"], values))
+        said, required = check["block"]
+        self.assertFalse(condition(required["assert"]["that"], {**values, "ansible_check_mode": False}))
+        preview = {**values, "ansible_check_mode": True}  # it has installed none of them yet
+        self.assertTrue(condition(required["assert"]["that"], preview))
+        self.assertTrue(condition(said["when"], preview), "and names them")
 
 
 if __name__ == "__main__":

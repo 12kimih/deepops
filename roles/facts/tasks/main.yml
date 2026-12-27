@@ -28,6 +28,7 @@
   loop: "{{ facts_files }}"
   loop_control:
     label: "{{ item | basename }}"
+  register: facts_installed
 
 - name: Remove custom facts no longer shipped
   ansible.builtin.include_role:
@@ -40,6 +41,28 @@
 - name: Regather local facts
   ansible.builtin.setup: filter=ansible_local
   when: not deepops_image_build | bool
+
+# A preview installs no script, so on a new host nothing would know its hardware, and what is
+# written of it (slurm.conf's nodes) could not be previewed. They only read: they are run from
+# the controller's copy instead.
+- name: Read the facts a preview did not install
+  when: ansible_check_mode and facts_installed is changed and not deepops_image_build | bool
+  block:
+    - name: Run each fact's script
+      ansible.builtin.script:
+        cmd: "{{ item }}"
+      loop: "{{ facts_files }}"
+      loop_control:
+        label: "{{ item | basename }}"
+      register: facts_previewed
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Set what they say
+      local_facts:
+        facts: >-
+          {{ dict(facts_previewed.results | map(attribute='item') | map('basename') | map('regex_replace', '[.]fact$', '')
+                  | zip(facts_previewed.results | map(attribute='stdout') | map('from_json'))) }}
 
 # In a node image the scripts would read the server's hardware (the chroot's /sys): the
 # image's is its nodes', read from them by the image play (roles/warewulf image_open,

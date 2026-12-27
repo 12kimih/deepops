@@ -40,7 +40,14 @@
         name: package_repos
         tasks_from: epel
 
+    - name: Look for EPEL's file
+      ansible.builtin.stat:
+        path: /etc/yum.repos.d/epel.repo
+      register: slurm_epel_file
+
+    # A preview has not installed epel-release, which brings the file, on a new host.
     - name: Exclude Slurm from EPEL
+      when: slurm_epel_file.stat.exists or not ansible_check_mode
       community.general.ini_file:
         path: /etc/yum.repos.d/epel.repo
         section: epel

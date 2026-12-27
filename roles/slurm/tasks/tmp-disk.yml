@@ -9,7 +9,9 @@
 # run did not gather (left out by -l, its cached facts expired or never kept) is asked
 # for its local facts now: an unknown size read as none would drop its TmpDisk from
 # slurm.conf, and unknown threads per core CR_ONE_TASK_PER_CORE. One that does not
-# answer keeps the TmpDisk the installed slurm.conf gives it, as Slurm runs it now.
+# answer keeps the TmpDisk the installed slurm.conf gives it, as Slurm runs it now. A new
+# host's preview read its hardware without installing a fact (roles/facts): asked again for
+# the job filesystem it has not made, the host would say nothing of either.
 - name: Read the local facts of the nodes this run has none of
   ansible.builtin.include_role:
     name: peer_read
@@ -19,7 +21,8 @@
       {%- for node in _slurm_nodes -%}
       {%- set local = hostvars[node].ansible_facts.ansible_local | default({}) -%}
       {%- if local.topology is not defined or local.memory is not defined
-             or (slurm_job_private_dirs | length > 0 and local.job_scratch is not defined) -%}
+             or (slurm_job_private_dirs | length > 0 and local.job_scratch is not defined
+                 and hostvars[node].facts_previewed | default({'skipped': true}) is skipped) -%}
       {%- set ns.out = ns.out + [node] -%}
       {%- endif -%}
       {%- endfor -%}

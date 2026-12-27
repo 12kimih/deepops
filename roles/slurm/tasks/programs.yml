@@ -23,15 +23,23 @@
     label: "{{ item.key }}={{ item.value }}"
   register: _slurm_programs_found
 
+# A preview installs none, this role's own prolog nor another's program: it names them.
 - name: Check the programs are installed that slurm.conf names for {{ slurm_programs_daemon }}
-  ansible.builtin.assert:
-    that: _missing | length == 0
-    fail_msg: >-
-      slurm.conf names {{ _missing | join(', ') }}, not installed on {{ inventory_hostname }}:
-      deploy the component that installs it first (MailProg: job-notice.yml; HealthCheckProgram:
-      nhc.yml; Prolog, Epilog, TaskProlog: this role with slurm_enable_prolog_epilog), or
-      leave the line out of the template.
-    quiet: true
   vars:
     _absent: "{{ _slurm_programs_found.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
     _missing: "{{ _absent | map(attribute='key') | zip(_absent | map(attribute='value')) | map('join', '=') | list }}"
+  block:
+    - name: Name the programs a preview does not find
+      ansible.builtin.debug:
+        msg: "Not on {{ inventory_hostname }} yet, and slurm.conf names them: {{ _missing | join(', ') }}"
+      when: ansible_check_mode and _missing | length > 0
+
+    - name: Require each program
+      ansible.builtin.assert:
+        that: _missing | length == 0 or ansible_check_mode
+        fail_msg: >-
+          slurm.conf names {{ _missing | join(', ') }}, not installed on {{ inventory_hostname }}:
+          deploy the component that installs it first (MailProg: job-notice.yml; HealthCheckProgram:
+          nhc.yml; Prolog, Epilog, TaskProlog: this role with slurm_enable_prolog_epilog), or
+          leave the line out of the template.
+        quiet: true
