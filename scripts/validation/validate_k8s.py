@@ -20,9 +20,12 @@ Exit codes: 0 = all checks passed, 1 = one or more checks failed,
 import argparse
 import functools
 import hashlib
+import io
 import json
+import platform
 import shutil
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -159,11 +162,50 @@ def run_cuda_smoke(result, image, timeout):
 
 OCI = "application/vnd.oci.image.%s.v1+json"
 REGISTRY_IMAGE = "deepops-validate/push"
+REGISTRY_POD = "deepops-validate-registry"
 
 
-def registry_round(registry, timeout=30):
-    """Push an image to REGISTRY (HOST:PORT, plain HTTP), pull it back, delete it. The first
-    step that did not go right, in words; "" when all did."""
+def smallest_image():
+    """(config, layer, manifest) of an image of one small layer: a node can pull and unpack
+    it, and nothing in it runs."""
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as archive:
+        word = str(time.time_ns()).encode()  # no two images alike
+        about = tarfile.TarInfo("deepops-validate")
+        about.size = len(word)
+        archive.addfile(about, io.BytesIO(word))
+    layer = packed.getvalue()
+    config = json.dumps(
+        {
+            "architecture": {"x86_64": "amd64", "aarch64": "arm64"}.get(
+                platform.machine(), platform.machine()
+            ),
+            "os": "linux",
+            "config": {"Cmd": ["/deepops-validate"]},
+            "rootfs": {"type": "layers", "diff_ids": [digest_of(layer)]},
+        }
+    ).encode()
+
+    def described(kind, data):
+        return {"mediaType": kind, "digest": digest_of(data), "size": len(data)}
+
+    manifest = {
+        "schemaVersion": 2,
+        "mediaType": OCI % "manifest",
+        "config": described(OCI % "config", config),
+        "layers": [described("application/vnd.oci.image.layer.v1.tar", layer)],
+    }
+    return config, layer, json.dumps(manifest).encode()
+
+
+def digest_of(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def registry_round(registry, by_a_node=None, timeout=30):
+    """Push an image to REGISTRY (HOST:PORT, plain HTTP), pull it back, have a node pull it
+    (BY_A_NODE(tag): what went wrong, or ""), delete it. The first step that did not go
+    right, in words; "" when all did."""
     base = "http://%s" % registry
     # The cluster's own address: a proxy for the way out is no way to it.
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -173,21 +215,10 @@ def registry_round(registry, timeout=30):
         with direct.open(request, timeout=timeout) as answer:
             return answer.headers, answer.read()
 
-    def described(kind, data):
-        return {"mediaType": kind, "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "size": len(data)}
-
-    layer = ("deepops-validate %s" % time.time()).encode()
-    config = json.dumps(
-        {"architecture": "amd64", "os": "linux", "rootfs": {"type": "layers", "diff_ids": []}}
-    ).encode()
-    manifest = json.dumps(
-        {
-            "schemaVersion": 2,
-            "mediaType": OCI % "manifest",
-            "config": described(OCI % "config", config),
-            "layers": [described("application/octet-stream", layer)],
-        }
-    ).encode()
+    config, layer, manifest = smallest_image()
+    # A tag of its own each time: a node keeps what it pulled under another.
+    tag = "t%d" % time.time_ns()
+    named = "%s/v2/%s/manifests/%s" % (base, REGISTRY_IMAGE, tag)
     step = "reach it"
     try:
         ask("GET", base + "/v2/")
@@ -195,25 +226,71 @@ def registry_round(registry, timeout=30):
         for blob in (config, layer):
             where, _ = ask("POST", "%s/v2/%s/blobs/uploads/" % (base, REGISTRY_IMAGE), data=b"")
             place = urllib.parse.urljoin(base, where["Location"])
-            place += ("&" if "?" in place else "?") + "digest=" + described("", blob)["digest"]
+            place += ("&" if "?" in place else "?") + "digest=" + digest_of(blob)
             ask("PUT", place, data=blob, headers={"Content-Type": "application/octet-stream"})
         step = "push the image"
-        tag = "%s/v2/%s/manifests/latest" % (base, REGISTRY_IMAGE)
-        ask("PUT", tag, data=manifest, headers={"Content-Type": OCI % "manifest"})
+        ask("PUT", named, data=manifest, headers={"Content-Type": OCI % "manifest"})
         step = "pull the image back"
-        _, pulled = ask("GET", tag, headers={"Accept": OCI % "manifest"})
-        digest = json.loads(pulled)["layers"][0]["digest"]
-        _, back = ask("GET", "%s/v2/%s/blobs/%s" % (base, REGISTRY_IMAGE, digest))
+        _, pulled = ask("GET", named, headers={"Accept": OCI % "manifest"})
+        _, back = ask(
+            "GET", "%s/v2/%s/blobs/%s" % (base, REGISTRY_IMAGE, json.loads(pulled)["layers"][0]["digest"])
+        )
         if pulled != manifest or back != layer:
             return "what came back is not what was pushed"
+        wrong = by_a_node(tag) if by_a_node else ""
         step = "delete the image"
-        ask("DELETE", tag.replace("latest", described("", manifest)["digest"]))
+        ask("DELETE", named.replace(tag, digest_of(manifest)))
+        return wrong
     except urllib.error.HTTPError as refused:  # an answer too: read or not, it is closed
         with refused:
             return "could not %s: %s" % (step, refused)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
         return "could not %s: %s" % (step, error)
-    return ""
+
+
+def pulled_by_a_node(name, tag, timeout=120):
+    """Have a pod name the image as people do (NAME, registry.local:31500) and wait for its
+    node's word on the pull: "" once pulled, else what the kubelet said. The pod itself
+    cannot start, as the image holds no program."""
+    image = "%s/%s:%s" % (name, REGISTRY_IMAGE, tag)
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": REGISTRY_POD, "namespace": SMOKE_NAMESPACE},
+        "spec": {
+            "restartPolicy": "Never",
+            "containers": [{"name": "pull", "image": image, "imagePullPolicy": "Always"}],
+        },
+    }
+    run(["kubectl", "delete", "namespace", SMOKE_NAMESPACE, "--ignore-not-found"], timeout=120)
+    try:
+        rc, _, err = run(["kubectl", "create", "namespace", SMOKE_NAMESPACE])
+        if rc == 0:
+            rc, _, err = run(["kubectl", "apply", "-f", "-"], input=json.dumps(pod))
+        if rc != 0:
+            return "could not make the pod that pulls %s: %s" % (image, err)
+        said, deadline = "no word of its node", time.time() + timeout
+        while time.time() < deadline:
+            rc, out, _ = run(
+                ["kubectl", "-n", SMOKE_NAMESPACE, "get", "events", "-o", "json",
+                 "--field-selector", "involvedObject.name=" + REGISTRY_POD]
+            )  # fmt: skip
+            events = json.loads(out).get("items", []) if rc == 0 else []
+            if any(e.get("reason") == "Pulled" for e in events):
+                return ""
+            failed = [
+                e.get("message", "")
+                for e in events
+                if e.get("reason") == "Failed" and "pull" in e.get("message", "")
+            ]
+            if failed:
+                said = failed[0]
+            time.sleep(3)
+        return "no node could pull %s: %s" % (image, said)
+    except ValueError as error:
+        return "could not read the pod's events: %s" % error
+    finally:
+        run(["kubectl", "delete", "namespace", SMOKE_NAMESPACE, "--ignore-not-found"], timeout=120)
 
 
 def not_judged(result):
@@ -260,8 +337,19 @@ def main():
     parser.add_argument(
         "--registry",
         metavar="HOST:PORT",
-        help="push a small image to the cluster's registry, pull it back and delete it "
-        "(playbooks/k8s-cluster/container-registry.yml: a node's name and 31500)",
+        help="push a small image to the cluster's registry, pull it back, have a node pull it "
+        "by the registry's name, and delete it (playbooks/k8s-cluster/container-registry.yml: "
+        "a node's name and 31500)",
+    )
+    parser.add_argument(
+        "--registry-name",
+        default="%s:%s"
+        % (
+            role_default("deploy_defaults", "container_registry_hostname"),
+            role_default("k8s-internal-container-registry", "container_registry_node_port"),
+        ),
+        help="the registry as pods name it (default: container_registry_hostname and "
+        "container_registry_node_port, %(default)s)",
     )
     args = parser.parse_args()
 
@@ -349,7 +437,10 @@ def main():
             result["failures"].append("no allocatable GPU, so the CUDA smoke pod asked for did not run")
 
     if args.registry:
-        wrong = registry_round(args.registry)
+        wrong = registry_round(
+            args.registry,
+            functools.partial(pulled_by_a_node, args.registry_name) if result["api_reachable"] else None,
+        )
         result["registry_ran"], result["registry_ok"] = True, not wrong
         if wrong:
             result["failures"].append("registry %s: %s" % (args.registry, wrong))

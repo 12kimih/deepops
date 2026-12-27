@@ -122,7 +122,7 @@ class TestK8sRegistry(unittest.TestCase):
     """--registry pushes an image, pulls it back and deletes it, against a registry that keeps
     what it is given (the distribution API's few calls)."""
 
-    def registry(self, spoil=False, refuse=""):
+    def registry(self, spoil=False, refuse="", by_a_node=None):
         kept, asked = {}, []
 
         class Registry(http.server.BaseHTTPRequestHandler):
@@ -161,12 +161,44 @@ class TestK8sRegistry(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        return validate_k8s.registry_round("127.0.0.1:%d" % server.server_port), asked
+        return validate_k8s.registry_round("127.0.0.1:%d" % server.server_port, by_a_node), asked
 
     def test_what_was_pushed_comes_back_and_goes(self):
         wrong, asked = self.registry()
         self.assertEqual(wrong, "")
         self.assertEqual(asked, ["GET", "POST", "PUT", "POST", "PUT", "PUT", "GET", "GET", "DELETE"])
+
+    def node_says(self, *events):
+        """pulled_by_a_node's word, kubectl answering with EVENTS; what kubectl was asked."""
+        asked = []
+
+        def run(argv, input=None, timeout=60):
+            asked.append((argv, input))
+            return 0, json.dumps({"items": [dict(zip(("reason", "message"), e)) for e in events]}), ""
+
+        with (
+            mock.patch.object(validate_k8s, "run", run),
+            mock.patch.object(validate_k8s.time, "sleep", lambda _: None),
+        ):
+            return validate_k8s.pulled_by_a_node("registry.local:31500", "t1", timeout=0.2), asked
+
+    def test_a_node_pulls_it_by_the_name_people_use(self):
+        wrong, asked = self.node_says(
+            ("Pulling", "x"), ("Pulled", "Successfully pulled image"), ("Failed", "no program")
+        )
+        self.assertEqual(wrong, "")
+        (pod,) = [json.loads(given) for _, given in asked if given]
+        (container,) = pod["spec"]["containers"]
+        self.assertEqual(container["image"], "registry.local:31500/deepops-validate/push:t1")
+        self.assertEqual(container["imagePullPolicy"], "Always")
+        self.assertIn("delete", asked[-1][0], "the namespace goes")
+
+    def test_a_node_that_cannot_says_why(self):
+        self.assertIn("not found", self.node_says(("Failed", "Failed to pull image: not found"))[0])
+        self.assertIn("no word", self.node_says()[0])
+
+    def test_the_nodes_word_is_the_rounds(self):
+        self.assertEqual(self.registry(by_a_node=lambda tag: "no: " + tag[0])[0], "no: t")
 
     def test_each_failure_is_named(self):
         self.assertIn("not what was pushed", self.registry(spoil=True)[0])
