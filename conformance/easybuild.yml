@@ -97,6 +97,30 @@ upstreams:
     pin: "roles/easy-build/defaults/main.yml#easybuild_setuptools_version"
     scheme: semver
     version: "82.0.1"
+    roles: [easy-build]
     release_notes: https://setuptools.pypa.io/en/latest/history.html
-    audit: pending
-    reason: "The audit read no setuptools document; it checked only PyPI's metadata for the pin (82.0.1 requires Python 3.9 or newer, 83.0.0 3.10) and the wheel's sha256."
+    documents:
+      - {url: https://setuptools.pypa.io/en/latest/history.html, title: "History (80.3.0 to 83.0.0)", read: 2026-12-28}
+      - {url: https://pypi.org/project/setuptools/82.0.1/, title: "setuptools 82.0.1 on PyPI (Requires-Python, the wheel's sha256)", read: 2026-12-28}
+    requirements:
+      - id: python
+        text: '82.0.1 runs on Python 3.9 and newer; "Require Python 3.10 or later" from 83.0.0. Rocky Linux 9''s python3 is 3.9, so 82.0.1 is the newest that serves every platform.'
+        source: https://setuptools.pypa.io/en/latest/history.html
+        code: [roles/easy-build/defaults/main.yml#easybuild_setuptools_version, roles/easy-build/defaults/main.yml#easybuild_python]
+        verdict: conforms
+      - id: wheel
+        text: The wheel is taken by its sha256, before the sdists it builds.
+        source: https://pypi.org/project/setuptools/82.0.1/
+        code: [roles/easy-build/defaults/main.yml#easybuild_setuptools_sha256, "roles/easy-build/tasks/present.yml#Note EasyBuild's pinned requirements"]
+        verdict: conforms
+      - id: manifest-advisory
+        text: 'GHSA-h35f-9h28-mq5c, fixed in 83.0.0: an exclude rule of MANIFEST.in can miss a file with a non-ASCII name, so a source distribution publishes it.'
+        source: https://setuptools.pypa.io/en/latest/history.html
+        code: [roles/easy-build/tasks/present.yml#Install EasyBuild into its venv]
+        verdict: not-applicable
+        reason: "The role installs EasyBuild's own four sdists by their checksums and publishes none."
+      - id: pkg-resources
+        text: '"pkg_resources has been removed from Setuptools" in 82.0.0; EasyBuild 5.4.2 built zlib with this version on Ubuntu 26.04 (python, above).'
+        source: https://setuptools.pypa.io/en/latest/history.html
+        code: [roles/easy-build/tasks/packages.yml#Build the easyconfigs and their dependencies]
+        verdict: conforms
