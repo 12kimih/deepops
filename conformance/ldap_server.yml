@@ -125,12 +125,10 @@ upstreams:
         verdict: deviates
         reason: docs/deepops/accounts.md documents LDAPTLS_CACERT for the tools, so only operators running ldapsearch by hand are affected (identity LDAP-6).
       - id: hash-scheme
-        text: New passwords are hashed with sha512-crypt ($6$), which beats SSHA (the guide's "most secure"), while Ubuntu's PAM uses yescrypt and slapd 2.6.10 ships the argon2 module; the role gives no reason.
+        text: SSHA "is believed to be the most secure password storage scheme supported by slapd"; the CRYPT scheme "uses the operating system's crypt(3) hash function". New passwords are hashed with SHA-512 crypt and a salt of 16 characters, stronger than SSHA and verified by every platform's libcrypt; the reason is beside the setting. yescrypt and argon2 cost an attacker memory as well, and are not used.
         source: https://www.openldap.org/doc/admin26/security.html
         code: [roles/ldap_server/vars/main.yml#olcPasswordCryptSaltFormat]
-        verdict: open
-        finding: identity LDAP-5
-        until: 2027-01-05
+        verdict: conforms
       - id: stop-before-purge
         text: 'On Ubuntu 24.04 slapd''s unit is generated from /etc/init.d/slapd (the package ships no unit; systemd-sysv-generator(8)), so once the purge deletes the script no unit is left to stop it: the unit is an item of the component, stopped before the package goes. 26.04''s package ships slapd.service.'
         source: 'observed: the contents of slapd 2.6.7+dfsg-1~exp1ubuntu8 (Ubuntu 24.04) and 2.6.10+dfsg-1ubuntu5 (26.04)'

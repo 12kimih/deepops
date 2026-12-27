@@ -8,6 +8,15 @@
 # inbound filtering. Ports published by Docker (-p) are forwarded, not delivered to the
 # host, and are not filtered here (bind them to an address). See
 # docs/slurm-cluster/egress-policy.md.
+#
+# Docker's installation page says "Firewall rules created with nft are not supported on a
+# system with Docker installed" and asks for iptables rules in its DOCKER-USER chain. That
+# chain sees only what is forwarded to containers; this filter is of what reaches the host
+# itself, which Docker leaves alone. It is a table of its own, as Docker's page on its
+# nftables backend has rules added ("in separate tables, with base chains"): Docker's
+# tables, made through iptables-nft, are neither read nor changed, and a drop in any base
+# chain is final whatever another table accepts. The one thing that would break Docker, a
+# flush of the whole ruleset, no role does (roles/nft_table).
 
 # present applies the filter; absent removes the table and its unit (everything is let
 # in again; ufw stays removed); kept does nothing. A deploy sets it from

@@ -51,13 +51,6 @@ upstreams:
         code: [roles/raid_policy/defaults/main.yml#raid_policy_one_check_at_a_time, roles/cluster_tools_lib/files/cluster_tools/raid_policy.py#PATROL_STATES]
         expect: {raid_policy_one_check_at_a_time: false}
         verdict: conforms
-      - id: paused-check-later
-        text: What a scheduled start does to a paused patrol read, whether a pause or its position survives a reboot, and what a scheduled start does while the last run goes on.
-        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
-        code: [roles/raid_policy/templates/raid-one-check.timer.j2]
-        verdict: open
-        finding: "cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes"
-        until: 2027-01-05
       - id: last-run-date
         text: >-
           The controller keeps no date of its last patrol read or consistency check: show
@@ -67,13 +60,16 @@ upstreams:
         code: [roles/raid_metrics/vars/main.yml#_raid_metrics_state_file]
         verdict: conforms
       - id: current-manual
-        text: The commands other than the background checks' are checked against the 2013 manual only.
-        source: https://docs.broadcom.com/doc/12352476
+        text: 'Every storcli command the roles run is in the 2022 user guide too (StorCLI 12Gb/s MegaRAID Tri-Mode, version 1.8): show all of a controller, its drives and virtual drives; set wrcache, rdcache, iopolicy and pdcache; show and set of patrolread, cc and their rates; show bgi. A newer storcli and its release notes were not read.'
+        source: https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf
         code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
-        verdict: open
-        finding: "cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all"
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
+      - id: paused-check-later
+        kind: other
+        text: 'What a scheduled start does to a paused patrol read, whether a pause or its position survives a reboot, and what a scheduled start does while the last run goes on: neither 2022 guide says. raid-one-check relies on none of it: every 5 minutes it acts on the state it finds.'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: [roles/raid_policy/templates/raid-one-check.timer.j2]
       - id: patrol-read-starts-alone
         kind: other
         text: '"Patrol read starts only when the controller is idle for a defined period of time and no other background tasks are active": the overlap is a consistency check starting beside a patrol read, so the patrol read yields.'

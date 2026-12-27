@@ -236,6 +236,9 @@ ldap_server_slapd_config:
       olcTLSCACertificateFile: ["{{ ldap_ca_file }}"]
       olcTLSCertificateFile: ["{{ ldap_server_tls_dir }}/server.crt"]
       olcTLSCertificateKeyFile: ["{{ ldap_server_tls_dir }}/server.key"]
+      # SHA-512 crypt with a salt of 16 characters, by crypt(3): stronger than SSHA, which
+      # the admin guide calls the most secure of slapd's own schemes, verified by every
+      # platform's libcrypt, and the form of the passwords taken over from /etc/shadow.
       olcPasswordCryptSaltFormat: ["$6$%.16s"]
       olcSecurity: [ssf=71]
   - dn: cn=module{0},cn=config

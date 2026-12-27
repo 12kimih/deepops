@@ -69,12 +69,11 @@ upstreams:
           docker_packages: {contains: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]}
         verdict: conforms
       - id: firewall-nft
-        text: '"Firewall rules created with nft are not supported on a system with Docker installed"; the ingress and egress policies are native nftables tables on Docker hosts, and the reason for going against the statement is not written.'
+        text: '"Firewall rules created with nft are not supported on a system with Docker installed"; rules are to be iptables'', in Docker''s DOCKER-USER chain. The ingress and egress policies are nftables tables of their own on Docker hosts.'
         source: https://docs.docker.com/engine/install/ubuntu.md
-        code: [roles/ingress_policy/defaults/main.yml, roles/egress_policy/defaults/main.yml]
-        verdict: open
-        finding: containers D3
-        until: 2027-01-05
+        code: [roles/ingress_policy/defaults/main.yml#ingress_policy_state, roles/egress_policy/defaults/main.yml#egress_policy_state]
+        verdict: deviates
+        reason: DOCKER-USER sees only what is forwarded to containers, and these filter what reaches the host and what users' processes send. Each is a table of its own, as Docker's page on its nftables backend has rules added, and nothing reads or changes Docker's; a flush of the whole ruleset, which would, no role makes. Written in roles/ingress_policy.
       - id: docker-group-root
         text: Membership in the docker group grants root-level privileges.
         source: https://docs.docker.com/engine/install/linux-postinstall.md
@@ -119,12 +118,11 @@ upstreams:
         code: [roles/docker/defaults/main.yml#docker_insecure_registries]
         verdict: conforms
       - id: login-credential-store
-        text: docker login without a credential store keeps base64 credentials in config.json, "less secure than configuring and using a credential store"; roles/docker-login logs root in that way.
+        text: docker login without a credential store keeps base64 credentials in config.json, "less secure than configuring and using a credential store"; roles/docker-login logs root in that way, and keeps a store a site configured.
         source: https://docs.docker.com/reference/cli/docker/login.md
         code: [roles/docker-login/defaults/main.yml#docker_login_registries]
-        verdict: open
-        finding: containers D5
-        until: 2027-01-05
+        verdict: deviates
+        reason: The stores for Linux unlock with a person's passphrase or desktop session, which root's unattended pulls do not have. The file is root's alone (0600), and the setting's comment asks for a read-only account of the registry's.
       - id: prune-until
         text: 'docker image prune --filter until= removes only images "created before given timestamp" (the build time), whatever their last use: the daily prune holds each image a deepops service runs with a container while it prunes, so a unit stopped at that moment keeps its image.'
         source: https://docs.docker.com/reference/cli/docker/image/prune.md

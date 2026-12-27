@@ -254,7 +254,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9, rocky-10` | 2 requirements |  |
-| docker | Docker Engine | `29.10.0` | 16 requirements | `firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other) |
+| docker | Docker Engine | `29.10.0` | 16 requirements |  |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 15 requirements |  |
@@ -287,7 +287,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other)<br>`selinux-package` (identity KRB-2 c, parked other) |
-| ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements | `hash-scheme` (identity LDAP-5, 2027-01-05 other) |
+| ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements |  |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 20 requirements |  |
 | lmod | Lmod | `9.5.1` | 22 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
@@ -350,12 +350,12 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | prometheus | Prometheus | `v3.17.0` | 10 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |
-| raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
+| raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 8 requirements |  |
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | restart_due | systemd | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
-| rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements | `rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
+| rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements |  |
 | runai | KAI Scheduler chart | `v0.18.11` | pending |  |
 | runai | Run:ai control plane chart | `3.0.33` | pending |  |
 | runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |

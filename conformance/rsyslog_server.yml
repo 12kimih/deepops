@@ -22,6 +22,7 @@ upstreams:
       - {url: https://www.freedesktop.org/software/systemd/man/259/tmpfiles.d.html, title: "tmpfiles.d(5) (systemd 259: the same age-by argument and default)", read: 2026-12-26}
       - {url: https://docs.rsyslog.com/doc/reference/parameters/imtcp-allowedsender.html, title: "imtcp AllowedSender (Introduced 8.2608.0)", read: 2026-12-26}
       - {url: https://docs.rockylinux.org/books/admin_guide/17-log/, title: "Rocky Linux admin guide, Log management (rsyslog: dnf install, /etc/rsyslog.conf and rsyslog.d, imjournal; 2026-03-26)", read: 2026-12-11}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening, title: "RHEL 9, Security hardening 14 (read in the web archive's copy)", read: 2026-12-28}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2312.0 (a size parameter's suffixes)", read: 2026-12-15}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2512.0 (the same suffixes)", read: 2026-12-26}
       - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone; --reload)", read: 2026-12-11}
@@ -73,12 +74,10 @@ upstreams:
         expect: {rsyslog_enable_journal: false}
         verdict: conforms
       - id: rhel-guide
-        text: 'Red Hat''s procedure for a server receiving logs over TCP (RHEL 9 Security hardening, "Configuring a server for remote logging over TCP"; RHEL 10 Risk reduction and recovery operations, chapter 5) is the distribution''s own document for this listener; docs.redhat.com answered every read with HTTP 403, so its steps (SELinux port, firewall, the drop-in) are judged here from the package and policy instead (rhel-selinux-port, rhel-log-tree, rhel-firewall).'
-        source: https://docs.rockylinux.org/books/admin_guide/17-log/
+        text: 'Red Hat''s "Configuring a server for remote logging over TCP" (RHEL 9, Security hardening 14.3): for another port "add the syslogd_port_t SELinux type to port" and open it in firewalld; a drop-in under /etc/rsyslog.d/ that loads imtcp and writes a file per host, its name through SecurePath="replace"; restart and enable the service. The role does these. docs.redhat.com refuses automated reads (HTTP 403): read in the web archive''s copy.'
+        source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening
         code: [roles/rsyslog_server/tasks/present.yml#Configure syslog listener]
-        verdict: open
-        finding: "cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403)"
-        until: 2027-01-05
+        verdict: conforms
       - id: rhel-selinux-port
         text: 'SELinux enforcing (Rocky''s default): rsyslogd runs as syslogd_t, and 514/tcp is rsh_port_t, which syslogd_t may name_bind (allow syslogd_t rsh_port_t:tcp_socket { name_bind name_connect }), so the default port needs no semanage. Another rsyslog_server_tcp_port must be syslogd_port_t (601 and 20514 for tcp as shipped), or added to it with semanage port; otherwise the bind is refused and the listener check fails the run.'
         source: "observed: semanage port -l and sesearch on Rocky Linux 9.9 (selinux-policy-targeted 38.1.86) and 10.3 (42.1.27)"

@@ -4,6 +4,11 @@
 # of every one it logged into. Keep the passwords in Ansible Vault.
 # Each {registry, username, password}, e.g. registry nvcr.io, username $oauthtoken.
 # A changed password logs in again by itself (the stored one is compared).
+# Docker keeps them in root's config.json (mode 0600), base64 and not encrypted. Its login
+# page prefers a credential store; the ones for Linux (pass, secretservice) unlock with a
+# person's passphrase or desktop session, which no unattended pull by root has. So: a
+# read-only account of the registry's, for pulls alone. A site that configures a store
+# keeps it (tasks/main.yml).
 docker_login_registries: []
 docker_login_state: present
 # What this role logged into, read back to log out of what was dropped.
