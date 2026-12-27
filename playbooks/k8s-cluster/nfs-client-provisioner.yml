@@ -16,11 +16,15 @@
   roles:
     - role: deploy_defaults
   tasks:
-    - name: Make sure NFS directory exists and is globally writable
+    # root's alone to write, as roles/nfs makes it: the provisioner is root on it
+    # (no_root_squash) and opens each volume's own directory to the pods.
+    - name: Make sure the NFS directory exists
       ansible.builtin.file:
         path: "{{ k8s_nfs_export_path }}"
         state: directory
-        mode: "u=rwx,g=rwx,o=rwx"
+        owner: root
+        group: root
+        mode: "0755"
       when: k8s_nfs_mkdir and k8s_deploy_nfs_server
       tags:
         - nfs_mkdir
