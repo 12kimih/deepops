@@ -235,7 +235,7 @@ The cleanup follows no symbolic link and enters no other filesystem.
   clock), rewritten every day and gone when nothing of yours is due. On a day the walk
   was cut short (`max_entries`), what it did not reach stays as last listed and cannot
   go until a walk sees it again.
-- The daily disk report sends you one DM for each new removal date: how many files, how
+- One DM comes in the morning for each new removal date: how many files, how
   much, the date, and that `usage storage` lists them.
 - After a cleanup removed some of yours, one DM says how many files and how much, and
   which of your top-level folders and files they were in, the 10 largest first.

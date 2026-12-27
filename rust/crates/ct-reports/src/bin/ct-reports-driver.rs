@@ -383,9 +383,14 @@ fn site(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
         let rows = Json::List(rows.collect());
         Json::List(vec![source.as_str().into(), mount.as_str().into(), rows])
     };
-    let now = at(3).as_float().unwrap_or(1_797_238_800.0);
-    let message =
-        site_usage::disk_message(now, &Site::load(), &sources, &disks, &people, &failures);
+    let message = site_usage::disk_message(
+        "2026-12-13",
+        &Site::load(),
+        &sources,
+        &disks,
+        &people,
+        &failures,
+    );
     let message = match message {
         Ok(card) => {
             let thread = card.thread.into_iter();

@@ -14,8 +14,8 @@
 # folder whole; never a part of a repository or an environment in use), in its owner's
 # list file, <root>/<login>/.purge-list, and removes it scratch_space_grace_days after it
 # got a removal date unless it is used before (scratch_space_purge_above_fill, roles/scratch_space_defaults: which get one). `usage storage` (a command people run,
-# cluster_tools_builtin) shows the list, with what was used since; the daily disk report
-# tells each person once per removal date. docs/slurm-cluster/scratch.md says what goes
+# cluster_tools_builtin) shows the list, with what was used since; the usage report
+# (its morning run) tells each person once per removal date. docs/slurm-cluster/scratch.md says what goes
 # and what a read over NFS does to the access clock.
 scratch_space_state: present
 

@@ -23,7 +23,7 @@ says so (NO_ANSWER), and the message is drawn again once it does (usage_report.c
 import re
 from collections import namedtuple
 
-from . import cards, dates, order
+from . import cards, order
 from .config import ConfigError, without
 from .prometheus import Prometheus
 from .render import size
@@ -327,19 +327,18 @@ def share(used, total):
 
 
 @cards.in_status
-def disk_message(now, sources, disks, people=None, failures=()):
-    """(card, thread) of the site's storage status: the card a part for each of the site's
+def disk_message(day, sources, disks, people=None, failures=()):
+    """(card, thread) of the site's storage status of DAY: the card a part for each of the site's
     own SOURCES, in their order: its every mount, how full, then its largest users with what
     each holds on each mount (people_table of PEOPLE, collect_people's). A server without
     DISKS has its part too, which says why: it is in FAILURES (NO_ANSWER) or not
     (NO_FIGURES). The thread names each server's every person."""
-    stamp = dates.day(now)
     quiet = silent(failures)
     each = servers([s.name for s in own(sources)], disks, people or {})
-    text = f"{cards.status_title('disk')} {stamp}: " + (
+    text = f"{cards.status_title('disk')} {day}: " + (
         ", ".join(f"{name} {fullest(mine)}" for name, mine, _ in each) or "no figures"
     )
-    blocks, thread = [cards.status("disk", stamp)], []
+    blocks, thread = [cards.status("disk", day)], []
     for name, mine, tops in each:
         if not mine:
             blocks += cards.part(name, NO_ANSWER if name in quiet else NO_FIGURES)
@@ -349,5 +348,5 @@ def disk_message(now, sources, disks, people=None, failures=()):
         top = cards.sub(cards.TOP_TITLE, first) if first else ""
         blocks += cards.part(name, mounts_table(mine), top, shared_note(mine, tops))
         if everyone:
-            thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
+            thread.append((f"{name} {day}", cards.part(cards.titled("per_user", name), everyone)))
     return (text, blocks), thread

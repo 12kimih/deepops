@@ -20,11 +20,10 @@ use super::post::Post;
 const PAGE: &str = "200";
 
 /// A message the bot keeps with something missing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lacking {
     pub key: String,
     pub lacks: Vec<String>,
-    pub posted: f64,
 }
 
 /// A kind of kept message that a channel's pins show the newest of.
@@ -231,15 +230,15 @@ impl Slack {
             let about = message.about();
             let lacks = about.get("lacks").map(Json::items).unwrap_or_default();
             if message.is_own(&own) && !lacks.is_empty() {
-                found.push(Lacking {
+                let lacking = Lacking {
                     key: key.to_owned(),
                     lacks: lacks.iter().map(|name| name.text().to_owned()).collect(),
-                    posted: message.time(),
-                });
+                };
+                found.push((message.time(), lacking));
             }
         }
-        found.sort_by(|a, b| a.posted.total_cmp(&b.posted));
-        Ok(found)
+        found.sort_by(|(one, _), (other, _)| one.total_cmp(other));
+        Ok(found.into_iter().map(|(_, lacking)| lacking).collect())
     }
 
     /// Deletes a message; one already gone is no error.

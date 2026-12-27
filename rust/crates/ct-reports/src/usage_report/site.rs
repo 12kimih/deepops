@@ -324,7 +324,7 @@ impl Reports<'_> {
             if message.key == today || !message.lacks.iter().any(is_back) {
                 continue;
             }
-            let done = self.draw_again(slack, &message.key, message.posted, now, &past);
+            let done = self.draw_again(slack, &message.key, &past);
             went_on(done, failures, |why| {
                 format!("drawing {} again: {why}", message.key)
             })?;
@@ -332,14 +332,7 @@ impl Reports<'_> {
         Ok(())
     }
 
-    fn draw_again(
-        &self,
-        slack: &mut Slack,
-        key: &str,
-        posted: f64,
-        now: f64,
-        past: &Map,
-    ) -> Result<(), Failure> {
+    fn draw_again(&self, slack: &mut Slack, key: &str, past: &Map) -> Result<(), Failure> {
         let (family, stamp) = key.split_once(' ').unwrap_or((key, ""));
         match family {
             DAY_KEY => {
@@ -350,35 +343,35 @@ impl Reports<'_> {
                 self.keep(slack, key, &card, Some(&thread), None, lacks(&missing))
                     .map(drop)
             }
-            // Today's as of now, an earlier day's as of when it was posted.
             DISK_KEY => {
-                let is_today = stamp == time::day(time::local(truncate(now)));
-                let at = if is_today { now } else { posted };
-                let (card, thread, about) = self.site_disks(at)?;
-                self.keep_disk(slack, at, &card, &thread, about)
+                let (card, thread, about) = self.site_disks(stamp)?;
+                self.keep_disk(slack, stamp, &card, &thread, about)
             }
-            WEEK_KEY => self.week_message(slack, posted).map(drop),
-            MONTH_KEY => self.month_message(slack, last_month(posted)),
+            // By the day it ended.
+            WEEK_KEY => self.week_message(slack, day_span(stamp, None).0).map(drop),
+            // By its first day: every month has ended 31 days later.
+            MONTH_KEY => {
+                let after = day_span(stamp, None).0 + 31.0 * DAY;
+                self.month_message(slack, last_month(after))
+            }
             _ => Ok(()),
         }
     }
 
-    /// The site's storage message as of a time, and what its own mark says: the sources it lacks,
-    /// and the time it is drawn again as of.
-    pub(super) fn site_disks(&self, at: f64) -> Result<(Page, Vec<Page>, Map), Failure> {
+    /// The site's storage message of a day, as its end left it, and what its own mark says: the
+    /// sources it lacks.
+    pub(super) fn site_disks(&self, day: &str) -> Result<(Page, Vec<Page>, Map), Failure> {
         let (sources, mut missing) = (&self.config.sources, Vec::new());
-        let when = At::Time(at);
+        let when = At::Time(day_span(day, None).1);
         let disks =
             site_usage::collect_disks(sources, &self.config.disk_mounts, &mut missing, when);
         let people = &self.config.people;
         let held = site_usage::collect_people(sources, &disks, people, &mut missing, when);
-        let card = site_usage::disk_message(at, self.site, sources, &disks, &held, &missing);
+        let card = site_usage::disk_message(day, self.site, sources, &disks, &held, &missing);
         let card = card.map_err(label)?;
-        let mut about = lacks(&missing);
-        about.insert("at", truncate(at).into());
         let thread = card.thread.into_iter();
         let thread = thread.map(|(text, blocks)| Page { text, blocks }).collect();
         let (text, blocks) = (card.text, card.blocks);
-        Ok((Page { text, blocks }, thread, about))
+        Ok((Page { text, blocks }, thread, lacks(&missing)))
     }
 }

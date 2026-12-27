@@ -5,10 +5,8 @@ use std::collections::BTreeSet;
 use ct_notify::cards::{self, BadLabel, Column, Report};
 use ct_notify::slack::text::bar;
 use ct_site::Site;
-use ct_sys::time;
 use ct_term::measure::size;
 use ct_text::Json;
-use ct_text::number::truncate;
 use indexmap::IndexMap;
 
 use super::{Disk, People, Source, fullest, own, shared_note, silent};
@@ -88,24 +86,23 @@ fn people_table(disks: &[&Disk], people: &People, top: Option<usize>) -> String 
     cards::grid(&columns.chain(mounts).collect::<Vec<_>>(), &rows)
 }
 
-/// The storage status of a time: a part for each of the site's own sources, in their order, with
+/// The storage status of a day: a part for each of the site's own sources, in their order, with
 /// its every mount and its largest users; in the thread each server's every person. A server
 /// without disks has its part too, which says why. Refused where a server's name breaks the rule of
 /// titles.
 pub fn disk_message(
-    now: f64,
+    day: &str,
     site: &Site,
     sources: &[Source],
     disks: &[Disk],
     people: &People,
     failures: &[String],
 ) -> Result<Card, BadLabel> {
-    let stamp = time::day(time::local(truncate(now)));
     let quiet = silent(failures);
     let top = usize::try_from(cards::top(site)).ok();
     let mut said = Vec::new();
     let mut thread = Vec::new();
-    let mut blocks = vec![cards::status(Report::Disk, &stamp)];
+    let mut blocks = vec![cards::status(Report::Disk, day)];
     for Source { name, .. } in own(sources) {
         let mine: Vec<&Disk> = disks.iter().filter(|disk| disk.source == *name).collect();
         said.push(format!("{name} {}", fullest(mine.iter().copied())));
@@ -126,7 +123,7 @@ pub fn disk_message(
         let everyone = people_table(&mine, people, None);
         if !everyone.is_empty() {
             let part = cards::part(&cards::titled("per_user", name), &[everyone])?;
-            thread.push((format!("{name} {stamp}"), part));
+            thread.push((format!("{name} {day}"), part));
         }
     }
     let said = if said.is_empty() {
@@ -135,7 +132,7 @@ pub fn disk_message(
         said.join(", ")
     };
     Ok(Card {
-        text: format!("{} {stamp}: {said}", Report::Disk.title()),
+        text: format!("{} {day}: {said}", Report::Disk.title()),
         blocks,
         thread,
     })

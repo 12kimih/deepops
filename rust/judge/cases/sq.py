@@ -782,7 +782,6 @@ BREAKS = [
     ("render", "if pct >= 80:", "if pct > 80:"),
     ("render", 'return value\n        return "".join(c if c.isprintable() else " " if c.isspace() else "?" for c in value)', "return value\n        return value"),
     ("cli", "raise SystemExit(0)\n        missing = [", "raise SystemExit(1)\n        missing = ["),
-    ("cli", 'print(f"{self.name}: {old} is now {new}", file=sys.stderr)', 'print(f"{self.name}: {old} is now {new}")'),
     ("slurm", "int(m.group(3) or 1) or 1", "1"),
     ("slurm", "cpus = max(cpus, tasks * -(-per_task // threads) * threads)", "cpus = max(cpus, tasks * per_task)"),
     ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),

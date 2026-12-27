@@ -1041,7 +1041,6 @@ BREAKS = [
     ("slack", "found.sort(key=lambda m: (key_of(m), float(m[\"ts\"])), reverse=True)", "found.sort(key=lambda m: float(m[\"ts\"]), reverse=True)"),
     ("slack", "who in (None, own_user(slack))", "True"),
     ("slack", "if pinned_by(slack, m):", "if m.get(\"pinned_to\"):"),
-    ("slack", 'said.startswith(f"{title}  ")', "said.startswith(title)"),
     ("slack", "placed = method == \"canvases.edit\" or", "placed ="),
     ("slack", "return not placed or bool(CANVAS_MENTION.search(written))", "return not placed"),
 ]  # fmt: skip

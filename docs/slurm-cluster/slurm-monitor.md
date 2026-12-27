@@ -926,8 +926,9 @@ made-up sites, and refuses a sort of these kinds by any other key.
 ## Usage bill
 
 With `slurm_usage_report_bill_recipients` set, the usage report mails a bill once per
-period (`--bill`, `cluster_tools.usage_bill`), on `slurm_usage_report_bill_start_day` at
-09:00: the period from that day of the month before to the day before. From Slurm's
+period (`--bill`, `cluster_tools.usage_bill`), on `slurm_usage_report_bill_start_day` in the
+morning (`cluster_morning_time`): the period from that day of the month before to the day
+before, midnight to midnight. From Slurm's
 accounting (every run of every job, a requeued one for each run) it counts each job's
 allocated CPUs and GPUs (gres/gpu) times its elapsed time within the period, by person and
 by group: a roster attribute (`slurm_usage_report_bill_group_attribute`, a lab for one) or
@@ -1105,23 +1106,35 @@ highest utilisation any of them reached in the rule's window; then the
 criteria in the settings' figures. The words are the tool's, as every other rule's: a
 site sets the thresholds.
 
-Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("Weekly GPU
-usage", its period in the header, "2026-12-21 ~ 2026-12-27"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
+The reports go by the calendar, in the host's time zone: a day from its midnight to the next,
+a week from Monday to Monday, a month from its first midnight to the next month's. Each comes
+some minutes after its period has ended, storage at 00:05, the week on Monday at 00:10, the
+month on the 1st at 00:15 (`slurm_usage_report_disk_schedule`, `_weekly_schedule`,
+`_monthly_schedule`), and is dated by the period, never by the run: one that comes late or runs
+again draws the same message in place.
+
+Every Monday it posts the week that ended ("Weekly GPU
+usage", its days in the header, "2026-12-21 ~ 2026-12-27"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
 for the minute), then "Top users" (a row for each GPU type a person held, a column for each
 QoS) and "GPU hours by type and QoS" (each GPU type's hours by the jobs' QoS, with the share left
 idle and its three largest users) as every GPU status message shows them, as plain
 names: it mentions no one and ranks no one by idle hours. The top list names
 `cluster_status_top` people (10; the disk report's too). It touches no job; seeing the
-numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
-and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
-weeks running is an administrators' action in their channel (`slack_channels.admin`, the
-group mentioned once a week at most), "Repeated idle GPU use", with the weeks below it,
-each week's numbers, their jobs now and the
-steps to take. The weekly run is its own timer and
+numbers is the point. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
 
-On the first of every month (`slurm_usage_report_monthly_schedule`) it posts the month
+What calls a person of what those runs found comes in the morning, in a run of its own
+(`--morning`, `slurm_usage_report_morning_schedule`, at `cluster_morning_time`, 09:00): the DMs
+about files the scratch cleanup will remove ([scratch.md](scratch.md)), and the
+administrators' notice of repeated idle use. Someone over both
+`slurm_usage_report_repeat_idle_gpu_hours` and `slurm_usage_report_repeat_idle_share` in each
+of `slurm_usage_report_repeat_weeks` weeks running is an action in their channel
+(`slack_channels.admin`, the group mentioned once a week at most), "Repeated idle GPU use",
+with each week's numbers, their jobs now and the steps to take. The run is installed only
+where one of the two can come.
+
+On the first of every month it posts the month
 before ("Monthly GPU usage 2026-11") the same way, from Prometheus (its retention must
 hold the month); `--monthly` keeps no state, and `--dry-run` or `--to` previews it.
 
@@ -1147,11 +1160,10 @@ it is gone. A source that does not answer is
 named in the message and stops no other. The status channel then shows only these site
 messages.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Daily
-storage usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
-again in place),
-each day's its own message and kept (the tidy never deletes one), today's pinned in
-place of the day before's, from
+Every night it posts the storage status of the day that ended ("Daily
+storage usage"), as its last midnight left it, with what changed since the midnight before: one
+message a day, kept as `disk-day <date>` (the tidy never deletes one), the newest pinned in
+place of the one before, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
 nothing). The card has a part per filesystem of the people's, one where anyone's space
 has a level (`disk_report.shown`; a filesystem only counted, such as a login node's own
@@ -1172,11 +1184,10 @@ how full a filesystem is: its gauge shows it. The card names everyone
 past a level every day. Who was told when is kept in `disk-notices.json` beside the
 hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are
-older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
-draws that day's report again as of that local time from what Prometheus held then (its
-retention bounds how far back), posted as that day's message when it is missing: no DM,
-the pin left on today's, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
-'2026-01-31 09:00'`; `--to` previews it).
+older. `--disk` with `--dry-run` or `--to` previews it. `--disk --day YYYY-MM-DD`
+draws that day's report again from what Prometheus held then (its
+retention bounds how far back), in place or posted where it is missing
+(`sudo /usr/local/libexec/slurm-usage-report --disk --day 2026-01-31`; `--to` previews it).
 
 The role needs the cluster's Slack app bot token (`slack_bot_token` in
 roles/slack_defaults) invited to the channel; the app's scopes are those of the manifest

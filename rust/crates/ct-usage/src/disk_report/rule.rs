@@ -100,7 +100,7 @@ pub fn measure(asked: &Asked<'_>) -> Result<Row, Unread> {
         let why = Unread::NoPrometheus.why();
         return Ok(Row::unknown(language, RULE, why));
     };
-    let report = Report::collect(prometheus, asked.now, false, asked.site)?.unwrap_or_default();
+    let report = Report::collect(prometheus, asked.now, None, asked.site)?.unwrap_or_default();
     // A filesystem only counted limits nobody.
     let own = report.users.iter();
     let own = own.filter(|(holder, entry)| holder.name == user && entry.is_limited());

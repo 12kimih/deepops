@@ -205,7 +205,7 @@ class Disks(unittest.TestCase):
         self.assertEqual(len(disks), 6, "two own sources, three devices each; the share is not read")
         s1 = sorted((d["mount"], d["kind"], d["used"]) for d in disks if d["source"] == "s1")
         self.assertEqual(s1, [("/", "SSD", 5.0), ("/media/hdd", "HDD", 40.0), ("/media/ssd", "SSD", 60.0)])
-        card, thread = site_usage.disk_message(1_800_000_000, sources, disks, {})
+        card, thread = site_usage.disk_message("2027-01-15", sources, disks, {})
         said = rich.read(card[1])
         rows = [r.split()[:4] for r in said.splitlines()]
         self.assertEqual(rows.count(["/media/ssd", "SSD", "60B", "100B"]), 2, "a row a mount on each server")
@@ -248,7 +248,7 @@ class EveryMount(unittest.TestCase):
         with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
             people = site_usage.collect_people(sources, disks, {"ann", "bob", "cat"}, [])
         self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
-        (_, blocks), thread = site_usage.disk_message(1_800_000_000, sources, disks, people)
+        (_, blocks), thread = site_usage.disk_message("2027-01-15", sources, disks, people)
         said = rich.read(blocks)
         self.assertLess(said.index("zeta"), said.index("alpha"), "the site's order of its hosts")
         rows = [line.split() for line in said.splitlines()]
@@ -340,7 +340,7 @@ class Lacking(unittest.TestCase):
             [{"name": n, "url": f"http://{n}:9090"} for n in ("one", "off", "bare")], "c.json"
         )
         disks = [{"source": "one", "mount": "/", "kind": "SSD", "size": 200, "used": 100}]
-        card, _ = site_usage.disk_message(1_800_000_000, sources, disks, {}, ["off: refused: no route"])
+        card, _ = site_usage.disk_message("2027-01-15", sources, disks, {}, ["off: refused: no route"])
         said = rich.read(card[1])
         self.assertLess(said.index("one"), said.index("off"), "in the sources' order")
         self.assertLess(said.index("off"), said.index(site_usage.NO_ANSWER))
@@ -370,7 +370,8 @@ class Lacking(unittest.TestCase):
 
         state = {"site_past": {report.dates.day(now - 86400): [{"t": 1}], "2020-01-01": []}}
         with mock.patch.multiple(
-            report, channel_id=lambda s, c: c, lacking=lambda *a: lacks, site_disk=draws("disk"),
+            report, channel_id=lambda s, c: c, lacking=lambda *a: lacks,
+            site_disks=lambda cfg, day: (day, [], {}), keep_disk=draws("disk"),
             week_message=draws("week"), month_message=draws("month"), keep=draws("day"),
             site_hours=lambda *a, **k: [], site_day_summary=lambda c, d, r, m, samples: (samples, []),
         ), mock.patch.object(site_usage, "answers", lambda s: s.name in up):  # fmt: skip
@@ -383,17 +384,20 @@ class Lacking(unittest.TestCase):
         now = 1_800_000_000
         day = report.dates.day
         lacks = [
-            (f"{report.MONTH_KEY} {day(now)}", ["s1"], now - 5.0),
-            (f"{report.WEEK_KEY} {day(now)}", ["s1", "s2"], now - 4.0),
-            (f"{report.DISK_KEY} {day(now - 86400)}", ["s1"], now - 86400.0),
-            (f"{report.DISK_KEY} {day(now)}", ["s1"], now - 3.0),
-            (f"{report.DAY_KEY} {day(now - 86400)}", ["s1"], now - 86400.0),
-            (f"{report.DAY_KEY} {day(now)}", ["s1"], now - 2.0),
+            (f"{report.MONTH_KEY} 2026-12-01", ["s1"]),
+            (f"{report.WEEK_KEY} 2027-01-11", ["s1", "s2"]),
+            (f"{report.DISK_KEY} {day(now - 86400)}", ["s1"]),
+            (f"{report.DAY_KEY} {day(now - 86400)}", ["s1"]),
+            (f"{report.DAY_KEY} {day(now)}", ["s1"]),
         ]
         self.assertEqual(self.drawn_again(lacks, ()), [], "none while the server is still off")
         got = self.drawn_again(lacks, ("s1",))
-        self.assertEqual([k for k, _ in got], ["month", "week", "disk", "disk", "day"], "not today's day")
-        self.assertEqual([a[2] for k, a in got if k == "disk"], [now - 86400.0, now], "today's as of now")
+        self.assertEqual([k for k, _ in got], ["month", "week", "disk", "day"], "not today's day")
+        # Each by the days its key names, never by when it was posted.
+        minute = report.dates.minute
+        self.assertEqual([minute(t) for t in got[0][1][3:]], ["2026-12-01 00:00", "2027-01-01 00:00"])
+        self.assertEqual(minute(got[1][1][3]), "2027-01-11 00:00")
+        self.assertEqual(got[2][1][2:4], (day(now - 86400), day(now - 86400)))
         self.assertEqual(got[-1][1][3], [{"t": 1}], "the day's own samples")
 
 

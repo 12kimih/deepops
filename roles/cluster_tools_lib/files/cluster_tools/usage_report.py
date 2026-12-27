@@ -14,18 +14,27 @@ idle_cancel on enforce (cluster_tools.ladder, cluster_tools.enforcement), and it
 owner told by DM after, once for all of the run's (idle_text: A
 message that judges a job says by which figures). No DM comes before the cancel; on report the journal says once what it would have cancelled.
 
-With --weekly it posts the week instead: the GPU-hours jobs held and how many sat idle,
-the top people by each as text. Seeing it is the point: no job is touched. Someone who
-idled heavily (repeat_idle_gpu_hours and repeat_idle_share) for repeat_weeks weeks in a
-row is an administrators' action in their channel with the weeks' numbers, their jobs
-now and what to do.
+The reports go by the calendar, in the host's time zone: a day from its midnight to the next,
+a week from Monday's to Monday's, a month from its first midnight to the next month's. Each
+covers the last one that has ended (last_day, last_week, last_month) and is dated by it,
+never by the moment of its run, so one that comes late or runs again draws the same message.
 
-With --monthly it posts the last calendar month's GPU usage instead, as the week's: the
+With --weekly it posts the week instead: the GPU-hours jobs held and how many sat idle,
+the top people by each as text. Seeing it is the point: no job is touched.
+
+With --monthly it posts the calendar month's GPU usage instead, as the week's: the
 GPU-hours held and idle, the top people, the hours by GPU type and QoS.
 
 With --disk it posts the day's disk usage instead (cluster_tools.disk_report, from
-the disk quota metrics): every counted filesystem and everyone past a warn level, as
-text; and the folders worth cleaning (unused past stale_days, cluster_tools.cleanup).
+the disk quota metrics) as its last midnight left it: every counted filesystem and everyone
+past a warn level, as text, with what changed since the midnight before; and the folders
+worth cleaning (unused past stale_days, cluster_tools.cleanup).
+
+With --morning it calls the people the reports' runs found, who are asleep when those come:
+each person whose files the scratch cleanup will remove, by DM (purge_notices), and once a
+week the administrators, about someone who idled heavily (repeat_idle_gpu_hours and
+repeat_idle_share) for repeat_weeks weeks in a row, with the weeks' numbers, their jobs now
+and what to do.
 
 With --io it records each person who held a measured export (their share of the disk
 time behind it, their jobs on every node and their logins summed, at the rule's share
@@ -76,8 +85,8 @@ refuses to run.
 Where the cluster is seen is another matter, each channel its own switch: the status
 channel (channel) gets the hourly, weekly and daily reports wherever one is set, whether
 people are told or not, and the administrators' (admin_channel) theirs. With no status
-channel the hourly run and --io only act, and --weekly, --disk and --to, which only
-report, refuse to run.
+channel the hourly run and --io only act, and --weekly, --monthly, --disk and --to, which
+only report, refuse to run.
 Standard library only.
 """
 
@@ -572,12 +581,24 @@ def kinds(rows):
     )
 
 
-def last_week(now=None):
-    """(start, end) of the WEEK_DAYS whole days before NOW's day (local time), midnight to
-    midnight, as last_month: run on a Monday morning, the calendar week that ended."""
-    end = datetime.fromtimestamp(time.time() if now is None else now).replace(
+def _midnight(now):
+    """The local midnight that NOW's day began with."""
+    return datetime.fromtimestamp(time.time() if now is None else now).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
+
+
+def last_day(now=None):
+    """(start, end) of the day before NOW's (local time), midnight to midnight."""
+    end = _midnight(now)
+    return (end - timedelta(days=1)).timestamp(), end.timestamp()
+
+
+def last_week(now=None):
+    """(start, end) of the calendar week before NOW's (local time): Monday's midnight to the
+    next Monday's, whichever day of the week NOW is."""
+    end = _midnight(now)
+    end -= timedelta(days=end.weekday())
     return (end - timedelta(days=WEEK_DAYS)).timestamp(), end.timestamp()
 
 
@@ -589,19 +610,16 @@ def collect_week(prom, threshold, now=None):
 def last_month(now=None):
     """(start, end) of the calendar month before NOW's (local time): its first midnight to
     the next month's."""
-    first = datetime.fromtimestamp(time.time() if now is None else now).replace(
-        day=1, hour=0, minute=0, second=0, microsecond=0
-    )
-    start = (first - timedelta(days=1)).replace(day=1)
-    return start.timestamp(), first.timestamp()
+    first = _midnight(now).replace(day=1)
+    return (first - timedelta(days=1)).replace(day=1).timestamp(), first.timestamp()
 
 
 def day_window(date, now=None):
     """(start, end) of DATE (YYYY-MM-DD, local time): its midnight to the next, or to NOW
     while it runs."""
-    start = datetime.strptime(date, "%Y-%m-%d").timestamp()
-    end = datetime.fromtimestamp(start + 36 * 3600).replace(hour=0).timestamp()  # the next midnight, DST-safe
-    return start, end if now is None else min(end, now)
+    start = datetime.strptime(date, "%Y-%m-%d")
+    end = (start + timedelta(days=1)).timestamp()
+    return start.timestamp(), end if now is None else min(end, now)
 
 
 def hours_text(hours):
@@ -1411,6 +1429,11 @@ def report_once():
     other.add_argument("--weekly", action="store_true", help="post the weekly per-person summary instead")
     other.add_argument("--monthly", action="store_true", help="post the last month's GPU usage instead")
     other.add_argument("--disk", action="store_true", help="post the daily disk usage report instead")
+    other.add_argument(
+        "--morning",
+        action="store_true",
+        help="tell the people the reports' runs found something about instead",
+    )
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
     other.add_argument(
         "--fs", action="store_true", help="end what holds a shared filesystem instead (or say what it would)"
@@ -1432,21 +1455,20 @@ def report_once():
         "end, as sent, a recipient having it; nothing is mailed",
     )
     ap.add_argument(
-        "--at",
-        type=local_time,
-        metavar="'YYYY-MM-DD HH:MM'",
-        help="with --disk: that day's report as of that local time, from what Prometheus held then "
-        "(a report deleted, posted again as its day's own message); no DM, no pin, nothing recorded",
+        "--day",
+        type=past_day,
+        metavar="YYYY-MM-DD",
+        help="with --disk: the report of that day, not of the last one, from what Prometheus held then",
     )
     args = ap.parse_args()
-    if args.at is not None and not args.disk:
-        ap.error("--at goes with --disk")
+    if args.day and not args.disk:
+        ap.error("--day goes with --disk")
     cfg = load_config(args.config)
     if args.force and not args.bill:
         ap.error("--force goes with --bill")
     if args.settle is not None and (not args.bill or args.force or args.dry_run):
         ap.error("--settle goes with --bill alone")
-    if args.bill and (args.to or args.at is not None):
+    if args.bill and args.to:
         ap.error("--bill takes --dry-run, --force and --settle alone")
     if args.bill and not cfg["bill"]:
         ap.error("this cluster mails no usage bill (bill in the config, slurm_usage_report_bill_recipients)")
@@ -1457,18 +1479,19 @@ def report_once():
     posts = bool(cfg["channel"])
     if stands_by(cfg, args):
         # Another host posts the site's messages now; this one still acts on its own jobs.
-        if args.weekly or args.monthly:
-            succeeded(cfg, args, "weekly" if args.weekly else "monthly")
-            return
+        for name in ("weekly", "monthly", "disk", "morning"):
+            if getattr(args, name):
+                succeeded(cfg, args, name)
+                return
         cfg["channel"], posts = "", False
     if not made(cfg) and (args.ssh or ((args.io or args.alerts) and args.to)):
         ap.error("this cluster tells no one (notify_medium none) and keeps no record of it "
                  "(dm_log_channel): --ssh, --alerts and a preview of --io only make a person's notice")  # fmt: skip
-    if args.monthly and not posts and not args.to:
-        ap.error("this cluster has no status channel (channel): --monthly only reports")
-    if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
+    if (args.weekly or args.monthly or args.disk) and not posts and not args.to:
+        ap.error("this cluster has no status channel (channel): --weekly, --monthly and --disk only report")
+    if not made(cfg) and not posts and args.to:
         ap.error("this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no "
-                 "status channel (channel): --weekly, --disk and --to only report")  # fmt: skip
+                 "status channel (channel): --to only reports")  # fmt: skip
     # The window of each person's actions moves on every run, an action or none.
     ledger = actions.ledger_of(cfg)
     if ledger is not None and not (args.dry_run or args.to):
@@ -1480,6 +1503,7 @@ def report_once():
         ("weekly", weekly),
         ("monthly", monthly),
         ("disk", disk),
+        ("morning", morning),
         ("io", io),
         ("fs", fs),
         ("ssh", ssh),
@@ -1582,32 +1606,28 @@ def bill(cfg, args):
 
 
 def succeeded(cfg, args, run_name):
-    """Say that the run RUN_NAME (hourly, weekly, disk, io, ssh, alerts) came through:
+    """Say that the run RUN_NAME (hourly, or its option's name) came through:
     slurm_usage_report_last_success_timestamp_seconds{run} in its own textfile
     (success_textfile, its {run} filled), written only here, at a run's end with nothing
     failed (a failure raises before it). A run every few minutes fails and passes too
     quickly for its unit's failed state to last until an alert reads it; its stale
     timestamp lasts (roles/prometheus rules/cluster-tools.yml). A preview, or a day
-    drawn again (--at), says nothing."""
-    if not cfg.get("success_textfile") or args.dry_run or args.to or getattr(args, "at", None) is not None:
+    drawn again (--day), says nothing."""
+    if not cfg.get("success_textfile") or args.dry_run or args.to or args.day:
         return
     values = {prom_key("slurm_usage_report_last_success_timestamp_seconds", run=run_name): int(time.time())}
     write_textfile(cfg["success_textfile"].format(run=run_name), prom_render(values))
 
 
-def remember_week(weeks, rows, now):
-    """Add this week's numbers to each person's history (WEEKS_KEPT weeks); people with no
-    GPU jobs this week get a zero week, so a streak needs consecutive weeks. A run within
-    six days of the last (run again by hand) replaces that week instead of adding one."""
+def remember_week(weeks, rows, end):
+    """Add the numbers of the week that ended at END to each person's history (WEEKS_KEPT
+    weeks); people with no GPU jobs in it get a zero week, so a streak needs consecutive
+    weeks. The same week again replaces what was kept of it."""
     seen = {r["user"]: r for r in rows}
     for user in sorted(set(weeks) | set(seen)):
         r = seen.get(user, {"held": 0.0, "idle": 0.0})
-        entry = {"end": int(now), "held": r["held"], "idle": r["idle"]}
-        past = weeks.get(user, [])
-        if past and now - past[-1]["end"] < 6 * 86400:
-            entry["end"] = past[-1]["end"]  # the week keeps the time it was first recorded
-            past = past[:-1]
-        weeks[user] = (past + [entry])[-WEEKS_KEPT:]
+        past = [w for w in weeks.get(user, []) if w["end"] < end]
+        weeks[user] = [*past, {"end": int(end), "held": r["held"], "idle": r["idle"]}][-WEEKS_KEPT:]
         if not any(w["held"] for w in weeks[user]):
             del weeks[user]
 
@@ -1666,18 +1686,17 @@ def render_repeaters(users, weeks, jobs, cfg):
     return head, blocks
 
 
-def week_message(slack, cfg, args, now):
-    """The status message of the week that ended at NOW, one a day it was run
+def week_message(slack, cfg, args, end):
+    """The status message of the calendar week that ended at END, kept by that day
     (post_period); its rows."""
     missing = []
     if cfg["sources"]:
-        rows = site_hours(cfg, *last_week(now), missing, PERIOD_TIMEOUT)
+        rows = site_hours(cfg, *last_week(end), missing, PERIOD_TIMEOUT)
     else:
         prom = Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT)
-        rows = collect_week(prom, cfg["idle_util_threshold"], now=now)
-    if cfg["channel"] or args.to:
-        card = render_week(rows, cfg["idle_util_threshold"], now=now)
-        post_period(slack, cfg, args, f"{WEEK_KEY} {dates.day(now)}", card, rows, missing)
+        rows = collect_week(prom, cfg["idle_util_threshold"], now=end)
+    card = render_week(rows, cfg["idle_util_threshold"], now=end)
+    post_period(slack, cfg, args, f"{WEEK_KEY} {dates.day(end)}", card, rows, missing)
     return rows
 
 
@@ -1694,26 +1713,15 @@ def month_message(slack, cfg, args, start, end):
 
 
 def weekly(cfg, args):
-    """The weekly summary, and the administrators' notice of heavy idlers. Touches no
-    job; a preview posts both to --to and records nothing. Its own state file (the weeks),
-    so it never races the hourly report's."""
-    slack = client(cfg, args)
-    now = time.time()
-    rows = week_message(slack, cfg, args, now)
-    preview = args.dry_run or bool(args.to)
+    """The weekly summary. Touches no job; a preview posts to --to and records nothing. Its
+    own state file (each person's weeks, which repeated_idle reads), so it never races the
+    hourly report's."""
+    end = last_week()[1]
+    rows = week_message(client(cfg, args), cfg, args, end)
     path, state = side_state(cfg, "weekly.json")
     weeks = state.get("weeks", {})
-    remember_week(weeks, per_person(rows), now)
-    heavy = repeaters(weeks, cfg)
-    if heavy and (cfg["admin_channel"] or args.to):
-        text, blocks = mentioning(
-            cfg["admin_mention"],
-            *render_repeaters(heavy, weeks, parse_jobs(load("jobs_detail"), now)[0], cfg),
-        )
-        week = dates.week(now)
-        to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
-                   key=f"repeaters {week} {','.join(heavy)}")  # fmt: skip
-    if not preview:
+    remember_week(weeks, per_person(rows), end)
+    if not (args.dry_run or args.to):
         write_atomic(path, json.dumps({"weeks": weeks}), mode=0o600)
 
 
@@ -1726,6 +1734,53 @@ def monthly(cfg, args):
 # How long a week's or a month's query may take: Prometheus ends every query at its own
 # bound (prometheus_query_timeout, 1m) and says so, a little before this.
 PERIOD_TIMEOUT = 70
+
+
+def repeated_idle(slack, cfg, args, state, now):
+    """The administrators' notice of who idled heavily for repeat_weeks weeks in a row, once
+    the last week's hours are kept (weekly) and once a week (STATE "repeated")."""
+    end = int(last_week(now)[1])
+    weeks = side_state(cfg, "weekly.json")[1].get("weeks", {})
+    heavy = [u for u in repeaters(weeks, cfg) if weeks[u][-1]["end"] == end]
+    if not heavy or not (cfg["admin_channel"] or args.to) or state.get("repeated", {}).get("end") == end:
+        return
+    text, blocks = mentioning(
+        cfg["admin_mention"],
+        *render_repeaters(heavy, weeks, parse_jobs(load("jobs_detail"), now)[0], cfg),
+    )
+    to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
+               key=f"repeaters {dates.week(now)} {','.join(heavy)}")  # fmt: skip
+    state["repeated"] = {"end": end}
+
+
+def morning(cfg, args):
+    """What calls a person of what the reports' runs found, at an hour people are up: the
+    scratch cleanup's notices, then the administrators' of repeated idle GPU use. A preview
+    sends the administrators' to --to, and records nothing. One that fails stops no other, and
+    the run fails at the end naming them. Its state file is disk.json."""
+    slack, now = client(cfg, args), time.time()
+    preview = args.dry_run or bool(args.to)
+    path, state = side_state(cfg, "disk.json")
+    cache, failures = state.get("users", {}), []
+
+    def save():
+        write_atomic(path, json.dumps({"users": cache, "purge_told": state.get("purge_told", {}),
+                                       "purge_missed": state.get("purge_missed", {}),
+                                       "repeated": state.get("repeated", {})}), mode=0o600)  # fmt: skip
+
+    try:
+        if made(cfg):
+            failures += purge_notices(cfg, slack, cache, state, now, preview, save)
+    except (RuntimeError, OSError) as e:
+        failures.append(f"the scratch cleanup's notices: {e}")
+    try:
+        repeated_idle(slack, cfg, args, state, now)
+    except (Error, RuntimeError, OSError) as e:
+        failures.append(f"the notice of repeated idle GPU use: {e}")
+    if not preview:
+        save()
+    if failures:
+        raise RuntimeError("; ".join(failures))
 
 
 def pin_reports(slack, cfg, kept):
@@ -1771,94 +1826,60 @@ def post_thread(slack, channel, card, thread):
     return ts
 
 
-def local_time(text):
-    """TEXT ("YYYY-MM-DD HH:MM", the host's local time) as a Unix time, for --at."""
+def past_day(text):
+    """TEXT, a day that has ended (YYYY-MM-DD), for --day."""
     try:
-        return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
+        whole = dates.day(datetime.strptime(text, "%Y-%m-%d")) == text
     except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not 'YYYY-MM-DD HH:MM'") from None
+        whole = False
+    if not whole:
+        raise argparse.ArgumentTypeError(f"{text!r} is not YYYY-MM-DD")
+    if day_window(text)[1] > time.time():
+        raise argparse.ArgumentTypeError(f"{text} has not ended")
+    return text
 
 
-def site_disks(cfg, at):
-    """(card, thread, about) of the site's storage message as of AT (cluster_tools.site_usage
-    disk_message), ABOUT what keep() records of it: the servers it lacks."""
-    missing = []
+def site_disks(cfg, day):
+    """(card, thread, about) of the site's storage message of DAY, as its end left it
+    (disk_message of cluster_tools.site_usage), ABOUT what keep() records of it: the servers it
+    lacks."""
+    missing, at = [], day_window(day)[1]
     disks = site_usage.collect_disks(cfg["sources"], cfg["disk_mounts"], missing, at)
     people = site_usage.collect_people(cfg["sources"], disks, set(cfg["people"]), missing, at)
-    card, thread = site_usage.disk_message(at, cfg["sources"], disks, people, missing)
-    return card, thread, {"lacks": site_usage.silent(missing), "at": int(at)}
+    card, thread = site_usage.disk_message(day, cfg["sources"], disks, people, missing)
+    return card, thread, {"lacks": site_usage.silent(missing)}
 
 
-def site_disk(slack, cfg, at):
-    """The site's storage message of AT's day drawn as of AT, in place (keep_disk)."""
-    keep_disk(slack, cfg, at, *site_disks(cfg, at))
-
-
-def keep_disk(slack, cfg, now, card, thread, about):
-    """NOW's day's one storage card, kept as DISK_KEY and its date (cluster_tools.slack.keep):
-    a second run that day draws it again in place, the one posted before the key (its
-    fallback, its title of then or now and the day) taken over; today's pinned, the earlier
-    days' not."""
-    stamp = dates.day(now)
-    kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread, about=about)
+def keep_disk(slack, cfg, day, card, thread, about):
+    """DAY's one storage card, kept as DISK_KEY and its date (cluster_tools.slack.keep): a
+    second run draws it again in place; the newest day's pinned, the earlier ones' not."""
+    kept = keep(slack, cfg["channel"], f"{DISK_KEY} {day}", card, thread, about=about)
     pin_reports(slack, cfg, kept)
 
 
 def disk(cfg, args):
-    """The daily disk usage report: the card names everyone past a level, as text
-    (decision 12), and nobody is sent a DM of it: a hard limit is told within minutes
-    by the 5-minute run (disk_notices), how full a filesystem is never. The scratch cleanup's notices go from here (purge_notices).
-    A preview posts to --to and sends and records nothing;
-    one failed DM does not stop the others, and the run fails at the end naming them.
-    With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
-    as that day's own message (its key and date), told to no one, recorded nowhere, and
-    pinned only when that day is today: each day's report is a message of its own, kept,
-    so one deleted is drawn again from the same numbers."""
-    again = getattr(args, "at", None) is not None
-    now = args.at if again else time.time()
-    data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now, quiet=True)
-    slack = client(cfg, args)
-    preview = args.dry_run or bool(args.to)
-    quiet = preview or again or not made(cfg)  # nothing told or recorded
-    path, state = side_state(cfg, "disk.json")
-    cache = state.get("users", {})
-    failures = []
-    # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
-    # on their record, which no quota counted (or a card that fails) may hold back.
-    if made(cfg) and not again:  # the scratch cleanup's notices are of now, not of that day
-        failures += purge_notices(cfg, slack, cache, state, now, preview,
-                                  lambda: write_disk_state(path, cache, state))  # fmt: skip
+    """The daily disk usage report, of the last day that has ended, or of --day (ARGS.day): each
+    filesystem and person as that day's end left them, by what Prometheus held then, and what
+    changed since its midnight. The card names everyone past a level, as text (decision 12),
+    and nobody is sent a DM of it: a hard limit is told within minutes by the 5-minute run
+    (disk_notices), how full a filesystem is never. Each day's is a message of its own, kept,
+    so a run that comes late or again, or one deleted, draws the same."""
+    day = args.day or dates.day(last_day()[0])
+    start, end = day_window(day)
     about = {}
     if cfg["sources"]:  # a site's: every own source's disks, each server's in the thread
-        card, thread, about = site_disks(cfg, now)
-    elif data is None:
-        print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
-        if not quiet:
-            write_disk_state(path, cache, state)
-        if failures:
-            raise RuntimeError("; ".join(failures))
-        return
+        card, thread, about = site_disks(cfg, day)
     else:
-        card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
-    if preview:
+        data = disk_report.collect(Prometheus(cfg["prometheus_url"]), end, since=start)
+        if data is None:
+            print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
+            return
+        card, thread = disk_report.render(data, day, people=set(cfg["people"]), stale_days=cfg["stale_days"])
+    slack = client(cfg, args)
+    if args.dry_run or args.to:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
-    elif cfg["channel"]:
-        try:
-            keep_disk(slack, cfg, now, card, thread, about)
-        except (RuntimeError, OSError) as e:
-            failures.append(f"posting the disk report: {e}")
-    if not quiet:
-        write_disk_state(path, cache, state)
-    if failures:
-        raise RuntimeError("; ".join(failures))
-
-
-def write_disk_state(path, cache, state):
-    """The daily disk run's state: the member IDs looked up and the scratch cleanup's
-    notice record (purge_notices)."""
-    record = {"users": cache, "purge_told": state.get("purge_told", {}),
-              "purge_missed": state.get("purge_missed", {})}  # fmt: skip
-    write_atomic(path, json.dumps(record), mode=0o600)
+    else:
+        keep_disk(slack, cfg, day, card, thread, about)
 
 
 def disk_due(cfg, now):
@@ -2910,7 +2931,7 @@ def complete(slack, cfg, args, state, now, failures):
     past = {k: v for k, v in state.get("site_past", {}).items() if k >= dates.day(now - COMPLETE_WITHIN)}
     state["site_past"] = past
     back = {}
-    for key, names, posted in lacking(slack, cid, now - COMPLETE_WITHIN):
+    for key, names in lacking(slack, cid, now - COMPLETE_WITHIN):
         for s in cfg["sources"]:
             if s.name in names and s.name not in back:
                 back[s.name] = site_usage.answers(s)
@@ -2923,12 +2944,12 @@ def complete(slack, cfg, args, state, now, failures):
                 rows = site_hours(cfg, *day_window(stamp), missing)
                 card, thread = site_day_summary(cfg, stamp, rows, missing, past.get(stamp, ()))
                 keep(slack, cfg["channel"], key, card, thread, about={"lacks": site_usage.silent(missing)})
-            elif family == DISK_KEY:  # today's as of now, an earlier day's as of when it was posted
-                site_disk(slack, cfg, now if stamp == dates.day(now) else posted)
-            elif family == WEEK_KEY:
-                week_message(slack, cfg, args, posted)
-            elif family == MONTH_KEY:
-                month_message(slack, cfg, args, *last_month(posted))
+            elif family == DISK_KEY:
+                keep_disk(slack, cfg, stamp, *site_disks(cfg, stamp))
+            elif family == WEEK_KEY:  # by the day it ended
+                week_message(slack, cfg, args, day_window(stamp)[0])
+            elif family == MONTH_KEY:  # by its first day: every month has ended 31 days later
+                month_message(slack, cfg, args, *last_month(day_window(stamp)[0] + 31 * 86400))
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"drawing {key} again: {e}")
 

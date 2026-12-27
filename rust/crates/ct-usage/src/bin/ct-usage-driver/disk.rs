@@ -93,8 +93,12 @@ fn in_words(row: &Row<'_>, language: Language) -> Json {
 
 fn report(call: &Call<'_>) -> Answer {
     let site = Site::load();
-    let lately = call.at(2).truthy();
-    let report = Report::collect(&call.prometheus(0), call.float(1), lately, &site);
+    let report = Report::collect(
+        &call.prometheus(0),
+        call.float(1),
+        call.at(2).as_float(),
+        &site,
+    );
     let Some(report) = report.map_err(|why| why.0)? else {
         return Ok(Json::Null);
     };
@@ -181,14 +185,19 @@ fn report(call: &Call<'_>) -> Answer {
 /// The daily report as it is posted.
 fn card(call: &Call<'_>) -> Answer {
     let site = Site::load();
-    let report = Report::collect(&call.prometheus(0), call.float(1), true, &site);
+    let report = Report::collect(
+        &call.prometheus(0),
+        call.float(1),
+        call.at(2).as_float(),
+        &site,
+    );
     let Some(report) = report.map_err(|why| why.0)? else {
         return Ok(Json::Null);
     };
-    let people = call.at(2).items().iter();
+    let people = call.at(4).items().iter();
     let people = people.map(|person| person.text().to_owned()).collect();
     let card = report
-        .card(&people, call.whole(3), &site)
+        .card(call.text(3), &people, call.whole(5), &site)
         .map_err(|why| why.to_string())?;
     let pages = card.thread.into_iter();
     let pages = pages.map(|page| Json::List(vec![page.text.into(), Json::List(page.blocks)]));

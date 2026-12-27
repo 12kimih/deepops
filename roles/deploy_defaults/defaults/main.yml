@@ -490,6 +490,11 @@ cluster_user_stale_days: 60
 # Every personal warning comes at this fraction of the limit it warns about: a person's
 # warn level of each hard limit (roles/disk_quota). Only hard limits refuse anything.
 cluster_user_warn_fraction: 0.9
+# When in the day what is read in the morning, or calls a person, goes (HH:MM:SS, the host's
+# time zone): the usage report's morning notices and its bill (roles/slurm_usage_report), the
+# status mail (roles/status_mail). The reports themselves come right after the day, the week
+# or the month they are of.
+cluster_morning_time: "09:00:00"
 # How long each person's record of what the rules did to them is kept: every action a
 # notice is of (a job cancelled, a program ended, new logins refused, files removed),
 # however its delivery went (cluster_tools.actions). A login prints what it holds

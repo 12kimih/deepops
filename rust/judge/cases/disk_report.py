@@ -67,18 +67,19 @@ def folder(place, path, user, size, unused=None):
     return rows + ([("disk_cleanup_candidate_unused_days", at, unused)] if unused is not None else [])
 
 
-def series_of(*groups, quiet=False):
-    """What a Prometheus with these rows answers; QUIET: asked for what was said lately."""
+def series_of(*groups, quiet=False, since=str(NOW - DAY)):
+    """What a Prometheus with these rows answers; QUIET: asked for what was said lately; SINCE: the
+    time what was held before is asked at, as its server has it."""
     series = {}
     for query, labels, value in (row for group in groups for row in group):
         if isinstance(query, tuple):
-            key = (lately(query[0]) if quiet and " " not in query[0] else query[0], query[1])
+            key = (lately(query[0]) if quiet and " " not in query[0] else query[0], since)
         else:
             key = lately(query) if quiet and " " not in query else query
         series.setdefault(key, []).append(stub.sample(str(value), **labels))
     # A day ago nothing was counted, but for what the rows say of it.
     for metric in ("disk_quota_used_bytes", "disk_quota_project_used_bytes", AVAIL):
-        series.setdefault((lately(metric) if quiet and " " not in metric else metric, str(NOW - DAY)), [])
+        series.setdefault((lately(metric) if quiet and " " not in metric else metric, since), [])
     return series
 
 
@@ -98,10 +99,10 @@ def cases():
         quiet = prometheus(*groups, quiet=True)
         add(
             f"report: {name}",
-            ["disk", prometheus(*groups), NOW, False, user],
-            ["disk", quiet, NOW, True, user],
+            ["disk", prometheus(*groups), NOW, None, user],
+            ["disk", quiet, NOW, NOW - DAY, user],
         )
-        add(f"card: {name}", ["disk_card", quiet, NOW, [], 60], ["disk_card", quiet, NOW, ["ann", "bob", "김"], 90])  # fmt: skip
+        add(f"card: {name}", ["disk_card", quiet, NOW, NOW - DAY, "2026-12-25", [], 60], ["disk_card", quiet, NOW, NOW - DAY, "2026-12-25", ["ann", "bob", "김"], 90])  # fmt: skip
 
     home = "n2:/home"
     mounted = [(EXPORTS, {"export": home}, 1)]
@@ -153,7 +154,7 @@ def cases():
     report("when each host reported", person(home, "ann", G, warn=1), stale)
     for name, answer in {"refused": {"status": 422, "body": '{"status": "error", "error": "parse error"}'}, "no JSON": {"body": "{"}, "words": {"body": "starting"}}.items():  # fmt: skip
         url = stub.url(f"disk-{next(_names)}", **answer)
-        add(f"Prometheus answers {name}", ["disk", url, NOW, False, "ann"], ["purge", url, 0, NOW], ["removed", url, []])  # fmt: skip
+        add(f"Prometheus answers {name}", ["disk", url, NOW, None, "ann"], ["purge", url, 0, NOW], ["removed", url, []])  # fmt: skip
     words(add)
     purges(add)
     crowd = [row for n in range(400) for row in person(home, f"user{n:03}", (n + 1) * G, n * G, warn=200 * G, hard=390 * G)]  # fmt: skip
@@ -255,7 +256,8 @@ BREAKS = [
     ("disk_report", 'bool(enforced.get(k[0], 1))', 'bool(enforced.get(k[0], 0))'),
     ("disk_report", 'len(words) == 4 and words[0] == "purge"', 'words[0] == "purge" and len(words) > 3'),
     ("disk_report", 'max(out.get((words[1], words[2]), 0), at)', "at"),
-    ("disk_report", "before = series(prom, used, labels, at=now - DAY)", "before = series(prom, used, labels, at=now)"),
+    ("disk_report", "before = series(prom, used, labels, at=since)", "before = series(prom, used, labels, at=now)"),
+    ("disk_report", "prom = Lately(prom) if since is not None else prom", "pass"),
     ("disk_report", "return filesystem if shared else", "return filesystem if False else"),
     ("disk_report", 'found.sort(key=lambda p: (-p["bytes"], p["part"]))', 'found.sort(key=lambda p: p["part"])'),
     ("disk_report", '(-(c["bytes"] * c["unused_days"]), c["path"])', '(-c["bytes"], c["path"])'),

@@ -401,7 +401,7 @@ def configs(add):
         add(f"config: {name}", ("--dry-run",), config=change, slurm={"jobs": []})
     add("config: none", ("--config", "{dir}/none.json"))
     for args in (
-        ("--at", "2026-12-20 09:00"), ("--at", "yesterday", "--disk"), ("--force",), ("--settle", "x"), ("--settle", "x", "--weekly"), ("--settle", "x", "--bill", "--force"), ("--settle", "x", "--bill", "--dry-run"), ("--bill",), ("--weekly", "--disk"), ("--nothing",), ("--help",), ("--bill", "--to", "#x"), ("--to", "UX"), ("extra",), ("--to",),
+        ("--day", "2026-12-20"), ("--day", "yesterday", "--disk"), ("--day", "2026-12-26", "--disk"), ("--day", "2026-12-9", "--disk"), ("--day", "2026-02-30", "--disk"), ("--day", "", "--disk"), ("--morning", "--disk"), ("--force",), ("--settle", "x"), ("--settle", "x", "--weekly"), ("--settle", "x", "--bill", "--force"), ("--settle", "x", "--bill", "--dry-run"), ("--bill",), ("--weekly", "--disk"), ("--nothing",), ("--help",), ("--bill", "--to", "#x"), ("--to", "UX"), ("extra",), ("--to",),
     ):  # fmt: skip
         add(f"asked {args}", args, slurm={"jobs": []})
     quiet = {"notify_medium": "none", "channel": "", "slack_token": ""}
@@ -410,6 +410,7 @@ def configs(add):
         ("--weekly",),
         ("--monthly",),
         ("--disk",),
+        ("--morning",),
         ("--ssh",),
         ("--alerts",),
         ("--io",),
@@ -420,7 +421,7 @@ def configs(add):
     ):
         add(f"a cluster that tells nobody: {args}", args, config=quiet, slurm={"jobs": []})
     for said in ("active", "inactive", "failed", "", "odd"):
-        for args in ((), ("--weekly",), ("--monthly",), ("--disk",), ("--dry-run",)):
+        for args in ((), ("--weekly",), ("--monthly",), ("--disk",), ("--morning",), ("--dry-run",)):
             add(
                 f"the target of one host is {said or 'unsaid'}: {args}",
                 args,
@@ -470,7 +471,8 @@ NAMED = {"max by (gpu_type, to) (deepops_gpu_type_renamed)": [stub.sample("1", g
          usage_report.CARD_TYPES: [stub.sample("1", host="n1", device="nvidia0", gpu_type="v100")]}  # fmt: skip
 MONTH = (1796050800 - 30 * DAY, 1796050800)  # November in Seoul
 TODAY = 1798210800  # 2026-12-26 00:00 there
-WEEK = (TODAY - 7 * DAY, TODAY)  # the whole days before it
+MONDAY = TODAY - 5 * DAY
+WEEK = (MONDAY - 7 * DAY, MONDAY)  # the calendar week before it
 
 
 def periods(add):
@@ -485,6 +487,23 @@ def periods(add):
         add(f"weekly {args[1:]}", args, series=week)
     for args in (("--monthly",), ("--monthly", "--dry-run"), ("--monthly", "--to", "#admin")):
         add(f"monthly {args[1:]}", args, series=month)
+    # Each is of the calendar's own days, whenever it runs, and one message: those that end next, in
+    # the days the stand-ins' certificates are of.
+    monday, first = TODAY + 2 * DAY, TODAY + 6 * DAY
+    next_week = {**NAMED, **held(HOURS, TODAY - 5 * DAY, monday)}
+    december = {**NAMED, **held(HOURS, MONTH[1], first)}
+    for when, at in {"right after": 0, "at three in the morning": 3 * H, "six days on": 7 * DAY - 60}.items():
+        for what, start, series in (("week", monday, next_week), ("month", first, december)):
+            key = {"week": "gpu-week 2026-12-28", "month": "gpu-month 2026-12-01"}[what]
+            about = {"event_type": "cluster_kept", "event_payload": {"key": key, "part": 0}}
+            for had in ((), (message("x", ago=NOW - start, channel="CSTATUS", metadata=about),)):
+                add(
+                    f"{what}ly: {when}, {len(had)} there",
+                    (f"--{what}ly",),
+                    series=series,
+                    now=start + at,
+                    messages=list(had),
+                )
     # A site's QoS: one that is gone reads as earlier, and a cluster without any has no column.
     plain = [of("ann", 9000, 60, qos=""), of("ann", 600, 6, "a100", "", "8"), of("bob", 90, 0, qos="")]
     unnamed = [*plain, of("root", 300, 1, "h100", "unmanaged", "")]
@@ -527,7 +546,7 @@ def periods(add):
                 channel="CSTATUS",
                 metadata={
                     "event_type": "cluster_kept",
-                    "event_payload": {"key": "gpu-week 2026-12-26", "part": 0},
+                    "event_payload": {"key": "gpu-week 2026-12-21", "part": 0},
                 },
             )
         ],
@@ -579,15 +598,17 @@ def periods(add):
     )
     jobs = [idle.job(1), idle.job(2, "ann", gres=("gpu:h100:2(IDX:0-1)",)), idle.job(3, "bob")]
 
-    def weeks(*idled, step=7 * DAY):
+    def weeks(*idled, end=MONDAY):
+        """The weeks a person idled so many hours of a hundred in, the last ended at END."""
         return [
-            {"end": NOW - step * (len(idled) - n), "held": 100.0, "idle": float(h)}
+            {"end": end - 7 * DAY * (len(idled) - 1 - n), "held": 100.0, "idle": float(h)}
             for n, h in enumerate(idled)
         ]
 
+    before = MONDAY - 7 * DAY
     for name, state in {
-        "the first week": {}, "a second in a row": {"ann": weeks(60), "eve": weeks(120)}, "a week between": {"ann": weeks(60, 0)}, "eight already": {"ann": weeks(*[60] * 9)}, "run again by hand": {"ann": weeks(60, step=DAY)},
-        "run again after two": {"ann": [*weeks(70, 60), {"end": NOW - DAY, "held": 1.0, "idle": 1.0}]}, "one gone since": {"zed": weeks(60), "yan": [{"end": NOW - 60 * DAY, "held": 0.0, "idle": 0.0}]},
+        "the first week": {}, "a second in a row": {"ann": weeks(60, end=before), "eve": weeks(120, end=before)}, "a week between": {"ann": weeks(60, 0, end=before)}, "eight already": {"ann": weeks(*[60] * 9, end=before)}, "the same week again": {"ann": weeks(60)},
+        "again after two": {"ann": [*weeks(70, 60, end=before), {"end": MONDAY, "held": 1.0, "idle": 1.0}]}, "kept later in its day": {"ann": weeks(60, 60, end=MONDAY + 9 * H)}, "one gone since": {"zed": weeks(60, end=before), "yan": [{"end": NOW - 60 * DAY, "held": 0.0, "idle": 0.0}]},
     }.items():  # fmt: skip
         for args in (("--weekly",), ("--weekly", "--to", "#admin")):
             add(
@@ -595,50 +616,31 @@ def periods(add):
                 args,
                 series=heavy,
                 state={"weekly": {"weeks": state}},
-                slurm={"jobs": jobs},
             )
-    twice = {"weekly": {"weeks": {"ann": weeks(60)}}}
-    little = {"weekly": {"weeks": {"dan": [{"end": NOW - 7 * DAY, "held": 60.0, "idle": 40.0}]}}}
-    few = held([of("dan", 60 * 60, 60 * 40)], *WEEK)
-    add(
-        "weekly: idle GPUs, most of a few hours",
-        ("--weekly",),
-        series=few,
-        state=little,
-        slurm={"jobs": jobs},
-    )
-    add(
-        "weekly: idle GPUs, no administrators",
-        ("--weekly",),
-        series=heavy,
-        state=twice,
-        config={"admin_channel": ""},
-        slurm={"jobs": jobs},
-    )
-    add(
-        "weekly: idle GPUs, nobody mentioned",
-        ("--weekly",),
-        series=heavy,
-        state=twice,
-        config={"admin_mention": ""},
-        slurm={"jobs": []},
-    )
-    add(
-        "weekly: idle GPUs, never told",
-        ("--weekly",),
-        series=heavy,
-        state=twice,
-        config={"repeat_weeks": 0},
-        slurm={"jobs": jobs},
-    )
-    add(
-        "weekly: idle GPUs, Slurm away",
-        ("--weekly",),
-        series=heavy,
-        state=twice,
-        slurm={"events": [{"on": "jobs", "at": 0, "fail": "away"}]},
-    )
-    add("weekly: a damaged state", ("--weekly",), series=heavy, state={"weekly": "["}, slurm={"jobs": jobs})
+    add("weekly: a damaged state", ("--weekly",), series=heavy, state={"weekly": "["})
+    # Whom the administrators are told of, in the morning.
+    twice = {"ann": weeks(60, 60)}
+    gone = {"events": [{"on": "jobs", "at": 0, "fail": "away"}]}
+    refused = {"faults": [Fault("chat.postMessage", 0, error="channel_not_found")]}
+    for name, state, more in (
+        ("nobody", {}, {}), ("one", twice, {}), ("two, one without a job", {**twice, "eve": weeks(0, 70, 99)}, {}), ("one week alone", {"ann": weeks(0, 60)}, {}), ("one week kept", {"ann": weeks(60)}, {}), ("most of a few hours", {"dan": weeks(49, 49)}, {}),
+        ("less than half", {"ann": [{**w, "held": 121.0} for w in weeks(60, 60)]}, {}), ("the last week not kept yet", {"ann": weeks(60, 60, end=before)}, {}), ("told already", twice, {"told": MONDAY}), ("told of the week before", twice, {"told": before}), ("told and changed since", {**twice, "bob": weeks(60, 60)}, {"told": MONDAY}),
+        ("no administrators", twice, {"config": {"admin_channel": ""}}), ("nobody mentioned", twice, {"config": {"admin_mention": ""}}), ("never", twice, {"config": {"repeat_weeks": 0}}), ("Slurm away", twice, {"slurm": gone}), ("Slack refuses", twice, refused),
+        ("no medium", twice, {"config": {"notify_medium": "none"}}),
+    ):  # fmt: skip
+        told = {"disk": {"repeated": {"end": more.pop("told")}}} if "told" in more else {}
+        for args in (("--morning",), ("--morning", "--to", "#admin"), ("--morning", "--dry-run")):
+            add(
+                f"morning: idle GPUs, {name} {args[1:]}",
+                args,
+                **{"slurm": {"jobs": jobs}, **more},
+                state={"weekly": {"weeks": state}, **told},
+            )
+    add("morning: a damaged state of the weeks", ("--morning",), state={"weekly": "["}, slurm={"jobs": jobs})
+    ends = {"weekly": {"weeks": {"ann": weeks(60, 60, end=TODAY + 2 * DAY)}}}
+    for day in range(9):
+        at = TODAY + (2 + day) * DAY + 9 * H
+        add(f"morning: day {day} after a week", ("--morning",), now=at, state=ends, slurm={"jobs": jobs})
 
 
 def days(add):
@@ -1242,7 +1244,10 @@ def disks(add):
     G = 2**30
     full = [disk_report.person("n1:/home", "ann", 210 * G, 200 * G, warn=180 * G, hard=200 * G), disk_report.person("n1:/home", "bob", 190 * G, warn=180 * G, hard=200 * G), disk_report.person("n2:/data", "eve", 5 * G),
             disk_report.disk("n1:/home", 1000 * G, 400 * G, 500 * G), disk_report.folder("n1:/home", "/home/bob/old", "bob", 9 * G, 400), disk_report.project("n1:/home", "team", 60 * G, owners=("bob", "ann"), parts=[("a", "ann", "own", 40 * G)], warn=30 * G, hard=50 * G)]  # fmt: skip
-    quiet, now_ = disk_report.series_of(*full, quiet=True), disk_report.series_of(*full)
+    quiet, now_ = (
+        disk_report.series_of(*full, quiet=True, since=float(TODAY - DAY)),
+        disk_report.series_of(*full),
+    )
 
     def purge(user, next_=NOW + 3 * DAY, **more):
         given = {"due_files": 5, "due_bytes": 7 * G, "next_timestamp_seconds": next_, **more}
@@ -1254,25 +1259,17 @@ def disks(add):
         (),
         ("--dry-run",),
         ("--to", "#admin"),
-        ("--at", "2026-12-20 09:00"),
-        ("--at", "2026-12-26 03:00"),
-        ("--at", "2026-12-20 09:00", "--to", "UOPS"),
+        ("--day", "2026-12-20"),
+        ("--day", "2026-12-25"),
+        ("--day", "2026-12-20", "--to", "UOPS"),
     ):
         add(f"disk: {args}", ("--disk", *args), series={**quiet, **purge("ann")})
         add(f"disk: nothing counted {args}", ("--disk", *args), series=purge("ann"))
-    for name, had in {
-        "posted before the marks": message("Daily disk usage 2026-12-26: x", ago=500, channel="CSTATUS"),
-        "kept": message(
-            "x",
-            ago=500,
-            channel="CSTATUS",
-            metadata={
-                "event_type": "cluster_kept",
-                "event_payload": {"key": "disk-day 2026-12-26", "part": 0},
-            },
-        ),
-    }.items():
-        add(f"disk: {name}", ("--disk",), series=quiet, messages=[had])
+    # One day's is one message, whenever its run comes.
+    about = {"event_type": "cluster_kept", "event_payload": {"key": "disk-day 2026-12-25", "part": 0}}
+    for when, at in {"right after": 0, "five past": 300, "at three in the morning": 3 * H, "at the day's end": DAY - 1}.items():  # fmt: skip
+        for had in ((), (message("x", ago=NOW - TODAY - 10, channel="CSTATUS", metadata=about),)):
+            add(f"disk: {when}, {len(had)} there", ("--disk",), series=quiet, now=TODAY + at, messages=list(had))  # fmt: skip
     add(
         "disk: posts fail",
         ("--disk",),
@@ -1282,15 +1279,16 @@ def disks(add):
     for nth in (1, 2, 3):
         two = {k: v + purge("bob")[k] for k, v in purge("ann").items()}
         add(
-            f"disk: files of two to go, stopped at {nth}",
-            ("--disk",),
-            series={**quiet, **two},
+            f"morning: files of two to go, stopped at {nth}",
+            ("--morning",),
+            series=two,
             stopped=("disk.json", nth),
         )
     for text in BROKEN:
-        for args in ((), ("--dry-run",), ("--at", "2026-12-20 09:00")):
-            add(f"disk: a damaged state {text!r} {args}", ("--disk", *args), series={**quiet, **purge("ann")}, state={"disk": text})  # fmt: skip
-    add("disk: Prometheus away", ("--disk",), broken={"": (503, "x")})
+        for args in ((), ("--dry-run",), ("--to", "#admin")):
+            add(f"morning: a damaged state {text!r} {args}", ("--morning", *args), series=purge("ann"), state={"disk": text})  # fmt: skip
+    for run in ("disk", "morning"):
+        add(f"{run}: Prometheus away", (f"--{run}",), broken={"": (503, "x")})
     date = "2026-12-29"
     for name, more, state, slack in (
         ("told before", {}, {"purge_told": {f"purge n1 ann {date}": NOW - DAY}}, {}), ("told of another date", {}, {"purge_told": {"purge n1 ann 2026-12-20": NOW - 9 * DAY, "purge n1 old 2026-01-01": 5}}, {}), ("missed though told", {}, {"purge_missed": {f"purge n1 ann {date}": "no"}, "purge_told": {f"purge n1 ann {date}": NOW - DAY}}, {}), ("missed before", {}, {"purge_missed": {f"purge n1 ann {date}": "no", "purge n1 gone 2026-12-20": "no"}}, {}),
@@ -1298,22 +1296,22 @@ def disks(add):
         ("grew within a week", {"listed_timestamp_seconds": NOW - 60}, {"purge_told": {f"purge n1 ann {date}": NOW - 6 * DAY}}, {}), ("no DM opens", {}, {}, {"faults": [Fault("conversations.open", 0, error="cannot_dm_bot")]}), ("Slack silent", {}, {}, {"faults": [Fault("conversations.open", 0, how="gone")]}),
     ):  # fmt: skip
         add(
-            f"disk: files to go, {name}",
-            ("--disk",),
-            series={**quiet, **purge("ann", **more)},
+            f"morning: files to go, {name}",
+            ("--morning",),
+            series=purge("ann", **more),
             state={"disk": state},
             config={"purge_told_textfile": "{dir}/told.prom"},
             **slack,
         )
     add(
-        "disk: files to go, a person not in Slack",
-        ("--disk",),
+        "morning: files to go, a person not in Slack",
+        ("--morning",),
         series=purge("zed"),
         config={"purge_told_textfile": "{dir}/told.prom"},
     )
     add(
-        "disk: files to go on report",
-        ("--disk",),
+        "morning: files to go on report",
+        ("--morning",),
         series={**purge("ann"), "scratch_space_purge_enforced": [stub.sample("0", host="n1")]},
     )
     for medium, log, token in itertools.product(("slack", "none"), ("", "#log"), ("xoxb-1", "")):
@@ -1323,12 +1321,13 @@ def disks(add):
             "slack_token": token,
             "purge_told_textfile": "{dir}/told.prom",
         }
-        add(
-            f"disk: medium {medium}, log {log or 'none'}, {'a' if token else 'no'} token",
-            ("--disk",),
-            series={**quiet, **purge("ann")},
-            config=cfg,
-        )
+        for run in ("disk", "morning"):
+            add(
+                f"{run}: medium {medium}, log {log or 'none'}, {'a' if token else 'no'} token",
+                (f"--{run}",),
+                series={**quiet, **purge("ann")},
+                config=cfg,
+            )
         add(
             f"alerts: the disk limits, medium {medium}, log {log or 'none'}, {'a' if token else 'no'} token",
             ("--alerts",),
@@ -1710,7 +1709,8 @@ def sites(add):
             ("--weekly",),
             ("--monthly",),
             ("--disk",),
-            ("--disk", "--at", "2026-12-20 09:00"),
+            ("--disk", "--day", "2026-12-20"),
+            ("--morning",),
         ):
             run(f"{name} {args}", args, slurm=ours, series=idle.series_of(ONE), **more)
         for day in (
@@ -1726,13 +1726,15 @@ def sites(add):
                 **more,
             )
 
-    def lacks(key, ago, *names, at=None):
-        about = {"lacks": list(names), **({"at": at} if at else {})}
+    def lacks(key, ago, *names):
         return message(
             key,
             ago=ago,
             channel="CSTATUS",
-            metadata={"event_type": "cluster_kept", "event_payload": {"key": key, "part": 0, **about}},
+            metadata={
+                "event_type": "cluster_kept",
+                "event_payload": {"key": key, "part": 0, "lacks": list(names)},
+            },
         )
 
     late = [lacks("gpu-day 2026-12-25", DAY, "own"), lacks("gpu-day 2026-12-24", 2 * DAY, "own"), lacks("gpu-day 2026-12-26", 600, "own"), lacks("disk-day 2026-12-26", 900, "own"), lacks("disk-day 2026-12-22", 4 * DAY, "own"),
@@ -1947,8 +1949,8 @@ BREAKS = [
     (U, 'f"{hours:,.0f}h" if hours >= 10', 'f"{hours:,.0f}h" if hours > 10'),
     (U, 'KIND_PEOPLE = 3', 'KIND_PEOPLE = 4'),
     (U, 'len({q for _, _, q in r}) == 1', 'True'),
-    (U, 'now - past[-1]["end"] < 6 * 86400', 'now - past[-1]["end"] < 8 * 86400'),
-    (U, '            entry["end"] = past[-1]["end"]  # the week keeps the time it was first recorded\n', ''),
+    (U, 'if w["end"] < end]', ']'),
+    (U, '    end -= timedelta(days=end.weekday())\n', ''),
     (U, 'WEEKS_KEPT = 8', 'WEEKS_KEPT = 9'),
     (U, 'w["idle"] >= cfg["repeat_idle_gpu_hours"] and', 'True and'),
     (U, 'and share >= cfg["repeat_idle_share"]', ''),
@@ -1971,7 +1973,19 @@ BREAKS = [
     (U, 'days=WEEK_DAYS)).timestamp()', 'days=WEEK_DAYS + 1)).timestamp()'),
     (U, 'for name in site_usage.silent(missing)])', 'for name in site_usage.silent(missing)[:1]])'),
     (U, 'PIN_LOOKBACK = 70 * 86400', 'PIN_LOOKBACK = 20 * 86400'),
-    (U, 'quiet = preview or again or not made(cfg)', 'quiet = preview or not made(cfg)'),
+    (U, 'day = args.day or dates.day(last_day()[0])', 'day = dates.day(last_day()[0])'),
+    (U, 'end, since=start)', 'time.time(), since=start)'),
+    (U, 'end, since=start)', 'end)'),
+    (U, 'missing, at = [], day_window(day)[1]', 'missing, at = [], time.time()'),
+    (U, 'if weeks[u][-1]["end"] == end]', ']'),
+    (U, ' or state.get("repeated", {}).get("end") == end:', ':'),
+    (U, '    state["repeated"] = {"end": end}\n', ''),
+    (U, '("weekly", "monthly", "disk", "morning")', '("weekly", "monthly")'),
+    (U, '        failures.append(f"the notice of repeated idle GPU use: {e}")\n', '        pass\n'),
+    (U, '        failures.append(f"the scratch cleanup\'s notices: {e}")\n', '        pass\n'),
+    (U, '        if made(cfg):\n            failures += purge', '        if True:\n            failures += purge'),
+    (U, 'if day_window(text)[1] > time.time():', 'if False:'),
+    (U, 'and not posts and not args.to:\n        ap.error("this cluster has no status', 'and False:\n        ap.error("this cluster has no status'),
     (U, 'if now - v.get("t", 0) >= RECENT_HOURS * 3600]:\n        del cancelled', 'if False]:\n        del cancelled'),
     (U, '            ended = {job for p in now_held.values() for _, job, _ in p["jobs"]} - running', '            ended = set()'),
     (U, '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n            cancels = False\n', '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n'),
@@ -1985,7 +1999,8 @@ BREAKS = [
     (U, 'own = {name: v for name, v in now_figures.items() if v["configured"]}', 'own = now_figures'),
     (U, 'or not any(back.get(n) for n in names):', 'or False:'),
     (U, 'if k >= dates.day(now - COMPLETE_WITHIN)}', 'if True}'),
-    (U, 'site_disk(slack, cfg, now if stamp == dates.day(now) else posted)', 'site_disk(slack, cfg, now)'),
+    (U, 'week_message(slack, cfg, args, day_window(stamp)[0])', 'week_message(slack, cfg, args, now)'),
+    (U, '*last_month(day_window(stamp)[0] + 31 * 86400)', '*last_month(now)'),
     (U, 'if cfg.get("posts_with") and day.get("date") != yesterday:', 'if False:'),
     (U, '    if not cfg["posts_with"] or args.dry_run or args.to:', '    if not cfg["posts_with"]:'),
     (U, '    return out != "active"', '    return out == "inactive"'),

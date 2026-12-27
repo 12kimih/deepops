@@ -45,7 +45,7 @@ class Keep(unittest.TestCase):
         """Any host that posts next finds it (usage_report.complete), and none once it is whole."""
         record = self.keep(1, about={"lacks": ["srv2"], "at": 7})
         cid = record["channel"]
-        self.assertEqual(slack.lacking(self.slack, cid, 0), [("items", ["srv2"], float(record["ts"]))])
+        self.assertEqual(slack.lacking(self.slack, cid, 0), [("items", ["srv2"])])
         self.assertEqual(slack.kept_about(self.slack.at(record["ts"])), {"lacks": ["srv2"], "at": 7})
         self.keep(2, record=record, about={"lacks": [], "at": 8})
         self.assertEqual(slack.lacking(self.slack, cid, 0), [])

@@ -224,7 +224,9 @@ def repeaters():
 
 def disk():
     data = disk_report.collect(Prom(), NOW)
-    card, thread = disk_report.render(data, people=set(CFG["people"]), stale_days=CFG["stale_days"])
+    card, thread = disk_report.render(
+        data, "1970-01-07", people=set(CFG["people"]), stale_days=CFG["stale_days"]
+    )
     return messages(card) + [{**m, "thread": True} for m in messages(thread)]
 
 

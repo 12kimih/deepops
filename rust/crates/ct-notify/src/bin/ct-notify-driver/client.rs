@@ -226,13 +226,8 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
         "lacking" => slack
             .lacking(call.text(0), call.time(1).unwrap_or(0.0))
             .map(|found| {
-                let one = |lacking: slack::Lacking| {
-                    list(vec![
-                        lacking.key.into(),
-                        lacking.lacks.into(),
-                        lacking.posted.into(),
-                    ])
-                };
+                let one =
+                    |lacking: slack::Lacking| list(vec![lacking.key.into(), lacking.lacks.into()]);
                 list(found.into_iter().map(one).collect())
             }),
         "delete" if call.on(2) => {

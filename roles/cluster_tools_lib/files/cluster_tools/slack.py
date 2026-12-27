@@ -1315,16 +1315,16 @@ def kept_about(message):
 
 
 def lacking(slack, channel, oldest):
-    """[(key, the names it lacks, when it was posted)] of the bot's own messages in CHANNEL
+    """[(key, the names it lacks)] of the bot's own messages in CHANNEL
     (an ID) since OLDEST kept with something missing (keep's about lacks), oldest first. The
     message itself says so, so whichever host posts next knows it too."""
     ids = own(slack)
     found = [
-        (key_of(m), list(kept_about(m)["lacks"]), float(m["ts"]))
+        m
         for m in history(slack, channel, oldest)
         if key_of(m) and is_own(m, ids) and kept_about(m).get("lacks")
     ]
-    return sorted(found, key=lambda r: r[2])
+    return [(key_of(m), list(kept_about(m)["lacks"])) for m in sorted(found, key=lambda m: float(m["ts"]))]
 
 
 def _key(message):

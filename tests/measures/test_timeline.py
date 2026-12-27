@@ -34,6 +34,7 @@ import test_report  # noqa: E402
 from cluster_bot import accounts_blocks, app, reminders, rounds  # noqa: E402
 from cluster_tools import container_gc, disk_quota, prom, scratch_space, shared_data, submit_holds  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
+from ansible_yaml import render  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 from slurm_reply import Controller, record, value  # noqa: E402
 import site_facts  # noqa: E402
@@ -202,12 +203,12 @@ class SharedDiskIo(Timeline):
 
 class Scratch(Timeline):
     """Docs: a file nobody used for cluster_user_stale_days is told of by DM, and goes when
-    nobody used it for cluster_user_grace_days after that. The cleanup and the daily disk
-    report run on their own timers."""
+    nobody used it for cluster_user_grace_days after that. The cleanup and the morning's
+    notices run on their own timers."""
 
     def test_told_then_removed_the_grace_period_after_the_notice(self):
         clean, tell = (daily(c) for c in (defaults("scratch_space")["scratch_space_purge_on_calendar"],
-                                          REPORT["slurm_usage_report_disk_schedule"]))  # fmt: skip
+                                          render(REPORT["slurm_usage_report_morning_schedule"], CLUSTER)))  # fmt: skip
         root, told = f"{self.d}/scratch", f"{self.d}/told.prom"
         old = Path(root, "alice", "run", "out.bin")
         old.parent.mkdir(parents=True)
@@ -242,7 +243,7 @@ class Scratch(Timeline):
                 site = test_disk.site()
                 site.now.update(rows(Path(cfg["textfile"]).read_text(), "s1"))
                 with quiet():
-                    posted, _, _ = runs.run_disk(site, state=self.d, now=now)
+                    posted, _, _ = runs.run_morning(site, state=self.d, now=now)
                 dms += [now for c, text, _ in posted if c == "UALICE" and "삭제 예정" in text]
         self.assertEqual(
             [(t - MIDNIGHT - tell) / DAY for t in dms], [STALE], "told once, the day it is listed"
@@ -322,7 +323,10 @@ class DiskHold(Timeline):
                  "textfile": f"{self.d}/h.prom", "max_age": 1800}  # fmt: skip
         Path(f"{self.d}/c.json").write_text(json.dumps(holds))
         text, seen, told = "", [], []
-        tell, runs = daily(REPORT["slurm_usage_report_disk_schedule"]), test_disk.RunTests("run_disk")
+        tell, runs = (
+            daily(render(REPORT["slurm_usage_report_morning_schedule"], CLUSTER)),
+            test_disk.RunTests("run_disk"),
+        )
         freed = starts + 5 * HOUR
         for now in range(int(MIDNIGHT), int(MIDNIGHT) + 20 * HOUR, 5 * MIN):
             if now >= freed:
@@ -344,7 +348,7 @@ class DiskHold(Timeline):
                 self.assertEqual(submit_holds.main(["submit-holds", f"{self.d}/c.json"]), 0)
             if now - MIDNIGHT == tell:
                 with quiet():
-                    posted, _, _ = runs.run_disk(site, state=self.d, now=now)
+                    posted, _, _ = runs.run_morning(site, state=self.d, now=now)
                 told += [
                     (now, "한도 적용 시작" in text_) for member, text_, _ in posted if member == "UALICE"
                 ]

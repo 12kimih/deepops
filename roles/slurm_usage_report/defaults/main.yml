@@ -2,7 +2,8 @@
 # Hourly Slurm GPU usage report to Slack (one message a day in the status channel,
 # edited every hour, each hour's full record in its thread, the day's summary after midnight),
 # DMs to the owners of jobs leaving GPUs idle, a weekly and a monthly summary of
-# GPU-hours held and left idle, and a daily disk usage report. The status channel names people as text and
+# GPU-hours held and left idle, and a daily disk usage report, each of the calendar day, week
+# or month that ended last. The status channel names people as text and
 # never mentions anyone; a person is told only by DM. Runs on a host with the Slurm client commands and access to Prometheus. It tells
 # people once the Slack bot token (slack_bot_token in roles/slack_defaults) is set; the app's
 # scopes are the generated manifest's (cluster_bot.commands API_SCOPES). Where the
@@ -22,11 +23,21 @@ slurm_usage_report_channel: "{{ slack_channel_targets.status }}"
 # goes on when it is gone. Empty where one host has the report.
 slurm_usage_report_posts_with: "{{ failover_target if cluster_status_sources | length > 0 and slurm_db_hosts | length > 1 else '' }}"
 slurm_usage_report_schedule: hourly
-# The weekly summary (systemd OnCalendar): Monday morning, before the week's work.
-slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"
-# The last calendar month's summary (systemd OnCalendar): the first of the next, at the
-# weekly summary's hour.
-slurm_usage_report_monthly_schedule: "*-*-01 09:00:00"
+# The reports of a day, a week (from Monday) and a month, which end at midnight in the host's
+# time zone (systemd OnCalendar): some minutes after it, so that the last figures are in, one
+# after the other, so that they stand in one order. A run that comes later draws the same
+# message (cluster_tools.usage_report last_day, last_week, last_month).
+# The day's disk usage, from the disk quota metrics (roles/disk_quota; without them it posts
+# nothing): each counted filesystem's disk, its people (every one, in the thread) with their
+# day's growth and levels, the projects, and everyone past a warn level, named on the card as
+# text.
+slurm_usage_report_disk_schedule: "*-*-* 00:05:00"
+slurm_usage_report_weekly_schedule: "Mon *-*-* 00:10:00"
+slurm_usage_report_monthly_schedule: "*-*-01 00:15:00"
+# What calls a person of what those runs found, when people are up (cluster_morning_time): the
+# DMs about files the scratch cleanup will remove, and once a week the administrators' notice
+# below. Installed only where one of the two can come (vars _slurm_usage_report_calls).
+slurm_usage_report_morning_schedule: "*-*-* {{ cluster_morning_time }}"
 # Someone over both thresholds (idle GPU-hours, and that share of the GPU-hours their
 # jobs held) in each of repeat_weeks weeks in a row is reported to admin_channel with
 # the weeks' numbers, their jobs now and what to do. Loose to start; tighten from the
@@ -35,11 +46,6 @@ slurm_usage_report_admin_channel: "{{ slack_channel_targets.admin }}"
 slurm_usage_report_repeat_idle_gpu_hours: 50
 slurm_usage_report_repeat_idle_share: 0.5
 slurm_usage_report_repeat_weeks: 2
-# The daily disk usage report (systemd OnCalendar), from the disk quota metrics
-# (roles/disk_quota; without them it posts nothing): each counted filesystem's disk, its
-# people (every one, in the thread) with their day's growth and levels, the projects,
-# and everyone past a warn level, named on the card as text.
-slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
 # The card names everyone past a level every day and sends no DM: a person at an
 # enforced hard limit gets one from the 5-minute alerts run when it starts, and again
 # only after it cleared (cluster_tools.notices); past a warn level or an announced
@@ -101,10 +107,11 @@ slurm_usage_report_email_domain: "{{ slack_email_domain }}"
 # accounting, their shares, the change since the period before, and one figure per group
 # weighed by the rates, as an HTML report (the mail's body and an attachment) and a
 # workbook. A period runs from start_day of one month to the day before start_day of the
-# next; the run on start_day bills the period that ended the day before.
+# next, midnight to midnight; the run on start_day bills the period that ended the day before,
+# in the morning, as people read its mail then (cluster_morning_time).
 slurm_usage_report_bill_recipients: []
 slurm_usage_report_bill_start_day: 1
-slurm_usage_report_bill_schedule: "*-*-{{ '%02d' | format(slurm_usage_report_bill_start_day | int) }} 09:00:00"
+slurm_usage_report_bill_schedule: "*-*-{{ '%02d' | format(slurm_usage_report_bill_start_day | int) }} {{ cluster_morning_time }}"
 # The weights of a CPU core-hour and a GPU-hour in the one figure per group: a price
 # each in currency, or, with currency "", relative weights whose figure is a share and no
 # amount (the power each draws, for one).

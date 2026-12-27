@@ -128,7 +128,9 @@ class Language(unittest.TestCase):
         ]
         for prom in (disk_fixture.site(), announced):
             data = disk_report.collect(prom, disk_fixture.NOW)
-            (text, card), thread = disk_report.render(data, people={"alice", "bob"}, stale_days=60)
+            (text, card), thread = disk_report.render(
+                data, "2027-01-15", people={"alice", "bob"}, stale_days=60
+            )
             self.assertShown("disk card", (text, card))
             for _, blocks in thread:
                 self.assertShown("disk thread", blocks)

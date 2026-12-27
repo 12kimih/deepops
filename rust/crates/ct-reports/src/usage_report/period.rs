@@ -22,7 +22,6 @@ use super::kept::Kept;
 use super::{MONTH_KEY, Reports, WEEK_KEY, label};
 use crate::days;
 
-const DAY: f64 = 86400.0;
 const WEEK_DAYS: i64 = 7;
 /// How many weeks of each person's hours are remembered.
 const WEEKS_KEPT: usize = 8;
@@ -41,19 +40,36 @@ pub(super) fn day_span(date: &str, now: Option<f64>) -> (f64, f64) {
     )
 }
 
-/// The Unix times of the seven whole days before the day of a time: run on a Monday morning, the
-/// calendar week that ended.
-fn last_week(now: f64) -> (Date, Date) {
-    let end = time::local(truncate(now)).date();
-    let back = jiff::Span::new().days(WEEK_DAYS);
-    (end.checked_sub(back).unwrap_or(end), end)
+fn day_of(now: f64) -> Date {
+    time::local(truncate(now)).date()
+}
+
+/// The Unix times from the midnight one day begins with to another's.
+fn times(start: Date, end: Date) -> (f64, f64) {
+    (float(time::midnight(start)), float(time::midnight(end)))
+}
+
+/// The day before the one of a time.
+pub(super) fn last_day(now: f64) -> String {
+    time::day(days::before(day_of(now)).into())
+}
+
+/// The Unix times of the calendar week before the one of a time: from a Monday's midnight to the
+/// next's, whichever day of the week it is.
+pub(super) fn last_week(now: f64) -> (f64, f64) {
+    let day = day_of(now);
+    let since = |days: i64| {
+        let back = jiff::Span::new().days(days);
+        day.checked_sub(back).unwrap_or(day)
+    };
+    let passed = i64::from(day.weekday().to_monday_zero_offset());
+    times(since(passed + WEEK_DAYS), since(passed))
 }
 
 /// The Unix times of the calendar month before the one of a time.
 pub(super) fn last_month(now: f64) -> (f64, f64) {
-    let first = time::local(truncate(now)).date().first_of_month();
-    let start: Date = days::before(first).first_of_month();
-    (float(time::midnight(start)), float(time::midnight(first)))
+    let first = day_of(now).first_of_month();
+    times(days::before(first).first_of_month(), first)
 }
 
 /// `f"{value:,.0f}"`
@@ -70,9 +86,9 @@ fn weeks_running(weeks: i64) -> String {
     format!("{} running", cards::counted(weeks, "week", "weeks"))
 }
 
-/// Adds a week's hours to each person's; one with none gets a week of nothing, so a streak needs
-/// weeks in a row. A run within six days of the last takes that week's place.
-fn remember(weeks: &mut Map, rows: &[Hours], now: f64) {
+/// Adds the hours of the week that ended at a time to each person's; one with none gets a week of
+/// nothing, so a streak needs weeks in a row. The same week again replaces what was kept of it.
+fn remember(weeks: &mut Map, rows: &[Hours], end: f64) {
     let known = weeks.keys().map(|user| (user.to_owned(), (0.0, 0.0)));
     let mut people: BTreeMap<String, (f64, f64)> = known.collect();
     let own = per_person(rows).into_iter();
@@ -82,16 +98,9 @@ fn remember(weeks: &mut Map, rows: &[Hours], now: f64) {
             .get(&user)
             .map(|past| past.items().to_vec())
             .unwrap_or_default();
-        let last = past.last().and_then(|week| week.get("end").as_float());
-        let mut end = Json::from(truncate(now));
-        if last.is_some_and(|last| now - last < 6.0 * DAY)
-            && let Some(replaced) = past.pop()
-        {
-            // The week keeps the time it was first recorded.
-            end = replaced.get("end").clone();
-        }
+        past.retain(|week| week.get("end").as_float().is_some_and(|ended| ended < end));
         past.push(object([
-            ("end", end),
+            ("end", truncate(end).into()),
             ("held", held.into()),
             ("idle", idle.into()),
         ]));
@@ -248,19 +257,16 @@ impl Reports<'_> {
         Ok(self.site_hours(span, missing, PATIENCE))
     }
 
-    /// The status message of the week that ended at a time, one a day it was run; its hours.
-    pub(super) fn week_message(&self, slack: &mut Slack, now: f64) -> Result<Vec<Hours>, Failure> {
+    /// The status message of the calendar week that ended at a time, kept by that day; its hours.
+    pub(super) fn week_message(&self, slack: &mut Slack, end: f64) -> Result<Vec<Hours>, Failure> {
         let mut missing = Vec::new();
-        let (first, after) = last_week(now);
-        let span = [first, after].map(|day| float(time::midnight(day)));
-        let rows = self.span_hours(span.into(), &mut missing)?;
-        if !self.channel().is_empty() || self.asked.to.is_some() {
-            let local = |at: f64| time::local(truncate(at));
-            let period = time::days(local(span[0]), local(span[1]));
-            let card = self.period_card(Report::Weekly, &rows, &period)?;
-            let key = format!("{WEEK_KEY} {}", time::day(local(now)));
-            self.post_period(slack, &key, card, &rows, &missing)?;
-        }
+        let span = last_week(end);
+        let rows = self.span_hours(span, &mut missing)?;
+        let local = |at: f64| time::local(truncate(at));
+        let period = time::days(local(span.0), local(span.1));
+        let card = self.period_card(Report::Weekly, &rows, &period)?;
+        let key = format!("{WEEK_KEY} {}", time::day(local(end)));
+        self.post_period(slack, &key, card, &rows, &missing)?;
         Ok(rows)
     }
 
@@ -274,37 +280,53 @@ impl Reports<'_> {
         self.post_period(slack, &key, card, &rows, &missing)
     }
 
-    /// The weekly summary, and the notice of those who idled heavily week after week.
+    /// The weekly summary. Each person's weeks are kept for [`Reports::repeated_idle`].
     pub(super) fn weekly(&self) -> Result<(), Failure> {
-        let mut slack = self.client();
-        let now = time::now();
-        let rows = self.week_message(&mut slack, now)?;
+        let end = last_week(time::now()).1;
+        let rows = self.week_message(&mut self.client(), end)?;
         let kept = Kept::beside(self, "weekly.json")?;
         let mut weeks = kept.map("weeks");
-        remember(&mut weeks, &rows, now);
-        let heavy = self.repeaters(&weeks);
-        let asked_to = self.asked.to.is_some();
-        if !heavy.is_empty() && (!self.config.admin_channel.is_empty() || asked_to) {
-            let (jobs, _) = self.jobs(now)?;
-            let notice = self.repeaters_notice(&heavy, &jobs)?;
-            let who = &self.config.admin_mention;
-            let (text, blocks) = mentioning(who, &notice.text, &notice.blocks);
-            let names: Vec<&str> = heavy.iter().map(|(user, _)| *user).collect();
-            let week = time::week(time::local(truncate(now)));
-            let key = format!("repeaters {week} {}", names.join(","));
-            let channel = self.preview_channel(&mut slack)?;
-            let channel = channel.unwrap_or_else(|| self.config.admin_channel.clone());
-            slack.post(&Post {
-                channel: &channel,
-                text: &text,
-                blocks: &blocks,
-                class: Some(Class::Action(&key)),
-                ..Post::default()
-            })?;
-        }
+        remember(&mut weeks, &rows, end);
         if !self.asked.is_preview() {
             kept.save_as([("weeks", Json::Map(weeks))])?;
         }
+        Ok(())
+    }
+
+    /// The administrators' notice of who idled heavily week after week, once the last week's hours
+    /// are kept, and once a week: `told` holds the end of the week it was last told of.
+    pub(super) fn repeated_idle(
+        &self,
+        slack: &mut Slack,
+        told: &mut Map,
+        now: f64,
+    ) -> Result<(), Failure> {
+        let end = last_week(now).1;
+        let is_of_it = |of: Option<&Json>| of.and_then(Json::as_float) == Some(end);
+        let weeks = Kept::beside(self, "weekly.json")?.map("weeks");
+        let mut heavy = self.repeaters(&weeks);
+        heavy.retain(|(_, weeks)| is_of_it(weeks.last().and_then(|week| week.find("end"))));
+        let is_asked = !self.config.admin_channel.is_empty() || self.asked.to.is_some();
+        if heavy.is_empty() || !is_asked || is_of_it(told.get("end")) {
+            return Ok(());
+        }
+        let (jobs, _) = self.jobs(now)?;
+        let notice = self.repeaters_notice(&heavy, &jobs)?;
+        let who = &self.config.admin_mention;
+        let (text, blocks) = mentioning(who, &notice.text, &notice.blocks);
+        let names: Vec<&str> = heavy.iter().map(|(user, _)| *user).collect();
+        let week = time::week(time::local(truncate(now)));
+        let key = format!("repeaters {week} {}", names.join(","));
+        let channel = self.preview_channel(slack)?;
+        let channel = channel.unwrap_or_else(|| self.config.admin_channel.clone());
+        slack.post(&Post {
+            channel: &channel,
+            text: &text,
+            blocks: &blocks,
+            class: Some(Class::Action(&key)),
+            ..Post::default()
+        })?;
+        told.insert("end", truncate(end).into());
         Ok(())
     }
 

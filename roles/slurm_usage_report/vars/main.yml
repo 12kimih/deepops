@@ -4,8 +4,8 @@
 _slurm_usage_report_name: slurm-usage-report
 _slurm_usage_report_command: "/usr/local/libexec/{{ _slurm_usage_report_name }}"
 _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_report_name }}.json"
-# The runs: the hourly report, the weekly and monthly summaries, the daily disk usage report, the
-# I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
+# The runs: the hourly report, the weekly and monthly summaries, the daily disk usage report,
+# what calls people of those in the morning, the I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
 # configuration; all but the hourly keep their own state files beside its. args is a
 # list, so a run without any adds nothing to its command line. run: the name its last
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
@@ -17,7 +17,8 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # or less, whose period a failure would lose; the others' next run is minutes away.
 # notices: it makes people's notices, so it runs wherever those are made
 # (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
-# site has one. bills: it mails the usage bill, so it runs wherever the bill has recipients.
+# site has one. calls: it tells people in the morning what the reports' runs found
+# (_slurm_usage_report_calls). bills: it mails the usage bill, so it runs wherever the bill has recipients.
 _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
      what: GPU usage report, acts: true, posts: true}
@@ -26,7 +27,9 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-monthly", run: monthly, retry: true, args: [--monthly],
      schedule: "{{ slurm_usage_report_monthly_schedule }}", what: monthly GPU usage summary, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, retry: true, args: [--disk],
-     schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, notices: true, posts: true}
+     schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, posts: true}
+  - {unit: "{{ _slurm_usage_report_name }}-morning", run: morning, retry: true, args: [--morning],
+     schedule: "{{ slurm_usage_report_morning_schedule }}", what: morning notices, calls: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O rule, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-fs", run: fs, args: [--fs], schedule: "{{ slurm_usage_report_fs_schedule }}",
@@ -47,6 +50,13 @@ _slurm_usage_report_all_runs:
 _slurm_usage_report_tells: "{{ cluster_person_notices }}"
 _slurm_usage_report_notices: "{{ cluster_notices_made }}"
 _slurm_usage_report_posts: "{{ slurm_usage_report_token | length > 0 and slurm_usage_report_channel | length > 0 }}"
+# Whether the morning's run has anybody to call: the people a scratch cleanup lists files of,
+# where notices are made, or the administrators of repeated idle GPU use, whom the weekly
+# report's figures name.
+_slurm_usage_report_calls: >-
+  {{ (_slurm_usage_report_notices | bool and _slurm_usage_report_cleanups | length > 0)
+     or (_slurm_usage_report_posts | bool and slurm_usage_report_admin_channel | length > 0
+         and slurm_usage_report_repeat_weeks | int > 0) }}
 _slurm_usage_report_bills: "{{ slurm_usage_report_bill_recipients | length > 0 }}"
 # The bill's settings, as cluster_tools.usage_bill reads them; {} without recipients.
 _slurm_usage_report_bill: >-
@@ -76,6 +86,8 @@ slurm_usage_report_runs: >-
           if _slurm_usage_report_notices | bool else [])
        + (_slurm_usage_report_all_runs | selectattr('posts', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_posts | bool else [])
+       + (_slurm_usage_report_all_runs | selectattr('calls', 'defined') | map(attribute='run') | list
+          if _slurm_usage_report_calls | bool else [])
        + (_slurm_usage_report_all_runs | selectattr('bills', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_bills | bool else [])) | list }}
 # The scratch cleanup's hosts, whose record of each run's removals the DM after the run
@@ -89,9 +101,9 @@ _slurm_usage_report_known_hosts: "{{ _slurm_usage_report_client.key | dirname }}
 # of cluster: the report tells the people refused there.
 _slurm_usage_report_ssh_rate_hosts: >-
   {{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals, clusters=slurm_clusters) }}
-_slurm_usage_report_scratch_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters)
-     if _slurm_usage_report_tells | bool else [] }}
+_slurm_usage_report_cleanups: >-
+  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters) }}
+_slurm_usage_report_scratch_hosts: "{{ _slurm_usage_report_cleanups if _slurm_usage_report_tells | bool else [] }}"
 _slurm_usage_report_scratch_away: "{{ _slurm_usage_report_scratch_hosts | reject('eq', inventory_hostname) | list }}"
 _slurm_usage_report_scratch_where: >-
   {{ dict(_slurm_usage_report_scratch_hosts | zip(_slurm_usage_report_scratch_hosts | map('extract',

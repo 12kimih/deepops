@@ -20,6 +20,7 @@ use ct_usage::disk_report::{
 use indexmap::IndexMap;
 
 use super::kept::Kept;
+use super::period::{day_span, last_day};
 use super::{DISK_KEY, PROGRAM, Reports, STANDING, joined, journal, label, went_on};
 use crate::words;
 
@@ -46,40 +47,23 @@ fn told(record: &Map) -> Told {
 }
 
 impl Reports<'_> {
-    /// The daily storage message: the card names everyone past a level and tells nobody. With a
-    /// time asked for, that day's own message as Prometheus held it then, told to no one and
-    /// recorded nowhere.
+    /// The storage message of the last day that ended, or of the one asked for: what its end left,
+    /// by what Prometheus held then, and what changed since its midnight. The card names everyone
+    /// past a level and tells nobody. A run that comes late, or again, draws the same.
     pub(super) fn disk(&self) -> Result<(), Failure> {
-        let again = self.asked.at.is_some();
-        let now = self.asked.at.unwrap_or_else(time::now);
-        let report = Report::collect(&self.prometheus(), now, true, self.site)?;
-        let mut slack = self.client();
-        let kept = Kept::beside(self, "disk.json")?;
-        let mut users = kept.map("users");
-        let (mut purge_told, mut missed) = (kept.map("purge_told"), kept.map("purge_missed"));
-        let makes = self.config.makes_notices();
-        let quiet = self.asked.is_preview() || again || !makes;
-        let mut failures = Vec::new();
-        let save = |users: &Map, purge_told: &Map, missed: &Map| {
-            if quiet {
+        let day = self.asked.day.clone();
+        let day = day.unwrap_or_else(|| last_day(time::now()));
+        let (card, thread, about) = if self.config.sources.is_empty() {
+            let (start, end) = day_span(&day, None);
+            let report = Report::collect(&self.prometheus(), end, Some(start), self.site)?;
+            let Some(report) = report else {
+                output::write(&format!(
+                    "{PROGRAM}: no disk usage is counted anywhere (roles/disk_quota); nothing to post\n"
+                ))?;
                 return Ok(());
-            }
-            let map = |map: &Map| Json::Map(map.clone());
-            kept.save_as([
-                ("users", map(users)),
-                ("purge_told", map(purge_told)),
-                ("purge_missed", map(missed)),
-            ])
-        };
-        // The cleanup waits on the record of its notices, which nothing of the card holds back.
-        if makes && !again {
-            let marks = (&mut purge_told, &mut missed);
-            self.purge_notices(&mut slack, &mut users, marks, now, &mut failures, &save)?;
-        }
-        let (card, thread, about) = if !self.config.sources.is_empty() {
-            self.site_disks(now)?
-        } else if let Some(report) = report {
-            let card = report.card(&self.config.people, self.config.stale_days, self.site);
+            };
+            let (people, stale_days) = (&self.config.people, self.config.stale_days);
+            let card = report.card(&day, people, stale_days, self.site);
             let card = card.map_err(label)?;
             let page = Page {
                 text: card.text,
@@ -87,42 +71,70 @@ impl Reports<'_> {
             };
             (page, card.thread, Map::new())
         } else {
-            output::write(&format!(
-                "{PROGRAM}: no disk usage is counted anywhere (roles/disk_quota); nothing to post\n"
-            ))?;
-            save(&users, &purge_told, &missed)?;
-            return joined(&failures);
+            self.site_disks(&day)?
         };
+        let mut slack = self.client();
         if self.asked.is_preview() {
-            self.post_thread(&mut slack, &card, &thread)?;
-        } else if !self.channel().is_empty() {
-            let done = self.keep_disk(&mut slack, now, &card, &thread, about);
-            went_on(done, &mut failures, |why| {
-                format!("posting the disk report: {why}")
-            })?;
+            return self.post_thread(&mut slack, &card, &thread).map(drop);
         }
-        save(&users, &purge_told, &missed)?;
-        joined(&failures)
+        self.keep_disk(&mut slack, &day, &card, &thread, about)
     }
 
     /// Keeps a day's one storage message.
     pub(super) fn keep_disk(
         &self,
         slack: &mut Slack,
-        now: f64,
+        day: &str,
         card: &Page,
         thread: &[Page],
         about: Map,
     ) -> Result<(), Failure> {
-        let stamp = time::day(time::local(truncate(now)));
-        let key = format!("{DISK_KEY} {stamp}");
+        let key = format!("{DISK_KEY} {day}");
         let record = self.keep(slack, &key, card, Some(thread), None, about)?;
         self.pin_reports(slack, &record)
     }
 
+    /// What calls a person of what the reports' runs found, at an hour people are up: the files a
+    /// scratch cleanup will remove, then the administrators' notice of repeated idle GPU use. One
+    /// that fails stops no other.
+    pub(super) fn morning(&self) -> Result<(), Failure> {
+        let (mut slack, now) = (self.client(), time::now());
+        let kept = Kept::beside(self, "disk.json")?;
+        let mut users = kept.map("users");
+        let (mut purge_told, mut missed) = (kept.map("purge_told"), kept.map("purge_missed"));
+        let mut repeated = kept.map("repeated");
+        let mut failures = Vec::new();
+        let save = |users: &Map, purge_told: &Map, missed: &Map, repeated: &Map| {
+            let map = |map: &Map| Json::Map(map.clone());
+            kept.save_as([
+                ("users", map(users)),
+                ("purge_told", map(purge_told)),
+                ("purge_missed", map(missed)),
+                ("repeated", map(repeated)),
+            ])
+        };
+        if self.config.makes_notices() {
+            let marks = (&mut purge_told, &mut missed);
+            let save = |users: &Map, told: &Map, missed: &Map| save(users, told, missed, &repeated);
+            let done = self.purge_notices(&mut slack, &mut users, marks, now, &save);
+            let failed = went_on(done, &mut failures, |why| {
+                format!("the scratch cleanup's notices: {why}")
+            })?;
+            failures.extend(failed.unwrap_or_default());
+        }
+        let done = self.repeated_idle(&mut slack, &mut repeated, now);
+        went_on(done, &mut failures, |why| {
+            format!("the notice of repeated idle GPU use: {why}")
+        })?;
+        if !self.asked.is_preview() {
+            save(&users, &purge_told, &missed, &repeated)?;
+        }
+        joined(&failures)
+    }
+
     /// Tells each person once per date of the files a scratch cleanup lists for removal, and again
     /// a week apart when their list grew: it removes a file only once a notice reached its owner.
-    /// One nobody got is tried again each run. `save` writes the record as each is told, so that a
+    /// One nobody got is tried again each run; the failures. `save` writes the record as each is told, so that a
     /// run that ends in between tells nobody again.
     fn purge_notices(
         &self,
@@ -130,9 +142,9 @@ impl Reports<'_> {
         users: &mut Map,
         (told_at, missed): (&mut Map, &mut Map),
         now: f64,
-        failures: &mut Vec<String>,
         save: &dyn Fn(&Map, &Map, &Map) -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
+    ) -> Result<Vec<String>, Failure> {
+        let mut failures = Vec::new();
         let listed = Purge::collect(&self.prometheus())?;
         // A cleanup on report removes nothing, so nobody is told of it.
         let entries: BTreeMap<String, (&(String, String), &Purge)> = listed
@@ -156,7 +168,7 @@ impl Reports<'_> {
         keys.extend(again.iter().map(|key| (*key).clone()));
         keys.extend(missed.keys().map(str::to_owned));
         if self.asked.is_preview() {
-            return Ok(());
+            return Ok(failures);
         }
         for key in keys {
             let Some((person, purge)) = entries.get(&key) else {
@@ -204,13 +216,13 @@ impl Reports<'_> {
                 ));
             }
         }
-        Ok(())
+        Ok(failures)
     }
 
     /// The hard limits reached that are due a message: when one starts, and again only after it
     /// cleared. None where no disk usage is counted.
     pub(super) fn disk_due(&self, now: f64) -> Result<Option<Due>, Failure> {
-        let Some(report) = Report::collect(&self.prometheus(), now, false, self.site)? else {
+        let Some(report) = Report::collect(&self.prometheus(), now, None, self.site)? else {
             return Ok(None);
         };
         let kept = Kept::beside(self, "disk-notices.json")?;

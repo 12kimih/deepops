@@ -1260,10 +1260,10 @@ class WeeklyTests(unittest.TestCase):
         list ranked by idle hours."""
         rows = report.collect_week(self.Prom(), 0)
         self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"], "the most held first")
-        text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
+        text, blocks = report.render_week(rows, 5, top=2, now=12 * 86400)
         self.assertIn("GPU hours 250h, idle 130h (52%)", text)
-        self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: Weekly GPU usage  1970-01-01 ~ 1970-01-07")
-        self.assertTrue(text.startswith("Weekly GPU usage 1970-01-01 ~ 1970-01-07: "), text)
+        self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: Weekly GPU usage  1970-01-05 ~ 1970-01-11")
+        self.assertTrue(text.startswith("Weekly GPU usage 1970-01-05 ~ 1970-01-11: "), text)
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
         self.assertIn("*GPU hours*\n250h", body, "the label names the measure, the value the hours")
         self.assertIn("*Idle GPU hours*\n130h (52%)", body)
@@ -1279,14 +1279,38 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(report.util_at_most(0), "0%", "nothing is under 0%")
         self.assertEqual(report.util_at_most(5), "5% 이하")
 
-    def test_a_week_is_the_whole_days_before_its_run(self):
-        """Run on a Monday morning it is the calendar week that ended, as its title says; it
-        was the 7 x 24 hours before the run, so its title named two halves of a Monday."""
-        monday = report.datetime(2026, 12, 28, 9, 0).timestamp()
-        start, end = report.last_week(monday)
-        self.assertEqual(report.dates.minute(start), "2026-12-21 00:00")
-        self.assertEqual(report.dates.minute(end), "2026-12-28 00:00")
-        self.assertIn("Weekly GPU usage 2026-12-21 ~ 2026-12-27: ", report.render_week([], 5, now=monday)[0])
+    def test_each_period_is_the_calendars_whenever_the_run_comes(self):
+        """Half-open from midnight to midnight: right after it, late, or tried again a day on."""
+        minute = report.dates.minute
+        said = lambda span: tuple(map(minute, span))  # noqa: E731
+        at = lambda *when: report.datetime(*when).timestamp()  # noqa: E731
+        week = ("2026-12-21 00:00", "2026-12-28 00:00")
+        for now in (at(2026, 12, 28), at(2026, 12, 28, 0, 10), at(2026, 12, 29, 3), at(2027, 1, 3, 23, 59)):
+            self.assertEqual(said(report.last_week(now)), week, minute(now))
+            self.assertIn("Weekly GPU usage 2026-12-21 ~ 2026-12-27: ", report.render_week([], 5, now=now)[0])
+        self.assertEqual(said(report.last_week(at(2027, 1, 4)))[0], week[1])
+        for now in (at(2027, 1, 1), at(2027, 1, 1, 0, 15), at(2027, 1, 31, 23, 59)):
+            self.assertEqual(said(report.last_month(now)), ("2026-12-01 00:00", "2027-01-01 00:00"))
+        for now in (at(2027, 1, 1), at(2027, 1, 1, 0, 5), at(2027, 1, 1, 23, 59)):
+            self.assertEqual(said(report.last_day(now)), ("2026-12-31 00:00", "2027-01-01 00:00"))
+        self.assertEqual(said(report.day_window("2026-12-31")), ("2026-12-31 00:00", "2027-01-01 00:00"))
+
+    def test_the_weeks_message_is_kept_by_the_day_its_week_ended(self):
+        """A run that came a day late made a second message, of seven other days."""
+        kept = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report, "client", lambda *_: None), \
+                mock.patch.object(report, "keep", lambda s, c, key, *a, **k: kept.append(key) or {"channel": "C", "ts": "1"}), \
+                mock.patch.object(report, "pin_newest", lambda *a: None), \
+                mock.patch.object(report, "Prometheus", lambda *a, **k: self.Prom()):  # fmt: skip
+            cfg = {**CONFIG, **self.CFG, "channel": "#s", "sources": [], "state_file": f"{d}/state.json"}
+            for when in ((2026, 12, 28, 0, 10), (2026, 12, 29, 3, 0)):
+                with mock.patch.object(
+                    report.time, "time", lambda now=report.datetime(*when).timestamp(): now
+                ):
+                    report.weekly(cfg, mock.Mock(dry_run=False, to=None))
+            weeks = json.loads(Path(f"{d}/weekly.json").read_text())["weeks"]
+        self.assertEqual(kept, [f"{report.WEEK_KEY} 2026-12-28"] * 2)
+        self.assertEqual([report.dates.minute(w["end"]) for w in weeks["bob"]], ["2026-12-28 00:00"])
 
     def test_no_message_shows_a_qos_the_site_does_not_have(self):
         """Slurm's own `normal`, taken away on a site that names its QoS, stood in its reports
@@ -1308,7 +1332,7 @@ class WeeklyTests(unittest.TestCase):
         heavy = [{"user": "bob", "held": 120.0, "idle": 90.0}]
         report.remember_week(weeks, heavy, 0)
         self.assertEqual(report.repeaters(weeks, self.CFG), [])
-        report.remember_week(weeks, heavy, 3 * 86400)  # run again by hand the same week
+        report.remember_week(weeks, heavy, 0)  # the same week run again
         self.assertEqual(len(weeks["bob"]), 1)
         report.remember_week(weeks, heavy, 7 * 86400)
         self.assertEqual(report.repeaters(weeks, self.CFG), ["bob"])
@@ -1328,20 +1352,19 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(list(weeks), ["u1", "u2", "u3", "u5", "u7", "u9"])
 
     def test_the_notice_of_repeaters_asks_slurm_for_the_jobs_alone(self):
-        """A node list no line of it reads failed the weekly run while Slurm was slow."""
+        """A node list no line of it reads failed the notice while Slurm was slow."""
         asked = []
 
         def load(kind, *_):
             asked.append(kind)
             return {"jobs": []}
 
-        week = {"end": 0, "held": 120.0, "idle": 90.0}
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(report, "load", load), \
-                mock.patch.object(report, "client", lambda *_: mock.Mock()), \
-                mock.patch.object(report, "week_message", lambda *_: [{"user": "bob", "held": 120.0, "idle": 90.0}]):  # fmt: skip
-            Path(f"{d}/weekly.json").write_text(json.dumps({"weeks": {"bob": [week]}}))
+        now = 11 * 86400
+        week = {"end": int(report.last_week(now)[1]), "held": 120.0, "idle": 90.0}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report, "load", load):
+            Path(f"{d}/weekly.json").write_text(json.dumps({"weeks": {"bob": [week, week]}}))
             cfg = {**CONFIG, **self.CFG, "admin_channel": "#a", "state_file": f"{d}/state.json"}
-            report.weekly(cfg, mock.Mock(dry_run=False, to=None))
+            report.repeated_idle(mock.Mock(), cfg, mock.Mock(dry_run=False, to=None), {}, now)
         self.assertEqual(asked, ["jobs_detail"])
 
 

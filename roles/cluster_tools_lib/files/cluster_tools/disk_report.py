@@ -1,7 +1,7 @@
 """disk_report: the daily disk usage report, from the disk quota metrics.
 
-    data = collect(prometheus, now)        -> what every counted filesystem holds, or None
-    (text, blocks), thread = render(data, people=...)
+    data = collect(prometheus, now, since) -> what every counted filesystem holds, or None
+    (text, blocks), thread = render(data, day, people=...)
     over_warn(data)                        -> the people past a warn level, with figures
     row_key(row)                           -> the key of a person's notices (cluster_tools.notices)
     at_hard(key)                           -> whether that key is of a hard limit, the one told
@@ -94,12 +94,12 @@ def series(prom, expr, labels, at=None):
     }
 
 
-def _usage(prom, now, used, limits, inode_used, inode_limits, labels, starts=""):
+def _usage(prom, now, since, used, limits, inode_used, inode_limits, labels, starts=""):
     """{key: {used, before, warn, hard, inodes, inode_warn, inode_hard, from}}: the bytes
-    now and a day ago (None when it was not counted then), the levels (0 none) and, for
-    a limit announced and not enforced yet, when it is (STARTS; 0 enforced)."""
+    NOW and at SINCE (None when it was not counted then, or without a SINCE), the levels (0
+    none) and, for a limit announced and not enforced yet, when it is (STARTS; 0 enforced)."""
     out = {}
-    before = series(prom, used, labels, at=now - DAY)
+    before = series(prom, used, labels, at=since) if since is not None else {}
     for k, v in series(prom, used, labels, at=now).items():
         out[k] = {"used": v, "before": before.get(k), "warn": 0, "hard": 0,
                   "inodes": 0, "inode_warn": 0, "inode_hard": 0, "from": 0}  # fmt: skip
@@ -143,21 +143,22 @@ class Lately:
         return self.prom.query(lately(expr) if self.METRIC.match(expr) else expr, at=at)
 
 
-def collect(prom, now, quiet=False):
+def collect(prom, now, since=None):
     """Everything the report shows as of NOW (a Unix time: every query is asked at it, so
     an earlier day's report is drawn from what Prometheus held then), or None when no disk
     usage is counted anywhere. "disks" holds the places shown (shown()), "hidden" those
     only counted, left out.
-    QUIET: with the hosts silent for less than a day, as they last reported (Lately): for the
-    report people read, never for a notice or a hold."""
-    prom = Lately(prom) if quiet else prom
+    SINCE: for the report people read, with what was held then (a day's first midnight), and
+    with the hosts silent for less than a day, as they last reported (Lately); without it, what
+    a notice or a hold goes by."""
+    prom = Lately(prom) if since is not None else prom
     users = _usage(
-        prom, now, "disk_quota_used_bytes", "disk_quota_limit_bytes",
+        prom, now, since, "disk_quota_used_bytes", "disk_quota_limit_bytes",
         "disk_quota_used_inodes", "disk_quota_limit_inodes", ("filesystem", "user"),
         "disk_quota_limit_from_timestamp_seconds",
     )  # fmt: skip
     projects = _usage(
-        prom, now, "disk_quota_project_used_bytes", "disk_quota_project_limit_bytes",
+        prom, now, since, "disk_quota_project_used_bytes", "disk_quota_project_limit_bytes",
         "", "", ("filesystem", "project"),
     )  # fmt: skip
     if not users and not projects:
@@ -167,7 +168,9 @@ def collect(prom, now, quiet=False):
         entry["shared"] = k[:2] in shared
     sizes = series(prom, disk_query("node_filesystem_size_bytes"), ("mountpoint",), at=now)
     avail = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now)
-    avail_before = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now - DAY)
+    avail_before = {}
+    if since is not None:
+        avail_before = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=since)
     reported = series(prom, "disk_quota_filesystem_reported", ("filesystem",), at=now)
     places = shown(users, projects, reported)
     hidden = ({k[:2] for k in users} | {k[:2] for k in projects}) - places
@@ -508,23 +511,22 @@ def users_of(data, key, people=()):
 
 
 @cards.in_status
-def render(data, *, people=(), stale_days=0):
-    """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
+def render(data, day, *, people=(), stale_days=0):
+    """The summary card (text, blocks) of DAY and the thread [(text, blocks)]. The card has a
     part per filesystem: its gauge, its largest users (top_group, among PEOPLE) and
     everyone past a level there, each a bullet named as text: the status channel is a
     public record and never mentions anyone (decision 12, 2026-11-28; the people at a hard
     limit are told by DM, and the DM alone says what it means for their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""
-    stamp = dates.day(data["now"])
     rows = over_warn(data)
     full = [
         f"{named(data, k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None
     ]
-    text = f"{TITLE} {stamp}: " + (", ".join(full) or "no figures")
+    text = f"{TITLE} {day}: " + (", ".join(full) or "no figures")
     if rows:
         text += f", {len(rows)} over the warning level"
-    card = [cards.status("disk", stamp)]
+    card = [cards.status("disk", day)]
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""

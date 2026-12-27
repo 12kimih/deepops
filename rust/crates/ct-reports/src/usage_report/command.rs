@@ -12,8 +12,9 @@ use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, time};
 
 use super::config::Config;
-use super::{Asked, CONFIG, PROGRAM, Reports, is_member, unix};
-use crate::words;
+use super::period::day_span;
+use super::{Asked, CONFIG, PROGRAM, Reports, is_member};
+use crate::{days, words};
 
 /// The runs beside the hourly one, by their options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +23,7 @@ enum Which {
     Weekly,
     Monthly,
     Disk,
+    Morning,
     Io,
     Fs,
     Ssh,
@@ -30,10 +32,11 @@ enum Which {
 }
 
 impl Which {
-    const OTHERS: [(&'static str, Which); 8] = [
+    const OTHERS: [(&'static str, Which); 9] = [
         ("weekly", Which::Weekly),
         ("monthly", Which::Monthly),
         ("disk", Which::Disk),
+        ("morning", Which::Morning),
         ("io", Which::Io),
         ("fs", Which::Fs),
         ("ssh", Which::Ssh),
@@ -59,6 +62,10 @@ fn parser() -> Parser {
         flag("--weekly", "post the weekly per-person summary instead"),
         flag("--monthly", "post the last month's GPU usage instead"),
         flag("--disk", "post the daily disk usage report instead"),
+        flag(
+            "--morning",
+            "tell the people the reports' runs found something about instead",
+        ),
         flag("--io", "tell who drives an NFS export's load instead"),
         flag(
             "--fs",
@@ -78,19 +85,23 @@ fn parser() -> Parser {
             "with --bill: note the bill of PERIOD (YYYYMMDD_YYYYMMDD), whose sending no run saw to its \
              end, as sent, a recipient having it; nothing is mailed",
         ),
-        Arg::option(&["--at"]).metavar("'YYYY-MM-DD HH:MM'").help(
-            "with --disk: that day's report as of that local time, from what Prometheus held then \
-             (a report deleted, posted again as its day's own message); no DM, no pin, nothing recorded",
+        Arg::option(&["--day"]).metavar("YYYY-MM-DD").help(
+            "with --disk: the report of that day, not of the last one, from what Prometheus held then",
         ),
     ];
     let names = Which::OTHERS.map(|(name, _)| name);
     Parser::new(PROGRAM, about, args).exclusive(&names)
 }
 
-/// A local time of a command line as a Unix time.
-fn local_time(text: &str) -> Option<f64> {
-    let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text).ok()?;
-    unix(at)
+/// A day of a command line, which has ended.
+fn past_day(text: &str) -> Result<String, String> {
+    if days::parse(text).is_none() {
+        return Err(format!("{} is not YYYY-MM-DD", ct_text::text::repr(text)));
+    }
+    if day_span(text, None).1 > time::now() {
+        return Err(format!("{text} has not ended"));
+    }
+    Ok(text.to_owned())
 }
 
 /// Whether another host posts the status messages now: the target of the services one host runs at
@@ -138,15 +149,15 @@ fn check(
              --ssh, --alerts and a preview of --io only make a person's notice",
         ));
     }
-    if which == Which::Monthly && !posts && !to {
-        return Err(
-            parser.refuse("this cluster has no status channel (channel): --monthly only reports")
-        );
+    if matches!(which, Which::Weekly | Which::Monthly | Which::Disk) && !posts && !to {
+        return Err(parser.refuse(
+            "this cluster has no status channel (channel): --weekly, --monthly and --disk only report",
+        ));
     }
-    if !makes && !posts && (matches!(which, Which::Weekly | Which::Disk) || to) {
+    if !makes && !posts && to {
         return Err(parser.refuse(
             "this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no \
-             status channel (channel): --weekly, --disk and --to only report",
+             status channel (channel): --to only reports",
         ));
     }
     Ok(())
@@ -161,12 +172,10 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
             .text("to")
             .filter(|to| !to.is_empty())
             .map(str::to_owned),
-        at: match given.text("at") {
+        day: match given.text("day").map(past_day) {
             None => None,
-            Some(text) => Some(local_time(text).ok_or_else(|| {
-                let text = ct_text::text::repr(text);
-                parser.refuse(&format!("argument --at: {text} is not 'YYYY-MM-DD HH:MM'"))
-            })?),
+            Some(Ok(day)) => Some(day),
+            Some(Err(why)) => return Err(parser.refuse(&format!("argument --day: {why}"))),
         },
         force: given.on("force"),
         settle: given.text("settle").map(str::to_owned),
@@ -174,8 +183,8 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
     let others = Which::OTHERS.iter();
     let which = others.clone().find(|(name, _)| given.on(name));
     let which = which.map_or(Which::Hourly, |(_, which)| *which);
-    if asked.at.is_some() && which != Which::Disk {
-        return Err(parser.refuse("--at goes with --disk"));
+    if asked.day.is_some() && which != Which::Disk {
+        return Err(parser.refuse("--day goes with --disk"));
     }
     let config = Config::load(given.text("config").unwrap_or_default())?;
     if asked.force && which != Which::Bill {
@@ -184,7 +193,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
     if asked.settle.is_some() && (which != Which::Bill || asked.force || asked.dry_run) {
         return Err(parser.refuse("--settle goes with --bill alone"));
     }
-    if which == Which::Bill && (asked.to.is_some() || asked.at.is_some()) {
+    if which == Which::Bill && asked.to.is_some() {
         return Err(parser.refuse("--bill takes --dry-run, --force and --settle alone"));
     }
     if which == Which::Bill && config.bill.is_none() {
@@ -207,7 +216,8 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
         slurm: &slurm,
         order: SiteOrder::of(&site),
     };
-    if reports.stands_by && matches!(which, Which::Weekly | Which::Monthly) {
+    let only_of_the_site = [Which::Weekly, Which::Monthly, Which::Disk, Which::Morning];
+    if reports.stands_by && only_of_the_site.contains(&which) {
         return reports.succeeded(which.name());
     }
     check(
@@ -231,6 +241,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
         Which::Weekly => reports.weekly(),
         Which::Monthly => reports.monthly(),
         Which::Disk => reports.disk(),
+        Which::Morning => reports.morning(),
         Which::Io => reports.io(),
         Which::Fs => reports.fs(),
         Which::Ssh => reports.ssh(),

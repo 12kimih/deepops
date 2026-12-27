@@ -11,7 +11,7 @@ use ct_notify::emoji::mark;
 use ct_notify::slack::Page;
 use ct_notify::slack::text::{BAR_WIDTH, bar, escape, pages};
 use ct_site::facts::Site;
-use ct_sys::time::{day, local, minute};
+use ct_sys::time::{local, minute};
 use ct_term::measure::size;
 use ct_text::Json;
 use ct_text::i18n::Language;
@@ -289,9 +289,10 @@ impl Drawn<'_> {
 }
 
 impl Report {
-    /// The card and its thread, `people` the roster's active logins (none: everybody is ranked).
+    /// The card of a day and its thread, `people` the roster's active logins (none: everybody is ranked).
     pub fn card(
         &self,
+        day: &str,
         people: &BTreeSet<String>,
         stale_days: i64,
         site: &Site,
@@ -301,7 +302,7 @@ impl Report {
             people,
             site,
         };
-        let (text, blocks) = drawn.card(&day(local(truncate(self.now))))?;
+        let (text, blocks) = drawn.card(day)?;
         let mut detail = Vec::new();
         for place in self.disks.keys() {
             detail.extend(drawn.everyone(place)?);

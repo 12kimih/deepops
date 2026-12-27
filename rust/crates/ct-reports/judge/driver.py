@@ -114,9 +114,9 @@ def busiest(uid, mount, measure):
     return found and [found["key"], found["pid"], found["comm"]]
 
 
-def message(sources, disks, people, failures, at):
+def message(sources, disks, people, failures):
     try:
-        return site_usage.disk_message(at or 1797238800, sources, disks, people, failures)
+        return site_usage.disk_message("2026-12-13", sources, disks, people, failures)
     except ValueError as e:
         return str(e)
 
@@ -131,7 +131,7 @@ def site_read(sources, mounts, names, at=None):
         "sources": [s._asdict() for s in sources], "answers": [site_usage.answers(s) for s in sources],
         "gpus": site_usage.gpus_now(sources, failures, lambda prom: [prom.query("idle")]), "disks": disks,
         "people": [[*k, v] for k, v in people.items()], "failures": failures, "silent": site_usage.silent(failures),
-        "message": message(sources, disks, people, failures, at),
+        "message": message(sources, disks, people, failures),
         "notes": [site_usage.shared_note(mine, tops) for _, mine, tops in each], "fullest": [site_usage.fullest(mine) for _, mine, _ in each],
     }  # fmt: skip
 

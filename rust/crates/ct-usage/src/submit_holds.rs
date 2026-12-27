@@ -256,7 +256,7 @@ fn report(config: &Config, now: f64) -> Result<Option<Report>, Unanswered> {
         return Ok(None);
     }
     let prometheus = Prometheus::new(&config.prometheus_url, TIMEOUT, "");
-    Report::collect(&prometheus, now, false, &Site::load())
+    Report::collect(&prometheus, now, None, &Site::load())
 }
 
 #[expect(

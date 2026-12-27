@@ -195,8 +195,9 @@ type Field = fn(&mut Entry) -> &mut f64;
 struct Asked<'p> {
     prometheus: &'p Prometheus,
     now: f64,
-    /// Whether a host silent for less than a day keeps what it last said.
-    lately: bool,
+    /// The time growth is counted from, for the report people read; a host silent for less than a
+    /// day keeps what it last said there.
+    since: Option<f64>,
 }
 
 impl Asked<'_> {
@@ -204,10 +205,10 @@ impl Asked<'_> {
         &self,
         expression: &str,
         labels: [&str; N],
-        ago: f64,
+        at: f64,
     ) -> Result<Series<N>, Error> {
-        let at = At::Time(self.now - ago);
-        if self.lately && is_metric(expression) {
+        let at = At::Time(at);
+        if self.since.is_some() && is_metric(expression) {
             // A host that reports now has its own series alone.
             let either = format!(
                 "({expression} or (last_over_time({expression}[1d]) unless on (instance) {expression}))"
@@ -217,13 +218,8 @@ impl Asked<'_> {
         series(self.prometheus, expression, labels, at)
     }
 
-    fn places(
-        &self,
-        expression: &str,
-        label: &str,
-        ago: f64,
-    ) -> Result<HashMap<Place, f64>, Error> {
-        let found = self.get(expression, [label], ago)?;
+    fn places(&self, expression: &str, label: &str, at: f64) -> Result<HashMap<Place, f64>, Error> {
+        let found = self.get(expression, [label], at)?;
         let each = found.into_iter();
         Ok(each
             .map(|((host, [filesystem]), value)| (Place { host, filesystem }, value))
@@ -231,7 +227,7 @@ impl Asked<'_> {
     }
 
     fn hosts(&self, expression: &str) -> Result<IndexMap<String, f64>, Error> {
-        let found = self.get(expression, [], 0.0)?;
+        let found = self.get(expression, [], self.now)?;
         Ok(found
             .into_iter()
             .map(|((host, []), value)| (host, value))
@@ -239,8 +235,8 @@ impl Asked<'_> {
     }
 
     fn held(&self, metrics: &Metrics) -> Result<IndexMap<Holder, Entry>, Error> {
-        let get = |expression: &str, ago| {
-            let found = self.get(expression, ["filesystem", metrics.label], ago)?;
+        let get = |expression: &str, at| {
+            let found = self.get(expression, ["filesystem", metrics.label], at)?;
             let each = found
                 .into_iter()
                 .map(|((host, [filesystem, name]), value)| {
@@ -249,9 +245,12 @@ impl Asked<'_> {
                 });
             Ok::<IndexMap<Holder, f64>, Error>(each.collect())
         };
-        let before = get(metrics.used, DAY)?;
+        let before = match self.since {
+            Some(since) => get(metrics.used, since)?,
+            None => IndexMap::new(),
+        };
         let mut found: IndexMap<Holder, Entry> = IndexMap::new();
-        for (holder, used) in get(metrics.used, 0.0)? {
+        for (holder, used) in get(metrics.used, self.now)? {
             let before = before.get(&holder).copied();
             let entry = Entry {
                 used,
@@ -274,7 +273,7 @@ impl Asked<'_> {
             ]);
         }
         for (expression, field) in fields {
-            for (holder, value) in get(&expression, 0.0)? {
+            for (holder, value) in get(&expression, self.now)? {
                 if let Some(entry) = found.get_mut(&holder) {
                     *field(entry) = value;
                 }
@@ -374,19 +373,20 @@ fn in_order(places: impl IntoIterator<Item = Place>, site: &Site) -> Vec<Place> 
 
 impl Report {
     /// Everything as of a time: each query is asked at it, so an earlier day's report is drawn
-    /// from what Prometheus held then. None when no disk usage is counted anywhere. `lately`
-    /// keeps the hosts silent for less than a day, for the report people read, never for a
-    /// notice or a hold.
+    /// from what Prometheus held then. None when no disk usage is counted anywhere. `since` is for
+    /// the report people read: with what was held then, a day's first midnight, and with the hosts
+    /// silent for less than a day, as they last reported; without it, what a notice or a hold goes
+    /// by.
     pub fn collect(
         prometheus: &Prometheus,
         now: f64,
-        lately: bool,
+        since: Option<f64>,
         site: &Site,
     ) -> Result<Option<Self>, Error> {
         let asked = Asked {
             prometheus,
             now,
-            lately,
+            since,
         };
         let mut users = asked.held(&USERS)?;
         let mut projects = asked.held(&PROJECTS)?;
@@ -399,10 +399,13 @@ impl Report {
         }
         let size = of_disks("node_filesystem_size_bytes");
         let free = of_disks("node_filesystem_avail_bytes");
-        let sizes = asked.places(&size, "mountpoint", 0.0)?;
-        let frees = asked.places(&free, "mountpoint", 0.0)?;
-        let before = asked.places(&free, "mountpoint", DAY)?;
-        let reported = asked.places("disk_quota_filesystem_reported", "filesystem", 0.0)?;
+        let sizes = asked.places(&size, "mountpoint", now)?;
+        let frees = asked.places(&free, "mountpoint", now)?;
+        let before = match since {
+            Some(since) => asked.places(&free, "mountpoint", since)?,
+            None => HashMap::new(),
+        };
+        let reported = asked.places("disk_quota_filesystem_reported", "filesystem", now)?;
         let (places, hidden) = shown(&[&users, &projects], &reported);
         let shared: Vec<Place> = shared
             .into_iter()
@@ -446,8 +449,8 @@ impl Asked<'_> {
     /// The folders worth cleaning, the most worth it first.
     fn cleanup(&self) -> Result<IndexMap<Place, Vec<Folder>>, Error> {
         let labels = ["filesystem", "path", "user"];
-        let bytes = self.get("disk_cleanup_candidate_bytes", labels, 0.0)?;
-        let unused = self.get("disk_cleanup_candidate_unused_days", labels, 0.0)?;
+        let bytes = self.get("disk_cleanup_candidate_bytes", labels, self.now)?;
+        let unused = self.get("disk_cleanup_candidate_unused_days", labels, self.now)?;
         let mut found: IndexMap<Place, Vec<Folder>> = IndexMap::new();
         for (key, bytes) in bytes {
             let days = unused.get(&key).copied().unwrap_or(0.0);
@@ -474,7 +477,7 @@ impl Asked<'_> {
 
     fn owners(&self) -> Result<HashMap<Holder, Vec<String>>, Error> {
         let labels = ["filesystem", "project", "owner"];
-        let found = self.get("disk_quota_project_owner", labels, 0.0)?;
+        let found = self.get("disk_quota_project_owner", labels, self.now)?;
         let mut owners: HashMap<Holder, Vec<String>> = HashMap::new();
         for (host, [filesystem, name, owner]) in found.into_keys().collect::<BTreeSet<_>>() {
             let place = Place { host, filesystem };
@@ -488,7 +491,7 @@ impl Asked<'_> {
 
     fn parts(&self) -> Result<IndexMap<Holder, Vec<Part>>, Error> {
         let labels = ["filesystem", "project", "part", "user", "held"];
-        let found = self.get("disk_quota_project_part_bytes", labels, 0.0)?;
+        let found = self.get("disk_quota_project_part_bytes", labels, self.now)?;
         let mut parts: IndexMap<Holder, Vec<Part>> = IndexMap::new();
         for ((host, [filesystem, name, part, owner, held]), bytes) in found {
             let place = Place { host, filesystem };

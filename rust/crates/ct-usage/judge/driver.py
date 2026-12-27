@@ -87,8 +87,8 @@ def in_words(row, language):
         return [place, amount, state, at_hard, disk_report.overage(row)]
 
 
-def disk(url, now, lately, user):
-    data = disk_report.collect(Prometheus(url), now, quiet=lately)
+def disk(url, now, since, user):
+    data = disk_report.collect(Prometheus(url), now, since)
     if data is None:
         return None
     rows, owned = disk_report.over_warn(data), disk_report.projects_owned(data)
@@ -118,11 +118,11 @@ def disk(url, now, lately, user):
     }  # fmt: skip
 
 
-def disk_card(url, now, people, stale_days):
-    data = disk_report.collect(Prometheus(url), now, quiet=True)
+def disk_card(url, now, since, day, people, stale_days):
+    data = disk_report.collect(Prometheus(url), now, since)
     if data is None:
         return None
-    (text, blocks), thread = disk_report.render(data, people=people, stale_days=stale_days)
+    (text, blocks), thread = disk_report.render(data, day, people=people, stale_days=stale_days)
     return [text, blocks, thread]
 
 

@@ -15,8 +15,8 @@ status_mail_state: present
 
 # The mail addresses it goes to; at least one.
 status_mail_recipients: []
-# When it goes (systemd OnCalendar).
-status_mail_schedule: "*-*-* 09:00:00"
+# When it goes (systemd OnCalendar): in the morning, when it is read.
+status_mail_schedule: "*-*-* {{ cluster_morning_time }}"
 # The local filesystems shown beside the shared ones, of every machine that has them.
 status_mail_mounts: [/]
 

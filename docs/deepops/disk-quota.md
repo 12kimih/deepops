@@ -288,7 +288,7 @@ every `disk_quota_metrics_interval`:
 
 The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#slack-usage-report)) posts the same
-figures each morning: every filesystem with a level (one only counted is left out), its
+figures every night, as the day that ended left them: every filesystem with a level (one only counted is left out), its
 largest people and their day's growth,
 the projects, and everyone past a warn level. The people at an enforced hard limit get a
 DM within minutes of reaching it (the report's 5-minute run, `--alerts`), and again only

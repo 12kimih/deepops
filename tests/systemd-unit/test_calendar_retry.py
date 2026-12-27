@@ -142,7 +142,9 @@ class CalendarRetry(unittest.TestCase):
             unit = sections(render(template, {**values, "item": item}))
             retried[item["run"]] = "Restart=on-failure" in unit["Service"]
             self.assertEqual("StartLimitBurst=4" in unit["Unit"], retried[item["run"]], item["run"])
-        self.assertEqual(sorted(r for r, on in retried.items() if on), ["bill", "disk", "monthly", "weekly"])
+        self.assertEqual(
+            sorted(r for r, on in retried.items() if on), ["bill", "disk", "monthly", "morning", "weekly"]
+        )
 
     def test_the_check_reads_sections_as_systemd_does(self):
         got = sections("[Unit]\n#StartLimitBurst=4\nStartLimitBurst=1\n[Service]\n Restart=on-failure\n")

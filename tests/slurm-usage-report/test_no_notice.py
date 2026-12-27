@@ -109,11 +109,13 @@ class Installed(unittest.TestCase):
     and whether it has a bot token: cluster_person_notices (roles/deploy_defaults) and
     cluster_notices_made (roles/slack_defaults)."""
 
-    ACTS, ALL = ["hourly", "io", "alerts"], ["hourly", "weekly", "monthly", "disk", "io", "ssh", "alerts"]
+    ACTS = ["hourly", "io", "alerts"]
+    ALL = ["hourly", "weekly", "monthly", "disk", "morning", "io", "ssh", "alerts"]
 
-    def installed(self, medium, token, log="#admins"):
+    def installed(self, medium, token, log="#admins", admin="#admins", cleanups=()):
         values = {**role_variables("slurm_usage_report"), "cluster_notify_medium": medium,
-                  "slack_bot_token": token, "slack_dm_log_channel": log}  # fmt: skip
+                  "slack_bot_token": token, "slack_dm_log_channel": log, "slurm_usage_report_admin_channel": admin,
+                  "_slurm_usage_report_cleanups": list(cleanups)}  # fmt: skip
         runs = [r["run"] for r in render("{{ slurm_usage_report_runs }}", values)]
         return (
             runs,
@@ -127,9 +129,20 @@ class Installed(unittest.TestCase):
 
     def test_no_run_that_only_makes_notices_where_none_is_made(self):
         self.assertEqual(self.installed("none", "xoxb-example", log=""),
-                         (["hourly", "weekly", "monthly", "disk", "io", "alerts"], False, False), "the reports stay")  # fmt: skip
+                         ([r for r in self.ALL if r != "ssh"], False, False), "the reports stay")  # fmt: skip
         for medium in ("slack", "none"):
             self.assertEqual(self.installed(medium, ""), (self.ACTS, False, False), "no token: the enforcer")
+
+    def test_the_morning_run_only_where_it_has_somebody_to_call(self):
+        """The administrators of repeated idle use, or the people a cleanup lists files of."""
+        for calls, how in (
+            (True, {}), (True, {"admin": "", "cleanups": ["s1"]}), (False, {"admin": ""}),
+            (True, {"cleanups": ["s1"], "log": "", "medium": "none"}), (False, {"cleanups": ["s1"], "log": "", "medium": "none", "admin": ""}),
+        ):  # fmt: skip
+            with self.subTest(how=how):
+                runs = self.installed(**{"medium": "slack", "token": "xoxb-example", **how})[0]
+                self.assertEqual("morning" in runs, calls)
+                self.assertTrue({"weekly", "monthly", "disk"} <= set(runs), "the reports go on")
 
 
 class Hourly(unittest.TestCase):

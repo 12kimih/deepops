@@ -39,7 +39,7 @@ a standing exemption). When Slurm cannot be read, nothing is removed that run. T
 clock must be one the filesystem records: on a noatime mount the access clock is unknown
 (cleanup.clock_known), and then nothing is listed or removed.
 A unit goes only after a notice that reached its owner: the DM that it is listed is
-sent elsewhere (cluster_tools.usage_report --disk), which records when each first reached
+sent elsewhere (cluster_tools.usage_report --morning), which records when each first reached
 its person and exports it (TOLD, read from Prometheus), and whose has not yet (MISSED). A
 unit is removed when that record shows a notice delivered while it was on the list and
 grace_days or more ago (a removal waits for a delivered notice, its
@@ -86,7 +86,7 @@ listed): one line per unit, its removal date (- for none), its size, its file co
 its path (a folder's ends in /). A walk cut short leaves what it did not reach as it was listed,
 never removed until a walk sees it again. `usage storage` reads it, and looks at each file
 entry again, so a file used since the list was written shows as spared at once. The
-daily disk report (cluster_tools.usage_report --disk) tells each person once per new
+usage report (cluster_tools.usage_report --morning) tells each person once per new
 removal date, from this run's textfile metrics:
 
   scratch_space_purge_listed_files{user}            files listed (in their units)

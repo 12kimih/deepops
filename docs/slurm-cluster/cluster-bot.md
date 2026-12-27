@@ -309,7 +309,7 @@ their origin (2026-12-01), a copy that is not whole (a mention the copy turned i
 text), a kept message whose feature keeps its key again, a reply whose message is
 neither restored nor there. Each restore is logged in the delete log with the ts it had
 and has now, and a message is never restored twice. A day's disk report deleted before
-then is drawn again from Prometheus instead (`slurm-usage-report --disk --at`,
+then is drawn again from Prometheus instead (`slurm-usage-report --disk --day`,
 [slurm-monitor.md](slurm-monitor.md)).
 
 A message keeps the look and the words of the code that posted it. Where a change of either is

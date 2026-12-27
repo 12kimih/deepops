@@ -90,8 +90,8 @@ struct Asked {
     dry_run: bool,
     /// A channel or a member a preview goes to.
     to: Option<String>,
-    /// The time a storage message is of.
-    at: Option<f64>,
+    /// The day a storage message is of, not the last that ended.
+    day: Option<String>,
     force: bool,
     /// The period of a bill a person saw arrive.
     settle: Option<String>,
@@ -462,7 +462,7 @@ impl Reports<'_> {
     /// quickly for its unit's failed state shows by its last success.
     fn succeeded(&self, run: &str) -> Result<(), Failure> {
         let path = &self.config.success_textfile;
-        if path.is_empty() || self.asked.is_preview() || self.asked.at.is_some() {
+        if path.is_empty() || self.asked.is_preview() || self.asked.day.is_some() {
             return Ok(());
         }
         let name = "slurm_usage_report_last_success_timestamp_seconds";
