@@ -1,8 +1,9 @@
 ---
-# logind removes a user's System V IPC objects and POSIX shared memory when their last
-# session ends (RemoveIPC): on a computing node a job's MPI or NCCL segments would go
-# with it while the job runs on, so there RemoveIPC=no keeps them (Slurm's FAQ; the
-# epilog of the user's last job removes them). On a login node it is yes, so a person's
+# logind removes "System V and POSIX IPC objects belonging to the user ... when the user
+# fully logs out" (RemoveIPC=, logind.conf(5)), and a job is no login to it: on a computing
+# node a job's MPI or NCCL segments would go with its owner's last SSH session while the
+# job runs on, so there RemoveIPC=no keeps them (the epilog of the user's last job removes
+# them). On a login node it is yes, so a person's
 # /dev/shm does not outlive their sessions (roles/login_private_dirs gives /tmp and
 # /var/tmp their own instances instead): Ubuntu's default, which Rocky Linux's (no)
 # differs from, so it is written on both. A drop-in, named to sort after any a package

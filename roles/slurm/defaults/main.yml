@@ -478,8 +478,9 @@ slurm_mpi_conf_defaults:
   PMIxCliTmpDirBase: "{{ slurm_job_private_dirs | first | default('') }}"
 slurm_mpi_conf: {}
 # gres.conf(5): slurmd finds each node's NVIDIA GPUs, their device files and CPU affinity
-# through NVML (the driver's libnvidia-ml); a node without one only logs that it found
-# none. https://slurm.schedmd.com/gres.html#AutoDetect
+# through NVML (the driver's libnvidia-ml); a node without the library logs that at info
+# and runs on without GPUs ("we want the slurmds to still run there with only 1 gres.conf
+# file", src/interfaces/gpu.c). https://slurm.schedmd.com/gres.html#AutoDetect
 slurm_gres_conf_defaults:
   AutoDetect: "{{ 'nvml' if slurm_manage_gpus else '' }}"
 slurm_gres_conf: {}

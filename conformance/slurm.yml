@@ -33,6 +33,7 @@ upstreams:
       - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.11), read: 2026-12-23}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/logind.conf.html, title: "logind.conf(5) (systemd 255: RemoveIPC=)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/reservations.html, title: "Advanced Resource Reservation Guide (26.11, doc/html/reservations.shtml of the release)", read: 2026-12-26}
       - {url: https://slurm.schedmd.com/news.html, title: News (current releases), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_listfile/pam_listfile.c, title: Linux-PAM pam_listfile.c (onerr default), read: 2026-12-06}
@@ -191,26 +192,21 @@ upstreams:
         code: [roles/slurm/tasks/node-access.yml#Refuse sshd settings that break the adoption of logins into jobs, scripts/validation/validate_user_paths.py#job_ssh_adopt]
         verdict: conforms
       - id: firewall-slurmd
-        text: slurmd is reachable from where users ssh, and connections are rejected rather than dropped where no slurmd runs ("Firewalls").
+        text: '"slurmd should be accessible on any IP address from which a user might launch ssh"; "If there is no slurmd on the source node, such as on a login node, it is better to have the RPC be rejected rather than silently dropped". The inbound filter accepts every port from the cluster''s own networks (cluster_trusted_sources), so a node reaches slurmd on each host, and a login node without one answers with the kernel''s reset, not a drop.'
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/ingress_policy]
-        verdict: open
-        finding: "cannot verify: the ingress policy is another group's role"
-        until: 2027-01-05
+        code: [roles/ingress_policy/defaults/main.yml#ingress_policy_internal_sources, roles/ingress_policy/templates/ingress-policy.nft.j2#ip saddr @internal4 accept]
+        verdict: conforms
       - id: prolog-no-slurm-commands
-        text: 'Prolog and Epilog scripts "should not call Slurm commands (e.g. squeue, scontrol, sacctmgr, etc)"; the shared run-parts calls squeue for the lastuserjob and exclusive parts.'
+        text: 'Prolog and Epilog scripts "should not call Slurm commands (e.g. squeue, scontrol, sacctmgr, etc)", which "can potentially lead to performance issues". What decides which parts run reads the node alone: the job''s environment, the jobs its prolog recorded, the cgroups. One epilog part calls scontrol: 15-all-unkillable-step.'
         source: https://slurm.schedmd.com/prolog_epilog.html
-        code: [roles/slurm/templates/etc/slurm/shared/bin/run-parts.sh]
-        verdict: open
-        finding: scheduler S3
-        until: 2027-01-05
+        code: [roles/slurm/templates/etc/slurm/shared/bin/run-parts.sh#Nothing here asks slurmctld, roles/slurm/templates/etc/slurm/epilog.d/15-all-unkillable-step]
+        verdict: deviates
+        reason: 'That part leaves at once unless the job''s processes could not be killed and unkillable-step.sh then ended them: one job in very many, whose node Slurm has drained and only slurmctld can return.'
       - id: prologflags-serial
-        text: PrologFlags=Serial runs the scripts serially "with a significant penalty to job throughput on each node"; the role sets it with no reason written.
+        text: PrologFlags=Serial "forces those scripts to run serially within each node, but with a significant penalty to job throughput on each node". The epilog of a user's last job on a node clears what they left there, and a prolog of their next job running beside it would lose its directories; the setting says so.
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
-        code: [roles/slurm/vars/main.yml#PrologFlags]
-        verdict: open
-        finding: scheduler S4
-        until: 2027-01-05
+        code: [roles/slurm/vars/main.yml#PrologFlags, roles/slurm/templates/etc/slurm/shared/bin/run-parts.sh#PrologFlags=Serial]
+        verdict: conforms
       - id: configless-scripts
         text: Configless ships Prolog, Epilog and TaskProlog only when named without a path ("Limitations"); the role installs them on every node and names them by absolute path.
         source: https://slurm.schedmd.com/configless_slurm.html
@@ -222,12 +218,11 @@ upstreams:
         code: [roles/slurm/tasks/plugstack.yml#Create the plugstack.conf.d directory]
         verdict: conforms
       - id: namespace-restart
-        text: 'namespace.yaml: PrologFlags=Contain and a base_path that is none of the dirs; after a change "slurmd on the respective nodes will need to be restarted ... (scontrol reconfigure is not sufficient)", and "care must be taken to make sure no jobs are running". The role checks the paths, then only restarts slurmctld and reconfigures slurmd.'
+        text: 'namespace.yaml(5): after a change "slurmd on the respective nodes will need to be restarted ... (scontrol reconfigure is not sufficient)", and "care must be taken to make sure no jobs are running". A run that changes the file is refused while nodes take or run jobs (slurm_namespace_undrained_ok goes ahead), and each node restarts slurmd when the file differs from the one its slurmd started with, once no job is on it.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/namespace.yaml.5
-        code: [roles/slurm/tasks/controller.yml, roles/slurm/templates/etc/slurm/namespace.yaml, roles/slurm/defaults/main.yml#slurm_namespace_undrained_ok]
-        verdict: open
-        finding: scheduler S5
-        until: 2027-01-05
+        code: [roles/slurm/tasks/controller.yml#Refuse a namespace.yaml change while nodes take or run jobs, roles/slurm/tasks/compute.yml#Restart slurmd for a changed namespace.yaml, roles/slurm/defaults/main.yml#slurm_namespace_undrained_ok]
+        verdict: conforms
+        expect: {slurm_namespace_undrained_ok: false}
       - id: gres-cores
         text: gres.conf Cores align with sockets; a Cores change needs a slurmctld restart.
         source: https://slurm.schedmd.com/gres.html
@@ -239,12 +234,10 @@ upstreams:
         code: [roles/slurm/templates/etc/slurm/gres.conf]
         verdict: conforms
       - id: cuda-device-order
-        text: 'For NVML and CUDA numbering to match, "the CUDA_DEVICE_ORDER environmental variable must be set to CUDA_DEVICE_ORDER=PCI_BUS_ID"; nothing in the task prolog or the user environment sets it.'
+        text: 'For NVML and CUDA numbering to match, "the CUDA_DEVICE_ORDER environmental variable must be set to CUDA_DEVICE_ORDER=PCI_BUS_ID": the job environment sets it.'
         source: https://slurm.schedmd.com/gres.html
-        code: [roles/slurm/templates/etc/slurm/task-prolog.d]
-        verdict: open
-        finding: scheduler S12
-        until: 2027-01-05
+        code: [roles/user_environment_defaults/defaults/main.yml#CUDA_DEVICE_ORDER]
+        verdict: conforms
       - id: restricted-cores
         text: RestrictedCoresPerGPU needs autodetected GPUs or valid gres.conf Cores.
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
@@ -302,12 +295,10 @@ upstreams:
         code: [roles/slurm/tasks/packages-build-deb.yml#Leave the daemons to the role, roles/slurm/tasks/packages-build-rpm.yml#Build in the container, playbooks/slurm-cluster/slurm-upgrade.yml]
         verdict: conforms
       - id: reboot-resume-timeout
-        text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; rolling updates need RebootProgram to be the upgrading reboot (deepops-reboot), which no task checks and a site''s own slurm.conf copy does not take from slurm_reboot_program, and an upgrade plus a GPU server''s reboot can outlast ResumeTimeout.'
+        text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout". With rolling updates on, RebootProgram is the upgrading reboot (deepops-reboot) and ResumeTimeout the time for the upgrade and the reboot together (os_updates_reboot_seconds); the controller''s run refuses an effective slurm.conf that has another program or a shorter time.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
-        code: [roles/slurm/defaults/main.yml#slurm_reboot_program, roles/slurm/defaults/main.yml#slurm_resume_timeout, roles/rolling_updates/defaults/main.yml]
-        verdict: open
-        finding: scheduler S17
-        until: 2027-01-05
+        code: [roles/slurm/defaults/main.yml#slurm_reboot_program, roles/slurm/defaults/main.yml#slurm_resume_timeout, roles/slurm/tasks/controller.yml#Check the slurm.conf template]
+        verdict: conforms
       - id: return-to-service
         text: ReturnToService=2 returns a DOWN node to service when it registers with a valid configuration, whatever set it DOWN.
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
@@ -421,12 +412,10 @@ upstreams:
         verdict: conforms
         reason: the role writes no AccountingStoragePass; slurm_conf reads one left out as MUNGE's default socket, so a site file that still names it is no change.
       - id: metrics-interval
-        text: 'Querying metrics takes slurmctld locks; "Configure appropriate scrape intervals in monitoring systems (e.g., 60-120 seconds)". The slurmctld sets are scraped at the global 15 s interval.'
+        text: '"Querying metrics requires acquiring various locks within slurmctld"; "Configure appropriate scrape intervals in monitoring systems (e.g., 60-120 seconds)". The slurmctld sets are scraped every 60 seconds, not at the global interval.'
         source: https://slurm.schedmd.com/metrics.html
-        code: [roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval, roles/prometheus/templates/prometheus.yml.j2]
-        verdict: open
-        finding: scheduler S6
-        until: 2027-01-05
+        code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_scrape_interval, roles/prometheus/templates/prometheus.yml.j2#prometheus_slurmctld_scrape_interval]
+        verdict: conforms
       - id: metrics-endpoints
         text: Avoid the jobs-users-accts set ("Performance Impact"); metrics/openmetrics is the prerequisite.
         source: https://slurm.schedmd.com/metrics.html
@@ -444,40 +433,32 @@ upstreams:
         code: [plugins/filter/slurm_parameters.json, roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: db-placeholder-password
-        text: The placeholder slurm_db_password reaches MariaDB (the database user is created with it) before the slurmdbd.conf render refuses it.
-        source: "observed: roles/slurm/tasks/controller.yml and roles/slurm/vars/main.yml at the audited commit"
-        code: [roles/slurm/defaults/main.yml#slurm_db_password, roles/slurm/tasks/controller.yml]
-        verdict: open
-        finding: scheduler S14
-        until: 2027-01-05
+        text: 'The placeholder slurm_db_password reaches no server: the task that makes the database user and slurmdbd.conf''s StoragePass both refuse it (required_secret).'
+        source: 'observed: roles/slurm/tasks/controller.yml and roles/slurm/vars/main.yml'
+        code: [roles/slurm/defaults/main.yml#slurm_db_password, roles/slurm/vars/main.yml#StoragePass, roles/slurm/tasks/controller.yml#Setup slurm db user]
+        verdict: conforms
       - id: prolog-timeout-claim
-        text: '"Slurm waits for a prolog or epilog for ever by default" (the reason for PrologEpilogTimeout), not checked against the man page.'
+        text: 'PrologEpilogTimeout: "The interval in seconds Slurm waits for Prolog and Epilog before terminating them. The default behavior is to wait indefinitely." When the epilog times out "the node is drained". The role sets 600 seconds, for the reason it gives.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#PrologEpilogTimeout]
-        verdict: open
-        finding: scheduler 1.4 unverified claim (PrologEpilogTimeout default)
-        until: 2027-01-05
+        verdict: conforms
       - id: adopt-fatal-claim
-        text: pam_slurm_adopt "fatal()s the sshd process" when it cannot initialise Slurm; observed on a node, not in the docs, not checked against the source.
-        source: "observed: an SSH login to a node without Slurm's configuration, Ubuntu 24.04, Slurm 26.05"
-        code: [roles/slurm/tasks/node-access.yml]
-        verdict: open
-        finding: scheduler 1.4 unverified claim (pam_slurm_adopt fatal)
-        until: 2027-01-05
+        text: 'pam_slurm_adopt calls slurm_init(NULL) for every user but root, and slurm_init ends the process with fatal() when it finds no configuration source ("Could not establish a configuration source", src/common/read_config.c slurm_conf_init): the operators'' line comes before the module.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#contribs/pam_slurm_adopt/pam_slurm_adopt.c
+        code: [roles/slurm/tasks/node-access.yml#Locate the pam_slurm_adopt module, roles/slurm/vars/main.yml#slurm_pam_account_block]
+        verdict: conforms
       - id: removeipc-claim
-        text: RemoveIPC=no keeps a job's IPC objects "(Slurm's FAQ)"; the FAQ was not read.
-        source: "observed: roles/slurm/tasks/shmfix.yml cites Slurm's FAQ"
+        text: 'RemoveIPC= "Controls whether System V and POSIX IPC objects belonging to the user shall be removed when the user fully logs out ... Defaults to "yes"": on a computing node it is no, so a job keeps its shared memory when its owner''s last SSH session ends. Slurm''s FAQ, which the role used to name for it, says nothing of it.'
+        source: https://www.freedesktop.org/software/systemd/man/255/logind.conf.html
         code: [roles/slurm/defaults/main.yml#slurm_fix_shm, roles/slurm/tasks/shmfix.yml]
-        verdict: open
-        finding: scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read)
-        until: 2027-01-05
+        verdict: conforms
+        expect: {slurm_fix_shm: true}
       - id: autodetect-claim
-        text: With AutoDetect=nvml (slurm_manage_gpus) "a node without one only logs that it found none"; not verified.
-        source: https://slurm.schedmd.com/gres.html#AutoDetect
+        text: 'With AutoDetect=nvml a node without NVIDIA''s library logs at info that "that lib wasn''t found on the system" and takes the generic plugin, on purpose: "we want the slurmds to still run there with only 1 gres.conf file" (src/interfaces/gpu.c). A node with the library and no GPU logs that NVML did not initialize, and goes on too (gpu_nvml.c).'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/interfaces/gpu.c
         code: [roles/slurm/defaults/main.yml#slurm_gres_conf_defaults, roles/slurm/defaults/main.yml#slurm_manage_gpus]
-        verdict: open
-        finding: scheduler 1.4 unverified claim (AutoDetect=nvml)
-        until: 2027-01-05
+        verdict: conforms
+        expect: {slurm_manage_gpus: true}
       - id: sacctmgr-limits
         text: "Every QoS, association and account setting sacctmgr(1) lists (SPECIFICATIONS FOR QOS, GENERAL SPECIFICATIONS FOR ASSOCIATION BASED ENTITIES, SPECIFICATIONS FOR ACCOUNTS) is set by its own name; a limit is cleared with -1 (\"To clear an existing value, set a new value of -1\"), a TRES limit one TRES at a time (\"GrpTRES=cpu=-1\"), Preempt and QosLevel with an empty value; a time limit is <min>, <min>:<sec>, <hr>:<min>:<sec>, <days>-<hr>:<min>:<sec> or <days>-<hr>, recorded in minutes; GraceTime is seconds; memory TRES is MiB unless suffixed (G, T, P)."
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man1/sacctmgr.1

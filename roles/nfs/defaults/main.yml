@@ -27,8 +27,9 @@ nfs_export_clients: "{{ cluster_trusted_sources if cluster_networks | length > 0
 # on large hosts that gives very high counts, and rpc.nfsd has been seen failing with
 # ENOMEM on a busy long-running server (the threads' buffers are order-0 pages,
 # net/sunrpc/svc.c svc_init_buffer in kernel 6.8, so the cause is not shown to be
-# fragmentation). The common "4-8 threads per core" rule of thumb (NFS-HOWTO) was not
-# checked against its source.
+# fragmentation). The NFS-HOWTO's "four to eight per processor may be a better
+# rule of thumb" (5.6) is of Linux 2.4's days, and of the same page as counters today's
+# kernel no longer fills (below).
 #
 # How to tell whether the count is enough: the kernel (6.8) offers no counter of busy or
 # starved threads. /proc/fs/nfsd/pool_stats' sockets-enqueued is documented as the

@@ -258,6 +258,11 @@ _slurm_conf_computed:
   RebootProgram: "{{ slurm_reboot_program }}"
   ResumeTimeout: "{{ slurm_resume_timeout }}"
   JobSubmitPlugins: "{{ slurm_job_submit_plugins }}"
+  # Serial: one prolog or epilog at a time on a node, though slurm.conf(5) names "a
+  # significant penalty to job throughput on each node" for it. The epilog clears what a
+  # user left once their last job here ends (shared/bin/run-parts.sh), and a prolog of
+  # their next job running beside it would have its directories taken away. What it costs
+  # falls on a node that starts many short jobs at once.
   # Contain: ssh sessions adopted into a job (pam_slurm_adopt), and the per-job private
   # directories (namespace.yaml, slurm_job_private_dirs), need the extern step.
   PrologFlags: "{{ ['Alloc', 'Serial'] + (['Contain'] if slurm_contain_ssh | bool or slurm_job_private_dirs | length > 0 else []) }}"

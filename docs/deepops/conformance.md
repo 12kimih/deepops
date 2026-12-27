@@ -307,7 +307,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
 | netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
 | netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 11 requirements |  |
-| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements | `thread-memory` (storage N3 unverified claim, 2027-01-05 other) |
+| nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements |  |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
 | nginx | nginx packages | `1.30` | 4 requirements |  |
@@ -347,7 +347,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
 | podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
 | podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
-| prometheus | Prometheus | `v3.17.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other) |
+| prometheus | Prometheus | `v3.17.0` | 10 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |
 | raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
@@ -364,7 +364,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
-| slurm | Slurm | `26.11.1` | 82 requirements | `firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
+| slurm | Slurm | `26.11.1` | 82 requirements |  |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |

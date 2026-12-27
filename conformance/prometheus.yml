@@ -51,12 +51,10 @@ upstreams:
         code: [roles/prometheus/templates/prometheus.yml.j2#external_labels]
         verdict: conforms
       - id: slurm-scrape-interval
-        text: '"Querying metrics requires acquiring various locks within slurmctld"; the guide recommends scrape intervals of about 60 to 120 seconds. The slurmctld jobs inherit the global 15s interval, with no reason written (observed cost small).'
+        text: '"Querying metrics requires acquiring various locks within slurmctld"; the guide recommends scrape intervals of "60-120 seconds". The slurmctld jobs have their own interval, 60 seconds.'
         source: https://slurm.schedmd.com/metrics.html
-        code: [roles/prometheus/templates/prometheus.yml.j2#slurmctld-, roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval]
-        verdict: open
-        finding: monitoring Prometheus DEVIATION (slurmctld scrape interval)
-        until: 2027-01-05
+        code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_scrape_interval, roles/prometheus/templates/prometheus.yml.j2#prometheus_slurmctld_scrape_interval]
+        verdict: conforms
       - id: backups
         text: '"Snapshots are recommended for backups"; nothing snapshots or copies the TSDB volume, and the admin API that makes them is off.'
         source: https://prometheus.io/docs/prometheus/3.17/storage/

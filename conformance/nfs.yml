@@ -85,12 +85,10 @@ upstreams:
         code: [roles/nfs/defaults/main.yml#nfs_server_threads]
         verdict: conforms
       - id: thread-memory
-        text: 'The role says each thread "reserves rsize/wsize-sized buffers that need contiguous pages"; v6.8 svc_init_buffer allocates order-0 pages (alloc_pages_bulk_array_node). The NFS-HOWTO rule of thumb (4-8 threads per core) was not read.'
+        text: A thread's buffers are order-0 pages in v6.8 (svc_init_buffer, alloc_pages_bulk_array_node), so an ENOMEM of rpc.nfsd is not shown to be fragmentation, and the comment says that. The NFS-HOWTO (5.6) offers "four to eight per processor may be a better rule of thumb", which the role does not follow, with its reason.
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc.c
         code: [roles/nfs/defaults/main.yml#nfs_server_threads]
-        verdict: open
-        finding: storage N3 unverified claim
-        until: 2027-01-05
+        verdict: conforms
       - id: dirty-bytes
         text: The vm.dirty_*_bytes forms are the counterparts of the ratios; the last one written wins and the other reads 0.
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
