@@ -20,6 +20,7 @@ Instructions for deploying a GPU cluster with Kubernetes
     - [NVIDIA Network Operator](#nvidia-network-operator)
     - [Run:ai and KAI Scheduler](#runai-and-kai-scheduler)
   - [Cluster Maintenance](#cluster-maintenance)
+    - [Running the Deploy Again](#running-the-deploy-again)
     - [Adding Nodes](#adding-nodes)
     - [Removing Nodes](#removing-nodes)
     - [Reset the Cluster](#reset-the-cluster)
@@ -243,6 +244,15 @@ Optional GPU-aware scheduling (queues, gang scheduling, fractional GPUs) on top 
 ## Cluster Maintenance
 
 DeepOps uses [Kubespray](https://github.com/kubernetes-sigs/kubespray) to deploy Kubernetes and therefore common cluster actions (such as adding nodes, removing them, draining and upgrading the cluster) should be performed with it. Kubespray is included as a submodule in the submodules/kubespray directory.
+
+### Running the Deploy Again
+
+A second run of `playbooks/k8s-cluster.yml` changes nothing of substance, but does not report
+`changed=0`. Kubespray says "changed" of what it writes or asks anew each time: its CoreDNS
+manifests, certificates it checks or uploads, kubeconfigs, image and archive downloads, swap.
+One change is between the two of them: Kubespray sets `net.core.netdev_max_backlog` and deepops'
+NFS settings (`roles/nfs_common`) raise it again. Read the run's `failed=0` and
+`scripts/validation/validate_k8s.py`, not its count of changes.
 
 ### Adding Nodes
 
