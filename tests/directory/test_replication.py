@@ -1,6 +1,7 @@
 """roles/ldap_server/tasks/replication.yml on two throwaway servers: a server that joins
 copies the tree, a change made on either is on both, one made while the other is away
-follows when it is back, and a second run changes nothing."""
+follows when it is back, and a second run changes nothing. And one server of more people
+than slapd returns to a search by default (500: the admin guide, Limits)."""
 
 import sys
 import time
@@ -85,6 +86,28 @@ class TwoServers(unittest.TestCase):
         done = self.b.play(TASKS, self.b.peered, check=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("a tree made here would be a second one", " ".join(done.stdout.split()))
+
+
+@unittest.skipIf(WHY, WHY)
+class MorePeopleThanADefaultSearchReturns(unittest.TestCase):
+    """Root over the local socket is not the database's rootdn, the one identity slapd's
+    limits do not bind: the role lifts them for it, or the run that lists everyone fails."""
+
+    def test_a_second_run_lists_them_all_and_changes_nothing(self):
+        people = {f"user{n}": {"uid": 2000 + n} for n in range(520)}
+        with throwaway_slapd.Slapd(SUFFIX) as server:
+            settings = {
+                "ldap_ca_file": str(server.ca), "ldap_reader_passwords": {"sssd": "reader-Pass-1"},
+                "people": people, "directory_groups_all": [], "directory_netgroups": [],
+                "people_home_root": "/home", "people_default_shell": "/bin/bash",
+                "directory_groups_exclusive": True, "directory_allow_empty": [], "people_login_ends": {},
+                "break_glass_password": "",
+            }  # fmt: skip
+            server.play(TASKS, settings)
+            self.assertIn("changed=0", server.play(TASKS, settings).stdout)
+            found = server.run("ldapsearch", "-Q", "-LLL", "-Y", "EXTERNAL", "-H", server.ldapi, "-s", "one",
+                               "-b", f"ou=people,{SUFFIX}", "(uid=*)", "1.1").stdout  # fmt: skip
+        self.assertEqual(found.count("dn: uid="), len(people))
 
 
 if __name__ == "__main__":

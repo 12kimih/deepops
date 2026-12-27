@@ -210,9 +210,6 @@ ldap_server_replication:
   - dn: cn=config
     attributes:
       olcServerID: ["{{ ldap_server_id }}"]
-  - dn: olcDatabase={1}mdb,cn=config
-    attributes:
-      olcLimits: ['{0}dn.exact="{{ _ldap_server_replicator }}" size=unlimited time=unlimited']
   - dn: olcOverlay={1}syncprov,olcDatabase={1}mdb,cn=config
     attributes:
       objectClass: [olcOverlayConfig, olcSyncProvConfig]
@@ -268,6 +265,14 @@ ldap_server_slapd_config:
           by dn.exact="{{ ldap_server_root }}" manage
           by users read by * none
       olcDbIndex: "{{ ldap_server_indexes + (['entryCSN,entryUUID eq'] if ldap_server_replicated | bool else []) }}"
+      # A search returns 500 entries at most, and only the database's rootdn is subject to
+      # no limits (the admin guide, Limits): root over the local socket is another
+      # identity, and lists everyone (the prune, the shadow mirror, who has no password).
+      # The replicator copies the whole tree.
+      olcLimits: >-
+        {{ ['{0}dn.exact="' ~ ldap_server_root ~ '" size=unlimited time=unlimited']
+           + (['{1}dn.exact="' ~ _ldap_server_replicator ~ '" size=unlimited time=unlimited']
+              if ldap_server_replicated | bool else []) }}
       olcRootPW: []
   - dn: olcOverlay={0}ppolicy,olcDatabase={1}mdb,cn=config
     attributes:
