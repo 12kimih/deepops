@@ -1,7 +1,9 @@
 ---
 # Only when the site names docker in deepops_component_removals: stopping the engine
 # stops every container on the host, users' included. The engine, its repository, its
-# settings and units go; images and volumes (/var/lib/docker) stay.
+# settings and units go; images and volumes stay
+# (/var/lib/docker, and /var/lib/containerd on a host first installed with Docker 29 or
+# later, whose images are containerd's).
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

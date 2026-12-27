@@ -216,7 +216,7 @@ host and once per run, the map component -> present or absent from every switch 
 group of both deploys, so a host in the Slurm and the Kubernetes deploy keeps what
 either wants. A component another present component `needs` is present (Docker, the
 container toolkit: no switch of their own, gone when nothing needs them; their data,
-`/var/lib/docker`, stays).
+`/var/lib/docker` and `/var/lib/containerd`, stays).
 
 The switch decides the state, never whether the play runs. Plays run on every host of
 the deploy and read their state from the map:

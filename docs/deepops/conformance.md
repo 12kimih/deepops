@@ -272,7 +272,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9, rocky-10` | 2 requirements |  |
-| docker | Docker Engine | `29.10.0` | 16 requirements |  |
+| docker | Docker Engine | `29.10.0` | 17 requirements |  |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 15 requirements |  |

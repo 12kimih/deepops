@@ -14,22 +14,28 @@ upstreams:
       - {version: "29.10.1", notes: "https://docs.docker.com/engine/release-notes/29/#29101", read: 2026-12-06, note: "security fixes only (containers D1)"}
       - {version: "29.10.2", notes: "https://github.com/moby/moby/releases/tag/docker-v29.10.2", read: 2026-12-11, note: "security and bug fixes (CLI TLS key exchange, Go 1.27.5, BuildKit 0.35.2, containerd 2.4.3 static); nothing the roles set changes"}
     documents:
-      - {url: https://docs.docker.com/engine/install/ubuntu.md, title: "Install Docker Engine on Ubuntu (OS requirements: 26.04, 24.04, 22.04)", read: 2026-12-26}
-      - {url: https://docs.docker.com/engine/install/rockylinux/, title: "Install Docker Engine on Rocky Linux (Rocky Linux 8, 9, 10)", read: 2026-12-26}
+      - {url: https://docs.docker.com/engine/install/ubuntu.md, title: "Install Docker Engine on Ubuntu, whole", read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/install/rockylinux/, title: "Install Docker Engine on Rocky Linux, whole", read: 2026-12-28}
       - {url: https://docs.docker.com/engine/install/linux-postinstall.md, title: Linux post-installation steps, read: 2026-12-06}
-      - {url: https://docs.docker.com/engine/security.md, title: Docker Engine security, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/security.md, title: "Docker Engine security, whole", read: 2026-12-28}
       - {url: https://docs.docker.com/engine/security/protect-access.md, title: Protect the Docker daemon socket, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security/rootless.md, title: Rootless mode, read: 2026-12-06}
-      - {url: https://docs.docker.com/engine/daemon/live-restore.md, title: Live restore, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/daemon/live-restore.md, title: "Live restore, whole", read: 2026-12-28}
       - {url: https://docs.docker.com/reference/cli/dockerd.md, title: dockerd reference, read: 2026-12-06}
       - {url: https://docs.docker.com/reference/cli/docker/login.md, title: docker login, read: 2026-12-06}
       - {url: https://docs.docker.com/reference/cli/docker/image/prune.md, title: docker image prune, read: 2026-12-06}
-      - {url: https://docs.docker.com/engine/release-notes/29.md, title: Docker Engine 29 release notes, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/release-notes/29.md, title: "Docker Engine 29 release notes (29.10.0 to 29.10.2, and the breaking changes of 29.0.0)", read: 2026-12-28}
       - {url: https://docs.docker.com/engine/logging/drivers/local.md, title: Local file logging driver, read: 2026-12-06}
       - {url: https://docs.docker.com/build/cache/garbage-collection.md, title: Build garbage collection, read: 2026-12-06}
       - {url: https://docs.docker.com/docker-hub/image-library/mirror.md, title: Docker Hub mirror, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go, title: moby daemon/config/builder.go, read: 2026-12-06}
       - {url: https://github.com/moby/moby/blob/docker-v29.10.0/daemon/internal/builder-next/controller.go, title: "moby builder-next controller.go, parseGCPolicy (how builder.gc's sizes are read)", read: 2026-12-15}
+      - {url: https://docs.docker.com/engine/daemon.md, title: "Docker daemon configuration overview, whole", read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/storage/containerd.md, title: "containerd image store, whole", read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls.md, title: "Packet filtering and firewalls, whole", read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/network/firewall-nftables.md, title: "Docker with nftables, whole", read: 2026-12-28}
+      - {url: https://docs.docker.com/engine/daemon/troubleshoot.md, title: "Troubleshooting the Docker daemon, its Linux part", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/moby/moby/docker-v29.10.2/contrib/init/systemd/docker.service, title: "docker.service as Docker ships it (docker-v29.10.2)", read: 2026-12-28}
     requirements:
       - id: trusted-users-only
         text: '"Only trusted users should be allowed to control your Docker daemon" (Docker daemon attack surface): its socket starts containers as root, so the group that owns it is the administrators'' alone.'
@@ -132,6 +138,11 @@ upstreams:
           - roles/docker/templates/docker-prune-images.j2
           - roles/container_image/tasks/main.yml
         verdict: conforms
+      - id: containerd-image-store
+        text: '"The containerd image store is the default storage backend for Docker Engine 29.0 and later on fresh installations"; there "image contents and container snapshots are stored in /var/lib/containerd. Other daemon data (volumes, configs) remains in /var/lib/docker", and an upgraded host keeps overlay2. The role sets neither backend, leaves both directories when Docker goes, and prunes by docker image prune, which serves either.'
+        source: https://docs.docker.com/engine/storage/containerd.md
+        code: [roles/docker/tasks/absent.yml#Remove what this component installed, roles/docker/templates/docker-prune-images.j2, roles/docker/defaults/main.yml#docker_daemon_options]
+        verdict: conforms
     assumptions:
       - id: containerd-runc
         kind: path
@@ -155,6 +166,16 @@ upstreams:
         text: 'The role''s packages at docker_engine_version install and its daemon.json validates (dockerd --validate) on every platform; dockerd 29.10.2 starts with it, live-restore and the local log driver on, the iptables firewall backend over nf_tables.'
         source: "observed: the role run twice (the second changing nothing) in Ubuntu 26.04.1's container, then dockerd in the foreground there, 2026-12-26"
         code: [roles/docker/defaults/main.yml#docker_engine_version, "roles/docker/tasks/present.yml#Apply the daemon-wide Docker options"]
+      - id: data-root-leaves-images
+        kind: other
+        text: '"The data-root option does not affect image and container data stored in /var/lib/containerd when using the containerd image store": a site that moves Docker''s data by docker_daemon_options moves its volumes alone on a host first installed with 29, and sets root in /etc/containerd/config.toml for the images.'
+        source: https://docs.docker.com/engine/daemon.md
+        code: [roles/docker/defaults/main.yml#docker_daemon_options]
+      - id: containerd-by-wants
+        kind: service
+        text: docker.service has "Wants=network-online.target containerd.service" and starts after it, so enabling docker.service brings containerd up at boot; the role does not enable containerd.service by name.
+        source: https://raw.githubusercontent.com/moby/moby/docker-v29.10.2/contrib/init/systemd/docker.service
+        code: [roles/docker/defaults/main.yml#docker_service_enabled]
     own_settings:
       docker_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       docker_service_enabled: Whether the role enables and starts docker.service after install; deepops' own service toggle, the documents read do not speak to it.
