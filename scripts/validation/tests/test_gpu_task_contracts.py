@@ -124,12 +124,13 @@ class TransientExecutionContract(unittest.TestCase):
     def test_mig_administration_is_covered_too(self):
         # The probe is useless on its own: once it succeeds, apply and assert
         # drive the very same GPUs and need the same isolation.
-        # assert runs twice: before apply (is the layout in place?) and after (did it take?).
+        # assert runs three times: before apply (is the layout in place, does the mode change
+        # with it?) and after (did it take?).
         commands = [command for _, command in gpu_commands(MIG_PLAYBOOK)]
         for fragment, count in (
             ("nvidia-smi --query-gpu=mig.mode.current", 1),
             ("nvidia-mig-parted apply", 1),
-            ("nvidia-mig-parted assert", 2),
+            ("nvidia-mig-parted assert", 3),
         ):
             with self.subTest(fragment=fragment):
                 matching = [c for c in commands if fragment in c]

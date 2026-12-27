@@ -238,26 +238,58 @@
         mode: "0644"
       changed_when: false
 
-    # As the package's own service applies it (service.sh): the configuration, hooks
-    # and profile in the environment, so the apply-start hook persists all three for
-    # the boot-time reapply. nvidia-mig-parted drives the same GPUs as the probe, so it
-    # needs the same isolation from the ssh cgroup. A failure is left unhandled on
-    # purpose: a MIG layout that could not be applied must not pass as applied.
-    - name: Apply MIG configuration
-      change_command:
-        argv:
-          - systemd-run
-          - --wait
-          - --pipe
-          - --collect
-          - --quiet
-          - "--setenv=MIG_PARTED_CONFIG_FILE={{ mig_selected_config }}"
-          - "--setenv=MIG_PARTED_HOOKS_FILE={{ mig_manager_hooks }}"
-          - "--setenv=MIG_PARTED_SELECTED_CONFIG={{ mig_manager_profile }}"
-          - --
-          - nvidia-mig-parted
-          - apply
-      register: mig_apply
+    # "mig-parted will fail to perform a GPU reset, and therefore toggle the MIG mode on GPUs
+    # where a reset is required, if the nvidia_drm kernel module is loaded ... one must unload
+    # it before applying a MIG configuration and load it again after" (README, Known Issues).
+    # Only a change of the mode resets a GPU; the node is empty by now.
+    - name: Check whether the MIG mode changes too
+      ansible.builtin.command:
+        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --,
+               nvidia-mig-parted, assert, --mode-only, -f, "{{ mig_selected_config }}", -c, "{{ mig_manager_profile }}"]
+      register: mig_mode_in_place
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Look for the nvidia_drm module
+      ansible.builtin.stat:
+        path: /sys/module/nvidia_drm
+      register: mig_nvidia_drm
+
+    - name: Change the layout, without nvidia_drm where a GPU is reset
+      vars:
+        mig_drm_in_the_way: "{{ mig_mode_in_place.rc != 0 and mig_nvidia_drm.stat.exists }}"
+      block:
+        - name: Unload nvidia_drm
+          change_command:
+            argv: [modprobe, --remove, nvidia_drm]
+          when: mig_drm_in_the_way | bool
+
+        # As the package's own service applies it (service.sh): the configuration, hooks
+        # and profile in the environment, so the apply-start hook persists all three for
+        # the boot-time reapply. nvidia-mig-parted drives the same GPUs as the probe, so it
+        # needs the same isolation from the ssh cgroup. A failure is left unhandled on
+        # purpose: a MIG layout that could not be applied must not pass as applied.
+        - name: Apply MIG configuration
+          change_command:
+            argv:
+              - systemd-run
+              - --wait
+              - --pipe
+              - --collect
+              - --quiet
+              - "--setenv=MIG_PARTED_CONFIG_FILE={{ mig_selected_config }}"
+              - "--setenv=MIG_PARTED_HOOKS_FILE={{ mig_manager_hooks }}"
+              - "--setenv=MIG_PARTED_SELECTED_CONFIG={{ mig_manager_profile }}"
+              - --
+              - nvidia-mig-parted
+              - apply
+          register: mig_apply
+      always:
+        - name: Load nvidia_drm again
+          change_command:
+            argv: [modprobe, nvidia_drm]
+          when: mig_drm_in_the_way | bool
 
     - name: Assert MIG configuration was applied
       ansible.builtin.command: >-

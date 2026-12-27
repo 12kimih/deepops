@@ -20,10 +20,9 @@ from repo_scan import module  # noqa: E402
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 PLAYS = canonical(yaml.safe_load((ROOT / "playbooks/nvidia-software/nvidia-mig.yml").read_text()))
 PLAY = PLAYS[0]
-APPLY_PLAY = next(
-    p for p in PLAYS if any(same_name(t.get("name"), "Apply MIG configuration") for t in p["tasks"])
-)
-APPLY = next(task for task in APPLY_PLAY["tasks"] if same_name(task.get("name"), "Apply MIG configuration"))
+APPLY_PLAY = next(p for p in PLAYS if p["hosts"] == "mig_pending")
+CHANGE = next(t for t in APPLY_PLAY["tasks"] if "block" in t)
+APPLY = next(task for task in CHANGE["block"] if same_name(task.get("name"), "Apply MIG configuration"))
 NOTE = next(
     task
     for task in PLAY["tasks"]
@@ -75,7 +74,7 @@ class Drained(unittest.TestCase):
         names = [t.get("name") for t in APPLY_PLAY["tasks"]]
         drained = APPLY_PLAY["tasks"][0]
         self.assertEqual(drained["include_role"], {"name": "maintenance", "tasks_from": "require_drained"})
-        self.assertLess(0, names.index("Apply MIG configuration"))
+        self.assertLess(0, names.index(CHANGE["name"]))
         self.assertNotIn("serial", PLAY, "the probe and the install stay parallel")
 
     def test_a_node_joins_the_apply_only_with_a_change_pending(self):
@@ -96,6 +95,25 @@ class Drained(unittest.TestCase):
         self.assertTrue(render(pending, {**done, "mig_in_place": {"rc": 1}}))
         self.assertTrue(render(pending, {**done, "mig_persisted": {"stdout": ""}}))
         self.assertFalse(render(pending, {**done, "has_mig": {"rc": 1}}))
+
+
+class DrmModule(unittest.TestCase):
+    """mig-parted cannot reset a GPU while nvidia_drm is loaded (its README, Known Issues):
+    the module goes before the apply where the MIG mode changes, and comes back always."""
+
+    def test_it_goes_before_the_apply_and_comes_back_whatever_happened(self):
+        unload, apply = CHANGE["block"]
+        (load,) = CHANGE["always"]
+        self.assertEqual(module(unload)[1]["argv"], ["modprobe", "--remove", "nvidia_drm"])
+        self.assertIs(apply, APPLY)
+        self.assertEqual(module(load)[1]["argv"], ["modprobe", "nvidia_drm"])
+        self.assertEqual(unload["when"], load["when"])
+
+    def test_only_a_loaded_module_and_a_changed_mode_ask_for_it(self):
+        for changes, loaded, wanted in ((1, True, True), (0, True, False), (1, False, False)):
+            with self.subTest(changes=changes, loaded=loaded):
+                seen = {"mig_mode_in_place": {"rc": changes}, "mig_nvidia_drm": {"stat": {"exists": loaded}}}
+                self.assertEqual(render(CHANGE["vars"]["mig_drm_in_the_way"], seen), wanted)
 
 
 class Layout(unittest.TestCase):
@@ -131,7 +149,7 @@ class Specification(unittest.TestCase):
         names = [t.get("name") for t in APPLY_PLAY["tasks"]]
         note = APPLY_PLAY["tasks"][names.index("Note that the layout changes")]
         self.assertEqual(note["copy"]["dest"], "{{ mig_changed_at }}")
-        self.assertLess(names.index("Note that the layout changes"), names.index("Apply MIG configuration"))
+        self.assertLess(names.index("Note that the layout changes"), names.index(CHANGE["name"]))
         self.assertTrue(DEFAULTS["mig_changed_at"].startswith("/run/"), "a boot makes the specification")
 
     def test_a_node_with_nothing_pending_makes_up_for_it(self):
