@@ -76,6 +76,12 @@
       notify: [Restart dcgm]
       health_url: "http://localhost:{{ dcgm_exporter_port }}/metrics"
 
+# Not on a fresh Ubuntu host, and everyone's: no owner or mode (as roles/docker's).
+- name: Make the directory of the watch of the counters
+  ansible.builtin.file:
+    path: "{{ _dcgm_exporter_counters_command | dirname }}"
+    state: directory
+
 # A program's memory fault (Xid 31) leaves that GPU's profiling fields at 0 until the
 # exporter starts again (files/dcgm-exporter-counters.py).
 - name: Install the watch of the counters

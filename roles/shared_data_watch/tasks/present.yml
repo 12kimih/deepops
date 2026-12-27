@@ -16,6 +16,12 @@
       reporting file handles on NFS need 6.8 or newer.
     quiet: true
 
+# Not on a fresh Ubuntu host, and everyone's: no owner or mode (as roles/docker's).
+- name: Make the directory of the watch
+  ansible.builtin.file:
+    path: "{{ _shared_data_watch_command | dirname }}"
+    state: directory
+
 - name: Install the watch
   ansible.builtin.copy:
     src: shared-data-watch.py

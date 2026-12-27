@@ -124,6 +124,12 @@
   loop: "{{ _warewulf_rebuild_unit_files | map(attribute='name') | list }}"
   when: not warewulf_syncuser_rebuild | bool
 
+# Not on a fresh Ubuntu host, and everyone's: no owner or mode (as roles/docker's).
+- name: Make the directory of the image metrics command
+  ansible.builtin.file:
+    path: "{{ _warewulf_image_metrics_command | dirname }}"
+    state: directory
+
 # Which image each node boots and each image's packages fingerprint, every hour and at
 # once after each run here (an image build ends with it: image_close), so a node that runs
 # an earlier build of its image shows within minutes of the build (NodeImageNotBooted).

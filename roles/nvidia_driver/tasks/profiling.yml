@@ -9,6 +9,13 @@
     quiet: true
   when: nvidia_driver_profiling_counters | bool
 
+# Not on a fresh Ubuntu host, and everyone's: no owner or mode (as roles/docker's).
+- name: Make the directory of the command that grants the counters
+  ansible.builtin.file:
+    path: "{{ nvidia_driver_profiling_command | dirname }}"
+    state: directory
+  when: nvidia_driver_profiling_counters | bool
+
 - name: Install the command that grants the counters
   ansible.builtin.copy:
     src: nvidia-profiling-counters
