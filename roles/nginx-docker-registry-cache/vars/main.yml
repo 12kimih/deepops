@@ -10,3 +10,11 @@ nginx_docker_cache_items: >-
         if nginx_docker_cache_ca | length > 0 else []) }}
 # The container as it ran outside systemd, for a removal on a host never moved over.
 nginx_docker_cache_retired_items: ["container:{{ nginx_docker_cache_name }}"]
+# docker run's flags: the image listens on 3128 (its README). Docker gives a container the
+# host's resolvers but those on loopback, and Google's where none is left: with
+# roles/dns_resolver on the host, the site's are named.
+nginx_docker_cache_options: >-
+  {{ ['--publish ' ~ (_nginx_docker_cache_listen ~ ':' if _nginx_docker_cache_listen else '') ~ nginx_docker_cache_port ~ ':3128']
+     + (dns_resolver_upstreams | map('regex_replace', '^', '--dns ') | list
+        if deepops_components.dns_resolver == 'present' else []) }}
+_nginx_docker_cache_listen: "{{ '[' ~ cluster_address ~ ']' if ':' in cluster_address else cluster_address }}"

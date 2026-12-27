@@ -22,6 +22,11 @@ upstreams:
         source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
         code: [roles/nginx_docker_cache_defaults/defaults/main.yml#nginx_docker_cache_ca_path, roles/nginx-docker-registry-cache/tasks/present.yml#Run the caching proxy]
         verdict: conforms
+      - id: published-port
+        text: The image is run with one port published, "-p 0.0.0.0:3128:3128"; inside, its nginx also listens on 80 and 443 (nginx.conf, caching.layer.listen), which stay the container's own.
+        source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
+        code: [roles/nginx-docker-registry-cache/vars/main.yml#nginx_docker_cache_options]
+        verdict: conforms
       - id: client-dropin
         text: Clients get HTTP_PROXY and HTTPS_PROXY in a docker.service drop-in.
         source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md

@@ -51,7 +51,7 @@ upstreams:
       - id: dnssec
         text: DNSSEC validation (the packaged validator module) needs upstreams that pass DNSSEC records; the switch is documented for upstreams that strip them.
         source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
-        code: [roles/dns_resolver/defaults/main.yml#dns_resolver_dnssec, roles/dns_resolver/defaults/main.yml#dns_resolver_upstreams]
+        code: [roles/dns_resolver/defaults/main.yml#dns_resolver_dnssec, roles/network_defaults/defaults/main.yml#dns_resolver_upstreams]
         expect: {dns_resolver_dnssec: true}
         verdict: conforms
       - id: upgrade-restart

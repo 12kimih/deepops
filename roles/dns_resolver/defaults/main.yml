@@ -10,9 +10,7 @@
 # deploy sets it from deepops_components (slurm_enable_dns_resolver).
 dns_resolver_state: present
 
-# The site's resolvers unbound forwards every query to (IP addresses). Empty: unbound
-# resolves from the root servers itself, which needs outbound DNS to anywhere.
-dns_resolver_upstreams: []
+# The site's resolvers unbound forwards to: dns_resolver_upstreams, roles/network_defaults.
 
 # Validate DNSSEC (unbound's default on Ubuntu). Turn off only when the upstreams strip
 # DNSSEC records, which makes every signed name fail.

@@ -76,6 +76,8 @@ Set `slurm_enable_nginx_docker_cache: true` and add the host that runs the proxy
 ansible-playbook playbooks/container/nginx-docker-registry-cache-server.yml
 ```
 
+The proxy listens on `nginx_docker_cache_port` (3128) of the host's cluster address (`cluster_address`, [the cluster's networks](../slurm-cluster/egress-policy.md)), or of every address where `cluster_networks` is empty. Its port is one Docker publishes; `ingress_policy` lets the cluster's own sources reach it, as any port of the host ([Container ports](../slurm-cluster/egress-policy.md#container-ports)). The container has a network of its own and leaves the host's 80 and 443 to others, such as the web gateway. It resolves names by the host's resolvers; where those are on loopback alone (`roles/dns_resolver`), by `dns_resolver_upstreams`, and by Google's (Docker's default) where that is empty.
+
 ### Configuring Docker clients
 
 Docker on the client nodes pulls through the proxy when the component is on: set `slurm_enable_nginx_docker_cache: true` (the clients are the `slurm-node` hosts, the proxy the `slurm-cache` group; `nginx_docker_cache_dockerd_clients: false` leaves dockerd out), then run:

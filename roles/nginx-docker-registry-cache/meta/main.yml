@@ -2,4 +2,5 @@
 dependencies:
   - role: platforms
   - role: nginx_docker_cache_defaults  # nginx_docker_cache_ca_path, nginx_docker_cache_ca
+  - role: network_defaults  # cluster_address, dns_resolver_upstreams
   # deepops_paths, through nginx_docker_cache_defaults: tls_expiry_dir

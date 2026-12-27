@@ -73,6 +73,7 @@ class Names(unittest.TestCase):
             text = path.read_text()
             if re.search(r"container_service:|docker[ ,]+run|_options:", text) and publish.search(text):
                 found[path.parts[-3]] = text
+        self.assertIn("nginx-docker-registry-cache", found, "the scan finds who publishes")
         known = self.defaults["service_ports"]
         for role, text in found.items():
             ports = {p.strip("{} ") for c in of_role.get(role, []) for p in known.get(c, [])}

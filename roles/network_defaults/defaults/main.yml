@@ -70,6 +70,10 @@ ingress_policy_mac_binding: true
 # protocol and port (egress_policy_audit_packets_total) and the blocked names are only
 # logged, so a site sees whom the limits would stop before they do.
 egress_policy_mode: reject
+# The site's resolvers (IP addresses): the host's own resolver (roles/dns_resolver, unbound)
+# forwards every query to them, and a container with a network of its own is given them.
+# Empty: unbound resolves from the root servers itself, which needs outbound DNS to anywhere.
+dns_resolver_upstreams: []
 # What the resolver answers for a tunnel service while the egress policy runs on the host:
 # an address no host has (TEST-NET-1, RFC 5737), which the policy rejects before any other
 # rule. A refused name alone tells nobody who asked it; a connection to this address has a
