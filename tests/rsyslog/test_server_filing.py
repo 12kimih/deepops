@@ -41,6 +41,7 @@ class Filing(unittest.TestCase):
             **role_defaults("rsyslog_server"),
             "ansible_managed": "Ansible managed",
             "rsyslog_allowed_senders": [],
+            "rsyslog_server_senders": 10,
             "rsyslog_server_tcp_port": self.port,
             "rsyslog_log_file_path": str(self.tmp / "hosts"),
             "rsyslog_server_calls_dir": str(self.tmp / "calls"),
@@ -98,6 +99,20 @@ class Filing(unittest.TestCase):
         self.send([f"node9 flood: line {i} " + "x" * 80 for i in range(200)])
         (path,) = self.files().values()
         self.assertLess(path.stat().st_size, 8192, "bounded, give or take rsyslog's write buffer")
+
+    def test_every_host_of_a_large_cluster_keeps_its_connection(self):
+        """imtcp takes 200 sessions unless told otherwise, and from 8.2604 on drops the next."""
+        self.start(rsyslog_server_senders=60)
+        links = []
+        self.addCleanup(lambda: [s.close() for s in links])
+        for i in range(230):
+            links.append(socket.create_connection(("127.0.0.1", self.port)))
+            links[-1].sendall(f"<13>Dec  6 10:00:00 node{i} app: line of {i}\n".encode())
+        deadline, said = time.monotonic() + 20, ""
+        while time.monotonic() < deadline and said.count("app: line of") < 230:
+            time.sleep(0.5)
+            said = "".join(p.read_text() for p in self.files().values())
+        self.assertEqual(said.count("app: line of"), 230)
 
 
 if __name__ == "__main__":

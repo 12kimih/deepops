@@ -12,6 +12,15 @@ rsyslog_server_state: present
 # ChangeLog, the parameter's "Introduced"), after Ubuntu 24.04's 8.2312 and 26.04's 8.2512
 # and Rocky Linux 9.9's and 10.3's 8.2604.
 rsyslog_allowed_senders: "{{ cluster_trusted_sources }}"
+# How many hosts send here: every one of the inventory. rsyslog keeps that many of their
+# files open (omfile dynaFileCacheSize: with its own 10, more hosts than that have a file
+# closed and another opened for nearly every line, "a very considerable performance
+# bottleneck") and takes four connections for each, never fewer than its own 200 (imtcp
+# maxSessions): from 8.2604 on, Rocky Linux 9.9's and 10.3's, the next one is dropped with
+# its lines (runtime/tcpsrv.c; before, a listener on epoll counted none). Four, as a host
+# that lost its power leaves one behind, which keep-alives, off by default, end two hours
+# later.
+rsyslog_server_senders: "{{ [groups | machines('all') | length, 10] | max }}"
 # journald already forwards to rsyslog on Ubuntu, and RHEL's rsyslog.conf loads
 # imjournal itself: loading it here as well logged every line twice, and without a
 # state file re-read the whole journal at each restart.
