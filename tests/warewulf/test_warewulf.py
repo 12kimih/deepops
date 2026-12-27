@@ -18,7 +18,7 @@ import bounds  # noqa: E402
 import in_tree  # noqa: E402
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import render, role_variables  # noqa: E402
+from ansible_yaml import condition, render, role_variables  # noqa: E402
 
 _ww = in_tree.load("plugins/filter/warewulf.py")
 
@@ -614,6 +614,30 @@ class ImageBrought(unittest.TestCase):
         (block,) = [t["block"] for t in tasks if t["name"] == "Configure Warewulf"]
         order = [t.get("ansible.builtin.include_tasks") for t in block]
         self.assertLess(order.index("image.yml"), order.index("nodes_conf.yml"))
+
+
+class HostsFile(unittest.TestCase):
+    """A node's /etc/hosts has one writer: the overlay, which brings the server's (2026-12-27: each
+    hosts.yml wrote it without the server's fragments, and each overlay build put them back)."""
+
+    def test_the_deploy_writes_it_on_no_node_warewulf_boots(self):
+        (play,) = yaml.safe_load((ROOT / "playbooks/generic/hosts.yml").read_text())
+        (task,) = [t for t in play["tasks"] if t["name"] == "Set /etc/hosts"]
+        paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
+        groups = {"warewulf-node": ["n1"], "all": ["n1", "server", "image"]}
+        for host, connection, written in (
+            ("server", "ssh", True),
+            ("n1", "ssh", False),
+            ("image", "chroot", False),
+        ):
+            known = {**paths, "groups": groups, "inventory_hostname": host, "ansible_connection": connection}
+            self.assertEqual(condition(task["when"], known), written, host)
+
+    def test_the_overlays_follow_it(self):
+        variables = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())
+        self.assertIn("/etc/hosts", variables["_warewulf_given_files"])
+        for unit in variables["_warewulf_rebuild_unit_files"]:
+            self.assertIn("_warewulf_given_files", unit["content"], unit["name"])
 
 
 class ImageClose(unittest.TestCase):

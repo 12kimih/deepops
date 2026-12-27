@@ -158,7 +158,7 @@ warewulf_accounts_from_server: true
 # directory (roles/sssd_client) holds the passwords, or no password is ever typed on a node.
 warewulf_syncuser_shadow: false
 
-# Build the overlays again whenever the server's account files change: Warewulf "will
+# Build the overlays again whenever the server's account files or its hosts file change: Warewulf "will
 # attempt to build/update overlays as needed ... but not all cases are detected, and
 # manual overlay builds are often necessary" (Overlays, Building Overlays), and a change
 # of the server's accounts is one it does not detect, so a new account, group or password

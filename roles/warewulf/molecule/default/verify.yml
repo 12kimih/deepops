@@ -135,6 +135,21 @@
         overlay_etc: "{{ warewulf_files.results[8] }}"
         server_secret: "{{ warewulf_files.results[9] }}"
 
+    # As playbooks/generic/hosts.yml does on the server alone, for a new host say.
+    - name: Give the server's hosts file one more line
+      ansible.builtin.shell:
+        cmd: echo '192.0.2.77 one-more-host' >> /etc/hosts
+      changed_when: true
+
+    - name: Check that the nodes' overlay follows it by itself
+      ansible.builtin.command:
+        argv: [grep, -c, one-more-host, /var/lib/warewulf/provision/overlays/n1/__RUNTIME__.img]
+      register: warewulf_followed
+      until: warewulf_followed.rc == 0
+      retries: 45
+      delay: 4
+      changed_when: false
+
     - name: Log in on a node of the image
       ansible.builtin.include_tasks: hostbased_login.yml
       vars:

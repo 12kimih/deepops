@@ -204,8 +204,9 @@ _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_n
 # and warewulf_syncuser_shadow's templates) and root's keys (Warewulf's
 # ssh.authorized_keys overlay includes the server's file), and the units that build the
 # overlays again when one changes (warewulf_syncuser_rebuild): a key taken from root on
-# the server otherwise still opened every node.
-_warewulf_account_files: [/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow, /root/.ssh/authorized_keys]
+# the server otherwise still opened every node. And the hosts file, the nodes' only one
+# (tasks/overlays.yml), which playbooks/generic/hosts.yml changes on the server alone.
+_warewulf_given_files: [/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow, /root/.ssh/authorized_keys, /etc/hosts]
 # The account templates in the runtime overlay, {name, mode}: the rendered file keeps the
 # template's mode (0000 for the hashes, as the distribution's shadow).
 _warewulf_account_templates_all:
@@ -245,24 +246,24 @@ _warewulf_rebuild_unit_files:
     content: |
       # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).
       [Unit]
-      Description=Build the Warewulf overlays again: the server's accounts changed
+      Description=Build the Warewulf overlays again: the server's accounts or hosts file changed
       After=warewulfd.service
       {{ deepops_path_service_unit }}
 
       [Service]
       Slice={{ deepops_services_slice }}
       Type=oneshot
-      ExecStart={{ (deepops_until_unchanged + _warewulf_account_files + ['--', '/usr/bin/wwctl', 'overlay', 'build']) | systemd_exec_line }}
+      ExecStart={{ (deepops_until_unchanged + _warewulf_given_files + ['--', '/usr/bin/wwctl', 'overlay', 'build']) | systemd_exec_line }}
       # Every node's overlays, a minute or so; one that hangs ends and runs again at the next change.
       TimeoutStartSec=15min
   - name: "{{ _warewulf_rebuild_unit }}.path"
     content: |
       # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).
       [Unit]
-      Description=Watch the server's accounts and root's keys the Warewulf nodes are given
+      Description=Watch the server's accounts, root's keys and hosts file the Warewulf nodes are given
 
       [Path]
-      {% for file in _warewulf_account_files %}
+      {% for file in _warewulf_given_files %}
       PathChanged={{ file }}
       {% endfor %}
 

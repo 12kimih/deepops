@@ -77,8 +77,9 @@
 # server boots (Slurm forwards its messages through other nodes; Storage Scale names its
 # cluster's nodes). A site overlay of that name shadows it, in the profile's system and
 # runtime overlays both (Overlays, Distribution Overlays), and its template includes the
-# server's file at each build (Templates, Include); tasks/services.yml builds the overlays
-# again when the file changes.
+# server's file at each build (Templates, Include); tasks/services.yml and the unit that
+# watches the file build the overlays again when it changes. It is the nodes' only writer:
+# playbooks/generic/hosts.yml leaves a node Warewulf boots alone.
 - name: Make the nodes' hosts overlay's directory
   ansible.builtin.file:
     path: "{{ warewulf_hosts_template | dirname }}"

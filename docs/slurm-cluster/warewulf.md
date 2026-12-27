@@ -186,8 +186,8 @@ drained first); it runs only on the machine running Ansible, through the node's 
   group's members are the server's alone. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
   password logins and an administrator's sudo password where no directory holds them.
   A path unit on the server (`warewulf-accounts.path`, `warewulf_syncuser_rebuild`)
-  builds the overlays again when one of the four files changes, which Warewulf's own
-  autobuild does not detect. Where the image's nodes read the directory
+  builds the overlays again when one of the four files, root's keys or `/etc/hosts`
+  changes, which Warewulf's own autobuild does not detect. Where the image's nodes read the directory
   (`directory_service: ldap`), the image keeps no entry in the people range
   (`people_uid_min` to `people_uid_max`): what it had there were syncuser's copies of the
   server's accounts, which the merge would give back to the nodes after the server's
@@ -225,7 +225,9 @@ drained first); it runs only on the machine running Ansible, through the node's 
   site copy of the host overlay without that file (`wwctl overlay delete host
   /etc/hosts.ww`, cloned again for a new release), runs the configure steps one by one
   without `hostfile`, and lists the nodes and the `warewulf` name in a hosts-file
-  fragment instead.
+  fragment instead. The nodes get the server's file whole, through the hosts overlay, at
+  boot and when it changes; `playbooks/generic/hosts.yml` writes it on the server and on
+  no node Warewulf boots.
 
 The image itself needs what the overlays expect: slurmd and munge installed and enabled,
 munge's own key removed (OpenHPC 4.2.1 section 5.4). The image play below does it.

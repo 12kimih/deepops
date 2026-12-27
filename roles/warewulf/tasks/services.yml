@@ -86,8 +86,8 @@
         group: root
         mode: "0644"
 
-# The overlays built again when the server's accounts change (warewulf_syncuser_rebuild):
-# a path unit on the account files (systemd.path: PathChanged, also when a file is
+# The overlays built again when the server's accounts or its hosts file change
+# (warewulf_syncuser_rebuild): a path unit on the files (systemd.path: PathChanged, also when a file is
 # replaced, as useradd and passwd do), its service the same build as above.
 - name: Install the account files' rebuild units
   ansible.builtin.copy:
@@ -105,7 +105,7 @@
   systemd_unit:
     name: "{{ _warewulf_rebuild_unit }}.path"
     enabled: true
-    state: started
+    state: current
     daemon_reload: due
   when: warewulf_syncuser_rebuild | bool
 
