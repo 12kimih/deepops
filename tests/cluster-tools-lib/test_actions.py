@@ -223,7 +223,9 @@ class UsageActionsTests(unittest.TestCase):
             Path(d, "hook.sh").write_text(text.replace('[ "$(id -u)" -ne 0 ]', "true"))
             began = time.monotonic()
             shell = f"bash --norc --noprofile -ic '. {d}/hook.sh; echo done'"
-            done = subprocess.run(["script", "-qec", shell, "/dev/null"], stdin=subprocess.DEVNULL,
+            # Not the login's own mark, which says there that the lines were shown already.
+            env = {k: v for k, v in os.environ.items() if k != "CLUSTER_ACTIONS_SHOWN"}
+            done = subprocess.run(["script", "-qec", shell, "/dev/null"], stdin=subprocess.DEVNULL, env=env,
                                   capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
             self.assertEqual(done.stdout.split(), ["done"])
             self.assertGreater(time.monotonic() - began, wait)
