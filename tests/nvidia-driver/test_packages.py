@@ -1,6 +1,7 @@
 """The packages roles/nvidia_driver installs from the Ubuntu archive: the full driver on
 the precompiled modules by default, the compute-only set with nvidia_driver_headless."""
 
+import fnmatch
 import sys
 import unittest
 from pathlib import Path
@@ -36,6 +37,43 @@ def packages(**settings):
     for name in ("_branch", "_flavoured"):
         values[name] = render(TASK["vars"][name], values)
     return render(TASK["set_fact"]["nvidia_driver_packages_resolved"], values)
+
+
+# NVIDIA's own list for Ubuntu (Driver Installation Guide, "Removing the Driver").
+NVIDIA_REMOVES = """cuda-compat libnvidia-cfg1 libnvidia-compute libnvidia-decode libnvidia-encode
+libnvidia-extra libnvidia-fbc1 libnvidia-gl libnvidia-gpucomp libnvidia-nscq libnvsdm libxnvctrl
+nvidia-dkms-open nvidia-driver nvidia-fabricmanager nvidia-firmware nvidia-headless-open
+nvidia-headless-no-dkms-open nvidia-imex nvidia-kernel-common nvidia-kernel-source-open
+nvidia-modprobe nvidia-open nvidia-persistenced nvidia-settings nvidia-xconfig""".split()
+
+
+class OwnPackages(unittest.TestCase):
+    def test_a_removal_takes_what_nvidias_guide_removes(self):
+        owned = VARS["_nvidia_driver_packages"]["Debian"]
+        # A name as the archive or NVIDIA's repository has it: the stem and a branch.
+        left = [n for n in NVIDIA_REMOVES if not any(fnmatch.fnmatch(f"{n}-620", p) for p in owned)]
+        self.assertEqual(left, [])
+
+    def test_never_the_container_toolkit(self):
+        for name in ("nvidia-container-toolkit", "nvidia-container-toolkit-base", "libnvidia-container1"):
+            self.assertFalse(
+                any(fnmatch.fnmatch(name, p) for p in VARS["_nvidia_driver_packages"]["Debian"]), name
+            )
+
+    def test_the_archive_pin_reaches_the_names_without_nvidia(self):
+        pinned = VARS["nvidia_driver_archive_only"]
+        for name in (
+            "nvidia-open",
+            "libnvidia-nscq",
+            "libnvsdm",
+            "nvlink5",
+            "cuda-drivers-580",
+            "libxnvctrl0",
+        ):
+            self.assertTrue(any(fnmatch.fnmatch(name, p) for p in pinned), name)
+        # What other roles take from the same repository stays reachable.
+        for name in ("cuda-toolkit-13-5", "cuda-driver-dev-13-5", "datacenter-gpu-manager-4-cuda13"):
+            self.assertFalse(any(fnmatch.fnmatch(name, p) for p in pinned), name)
 
 
 class ArchivePackages(unittest.TestCase):

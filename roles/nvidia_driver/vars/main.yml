@@ -36,6 +36,16 @@ _nvidia_driver_packages:
     - libnvidia-extra-*
     - libnvidia-fbc1-*
     - libnvidia-gl-*
+    - libnvidia-gpucomp*
+    - libnvsdm*
+    - libxnvctrl*
+    - nvidia-modprobe*
+    - nvidia-persistenced*
+    - nvidia-settings*
+    - nvidia-xconfig*
+    - nvlink5*
+    - cuda-compat*
+    - cuda-mps*
   RedHat:
     - nvidia-driver*
     - nvidia-open*
@@ -98,6 +108,11 @@ nvidia_driver_module_on_disk: >-
 # The archive-only pin (tasks/ubuntu.yml), named to be read after every other pin
 # (apt reads preferences.d in name order and a version takes the first record matching it).
 nvidia_driver_archive_pin: /etc/apt/preferences.d/zz-deepops-nvidia-driver
+# What it holds to the archive: every driver package of NVIDIA's repository. Some of the
+# source packages NVIDIA's own pin names (version-locking.html: libnvsdm, nvlink5) carry
+# no "nvidia" in their names, nor do its metapackage and nvidia-settings' libraries, which
+# the archive has too.
+nvidia_driver_archive_only: ['*nvidia*', 'cuda-drivers*', 'libnvsdm*', 'libxnvctrl*', 'nvlink5*']
 
 # A driver install never brings a kernel: a new kernel comes on every node at once, in the
 # maintenance upgrade, which brings the driver's modules for it (repo_package refuse, by

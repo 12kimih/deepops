@@ -236,7 +236,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
-| cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
+| cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements |  |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 16 requirements |  |
@@ -328,7 +328,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
-| nvidia_driver | NVIDIA GPU driver | `620` | 42 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other) |
+| nvidia_driver | NVIDIA GPU driver | `620` | 41 requirements | `hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other) |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |

@@ -183,6 +183,7 @@ class Readers(unittest.TestCase):
             [
                 "libnvidia-compute-580-server:amd64",
                 "linux-modules-nvidia-580-server-generic",
+                "nvidia-settings",  # no branch in its name: a switch leaves it, a removal takes it
                 "xserver-xorg-video-nvidia-580-server",
             ],
         )
