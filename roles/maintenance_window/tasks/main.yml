@@ -56,6 +56,13 @@
       dest: "{{ _maintenance_window_command }}"
       module: cluster_tools.maintenance_window
 
+# On its own first, with no mode, as roles/deploy_lock makes it: made with the closed directory
+# below it, it would take that one's mode.
+- name: Make deepops' state directory
+  ansible.builtin.file:
+    path: "{{ deepops_state_dir }}"
+    state: directory
+
 - name: Create the window's state directory
   ansible.builtin.file:
     path: "{{ _maintenance_window_state_dir }}"

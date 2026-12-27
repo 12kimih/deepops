@@ -62,6 +62,13 @@
     content: "{{ slack_bot_token }}\n"
   no_log: true
 
+# On its own first, with no mode, as roles/deploy_lock makes it: made with the closed directory
+# below it, it would take that one's mode.
+- name: Make deepops' state directory
+  ansible.builtin.file:
+    path: "{{ deepops_state_dir }}"
+    state: directory
+
 - name: Create the notice state directory
   ansible.builtin.file:
     path: "{{ _job_notice_state_dir }}"

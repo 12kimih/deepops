@@ -1,11 +1,19 @@
 ---
+# deepops' directory on its own first, open to pass through: made with the closed one below
+# it, it would take that one's mode, and no service account could reach what other roles
+# keep there.
 - name: Create the working directory (private)
   ansible.builtin.file:
-    path: "{{ runai_work_dir }}"
+    path: "{{ item.path }}"
     state: directory
     owner: root
     group: root
-    mode: "0700"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ deepops_dir }}", mode: "0755"}
+    - {path: "{{ runai_work_dir }}", mode: "0700"}
+  loop_control:
+    label: "{{ item.path }}"
   become: true
 
 - name: Generate a local CA and a certificate for the domain (lab use)

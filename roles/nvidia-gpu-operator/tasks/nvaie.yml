@@ -11,13 +11,21 @@
   register: gpu_operator_namespace_apply
   changed_when: ansible_check_mode or (gpu_operator_namespace_apply.stdout is not search('(?m) unchanged$'))
 
+# deepops' directory on its own first, open to pass through: made with the closed one below
+# it, it would take that one's mode, and no service account could reach what other roles
+# keep there.
 - name: Create local directory for gpu operator configuration
   ansible.builtin.file:
-    path: "{{ gpu_operator_grid_config_dir }}"
+    path: "{{ item.path }}"
     state: directory
-    owner: "root"
-    group: "root"
-    mode: "0700"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ deepops_dir }}", mode: "0755"}
+    - {path: "{{ gpu_operator_grid_config_dir }}", mode: "0700"}
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Add gridd.conf config file from template
   ansible.builtin.template:

@@ -262,6 +262,11 @@
    registered: skipped, it registers too, and what the first one found is gone. The fetch
    --check cannot try was reported as changed, the fetch after it skipped, and the next
    step went looking for the file: the first preview of a host stopped there (2026-12-27).
+54. A role that makes a closed directory below one of deepops' own (deepops_dir,
+   deepops_state_dir, deepops_cache_dir) makes that one first, in an earlier task or
+   loop item: Ansible gives every parent it creates the mode of the directory asked for.
+   The registry's 0700 closed /opt/deepops on a new controller, and the cluster bot's
+   account could not run its own Python below it (2026-12-27).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -2239,6 +2244,58 @@ class TaskRules(unittest.TestCase):
         ]
         self.assertEqual(offenders, [], "(a + b) | unique keeps the order (rule 49)")
         self.assertTrue(union.search("{{ a | union(b) }}"))
+        scan.check(self)
+
+    def test_a_closed_directory_leaves_deepops_own_open(self):
+        """Rule 54."""
+        settings = {}
+        for path in role_var_files():
+            settings.update({k: v for k, v in (load(path) or {}).items() if isinstance(v, str)})
+        own = re.compile(r"\{\{ (deepops_(?:dir|state_dir|cache_dir)) \}\}(/.*)?")
+        one = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+        def below(path):
+            """(the directory of deepops' own PATH is in or is, whether it is below it)."""
+            for _ in range(5):
+                if found := own.fullmatch(path):
+                    return found[1], bool(found[2])
+                path = one.sub(lambda m: settings.get(m[1], m[0]) if m[1] not in OWN else m[0], path)
+            return None, False
+
+        def filled(text, values):
+            return re.sub(r"\{\{ (item[.\w]*) \}\}", lambda m: values.get(m[1], m[0]), str(text))
+
+        def made(task):
+            """Each directory TASK makes: (path, mode)."""
+            name, args = module(task)
+            if name != "file" or not isinstance(args, dict) or args.get("state") != "directory":
+                return
+            items = task.get("loop") if isinstance(task.get("loop"), list) else [None]
+            for item in items:
+                values = (
+                    {f"item.{k}": str(v) for k, v in item.items()}
+                    if isinstance(item, dict)
+                    else {"item": str(item)}
+                )
+                yield filled(args.get("path"), values), filled(args.get("mode"), values)
+
+        OWN = ("deepops_dir", "deepops_state_dir", "deepops_cache_dir")
+        scan, offenders, closed = Scan(minimum=MINIMUM_FILES), [], 0
+        for path in map(scan.seen, ansible_files()):
+            open_ = set()
+            for task in tasks(path):
+                for directory, mode in made(task):
+                    parent, is_below = below(directory)
+                    if parent and not is_below:
+                        open_.add(parent)
+                    elif parent and re.fullmatch(r"0?[0-7]?[0-7]{2}[0-6]", mode) and int(mode[-1]) & 5 != 5:
+                        closed += 1
+                        if parent not in open_:
+                            offenders.append(
+                                f"{rel(path)}: {task.get('name')} ({directory}, {mode}) before {parent}"
+                            )
+        self.assertEqual(offenders, [], "make the parent first (rule 54)")
+        self.assertGreaterEqual(closed, 5)
         scan.check(self)
 
     def test_no_key_is_a_boolean_word(self):

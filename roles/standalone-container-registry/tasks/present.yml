@@ -7,13 +7,21 @@
     component_record_action: begin
     component_record_items: "{{ standalone_container_registry_items }}"
 
+# deepops' directory on its own first, open to pass through: made with the closed one below
+# it, it would take that one's mode, and no service account could reach what other roles
+# keep there.
 - name: Create local directory for configuration
   ansible.builtin.file:
-    path: "{{ standalone_container_registry_config_dir }}"
+    path: "{{ item.path }}"
     state: directory
-    owner: "root"
-    group: "root"
-    mode: "0700"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ deepops_dir }}", mode: "0755"}
+    - {path: "{{ standalone_container_registry_config_dir }}", mode: "0700"}
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Replace a directory Docker made in the config file's place
   ansible.builtin.include_role:
