@@ -11,6 +11,14 @@
 #   maintenance_mount_remount   remount a live mount whose entry changed (default false):
 #                               only where a remount keeps every file and user (a tmpfs
 #                               resized); a remount that fails waits for the reboot
+- name: "Read the entry it has: {{ maintenance_mount.path }}"
+  ansible.builtin.command:
+    argv: [findmnt, --fstab, --noheadings, --raw, --output, "SOURCE,FSTYPE,OPTIONS", --mountpoint, "{{ maintenance_mount.path }}"]
+  register: maintenance_mount_was
+  changed_when: false
+  failed_when: maintenance_mount_was.rc not in [0, 1]
+  check_mode: false  # read-only; --check needs the result
+
 - name: Write the fstab entry for {{ maintenance_mount.path }}
   ansible.posix.mount:
     path: "{{ maintenance_mount.path }}"
@@ -56,12 +64,19 @@
     - maintenance_mount_remount | default(false) | bool
     - not ansible_check_mode
 
+# An x-* or X-* option is a program's that reads /etc/fstab (systemd's, fstrim's), never the
+# kernel's (mount(8)): a change of those alone leaves the live mount as the entry says.
 # maintenance_mount_changed: the paths whose entry changed, for a caller that loops
 # (it starts the list empty).
 - name: "Note whether its changed entry waits: {{ maintenance_mount.path }}"
+  vars:
+    _was: "{{ maintenance_mount_was.stdout.split() + ['', '', ''] }}"
+    _kernel: "{{ _was[2].split(',') | reject('match', '[xX]-') | sort }}"
+    _asked: "{{ maintenance_mount.opts | default('defaults') | split(',') | reject('match', '[xX]-') | sort }}"
   ansible.builtin.set_fact:
     maintenance_mount_pending: >-
       {{ maintenance_mount_live.rc == 0 and maintenance_mount_entry is changed
+         and [_was[0], _was[1], _kernel] != [maintenance_mount.src, maintenance_mount.fstype, _asked]
          and (maintenance_mount_remounted is skipped or maintenance_mount_remounted is failed) }}
     maintenance_mount_changed: >-
       {{ maintenance_mount_changed | default([])

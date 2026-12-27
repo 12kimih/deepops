@@ -12,7 +12,8 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
-# And the size of the filesystem mounted from it (its data blocks), 0 where none is.
+# And the size of the filesystem mounted from it (its data blocks), 0 where none is; and the
+# space the file holds, less than its size where a trim made holes in it.
 - name: Read the image's size
   ansible.builtin.command:
     argv:
@@ -20,8 +21,9 @@
       - -c
       - |
         stat -c %s -- "$1" 2>/dev/null || echo 0
-        [ "$2" = - ] && { echo 0; exit; }
-        xfs_info "$3" | awk '/^data/ { gsub(/[a-z]+=|,/, ""); print $3 * $4; found = 1 } END { if (!found) print 0 }'
+        if [ "$2" = - ]; then echo 0; else xfs_info "$3"; fi |
+          awk '/^data/ { gsub(/[a-z]+=|,/, ""); size = $3 * $4 } END { printf "%.0f\n", size }'
+        stat -c '%b %B' -- "$1" 2>/dev/null | awk '{ held = $1 * $2 } END { printf "%.0f\n", held }'
       - read-job-scratch
       - "{{ job_scratch_file }}"
       - "{{ _job_scratch_mount.source }}"
@@ -43,14 +45,16 @@
       asked: >-
         {{ ((_fs[0] * (job_scratch_size[:-1] | int) // 100) if job_scratch_size.endswith('%')
             else job_scratch_size | size_bytes) // (_gib | int) * (_gib | int) }}
-      # What the image can reach: its own size plus what is free beyond the reserve.
+      # What the image can reach: the space it holds plus what is free beyond the reserve.
       room: >-
-        {{ ((_lines[0] | int) + (_fs[1] | int) - (_fs[0] | int) * (job_scratch_reserve[:-1] | int) // 100)
+        {{ ((_lines[2] | int) + (_fs[1] | int) - (_fs[0] | int) * (job_scratch_reserve[:-1] | int) // 100)
            // (_gib | int) * (_gib | int) }}
       current: "{{ _lines[0] | int }}"
       # The image grown and its filesystem not: a run cut short, or one on a host that had
       # it unmounted. Of a new filesystem only a few MiB at its end may be left out.
       short: "{{ 0 < (_lines[1] | int) < (_lines[0] | int) - 512 * 1024**2 }}"
+      # Holes in it: space the jobs were promised and the root filesystem has.
+      hollow: "{{ (_lines[2] | int) < (_lines[0] | int) - 512 * 1024**2 }}"
 
 - name: Check the image only grows
   ansible.builtin.assert:
@@ -98,7 +102,16 @@
       - "{{ _job_scratch.wanted }}"
   when: _job_scratch.current | int == 0
 
-# fallocate extends the file, losetup makes the loop device see it, xfs_growfs grows
+- name: Say what of its space the image has lost
+  warn:
+    msg: >-
+      {{ job_scratch_file }} is {{ _job_scratch.current | int | human_readable }} with holes (a trim),
+      and its filesystem has no room to fill them beyond job_scratch_reserve: free
+      {{ (_job_scratch.current | int - _job_scratch.room | int) | human_readable }} there and deploy
+      again, or jobs' writes fail once it is full.
+  when: _job_scratch.hollow | bool and _job_scratch.room | int < _job_scratch.current | int
+
+# fallocate extends the file and fills the holes in it (what is written stays), losetup makes the loop device see it, xfs_growfs grows
 # the mounted filesystem into it; running jobs keep their files.
 - name: Grow the image and its filesystem
   change_command:
@@ -111,4 +124,6 @@
       - "{{ _job_scratch.wanted }}"
       - "{{ _job_scratch_mount.source }}"
       - "{{ slurm_job_private_base }}"
-  when: 0 < _job_scratch.current | int < _job_scratch.wanted | int or _job_scratch.short | bool
+  when: >-
+    0 < _job_scratch.current | int < _job_scratch.wanted | int or _job_scratch.short | bool
+    or (_job_scratch.hollow | bool and _job_scratch.room | int >= _job_scratch.current | int)

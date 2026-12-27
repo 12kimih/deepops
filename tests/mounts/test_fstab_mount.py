@@ -59,9 +59,12 @@ class NoRemountUnderUsers(unittest.TestCase):
         self.assertTrue(condition(when, {**live, "maintenance_mount_remount": True}))
 
     def test_a_changed_live_entry_waits_for_a_reboot(self):
-        note = named("Note whether its changed entry waits: {{ maintenance_mount.path }}")["set_fact"]
+        task = named("Note whether its changed entry waits: {{ maintenance_mount.path }}")
+        note = task["set_fact"]
         live = {
-            "maintenance_mount": {"path": "/home"},
+            **task["vars"],
+            "maintenance_mount_was": {"stdout": "nas:/h nfs rw,x-systemd.automount"},
+            "maintenance_mount": {"path": "/home", "src": "nas:/h", "fstype": "nfs", "opts": "rw,noatime"},
             "maintenance_mount_live": {"rc": 0},
             "maintenance_mount_entry": {"changed": True},
             "maintenance_mount_remounted": {"skipped": True},
@@ -74,6 +77,13 @@ class NoRemountUnderUsers(unittest.TestCase):
         self.assertFalse(
             render(note["maintenance_mount_pending"], {**live, "maintenance_mount_live": {"rc": 1}})
         )
+        # An option only a program reads from /etc/fstab changes nothing of the live mount.
+        for opts, waits in {"rw": False, "X-fstrim.notrim,rw": False, "ro,X-fstrim.notrim": True}.items():
+            asked = {**live["maintenance_mount"], "opts": opts}
+            pending = render(note["maintenance_mount_pending"], {**live, "maintenance_mount": asked})
+            self.assertEqual(pending, waits, opts)
+        moved = {**live["maintenance_mount"], "src": "nas2:/h", "opts": "rw"}
+        self.assertTrue(render(note["maintenance_mount_pending"], {**live, "maintenance_mount": moved}))
         ask = named("Ask for a reboot for the changed entry of {{ maintenance_mount.path }}")
         self.assertEqual(ask["include_tasks"], "reboot_request.yml")
 

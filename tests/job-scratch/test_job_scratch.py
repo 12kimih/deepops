@@ -43,7 +43,15 @@ def task(name, tasks=TASKS):
 
 
 def reading(
-    size=TB2, avail=TB2 - 30 * GIB, image=0, mounted="- -", occupied="", fstype="ext4", held=None, **settings
+    size=TB2,
+    avail=TB2 - 30 * GIB,
+    image=0,
+    mounted="- -",
+    occupied="",
+    fstype="ext4",
+    held=None,
+    space=None,
+    **settings,
 ):
     """The decisions for a host whose filesystem, image and job directories read so."""
     values = {
@@ -52,7 +60,11 @@ def reading(
         **settings,
         "job_scratch_host_fs": {"stdout": f"{size} {avail}"},
         "job_scratch_found": {
-            "stdout_lines": [str(image), str((image if held is None else held) if mounted != "- -" else 0)]
+            "stdout_lines": [
+                str(image),
+                str((image if held is None else held) if mounted != "- -" else 0),
+                str(image if space is None else space),
+            ]
         },
         "job_scratch_mount_found": {"stdout_lines": [mounted] + ([occupied] if occupied else [])},
         # The kernel's mounts as roles/facts gives them: the image file's directory is on
@@ -151,6 +163,24 @@ class CreateAndGrow(unittest.TestCase):
             runs("Grow the image and its filesystem", reading(**host, held=image - 16 * 1024**2))
         )
 
+    def test_an_image_a_trim_made_holes_in_is_filled_again_where_there_is_room(self):
+        """The weekly fstrim.timer gave an image's free space back to the root filesystem."""
+        grow, lost = "Grow the image and its filesystem", "Say what of its space the image has lost"
+        image = TB2 * 70 // 100 // GIB * GIB
+        host = {"image": image, "mounted": "/dev/loop3 xfs"}
+        whole = reading(**host, avail=TB2 - image - 30 * GIB)
+        hollow = reading(**host, space=GIB, avail=TB2 - 31 * GIB)
+        self.assertEqual([runs(grow, whole), runs(lost, whole)], [False, False])
+        self.assertEqual([runs(grow, hollow), runs(lost, hollow)], [True, False])
+        self.assertEqual(int(hollow["_job_scratch"]["wanted"]), image)
+        # The root filesystem took the space meanwhile: it is said, the reserve not eaten.
+        taken = reading(**host, space=GIB, avail=image // 2)
+        self.assertEqual([runs(grow, taken), runs(lost, taken)], [False, True])
+        self.assertIn("free ", render(task(lost)["warn"]["msg"], taken))
+
+    def test_the_image_is_mounted_so_that_no_trim_reaches_it(self):
+        self.assertIn("X-fstrim.notrim", reading()["_job_scratch_entry"]["mntops"].split(","))
+
     def script(self, name, folder, stubs=None):
         """The task's shell command, STUBS standing in for the commands they name."""
         argv = next(v["argv"] for v in task(name).values() if isinstance(v, dict) and "argv" in v)[:3]
@@ -185,10 +215,13 @@ class CreateAndGrow(unittest.TestCase):
             image = Path(folder, "scratch.img")
             info = "printf '%s\\n' " + " ".join(f"'{line}'" for line in lines)
             read = self.script("Read the image's size", folder, {"xfs_info": info})
-            self.assertEqual(read(str(image), "-", "/x").stdout.split(), ["0", "0"])
+            self.assertEqual(read(str(image), "-", "/x").stdout.split(), ["0", "0", "0"])
             image.write_bytes(b"x" * 10)
-            self.assertEqual(read(str(image), "-", "/x").stdout.split(), ["10", "0"])
-            self.assertEqual(read(str(image), "/dev/loop3", "/x").stdout.split(), ["10", str(GIB)])
+            os.truncate(image, 10 * 1024**2)  # the rest of it a hole
+            size, filesystem, space = map(int, read(str(image), "/dev/loop3", "/x").stdout.split())
+            self.assertEqual((size, filesystem), (10 * 1024**2, GIB))
+            self.assertLess(space, 1024**2, "the space it holds, not its size")
+            self.assertEqual(read(str(image), "-", "/x").stdout.split()[1], "0")
 
     @unittest.skipUnless(shutil.which("mkfs.xfs", path=os.environ["PATH"] + ":/usr/sbin"), "no mkfs.xfs")
     def test_a_real_filesystem_reads_as_large_as_its_image(self):
@@ -197,7 +230,7 @@ class CreateAndGrow(unittest.TestCase):
             made = self.script("Create the image", folder)(str(image), str(GIB))
             self.assertEqual((made.returncode, made.stderr), (0, ""))
             read = self.script("Read the image's size", folder)
-            self.assertEqual(read(str(image), "/dev/loop3", str(image)).stdout.split(), [str(GIB)] * 2)
+            self.assertEqual(read(str(image), "/dev/loop3", str(image)).stdout.split()[:2], [str(GIB)] * 2)
 
     def test_the_same_size_does_nothing(self):
         image = TB2 * 70 // 100 // GIB * GIB

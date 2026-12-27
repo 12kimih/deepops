@@ -10,13 +10,17 @@ _job_scratch_slurmd_older: >-
   mounted=$(systemctl show -P ActiveEnterTimestampMonotonic -- "$(systemd-escape -p --suffix=mount "$1")");
   began=$(systemctl show -P ExecMainStartTimestampMonotonic slurmd.service);
   if [ "${mounted:-0}" -gt "${began:-0}" ]; then echo older; else echo runs; fi
+# The image is mounted without trimming (X-fstrim.notrim, fstrim(8)): the loop device takes a
+# discard as holes in its file, and the weekly fstrim.timer gave the whole free space of
+# the image back to the root filesystem, whose filling up then failed the jobs' writes.
+# Rocky Linux 9's fstrim (2.37) does not know the option, and has its timer off.
 # On the host's own disks (roles/local_disk): their filesystem's mount, the one entry of
 # the job_scratch use, which a Warewulf node gets from its nodes.conf entry instead.
 _job_scratch_on_disks: "{{ local_disk_devices | length > 0 }}"
 _job_scratch_entry: >-
   {{ (local_disk_uses.job_scratch | local_disk_mounts)[0] if _job_scratch_on_disks
      else {'spec': job_scratch_file, 'file': slurm_job_private_base, 'vfstype': 'xfs',
-           'mntops': 'loop,noatime,nodev,nosuid,prjquota'} }}
+           'mntops': 'loop,noatime,nodev,nosuid,prjquota,X-fstrim.notrim'} }}
 # Its size for slurm.conf, read afresh on every fact gathering (cached facts are a day old).
 _job_scratch_fact: /etc/ansible/facts.d/job_scratch.fact
 
