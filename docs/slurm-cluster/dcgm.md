@@ -23,8 +23,10 @@ two things stand in an ordinary user's way.
 **Permission.** The driver keeps the counters to administrators
 (`ERR_NVGPUCTRPERM`), so that no program can infer from them what another one on the same
 GPU computes. `nvidia_driver_profiling_counters: true` ([`nvidia_driver`](../../roles/nvidia_driver))
-opens them to every user of the host, for the GPUs they can open. Off by default: turn it on
-only where each job holds whole GPUs.
+opens them to every user of the host, for the GPUs they can open. Off by default. Before
+you turn it on: each job must hold whole GPUs, since whoever shares one could watch the
+other by its counters (NVIDIA grants them for the host, never for one GPU); and a profiler
+still meets the exporter, below. The switch has not been tried on a GPU host yet.
 
 **The exporter.** "Due to current hardware limitations, collection of profiling metrics
 with DCGM will conflict with usage of other developer tools from NVIDIA such as Nsight
