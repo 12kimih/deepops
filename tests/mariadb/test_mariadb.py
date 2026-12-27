@@ -171,6 +171,32 @@ class Galera(unittest.TestCase):
         self.assertEqual(stop["throttle"], 1)
 
 
+class Secure(unittest.TestCase):
+    """What mariadb-secure-installation removes, of what the server says it holds."""
+
+    def close(self, *lines):
+        v = values(ROCKY, mariadb_open={"stdout_lines": list(lines)})
+        return render("{{ _mariadb_close_statements }}", v), render("{{ _mariadb_test_tables }}", v)
+
+    def test_all_the_vendor_s_rpm_leaves_goes(self):
+        done, kept = self.close("account\tlocalhost", "account\th1.example", "database\ttest", "right\ttest",
+                                "right\ttest\\\\_%")  # fmt: skip
+        self.assertEqual(kept, [])
+        self.assertEqual(done[:3], ["DROP USER IF EXISTS ''@'localhost'", "DROP USER IF EXISTS ''@'h1.example'",
+                                    "DROP DATABASE IF EXISTS test"])  # fmt: skip
+        self.assertIn(r"'test\\_%'", done[3], "a literal _ in the pattern, as the server keeps it")
+        self.assertEqual(done[4], "FLUSH PRIVILEGES")
+
+    def test_a_server_that_holds_none_is_left_alone(self):
+        self.assertEqual(self.close(), ([], []))
+
+    def test_a_test_database_somebody_filled_is_kept_and_closed(self):
+        done, kept = self.close("database\ttest", "table\tresults", "right\ttest")
+        self.assertEqual(kept, ["results"])
+        self.assertFalse(any("DROP DATABASE" in s for s in done), done)
+        self.assertEqual(done[-1], "FLUSH PRIVILEGES")
+
+
 class Upgrade(unittest.TestCase):
     def test_a_server_of_an_older_series_is_left_to_its_upgrade(self):
         """A package only the newer series has took five running servers with it (2026-12-25)."""

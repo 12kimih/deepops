@@ -47,3 +47,21 @@ _mariadb_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-upgrade.conf
 # says (mariadb-service-convert in its %post; empty where it sets nothing for mysqld_safe).
 _mariadb_rpm_dropin: /etc/systemd/system/mariadb.service.d/migrated-from-my.cnf-settings.conf
 mariadb_items: "{{ ['file:' ~ _mariadb_dropin, 'file:' ~ _mariadb_rpm_dropin] if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else [] }}"
+# What mariadb-secure-installation removes (tasks/secure.yml), one line each, the kind and
+# the name: an anonymous account by its host (PUBLIC's row is a role's, not one), the
+# database test, a table in it, and a right everybody has on test or on test_%.
+_mariadb_everybodys: Db IN ('test', 'test\\_%') AND User IN ('', 'PUBLIC')
+_mariadb_open_query: >-
+  SELECT 'account', Host FROM mysql.global_priv WHERE User = ''
+  UNION ALL SELECT 'database', SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'test'
+  UNION ALL SELECT 'table', TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'test'
+  UNION ALL SELECT 'right', Db FROM mysql.db WHERE {{ _mariadb_everybodys }}
+_mariadb_open: "{{ mariadb_open.stdout_lines | default([]) | map('split', '\t') | list }}"
+_mariadb_test_tables: "{{ _mariadb_open | selectattr(0, 'eq', 'table') | map(attribute=1) | list }}"
+_mariadb_close_statements: >-
+  {{ _mariadb_open | selectattr(0, 'eq', 'account') | map(attribute=1)
+     | map('regex_replace', '^', "DROP USER IF EXISTS ''@'") | map('regex_replace', '$', "'") | list
+     + (['DROP DATABASE IF EXISTS test'] if _mariadb_test_tables | length == 0
+        and _mariadb_open | selectattr(0, 'eq', 'database') | list | length > 0 else [])
+     + (['DELETE FROM mysql.db WHERE ' ~ _mariadb_everybodys, 'FLUSH PRIVILEGES']
+        if _mariadb_open | selectattr(0, 'eq', 'right') | list | length > 0 else []) }}

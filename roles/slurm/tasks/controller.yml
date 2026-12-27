@@ -95,6 +95,12 @@
     galera_keep_server: "{{ is_db_host }}"
   when: not slurm_db_galera | bool and slurm_galera_was.stat.exists | default(false)
 
+- name: Leave the database to its own accounts alone
+  ansible.builtin.include_role:
+    name: mariadb
+    tasks_from: secure
+  when: is_db_host and not slurm_db_preview_pending | bool
+
 # Which of the database's hosts runs the cluster's one-host services: the lease holder where
 # they keep it together, else the one host.
 - name: Pick the host of the cluster's one-host services

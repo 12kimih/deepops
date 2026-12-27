@@ -4,6 +4,7 @@
 # That role includes this one first, then writes its own settings and starts the server.
 #
 #   main       the repository and the packages; an installed server is never moved
+#   secure     the running server without its anonymous accounts and its test database
 #   upgrade    the installed server to mariadb_branch, backed up and stopped first
 #              (playbooks/slurm-cluster/mariadb-upgrade.yml)
 
