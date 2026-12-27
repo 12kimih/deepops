@@ -295,10 +295,19 @@ def _value(value):
     inner = text[1:-1] if len(text) > 1 and text.startswith('"') and text.endswith('"') else text
     bad = sorted({c for c in inner if c in '#\\"\n\r'})
     if bad:
-        raise Error(f"a Slurm value cannot hold {' '.join(repr(c) for c in bad)}: {text!r}")
+        raise Error(f"a Slurm value cannot hold {' '.join(repr(c) for c in bad)}")
     if any(c.isspace() for c in text) and inner == text:
         return f'"{text}"'
     return text
+
+
+def _pair(key, value):
+    """KEY=VALUE as Slurm reads it. A value refused is not shown: it may be a password
+    (StoragePass, whose '#' slurmdbd.conf(5) forbids by name)."""
+    try:
+        return f"{key}={_value(value)}"
+    except Error as e:
+        raise Error(f"{key}: {e}") from None
 
 
 def slurm_lines(settings, conf, part="global"):
@@ -308,9 +317,9 @@ def slurm_lines(settings, conf, part="global"):
     lines = []
     for key, value in settings.items():
         if table[key]["type"] == "array" and isinstance(value, (list, tuple)):
-            lines += [f"{key}={_value(v)}" for v in value]
+            lines += [_pair(key, v) for v in value]
         else:
-            lines.append(f"{key}={_value(value)}")
+            lines.append(_pair(key, value))
     return lines
 
 
@@ -320,8 +329,8 @@ def slurm_record(settings, conf, part):
     first = RECORDS[conf][part]
     if first not in settings:
         raise Error(f"{conf}: a {part} record needs {first}")
-    rest = [f"{k}={_value(v)}" for k, v in settings.items() if k != first]
-    return " ".join([f"{first}={_value(settings[first])}", *rest])
+    rest = [_pair(k, v) for k, v in settings.items() if k != first]
+    return " ".join([_pair(first, settings[first]), *rest])
 
 
 def _gres_counts(host):

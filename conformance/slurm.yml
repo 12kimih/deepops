@@ -158,6 +158,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5
         code: [plugins/filter/slurm_conf.py#def slurm_dbd_conf_problems, roles/slurm/tasks/controller.yml#Check slurmdbd.conf and slurm.conf say alike what they must]
         verdict: conforms
+      - id: storage-password
+        text: 'StoragePass: "The ''#'' character is not permitted in a password". No Slurm value with one is written, a # being a comment to its parser; the refusal names the setting and never shows the value.'
+        source: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5"
+        code: [plugins/filter/slurm_conf.py#def _pair, plugins/filter/slurm_conf.py#def _value]
+        verdict: conforms
       - id: gres-drain
         text: '"Drain a node before changing the count of records with File parameters ... Failure to do so will result in any job using those GRES being aborted" (gres.conf(5), and Gres in slurm.conf(5)). Such a change is refused until the operator accepts it.'
         source: https://slurm.schedmd.com/gres.conf.html
@@ -239,7 +244,7 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_cgroup_conf_defaults, roles/slurm/tasks/cgroup-hierarchy.yml#Check for the unified cgroup v2 hierarchy]
         verdict: conforms
       - id: adopt-selinux
-        text: '"SELinux may conflict with pam_slurm_adopt, but it is generally possible for them to work side by side"; the page gives an example "to show what is required to get this working but may require additional modification", for namespace plugins with more. Under the targeted policy of Enterprise Linux 9 sshd may not open slurmd''s configuration cache, write to and connect to a step''s socket in its spool, or read the job''s mount namespace: with deny on failure a user with a job there was refused, and with those permissions alone is adopted, one without a job refused still (observed: Rocky Linux 9.9, selinux-policy 38.1.86, enforcing, 2026-12-28).'
+        text: '"SELinux may conflict with pam_slurm_adopt, but it is generally possible for them to work side by side"; the page gives an example "to show what is required to get this working but may require additional modification", for namespace plugins with more. Under the targeted policy of Enterprise Linux 9 and 10 sshd may not open slurmd''s configuration cache, write to and connect to a step''s socket in its spool, or read the job''s mount namespace: with deny on failure a user with a job there was refused, and with those permissions alone is adopted, one without a job refused still (observed: Rocky Linux 9.9, selinux-policy 38.1.86, sshd_t, and 10.3, 42.1.27, sshd_session_t, both enforcing, 2026-12-28).'
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
         code: [roles/slurm/vars/main.yml#_slurm_sshd_policy, "roles/slurm/tasks/node-access.yml#Let sshd reach the jobs' steps past SELinux", roles/selinux_module/tasks/main.yml#Load the policy module]
         verdict: conforms

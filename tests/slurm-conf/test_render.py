@@ -178,6 +178,12 @@ class Values(unittest.TestCase):
             sc.slurm_lines({"MailProg": "/usr/bin/x y"}, "slurm.conf"), ['MailProg="/usr/bin/x y"']
         )
 
+    def test_a_refused_password_is_named_and_not_shown(self):
+        settings = sc.slurm_settings([{"StoragePass": "se#cret"}], "slurmdbd.conf")
+        with self.assertRaises(Exception) as refused:
+            sc.slurm_lines(settings, "slurmdbd.conf")
+        self.assertRegex(str(refused.exception), "^StoragePass: a Slurm value cannot hold '#'$")
+
 
 class Hardware(unittest.TestCase):
     def test_as_slurmd_reports_it_memory_in_whole_gib(self):
