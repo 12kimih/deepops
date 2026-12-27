@@ -219,11 +219,18 @@ For more information about our syslog forwarding functionality, please see the [
 
 The default container registry hostname is `registry.local`. To set another hostname (for example, one that is resolvable outside the cluster), set `container_registry_hostname: registry.example.com` in `config/group_vars/k8s_cluster.yml`.
 
-```bash
-ansible-playbook --tags container-registry playbooks/k8s-cluster/container-registry.yml
+It asks nobody to log in, so whoever reaches port 31500 of a node can push and overwrite the images others run. The playbook refuses to install it until the site accepts that for its network, in `config/group_vars/k8s_cluster.yml`:
+
+```yaml
+container_registry_allow_unauthenticated_push: true
 ```
 
-Its images are on a volume of the NFS provisioner's, and containerd on every node pulls them as `registry.local:31500/<image>` over plain HTTP. It asks nobody to log in: whoever reaches port 31500 of a node can pull, push and overwrite an image, so keep that port to the cluster's own network.
+```bash
+ansible-playbook --tags container-registry playbooks/k8s-cluster/container-registry.yml
+python3 scripts/validation/validate_k8s.py --registry <a node>:31500   # push, pull, run by a node, delete
+```
+
+Its images are on a volume of the NFS provisioner's, and containerd on every node pulls them as `registry.local:31500/<image>` over plain HTTP.
 
 ### Load Balancer and Ingress
 

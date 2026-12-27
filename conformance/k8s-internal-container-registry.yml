@@ -47,13 +47,9 @@ upstreams:
       - id: access
         text: '"Except for registries running on secure local networks, registries should always implement access restrictions", for which TLS comes first; the chart takes secrets.htpasswd and tlsSecretName.'
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md
-        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_node_port", docs/k8s-cluster/README.md]
-        verdict: deviates
-        reason: >-
-          The registry is for the cluster's own network, over plain HTTP without a login, and
-          the guide says who can push to it. The standalone registry refuses to take such
-          pushes unless the site allows it by name; whether this one should too is the owner's
-          to decide.
+        code: ["roles/k8s-internal-container-registry/tasks/main.yml#Refuse a registry anyone can push to", "roles/k8s-internal-container-registry/defaults/main.yml#container_registry_allow_unauthenticated_push", docs/k8s-cluster/README.md, tests/container-registry/test_push_guard.py]
+        expect: {container_registry_allow_unauthenticated_push: false}
+        verdict: conforms
     own_settings:
       container_registry_ingress_enabled: 'Whether the registry is reached through an ingress or its NodePort; the site''s choice.'
   - name: 'Registry chart on each operating system'

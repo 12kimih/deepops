@@ -1,4 +1,14 @@
 ---
+- name: Refuse a registry anyone can push to
+  ansible.builtin.assert:
+    that: container_registry_allow_unauthenticated_push | bool
+    fail_msg: >-
+      The registry takes pushes, and the role configures no authentication: anyone who
+      reaches port {{ container_registry_node_port }} of a node could push and overwrite the
+      images others run. Set container_registry_allow_unauthenticated_push: true to accept
+      unauthenticated pushes on a network you trust.
+    quiet: true
+
 - name: Install the in-cluster container registry
   ansible.builtin.include_role:
     name: helm_release

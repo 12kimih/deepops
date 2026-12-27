@@ -12,6 +12,12 @@ container_registry_namespace: "deepops-docker"
 # (roles/standalone_container_registry_defaults): one release of the registry for both kinds.
 # upstream: helm https://twuni.github.io/docker-registry.helm docker-registry
 container_registry_version: "3.0.0"
+# The role configures no authentication, so whoever reaches container_registry_node_port on a
+# node can push and overwrite the images others run ("Except for registries running on
+# secure local networks, registries should always implement access restrictions",
+# distribution's deploying.md). It is refused unless this is true, as the standalone
+# registry is (standalone_container_registry_allow_unauthenticated_push).
+container_registry_allow_unauthenticated_push: false
 container_registry_ingress_enabled: false
 # nginx's m is MiB; Kubernetes' Gi is GiB (its G would be 10^9 bytes).
 container_registry_ingress_size: 4096m

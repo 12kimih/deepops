@@ -14,6 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import role_tasks  # noqa: E402
 import unrecorded  # noqa: E402
 from ansible_yaml import role_defaults  # noqa: E402
 
@@ -69,6 +70,33 @@ class PushGuard(unittest.TestCase):
             role_defaults(ROLE.name)["standalone_container_registry_allow_unauthenticated_push"], False
         )
         self.assertIs(role_defaults(ROLE.name)["standalone_container_registry_cache_enable"], False)
+
+
+class ClusterRegistry(unittest.TestCase):
+    """roles/k8s-internal-container-registry, open to every host that reaches a node's port:
+    refused the same way, by a setting of the same kind."""
+
+    ROLE = "k8s-internal-container-registry"
+    SETTING = "container_registry_allow_unauthenticated_push"
+
+    def run_guard(self, **over):
+        defaults = role_defaults(self.ROLE)
+        variables = {name: defaults[name] for name in (self.SETTING, "container_registry_node_port")}
+        return role_tasks.run(f"roles/{self.ROLE}/tasks/main.yml", [GUARD], {**variables, **over})
+
+    def test_the_default_is_refused_with_what_to_set(self):
+        self.assertIs(role_defaults(self.ROLE)[self.SETTING], False)
+        code, out = self.run_guard()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(self.SETTING + ": true", " ".join(out.split()))
+
+    def test_one_the_site_accepts_passes(self):
+        code, out = self.run_guard(**{self.SETTING: True})
+        self.assertEqual(code, 0, out)
+
+    def test_nothing_is_installed_before_it(self):
+        first = yaml.safe_load((ROOT / "roles" / self.ROLE / "tasks/main.yml").read_text())[0]
+        self.assertEqual(first["name"], GUARD)
 
 
 if __name__ == "__main__":
