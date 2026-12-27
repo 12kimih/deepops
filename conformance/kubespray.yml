@@ -1,0 +1,92 @@
+---
+# Kubespray (submodules/kubespray, which playbooks/k8s-cluster.yml runs): Kubernetes itself,
+# its container runtime, network and etcd. Its pages on cloud providers, other operating
+# systems, other CNIs and CSI drivers, air-gapped sites, high availability and large
+# clusters were not read, nor the documents of what it installs (Kubernetes, containerd,
+# Calico, CoreDNS): it follows those itself.
+upstreams:
+  - name: Kubespray
+    pin: submodules/kubespray/galaxy.yml#version
+    scheme: semver
+    version: "2.32.0"
+    release_notes: https://github.com/kubernetes-sigs/kubespray/releases/tag/v2.32.0
+    documents:
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/README.md, title: "README (distributions, components, requirements)", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/getting_started/getting-started.md, title: Getting started, read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/ansible/ansible.md, title: "Ansible (installing, versions)", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operating_systems/rhel.md, title: "RHEL and Rocky Linux 10", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/CRI/containerd.md, title: containerd, read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/etcd.md, title: "etcd (deployment types)", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/nodes.md, title: Adding and replacing a node, read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/upgrades.md, title: "Upgrades (to Multiple upgrades)", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/hardening.md, title: Cluster hardening, read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/kernel-requirements.md, title: Kernel requirements, read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/port-requirements.md, title: "Port requirements (Kubernetes, Calico)", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/advanced/proxy.md, title: Environment proxy, read: 2026-12-28}
+      - {url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/, title: "kube-apiserver (service account flags)", read: 2026-12-28}
+    requirements:
+      - id: operating-systems
+        text: 'Ubuntu 24.04 and 26.04 and Rocky Linux 9 are supported, Rocky Linux 10 is "experimental"; every kernel of theirs is new enough (4.19). A bare guest of each reached a Ready node and running pods.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/README.md
+        code: ["roles/platforms/vars/main.yml#deepops_platforms", "docs/k8s-cluster/README.md"]
+        verdict: conforms
+      - id: ansible
+        text: 'Its own Ansible from its requirements.txt in a virtual environment (2.19), on Python 3.11 to 3.13.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/ansible/ansible.md
+        code: ["scripts/setup.sh", "playbooks/k8s-cluster.yml#Require the Ansible version Kubespray supports"]
+        verdict: conforms
+      - id: kernel-modules-extra
+        text: 'Rocky Linux 10''s cloud image "does not include kernel-modules-extra. Both Kube Proxy and CNI rely on this package".'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operating_systems/rhel.md
+        code: ["playbooks/k8s-cluster.yml#Install the kernel modules kube-proxy and the CNI use", "roles/deepops_paths/tasks/kernel_modules_extra.yml"]
+        verdict: conforms
+      - id: etcd
+        text: 'etcd as a systemd service (host) is the default; kubeadm''s "is experimental and is only available for new deployments", docker''s only with container_manager docker.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/etcd.md
+        code: ["playbooks/k8s-cluster.yml#Require an etcd that a running cluster can keep"]
+        verdict: conforms
+      - id: settings-in-the-inventory
+        text: 'Kubespray reads its settings from the inventory''s group_vars; upgrade-cluster.yml and remove-node.yml are run by themselves, so the deploy sets none of its own.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/upgrades.md
+        code: ["config.example/group_vars/k8s_cluster.yml", "playbooks/k8s-cluster.yml#Check that the settings of Kubespray and the GPU stack fit each other"]
+        verdict: conforms
+      - id: adding-nodes
+        text: 'Re-running cluster.yml adds nodes of every kind; scale.yml adds workers ("You can NOT use scale.yml" for a control-plane node), and a new control-plane node goes last in its group, the nginx-proxy pods restarted after it.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/nodes.md
+        code: ["docs/k8s-cluster/README.md"]
+        verdict: conforms
+      - id: upgrades
+        text: 'upgrade-cluster.yml drains node after node; one minor version, and one Kubespray release, at a time.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/upgrades.md
+        code: ["docs/deepops/update-deepops.md"]
+        verdict: conforms
+      - id: service-account-issuer
+        text: '"service-account-issuer must be an https URL", else the discovery of the issuer stays disabled; kubeadm''s own is https://kubernetes.default.svc.<cluster domain>, with its signing key.'
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+        code: ["config.example/group_vars/k8s_cluster.yml"]
+        verdict: conforms
+      - id: firewall
+        text: '"The firewalls are not managed ... in order to avoid any issue during deployment you should disable your firewall"; the port page lists what must be open between nodes. No playbook of the Kubernetes deploy sets one.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/README.md
+        code: ["playbooks/k8s-cluster.yml"]
+        verdict: conforms
+      - id: hardening
+        text: 'The hardening page''s settings (audit log, secrets encrypted at rest, restricted pods by default, TLS 1.2) make a cluster meet the CIS benchmark; none is on by default.'
+        source: https://github.com/kubernetes-sigs/kubespray/blob/v2.32.0/docs/operations/hardening.md
+        code: ["config.example/group_vars/k8s_cluster.yml"]
+        verdict: deviates
+        reason: >-
+          Kubespray leaves them to the site, and so does deepops: a restricted default for pods
+          stops the GPU jobs people bring, and encryption at rest needs its key kept. A site
+          sets them in config/group_vars/k8s_cluster.yml.
+    assumptions:
+      - id: config-toml
+        kind: config-path
+        text: Every run writes /etc/containerd/config.toml from its template, containerd_extra_args in it, and restarts containerd where it differs.
+        source: "observed: the toolkit's own form of the file written back and the imports kept, Rocky Linux 10.3, 2026-12-28"
+        code: ["config.example/group_vars/k8s_cluster.yml#containerd_extra_args"]
+      - id: role-names
+        kind: other
+        text: Its playbooks find a role by name on roles_path, where deepops' come first, so no role of deepops may have the name of one of its own.
+        source: "observed: its role download taken for deepops' own of that name, Ubuntu 24.04 and 26.04, 2026-12-28"
+        code: ["ansible.cfg"]

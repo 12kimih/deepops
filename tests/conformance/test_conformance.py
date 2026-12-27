@@ -110,6 +110,25 @@ DISTRO = """\
 """
 
 
+ENGINE = """\
+---
+upstreams:
+  - name: engine
+    pin: submodules/engine/meta.yml#version
+    scheme: semver
+    version: "2.1.0"
+    release_notes: https://example.org/engine/releases
+    documents:
+      - {url: https://example.org/engine/install, title: Install, read: 2026-12-01}
+    requirements:
+      - id: named
+        text: It is called engine.
+        source: https://example.org/engine/install
+        code: [submodules/engine/meta.yml#name]
+        verdict: conforms
+"""
+
+
 class Gate(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -537,7 +556,53 @@ class Gate(unittest.TestCase):
 
     def test_a_record_file_names_a_registry_component(self):
         self.write("conformance/nothing.yml", "---\nupstreams: []\n")
-        self.assertFails("nothing is no component of the registry and no role")
+        self.assertFails("nothing is no component of the registry, no role and no submodule")
+
+    def with_submodule(self, version="2.1.0", checked_out=True):
+        """A record of the submodule submodules/engine, whose own file names its release."""
+        self.write("conformance/engine.yml", ENGINE)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        link = "160000," + "1" * 40 + ",submodules/engine"
+        subprocess.run(["git", "update-index", "--add", "--cacheinfo", link], cwd=self.root, check=True)
+        (self.root / "submodules/engine").mkdir(parents=True)
+        if checked_out:
+            # A checkout of its own: what git add -A sees here is a commit of another repository.
+            self.write("submodules/engine/meta.yml", f"name: engine\nversion: {version}\n")
+            for argv in (
+                ["init", "-q"],
+                ["add", "-A"],
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"],
+            ):
+                subprocess.run(["git", *argv], cwd=self.root / "submodules/engine", check=True)
+
+    def test_a_submodule_is_a_component_and_holds_its_pin(self):
+        self.with_submodule()
+        self.assertEqual(self.problems(), [])
+
+    def test_a_submodule_that_moved_needs_its_record_refreshed(self):
+        self.with_submodule(version="2.2.0")
+        self.assertFails("engine")
+
+    def test_a_pin_or_an_anchor_the_submodule_lacks_is_named(self):
+        self.with_submodule()
+        self.edit(
+            "conformance/engine.yml", "[submodules/engine/meta.yml#name]", "[submodules/engine/gone.yml]"
+        )
+        self.assertFails("submodules/engine/gone.yml: no such file in the submodule")
+
+    def test_a_submodule_not_checked_out_is_said(self):
+        self.with_submodule(checked_out=False)
+        tree = conformance.Tree(self.root)
+        self.assertIn("not checked out", tree.missing("submodules/engine/meta.yml"))
+
+    def test_a_moved_submodule_touches_its_component(self):
+        self.with_submodule()
+        tree = conformance.Tree(self.root)
+        records = conformance.records(tree)["engine"]
+        self.assertEqual(
+            conformance.touched(tree, "engine", records, {"submodules/engine"}), "submodules/engine"
+        )
+        self.assertIsNone(conformance.touched(tree, "engine", records, {"submodules/other"}))
 
 
 class Versions(unittest.TestCase):

@@ -11,8 +11,9 @@ is updated.
 The records are in `conformance/`, one file per component of the registry
 (`deepops_component_registry` or `deepops_managed_roles` in
 `roles/deploy_defaults/vars/main.yml`; a role directory for pins outside a
-component, such as the validation images in `roles/deploy_defaults`). A file holds one
-record per upstream package the component installs.
+component, such as the validation images in `roles/deploy_defaults`; a submodule, such as
+`kubespray`, whose pin is the release its own files name). A file holds one record per
+upstream package the component installs.
 
 ```bash
 scripts/deepops/conformance.py check               # the gate
@@ -307,6 +308,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_gpu_plugin | NVIDIA device plugin on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | 5 requirements |  |
 | k8s_nfs_client | NFS provisioner on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
+| kubespray | Kubespray | `2.32.0` | 10 requirements |  |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 23 requirements |  |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 20 requirements |  |
 | lmod | Lmod | `9.5.1` | 22 requirements |  |

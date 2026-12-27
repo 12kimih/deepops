@@ -74,7 +74,7 @@ import platforms  # noqa: E402
 import plugin_modules  # noqa: E402
 import upstream  # noqa: E402
 import yaml_load  # noqa: E402
-from repo_files import tracked  # noqa: E402
+from repo_files import submodules, tracked  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDS = "conformance"
@@ -159,14 +159,31 @@ def derive(url, old, new):
 
 
 class Tree:
-    """The tracked files of a checkout, parsed once."""
+    """The tracked files of a checkout, parsed once, and what its submodules hold: files of
+    another repository's, there only where the submodule is checked out."""
 
     def __init__(self, root=ROOT):
         self.root = Path(root)
         self.files = {p.relative_to(self.root).as_posix() for p in tracked(root=self.root)}
         self.dirs = {str(Path(f).parent) for f in self.files}
         self.dirs |= {"/".join(d.split("/")[:i]) for d in list(self.dirs) for i in range(1, d.count("/") + 1)}
+        self.submodules = {p.relative_to(self.root).as_posix() for p in submodules(root=self.root)}
         self._text, self._parsed = {}, {}
+
+    def submodule(self, rel):
+        """The submodule REL is in, or is; None for the checkout's own."""
+        return next((s for s in self.submodules if rel == s or rel.startswith(s + "/")), None)
+
+    def missing(self, rel):
+        """None when REL is a file of the checkout or of a submodule of it, else why not."""
+        home = self.submodule(rel)
+        if home is None:
+            return None if rel in self.files else f"{rel}: no such tracked file"
+        if (self.root / rel).is_file():
+            return None
+        if not any((self.root / home).iterdir() if (self.root / home).is_dir() else ()):
+            return f"{home} is not checked out (git submodule update --init)"
+        return f"{rel}: no such file in the submodule"
 
     def text(self, rel):
         if rel not in self._text:
@@ -213,8 +230,8 @@ def resolve(tree, anchor):
     is a key at any depth or a task's, handler's or play's name; elsewhere it is text the
     file holds."""
     path, _, name = str(anchor).partition("#")
-    if path not in tree.files and path.rstrip("/") not in tree.dirs:
-        return f"{path}: no such tracked file"
+    if path.rstrip("/") not in tree.dirs and tree.missing(path):
+        return tree.missing(path)
     if not name:
         return None
     if path.endswith((".yml", ".yaml")):
@@ -239,8 +256,8 @@ def known_platforms(tree, record):
 def pin_value(tree, record):
     """The version the record's pin says now (a list of platforms for scheme distro)."""
     path, _, key = record["pin"].partition("#")
-    if path not in tree.files:
-        raise ValueError(f"pin {record['pin']}: no such tracked file")
+    if tree.missing(path):
+        raise ValueError(f"pin {record['pin']}: {tree.missing(path)}")
     if record.get("scheme") == "distro" and record["pin"] == PLATFORMS:
         return platforms.ported(tree.top(path).get(key) or {}, record.get("roles") or [])
     if record.get("scheme") == "distro":
@@ -527,7 +544,8 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
     if not r.get("release_notes"):
         bad("needs release_notes (the changelog or release notes URL)")
     roles = r.get("roles") or []
-    if not roles:
+    # A submodule is run as it is: what judges it is its settings, in the anchors.
+    if not roles and not tree.submodule(str(r.get("pin", "")).partition("#")[0]):
         bad("needs roles (the roles whose code it judges)")
     for role in roles:
         if f"roles/{role}" not in tree.dirs:
@@ -655,7 +673,8 @@ def touched(tree, comp, rs, changed):
     files = {f"{RECORDS}/{comp}.yml"}
     prefixes = tuple(f"roles/{role}/" for r in rs for role in r.get("roles") or [])
     for r in rs:
-        files.add(str(r.get("pin", "")).partition("#")[0])
+        pin = str(r.get("pin", "")).partition("#")[0]
+        files |= {pin, tree.submodule(pin) or pin}  # a submodule moves as one entry
         for item in (r.get("requirements") or []) + (r.get("assumptions") or []):
             files |= {str(a).partition("#")[0] for a in item.get("code") or []}
     return next((f for f in sorted(changed) if f in files or f.startswith(prefixes)), None)
@@ -798,8 +817,11 @@ def check(root=ROOT, today=None, changed=None, configs=None, old=None):
         return [str(e)], notes, warnings, summary
     reg, managed = registry(root)
     for comp, rs in recs.items():
-        if comp not in reg and comp not in managed and f"roles/{comp}" not in tree.dirs:
-            problems.append(f"{RECORDS}/{comp}.yml: {comp} is no component of the registry and no role")
+        known = comp in reg or comp in managed or f"roles/{comp}" in tree.dirs
+        if not known and comp not in {Path(s).name for s in tree.submodules}:
+            problems.append(
+                f"{RECORDS}/{comp}.yml: {comp} is no component of the registry, no role and no submodule"
+            )
         names = [r.get("name") for r in rs]
         for n in {n for n in names if names.count(n) > 1}:
             problems.append(f"{RECORDS}/{comp}.yml: {n} twice")
