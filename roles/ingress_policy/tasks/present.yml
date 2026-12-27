@@ -235,8 +235,7 @@
         written: "{{ ingress_policy_metrics_units is changed }}"
         daemon_reload: due
 
-# ufw's rules (the former ufw-enable.yml) would still drop what this table lets in: it is
-# turned off and removed.
+# ufw's rules would still drop what this table lets in: it is turned off and removed.
 - name: Look for another firewall's service
   installed:
     services: [ufw.service, firewalld.service]

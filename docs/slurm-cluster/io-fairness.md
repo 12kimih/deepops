@@ -99,13 +99,12 @@ which a job is never cancelled. The rule's steps count how long that held within
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
 
-- No DM comes before the cancel (no notice ahead of a measure; it
-  went at `slurm_usage_report_io_minutes` held until then). Held
+- No DM comes before the cancel (no notice ahead of a measure). Held
   `slurm_usage_report_io_minutes` (15) or more, a person is named with their share in
   the day message's hourly line, and `usage io` warns them, with their sources
   (`io_report.parts`); a disk busy `slurm_usage_report_io_busy` (0.9) or more with
   nobody holding it is said there without a name. Nothing goes to the administrators'
-  channel (decision 12).
+  channel.
 - `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
   are cancelled, the largest first until what is left of their share is under the
   level, and only jobs that are a material part of it (`io_report.targets`,
@@ -200,10 +199,9 @@ the cancels due now would tell, cancelling nothing, with
 Why by person and added up (2026-12-04): judged one job at a time, a person at 57 % of
 the disk over several jobs (the largest 37 %) passed a 40 % level, and a clock that
 began again whenever the clients were fast for 15 minutes never reached two hours in an
-afternoon of stalls that came and went. Judged per node, as before 2026-12-01, the
-notice missed one person's jobs reading 1.1 GB/s from five nodes (each node under the
-share) and a login scanning small files at 5 MB/s with most of the disk's I/Os; and it
-told the users of a hot node's top three jobs however little theirs was.
+afternoon of stalls that came and went. Judged per node, a rule misses one person's jobs
+reading 1.1 GB/s from five nodes (each node under the share) and a login scanning small
+files at 5 MB/s with most of the disk's I/Os.
 
 To choose the levels, replay them over what Prometheus kept: count, per person, the
 5-minute samples where the 15-minute mean of `user_mount:disk_share:ratio5m` is at the

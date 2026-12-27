@@ -1,8 +1,8 @@
 ---
 # dns_resolver -- a caching resolver (unbound) on each host, on loopback only, that
 # every process on the host uses (through systemd-resolved, or by the /etc/resolv.conf
-# NetworkManager writes), and that answers NXDOMAIN
-# for services which publish a port from inside the cluster to the internet. With
+# NetworkManager writes), and that blocks the names of
+# services which publish a port from inside the cluster to the internet. With
 # roles/egress_policy users may send DNS to it alone, so the block holds. See
 # docs/slurm-cluster/egress-policy.md.
 
@@ -18,8 +18,8 @@ dns_resolver_upstreams: []
 # DNSSEC records, which makes every signed name fail.
 dns_resolver_dnssec: true
 
-# Names answered NXDOMAIN, with every name below them: tunnel and expose services
-# (an agent's control connection and the public URLs it hands out). The tailscale
+# Names blocked, with every name below them (dns_resolver_block_action): tunnel and expose
+# services (an agent's control connection and the public URLs it hands out). The tailscale
 # control plane is not here: the administrators' tailscaled needs it, and users cannot
 # run a tunnel through it without a tailscaled of their own, which the metrics report.
 dns_resolver_blocked_domains:

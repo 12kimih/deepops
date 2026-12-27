@@ -114,8 +114,7 @@ Two nftables tables, one per direction, each its own component: `roles/ingress_p
 trusted interfaces and each host's open ports reach it, and a person's own sockets
 (srun's among them) only the inventory's hosts; `roles/egress_policy`
 (`slurm_enable_egress_policy`) limits what users may reach outside the cluster. The
-ingress policy replaced the former `ufw-enable.yml` and removes ufw when it takes
-over. See [Egress policy](../slurm-cluster/egress-policy.md).
+ingress policy removes ufw when it takes over. See [Egress policy](../slurm-cluster/egress-policy.md).
 
 A table that goes missing while its unit still reads active (a `flush ruleset`, an `nft
 delete table`) fires `HostFirewallTableMissing`, for these, the NAT gateway's and the port

@@ -35,8 +35,7 @@ Slurm's metrics come from slurmctld itself (`MetricsType=metrics/openmetrics`): 
 scrapes its `/metrics/<set>` endpoints for each set in `prometheus_slurmctld_metrics`
 (jobs, nodes, partitions, scheduler). The metric names are Slurm's own; the tests check
 every name the Slurm dashboard reads against the pinned release's
-(`tests/cluster-tools/slurm-names.json`, from `scripts/deepops/slurm_names.py`). The Go
-exporter deepops used before is retired: a deploy removes it from every host.
+(`tests/cluster-tools/slurm-names.json`, from `scripts/deepops/slurm_names.py`).
 
 `ipmi-exporter` reads the BMC in-band (hosts with `/dev/ipmi0`) and provides whole-system power draw
 (`ipmi_dcmi_power_consumption_watts`), PSU, fan and temperature sensors. The GPU dashboard
@@ -224,7 +223,7 @@ The Slurm scheduler dashboard provides the following information about running j
 
 ![Grafana Slurm Dashboard](../img/slurm_monitoring_grafana06.png)
 
-The GPU allocation dashboard comes from `roles/slurm_metrics`: a timer on the controller writes
+The GPU allocation dashboard comes from `roles/slurm_metrics`: a timer on the monitoring host writes
 `slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id}` (1 per GPU a job
 holds) and `slurm_gpu_configured{node,gpu_type}`, and `slurm_gpu_nvml_order{node}` (1 where
 Slurm's GPU indexes are NVML's, so each names the GPU DCGM measures) every `slurm_metrics_interval` as a node_exporter text file. The
@@ -241,11 +240,12 @@ stops updating, which also pauses both alerts.
 Whose process holds such a GPU comes from `roles/host_evidence`
 (`host_evidence_gpu_process_bytes{device,user,process,owner}`: nvidia-smi's compute processes
 whose cgroup is no job's, by Slurm's device): `GpuBusyWithoutJob` names them in its
-evidence, and `GpuProcessOutsideJob` tells the person by DM (`user_rule`, below) while
-their process holds a GPU in no job for 15 minutes; a system account's
+evidence, the node ends a person's after a minute and `GpuProcessEnded` tells them by DM
+(`user_rule`, below), and `GpuProcessOutsideJob` fires for one that still holds a GPU in no
+job after 15 minutes; a system account's
 (`owner="system"`: a diagnostic, a display server) are no person's. Where GPUs are
 used outside jobs (`cluster_end_gpu_processes` off, `host_evidence_gpu_outside_jobs_allowed`)
-neither alert fires: each person's processes are listed and none is ended, and
+none of these alerts fires: each person's processes are listed and none is ended, and
 `user_device:outside_gpu_util_ratio:max` keeps each GPU a person uses outside Slurm with its
 utilisation and type (`host_evidence_gpu_type{device,gpu_type}`: the Type of the node's
 gres.conf line whose File names the card's minor), for the usage reports.
@@ -279,7 +279,7 @@ For more information on creating custom dashboards and the available GPU metrics
 
 ## Prometheus
 
-In order to make ad-hoc queries Prometheus can be used. Visit Prometheus at http://\<slurm-metric ip\>:\<`prometheus_port`\>/graph and select one or more metrics in the drop down. Metrics can be visualized using the Graph button, or the text output can be shown by selecting the Console button. Advanced queries can be constructed using the Prometheus syntax. After constructing a query click the execute button and inspect the results.
+In order to make ad-hoc queries Prometheus can be used. Visit Prometheus at http://\<slurm-metric ip\>:\<`prometheus_port`\>/query and enter an expression (the field completes metric names). After constructing a query click the Execute button and inspect the results: as text on the Table tab, drawn on the Graph tab.
 
 ![Prometheus Query](../img/slurm_monitoring_prometheus01.png)
 
@@ -376,11 +376,12 @@ They run the same pinned containers as on Ubuntu. What differs is the host's:
 
 ## Alertmanager
 
-Prometheus evaluates the alert rules in `roles/prometheus/files/rules/`, grouped by area:
+Prometheus evaluates the alert rules in `roles/prometheus/files/rules/`, a file for each area:
 targets (a host is down only when none of its exporters answer; one silent exporter is
 an exporter alert), host (disk, inodes, memory, clock, failed or unresponsive systemd,
 ECC, RAID, NIC errors), GPU (XID, missing GPUs, row remapping, temperature, PCIe replays),
-power (PSU, BMC sensors, and chassis intrusion as a warning, since it is a latched event cleared in the BMC) and the monitoring stack itself. Add site rules with
+power (PSU, BMC sensors, and chassis intrusion as a warning, since it is a latched event cleared in the BMC), Slurm, the monitoring stack itself and one for each component with
+alerts of its own; the [alert reference](alerts.md) lists them all. Add site rules with
 `prometheus_extra_rule_files`. Check rule state at http://\<slurm-metric ip\>:9090/alerts.
 The alert-rules test files in `tests/monitoring/` (one per evaluation interval) unit-test the rules with `promtool test rules`.
 
@@ -486,11 +487,12 @@ threads waited on, by their kernel stacks
 a waiting journal's stack and its holders' also go to the unit's journal, `journalctl -u host-evidence`).
 `HostEvidenceStale` and `HostEvidenceNeverReported` warn when it stops.
 
-Slurm's accounting has its own two (`rules/slurm.yml`, group `slurm-accounting`): `SlurmAccountingQueued`
+Slurm's accounting has alerts of its own (`rules/slurm.yml`, group `slurm-accounting`): `SlurmAccountingQueued`
 when slurmctld's queue to slurmdbd (`slurm_slurmdbd_queue_size`, on slurmctld's metrics
-endpoint) stays above zero for ten minutes, whatever the cause, and
+endpoint) stays above zero for ten minutes, whatever the cause,
 `SlurmAccountingDatabaseDown` when the database's unit beside a running slurmdbd is not
-active. A removed package's purge once stopped that database for three hours unseen
+active, and `SlurmAccountingUndeclared` when the accounting has a QoS or an account the
+site's configuration does not. A removed package's purge once stopped that database for three hours unseen
 (`roles/host_baseline` now holds every removal and purge to the units the host keeps
 up, `library/unit_guard`, and purges a removed package only where its postrm is proven to
 stay within its own, `library/purge_plan`: others stay removed but not purged, reported).
@@ -558,15 +560,19 @@ the administrators see it:
 
 | Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
-| `ContainerRemoved` (computing nodes) | `container-outside-slurm` | forbidden: stopped and removed after a minute (`cluster_remove_containers`) | DM, once | Slack, at the same time |
+| `ContainerRemoved` (computing nodes) | `container-outside-slurm` | forbidden: stopped and removed after a minute (`cluster_remove_containers`) | DM, once | the notices' record (class user) |
 | `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not removed (report, or the removal failed) | `usage` only | Slack, and the notices' record |
-| `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
+| `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | the notices' record (class user) |
 | `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, once | Slack, at the same time |
-| `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | Slack, at the same time |
+| `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | the notices' record (class user) |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record; `GpuBusyWithoutJob`, once the card is busy with no job holding it |
-| `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
+| `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | the notices' record (class user) |
 | `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
+| `LoginLeftoverEnded` (login nodes) | `login-leftovers` | forbidden: ended past its kind's time (`login_leftovers_<kind>_mode`, [login leftovers](login-leftovers.md)) | DM, once | the notices' record (class user) |
+| `LoginLeftoverProcess` (login nodes) | `login-leftovers` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
+| `LoginLoadEnded` (login nodes) | `login-load` | forbidden: ended past its kind's time (`login_load_<kind>_mode`, [login load](login-load.md)) | DM, once | the notices' record (class user) |
+| `LoginLoadProcess` (login nodes) | `login-load` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
 | `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
@@ -961,12 +967,10 @@ its units and script go once the bill's own timer runs.
 monitoring host that reports GPU usage to the status channel every hour
 (`slurm_usage_report_schedule`). The status channel is a public record that names people
 as text and never mentions anyone; a person is told only by DM. A
-record and a DM alike state facts only and end with no line naming a command or a page
-(the "내 현황: `usage ...`" line was the same
-in each and read by no one): where a person stands is the bot's Home tab and `usage`,
+record and a DM alike state facts only and end with no line naming a command or a page:
+where a person stands is the bot's Home tab and `usage`,
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
-header takes plain text only, so the link is there). `cluster-bot restyle` takes the
-line from the earlier messages. Each
+header takes plain text only, so the link is there). Each
 day has one message ("Daily GPU usage 2026-12-26"; every status message's title says its
 period and its resource, `cluster_tools.cards.status_title`: `Daily storage usage`, `Weekly GPU
 usage`, `Monthly GPU usage`; the status and administrators' channels are in English,
@@ -1007,8 +1011,7 @@ said apart), one part, "Top users" (`usage_report.hours_part`: the first
 `cards.top()` people, a row for each GPU type and a column for each QoS, both in the one order every list has
 them in, [below](#the-order-of-every-list)), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
-as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too. A QoS the site no longer has is shown as `earlier`, with the hours its jobs held
+as a unit). A QoS the site no longer has is shown as `earlier`, with the hours its jobs held
 (`usage_report.of_site`), and a cluster without a QoS shows no QoS column.
 Every status message's top list has the one title "Top users"
 (`cards.TOP_TITLE`): the list names people, and the message's own title says what is
@@ -1070,9 +1073,9 @@ Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_
 none, or no bot token; the published policy page is the notice) no person gets a DM,
 and the cancels come as on every cluster. The
 channels are switches of their own: with a bot token and `slack_channels.status` the
-hourly, weekly and daily reports are posted all the same, naming people as text, and the
-administrators' channel gets what it gets. With neither, only the two runs that act
-are installed.
+hourly, daily, weekly and monthly reports are posted all the same, naming people as text, and the
+administrators' channel gets what it gets. With neither, only the runs that act
+are installed (idle GPUs, the I/O rule, the filesystem rule, the alerts that name a person).
 
 The administrators keep one record of what people are told, the same on every cluster
 (`slack_dm_log_channel`, `roles/slack_defaults`; empty keeps none): one message a day,
@@ -1096,15 +1099,15 @@ did; `usage actions` shows the same with the command that says where they stand.
 learn what they keep doing wrong where they work, whether or not a notice reached them.
 It is no delivery either: no measure waits for it.
 
-The two DMs (the notice, the cancel done)
-share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
-have been idle by the rule's own clock, the highest utilisation any of them reached in
-the rule's window and, while the cancel is on, the time it goes if that lasts; then the
+The DM of a job leaving its GPUs idle (`usage_report.idle_text`) says how many jobs were
+cancelled; each with
+how many of its GPUs were idle and how long by the rule's own clock, which ones, and the
+highest utilisation any of them reached in the rule's window; then the
 criteria in the settings' figures. The words are the tool's, as every other rule's: a
 site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("Weekly GPU
-usage", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
+usage", its period in the header, "2026-12-21 ~ 2026-12-27"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
 for the minute), then "Top users" (a row for each GPU type a person held, a column for each
 QoS) and "GPU hours by type and QoS" (each GPU type's hours by the jobs' QoS, with the share left
 idle and its three largest users) as every GPU status message shows them, as plain

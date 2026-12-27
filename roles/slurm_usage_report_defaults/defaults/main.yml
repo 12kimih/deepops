@@ -25,8 +25,9 @@ slurm_usage_report_idle_util_threshold: 5
 # and the person is named in the day message's hourly line and warned in `usage io`;
 # no DM comes before the cancel.
 slurm_usage_report_io_share: 0.4
-# One node's few writes pass the slow mark now and then with the disk as it always is;
-# a person who holds the disk slows most nodes (scripts/deepops/nfs_stalls.py replays it).
+# How many clients must be slow at once. Raise it where one node's few writes pass the slow
+# mark now and then with the disk as it always is: a person who holds the disk slows most
+# nodes (scripts/deepops/nfs_stalls.py --nodes replays it).
 slurm_usage_report_io_slow_nodes: 1
 # What a person's share is measured on: estimate, each node's NFS traffic split among
 # its jobs by their system calls (a part of a node shared with other people counts

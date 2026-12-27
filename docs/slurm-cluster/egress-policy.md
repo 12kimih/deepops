@@ -26,7 +26,7 @@ Outbound, for a **user** (a uid in `egress_policy_restricted_uids`, by default
 | anywhere else, TCP 80 and 443 (`egress_policy_unlimited_tcp_ports`) | everything |
 | anywhere else, TCP 25 (`egress_policy_denied_tcp_ports`) | rejected at once (ICMP administratively prohibited) and logged with the uid |
 | anywhere else, every other TCP port (SSH on 22 or any other) | new connections through a token bucket per user and destination address (30 at once, then 20 a minute), and a node-wide one (on `[slurm-login]` hosts 1200, then 600 a minute; elsewhere 120, then 60) |
-| anywhere else, UDP and ICMP | UDP 123 (NTP), ICMP echo (ping); not UDP 443 (QUIC); anything else rejected at once and logged with the uid |
+| anywhere else, UDP and ICMP | UDP 123 (NTP), 3478 and 41641 (Tailscale's; `egress_policy_allowed_udp_ports`), ICMP echo (ping); not UDP 443 (QUIC); anything else rejected at once and logged with the uid |
 
 Not limited: root and system accounts (below 1000), systemd's DynamicUser range and
 `nobody` (60001-65535, which containerized services such as Prometheus run as),
@@ -57,8 +57,8 @@ be told from web traffic by port: the resolver below closes it by name.
 
 `roles/dns_resolver` runs unbound on 127.0.0.1 on every host, forwarding to the site's
 resolvers (`dns_resolver_upstreams`; without them it resolves from the root servers).
-Before switching the host over the role checks that unbound resolves and answers
-NXDOMAIN for a blocked name, then points whoever names the host's resolver at it, read
+Before switching the host over the role checks that unbound resolves and answers a
+blocked name as it should (below), then points whoever names the host's resolver at it, read
 from the host (a hand-written `/etc/resolv.conf`, which would go past both, is refused):
 
 - **systemd-resolved (Ubuntu)** forwards every name to it alone (`DNS=127.0.0.1` with
@@ -133,7 +133,7 @@ once with "No route to host"; `journalctl -k --grep egress-policy` shows the uid
 Slurm and pyxis do not use ssh, and Ansible passes its own control options on the
 command line, so neither is affected.
 
-### Inbound: roles/ingress_policy (replaces ufw-enable.yml)
+### Inbound: roles/ingress_policy
 
 A second table, `inet ingress_policy`, owned by `roles/ingress_policy` and switched on
 by `slurm_enable_ingress_policy`, drops new inbound connections except loopback,
@@ -142,9 +142,8 @@ replies, ICMP, DHCP, the cluster's networks (`cluster_networks`),
 `_udp_ports` (per host: the SSH port and the web gateway's on a login node). It is its own
 component, so a host can filter inbound without the egress limits and the other way
 round; both tables are loaded the same way (`roles/nft_table`: their own unit,
-replaced in one transaction). The former `ufw-enable.yml` playbook did this with ufw;
-turning it on turns ufw off and removes it, so one tool owns the host's inbound filtering (on Ubuntu
-24.04 ufw is itself iptables over nftables, and a packet dropped by any table is
+replaced in one transaction). Turning it on turns ufw off and removes it, so one tool owns
+the host's inbound filtering (on Ubuntu 24.04 ufw is itself iptables over nftables, and a packet dropped by any table is
 dropped). The Docker bridge is not let in: the monitoring containers and the registry
 use host networking.
 
@@ -325,6 +324,7 @@ its user; then set `egress_policy_mode: reject`.
 | `EgressConnectionsRejected` | new outbound connections hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
 | `EgressConnectionsUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-connections`); the alert stays on the dashboards (`class: user`) |
 | `EgressPolicyMetricsStale` | the metrics are over 15 minutes old |
+| `EgressPolicyMetricsNeverReported` | the collector's unit is on the host and it has not written its metrics within 15 minutes |
 
 The table itself gone missing is `HostFirewallTableMissing`, the same alert for every
 table deepops loads (docs/misc/firewall.md).
@@ -338,11 +338,14 @@ its table is loaded with (`egress_policy_connection_user_limit{per}`, `egress_po
 `egress_policy_connection_rate` and `egress_policy_connection_burst`), so the DM and the person's `usage` row state it in
 figures.
 
-All five are `severity: warning`: Alertmanager posts them to the Slack channel without
-the mention that critical alerts carry, so they never page; `EgressConnectionsUserRejected`
-(`class: user`) goes to no channel, the administrators' is `EgressConnectionsRejected`
-(`tests/monitoring-smoke` checks the routing). `EgressTunnelEnded`, `EgressTunnelTried` and `EgressTunnelRunning` also tell the person they name, by DM (its `user_rule` label;
-docs/slurm-cluster/slurm-monitor.md), with what was done: tunnel programs are forbidden, and
+All are `severity: warning`: Alertmanager posts them to the Slack channel without
+the mention that critical alerts carry, so they never page; `EgressTunnelEnded` and
+`EgressConnectionsUserRejected` (`class: user`) go to no channel: the administrators read
+them in the notices' record, and `EgressConnectionsRejected` is their own of the latter
+(`tests/monitoring-smoke` checks the routing). `EgressTunnelEnded`, `EgressTunnelTried` and
+`EgressConnectionsUserRejected` also tell the person they name, by DM (the `user_rule` label;
+docs/slurm-cluster/slurm-monitor.md), with what was done; the person of `EgressTunnelRunning`
+sees it in `usage` alone. Tunnel programs are forbidden, and
 `cluster_tools.egress_metrics` ends each it finds within the minute (`cluster_end_tunnels`;
 nobody is exempt), SIGTERM first and SIGKILL 10 seconds later.
 `EgressListenerExposed` is the administrators' alone: the ingress policy keeps every
@@ -441,7 +444,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `dns_resolver_state` | `present` | present runs the resolver; absent puts the OS's own setup back; kept does nothing. A deploy sets it from deepops_components (slurm_enable_dns_resolver). |
 | `dns_resolver_upstreams` | `[]` | The site's resolvers unbound forwards every query to (IP addresses). Empty: unbound resolves from the root servers itself, which needs outbound DNS to anywhere. |
 | `dns_resolver_dnssec` | `true` | Validate DNSSEC (unbound's default on Ubuntu). Turn off only when the upstreams strip DNSSEC records, which makes every signed name fail. |
-| `dns_resolver_blocked_domains` | `[ngrok.io, ngrok.com, ngrok.app, ngrok.dev, ngrok-free.app, ngrok-free.dev, ngrok-agent.com, trycloudflare.com, cfargotunnel.com, argotunnel.com, devtunnels.ms, tunnels.api.visualstudio.com, loca.lt, localtunnel.me, localhost.run, lhr.life, serveo.net, serveousercontent.com, bore.pub, pinggy.io, pinggy.link, pinggy.online, zrok.io, playit.gg, localxpose.io, loclx.io, tunnelmole.com, tunnelmole.net, telebit.cloud]` | Names answered NXDOMAIN, with every name below them: tunnel and expose services (an agent's control connection and the public URLs it hands out). The tailscale control plane is not here: the administrators' tailscaled needs it, and users cannot run a tunnel through it without a tailscaled of their own, which the metrics report. |
+| `dns_resolver_blocked_domains` | `[ngrok.io, ngrok.com, ngrok.app, ngrok.dev, ngrok-free.app, ngrok-free.dev, ngrok-agent.com, trycloudflare.com, cfargotunnel.com, argotunnel.com, devtunnels.ms, tunnels.api.visualstudio.com, loca.lt, localtunnel.me, localhost.run, lhr.life, serveo.net, serveousercontent.com, bore.pub, pinggy.io, pinggy.link, pinggy.online, zrok.io, playit.gg, localxpose.io, loclx.io, tunnelmole.com, tunnelmole.net, telebit.cloud]` | Names blocked, with every name below them (dns_resolver_block_action): tunnel and expose services (an agent's control connection and the public URLs it hands out). The tailscale control plane is not here: the administrators' tailscaled needs it, and users cannot run a tunnel through it without a tailscaled of their own, which the metrics report. |
 | `dns_resolver_blocked_domains_site` | `[]` | More names the site blocks, added to the list above. |
 | `dns_resolver_doh_domains` | `[use-application-dns.net, dns.google, dns.google.com, cloudflare-dns.com, one.one.one.one, dns.quad9.net, doh.opendns.com, dns.adguard-dns.com, doh.cleanbrowsing.org, dns.nextdns.io, doh.mullvad.net]` | DNS over HTTPS, answered NXDOMAIN: a program that brings its own resolver would get past the list above. Clients go back to the host's resolver; use-application-dns.net is the name Firefox asks to learn that a network wants that (https://support.mozilla.org/kb/canary-domain-use-application-dnsnet). Their addresses: egress_policy_dns_addresses. |
 | `dns_resolver_block_action` | `"{{ 'inform' if egress_policy_mode == 'audit'\n   else 'redirect' if (deepops_components \| default({})).get('egress_policy') == 'present' else 'always_nxdomain' }}"` | What unbound does with a blocked name (unbound.conf(5), local-zone types): redirect answers egress_policy_sinkhole, where the egress policy rejects and counts who connects; always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so audit blocks nothing here either: inform while it is audit, else redirect where the egress policy runs and always_nxdomain where it does not. |

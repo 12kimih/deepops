@@ -3,8 +3,8 @@
 # table, inet ingress_policy, owned by this role alone; what users may reach outside is
 # roles/egress_policy's table). Loopback, replies, ICMP, DHCP, the cluster's networks
 # (cluster_networks, roles/network_defaults), the trusted interfaces and the open ports
-# below are let in; every other new connection is dropped. It takes over from ufw (the
-# former ufw-enable.yml), which it stops and removes, so one tool owns the host's
+# below are let in; every other new connection is dropped. It takes over from ufw,
+# which it stops and removes, so one tool owns the host's
 # inbound filtering. Ports published by Docker (-p) are forwarded, not delivered to the
 # host, and are not filtered here (bind them to an address). See
 # docs/slurm-cluster/egress-policy.md.

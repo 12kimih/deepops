@@ -208,7 +208,7 @@ Slack's message metadata and is found in the channel's history, not only through
 in its state file (`cluster_tools.slack.keep`): a lost or older state never posts a
 second copy, and copies already there are deleted with their replies, the recorded one
 (else the newest) kept. The channel guides' bookmarks are found the same way, by the
-app that added them, and the docs notices by their own metadata (above), the newest
+app that added them, and the docs notices by their own metadata (below), the newest
 pinned and any other pin of the bot's taken off. No Slack
 token is ever on those hosts: the bot reads them over the `bans` service. Invite the bot
 to the admin channel so it can pin the list.
@@ -433,7 +433,7 @@ lists the bot's account in `/etc/localusers` (`roles/slurm`, `cluster_bot_access
 | Service | Offered by | Command | Requests |
 |---|---|---|---|
 | `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP, ban IP... |
-| `shared-data` | `roles/shared_space` (while there is a bot) | `shared-data <config> serve` | the shared data requests' downloads and cleanup |
+| `shared-data` | `roles/shared_space` (while there is a bot) | `cluster-shared-data <config> serve` | the shared data requests' downloads and cleanup |
 | `disk-increase` | `roles/disk_quota` (on `cluster_disk_increase.host`, while there is a bot) | `disk-quota <config> serve` | the temporary larger disk limits: the list, a request, giving one back |
 | `scratch-cleanup` | `roles/scratch_space` (while the usage report runs on another host) | `scratch-space-purge <config> serve` | `removed`: the record of the cleanup's last run, for the DM after it |
 
@@ -635,7 +635,7 @@ A cluster that tells nobody needs steps 1, 5 and 6 alone, with the `channels` ma
    `cd ~/deepops && uv run ansible-vault encrypt_string --stdin-name slack_app_token`
    (paste the token, then Ctrl-D) and put the result in the group_vars file that holds
    `slack_bot_token`.
-4. For account requests, the GitHub App (below): `cluster_bot_github_repo`,
+4. For account requests, [the GitHub App](#the-github-app-for-account-requests): `cluster_bot_github_repo`,
    `cluster_bot_github_app_id`, `cluster_bot_github_installation_id`, and its private key
    vaulted as `cluster_bot_github_app_key`
    (`uv run ansible-vault encrypt_string --stdin-name cluster_bot_github_app_key < key.pem`).
