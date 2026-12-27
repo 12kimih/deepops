@@ -81,12 +81,10 @@ upstreams:
         code: [roles/sshd/templates/10-deepops.conf.j2]
         verdict: conforms
       - id: hosts-equiv
-        text: /etc/hosts.equiv is checked before /etc/ssh/shosts.equiv and is not managed; a matching line there would admit an excluded service account before the -user lines are read.
+        text: sshd checks /etc/hosts.equiv before /etc/ssh/shosts.equiv, and a host that matches there is accepted at once, so a -user line in shosts.equiv is never reached. Where host-based logins are on, a hosts.equiv with any entry is removed and its entries are named; one that names nobody stays.
         source: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/auth-rhosts.c
-        code: [roles/sshd/templates/shosts.equiv.j2]
-        verdict: open
-        finding: identity SSH-2
-        until: 2027-01-05
+        code: [roles/sshd/tasks/hostbased.yml#Remove rsh's list of trusted hosts, roles/sshd/vars/main.yml#sshd_rsh_equiv]
+        verdict: conforms
       - id: accept-env
         text: 'The drop-in accepts COLORTERM and NO_COLOR as Debian does since 1:10.0p1-1 ("Add COLORTERM NO_COLOR to SendEnv and AcceptEnv", changelog.Debian): 26.04''s sshd_config has them, 24.04''s only LANG and LC_*. "Multiple environment variables may be separated by whitespace or spread across multiple AcceptEnv directives", so on 26.04 the line only repeats the package''s.'
         source: "file:/usr/share/doc/openssh-server/README.Debian"
@@ -268,12 +266,10 @@ upstreams:
         code: [roles/sshd/defaults/main.yml#sshd_hostbased_exclude_users, roles/sshd/templates/shosts.equiv.j2]
         verdict: conforms
       - id: el-hosts-equiv
-        text: /etc/hosts.equiv is checked before /etc/ssh/shosts.equiv and is not managed; a matching line there would admit an excluded service account before the -user lines are read (as on Ubuntu, identity SSH-2).
+        text: sshd checks /etc/hosts.equiv before /etc/ssh/shosts.equiv, unchanged in 9.9p1, and a host that matches there is accepted at once. Where host-based logins are on, a hosts.equiv with any entry is removed and its entries are named; no package of Rocky Linux ships one.
         source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth-rhosts.c"
-        code: [roles/sshd/templates/shosts.equiv.j2]
-        verdict: open
-        finding: identity SSH-2
-        until: 2027-01-05
+        code: [roles/sshd/tasks/hostbased.yml#Remove rsh's list of trusted hosts, roles/sshd/vars/main.yml#sshd_rsh_equiv]
+        verdict: conforms
       - id: el-nfs-homes
         text: 'Key-based logins with home directories on NFS need the use_nfs_home_dirs SELinux boolean (Securing networks 1.3: "setsebool -P use_nfs_home_dirs 1").'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"

@@ -16,6 +16,16 @@
         shell: /bin/bash
       loop: [tester, svc]
 
+    # sshd reads it before shosts.equiv: left as it is, the service account would be let in.
+    - name: Leave rsh's list naming the host for every account
+      ansible.builtin.copy:
+        dest: /etc/hosts.equiv
+        mode: "0644"
+        content: |
+          # left by an older setup
+          {{ ansible_facts.default_ipv4.address }}
+          {{ ansible_facts.hostname }}
+
     - name: Leave the login script that made every user a key
       ansible.builtin.copy:
         dest: /etc/profile.d/ssh-key.sh

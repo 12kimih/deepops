@@ -92,6 +92,30 @@
         group: root
         mode: "0644"
 
+    # sshd reads /etc/hosts.equiv (rsh's list) before shosts.equiv, and a host that matches
+    # there is let in at once, for the excluded accounts too: a -user line of ours is
+    # never reached (auth-rhosts.c, auth_rhosts2: "If not logging in as superuser, try
+    # /etc/hosts.equiv and shosts.equiv"). The members are the one list, so a file with
+    # any entry goes; one without (comments, a link to /dev/null) admits nobody and stays.
+    - name: Read rsh's list of trusted hosts, which sshd reads first
+      ansible.builtin.slurp:
+        src: "{{ sshd_rsh_equiv }}"
+      register: sshd_rsh_equiv_found
+      failed_when: false
+
+    - name: Say whom rsh's list let in
+      ansible.builtin.debug:
+        msg: >-
+          {{ sshd_rsh_equiv }} let hosts in past {{ sshd_hostbased_equiv }} and is removed:
+          {{ _sshd_rsh_equiv_entries | join('; ') }}
+      when: _sshd_rsh_equiv_entries | length > 0
+
+    - name: Remove rsh's list of trusted hosts
+      ansible.builtin.file:
+        path: "{{ sshd_rsh_equiv }}"
+        state: absent
+      when: _sshd_rsh_equiv_entries | length > 0
+
     - name: Write the members sshd trusts
       ansible.builtin.template:
         src: shosts.equiv.j2

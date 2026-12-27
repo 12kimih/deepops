@@ -111,6 +111,12 @@ sshd_hostbased_client_file: /etc/ssh/ssh_config.d/20-hostbased.conf
 # host-based logins (sshd(8) shosts.equiv): the paths both read by default.
 sshd_hostbased_known_hosts: /etc/ssh/ssh_known_hosts
 sshd_hostbased_equiv: /etc/ssh/shosts.equiv
+# rsh's own list, which sshd reads before shosts.equiv, and its entries as found
+# (tasks/hostbased.yml).
+sshd_rsh_equiv: /etc/hosts.equiv
+_sshd_rsh_equiv_entries: >-
+  {{ ((sshd_rsh_equiv_found | default({})).content | default('') | b64decode).splitlines()
+     | map('trim') | reject('match', '^(#|$)') | list }}
 sshd_hostbased_kinds: [ed25519, ecdsa, rsa]
 # The last-resort accounts' keys: one file per account, root's (sshd_door_users,
 # sshd_door_keys), kept on every host whose roster has such an account and a key.

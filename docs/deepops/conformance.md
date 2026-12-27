@@ -368,8 +368,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
-| sshd | OpenSSH server | `ubuntu-24.04, ubuntu-26.04` | 13 requirements | `hosts-equiv` (identity SSH-2, 2027-01-05 other) |
-| sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 24 requirements | `el-hosts-equiv` (identity SSH-2, 2026-12-31 user) |
+| sshd | OpenSSH server | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
+| sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 24 requirements |  |
 | sssd_client | SSSD | `ubuntu-24.04, ubuntu-26.04` | 16 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
