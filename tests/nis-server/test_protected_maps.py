@@ -48,6 +48,21 @@ class ProtectedMaps(unittest.TestCase):
         self.assertFalse(accepted([OPEN, shadow("port")]))
         self.assertFalse(accepted([OPEN]))
 
+    def test_an_ipv6_network_is_refused_while_a_map_is_protected(self):
+        """Over IPv6 ypserv applies no access rule: the hashes would go to anyone there."""
+        task = "Refuse an IPv6 network while a map is protected by an access rule"
+        four = ["255.0.0.0 127.0.0.0", "10.0.0.0/8"]
+        for nets, maps, passes in (
+            (four, ["shadow.byname"], True),
+            ([*four, "2001:db8::/32"], ["shadow.byname"], False),
+            ([*four, "host ::1"], ["shadow.byname"], False),
+            ([*four, "2001:db8::/32"], [], True),
+        ):
+            with self.subTest(nets=nets, maps=maps):
+                given = {"nis_server_securenets": nets, "nis_server_ypserv_protected_maps": maps}
+                code, out = role_tasks.run(FILE, [task], given)
+                self.assertEqual(code == 0, passes, out)
+
 
 if __name__ == "__main__":
     unittest.main()

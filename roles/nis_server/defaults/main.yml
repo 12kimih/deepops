@@ -17,7 +17,8 @@ nis_server_state: present
 # /etc/ypserv.securenets: which client networks may query this server, as "NETMASK NETWORK" lines: localhost and the IPv4 sources the
 # cluster trusts (cluster_trusted_sources, roles/network_defaults; a host address as
 # 255.255.255.255), or the RFC1918 private ranges while cluster_networks is empty (a
-# wide-open server is a security risk).
+# wide-open server is a security risk). IPv4 alone: over IPv6 ypserv applies none of the
+# access rules below, and the role refuses such a network.
 nis_server_securenets: >-
   {{ ['255.0.0.0 127.0.0.0'] + (cluster_trusted_sources | networks_netmask if cluster_networks | length > 0
      else ['255.0.0.0 10.0.0.0', '255.240.0.0 172.16.0.0', '255.255.0.0 192.168.0.0']) }}

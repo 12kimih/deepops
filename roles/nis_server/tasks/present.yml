@@ -47,6 +47,18 @@
     group: root
     mode: "0644"
 
+# ypserv judges a request over IPv6 by securenets alone: its access rules "are ignored for
+# IPv6" (ypserv.conf(5)), so a protected map would go to any caller there.
+- name: Refuse an IPv6 network while a map is protected by an access rule
+  ansible.builtin.assert:
+    that: nis_server_securenets | select('search', ':') | list | length == 0
+    fail_msg: >-
+      nis_server_securenets lets in {{ nis_server_securenets | select('search', ':') | join(', ') }}:
+      over IPv6 ypserv applies no access rule, and {{ nis_server_ypserv_protected_maps | join(', ') }}
+      (the password hashes) would be served to any unprivileged caller. Name IPv4 networks alone.
+    quiet: true
+  when: nis_server_ypserv_protected_maps | length > 0
+
 # Restrict which client networks may query this server (security).
 - name: Configure NIS securenets
   ansible.builtin.copy:
