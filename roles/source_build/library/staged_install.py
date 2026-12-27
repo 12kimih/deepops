@@ -93,14 +93,16 @@ def remove_empty_dirs(root, dirs):
     return removed
 
 
-def copy_into_place(root, stage, files, dirs):
-    """Copy the stage over ROOT, creating the directories it needs; returns those it made."""
+def copy_into_place(root, stage, files, dirs, relabel):
+    """Copy the stage over ROOT, creating the directories it needs; returns those it made.
+    RELABEL gives a path the SELinux label its place has: the copies bring the stage's."""
     made = set()
     for d in sorted(dirs, key=len):
         target = at(root, d)
         if not os.path.isdir(target):
             os.mkdir(target)
             shutil.copystat(stage + d, target)  # its mode; a directory already there keeps its own
+            relabel(target)
             made.add(d)
     for path in sorted(files):
         source, target = stage + path, at(root, path)
@@ -114,6 +116,7 @@ def copy_into_place(root, stage, files, dirs):
         else:
             shutil.copy2(source, tmp)
         os.replace(tmp, target)
+        relabel(target)
     return made
 
 
@@ -157,7 +160,9 @@ def main():
     if module.check_mode:
         module.exit_json(changed=True, installed=len(new_files), removed=sorted(gone_files), diff=diff)
     try:
-        made = copy_into_place(root, stage, new_files, new_dirs)
+        made = copy_into_place(
+            root, stage, new_files, new_dirs, lambda path: module.set_default_selinux_context(path, False)
+        )
     except (OSError, RuntimeError) as err:
         module.fail_json(msg=f"staged_install: {err}")
     removed = remove_files(root, gone_files)

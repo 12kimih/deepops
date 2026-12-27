@@ -38,7 +38,8 @@ class StagedInstall(unittest.TestCase):
     def install(self, stage):
         files, dirs = mod.staged(stage)
         old_files, old_dirs = mod.manifest_paths(self.manifest)
-        made = mod.copy_into_place(str(self.host), stage, files, dirs)
+        self.labelled = []
+        made = mod.copy_into_place(str(self.host), stage, files, dirs, self.labelled.append)
         mod.remove_files(str(self.host), old_files - files)
         mod.remove_empty_dirs(str(self.host), old_dirs - dirs)
         with open(self.manifest, "w") as f:
@@ -66,6 +67,14 @@ class StagedInstall(unittest.TestCase):
         os.symlink("9", Path(stage) / "opt/apps/lmod/lmod")
         self.install(stage)
         self.assertEqual(os.readlink(self.host / "opt/apps/lmod/lmod"), "9")
+
+    def test_what_it_places_gets_the_label_of_its_place(self):
+        """The copies brought the stage's SELinux label (var_t): mandb was denied each of the
+        thousand man pages of Open MPI, and each denial analysed (Rocky Linux 10, 2026-12-28)."""
+        self.install(self.stage("1", {"/usr/local/bin/tool": "1", "/usr/local/share/man/man1/tool.1": "m"}))
+        host = str(self.host)
+        self.assertEqual(sorted(self.labelled), [f"{host}/usr/local/{p}" for p in (
+            "bin/tool", "share", "share/man", "share/man/man1", "share/man/man1/tool.1")])  # fmt: skip
 
     def test_a_file_a_package_or_another_install_owns_is_refused(self):
         # Overwritten and listed, it went with this install's removal or next version.
