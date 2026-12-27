@@ -854,7 +854,7 @@ class TaskRules(unittest.TestCase):
             "{%- set mb = hostvars[node]['ansible_facts']['ansible_local']['job_scratch'] -%}",
             "{% set facts = hostvars[node].ansible_facts | default({}) %}",
             "hostvars | dict2items | selectattr('value.ansible_facts.interfaces', 'defined')",
-            "registry | component_hosts(groups, exporter.component, removals, hostvars)",
+            "registry | component_hosts(groups, exporter.component, hostvars)",
             "{{ hostvars[node] | slurm_node_settings(node) }}",
             "hostvars | slurm_threads_per_core(nodes)",
         ):
@@ -863,7 +863,7 @@ class TaskRules(unittest.TestCase):
             "hostvars[inventory_hostname].ansible_facts",
             "hostvars['localhost'].ansible_facts.distribution",
             "hostvars[host]['ansible_host']",
-            "registry | component_hosts(groups, 'x', removals, _prometheus_hardware)",
+            "registry | component_hosts(groups, 'x', _prometheus_hardware)",
             "peer_read_output[host]['interfaces']",
         ):
             self.assertFalse(OTHER_HOST_FACTS.search(good), good)

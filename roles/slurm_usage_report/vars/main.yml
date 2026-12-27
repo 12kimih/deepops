@@ -100,9 +100,9 @@ _slurm_usage_report_known_hosts: "{{ _slurm_usage_report_client.key | dirname }}
 # The hosts that refuse new SSH sessions past the rate (roles/ssh_rate), of whichever kind
 # of cluster: the report tells the people refused there.
 _slurm_usage_report_ssh_rate_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals, clusters=slurm_clusters) }}
+  {{ deepops_component_registry | component_hosts(groups, 'ssh_rate', clusters=slurm_clusters) }}
 _slurm_usage_report_cleanups: >-
-  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters) }}
+  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', clusters=slurm_clusters) }}
 _slurm_usage_report_scratch_hosts: "{{ _slurm_usage_report_cleanups if _slurm_usage_report_tells | bool else [] }}"
 _slurm_usage_report_scratch_away: "{{ _slurm_usage_report_scratch_hosts | reject('eq', inventory_hostname) | list }}"
 _slurm_usage_report_scratch_where: >-

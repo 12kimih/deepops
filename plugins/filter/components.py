@@ -376,11 +376,12 @@ def _bearing_on(registry, component):
     return found | {other for name in found for other in (registry[name] or {}).get("not_with") or []}
 
 
-def component_hosts(registry, groups, component, removals=(), facts=None, unknown="absent", clusters=None):
-    """The machines where COMPONENT is installed (present, or kept: an explicit-removal
-    component a rule stopped wanting stays installed), in inventory order: never a node
+def component_hosts(registry, groups, component, facts=None, unknown="absent", clusters=None):
+    """The machines where a rule wants COMPONENT (present), in inventory order: never a node
     image, whose nodes are the hosts. What another
     host serves or watches follows the same map: Prometheus scrapes each exporter there.
+    One a rule does not want may still be there, left alone (kept: removal is explicit), or
+    never have been: only the host's own record says which (roles/component_record).
     A component with hardware: needs FACTS, {host: its ansible_local} as this run read
     them from each host (roles/peer_read: never another host's hostvars, which hold only
     what a run limited with -l, or the fact cache, happened to keep). A host whose
@@ -394,7 +395,6 @@ def component_hosts(registry, groups, component, removals=(), facts=None, unknow
     of 31 hosts took 0.3 s a mention: a task that named Alertmanager's service took 14 s,
     whatever it did (2026-12-26)."""
     hosts = machines(groups, *groups)
-    installed = ("present", "kept")
     hardware = "hardware" in (registry.get(component) or {})
     if hardware and facts is None:
         from ansible.errors import AnsibleFilterError
@@ -416,14 +416,14 @@ def component_hosts(registry, groups, component, removals=(), facts=None, unknow
             return own
         return every_kind if unknown == "present" else {}
 
-    _refuse_problems(registry, removals)
+    _refuse_problems(registry, ())
     if component not in registry:
         return []
     wanted = _wanted(registry, _bearing_on(registry, component), groups, clusters)
     return [
         h
         for h in hosts
-        if _state(registry, component, _present(registry, wanted, h, local(h)), removals, ()) in installed
+        if _state(registry, component, _present(registry, wanted, h, local(h)), (), ()) == "present"
     ]
 
 

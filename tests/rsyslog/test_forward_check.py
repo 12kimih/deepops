@@ -84,7 +84,7 @@ class TheServerIsFound(unittest.TestCase):
     def test_the_default_is_where_the_log_server_runs(self):
         default = load("roles/rsyslog_client/defaults/main.yml")["rsyslog_client_tcp_host"]
         self.assertIn(
-            "component_hosts(groups, 'rsyslog_server', deepops_component_removals, clusters=slurm_clusters) | first",
+            "component_hosts(groups, 'rsyslog_server', clusters=slurm_clusters) | first",
             default,
         )
 

@@ -86,7 +86,7 @@ slack_manager_token: ""
 # The hosts that keep the apps (roles/slack_apps, its token and the apps' files), one at a
 # time in failover order, and where.
 slack_apps_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'slack_apps', deepops_component_removals, clusters=slurm_clusters) }}
+  {{ deepops_component_registry | component_hosts(groups, 'slack_apps', clusters=slurm_clusters) }}
 slack_apps_command: /usr/local/sbin/slack-apps
 slack_apps_dir: /etc/slack-apps
 slack_apps_config: "{{ slack_apps_dir }}/config.json"
@@ -112,7 +112,7 @@ cluster_bot_user: cluster-bot
 #           token alone (docs/slurm-cluster/cluster-bot.md, Whom it answers)
 cluster_bot_serves: "{{ 'people' if cluster_notify_medium == 'slack' else 'nobody' }}"
 cluster_bot_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals, clusters=slurm_clusters)
+  {{ deepops_component_registry | component_hosts(groups, 'cluster_bot', clusters=slurm_clusters)
      | failover_order(groups) }}
 cluster_bot_host: "{{ cluster_bot_hosts[:1] | join }}"
 cluster_bot_key: "{{ system_accounts[cluster_bot_user].home }}/.ssh/id_ed25519"

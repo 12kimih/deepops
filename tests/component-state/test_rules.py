@@ -576,6 +576,20 @@ class Desired(unittest.TestCase):
         self.assertEqual(hosts(self.REG, self.GROUPS, "dep"), hosts(self.REG, self.GROUPS, "top"))
         self.assertEqual(hosts(self.REG, self.GROUPS, "cli"), ["n1", "k1"], "inventory order, either deploy")
 
+    def test_a_component_no_rule_wants_is_on_no_host_another_may_ask(self):
+        """Left alone (removal: explicit) says that a deploy takes nothing away, not that something
+        is there: a cluster bot asked for the bans of a server without fail2ban, and the playbook
+        it named changed nothing (2026-12-28)."""
+        reg = {
+            "bans": {
+                "rules": [{"switch": False, "group": "g"}, {"switch": True, "group": "h"}],
+                "removal": "explicit",
+            }
+        }
+        groups = {"all": ["a", "b"], "g": ["a"], "h": ["b"]}
+        self.assertEqual(components.components_desired(reg, groups, "a"), {"bans": "kept"})
+        self.assertEqual(components.component_hosts(reg, groups, "bans"), ["b"])
+
     def test_component_hosts_is_the_map_of_each_host(self):
         """component_hosts works out only the rules that bear on its component, for every
         host at once; the answer is what the whole map of each host says of it."""
@@ -607,12 +621,12 @@ class Desired(unittest.TestCase):
             removals = [n for n in names if reg[n].get("removal") and rng.random() < 0.5]
             facts = {h: {k: rng.choice([v, {}]) for k, v in kinds.items()} for h in groups["all"]}
             for name in names:
-                hosts = components.component_hosts(reg, groups, name, removals, facts)
+                hosts = components.component_hosts(reg, groups, name, facts)
                 own = facts if "hardware" in reg[name] else {}
                 self.assertEqual(
                     hosts,
                     [h for h in groups["all"]
-                     if components.components_desired(reg, groups, h, removals, own.get(h))[name] in ("present", "kept")],
+                     if components.components_desired(reg, groups, h, removals, own.get(h))[name] == "present"],
                     (name, reg),
                 )  # fmt: skip
 
@@ -683,17 +697,17 @@ class Desired(unittest.TestCase):
         # knew of it).
         known = {h: {"infiniband": {"present": False}, "bmc": {"present": False}, "gpus": {}, **f}
                  for h, f in facts.items()}  # fmt: skip
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), known), ["n1"])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), known), ["n1"])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), {}), [])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), facts), [])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), {}, "present"), ["n1"])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), {"n1": known["n1"]}, "present"),
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", known), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", known), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", {}), [])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", facts), [])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", {}, "present"), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", {"n1": known["n1"]}, "present"),
                          ["n1", "k1"])  # fmt: skip
         with self.assertRaisesRegex(Exception, "facts read from them"):
             components.component_hosts(reg, self.GROUPS, "gpu")
         with self.assertRaisesRegex(Exception, "absent or present"):
-            components.component_hosts(reg, self.GROUPS, "gpu", (), {}, "kept")
+            components.component_hosts(reg, self.GROUPS, "gpu", {}, "kept")
         self.assertTrue(components.check({"x": {"rules": [], "hardware": "tpu"}}))
         self.assertTrue(components.check({"x": {"rules": [], "idle_without": "tpu"}}))
         self.assertTrue(components.check({"x": {"rules": [], "hardware": "gpus", "idle_without": "gpus"}}))
@@ -702,7 +716,7 @@ class Desired(unittest.TestCase):
         self.assertEqual(REGISTRY["dcgm_exporter"].get("hardware"), "gpus")
         self.assertEqual(REGISTRY["ipmi_exporter"].get("hardware"), "bmc")
         template = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
-        self.assertIn("deepops_component_removals, _prometheus_hardware, clusters=slurm_clusters)", template)
+        self.assertIn("exporter.component, _prometheus_hardware, clusters=slurm_clusters)", template)
         self.assertNotIn("hostvars", template)
         desired = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
             "deepops_components"

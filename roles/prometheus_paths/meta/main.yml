@@ -1,5 +1,5 @@
 ---
-# Reads deepops_component_registry, deepops_component_removals of deploy_defaults, which
+# Reads deepops_component_registry of deploy_defaults, which
 # the role that uses this one names (docs/deepops/ansible.md, What a task costs the
 # controller).
 dependencies:

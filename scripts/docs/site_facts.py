@@ -662,11 +662,11 @@ def rules_active(config):
     env.filters["enforcement_mode"] = _filter("enforcement").enforcement_mode
 
     # Whether any host has it: which Slurm cluster's first host (clusters) does not matter.
-    def component_hosts(_registry, _groups, component, removals=(), clusters=None):
+    def component_hosts(_registry, _groups, component, clusters=None):
         rules = registry[component].get("rules") or []
         switches = [rule.get("switch", True) for rule in rules if groups_[rule["group"]]]
         on = any(to_bool(env.from_string(str(s)).render(current)) for s in switches)
-        return [""] if on and component not in (removals or ()) else []
+        return [""] if on else []
 
     env.filters["component_hosts"] = component_hosts
     hosts = {h: host_settings(config, h) for h in _hosts(config)}
