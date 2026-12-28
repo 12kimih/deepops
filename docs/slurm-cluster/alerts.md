@@ -3150,7 +3150,7 @@ Evidence: New sessions in the window, Warned at, Refused at, Window.
 
 **SSH login counts missing.** {host} has not reported its SSH login counts for 10 minutes (severity `warning`)
 
-Effect: Too many logins are still refused, but nobody can see whose.
+Effect: The limit needs the same files: without them it refuses nobody.
 
 To do: On the host, `journalctl -u ssh-rate-metrics` says why and `systemctl status ssh-rate-metrics.timer` whether it runs.
 

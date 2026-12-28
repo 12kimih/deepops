@@ -26,7 +26,7 @@ use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
-use ct_site::people::is_service_here;
+use ct_site::people::{Services, is_service_here};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::time::{self, OtherDay};
 use ct_sys::{accounts, files, output};
@@ -184,6 +184,9 @@ fn session(config: &Config, login: &str, now: f64) -> Result<u8, Failure> {
 /// Each person's new sessions within the window and, while blocked, until when: the count and
 /// the times only, never an address or a session's details.
 fn metrics(config: &Config, now: f64) -> Result<u8, Failure> {
+    // The decision on a login stands on them too, and without them lets everybody in: a run that
+    // cannot read them is no success.
+    Services::of_host()?;
     let mut values = BTreeMap::new();
     let mut put = |name: &str, user: Option<&str>, value: i64| {
         let labels: Vec<(&str, &str)> = user.map(|user| ("user", user)).into_iter().collect();

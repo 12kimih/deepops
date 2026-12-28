@@ -38,7 +38,7 @@ import pwd
 import sys
 import time
 
-from .accounts import is_service
+from .accounts import is_service, service_uids
 from . import dates
 from .config import ConfigError, require
 from .exits import CANNOT_RUN, UNKNOWN
@@ -274,7 +274,10 @@ def session(cfg, login, now):
 
 def metrics(cfg, now):
     """Each person's new sessions within the window and, while blocked, when it ends:
-    the count and the time only, never an address or a session's details."""
+    the count and the time only, never an address or a session's details. A run that cannot say
+    who is a person says nothing: the decision on a login stands on the same site facts, and
+    without them lets everybody in (SshRateMetricsStale is what tells of it)."""
+    service_uids()
     window = cfg["window_minutes"] * MINUTE
     values = {
         key("ssh_rate_warn_sessions"): cfg["warn_sessions"],

@@ -55,7 +55,7 @@ groups:
         annotations:
           title: "SSH login counts missing"
           summary: "{{ $labels.host }} has not reported its SSH login counts for 10 minutes"
-          description: "Too many logins are still refused, but nobody can see whose."
+          description: "The limit needs the same files: without them it refuses nobody."
           action: >-
             On the host, `journalctl -u ssh-rate-metrics` says why and `systemctl
             status ssh-rate-metrics.timer` whether it runs.

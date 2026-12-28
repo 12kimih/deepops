@@ -211,6 +211,10 @@ def cases():
         run("metrics: everybody", "metrics", files=several),
         run("metrics: everybody, nobody refused", "metrics", files=several, config={"mode": "warn"}),
         run("metrics: nobody yet", "metrics"),
+        run("metrics: no site facts", "metrics", files=several, env={"CLUSTER_TOOLS_SITE": "{dir}/none.json"}),
+        run("metrics: broken site facts", "metrics", files=several, env={"CLUSTER_TOOLS_SITE": "{dir}/passwd"}),
+        run("metrics: site facts of an older role", "metrics", files={**several, "site.json": "{}"}),
+        run("metrics: site facts without a list", "metrics", files={**several, "site.json": '{"service_uids": 5}'}),
         run("metrics: nobody left", "metrics", files={"state/old": text(opened(5000))}),
         run("metrics: no memory of blocks", "metrics", files=several, config={"repeat_hours": 0, "block_factor": 1}),
         run("metrics: a directory among them", "metrics", files={**several, "state/dir/x": ""}),
@@ -243,6 +247,7 @@ def unlisted(at):
 
 
 BREAKS = [
+    ("ssh_rate", "    service_uids()\n", ""),
     ("ssh_rate", "if not taken(self.fd, WAIT):", "if False:"),
     ("ssh_rate", "WAIT = 5\n", "WAIT = 4\n"),
     ("ssh_rate", 'if "/" in login or login.startswith("."):\n        return 0\n    return account', "return account"),

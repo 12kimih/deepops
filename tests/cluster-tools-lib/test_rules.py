@@ -24,6 +24,7 @@ from cluster_tools import (  # noqa: E402
     usage_report,
     user_quota,
 )
+import site_facts  # noqa: E402
 from tool_config import rules_file  # noqa: E402
 
 DOCS = "https://docs.example.org"
@@ -34,6 +35,7 @@ _site = mock.patch("cluster_tools.site.info", return_value={})
 
 def setUpModule():
     _site.start()
+    site_facts.given(service_uids=[])
 
 
 def tearDownModule():

@@ -83,7 +83,10 @@ A timer (`ssh-rate-metrics`, every minute) publishes each person's count and any
 refusal (`ssh_rate_new_sessions`, `ssh_rate_blocked_until_seconds`, and
 `ssh_rate_block_repeats`, its place among the repeats; the count and the
 time only, never an address) with the thresholds, which the alerts, the notices and
-the rule all read. `SshRateMetricsStale` fires when they stop coming in.
+the rule all read. `SshRateMetricsStale` fires when they stop coming in, and that is not only
+a gap in a chart: the timer asks for all that the decision stands on, the configuration and
+the site facts (`/etc/cluster-tools/cluster.json`, which accounts are a service's), and a
+decision that cannot run lets everybody in.
 
 ## Lifting a block
 

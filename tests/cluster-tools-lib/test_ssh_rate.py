@@ -15,7 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from cluster_tools import prom, ssh_rate  # noqa: E402
+from cluster_tools import config, prom, site, ssh_rate  # noqa: E402
 import site_facts  # noqa: E402
 
 NOW = 1_800_000_000
@@ -261,6 +261,13 @@ class Pam(unittest.TestCase):
                 (state / "kim").write_bytes(text)
                 self.assertEqual(self.login("kim"), 0)
                 self.assertEqual(json.loads((state / "kim").read_text())["sessions"], [NOW])
+
+    def test_the_metrics_are_no_success_where_the_decision_cannot_run(self):
+        """Without the site facts every login goes in, and the metrics said all was well."""
+        with mock.patch.object(site, "PATH", "/nonexistent/cluster.json"):
+            for ask in (lambda: self.login("kim"), lambda: ssh_rate.metrics(self.cfg, NOW)):
+                self.assertRaises(config.ConfigError, ask)
+        self.assertFalse(Path(self.cfg["textfile"]).exists())
 
     def test_what_it_cannot_do_is_one_line(self):
         self.cfg["mode"] = "stop"

@@ -109,7 +109,7 @@ tests:
             exp_annotations:
               title: "SSH login counts missing"
               summary: "m has not reported its SSH login counts for 10 minutes"
-              description: "Too many logins are still refused, but nobody can see whose."
+              description: "The limit needs the same files: without them it refuses nobody."
               action: "On the host, `journalctl -u ssh-rate-metrics` says why and `systemctl status ssh-rate-metrics.timer` whether it runs."
               evidence: "Last success 16m 0s ago. Services: ssh-rate-metrics.service failed. Host up for: 16m 0s."
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
@@ -5185,7 +5185,7 @@ tests:
             exp_annotations:
               title: "SSH login counts missing"
               summary: "m has not reported its SSH login counts for 10 minutes"
-              description: "Too many logins are still refused, but nobody can see whose."
+              description: "The limit needs the same files: without them it refuses nobody."
               action: "On the host, `journalctl -u ssh-rate-metrics` says why and `systemctl status ssh-rate-metrics.timer` whether it runs."
               evidence: "Last success 11m 0s ago. Services: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=m&"

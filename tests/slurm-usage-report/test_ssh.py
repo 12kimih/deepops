@@ -16,9 +16,14 @@ from fake_slack import FakeDM, stopped_at  # noqa: E402
 from cluster_tools import prom as prom_text  # noqa: E402
 from cluster_tools import ssh_rate  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
+import site_facts  # noqa: E402
 from tool_config import REPORT  # noqa: E402
 
 NOW = 1_800_000_000
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class Prom:
