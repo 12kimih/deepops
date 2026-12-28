@@ -11,5 +11,5 @@ galaxy_info:
 dependencies:
   - role: platforms
   - role: cluster_tools_lib  # cluster_tools.nfsd_usage
-  - role: io_defaults  # io_fairness_models: the measured mounts
+  # deploy_defaults, through cluster_tools_lib: io_fairness_models: the measured mounts
   # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir

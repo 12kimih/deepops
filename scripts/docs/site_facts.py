@@ -700,6 +700,8 @@ def rules_active(config):
         s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login" and login_nodes)
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
                                          for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
+        shared = _yaml(ROOT / "roles/cluster_tools_lib/vars/main.yml")["cluster_tools_lib_io_share"]
+        s["cluster_tools_lib_io_share"] = env.from_string(shared).render(s)
         for rule, gate in gates.items():
             try:
                 value = gate if isinstance(gate, bool) else env.from_string(gate).render(s)
@@ -791,7 +793,7 @@ def person_alerts(alerts=None):
     return out
 
 
-def rules_table(settings_, config=None):
+def rules_table(settings_, config=None, active=None):
     """[{id, title, title_en, action, check, anchor, active, values}] of every rule that
     warns, limits or cancels (cluster_tools.rules RULES, in order): what usage and the
     bot show, and the docs' rules table. title_en: the title usage shows in the terminal
@@ -812,7 +814,7 @@ def rules_table(settings_, config=None):
     import cluster_tools.person_alerts as told
     import cluster_tools.rules as registry
 
-    active = rules_active(config)
+    active = active or rules_active(config)
     alerts = person_alerts()
     for found in alerts.values():
         found["admins_alerts"] = [{**a, **told.admins_words(a["alert"])} for a in found["admins_alerts"]]
@@ -1682,12 +1684,14 @@ def facts(config):
     parts = partitions(config)
     on = components_on(config, s)
     svc = services(config, s, on)
+    active = rules_active(config)
     # The commands' help as this cluster's says it (cluster_tools.cli FEATURES).
     tools_cli.features(
         {
             "scratch": to_bool(s.get("slurm_enable_scratch_space", False)),
             "shared": svc["shared_space"],
             "folders": svc["folders_weighed"],
+            "io_share": active["io-heavy"],
         }
     )
     try:
@@ -1698,7 +1702,7 @@ def facts(config):
     kept = [] if slack else channels_kept(s, on)
     every = {
         "commands": said,
-        "rules": rules_table(s, config),
+        "rules": rules_table(s, config, active),
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},

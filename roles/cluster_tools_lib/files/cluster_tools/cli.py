@@ -38,7 +38,10 @@ COMPLETERS = {
 # cluster without a scratch space names no scratch files. A file without the key (no site
 # file: a test, a copy run elsewhere) keeps every part; a reader that knows the cluster
 # from its settings instead (scripts/docs/site_facts.py) says what runs with features().
-FEATURES = {"scratch": "scratch_root", "shared": "shared_root", "folders": "folders_weighed"}
+FEATURES = {
+    "scratch": "scratch_root", "shared": "shared_root", "folders": "folders_weighed",
+    "io_share": "io_share_measured",
+}  # fmt: skip
 _runs = None
 
 

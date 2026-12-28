@@ -19,5 +19,5 @@ _nfsd_usage_cfg:
   program: "{{ _nfsd_usage_program }}"
   textfile: "{{ _nfsd_usage_textfile }}"
   clients: "{{ nfsd_usage_clients }}"
-  # The measured mounts (roles/io_defaults): the exports whose load is told by person.
+  # The measured mounts (roles/deploy_defaults): the exports whose load is told by person.
   mounts: "{{ io_fairness_models | list | sort }}"

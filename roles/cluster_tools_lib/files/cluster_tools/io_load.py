@@ -65,9 +65,23 @@ def io(who, direction, selector, window, function="increase"):
     return f"sum by ({by}) ({function}({counter}{{{selector}}}[{window}]))"
 
 
+def _notes():
+    """The docstring's account of what is shown, in parts: a cluster that measures no export has
+    no share to show and no traffic to one (cli.said)."""
+    text = __doc__.split("\n\n", 1)[1].rsplit("\n", 1)[0]
+    starts = ("  disks ", "  I/O ", "  nodes ", "The Grafana ")
+    at = [text.index(word) for word in starts]
+    disks, io_, nodes, end = (text[a:b] for a, b in zip(at, [*at[1:], None]))
+    return (text[: at[0]], ("io_share", disks), io_, ("io_share", nodes), end)
+
+
 COMMAND = Command(
     "usage io",
-    "your share of the shared storage's disk time, your jobs' and logins' I/O, whether the I/O rule counts you",
+    (
+        ("io_share", "your share of the shared storage's disk time, "),
+        "your jobs' and logins' I/O",
+        ("io_share", ", whether the I/O rule counts you"),
+    ),
     [
         opt_user("someone else's figures instead of yours", metavar="NAME"),
         Opt(
@@ -83,8 +97,12 @@ COMMAND = Command(
     ],
     usage="usage io [OPTIONS]",
     machine="--json",
-    notes=[__doc__.split("\n\n", 1)[1].rsplit("\n", 1)[0], JSON_NOTE],
-    summary_ko="공유 스토리지 I/O 점유율, 내 잡과 로그인 노드 세션의 I/O, 과다 점유 여부",
+    notes=[_notes(), JSON_NOTE],
+    summary_ko=(
+        ("io_share", "공유 스토리지 I/O 점유율, "),
+        "내 잡과 로그인 노드 세션의 I/O",
+        ("io_share", ", 과다 점유 여부"),
+    ),
     judges=True,
 )
 
@@ -228,7 +246,8 @@ def main(argv=None):
         )
         row = rules.io(user, cfg, api)
         judged = io_report.judged(api) or {"share": 1}  # the rule's share, Prometheus'
-        text = table([row], theme, f"Shared storage load of {user}") + render(data, theme, judged["share"])
+        title = f"Shared storage load of {user}" if part.get("mounts") else f"I/O of {user}"
+        text = table([row], theme, title) + render(data, theme, judged["share"])
         return emit("usage io", user, [row], args, theme, text, **data)
 
     return run_main("usage io", body)

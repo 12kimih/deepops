@@ -14,4 +14,5 @@ pub const FEATURES: &[(&str, &str)] = &[
     ("scratch", "scratch_root"),
     ("shared", "shared_root"),
     ("folders", "folders_weighed"),
+    ("io_share", "io_share_measured"),
 ];

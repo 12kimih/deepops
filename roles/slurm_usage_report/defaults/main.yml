@@ -70,7 +70,7 @@ slurm_usage_report_prometheus_url: "{{ prometheus_url_format | format('localhost
 # other rule's; a site sets the thresholds.
 
 # The I/O rule's run (systemd OnCalendar, every 5 minutes): the people holding a
-# measured export (io_fairness_models, roles/io_defaults; the rule and its steps are in
+# measured export (io_fairness_models, roles/deploy_defaults; the rule and its steps are in
 # roles/slurm_usage_report_defaults) are named with their share in the day message's
 # hourly line, and their jobs cancelled where the rule's cancel is on, each told by DM
 # after its cancel. No models, no rule.

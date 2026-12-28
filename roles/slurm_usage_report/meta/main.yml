@@ -5,7 +5,7 @@ dependencies:
   - role: slack_defaults  # slack_bot_token, slack_channels, cluster_bot_access_clients
   - role: scratch_space_defaults  # scratch_space_removed_record
   # network_defaults, through cluster_tools_lib: the scratch hosts' cluster addresses
-  - role: io_defaults  # io_fairness_models (the I/O rule's thresholds)
+  # deploy_defaults, through cluster_tools_lib: io_fairness_models (the I/O rule's thresholds)
   - role: slurm_usage_report_defaults  # the idle GPU and I/O thresholds
   # deepops_paths, through slack_defaults: deepops_admin_group (the bill's maintenance partitions), node_exporter_prom_dir
   # slurm_paths, through slack_defaults: energy_ledger_config (a bill by energy)

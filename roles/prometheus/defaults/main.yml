@@ -85,3 +85,8 @@ prometheus_os_updates_piled_up: 100
 # Extra rule files from the site config, e.g.
 # ["{{ inventory_dir }}/files/prometheus/rules/site.yml"]
 prometheus_extra_rule_files: []
+# The mean I/O size (bytes) from which the rules charge a source's I/Os as sequential
+# (the model's seqio), below it as random (randio): an NFS client streams a file in
+# requests of its rsize (often 1 MiB), a scan of small files issues 4 KiB ones
+# (files/rules/io-usage.yml).
+io_sequential_bytes: 131072

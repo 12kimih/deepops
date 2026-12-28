@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
-use ct_cli::{Command, Opt, run_main};
+use ct_cli::{Command, Opt, Said, run_main};
 use ct_prom::api::{At, Error, Prometheus, host_of, value};
 use ct_site::Site;
 use ct_slurm::hosts::hostnames;
@@ -26,23 +26,43 @@ use crate::usage::{Context, JSON_NOTE, Lines, Shown, table};
 
 const NAME: &str = "usage io";
 
-const NOTE: &str = "\
+/// A cluster that measures no export has no share to show and no traffic to one.
+fn note() -> Said {
+    Said::from(
+        "\
 All from Prometheus (nothing is measured here):
-  disks   your share of each measured disk's time over the rule's window: each job
+",
+    )
+    .and_where(
+        "io_share",
+        "  disks   your share of each measured disk's time over the rule's window: each job
           of yours on every node (its node's disk time split by its jobs' syscall I/O, calls and bytes,
           or, on the measured basis, your own time from that node as the NFS server
           counted it, split among your jobs there), each login on the NFS server, and
           what the server counted from a node where you run no job (\"outside jobs\"),
           costed by the disk's measured model, I/Os as well as bytes (roles/prometheus
           rules io-usage.yml)
-  I/O     roles/io_usage's counters: each job's reads and writes through system calls
+",
+    )
+    .and(
+        "  I/O     roles/io_usage's counters: each job's reads and writes through system calls
           (page cache and pipes included: a ranking of your jobs, not their disk or NFS
           bytes) and each login's block I/O on the node's own disks, outside jobs
-  nodes   each node running a job of yours: what it reads from and writes to each
+",
+    )
+    .and_where(
+        "io_share",
+        "  nodes   each node running a job of yours: what it reads from and writes to each
           measured export over the wire now (host_mount:nfs_*_bytes:rate5m), and that
           direction's share of the disk's time
+",
+    )
+    .and(
+        "\
 The Grafana dashboard \"Storage by person\" (scripts/dashboards/storage_person.py)
-draws the same I/O queries (io below) over time. Python 3.9 or newer, standard library only.";
+draws the same I/O queries (io below) over time. Python 3.9 or newer, standard library only.",
+    )
+}
 
 fn is_whole(text: &str) -> bool {
     parse_int(text).is_some()
@@ -57,18 +77,20 @@ pub fn command() -> Command {
         Opt::valued(&["--top"], "N", "rows per table (default 10)").checked("int", is_whole),
         Opt::json("one object, schema 1 (below): jobs, logins, nodes, disks"),
     ];
+    let summary = Said::default()
+        .and_where("io_share", "your share of the shared storage's disk time, ")
+        .and("your jobs' and logins' I/O")
+        .and_where("io_share", ", whether the I/O rule counts you");
     Command {
         usage: "usage io [OPTIONS]".to_owned(),
         machine: Some("--json"),
-        notes: vec![NOTE.into(), JSON_NOTE.into()],
-        summary_ko: "공유 스토리지 I/O 점유율, 내 잡과 로그인 노드 세션의 I/O, 과다 점유 여부"
-            .into(),
+        notes: vec![note(), JSON_NOTE.into()],
+        summary_ko: Said::default()
+            .and_where("io_share", "공유 스토리지 I/O 점유율, ")
+            .and("내 잡과 로그인 노드 세션의 I/O")
+            .and_where("io_share", ", 과다 점유 여부"),
         judges: Judges::Risk,
-        ..Command::new(
-            NAME,
-            "your share of the shared storage's disk time, your jobs' and logins' I/O, whether the I/O rule counts you",
-            options,
-        )
+        ..Command::new(NAME, summary, options)
     }
 }
 
@@ -486,7 +508,12 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         figures: load.figures(),
     };
     shown.emit(args.on("json"), || {
-        let title = format!("Shared storage load of {}", context.user);
+        let what = if rule.get("mounts").truthy() {
+            "Shared storage load"
+        } else {
+            "I/O"
+        };
+        let title = format!("{what} of {}", context.user);
         table(&rows, &theme, &title, Lines::Every) + &load.render(&theme, level)
     })
 }

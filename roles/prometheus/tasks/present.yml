@@ -177,7 +177,7 @@
       {% endfor %}
 
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
-# roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
+# roles/deploy_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Check the I/O rule's basis and share
   ansible.builtin.assert:
     that:

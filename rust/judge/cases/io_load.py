@@ -5,7 +5,7 @@ import random
 import stub
 from cases import idle, io_report
 from cases.io_report import at
-from person import ASKED, BROKEN, asked
+from person import ASKED, BROKEN, SITE, asked
 
 RULE = {"mounts": ["/home", "/data"], "minutes": 15, "cancel_after_hours": 2, "cancel_window_hours": 6, "cancel_jobs": "enforce", "end_processes": "enforce", "login_hosts": ["n9"]}  # fmt: skip
 IO = {("job", "read"): "io_usage_job_read_bytes_total", ("job", "written"): "io_usage_job_written_bytes_total", ("login", "read"): "io_usage_login_read_bytes_total", ("login", "written"): "io_usage_login_written_bytes_total"}  # fmt: skip
@@ -71,6 +71,19 @@ def cases():
         add(f"rules older than this {more}", more, every, judged(None, None), jobs=mine)
         add(f"no count of slow nodes {more}", more, every, judged(0.4, None), jobs=mine)
         add(f"nothing on the disks {more}", more, STATE, on_wire, jobs=mine)
+    # Shared storage is named where the cluster measures it, or where no file says.
+    for name, facts in {"measured": {"io_share_measured": True}, "not measured": {"io_share_measured": False}, "empty": {"io_share_measured": ""}}.items():  # fmt: skip
+        for args in (("--help",), ("-h",), ()):
+            rule = RULE if name == "measured" else None
+            add(
+                f"shared storage {name}: {args}",
+                args,
+                every,
+                on_wire,
+                rule=rule,
+                jobs=mine,
+                site={**SITE, **facts},
+            )
     settings = {
         "no cancel": {"cancel_after_hours": 0}, "no cancel said": {"cancel_after_hours": None}, "a usual window": {"cancel_window_hours": 0}, "jobs on report": {"cancel_jobs": "report"}, "both on report": {"cancel_jobs": "report", "end_processes": "report"},
         "no login host": {"login_hosts": []}, "a part of an hour": {"cancel_after_hours": 0.75, "cancel_window_hours": 1.5}, "other minutes": {"minutes": 30}, "no minutes": {"minutes": 0},
@@ -112,6 +125,10 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
+    ("cli", '"io_share": "io_share_measured"', '"io_share": "scratch_root"'),
+    ("io_load", '("io_share", ", whether the I/O rule counts you")', '", whether the I/O rule counts you"'),
+    ("io_load", 'io_, ("io_share", nodes), end)', "io_, nodes, end)"),
+    ("io_load", 'if part.get("mounts") else f"I/O of {user}"', 'if part else f"I/O of {user}"'),
     ("io_load", "totals = {m: max(1.0, d[\"total\"])", "totals = {m: max(0.1, d[\"total\"])"),
     ("io_load", 'if d["read"] or d["written"]', 'if d["read"]'),
     ("io_load", "out[f\"{who}s\"] = listed[:top]", "out[f\"{who}s\"] = listed"),

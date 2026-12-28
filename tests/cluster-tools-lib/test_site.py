@@ -98,6 +98,7 @@ class SiteTests(unittest.TestCase):
                 "accounting",
                 "shared_root",
                 "folders_weighed",
+                "io_share_measured",
                 "job_examples_dir",
                 "hosts",
                 "command_defaults",
@@ -185,9 +186,10 @@ class SiteTests(unittest.TestCase):
                 "'defined') | selectattr('disk_quota_scan') | list | length > 0 }}",
                 "scratch_root": "{{ scratch_space_root if slurm_enable_scratch_space | bool else false }}",
                 "shared_root": "{{ shared_space_root if slurm_enable_shared_space | bool else false }}",
+                "io_share_measured": "{{ cluster_tools_lib_io_share }}",
             },
         )
-        self.assertTrue({"scratch_space_defaults", "shared_space_defaults"} <= set(deps))
+        self.assertTrue({"scratch_space_defaults", "shared_space_defaults", "deploy_defaults"} <= set(deps))
         for fact in cli.FEATURES.values():  # empty, it is not published, and the feature reads as on
             self.assertNotIn("''", derived[fact], fact)
 
@@ -241,6 +243,36 @@ class SiteTests(unittest.TestCase):
                     site._read.cache_clear()
                     self.assertEqual(cli.said(text), said)
         site._read.cache_clear()
+
+    def test_shared_storage_is_named_only_where_an_export_is_measured(self):
+        """`usage io` told of "your share of the shared storage's disk time" on a cluster that
+        measures no export (2026-12-28): the fact as the role renders it, then the words."""
+        from ansible_yaml import render, role_variables
+        from cluster_tools import cli
+        from cluster_tools.io_load import COMMAND
+
+        values = {**role_variables("cluster_tools_lib"), "slurm_clusters": [["m1"]],
+                  "groups": {"all": ["m1"], "slurm-master": ["m1"], "slurm-metric": ["m1"],
+                             "slurm-cluster": ["m1"], "ungrouped": []}}  # fmt: skip
+        measured = {"io_fairness_models": {"/home": {}}}
+        for settings, share in (
+            ({"slurm_enable_monitoring": True}, False),
+            ({"slurm_enable_monitoring": True, **measured}, True),
+            ({"slurm_enable_monitoring": False, **measured}, False),  # nothing judges it
+        ):
+            with self.subTest(settings=settings):
+                fact = render(
+                    "{{ cluster_tools_lib_derived_info.io_share_measured }}", {**values, **settings}
+                )
+                self.assertIs(fact, share)  # a text "False" would read as on
+                cli.features({"io_share": share})
+                try:
+                    self.assertEqual("shared storage" in COMMAND.summary, share)
+                    self.assertEqual("공유 스토리지" in COMMAND.summary_ko, share)
+                    self.assertEqual("measured export" in COMMAND.help(full=True), share)
+                    self.assertIn("your jobs' and logins' I/O", COMMAND.summary)
+                finally:
+                    cli.features(None)
 
     def test_every_fact_a_program_reads_is_published(self):
         # A key read but published by neither dict is always missing on a host.

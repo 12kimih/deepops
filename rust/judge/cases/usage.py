@@ -154,6 +154,9 @@ def configs(add, prom):
     add("no config, the help", "--help", env={"CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/none.json"})
     add("nobody is told, the help", "--help", config={"notify_medium": "none"})
     add("no scratch space, the help", "--help", files={"site.json": json.dumps({**SITE, "scratch_root": ""})})
+    for measured in (False, True):
+        named = {"site.json": json.dumps({**SITE, "io_share_measured": measured})}
+        add(f"an export measured: {measured}, the help", "--help", files=named)
     add(
         "the site's address of Prometheus",
         files={"site.json": json.dumps({**SITE, "prometheus_url": stub.url("usage-site", series=prom)})},

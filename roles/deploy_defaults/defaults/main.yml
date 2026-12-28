@@ -122,6 +122,15 @@ slurm_enable_record_archive: false
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false
+# What the disks behind the NFS exports serve, measured: {mount: {measured, command, model, qos,
+# latency}}, each printed by scripts/deepops/io_model.py from one fio run of
+# scripts/deepops/io-model.fio on that mount (docs/slurm-cluster/io-fairness.md): model is the
+# linear cost model (io.cost.model ctrl=user, with rbps and wbps the disk's sequential
+# throughput), qos the latency targets (io.cost.qos); measured, command and latency are the
+# record of the run. The disk-time measure goes by it (roles/prometheus publishes it for its
+# rules, roles/io_usage names each mount's local disk, the I/O rule and usage io read the
+# result), and iocost where it is on.
+io_fairness_models: {}
 # What each NFS server's nfsd does for each person, by export, measured by a bpftrace
 # program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
 # (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.

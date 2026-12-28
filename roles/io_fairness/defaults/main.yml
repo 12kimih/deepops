@@ -11,7 +11,7 @@
 # deepops_components. absent turns iocost off and gives each disk back the kernel's model.
 io_fairness_state: present
 
-# The disks' measured models are io_fairness_models (roles/io_defaults).
+# The disks' measured models are io_fairness_models (roles/deploy_defaults).
 
 # Whether iocost shares by weight. false writes each model and its targets with iocost
 # off, so the numbers can be seen (sudo /usr/local/sbin/io-fairness show /etc/io-fairness.json)

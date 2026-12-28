@@ -701,6 +701,19 @@ class ServicesAndPaths(unittest.TestCase):
         self.assertEqual(svc["dashboard_login"], ["account"])
         self.assertTrue(svc["folders_weighed"])
 
+    def test_the_commands_name_shared_storage_where_an_export_is_measured(self):
+        """`usage io` told of the shared storage's disk time on a cluster that measures none."""
+        measured = 'io_fairness_models: {"/home": {}}\n'
+        said = []
+        for more in ("", measured):
+            with tempfile.TemporaryDirectory() as tmp:
+                usage = sf.facts(site(tmp, "ldap_suffix: dc=example\n" + more))["commands"]["usage"]
+            said.append(json.dumps(usage, ensure_ascii=False))
+        for words in ("shared storage", "공유 스토리지"):
+            with self.subTest(words=words):
+                self.assertNotIn(words, said[0])
+                self.assertIn(words, said[1])
+
     def test_a_cluster_without_nfs_lists_its_own_forms(self):
         """A cluster on GPFS listed "NFS and disks", which it has no series of: each
         dashboard in the form the cluster installs (grafana_dashboard_forms)."""

@@ -168,7 +168,7 @@ _cluster_tools_usage_active:
     {{ _cluster_tools_enforcers.quota | length > 0 and people | people_disk_limited(groups | machines | map('extract', hostvars)
        | map(attribute='disk_quota_filesystems', default={'/': {}}) | list) }}
   scratch-purge: "{{ _cluster_tools_enforcers.scratch | length > 0 }}"
-  io-heavy: "{{ _cluster_tools_enforcers.usage_report | length > 0 and io_fairness_models | length > 0 }}"
+  io-heavy: "{{ cluster_tools_lib_io_share | bool }}"
   login-limits: "{{ _cluster_tools_slice_limits | length > 0 }}"
   ssh-rate: "{{ _cluster_tools_enforcers.ssh_rate | length > 0 }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run

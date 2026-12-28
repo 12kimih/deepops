@@ -54,6 +54,9 @@ cluster_tools_lib_derived_info:
   folders_weighed: >-
     {{ groups | machines | map('extract', hostvars) | selectattr('disk_quota_scan', 'defined')
        | selectattr('disk_quota_scan') | list | length > 0 }}
+  # Whether each person's share of a measured export's disk time is judged (the I/O rule, what
+  # usage io shows of shared storage): true or false, as the two above.
+  io_share_measured: "{{ cluster_tools_lib_io_share }}"
   # The submit policy roles/slurm renders into job_submit.lua, without who may use which
   # partition (only the partitions): the user-path validator's rules, on a login that has
   # no job_submit.lua (configless).
