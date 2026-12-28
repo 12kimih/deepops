@@ -204,6 +204,7 @@ upstreams:
     upstream: 'git https://github.com/containers/podman v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://raw.githubusercontent.com/containers/podman/v5.6.0/RELEASE_NOTES.md
     documents:
+      - {url: https://raw.githubusercontent.com/containers/podman/v5.8.2/docs/source/markdown/podman.1.md, title: "podman(1), whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.6.0, Rocky Linux 9.7; read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v6.1.4, Rocky Linux 10.3; read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/common/v0.64.1/docs/containers.conf.5.md, title: "containers.conf(5) (containers/common v0.64.1, podman 5.6.0's)", read: 2026-12-12}

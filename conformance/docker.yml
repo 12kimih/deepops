@@ -21,7 +21,7 @@ upstreams:
       - {url: https://docs.docker.com/engine/security/protect-access.md, title: Protect the Docker daemon socket, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security/rootless.md, title: Rootless mode, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/daemon/live-restore.md, title: "Live restore, whole", read: 2026-12-28}
-      - {url: https://docs.docker.com/reference/cli/dockerd.md, title: dockerd reference, read: 2026-12-06}
+      - {url: https://docs.docker.com/reference/cli/dockerd.md, title: "dockerd reference, whole", read: 2026-12-28}
       - {url: https://docs.docker.com/reference/cli/docker/login.md, title: docker login, read: 2026-12-06}
       - {url: https://docs.docker.com/reference/cli/docker/image/prune.md, title: docker image prune, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/release-notes/29.md, title: "Docker Engine 29 release notes (29.10.0 to 29.10.2, and the breaking changes of 29.0.0)", read: 2026-12-28}
@@ -96,6 +96,16 @@ upstreams:
         text: Only the keys of "Configuration reload behavior" are applied on SIGHUP; the role's list is that table minus features (a features change restarts, conservatively).
         source: https://docs.docker.com/reference/cli/dockerd.md
         code: [roles/docker_daemon_json/files/daemon-json.py#RELOADABLE]
+        verdict: conforms
+      - id: validate
+        text: >-
+          "The Docker daemon fails to start if an option is duplicated between the file and the flags", and
+          "--validate allows to validate a configuration file without starting the Docker daemon": no file the
+          installed dockerd refuses is written, and an option its unit passes as a flag is refused in the file.
+        source: https://docs.docker.com/reference/cli/dockerd.md
+        code:
+          - roles/docker_daemon_json/files/daemon-json.py#def refused
+          - roles/docker_daemon_json/tasks/main.yml#Refuse options set both as a flag and in daemon.json, before writing any
         verdict: conforms
       - id: live-restore
         text: live-restore keeps containers running across a daemon restart only between patch releases.

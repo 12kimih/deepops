@@ -6,11 +6,14 @@ last time are in its record; a key there that it no longer wants is removed, so
 turning a setting off removes it instead of leaving it for good. Other owners' keys
 are left alone. Exit 10 when the file changed, 0 when it did not; standard output says
 which keys changed and whether dockerd applies them all on SIGHUP (a reload) or only
-when it restarts: {"changed": [...], "reload": true}.
+when it restarts: {"changed": [...], "reload": true}. What the installed dockerd would not
+start with is never written: exit 1 with its own words, the file as it was.
 """
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -40,6 +43,28 @@ def write_atomic(target, text, mode):
         raise
 
 
+def refused(text):
+    """Why dockerd would not start with TEXT as its configuration, "" where it would or is not
+    here: "--validate allows to validate a configuration file without starting the Docker
+    daemon" (the dockerd reference)."""
+    if not (
+        dockerd := shutil.which(
+            "dockerd", path="/usr/bin:/usr/sbin:/usr/local/bin:" + os.environ.get("PATH", "")
+        )
+    ):
+        return ""
+    with tempfile.NamedTemporaryFile("w", prefix="daemon-json-", suffix=".json") as f:
+        f.write(text)
+        f.flush()
+        done = subprocess.run([dockerd, "--validate", f"--config-file={f.name}"],
+                              capture_output=True, text=True, errors="replace", timeout=60)  # fmt: skip
+        return (
+            ""
+            if done.returncode == 0
+            else (done.stderr or done.stdout).strip().replace(f.name, "daemon.json")
+        )
+
+
 args = json.load(sys.stdin)
 path, record = Path(args["path"]), Path(args["record"])
 want, drop_if, check = args["want"], args["drop_if"], args.get("check", False)
@@ -58,10 +83,13 @@ changed = json.dumps(data, sort_keys=True) != before
 old = json.loads(before)
 keys = sorted(k for k in set(old) | set(data) if old.get(k) != data.get(k))
 print(json.dumps({"changed": keys, "reload": bool(keys) and set(keys) <= RELOADABLE}))
+new = json.dumps(data, indent=2) + "\n"
+if changed and (why := refused(new)):
+    sys.exit(f"dockerd would not start with this {path}, which stays as it was: {why}")
 
 if check:
     sys.exit(10 if changed else 0)
 if changed:
-    write_atomic(path, json.dumps(data, indent=2) + "\n", 0o644)
+    write_atomic(path, new, 0o644)
 write_atomic(record, json.dumps(sorted(want)) + "\n", 0o644)
 sys.exit(10 if changed else 0)
