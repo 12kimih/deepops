@@ -21,6 +21,13 @@ local PLUGIN = fh:read("*a")
 fh:close()
 
 local load_chunk = loadstring or load   -- 5.1 vs 5.2+
+
+-- slurmctld's side, the one the check before an install uses too.
+local STAND_IN = (arg[0]:match("^(.*)/") or ".") .. "/../files/job_submit_stand_in.lua"
+local sh = assert(io.open(STAND_IN, "r"), "cannot open " .. STAND_IN)
+local slurm_table, as_slurm = assert(load_chunk(sh:read("*a") .. "\nreturn slurm_table, slurm_job"))()
+sh:close()
+
 local LOG = {}
 
 -- Replace the [1] site block, then load the result as a fresh plugin instance. NAMES: the
@@ -34,17 +41,7 @@ local function with_site(site_block, names)
         assert(n == 1, "could not locate NAMES_SHOWN in " .. plugin_path)
     end
     LOG = {}
-    slurm = {
-        SUCCESS = 0,
-        ERROR = -1,
-        NO_VAL = 4294967294,
-        NO_VAL16 = 65534,
-        log_error = function() end,
-        log_user = function(fmt, ...)
-            local ok, s = pcall(string.format, fmt, ...)
-            LOG[#LOG + 1] = ok and s or fmt
-        end,
-    }
+    slurm = slurm_table(function(text) LOG[#LOG + 1] = text end, function() end)
     assert(load_chunk(body, "job_submit"))()
 end
 
@@ -64,38 +61,6 @@ local function logged(pattern)
         if string.find(line, pattern) then return true end
     end
     return false
-end
--- A job_desc or job_rec as slurmctld hands it over (job_submit_lua.c, slurm_lua.c):
--- "gres" is no field of its own. It reads tres_per_node, and a write puts "gres/"
--- before each token (gres_prepend_tres_type, src/interfaces/gres.c). A table given
--- with "gres" holds it in tres_per_node after any tres_per_node, the order sbatch
--- builds (--gpus-per-node, then --gres; slurm_opt.c).
-local function prepend_gres(v)
-    return (("gres/" .. v):gsub(",", ",gres/"):gsub("gres/gres/", "gres/"))
-end
-local function as_slurm(d)
-    if getmetatable(d) ~= nil then return d end
-    local g = rawget(d, "gres")
-    if g ~= nil then
-        rawset(d, "gres", nil)
-        local tpn = rawget(d, "tres_per_node")
-        rawset(d, "tres_per_node", (tpn and (tpn .. ",") or "") .. prepend_gres(g))
-    end
-    return setmetatable(d, {
-        __index = function(t, k)
-            if k == "gres" then return rawget(t, "tres_per_node") end
-        end,
-        __newindex = function(t, k, v)
-            -- slurmctld's setters take a string or a number (luaL_checkstring,
-            -- luaL_checknumber): nil ends the hook, and the job is refused.
-            if v == nil then error("bad argument #3 to 'newindex' (string expected, got nil)", 2) end
-            if k == "gres" then
-                rawset(t, "tres_per_node", v ~= "" and prepend_gres(v) or nil)
-            else
-                rawset(t, k, v)
-            end
-        end,
-    })
 end
 local PARTS = {}  -- slurmctld's partitions, where a case has them
 local function submit(d) LOG = {} return slurm_job_submit(as_slurm(d), PARTS, 1000) end
@@ -786,28 +751,9 @@ do
 end
 
 print("== U. read as slurmctld reads it, refused where it cannot be ==")
--- A job_desc as job_submit_lua.c hands it over: "gres" is no field of its own, it reads
--- tres_per_node and writes it back with "gres/" before each token (gres_prepend_tres_type,
--- src/interfaces/gres.c). Values are the wire forms of Slurm 26.05 (xfmt_tres: ':' before
--- a count in tres_per_job/node/socket).
-local function real_desc(fields)
-    local store = {}
-    for k, v in pairs(fields) do store[k] = v end
-    return setmetatable({}, {
-        __index = function(_, k)
-            if k == "gres" then k = "tres_per_node" end
-            return store[k]
-        end,
-        __newindex = function(_, k, v)
-            if k == "gres" then
-                v = (("gres/" .. v):gsub(",", ",gres/"))
-                v = (v:gsub("gres/gres/", "gres/"))
-                k = "tres_per_node"
-            end
-            store[k] = v
-        end,
-    })
-end
+-- Values are the wire forms of Slurm 26.05 (xfmt_tres: ':' before a count in
+-- tres_per_job/node/socket).
+local real_desc = as_slurm
 with_site(TWO_TYPES)
 -- R1: --gpus=<type> without a count is one GPU of that type, never a type renamed.
 t = real_desc({tres_per_job = "gres/gpu:a100"})

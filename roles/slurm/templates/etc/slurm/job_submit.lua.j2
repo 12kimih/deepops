@@ -2087,7 +2087,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         settle_step_environment(job_desc)
     end
     if routed ~= nil then note("%s", routed) end
-    job_desc.partition = target
+    if is_nonempty(target) then job_desc.partition = target end
     if not admin then pin_gpu_shape(job_desc, gpu_request(job_desc), target) end
     return settle_job(job_desc, target, "gpu", admin)
 end

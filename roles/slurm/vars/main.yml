@@ -472,20 +472,13 @@ slurm_node_access_items: >-
 _slurm_lua_package: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"
 _slurm_luac: "{{ slurm_deb_lua_dev | regex_replace('^liblua([0-9.]+)-dev$', 'luac\\1') if ansible_facts.os_family == 'Debian' else 'luac' }}"
 _slurm_lua: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"
-# What that Lua runs to load the role's own script as slurmctld does (src/lua/slurm_lua.c
-# slurm_lua_loadscript, the same in 26.05 and 26.11): its body, which must end well and
-# return nothing or 0, then the two functions slurmctld asks for. Of slurmctld's own table
-# only names are here: its constants 0, its functions doing nothing. arg[0] is the script.
-# No percent sign and no single quote: Ansible fills in the file's name, a shell's quotes
-# hold the rest (job_submit.yml, validate).
-_slurm_lua_load: >-
-  slurm = setmetatable({}, {__index = function(_, name)
-  if name == name:upper() then return 0 end return function() return 0 end end})
-  local got = dofile(arg[0])
-  assert(got == nil or got == 0, "it returned " .. tostring(got) .. " on load")
-  for _, name in ipairs({"slurm_job_submit", "slurm_job_modify"}) do
-  assert(type(_G[name]) == "function", "it has no function " .. name) end
-  os.exit(0)
+# What that Lua runs on the role's own script before it is installed: it is loaded as
+# slurmctld loads it and given the ways people submit (files/job_submit_try.lua, after what
+# stands in for slurmctld). Every % is doubled: it is part of a validate command, which
+# Ansible fills in with the % operator.
+_slurm_lua_try: >-
+  {{ (lookup('ansible.builtin.file', role_path ~ '/files/job_submit_stand_in.lua', rstrip=false)
+      ~ lookup('ansible.builtin.file', role_path ~ '/files/job_submit_try.lua')) | replace('%', '%%') }}
 # The partitions and GPU types as every list has them, for what the submit policy says of them.
 # The QoS a refused job may be told of, in their order: without the one of root's jobs alone. By the accounting file, not the roster, so a
 # change of a person's account writes no policy.

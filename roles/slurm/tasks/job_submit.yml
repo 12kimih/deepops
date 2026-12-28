@@ -5,10 +5,11 @@
 # site's own file installed as it is. Only slurmctld reads it, anew at the next submission
 # once the file is newer (src/lua/slurm_lua.c slurm_lua_loadscript, the same in 26.05 and
 # 26.11), so nothing is restarted; a script it cannot load it logs, and goes on with the
-# one before, but one it finds at its own start stops it. So the role's script is loaded
-# (_slurm_lua_load) before it replaces the one in place, at once (a rename), and a site's
-# own compiled (luac -p, which runs nothing of it): one refused there leaves the one in
-# place, and one slurmctld refuses all the same is taken back.
+# one before, but one it finds at its own start stops it. A hook
+# that ends in an error refuses the job. So before the role's script replaces the one in
+# place, at once (a rename), it is loaded and given the ways people submit (_slurm_lua_try),
+# and a site's own is compiled (luac -p, which runs nothing of it): one refused there leaves
+# the one in place, and one slurmctld refuses all the same is taken back.
 # https://slurm.schedmd.com/job_submit_plugins.html
 - name: Configure the submit policy
   when: "'lua' in slurm_job_submit_plugins"
@@ -132,7 +133,8 @@
         src: "{{ slurm_job_submit_template }}"
         dest: "{{ slurm_config_dir }}/job_submit.lua"
         mode: "0644"
-        validate: "{{ _slurm_lua }} -e '{{ _slurm_lua_load }}' %s"
+        # Beside its -e, or a text that starts with "--" is read as the next option.
+        validate: "{{ _slurm_lua }} -e{{ _slurm_lua_try | quote }} %s"
       vars:
         job_submit_holds_file: "{{ slurm_submit_holds_file if deepops_components.submit_holds == 'present' else '' }}"
         job_submit_holds_max_age: "{{ submit_holds_max_age }}"

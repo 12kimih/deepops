@@ -18,10 +18,15 @@ import bounds  # noqa: E402
 import render_job_submit  # noqa: E402
 import role_tasks  # noqa: E402
 import yaml  # noqa: E402
+from ansible.plugins.loader import init_plugin_loader  # noqa: E402
 from ansible_yaml import load, render, role_variables, same_name  # noqa: E402
 
+init_plugin_loader()  # the role's own command reads its files with a lookup
 TASKS = load("roles/slurm/tasks/job_submit.yml")
 BLOCK = TASKS[0]["block"]
+POLICY = yaml.safe_load((ROOT / "roles/slurm/tests/job_submit_policy.yml").read_text())[
+    "slurm_job_submit_policy"
+]
 
 
 def walk(items):
@@ -36,9 +41,13 @@ def named(name):
 
 class Compile(unittest.TestCase):
     def test_both_installs_are_checked_first(self):
-        """The role's own is loaded (Load), a site's file compiled."""
+        """The role's own is tried (Tried), a site's file compiled."""
         for name, module, check in (
-            ("Render job_submit.lua", "template", "{{ _slurm_lua }} -e '{{ _slurm_lua_load }}' %s"),
+            (
+                "Render job_submit.lua",
+                "template",
+                "{{ _slurm_lua }} -e{{ _slurm_lua_try | quote }} %s",
+            ),
             ("Install the site's own job_submit.lua", "copy", "{{ _slurm_luac }} -p %s"),
         ):
             self.assertEqual(named(name)[module]["validate"], check, name)
@@ -69,9 +78,11 @@ class Compile(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("lua5.4") or shutil.which("lua"), "no Lua here")
-class Load(unittest.TestCase):
+class Tried(unittest.TestCase):
     """2026-12-26: only a syntax error was found before the script was put in place; one
-    that fails as slurmctld loads it stops slurmctld at its next start."""
+    that fails as slurmctld loads it stops slurmctld at its next start. 2026-12-28: one that
+    loaded wrote nil into the account of a job that named none, and every such job was
+    refused; the check after the install submits as root, whose jobs keep their account."""
 
     GOOD = "function slurm_job_submit() return slurm.SUCCESS end\nfunction slurm_job_modify() return slurm.SUCCESS end\n"
 
@@ -79,7 +90,12 @@ class Load(unittest.TestCase):
         task = named("Render job_submit.lua")
         family = "Debian" if shutil.which("lua5.4") else "RedHat"
         line = render(
-            task["template"]["validate"], {**role_variables("slurm"), "ansible_facts": {"os_family": family}}
+            task["template"]["validate"],
+            {
+                **role_variables("slurm"),
+                "role_path": str(ROOT / "roles/slurm"),
+                "ansible_facts": {"os_family": family},
+            },
         )
         with tempfile.TemporaryDirectory() as d:
             script = Path(d) / "job_submit.lua"
@@ -91,8 +107,7 @@ class Load(unittest.TestCase):
         return done.returncode, done.stderr
 
     def test_a_script_is_loaded_as_slurmctld_loads_it(self):
-        policy = yaml.safe_load((ROOT / "roles/slurm/tests/job_submit_policy.yml").read_text())
-        self.assertEqual(self.load(render_job_submit.render(policy["slurm_job_submit_policy"])), (0, ""))
+        self.assertEqual(self.load(render_job_submit.render(POLICY)), (0, ""))
         for good in (
             self.GOOD,
             self.GOOD + "slurm.log_info('x')\nlocal n = slurm.NO_VAL - 1\nreturn slurm.SUCCESS\n",
@@ -103,6 +118,42 @@ class Load(unittest.TestCase):
             (self.GOOD + "nothing_there()\n", "nil value"),
             (self.GOOD + "return 1\n", "returned 1 on load"),
             ("function slurm_job_submit() end\n", "no function slurm_job_modify"),
+        ):
+            with self.subTest(why=why):
+                code, err = self.load(bad)
+                self.assertNotEqual(code, 0)
+                self.assertIn(why, err)
+
+    def test_the_ways_to_submit_end_without_an_error_whatever_the_site_sets(self):
+        def without(*keys):
+            return {k: v for k, v in POLICY.items() if k not in keys}
+
+        accounts = {"accounts": {"cpu": "cpu", "gpu": "gpu"}}
+        for name, policy in (
+            ("no policy at all", {}),
+            ("no accounts", without("accounts")),
+            ("accounts", {**POLICY, **accounts}),
+            ("accounts for the GPU nodes alone", {**POLICY, "accounts": {"gpu": "gpu"}}),
+            ("any number of GPUs", {**without("gpus_per_node"), **accounts}),
+            ("neither", without("accounts", "gpus_per_node")),
+            ("a last time tier with an end", {**POLICY, "time_qos": [{"qos": "short", "max": "0:10"}]}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.load(render_job_submit.render(policy)), (0, ""))
+
+    def test_a_script_that_fails_on_a_job_is_refused(self):
+        """The line of 2026-12-28, and others that end the hook for some jobs alone."""
+        text = render_job_submit.render(POLICY)
+        site = "local account = account_of(partition, kind)\n"
+        self.assertIn(site, text)
+        for bad, why in (
+            (text.replace(site, site + "        job_desc.account = account\n"), "nil written to account"),
+            (self.GOOD.replace("submit() return", "submit(job) job.qos = nil return"), "nil written to qos"),
+            (
+                self.GOOD.replace("modify() return", "modify(job) local n = job.nope + 1 return"),
+                "arithmetic on a nil",
+            ),
+            (self.GOOD.replace("submit() return slurm.SUCCESS", "submit() return"), "submit or change a job"),
         ):
             with self.subTest(why=why):
                 code, err = self.load(bad)
