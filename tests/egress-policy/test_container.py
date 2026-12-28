@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import package_release  # noqa: E402
 import platform_images  # noqa: E402
 import test_egress_policy as rendering  # noqa: E402
 from cluster_tools import prom  # noqa: E402
@@ -75,8 +76,7 @@ class Kernel:
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="egress-policy-")
         ctx = Path(cls.dir)
-        shutil.copytree(ROOT / "roles/cluster_tools_lib/files/cluster_tools", ctx / "lib/cluster_tools",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # fmt: skip
+        package_release.into(ctx / "lib")
         for name, text in (("probe.py", PROBE), ("metrics.py", METRICS), ("config.json", CONFIG),
                            ("Dockerfile", platform_images.dockerfile(cls.PLATFORM, PACKAGES) + DOCKERFILE)):  # fmt: skip
             (ctx / name).write_text(text)

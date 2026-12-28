@@ -22,6 +22,39 @@
         PAM_RHOST: 192.0.2.1
       changed_when: false
 
+    # The gate lets everybody in when the decision cannot run, so a login let in proves
+    # nothing: one kept out does, with the configuration the role wrote.
+    - name: Make two people
+      ansible.builtin.user:
+        name: "{{ item }}"
+      loop: [blocked, welcome]
+
+    - name: Make the directory of the counts, as the first login does
+      ansible.builtin.file:
+        path: /run/deepops/ssh-rate
+        state: directory
+        mode: "0700"
+
+    - name: Block one of them for an hour
+      ansible.builtin.copy:
+        dest: /run/deepops/ssh-rate/blocked
+        content: "{{ {'block_start': now(utc=true).timestamp(), 'blocked_until': now(utc=true).timestamp() + 3600} | to_json }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Run the gate for each as PAM would
+      ansible.builtin.command:
+        argv: [/usr/local/libexec/ssh-rate-gate, account]
+      environment:
+        PAM_SERVICE: sshd
+        PAM_USER: "{{ item }}"
+        PAM_RHOST: 192.0.2.1
+      loop: [blocked, welcome]
+      register: ssh_rate_logins
+      changed_when: false
+      failed_when: ssh_rate_logins.rc != (1 if item == 'blocked' else 0)
+
     - name: Read the metrics timer
       ansible.builtin.systemd_service:
         name: ssh-rate-metrics.timer
