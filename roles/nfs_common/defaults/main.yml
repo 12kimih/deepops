@@ -1,7 +1,8 @@
 ---
 # What NFS servers and clients share: the NFS utilities, the NFSv4 ID mapping domain and
-# the network buffers of the NFS data path; and a server's exports, which roles beside
-# roles/nfs read (roles/io_fairness shares the disks of the mounts its host exports).
+# the network buffers of the NFS data path; a server's exports and the clients' mounts,
+# which other roles read too (roles/io_fairness shares the disks of the mounts its host
+# exports).
 nfs_idmapd_domain: localdomain
 
 # This host's exports, each {path, options, clients}: options are the exports(5) flags
@@ -14,6 +15,14 @@ nfs_exports: []
 # An empty nfs_exports on a server whose /etc/exports exports anything would stop every
 # export under its clients: refused, changing nothing, unless this says that is meant.
 nfs_exports_allow_empty: false
+
+# The cluster's NFS mounts (roles/nfs_client mounts them, roles/nhc checks them).
+# Each mount is {server, path, mountpoint, options, required}: options defaults to
+# nfs_mount_options. One list does for the whole cluster: a host leaves out the entries
+# whose server it is. required: false says a node may take jobs without the share (NHC
+# does not check it, roles/nhc): one a few people use, whose server's restart would
+# otherwise take every node out of Slurm.
+nfs_mounts: []
 
 # Network/socket-buffer tuning for the NFS data path, sized for a 100GbE+ cluster
 # fabric as the GENERAL default. Lower these in config/ for slower

@@ -10,9 +10,11 @@ the cluster bot read them):
 | `/home/shared/datasets`, `models`, `containers` (`shared_space_data`) | Data many people read: public datasets, model weights, container images | The account `shared` (`shared_space_writer`), whose home `/home/shared` is | One budget, `shared_space_data_budget` (20T), below |
 | `/home/shared/projects/<name>` | A collaboration folder (`place: home`, the default) | Its owners and members | Each file counts to its writer's quota |
 | `<scratch_space_root>/projects/<name>` | A collaboration folder on the scratch space (`place: scratch`, made by `roles/scratch_space` on the scratch server with the same groups and ACLs, `folders.yml`) | Its owners and members | Each file counts to its writer's scratch quota; files unused past the stale period go as everywhere on the scratch space |
+| `<project_disks_root>/<name>` (`/projects/<name>`) | A collaboration folder that is a disk of its own (`place: disk`, below) | Its owners and members | The disk's |
 
-A project's `place` in the roster (`home` or `scratch`) says where its folder lives;
-the cluster bot's new-project form asks for it.
+A project's `place` in the roster (`home`, `scratch` or `disk`) says where its folder
+lives; the cluster bot's new-project form offers the first two. Wherever it lives, it is
+found at `/home/shared/projects/<name>`: for one elsewhere that is a link to it.
 
 `/home/shared` is the account's home as `/home/<login>` is anyone's (`shared_space_root`
 reads it from `system_accounts`); it stays root's, so the account can rename nothing at
@@ -248,6 +250,27 @@ site's other cluster groups.
 A project closed keeps its folder and files (its groups go); every run of the role lists
 such folders, for an administrator to move to an owner's home. Nothing here is ever
 removed by a deploy, nor when the switch is turned off.
+
+### A disk of its own
+
+A project that brings its own storage (a server with a data disk that joins the cluster) is
+a project whose `place` is `disk`: the whole filesystem is its folder. Nothing on the disk
+is copied, moved or changed but the folder at its top, which gets the project's group, mode
+2770 and default ACLs as every collaboration folder does; what is there already keeps its
+owners and modes, so check first that the owners' numbers are those the cluster gives them
+(`roles/project_disks`, `playbooks/slurm-cluster/project-disks.yml`).
+
+1. On the host that holds the disk, mount it at `/projects/<name>` in `/etc/fstab`, by its
+   UUID, with `nofail`. No role formats or mounts it.
+2. The inventory: that host in `[project-server]` and `[slurm-nfs]`.
+3. Its `host_vars`: `nfs_exports` with `/projects/<name>`, beside any other export of its.
+4. `nfs_mounts` for the whole cluster: `{mountpoint: /projects/<name>, server: <host>,
+   path: /projects/<name>, required: false}`, so a restart of that one host does not take
+   every node out of Slurm (slurm-nfs.md).
+5. The roster: the project with `place: disk`; then `deploy.py`.
+
+The disk has no quota of its own per person: `HostDiskAlmostFull` and `NfsExportFilling`
+warn as it fills. The scratch space's cleanup and the shared data's do not reach it.
 
 ## Turning it on
 

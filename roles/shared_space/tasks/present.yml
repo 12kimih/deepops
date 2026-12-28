@@ -146,6 +146,33 @@
     shared_space_folders: "{{ shared_projects | people_projects_at('home') }}"
   tags: [people]
 
+# Every collaboration folder is found at one path, wherever it lives. A link, so the
+# server of a disk that is away hangs nobody who lists the folders.
+- name: Check every host mounts the project disks at their path
+  ansible.builtin.assert:
+    that: _missing | length == 0
+    fail_msg: >-
+      {{ _missing | join(', ') }}: a project whose place is disk needs its disk mounted at
+      {{ project_disks_root }}/<name> (nfs_mounts, docs/slurm-cluster/shared-space.md).
+    quiet: true
+  vars:
+    _missing: >-
+      {{ shared_projects | people_projects_at('disk') | map('regex_replace', '^', project_disks_root ~ '/')
+         | difference(nfs_mounts | map(attribute='mountpoint')) }}
+  tags: [people]
+
+- name: Link the collaboration folders that live elsewhere beside the others
+  ansible.builtin.file:
+    src: "{{ item.value }}/{{ item.key }}"
+    dest: "{{ shared_space_root }}/projects/{{ item.key }}"
+    state: link
+    follow: false
+    force: true  # the server may be away: the link is made all the same
+  loop: "{{ _shared_space_elsewhere | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags: [people]
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

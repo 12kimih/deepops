@@ -186,8 +186,10 @@ TOP_KEYS = {
 PROJECT_ROLES = ("owners", "members", "viewers")
 PROJECT_KEYS = {"gid", "read_gid", "purpose", "place", *PROJECT_ROLES}
 # Where a collaboration folder lives: the home filesystem (roles/shared_space) or the
-# scratch space (roles/scratch_space); its files count to their writers' quotas there.
-PROJECT_PLACES = ("home", "scratch")
+# scratch space (roles/scratch_space), its files counted to their writers' quotas there; or
+# a disk of its own (roles/project_disks), which an administrator sets up, so nobody asks
+# the cluster bot for one.
+PROJECT_PLACES = ("home", "scratch", "disk")
 # The viewers' group is <name>-read; a group name is at most 32 characters.
 READ_SUFFIX = "-read"
 PROJECT_NAME = re.compile(r"[a-z][a-z0-9-]{1,26}")  # whole: fullmatch, as $ takes a newline

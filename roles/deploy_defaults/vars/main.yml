@@ -671,6 +671,12 @@ deepops_component_registry:
     user: [model_cache]
     rules:
       - {switch: "{{ slurm_enable_shared_space }}", group: slurm-nfs, first: true}
+  # Collaboration folders that are a disk of their own, on the hosts that hold and export
+  # the disks (roles/project_disks); the disks are data: never removed.
+  project_disks:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_project_disks }}", group: project-server}
   # Dated snapshots of upstream package repositories on shared storage, fetched by the
   # one host of [package-mirror] (roles/package_mirror); the snapshots are data and stay.
   package_mirror:

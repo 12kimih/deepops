@@ -3,7 +3,7 @@
 # has to stay able to configure for, and the mode of its root is its server's to set.
 - name: Read what is mounted at each mountpoint
   path_filesystem:
-    paths: "{{ nfs_mounts | map(attribute='mountpoint') | list }}"
+    paths: "{{ nfs_client_mounts | map(attribute='mountpoint') | list }}"
   register: nfs_client_places
   tags:
     - nfs
@@ -13,7 +13,7 @@
     path: "{{ item.mountpoint }}"
     state: directory
     mode: "0755"
-  with_items: "{{ nfs_mounts }}"
+  with_items: "{{ nfs_client_mounts }}"
   when: nfs_client_places.paths[item.mountpoint].mount != item.mountpoint | regex_replace('(?<=.)/+$', '')
   tags:
     - nfs
@@ -45,11 +45,11 @@
       opts: "{{ nfs_client_opts }}"
       fstype: nfs
     maintenance_mount_now: "{{ 'x-systemd.automount' not in nfs_client_opts }}"
-  loop: "{{ nfs_mounts }}"
+  loop: "{{ nfs_client_mounts }}"
   loop_control:
     loop_var: nfs_client_mount
     label: "{{ nfs_client_mount.mountpoint }}"
-  when: nfs_mounts | length > 0
+  when: nfs_client_mounts | length > 0
   tags:
     - nfs
 
@@ -76,7 +76,7 @@
 - name: Activate the generated mount units
   change_command:
     argv: [systemctl, start, remote-fs.target]
-  when: nfs_mounts | length > 0 and nfs_client_fstab_changed | bool
+  when: nfs_client_mounts | length > 0 and nfs_client_fstab_changed | bool
   tags:
     - nfs
 

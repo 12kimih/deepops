@@ -6,6 +6,8 @@
 
 # The scratch filesystem's mount point on this host.
 scratch_space_root: /scratch
+# The collaboration folders' directory on it: each folder's files count to their owners.
+scratch_space_projects: "{{ scratch_space_root }}/projects"
 # A file unused this long is listed for removal (roles/scratch_space: the cleanup).
 scratch_space_stale_days: "{{ cluster_user_stale_days }}"
 # Whether the collaboration folders on it (scratch_space_projects) are kept: the

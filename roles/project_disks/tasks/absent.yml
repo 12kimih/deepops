@@ -1,0 +1,9 @@
+---
+# The disks, their folders and their mounts stay: they hold people's data.
+- name: Take the component off this host's record, leave the disks
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: project_disks
+    component_record_action: absent
+    component_record_items: "{{ project_disks_items }}"

@@ -66,9 +66,14 @@ nfs_mounts:
     server: "<hostname of NFS server>"
     path: "<path of the export from the server>"
     options: "<nfs mount options for this mount only>"
+    required: false  # a node may take jobs without it; true by default
 ```
 
-As above, you can add as many additional mounts to the list as you wish.
+As above, you can add as many additional mounts to the list as you wish. One list does for
+the whole cluster: a host leaves out the entries whose `server` it is, so servers that
+mount each other's exports need no list of their own. NHC keeps a node without one of its
+mounts out of Slurm, but not for an entry with `required: false`: set it on a share a few
+people use, so its server's restart does not take every node away.
 
 `nfs_mount_options` is the single place to tune the client mount options: every entry
 that does not set its own `options` is mounted with it, so a cluster tunes one string
@@ -120,7 +125,7 @@ notice, a share still missing at warning; a run with nothing missing writes noth
 even systemd's start and finish lines), and
 `nfs_client_mount_missing` per entry goes to node_exporter, so `NfsMountMissing` warns when a
 share stays missing for 15 minutes. Until it is mounted, NHC (which checks every
-`nfs_mounts` entry) keeps the node out of Slurm, and returns it by itself afterwards.
+`nfs_mounts` entry but those with `required: false`) keeps the node out of Slurm, and returns it by itself afterwards.
 `playbooks/utilities/nfs-mount.yml` runs the same script once, waiting up to
 `nfs_mount_wait_timeout` for each server, on any host (it ships the script with the
 `script` module). It reads fstab rather than `nfs_mounts`, so it mounts only what the

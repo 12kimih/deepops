@@ -162,5 +162,25 @@ class AccessTime(unittest.TestCase):
             self.atime({"/": "lazytime"})
 
 
+class MountsOfAHost(unittest.TestCase):
+    """One nfs_mounts for a cluster whose servers mount each other's exports."""
+
+    MOUNTS = [{"mountpoint": "/home", "server": "a", "path": "/home"},
+              {"mountpoint": "/projects/x", "server": "b", "path": "/projects/x", "required": False}]  # fmt: skip
+
+    def at(self, host, **kw):
+        return [m["mountpoint"] for m in _mounts.nfs_mounts_of(self.MOUNTS, host, **kw)]
+
+    def test_a_host_never_mounts_what_it_serves(self):
+        self.assertEqual(self.at("a"), ["/projects/x"])
+        self.assertEqual(self.at("b"), ["/home"])
+        self.assertEqual(self.at("c"), ["/home", "/projects/x"])
+
+    def test_a_node_may_work_without_a_share_few_use(self):
+        self.assertEqual(self.at("c", required=True), ["/home"])
+        with self.assertRaises(ValueError):
+            _mounts.nfs_mounts_of([{**self.MOUNTS[0], "required": "no"}], "c")
+
+
 if __name__ == "__main__":
     unittest.main()

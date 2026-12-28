@@ -1245,7 +1245,7 @@ people:
         self.assertTrue(any("lowercase" in p for p in problems(ok, name="Bad_Name")))
         self.assertTrue(any("lowercase" in p for p in problems(ok, name="vision\n")), "$ takes a newline")
 
-    def test_a_project_lives_on_home_or_scratch(self):
+    def test_a_project_lives_on_home_scratch_or_its_own_disk(self):
         roster = yaml.safe_load(self.PROJECTS)
         roster["projects"] = {
             "vision": {"gid": 50001, "read_gid": 50002, "owners": ["alice"], "place": "scratch"}
@@ -1253,8 +1253,11 @@ people:
         self.assertEqual(people.project_problems(roster), [])
         self.assertEqual(list(people.people_projects_at(roster["projects"], "scratch")), ["vision"])
         self.assertEqual(people.people_projects_at(roster["projects"], "home"), {})
+        roster["projects"]["vision"]["place"] = "disk"
+        self.assertEqual(people.project_problems(roster), [])
+        self.assertEqual(list(people.people_projects_at(roster["projects"], "disk")), ["vision"])
         roster["projects"]["vision"]["place"] = "nfs"
-        self.assertIn("projects.vision.place: one of home, scratch", people.project_problems(roster))
+        self.assertIn("projects.vision.place: one of home, scratch, disk", people.project_problems(roster))
         with self.assertRaises(ValueError):
             people.people_projects_at(roster["projects"], "tape")
         text = people.roster_project_new(

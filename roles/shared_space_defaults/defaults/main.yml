@@ -45,6 +45,10 @@ shared_space_data_cleanup: "off"
 #
 #   shared_projects: "{{ people_roster.projects | default({}) }}"
 shared_projects: {}
+# A project whose place is disk is a filesystem of its own, <this>/<name> on every host:
+# mounted there on the project-server that holds and exports it (roles/project_disks), and
+# by the others through nfs_mounts.
+project_disks_root: /projects
 # Where a new project's two GIDs are looked for (the bot's project requests): the lowest
 # free from here, never a person's UID, a person's own group's or another group's.
 shared_projects_gid_min: 50000

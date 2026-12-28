@@ -1,0 +1,61 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: project_disks
+    component_record_action: begin
+    component_record_items: "{{ project_disks_items }}"
+
+- name: Check each disk exported from here is a project's
+  ansible.builtin.assert:
+    that: _project_disks_exported | difference(_project_disks_declared | list) | length == 0
+    fail_msg: >-
+      nfs_exports has {{ _project_disks_exported | difference(_project_disks_declared | list) | join(', ') }}
+      under {{ project_disks_root }}, which the roster has no project of whose place is disk:
+      add it to the roster's projects, or export it from elsewhere.
+    quiet: true
+  tags: [people]
+
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
+
+# A disk that is not mounted would leave the folder on the root filesystem, exported.
+- name: Check each project's disk is mounted
+  ansible.builtin.assert:
+    that: _missing | length == 0
+    fail_msg: >-
+      {{ _missing | join(', ') }}: not a mounted filesystem on {{ inventory_hostname }}.
+      Mount the project's disk there (/etc/fstab) first.
+    quiet: true
+  vars:
+    _missing: >-
+      {{ _project_disks_here | map('regex_replace', '^', project_disks_root ~ '/')
+         | reject('in', ansible_facts.mount_points) | list }}
+  when: not ansible_check_mode
+  tags: [people]
+
+- name: Make the collaboration folders on their disks
+  ansible.builtin.include_role:
+    name: shared_space
+    tasks_from: folders
+    public: true  # its own includes read its dependencies' values (tests/include-scope)
+    apply:
+      tags: [people]
+  vars:
+    shared_space_folders_dir: "{{ project_disks_root }}"
+    shared_space_folders: "{{ _project_disks_here }}"
+  tags: [people]
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: project_disks
+    component_record_action: present
+    component_record_items: "{{ project_disks_items }}"

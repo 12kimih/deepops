@@ -1,0 +1,13 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): the collaboration folders
+# that are a disk of their own (a project of the roster whose place is disk), on the host
+# that holds the disk. A deploy sets it from deepops_components (slurm_enable_project_disks,
+# on project-server). docs/slurm-cluster/shared-space.md, A disk of its own.
+#
+# The disk is mounted at <project_disks_root>/<name> (roles/shared_space_defaults) on that
+# host by its /etc/fstab, exported from there (nfs_exports) and mounted at the same path
+# everywhere else (nfs_mounts): one path on every host, a link to it beside the other
+# collaboration folders (roles/shared_space). The role never makes, formats or mounts a
+# filesystem, and gives only the folder at the top its group and ACLs: what is on the disk
+# already keeps its owners and modes.
+project_disks_state: present

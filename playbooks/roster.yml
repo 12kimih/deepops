@@ -22,8 +22,8 @@
   roles:
     - role: cluster_tools_lib
       cluster_tools_lib_ahead: [cluster_bot, cluster_tools, container_storage_gc, disk_quota, energy_ledger, enroot,
-                                grafana, host_evidence, job_notice, ldap_server, maintenance_window, scratch_space,
-                                shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
+                                grafana, host_evidence, job_notice, ldap_server, maintenance_window, project_disks,
+                                scratch_space, shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
@@ -38,6 +38,9 @@
 
 - name: Set the collaboration folders' members
   import_playbook: slurm-cluster/shared-space.yml
+
+- name: Set the members of the collaboration folders on disks of their own
+  import_playbook: slurm-cluster/project-disks.yml
 
 - name: Know whom Slurm's job notices reach
   import_playbook: slurm-cluster/job-notice.yml

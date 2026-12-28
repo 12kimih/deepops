@@ -58,8 +58,6 @@ scratch_space_purge_keep_marker: ""
 # more; one never delivered keeps the files, counted (ScratchSpaceCleanupKeptUntold);
 # while the record cannot be read nothing is removed. The one switch of every cleanup,
 # cluster_removal_requires_notice (roles/deploy_defaults), says whether it waits.
-# The collaboration folders' directory: each folder's files count to their owners.
-scratch_space_projects: "{{ scratch_space_root }}/projects"
 # When the timer runs (systemd OnCalendar), spread over the hour that follows.
 scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 # The most entries one run looks at (a bound on time and memory); files past it keep

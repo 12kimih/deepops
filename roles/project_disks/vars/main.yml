@@ -1,0 +1,10 @@
+---
+# The projects whose disk this host exports, and what this component installs, for its
+# record (roles/component_record): nothing beside the folders, which hold data.
+_project_disks_declared: "{{ shared_projects | people_projects_at('disk') }}"
+_project_disks_exported: >-
+  {{ nfs_exports | map(attribute='path') | select('match', '^' ~ (project_disks_root | regex_escape) ~ '/[^/]+$')
+     | map('basename') | list }}
+_project_disks_here: >-
+  {{ _project_disks_declared | dict2items | selectattr('key', 'in', _project_disks_exported) | items2dict }}
+project_disks_items: []

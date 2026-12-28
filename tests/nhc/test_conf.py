@@ -46,6 +46,7 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
             name: paths[name]
             for name in ("units_kept_program", "units_kept_snapshot", "gres_topology_program")
         },
+        "inventory_hostname": "n1",
         **role_defaults("nhc"),
         **yaml.safe_load((ROLE / "vars" / varfile).read_text()),
         "ansible_managed": "",
@@ -286,6 +287,12 @@ class SharedMounts(unittest.TestCase):
         self.assertIn("check_shared_mount /home\n", text)
         self.assertIn("check_shared_mount /scratch\n", text)
         self.assertNotIn("check_fs_mount_rw -f", text)
+        shares = [{"mountpoint": "/home", "server": "s1", "path": "/home"},
+                  {"mountpoint": "/projects/x", "server": "s2", "path": "/projects/x", "required": False}]  # fmt: skip
+        text = conf("debian.yml", "Debian", nfs_mounts=shares)
+        self.assertIn("check_shared_mount /home\n", text)
+        self.assertNotIn("/projects/x", text, "a share few use takes no node out of Slurm")
+        text = conf("debian.yml", "Debian", nhc_check_mounts=["/home", "/scratch"])
         # df reads every mount: one whose server is gone is named before a df hangs on it.
         self.assertLess(text.index("check_shared_mount /scratch"), text.index("check_fs_free"))
 
@@ -295,7 +302,13 @@ class Sysconfig(unittest.TestCase):
     nvidia-smi bound and its retry could: it is set, and covers them."""
 
     def render(self, **overrides):
-        values = {**role_defaults("nhc"), "ansible_managed": "", "slurm_install_prefix": "/usr", **overrides}
+        values = {
+            "inventory_hostname": "n1",
+            **role_defaults("nhc"),
+            "ansible_managed": "",
+            "slurm_install_prefix": "/usr",
+            **overrides,
+        }
         text = render((ROLE / "templates" / "sysconfig_nhc.j2").read_text(), values)
         return dict(
             line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#")

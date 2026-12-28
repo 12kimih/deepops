@@ -300,6 +300,9 @@ groups:
         labels: {component: power_policy, playbook: playbooks/generic/power-policy.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: project_disks, playbook: playbooks/slurm-cluster/project-disks.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: prometheus, playbook: playbooks/slurm-cluster/prometheus.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: platforms
+  - role: deploy_defaults  # what shared_space_defaults reads
+  - role: nfs_common  # nfs_exports: which disks this host serves
+  - role: shared_space_defaults  # project_disks_root, shared_projects
+
+galaxy_info:
+  namespace: deepops
+  role_name: project_disks
+  author: DeepOps
+  description: Collaboration folders that are a disk of their own, on the host that serves them
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

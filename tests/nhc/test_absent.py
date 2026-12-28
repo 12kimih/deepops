@@ -31,6 +31,7 @@ class Absent(unittest.TestCase):
 
     def rules(self):
         variables = {
+            "inventory_hostname": "n1",
             **role_defaults("nhc"),
             "nhc_install_dir": str(self.tmp / "usr"),
             "nhc_libexec_dir": str(self.tmp / "usr/libexec"),
@@ -88,6 +89,7 @@ class Absent(unittest.TestCase):
 class Marks(unittest.TestCase):
     def test_what_the_role_writes_names_it(self):
         variables = {
+            "inventory_hostname": "n1",
             **role_defaults("nhc"),
             **role_defaults("slurm_paths"),
             "ansible_managed": "Ansible managed",

@@ -1,0 +1,18 @@
+---
+# The collaboration folders that are a disk of their own (roles/project_disks), on the
+# hosts that hold and export the disks ([project-server]). Run the directory's playbook
+# first, so the projects' groups resolve here.
+#
+#   ansible-playbook -K playbooks/slurm-cluster/project-disks.yml [-l <hosts>] --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: project_disks
+      project_disks_state: "{{ deepops_components.project_disks | component_phase(deepops_phase) }}"
+  tags: ['project-disks']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

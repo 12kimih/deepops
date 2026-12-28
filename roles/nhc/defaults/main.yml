@@ -39,8 +39,8 @@ nhc_build_key: "nhc {{ nhc_version }}: {{ nhc_configure }}"
 # Shared filesystems NHC asserts are mounted read-write, so that a node which lost one
 # is drained instead of collecting failed jobs. Derived from the NFS client mounts to
 # keep the check list in step with what the nfs role actually mounts; set it explicitly
-# to check a filesystem DeepOps does not manage.
-nhc_check_mounts: "{{ nfs_mounts | default([]) | map(attribute='mountpoint') | list }}"
+# to check a filesystem DeepOps does not manage. An entry with required: false is left out.
+nhc_check_mounts: "{{ nfs_mounts | default([]) | nfs_mounts_of(inventory_hostname, required=true) | map(attribute='mountpoint') | list }}"
 
 # Network interfaces NHC asserts are up (check_hw_eth), by name: none by default, since
 # which links a node needs is the site's to say. The template once listed every

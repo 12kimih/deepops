@@ -10,6 +10,8 @@ entries | mount_atime(policy, declared) -> {mount point: options} with only the
 fstype | network_fstype -> whether another host serves it, or many share it
 fstype | parallel_fstype -> whether many hosts share it and none of them serves it
     (plugins/module_utils/fstypes.py, the one list, which cluster_tools ships too)
+nfs_mounts | nfs_mounts_of(host, required=true) -> the entries HOST mounts: never one it
+    serves itself; with required, those no node may work without
 "served" | fstype_patterns -> the served kinds and every FUSE type, as regular
     expressions (node_exporter_fs_types_exclude)
 
@@ -175,6 +177,23 @@ def mount_atime(entries, policy, declared=None):
     return out
 
 
+def nfs_mounts_of(mounts, host, required=False):
+    """The entries of MOUNTS (nfs_mounts) HOST mounts: those another host serves, so one
+    list does for a whole cluster whose servers mount each other's exports. With REQUIRED,
+    those a node may not take jobs without (an entry's `required`, true unless it says
+    false: a share a few people use must not take every node away with its server)."""
+    out = []
+    for entry in mounts or []:
+        needed = entry.get("required", True)
+        if not isinstance(needed, bool):
+            raise ValueError(
+                f"nfs_mounts {entry.get('mountpoint')}: required is true or false, not {needed!r}"
+            )
+        if entry["server"] != host and (needed or not required):
+            out.append(entry)
+    return out
+
+
 def fstype_patterns(kind):
     """The filesystem types of KIND as regular expressions, each matched whole, with
     every FUSE type: "served" (another host serves it, fstypes.SERVED_FSTYPES), what
@@ -199,5 +218,6 @@ class FilterModule:
             "mount_quota_timeout": mount_quota_timeout,
             "network_fstype": network_fstype,
             "parallel_fstype": parallel_fstype,
+            "nfs_mounts_of": nfs_mounts_of,
             "fstype_patterns": fstype_patterns,
         }

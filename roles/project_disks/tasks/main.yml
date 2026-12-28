@@ -1,0 +1,15 @@
+---
+- name: Check the component state and the layout
+  ansible.builtin.assert:
+    that:
+      - project_disks_state in ['present', 'absent', 'kept']
+      - project_disks_root is match('^/.+[^/]$')
+    fail_msg: >-
+      project_disks_state is present, absent or kept ({{ project_disks_state }});
+      project_disks_root an absolute path ({{ project_disks_root }}).
+    quiet: true
+
+- name: "Make the project disks {{ project_disks_state }}"
+  ansible.builtin.include_tasks: "{{ project_disks_state }}.yml"
+  when: project_disks_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

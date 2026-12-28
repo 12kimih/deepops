@@ -53,6 +53,11 @@ _shared_space_data_cfg:
     hosts: "{{ _shared_space_watch_hosts if prometheus_url | length > 0 else [] }}"
 _shared_space_watch_hosts: "{{ deepops_component_registry | component_hosts(groups, 'shared_data_watch', clusters=slurm_clusters) }}"
 
+# The collaboration folders that live on another filesystem than the shared space's:
+# {name: the directory it is in there}.
+_shared_space_elsewhere: >-
+  {{ dict(shared_projects | people_projects_at('scratch') | product([scratch_space_projects])
+          | list + (shared_projects | people_projects_at('disk') | product([project_disks_root]) | list)) }}
 # What this component installs, for its record (roles/component_record): the shared
 # data's tool, its timer and the bot's service. Never the directories, the ledger or the
 # writer's account: they hold data.

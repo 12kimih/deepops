@@ -6,6 +6,7 @@ dependencies:
   # system_accounts, through slack_defaults: the writer's account
   # deploy_defaults, through slack_defaults: cluster_user_warn_fraction (the budget's warn level)
   - role: model_cache_defaults  # model_cache_hub, a tree of the site's inside the shared data
+  - role: nfs_common  # nfs_mounts: every host has a project's own disk
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)
   - role: cluster_tools_lib  # cluster_tools.shared_data
   # prometheus_paths, through cluster_tools_lib: prometheus_url

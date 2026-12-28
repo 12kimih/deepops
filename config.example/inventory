@@ -72,6 +72,13 @@ kube_node
 [scratch-server]
 #gpu01
 
+# The hosts that hold a collaboration folder's own disk (a project of the roster whose
+# place is disk; roles/project_disks, slurm_enable_project_disks) and export it: list them in
+# [slurm-nfs] too (docs/slurm-cluster/shared-space.md, A disk of its own). Leave empty
+# without one.
+[project-server]
+#gpu01
+
 # The Warewulf 4 server (roles/warewulf, slurm_enable_warewulf): one host of the cluster,
 # usually the head node. It boots the hosts of [warewulf-node] over the network, each
 # with warewulf_hwaddr (its boot interface's MAC address) in its host_vars. Leave both

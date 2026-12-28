@@ -158,6 +158,11 @@
   vars:
     deepops_phase: install
 
+- name: Set up the collaboration folders on disks of their own
+  import_playbook: slurm-cluster/project-disks.yml
+  vars:
+    deepops_phase: install
+
 - name: Hold the power management at full performance
   import_playbook: generic/power-policy.yml
   vars:
@@ -927,6 +932,11 @@
 
 - name: Remove the shared data's open watch where it is no longer wanted
   import_playbook: slurm-cluster/shared-data-watch.yml
+  vars:
+    deepops_phase: remove
+
+- name: Leave the project disks where they are no longer wanted
+  import_playbook: slurm-cluster/project-disks.yml
   vars:
     deepops_phase: remove
 
