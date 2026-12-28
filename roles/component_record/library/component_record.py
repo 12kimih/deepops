@@ -48,8 +48,7 @@ options:
         a unit whose unit file does; a container named deepops, or named as such a unit;
         a directory named deepops or holding an adopted file; a package named in
         I(exclusive_packages) (another role may install it unrecorded); an fstab entry as
-        named (only explicit removals have them); a file whose whole content an earlier
-        deepops version wrote unmarked, by I(legacy).
+        named (only explicit removals have them).
       - C(claim) records that I(name), an owner that is no component (a managed role, or one
         instance of a shared writer such as an apt repository or a cluster command), writes
         exactly I(items): what it claimed before and no longer lists leaves its claim.
@@ -127,15 +126,6 @@ options:
     type: list
     elements: str
     default: []
-  legacy:
-    description:
-      - For a C(file:) item an earlier deepops version wrote without a mark, regular
-        expressions of which one must match the file's WHOLE content (fullmatch) for
-        C(absent) to adopt it. Shaped on deepops' own text, so a site's file of the same
-        name, or one edited by hand, never matches. The component declares them beside
-        its items (C(<role>_legacy) in its vars/main.yml).
-    type: dict
-    default: {}
   role:
     description: The role that writes the component's files ("# Managed by roles/ROLE").
     type: str
@@ -199,7 +189,6 @@ written:
 """
 
 import os
-import re
 
 from ansible.module_utils import component_records, deepops_command, deepops_diff, package_files
 from ansible.module_utils import textfile_producers
@@ -220,12 +209,6 @@ def still_named(kind, path, items):
         if kind == "tree" and other == "tree" and path.startswith(ident + "/"):
             return True
     return False
-
-
-def legacy_match(text, patterns):
-    """Whether TEXT, a file's whole content, is what an earlier deepops version wrote:
-    one of PATTERNS matches all of it (a pure function, for the tests)."""
-    return any(re.fullmatch(pattern, text) for pattern in patterns or [])
 
 
 def adoptable(items, owned, exclusive=(), evidence=lambda kind, ident: False, recorded=False):
@@ -434,7 +417,6 @@ def main():
             "items": {"type": "list", "elements": "str", "default": []},
             "version": {"type": "str", "default": ""},
             "exclusive_packages": {"type": "list", "elements": "str", "default": []},
-            "legacy": {"type": "dict", "default": {}},
             "defer": {"type": "bool", "default": False},
             "host_view": {"type": "bool", "default": False},
             "role": {"type": "str", "default": ""},
@@ -488,23 +470,6 @@ def main():
         bad += [f"{i!r} (no directory)" for i in trees if os.path.lexists(i[5:]) and not a_directory(i[5:])]
     if bad:
         module.fail_json(msg=f"{p['name'] or 'the call'}: malformed items, nothing done: {'; '.join(bad)}")
-    files = {i.partition(":")[2] for i in p["items"] if i.startswith("file:")}
-    stray = sorted(set(p["legacy"]) - files)
-    if stray:
-        module.fail_json(msg=f"legacy names files that are not file items: {stray}")
-    for path, patterns in p["legacy"].items():
-        for pattern in patterns:
-            try:
-                re.compile(pattern)
-            except re.error as e:
-                module.fail_json(msg=f"legacy pattern for {path} does not compile: {e}")
-
-    def legacy(path):
-        try:
-            with open(path, errors="replace") as f:
-                return legacy_match(f.read(1 << 20), p["legacy"].get(path))
-        except OSError:
-            return False
 
     def evidence(kind, ident):
         # Only what is on the host is evidence: a path named deepops that a host never
@@ -512,7 +477,7 @@ def main():
         if kind in ("file", "dir") and not os.path.lexists(ident):
             return False
         if kind == "file":
-            return made_by(ident, p["role"]) or (ident in p["legacy"] and legacy(ident))
+            return made_by(ident, p["role"])
         if kind == "dir":
             return named_deepops(ident)
         rc, out, _ = deepops_command.run(module, ["systemctl", "show", "-P", "FragmentPath", ident])

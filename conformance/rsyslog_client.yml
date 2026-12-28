@@ -61,9 +61,9 @@ upstreams:
         code: [roles/rsyslog_client/templates/99-forward-syslog.conf#deepops_forward_files, roles/rsyslog_client/defaults/main.yml#rsyslog_client_forward_files]
         verdict: conforms
       - id: no-self-forward
-        text: The log server does not forward to itself; the absent path adopts the forward file of earlier versions by its shape.
+        text: The log server does not forward to itself, since the component is absent there.
         source: "observed: no forward drop-in on the log server, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
-        code: [roles/rsyslog_client/vars/main.yml#_rsyslog_client_legacy_shapes]
+        code: [roles/deploy_defaults/vars/main.yml#rsyslog_client]
         verdict: conforms
       - id: reliable-forwarding
         text: 'The queue of the forwarding action as the guide has it: action.resumeRetryCount "-1", queue.type "LinkedList", a queue.filename unique in the configuration, queue.saveOnShutdown "on", over TCP; "If you need a truly reliable solution, you need to look into RELP".'

@@ -4,18 +4,6 @@
 # converges to deepops_components (present on slurm-node while slurm_install_podman is
 # on, removed elsewhere); docs/container/podman.md is the user guide.
 
-# docker-rootless is retired; remove what it installed wherever it may have run.
-- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
-  become: true
-  tags:
-    - podman
-  tasks:
-    - name: Remove the retired docker-rootless
-      ansible.builtin.include_role:
-        name: podman
-        tasks_from: retire-docker-rootless
-        public: true  # its include arguments read its dependencies' variables (deepops_platforms)
-
 - hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   # --tags people reaches each person's ID range and store (roles/podman's own tags).

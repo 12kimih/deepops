@@ -6,7 +6,6 @@
     component_record_name: rsyslog_client
     component_record_action: absent
     component_record_items: "{{ rsyslog_client_items }}"
-    component_record_legacy: "{{ rsyslog_client_legacy }}"
 
 # rsyslog keeps running for the OS; it restarts so a removed file stops applying, by the
 # directory's own time: a run that stopped after the removal is made good by the next.

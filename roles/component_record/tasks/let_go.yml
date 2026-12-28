@@ -37,7 +37,6 @@
     items: "{{ component_record_items }}"
     version: "{{ component_record_version | string }}"
     exclusive_packages: "{{ component_record_exclusive_packages }}"
-    legacy: "{{ component_record_legacy }}"
     role: "{{ component_record_role }}"
   register: component_record_recorded
   when: component_record_result.deferred

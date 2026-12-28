@@ -73,16 +73,6 @@ class OwnerSets(unittest.TestCase):
             (before, orphans["package"], orphans["file"], rec), ({}, ["ypserv"], ["/etc/yp.conf"], EMPTY)
         )
 
-    def test_an_earlier_versions_unmarked_file_is_adopted_by_its_whole_shape(self):
-        shape = [r'action\(type="omfwd" Target="[^"]+" Port="\d+" Protocol="(tcp|udp)"\)\n?']
-        self.assertTrue(
-            mod.legacy_match('action(type="omfwd" Target="m" Port="514" Protocol="tcp")\n', shape)
-        )
-        edited = 'action(type="omfwd" Target="m" Port="514" Protocol="tcp")\n*.* @@backup:514\n'
-        self.assertFalse(mod.legacy_match(edited, shape), "one line more is a site's edit")
-        self.assertFalse(mod.legacy_match("# my own forwarding\n", shape))
-        self.assertFalse(mod.legacy_match("anything", []), "no shape, no adoption")
-
     def test_without_evidence_a_sites_own_file_or_service_is_never_adopted(self):
         # Docker's documented proxy drop-in name, a site's own: no mark, so it stays.
         items = ["file:/etc/systemd/system/docker.service.d/http-proxy.conf", "unit:unbound"]
@@ -145,7 +135,6 @@ PLAY = """
         component_record_name: demo
         component_record_action: "{{ 'begin' if action == 'present' else action }}"
         component_record_items: "{{ items }}"
-        component_record_legacy: "{{ legacy | default({}) }}"
     - ansible.builtin.include_role:
         name: component_record
       vars:
@@ -407,9 +396,9 @@ class UnitOrder(unittest.TestCase):
 class Run(unittest.TestCase):
     """The role itself, on files and directories in a scratch directory."""
 
-    def play(self, action, items, check=False, legacy=None, fails=False, image=False):
+    def play(self, action, items, check=False, fails=False, image=False):
         argv = ["ansible-playbook", "-i", "localhost,", str(self.playbook), "-e", json.dumps(
-            {"record": str(self.record), "action": action, "items": items, "legacy": legacy or {},
+            {"record": str(self.record), "action": action, "items": items,
              "deepops_image_build": image})]  # fmt: skip
         env = unrecorded.env(ANSIBLE_CALLBACK_RESULT_FORMAT="json")
         env["PATH"] = f"{self.base}/bin:{env['PATH']}"
@@ -621,21 +610,12 @@ class Run(unittest.TestCase):
         self.assertEqual(sorted(self.removed["file"]), sorted(i.split(":", 1)[1] for i in items))
         self.assertEqual(json.loads(self.record.read_text()), EMPTY)
 
-    def test_absent_removes_an_earlier_versions_unmarked_file_only_in_its_shape(self):
-        conf = self.base / "conf"
-        old, edited = conf / "old.conf", conf / "edited.conf"
-        old.write_text('action(type="omfwd" Target="m" Port="514" Protocol="tcp")\n')
-        edited.write_text('action(type="omfwd" Target="m" Port="514" Protocol="tcp")\n*.* @@b:514\n')
-        shape = [r'action\(type="omfwd" Target="[^"]+" Port="\d+" Protocol="(tcp|udp)"\)\n?']
-        items = [f"file:{old}", f"file:{edited}"]
-        legacy = {str(old): shape, str(edited): shape}
-        self.play("absent", items, check=True, legacy=legacy)
-        self.assertTrue(old.exists(), "--check removes nothing")
-        self.play("absent", items, legacy=legacy)
-        self.assertEqual(self.removed["file"], [str(old)])
-        self.assertTrue(edited.exists(), "a file edited by hand is the site's")
-        # present writes and records as before; the shape matters only to absent.
-        self.assertGreater(self.play("present", [f"file:{edited}"], legacy={str(edited): shape}), 0)
+    def test_absent_leaves_a_file_no_record_and_no_mark_calls_deepops(self):
+        own = self.base / "conf/own.conf"
+        own.write_text('action(type="omfwd" Target="m" Port="514" Protocol="tcp")\n')
+        self.play("absent", [f"file:{own}"])
+        self.assertEqual(self.removed["file"], [])
+        self.assertTrue(own.exists(), "a site's own file at the path of ours")
 
 
 SOURCE_PLAY = """

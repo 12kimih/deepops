@@ -871,8 +871,6 @@ hpcsdk_install_in_path: false
 
 # Commands and libraries published before the role recorded what it publishes, to remove
 # from every host (for example a command a site has retired).
-#cluster_tools_retired: []
-#cluster_tools_retired_libs: []
 
 # The users' environment beyond the defaults (roles/user_environment_defaults: 24-bit
 # colour (COLORTERM, a client's own winning), the uv and pip caches in the job's /tmp

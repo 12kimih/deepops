@@ -34,4 +34,3 @@ nginx_docker_cache_no_proxy: >-
 # (update-ca-certificates(8)): no line in /etc/ca-certificates.conf, the package's file.
 nginx_docker_cache_ca_client_crt_ubuntu: "/usr/local/share/ca-certificates/docker_registry_proxy.crt"
 nginx_docker_cache_ca_client_crt_el: "/etc/pki/ca-trust/source/anchors/docker_registry_proxy.crt"
-nginx_docker_cache_ca_client_name: "docker_registry_proxy.crt"

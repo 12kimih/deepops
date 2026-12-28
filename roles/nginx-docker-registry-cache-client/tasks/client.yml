@@ -27,20 +27,5 @@
     group: root
     mode: "0644"
 
-# Earlier versions put it in Debian's own directory, named by a line in the package's
-# /etc/ca-certificates.conf; /usr/local/share/ca-certificates needs no line.
-- name: Take the earlier copy off the certificate list (Debian)
-  ansible.builtin.lineinfile:
-    path: /etc/ca-certificates.conf
-    line: "{{ nginx_docker_cache_ca_client_name }}"
-    state: absent
-  when: ansible_facts.os_family == 'Debian'
-
-- name: Remove the earlier copy (Debian)
-  ansible.builtin.file:
-    path: "{{ _nginx_docker_cache_client_legacy_crt }}"
-    state: absent
-  when: ansible_facts.os_family == 'Debian'
-
 - name: Bring the trust store up to date
   ansible.builtin.include_tasks: trust.yml

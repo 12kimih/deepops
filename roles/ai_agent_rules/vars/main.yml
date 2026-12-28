@@ -20,11 +20,3 @@ ai_agent_rules_items: >-
      + (ai_agent_rules_files | map(attribute='dest') | map('dirname') | unique
         | sort(reverse=true) | map('regex_replace', '^', 'dir:') | list)
      + (['file:' ~ pin_watch_dir ~ '/ai_agent_rules.json'] if inventory_hostname in ai_agent_rules_watch_hosts else []) }}
-# The files in the shape present writes them, for a host whose files predate the claim
-# (component_record_legacy): the rules file starts with the marker; the Codex file is
-# the template's comments and its one key. A site's own file in another shape stays.
-ai_agent_rules_legacy: >-
-  {{ {ai_agent_rules_claude_file: [(ai_agent_rules_marker | regex_escape) ~ _ai_agent_rules_any],
-      ai_agent_rules_codex_file: [_ai_agent_rules_codex_shape]} }}
-_ai_agent_rules_any: '[\s\S]*'
-_ai_agent_rules_codex_shape: '(?:#[^\n]*\n)*# Codex admin requirements; the developer instructions are the site.s AI agent rules\.\n(?:#[^\n]*\n)*additional_developer_instructions = "[^\n]*"\n?'

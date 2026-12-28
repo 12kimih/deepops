@@ -32,7 +32,6 @@ class Place(unittest.TestCase):
         )
         self.assertEqual(role.replace("{{ ara_server_user }}", "{user}"), ara_server.SOCKET)
         self.assertIn("{{ ara_server_user }}", defaults["ara_server_unit"], "one unit per operator")
-        self.assertIn("deepops-ara.service", defaults["ara_server_retired_units"], "the TCP one goes")
 
     def test_the_unit_listens_on_no_tcp_port(self):
         unit = (ROOT / "roles/ara_server/templates/deepops-ara.service.j2").read_text()

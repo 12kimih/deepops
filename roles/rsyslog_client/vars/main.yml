@@ -13,12 +13,6 @@ _rsyslog_client_selinux_port: >-
 # ships with the OS and stays when the component goes.
 rsyslog_client_items:
   - "file:{{ _rsyslog_client_file }}"
-# The forward file as deepops versions before marks wrote it (one omfwd action, the
-# whole file): absent adopts it by that shape, so a host the client no longer covers
-# (the log server itself, which forwarded to itself) loses it too.
-_rsyslog_client_legacy_shapes:
-  - 'action\(type="omfwd" Target="[^"]+" Port="\d+" Protocol="(tcp|udp)"\)\n?'
-rsyslog_client_legacy: "{{ dict([[_rsyslog_client_file, _rsyslog_client_legacy_shapes]]) }}"
 # How the forward check finds its line on the log server ($1 the tree, $2 the line):
 # today's and yesterday's file of every host, read as fixed text; 0 once found.
 rsyslog_client_probe_find: >-

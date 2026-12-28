@@ -86,11 +86,7 @@ or a run from another operator's machine.
   like anything recorded. Without a record, absent takes only what shows deepops made
   it: a name or text that says deepops or names the role (`# Managed by roles/<role>`;
   `plugins/module_utils/deepops_marks.py`: a bare `Ansible managed` is any Ansible's,
-  a site's too, so it never counts for a removal), or, for a file an
-  earlier version wrote unmarked, its whole content matching that version's shape
-  (`<role>_legacy` in the role's vars/main.yml, passed as `component_record_legacy`:
-  regexes anchored on deepops' own text, so a site's file of the same name or one
-  edited by hand never matches).
+  a site's too, so it never counts for a removal).
 - **Versions.** A changed version removes the items only the old version owned.
 - **absent** starts from the record and the detect step: nothing found, nothing to do
   (`end_role`). After removal the component's entry goes.

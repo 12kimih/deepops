@@ -3,30 +3,6 @@
 - name: Publish the cluster_tools package
   ansible.builtin.include_tasks: release.yml
 
-# The package's earlier name (clustertools, until 2026-11). A command another role installed
-# imports it until that role runs again, and sq, qos and the timers' tools would break if
-# it went first: it goes only once no installed command names it. Only the directories the
-# host has: a fresh Ubuntu host has no /usr/local/libexec, where grep over it failed.
-- name: Find the commands that still import the package's earlier name
-  find_present:
-    paths: [/usr/local/bin, /usr/local/sbin, /usr/local/libexec]
-    recurse: true
-    contains: "from clustertools[.]"
-  register: cluster_tools_lib_old_users
-
-- name: Say which commands keep the package's earlier name until their roles run again
-  ansible.builtin.debug:
-    msg: >-
-      These still import clustertools; run the playbook that installs each, and the next
-      run removes {{ cluster_tools_lib_dir }}/clustertools: {{ cluster_tools_lib_old_users.files | map(attribute='path') | join(', ') }}
-  when: cluster_tools_lib_old_users.files | length > 0
-
-- name: Remove the package of its earlier name, which no command imports any more
-  ansible.builtin.file:
-    path: "{{ cluster_tools_lib_dir }}/clustertools"
-    state: absent
-  when: cluster_tools_lib_old_users.files | length == 0
-
 - name: Create the cluster tools configuration directory
   ansible.builtin.file:
     path: "{{ cluster_tools_lib_config_dir }}"

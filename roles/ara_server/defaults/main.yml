@@ -60,6 +60,3 @@ ara_server_database_options:
 ara_server_unit: "deepops-ara-{{ ara_server_user }}.service"
 ara_server_runtime_dir: "deepops-ara-{{ ara_server_user }}"
 ara_server_socket: "/run/{{ ara_server_runtime_dir }}/ara.sock"
-# The first version's unit, which served every user on 127.0.0.1:8000: stopped and
-# removed by every run of this role.
-ara_server_retired_units: [deepops-ara.service]

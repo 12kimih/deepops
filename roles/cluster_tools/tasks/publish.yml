@@ -20,7 +20,6 @@
     recorded_files_record: "{{ cluster_tools_lib_manifest }}"
     recorded_files_names: "{{ cluster_tools_libs | map(attribute='dest') | list }}"
     recorded_files_dirs: ["{{ cluster_tools_lib_dir }}"]
-    recorded_files_retired: "{{ cluster_tools_retired_libs }}"
 
 - name: Assert the built-in commands are known and not also site scripts
   ansible.builtin.assert:
@@ -77,9 +76,9 @@
   when: cluster_tools_completion_dir_stat.stat.isdir | default(false)
 
 # The role records what it published, so a command dropped from the config leaves the
-# hosts on the next run, as every other setting here does. Only names in that record, or
-# named in cluster_tools_retired (published before the record existed), are removed:
-# the command and its completion.
+# hosts on the next run, as every other setting here does. Only names in that record, and
+# the commands deepops retired (cluster_tools_retired_builtin), are removed: the command
+# and its completion.
 - name: Remove commands no longer published
   ansible.builtin.include_role:
     name: recorded_files
@@ -87,7 +86,7 @@
     recorded_files_record: "{{ cluster_tools_manifest }}"
     recorded_files_names: "{{ cluster_tools_scripts | map(attribute='dest') | list + cluster_tools_commands_here }}"
     recorded_files_dirs: ["{{ cluster_tools_bin_dir }}", "{{ cluster_tools_completion_dir }}"]
-    recorded_files_retired: "{{ cluster_tools_retired + (cluster_tools_retired_builtin | list) }}"
+    recorded_files_retired: "{{ cluster_tools_retired_builtin | list }}"
 
 # A published name that also resolves elsewhere in PATH would shadow the real command
 # for every user, as an `alias squeue=/path/to/squeue.sh` does. Catch it
@@ -161,12 +160,6 @@
     path: "{{ _cluster_tools_actions_hook }}"
     state: absent
   when: not cluster_tools_login_actions | bool
-
-# The cluster supports bash and zsh alone (user_environment_shells): the csh file goes.
-- name: Remove the csh environment defaults earlier versions wrote
-  ansible.builtin.file:
-    path: /etc/profile.d/z10-cluster-tools.csh
-    state: absent
 
 # Each file keeps its mode from the source, so an example job script stays runnable;
 # a fixed 0644 took the execute bit off every one.

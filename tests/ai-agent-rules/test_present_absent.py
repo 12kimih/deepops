@@ -99,16 +99,12 @@ class PresentAbsent(unittest.TestCase):
         self.assertFalse(self.claude.exists())
         self.assertTrue(other.exists(), "a file the role did not write stays, and its directory")
 
-    def test_files_from_before_the_claim_go_only_in_the_roles_shape(self):
-        self.play("present")
-        self.record.unlink()  # a host deployed before the role claimed its files
-        self.play("absent")
-        self.assertFalse(self.claude.exists() or self.codex.exists(), "adopted by their shape")
+    def test_a_sites_own_files_at_these_paths_stay(self):
         for path, text in ((self.claude, "# a site's own rules\n"), (self.codex, 'model = "x"\n')):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         self.assertEqual(self.play("absent"), 0)
-        self.assertTrue(self.claude.exists() and self.codex.exists(), "a site's own files stay")
+        self.assertTrue(self.claude.exists() and self.codex.exists())
 
     def test_a_file_changed_after_its_download_is_refused(self):
         """The download is in the controller's /tmp under a name anyone can work out: who
