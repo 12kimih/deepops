@@ -8,15 +8,12 @@ VictoriaLogs' own port without the password give it to nobody: not the query API
 source's proxy and resources, the dashboard, another organisation named in a header, an
 address or as his own, the live stream, nor a snapshot or a shared dashboard alice could
 have made. Someone who stops administering is out at once. Opt in with
-DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and slapd, and downloads the plugin, unless
-DEEPOPS_TEST_DOWNLOADS names a directory that holds it)."""
+DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and slapd, and fetches the plugin once)."""
 
 import base64
-import hashlib
 import json
 import os
 import secrets
-import shutil
 import socket
 import struct
 import tarfile
@@ -25,7 +22,6 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 import test_sign_in  # first: it puts tests/lib on the path
 from test_sign_in import PASSWORDS, PEOPLE, ROOT, TEAM, Slack  # isort: skip
@@ -33,6 +29,7 @@ from test_sign_in import PASSWORDS, PEOPLE, ROOT, TEAM, Slack  # isort: skip
 import bounds
 import in_tree
 import local_scratch
+import pinned_files
 import throwaway_slapd
 from ansible_yaml import load, render, role_variables
 
@@ -49,17 +46,11 @@ def plugin(directory):
     """The pinned plugin, checked and unpacked into DIRECTORY as roles/verified_download does."""
     v = role_variables("grafana")
     name = render("{{ _grafana_logs_plugin_archive }}", v)
-    kept = Path(os.environ.get("DEEPOPS_TEST_DOWNLOADS", "/nonexistent")) / name
-    archive = directory / name
-    if kept.is_file():
-        shutil.copy(kept, archive)
-    else:
-        release = f"https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v{v['grafana_logs_plugin_version']}"
-        with urllib.request.urlopen(f"{release}/{name}", timeout=600) as got:
-            archive.write_bytes(got.read())
-    want = v["grafana_logs_plugin_checksums"][v["grafana_logs_plugin_version"]]
-    if "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest() != want:
-        raise AssertionError(f"{name} is not the pinned file")
+    version = v["grafana_logs_plugin_version"]
+    release = f"https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v{version}"
+    archive = pinned_files.pinned(
+        f"{release}/{name}", v["grafana_logs_plugin_checksums"][version], directory / name
+    )
     with tarfile.open(archive) as tar:
         tar.extractall(directory, filter="data")
     archive.unlink()

@@ -218,8 +218,8 @@ class End(unittest.TestCase):
 
     def key(self, child):
         row = login_procs.describe("/proc", child.pid)
-        if row is None:
-            self.skipTest("this test does not run in a user slice")
+        if row is None or row["slice_uid"] != os.getuid():  # none, or another's: su within a session
+            self.skipTest("this test does not run in its account's own user slice")
         return row["key"]
 
     def test_it_is_told_to_end_then_made_to(self):

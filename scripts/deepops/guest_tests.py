@@ -54,7 +54,6 @@ LEFT = {
         r"root": "a test of root's own doing; this runs as a person",
         r"no cluster bot venv|KPS_CHART_DIR|not pulled here": "a file or an image a deployed host has",
         r"origin/main|history|not in this clone": "a guest is given a tree, not the repository's history",
-        r"user slice|XDG_RUNTIME_DIR": "a login session's",
     },
     "debian": {r"rpm|selinux": "the other family's"},
     "rhel": {

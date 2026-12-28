@@ -9,7 +9,6 @@ here; the SSH rate gate and pam_slurm_adopt refuse there too) are logged "Failed
 password" and count nothing; wrong passwords from the same address still ban it. The
 pieces alone are tests/fail2ban/test_authenticated.py."""
 
-import hashlib
 import os
 import re
 import shutil
@@ -18,7 +17,6 @@ import sys
 import tempfile
 import time
 import unittest
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +24,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 import bounds  # noqa: E402
 import containers  # noqa: E402
 import host_guard  # noqa: E402
+import pinned_files  # noqa: E402
 import platform_images  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
 
@@ -63,15 +62,10 @@ logpath = /var/log/auth.log
 
 
 def fetch_package(dest):
-    """fail2ban's own package at the role's pin, checked against its sha256."""
+    """fail2ban's own package at the role's pin."""
     variables = {**role_variables("fail2ban")}
-    url = render(variables["fail2ban_deb_url"], variables)
-    algorithm, digest = render(variables["fail2ban_deb_checksum"], variables).split(":", 1)
-    with urllib.request.urlopen(url, timeout=bounds.CHILD) as response:  # noqa: S310 - the role's pinned https URL
-        data = response.read()
-    if hashlib.new(algorithm, data).hexdigest() != digest:
-        raise AssertionError(f"{url}: not the pinned {algorithm}")
-    dest.write_bytes(data)
+    url, checksum = (render(variables[f"fail2ban_deb_{part}"], variables) for part in ("url", "checksum"))
+    pinned_files.pinned(url, checksum, dest)
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
@@ -84,6 +78,7 @@ class Pam:
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="fail2ban-pam-")
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
         ctx = Path(cls.dir)
         fetch_package(ctx / "fail2ban.deb")
         variables = {**role_variables("network_defaults"), **role_variables("fail2ban"), "ansible_managed": "test",
@@ -101,19 +96,18 @@ class Pam:
         askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_PASSWORD"\n')
         askpass.chmod(0o700)
         containers.docker("build", "-q", "-t", NAME, str(ctx), check=True, capture_output=True)
-        containers.docker("run", "-d", "--rm", "--name", NAME, "-p", f"127.0.0.1:{PORT}:22", NAME,
+        cls.addClassCleanup(containers.docker, "rmi", "-f", NAME, capture_output=True)
+        cls.addClassCleanup(containers.docker, "rm", "-f", NAME, capture_output=True)
+        containers.docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:22", NAME,
                           check=True, capture_output=True)  # fmt: skip
         deadline = time.monotonic() + bounds.CHILD
-        while cls.inside("fail2ban-client ping && test -S /run/fail2ban/fail2ban.sock").returncode != 0:
-            if time.monotonic() > deadline:
-                raise AssertionError("fail2ban did not start")
+        while (up := cls.inside("fail2ban-client ping && test -S /run/fail2ban/fail2ban.sock")).returncode:
+            if time.monotonic() > deadline or "is not running" in up.stderr:
+                said = containers.docker("logs", NAME, capture_output=True, text=True)
+                raise AssertionError(
+                    f"fail2ban did not start: {up.stdout}{up.stderr}\n{said.stdout}{said.stderr}"
+                )
             time.sleep(1)
-
-    @classmethod
-    def tearDownClass(cls):
-        containers.docker("stop", NAME, capture_output=True)
-        containers.docker("rmi", "-f", NAME, capture_output=True)
-        shutil.rmtree(cls.dir, ignore_errors=True)
 
     @classmethod
     def inside(cls, script):

@@ -225,6 +225,13 @@ def load(image, archive):
     )
 
 
+def drop_old(directory):
+    """What nobody used for KEPT_DAYS goes from DIRECTORY."""
+    for path in directory.iterdir():
+        if time.time() - path.stat().st_mtime > KEPT_DAYS * 86400:
+            path.unlink(missing_ok=True)
+
+
 def keep(image, archive):
     """IMAGE in ARCHIVE, whole or not at all, and those nobody loaded for KEPT_DAYS gone."""
     if not archive:
@@ -236,9 +243,7 @@ def keep(image, archive):
             os.replace(part, archive)
     finally:
         part.unlink(missing_ok=True)
-    for other in archive.parent.iterdir():
-        if time.time() - other.stat().st_mtime > KEPT_DAYS * 86400:
-            other.unlink(missing_ok=True)
+    drop_old(archive.parent)
 
 
 @functools.cache

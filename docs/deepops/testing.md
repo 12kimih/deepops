@@ -398,7 +398,8 @@ uv run scripts/deepops/guest_tests.py
 With `--skipping` it runs every file in which a test skips itself somewhere, for want of Docker, a
 daemon or a tool, the container tests too, and fails where a test is skipped that a guest of this
 system could have run. It wants a bare Ubuntu and a bare Rocky Linux guest, one run each, by a user
-of Docker's group: worth it before a wave of deploys, not at each landing. On Ubuntu the
+of Docker's group in a login session of their own (`ssh`, not `su` from root's): worth it before a
+wave of deploys, not at each landing. On Ubuntu the
 tests that make namespaces need `kernel.apparmor_restrict_unprivileged_userns` at 0 in the guest.
 With 16 CPUs a run took 20 to 27 minutes, most of it the images of the container suites.
 
