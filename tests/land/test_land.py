@@ -54,6 +54,9 @@ class Land(test_push.Base):
         hook.chmod(0o755)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
+        # A batch job that left no result is cancelled: never one of this host's.
+        (self.bin / "scancel").write_text("#!/bin/sh\n")
+        (self.bin / "scancel").chmod(0o755)
         self.checks, self.jobs = self.tmp / "checks", self.tmp / "jobs"
         self.env = {**test_push.ENV, "DEEPOPS_CONFIG_DIR": "none", "CHECKS": str(self.checks), "JOBS": str(self.jobs),
                     "PATH": f"{self.bin}:{os.environ['PATH']}"}  # fmt: skip
@@ -241,15 +244,23 @@ class Land(test_push.Base):
         shared.write_text(
             shared.read_text().replace("os.stat(ROOT).st_dev in check_cache.digests().shared", "True")
         )
-        landing = self.spawn(
-            [sys.executable, "scripts/deepops/land.py", "-m", "fix: b", "scripts"], cwd=self.wt, env=self.env,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
-        )  # fmt: skip
-        self.addCleanup(landing.stdout.close)
-        self.assertIn("batch job 42", landing.stdout.readline())
-        landing.terminate()
-        self.assertEqual(landing.wait(timeout=bounds.CHILD), 130)
-        self.assertEqual(self.jobs.read_text(), "cancelled 42\n")
+        # A signal to the whole group (timeout, Ctrl-C) may end sbatch before land.py looks:
+        # then sbatch has ended without a result, and the job may run on all the same.
+        for alone, status in ((False, 130), (True, 1)):
+            with self.subTest(sbatch_ends_first=alone):
+                self.jobs.unlink(missing_ok=True)
+                landing = self.spawn(
+                    [sys.executable, "scripts/deepops/land.py", "-m", "fix: b", "scripts"], cwd=self.wt, env=self.env,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+                )  # fmt: skip
+                self.addCleanup(landing.stdout.close)
+                self.assertIn("batch job 42", landing.stdout.readline())
+                if alone:
+                    subprocess.run(["pkill", "-x", "sleep", "-P", str(landing.pid)], check=True)
+                else:
+                    landing.terminate()
+                self.assertEqual(landing.wait(timeout=bounds.CHILD), status)
+                self.assertEqual(self.jobs.read_text(), "cancelled 42\n")
 
     def test_main_that_moves_under_the_push_is_checked_again_and_lands(self):
         (self.wt / "a").write_text("a")

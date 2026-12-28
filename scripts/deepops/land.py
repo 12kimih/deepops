@@ -206,8 +206,10 @@ def in_job(folder, commits, cpus):
     finally:
         if job.poll() is None:
             job.terminate()
-            if ident and not result.exists():  # stopped: the job is no use to anybody
-                subprocess.run(["scancel", ident], check=False)
+        # Stopped, the job is no use to anybody, whether sbatch still waits for it or a signal
+        # to the whole group (timeout, Ctrl-C) ended sbatch first. One that ended has gone.
+        if ident and not result.exists():
+            subprocess.run(["scancel", ident], check=False)
         job.stdout.close()
         job.wait()
     if not result.exists():
