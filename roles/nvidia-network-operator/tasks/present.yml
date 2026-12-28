@@ -23,7 +23,7 @@
 - name: Create the NicClusterPolicy
   kubernetes.core.k8s:
     state: present
-    definition: "{{ lookup('template', 'nicclusterpolicy.yaml') | from_yaml }}"
+    definition: "{{ lookup('template', 'nicclusterpolicy.yml') | from_yaml }}"
   run_once: true
 
 # "notReady" is a component still being deployed, "expected to self-heal", and none of the

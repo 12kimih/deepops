@@ -804,7 +804,7 @@ deepops_managed_roles:
     user: false
   nvidia-network-operator:
     kind: permanent
-    playbook: playbooks/k8s-cluster/nvidia-network-operator.yaml
+    playbook: playbooks/k8s-cluster/nvidia-network-operator.yml
     user: false
   nvidia-peer-memory:
     kind: permanent

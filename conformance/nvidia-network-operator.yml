@@ -51,7 +51,7 @@ upstreams:
       - id: doca-ofed
         text: 'The guide''s examples run the DOCA-OFED driver container (ofedDriver); on Ubuntu DOCA-Host on the hosts is as good, never both, and GPUDirect RDMA asks for one of them.'
         source: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support
-        code: ["roles/nvidia-network-operator/templates/nicclusterpolicy.yaml", docs/k8s-cluster/nvidia-network-operator.md]
+        code: ["roles/nvidia-network-operator/templates/nicclusterpolicy.yml", docs/k8s-cluster/nvidia-network-operator.md]
         verdict: deviates
         reason: >-
           The role leaves the hosts' drivers alone: a driver container unloads and replaces the

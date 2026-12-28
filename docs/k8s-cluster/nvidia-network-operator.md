@@ -166,7 +166,7 @@ Both InfiniBand (`nvidia_network_operator_link_type: ib`) and RoCE (`eth`, throu
    Run the playbook:
 
    ```sh
-   ansible-playbook playbooks/k8s-cluster/nvidia-network-operator.yaml
+   ansible-playbook playbooks/k8s-cluster/nvidia-network-operator.yml
    ```
 
 ## Running the Workload

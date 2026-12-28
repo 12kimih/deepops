@@ -255,7 +255,7 @@ groups:
         labels: {component: nvidia-mig-manager, playbook: playbooks/nvidia-software/nvidia-mig.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
-        labels: {component: nvidia-network-operator, playbook: playbooks/k8s-cluster/nvidia-network-operator.yaml}
+        labels: {component: nvidia-network-operator, playbook: playbooks/k8s-cluster/nvidia-network-operator.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: nvidia-peer-memory, playbook: playbooks/nvidia-software/nvidia-peer-memory.yml}

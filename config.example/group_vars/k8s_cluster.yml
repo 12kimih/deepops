@@ -98,7 +98,7 @@ image_command_tool: "crictl"
 # The distribution's RDMA userspace on hosts with an InfiniBand adapter
 #kube_enable_rdma_core: true
 
-# NVIDIA Network Operator (playbooks/k8s-cluster/nvidia-network-operator.yaml): SR-IOV
+# NVIDIA Network Operator (playbooks/k8s-cluster/nvidia-network-operator.yml): SR-IOV
 # virtual functions of these physical functions for pods. Defaults and the rest of its
 # settings: roles/nvidia-network-operator/defaults/main.yml.
 #nvidia_network_operator_interfaces: []
