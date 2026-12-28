@@ -103,7 +103,7 @@ def cases():
 BREAKS = [
     ("package_copies", " or path.endswith(MOVED_AWAY)", ""),
     ("package_copies", 'MOVED_AWAY = (".rpmsave", ".rpmorig")', 'MOVED_AWAY = (".rpmsave", ".rpmorig", ".rpmnew")'),
-    ("package_copies", "or package_files.canonical(path) in owned:", "or False:"),
+    ("package_copies", "if package_files.canonical(path) in owned:", "if False:"),
     ("package_copies", "claimed = host_audit.record_claims(records)[0] if records else set()", "claimed = set()"),
     ("package_copies", "    held = host_audit.copy_diffs(found)\n    for path, why in found.items():\n        try:", "    held = {}\n    for path, why in found.items():\n        held.update(host_audit.copy_diffs([path]))\n        try:"),
     ("package_copies", "            os.unlink(path)", "            pass"),
