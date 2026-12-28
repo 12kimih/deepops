@@ -15,7 +15,7 @@ upstreams:
     upstream: 'git https://github.com/containers/bubblewrap v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
-      - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README, read: 2026-12-06}
+      - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README (read whole), read: 2026-12-28}
       - {url: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890, title: Ubuntu 24.04 LTS release notes (unprivileged user namespace restrictions), read: 2026-12-06}
       - {url: https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces, title: Restricted unprivileged user namespaces are coming to Ubuntu 23.10, read: 2026-12-06}
       - {url: https://code.claude.com/docs/en/sandboxing, title: Claude Code sandboxing, read: 2026-12-06}

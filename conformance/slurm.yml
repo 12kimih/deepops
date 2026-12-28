@@ -425,6 +425,11 @@ upstreams:
         source: https://slurm.schedmd.com/upgrades.html
         code: [roles/slurm/tasks/packages.yml#Start slurmd again, playbooks/slurm-cluster/slurm-upgrade.yml#_drain, roles/slurm_paths/defaults/main.yml#slurm_upgrade_drain, roles/maintenance/defaults/main.yml#maintenance_verify_idle]
         verdict: conforms
+      - id: upgrade-job
+        text: '"Validate proper operation, such as communication with nodes and a job''s ability to successfully start and finish" after slurmctld and after the slurmd. The upgrade ends with a job through the cluster: on one GPU, or without a GPU where slurm.conf gives no node one (--allow-no-gpus; the verdict then says no_gpus and gpu_job_ok stays false). Run on a cluster of four hosts without GPUs, 26.05.6 to 26.11.1, Rocky Linux 9, 2026-12-28; the GPU job was not run there.'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/upgrade-job.yml#Check the job ran, scripts/validation/validate_slurm.py#def run_cpu_job, scripts/validation/validate_slurm.py#def run_gpu_job]
+        verdict: conforms
       - id: dbd-first-start
         text: The first slurmdbd start after an upgrade (a database conversion) must not be killed by a systemd timeout.
         source: https://slurm.schedmd.com/upgrades.html
