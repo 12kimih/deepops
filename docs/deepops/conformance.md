@@ -263,7 +263,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements |  |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |
-| dcgm | DCGM (major in the package name) | `4` | 16 requirements |  |
+| dcgm | DCGM (major in the package name) | `4` | 17 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements |  |
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |

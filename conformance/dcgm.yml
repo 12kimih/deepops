@@ -15,13 +15,13 @@ upstreams:
     roles: [nvidia_dcgm]
     release_notes: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Supported Platforms, Requirements, Package Installation, Start and Verify DCGM, Installed Components)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/index.html, title: Getting Started for System Administrators, read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/systemd-service.html, title: Customizing the systemd Service, read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html, title: "nv-hostengine (options, transport and client addresses, daemon and systemd mode, state and restarts)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/index.html, title: "Getting Started for System Administrators (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/systemd-service.html, title: "Customizing the systemd Service (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html, title: "nv-hostengine (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html, title: "DCGM User Guide, Getting Started (the former installation page, still served)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: DCGM User Guide (Diagnostics), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: "DCGM User Guide (Feature overview; whole, its tail on 2026-12-28)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: "DCGM User Guide (Diagnostics; not every plugin's parameters)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: "DCGM release notes (4.8.0 back to 4.6.0)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Driver release notes 620.70.10 (the DCGM it needs), read: 2026-12-10}
     requirements:
@@ -106,6 +106,11 @@ upstreams:
         source: "observed: the units of datacenter-gpu-manager 1:3.3.9-1 and nv-hostengine 1:4.8.0-2, CUDA rhel9 and rhel10 repositories"
         code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service]
         verdict: conforms
+      - id: log-rotation
+        text: '--log-rotate is "Accepted by the DCGM 4.6 parser, but not read by the startup implementation ... Configure log rotation externally until the implementation is connected to this option" (nv-hostengine); "DCGM emits debugging information into logs that are stored under /var/log/nvidia-dcgm/nvvs.log" (Diagnostics), at DEBUG by default. The packages bring no rule (observed: nv-hostengine and datacenter-gpu-manager-4-core 1:4.8.0-2); the role''s bounds both, the engine''s copied and emptied in place as it keeps the file open.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html
+        code: ["roles/nvidia_dcgm/tasks/present.yml#Rotate the logs of the host engine and its diagnostics", roles/nvidia_dcgm/templates/logrotate.j2]
+        verdict: conforms
     assumptions:
       - id: service
         kind: service
@@ -141,7 +146,7 @@ upstreams:
     release_notes: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
     documents:
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Linux Distributions; Package Repository and Privileges; Install Packages: Ubuntu LTS and Debian, RHEL, Rocky Linux, and Fedora; Ubuntu 26.04 listed)", read: 2026-12-26}
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux v13.5 (2.1 System Requirements, Table 1 codenames; 4.2 Red Hat Enterprise Linux / AlmaLinux / Rocky Linux / Oracle Linux; 4.7 Ubuntu)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5; whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html, title: "NVIDIA Driver Installation Guide, Rocky Linux (Network Repository Installation)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: "NVIDIA Driver Installation Guide, Ubuntu (Network Repository Installation)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Clean Command: expire-cache; Makecache Command)", read: 2026-12-10}

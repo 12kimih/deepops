@@ -1,0 +1,23 @@
+{{ ansible_managed | comment }}
+# DCGM rotates neither log and its packages bring no rule for them. The host engine keeps
+# its log open until it stops, so it is copied and emptied in place.
+{{ dcgm_logs.engine }} {
+    weekly
+    maxsize 100M
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
+# Each diagnosis adds to its own log, at DEBUG. The directory is the service account's.
+{{ dcgm_logs.diagnostics }}/*.log {
+    su nvidia-dcgm nvidia-dcgm
+    weekly
+    maxsize 100M
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

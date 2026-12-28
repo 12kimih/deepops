@@ -154,6 +154,14 @@
       ExecStart=/usr/bin/nv-hostengine -n --service-account nvidia-dcgm -d {{ dcgm_hostengine_socket }}
   register: dcgm_socket
 
+- name: Rotate the logs of the host engine and its diagnostics
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: "{{ dcgm_logrotate_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 # DCGM 4 ships nvidia-dcgm.service with dcgm.service as its alias (3.x shipped both as
 # units). The package restarts nothing when it changes, and DCGM's release notes ask for
 # the host engine and its clients upgraded together: an engine older than its package or

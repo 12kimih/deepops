@@ -5,13 +5,17 @@ dcgm_is_dgx: "{{ dcgm_dgx_release.stat.exists | default(false) }}"
 dcgm_driver_cuda_major: "{{ nvidia_dgx_cuda_major if dcgm_is_dgx | bool else nvidia_driver_cuda_major }}"
 # The host engine's listener: the drop-in that moves it to dcgm_hostengine_socket.
 dcgm_socket_dropin: /etc/systemd/system/nvidia-dcgm.service.d/50-deepops-socket.conf
+# Where the host engine and its diagnostics write (nv-hostengine(8), FILES; the unit's
+# DCGM_HOME_DIR), and the rule that bounds both (templates/logrotate.j2).
+dcgm_logs: {engine: /var/log/nv-hostengine.log, diagnostics: /var/log/nvidia-dcgm}
+dcgm_logrotate_file: /etc/logrotate.d/nvidia-dcgm
 # What the component installs, for its record (roles/component_record): every DCGM
 # package (the one for the driver's CUDA major and what it recommends), its service and
 # the drop-in. On DGX OS, whose DCGM is the OS's, only the drop-in.
 dcgm_items: >-
   {{ ([] if dcgm_is_dgx | bool
       else ['package:datacenter-gpu-manager*', 'unit:nvidia-dcgm.service'])
-     + ['file:' ~ dcgm_socket_dropin, 'file:' ~ dcgm_diag_program] }}
+     + ['file:' ~ dcgm_socket_dropin, 'file:' ~ dcgm_diag_program, 'file:' ~ dcgm_logrotate_file] }}
 # DCGM talks to the GPUs through NVML: a host the GPU fact (roles/facts, read from the PCI
 # bus, driver or not) shows none on converges to absent, so a DCGM someone left there
 # goes with the deploy. Without the fact nothing is decided (kept).
