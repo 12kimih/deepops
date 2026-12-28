@@ -114,6 +114,7 @@ _cluster_bot_docs:
   bans_seen: "{{ _cluster_bot_home }}/bans-seen.json"
   data_seen: "{{ _cluster_bot_home }}/data-seen.json"
   quota_increases_seen: "{{ _cluster_bot_home }}/quota-increases-seen.json"
+  account_queue: "{{ _cluster_bot_home }}/account-queue.json"
 _cluster_bot_state: >-
   {{ {'database': cluster_bot_database, 'socket': slurm_db_socket, 'documents': _cluster_bot_docs.values() | list}
      if is_db_host | bool else {} }}
@@ -198,6 +199,8 @@ _cluster_bot_cfg:
     state: "{{ _cluster_bot_docs.guides }}"
   connect: "{{ cluster_bot_connect }}"
   prefs_file: "{{ cluster_bot_prefs_file }}"
+  # Approved account requests (cluster_bot.account_queue); "" where the site takes none.
+  account_queue: "{{ _cluster_bot_docs.account_queue if cluster_account_requests else '' }}"
   state: "{{ _cluster_bot_state }}"
   github:
     repo: "{{ cluster_bot_github_repo }}"

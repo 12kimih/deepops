@@ -33,6 +33,21 @@
     quiet: true
   when: cluster_bot_state == 'present' and _cluster_bot_data_hosts | length > 0
 
+- name: Check the rule of the account requests
+  ansible.builtin.assert:
+    that:
+      - cluster_account_requests.keys() | sort == ['hold_days', 'host', 'members', 'per_day']
+      - cluster_account_requests.host in cluster_bot_hosts
+      - cluster_account_requests.members is mapping
+      - cluster_account_requests.hold_days is integer and cluster_account_requests.hold_days >= 0
+      - cluster_account_requests.per_day is integer and cluster_account_requests.per_day > 0
+    fail_msg: >-
+      cluster_account_requests is {} or names all of host (one the bot runs on:
+      {{ cluster_bot_hosts | join(', ') }}), members ({kind: {hosts, account}}), hold_days
+      (0 or more) and per_day (1 or more); it is {{ cluster_account_requests }}.
+    quiet: true
+  when: cluster_bot_state == 'present' and cluster_account_requests | length > 0
+
 - name: "Make the cluster bot {{ cluster_bot_state }}"
   ansible.builtin.include_tasks: "{{ cluster_bot_state }}.yml"
   when: cluster_bot_state != 'kept'

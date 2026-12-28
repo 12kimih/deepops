@@ -2,12 +2,14 @@
 what it refuses whatever the bot's host says, and the commands it runs for the rest."""
 
 import json
+import os
 import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
@@ -31,22 +33,49 @@ class Round(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
-        (self.dir / "people.yml").write_text(ROSTER)
-        self.clock, self.ran, self.said, self.fails = 1_800_000_000, [], [], ""
+        env = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+               for what, value in (("NAME", "Op"), ("EMAIL", "op@example.invalid"))}  # fmt: skip
+        patch = mock.patch.dict(
+            "os.environ", env | {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.clock, self.ran, self.said, self.fails, self.no = 1_800_000_000, [], [], "", set()
+        origin, self.config = self.dir / "origin.git", self.dir / "config"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(self.config)], check=True, capture_output=True)
+        self.commit("start", ROSTER)
         self.queue = account_queue.Queue(str(self.dir / "queue.json"), now=lambda: self.clock)
         self.applier = ar.Applier(
-            {"ask": ["ask"], "config": str(self.dir), "state": str(self.dir / "own.json"), "hold_days": 7, "per_day": 2,
-             "members": {"regular": {}, "intern": {"hosts": ["h1"]}}},
-            run=self.run_, now=lambda: self.clock, say=self.said.append)  # fmt: skip
+            {"host": "h1", "hold_days": 7, "per_day": 2, "members": {"regular": {}, "intern": {"hosts": ["h1"]}}},
+            self.config, self.ask, run=self.run_, now=lambda: self.clock, say=self.said.append,
+            may=lambda form, step: step not in self.no)  # fmt: skip
+
+    def commit(self, message, roster=None):
+        """A commit of the site's config on its origin, made at the test's clock."""
+        if roster is not None:
+            (self.config / "people.yml").write_text(roster)
+        for args in (
+            ("add", "-A"),
+            ("commit", "-q", "--allow-empty", "-m", message),
+            ("push", "-q", "origin", "HEAD:main"),
+        ):
+            subprocess.run(["git", "-C", str(self.config), *args], check=True,
+                           env={**os.environ, "GIT_COMMITTER_DATE": f"@{self.clock} +0000"})  # fmt: skip
+
+    def ask(self, words):
+        """The bot's host, answered by its own queue."""
+        try:
+            return account_queue.serve(self.queue, shlex.join(words))
+        except account_queue.Refused as e:
+            raise ar.Unanswered(str(e)) from None
 
     def run_(self, argv, **_):
-        """The bot's host, answered by its own queue; every other command is noted."""
-        if argv[0] == "ask":
-            try:
-                return subprocess.CompletedProcess(argv, 0, account_queue.serve(self.queue, argv[1]), "")
-            except account_queue.Refused as e:
-                return subprocess.CompletedProcess(argv, 1, "", f"{e}\n")
-        self.ran.append(shlex.join([Path(argv[1]).name, *argv[2:]]))
+        """Every command is noted; a roster edit leaves its commit."""
+        words = [a for a in argv[2:] if not a.startswith("--request=")]
+        self.ran.append(shlex.join([Path(argv[1]).name, *words]))
+        for name in [a.partition("=")[2] for a in argv if a.startswith("--request=")]:
+            self.commit(f"feat(people): x\n\n{ar.TRAILER}: {name}")
         failed = bool(self.fails) and self.fails in self.ran[-1]
         return subprocess.CompletedProcess(argv, int(failed), "new password: hunter2\n", "")
 
@@ -74,7 +103,8 @@ class Round(unittest.TestCase):
     def test_a_join_cut_short_is_finished(self):
         self.put(JOIN)
         self.queue.report(A, "applying")
-        (self.dir / "people.yml").write_text(ROSTER + "  ann: {uid: 1004}\n")
+        name = ar.named(A, account_form.digest(JOIN))
+        self.commit(f"feat(people): add ann\n\n{ar.TRAILER}: {name}", ROSTER + "  ann: {uid: 1004}\n")
         self.applier.round()
         self.assertEqual(self.ran, [f"people.py apply ann '--key={KEY}'"])
         self.assertEqual(self.state()[0], "done")
@@ -92,6 +122,7 @@ class Round(unittest.TestCase):
             ("boss", account_form.make("remove", login="chief"), {}, "holds the admin role"),
             ("boss", REMOVE, {"state": "held"}, "holds no such request"),
             ("boss", REMOVE, {"state": "removing"}, "holds no such request"),
+            ("boss", REMOVE, {"state": "held", "approved": 1}, "holds no such request"),
         ):
             with self.subTest(why=why, change=change):
                 (self.dir / "queue.json").unlink(missing_ok=True)
@@ -114,7 +145,7 @@ class Round(unittest.TestCase):
         self.clock += 1
         self.applier.round()
         self.assertEqual(self.ran[1:], ["people.py purge bob --apply",
-            "ansible-playbook playbooks/utilities/people-purge.yml -e people_purge_only=bob -e people_purge_confirm=bob"])  # fmt: skip
+            """ansible-playbook playbooks/utilities/people-purge.yml -e '{"people_purge_only": "bob", "people_purge_confirm": "bob"}'"""])  # fmt: skip
         self.assertEqual(self.state()[0], "done")
 
     def test_one_stopped_keeps_its_files(self):
@@ -140,6 +171,21 @@ class Round(unittest.TestCase):
         self.put(JOIN)
         self.applier.round()
         self.assertEqual(self.state(), ("failed", "people.py add"))
+        (line,) = [x for x in self.said if " failed: " in x]
+        log = Path(line.partition(" failed: ")[2])
+        self.addCleanup(log.unlink)
+        self.assertEqual((log.stat().st_mode & 0o777, log.read_text()), (0o600, "new password: hunter2\n"))
+
+    def test_one_the_operator_leaves_waits_on(self):
+        self.no = {"applying"}
+        self.put(REMOVE)
+        self.applier.round()
+        self.assertEqual((self.ran, self.state()[0]), ([], "approved"))
+        self.no = {"removing"}
+        self.applier.round()
+        self.clock += 7 * ar.DAY
+        self.applier.round()
+        self.assertEqual((self.ran, self.state()[0]), (["people.py leave bob --apply"], "held"))
 
     def test_more_than_a_days_number_wait(self):
         for n, login in enumerate(("ann", "cat", "dan")):
@@ -152,9 +198,64 @@ class Round(unittest.TestCase):
         self.assertEqual(self.state("00000002")[0], "done")
 
     def test_a_host_that_does_not_answer_ends_the_round(self):
-        self.applier.run = lambda argv, **_: subprocess.CompletedProcess(argv, 255, "", "no route\n")
+        def nobody(words):
+            raise ar.Unanswered("no route")
+
+        self.applier._ask = nobody
         self.assertEqual(self.applier.round(), 1)
         self.assertIn("no route", self.said[0])
+
+
+class TheWayIn(unittest.TestCase):
+    """The bot's host by the operator's own Ansible."""
+
+    def answer(self, result, words=("waiting",), password=""):
+        self.argv = None
+
+        def call(argv, input, **_):
+            self.argv, self.input = argv, input
+            return subprocess.CompletedProcess(
+                argv, 0, json.dumps({"plays": [{"tasks": [{"hosts": result}]}]}), ""
+            )
+
+        return ar.through_ansible("/config", "h1", password, call)(list(words))
+
+    def test_words_reach_the_command_as_they_are(self):
+        words = ("report", A, "failed", 'it\'s "over"')
+        self.assertEqual(self.answer({"h1": {"rc": 0, "stdout": "{}"}}, words), "{}")
+        given = json.loads(self.argv[self.argv.index("-a") + 1])
+        self.assertEqual(given, {"argv": ["/usr/local/sbin/cluster-bot", "accounts", *words]})
+
+    def test_the_password_goes_by_standard_input_alone(self):
+        self.answer({"h1": {"rc": 0, "stdout": "{}"}}, password="hunter2")
+        self.assertNotIn("hunter2", " ".join(self.argv))
+        self.assertEqual(self.input, "hunter2\n")
+
+    def test_no_answer_says_why(self):
+        for result, why in (({"h1": {"rc": 1, "stderr": "a\nno such key"}}, "no such key"),
+                            ({"h1": {"unreachable": True, "msg": "timed out"}}, "timed out"), ({}, "exit 0")):  # fmt: skip
+            with self.subTest(why=why), self.assertRaisesRegex(ar.Unanswered, why):
+                self.answer(result)
+
+    def test_a_template_is_never_sent(self):
+        with self.assertRaises(ar.Unanswered):
+            self.answer({}, ("report", A, "failed", "{{ lookup('env', 'X') }}"))
+        self.assertIsNone(self.argv)
+
+
+class Operator(unittest.TestCase):
+    def test_a_site_that_takes_none_or_half_a_rule(self):
+        said = []
+        self.assertEqual(ar.operator({}, "/config", say=said.append), 1)
+        self.assertIn("takes no account requests", said[0])
+        with self.assertRaisesRegex(SystemExit, "hold_days, per_day"):
+            ar.operator({"host": "h1", "members": {}}, "/config")
+
+    def test_a_request_in_one_line_without_the_key_itself(self):
+        line = ar.described(JOIN)
+        self.assertIn("join ann, name Ann Lee, member intern", line)
+        self.assertIn("SHA256:", line)
+        self.assertNotIn("AAAA", line)
 
 
 if __name__ == "__main__":

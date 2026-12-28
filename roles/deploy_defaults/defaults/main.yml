@@ -473,6 +473,17 @@ cluster_user_grace_days: 3
 # A filesystem shared by people whose needs come in turns takes it; one with room for
 # larger limits for everyone needs none.
 cluster_quota_increase: {}
+# Accounts asked for in Slack, approved there by an administrator and applied from the
+# provisioning machine (scripts/deepops/people.py requests, docs/deepops/accounts.md): {}
+# takes none. All of its keys:
+#   host                    a host the bot runs on (roles/cluster_bot), asked for what waits
+#   members                 the kinds of member a new person may be, {kind: {hosts: [the only
+#                           hosts they may use], account: their Slurm account}}, each key
+#                           optional; {}: all alike
+#   hold_days               the files of someone removed go so many days after the account is
+#                           locked; until then an administrator may stop it in Slack
+#   per_day                 no more are applied within a day
+cluster_account_requests: {}
 # A person's files are removed only after a notice of it reached them:
 # the /scratch cleanup and the shared data's go cluster_user_grace_days after a delivered
 # notice, and one never delivered keeps the files. A cluster that tells nobody

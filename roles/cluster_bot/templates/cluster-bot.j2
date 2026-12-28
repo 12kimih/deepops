@@ -18,13 +18,16 @@
 #                                   the messages the delete log of DAY holds whole, to post
 #                                   back (--ts TS: those that had TS); nothing changed
 #   cluster-bot restore --day DAY   post them back in their channels (cluster_bot.restore)
+#   cluster-bot accounts waiting    the approved account requests still to apply, as JSON;
+#                                   scripts/deepops/people.py requests asks and applies them
 #   cluster-bot unban ADDRESS       lift ADDRESS's ban on every host (cluster_bot.bans)
 set -eu
-usage() { echo "usage: cluster-bot notices|tidy|restyle|restore [--dry-run] | unban ADDRESS" >&2; exit 2; }
+usage() { echo "usage: cluster-bot notices|tidy|restyle|restore [--dry-run] | accounts waiting | unban ADDRESS" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 case "$1" in
   notices|tidy|restyle|restore) module="cluster_bot.$1"; shift ;;
   unban) module=cluster_bot.bans; shift ;;
+  accounts) module=cluster_bot.account_queue; shift; [ "$#" -ge 1 ] || usage ;;
   *) usage ;;
 esac
 if [ "$(id -u)" -ne 0 ]; then

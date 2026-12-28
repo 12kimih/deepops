@@ -82,9 +82,10 @@ def worktree(config, ref):
         shutil.rmtree(base, ignore_errors=True)
 
 
-def publish(config, change, message, say=print):
+def publish(config, change, message, say=print, record=False):
     """Make CHANGE(roster path), an exit status, on origin's newest roster, commit it as
-    MESSAGE and push it: (its status, the commit, None when it changed nothing)."""
+    MESSAGE and push it: (its status, the commit, None when it changed nothing). RECORD
+    commits one that changed nothing too, so the history names what MESSAGE does."""
     branch, ref = upstream(config)
     for attempt in range(1, PUSHES + 1):
         if why := sync.fetch(config):
@@ -93,11 +94,13 @@ def publish(config, change, message, say=print):
             status = change(tree / ROSTER)
             if status:
                 return status, None
-            if not git(tree, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+            changed = git(tree, "status", "--porcelain", "--untracked-files=no").stdout.strip()
+            if not (changed or record):
                 return 0, None
             say(git(tree, "diff", "--unified=0", "--", ROSTER).stdout.rstrip())
             say(f"\ncommitting ({message}): the config's checks run first, a few minutes")
-            git(tree, *identity(tree), "commit", "--quiet", "-m", message, "--", ROSTER)
+            empty = [] if changed else ["--allow-empty"]
+            git(tree, *identity(tree), "commit", "--quiet", *empty, "-m", message, "--", ROSTER)
             commit = git(tree, "rev-parse", "HEAD").stdout.strip()
             pushed = git(tree, "push", "--quiet", "origin", f"HEAD:{branch}", check=False)
         if pushed.returncode == 0:

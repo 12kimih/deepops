@@ -143,6 +143,16 @@ class Publish(Site):
                                 finish=lambda *a, **k: seen.append(a[2]) or 0)  # fmt: skip
         self.assertEqual((status, seen), (0, [None]))
 
+    def test_a_recorded_edit_is_in_the_history_though_it_changed_nothing(self):
+        for record in (False, True):
+            with self.subTest(record=record):
+                status, commit = ra.publish(
+                    self.config, lambda path: 0, "feat(people): again", say=lambda *_: None, record=record
+                )
+                self.assertEqual((status, commit is not None), (0, record))
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main").strip(), "feat(people): again")
+        self.assertEqual(self.pushed(), ROSTER.strip())
+
     def test_an_operator_git_does_not_know_commits_by_their_account(self):
         git(self.config, "config", "user.useConfigOnly", "true")  # no guess from the host
         unknown = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_AUTHOR", "GIT_COMMITTER"))}

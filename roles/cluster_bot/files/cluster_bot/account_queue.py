@@ -19,8 +19,9 @@ held in between, until the day the provisioning machine sets: approved -> applyi
 are being removed: "removing" is refused after a stop and a stop after "removing", both
 under the document's one lock, so of the two only one happens.
 
-    python -m cluster_bot.account_queue CONFIG      that service, the request in
-                                                    SSH_ORIGINAL_COMMAND (bot_serve)
+    python -m cluster_bot.account_queue CONFIG [REQUEST WORD ...]
+                                an administrator's `cluster-bot accounts`; without words the
+                                request is SSH_ORIGINAL_COMMAND's (bot_serve)
 
 A step reported twice is the same step (a report whose answer was lost is sent again); one
 out of order is refused. Finished requests stay KEEP_DAYS, for the channel and the record.
@@ -29,6 +30,7 @@ out of order is refused. Finished requests stay KEEP_DAYS, for the channel and t
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -141,8 +143,8 @@ def serve(queue, original):
 
 def main(argv=None):
     args = (sys.argv if argv is None else argv)[1:]
-    if len(args) != 1:
-        print("usage: account_queue CONFIG  (the request in SSH_ORIGINAL_COMMAND)", file=sys.stderr)
+    if not args:
+        print("usage: account_queue CONFIG [waiting | report KEY STATE [DETAIL]]", file=sys.stderr)
         return 2
     try:
         cfg = config.read(args[0])
@@ -150,7 +152,7 @@ def main(argv=None):
         if not isinstance(path, str) or not path:
             raise config.ConfigError(f"{args[0]}: account_queue is missing: no account requests here")
         state.configure(cfg.get("state"))
-        print(serve(Queue(path), os.environ.get("SSH_ORIGINAL_COMMAND")))
+        print(serve(Queue(path), shlex.join(args[1:]) or os.environ.get("SSH_ORIGINAL_COMMAND")))
     except (Refused, bot_serve.Error, config.ConfigError, NoAnswer) as e:
         print(f"account-requests: {e}", file=sys.stderr)
         return 1

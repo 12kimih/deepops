@@ -460,6 +460,15 @@ def may_log_in(config, login):
     return entry is not None and login in people.people_active({login: entry})
 
 
+def cmd_requests(args):
+    import account_requests
+
+    config = args.file.parent
+    default = role_defaults("deploy_defaults")["cluster_account_requests"]
+    rule = site_settings(config, "cluster_account_requests", default)
+    return account_requests.operator(rule, config, args.apply_them)
+
+
 def cmd_apply(args):
     config = args.file.parent
     if args.login not in (roster(args.file).get("people") or {}):
@@ -486,7 +495,7 @@ def applied(args):
         return args.func(argparse.Namespace(**{**vars(args), "file": path, "then": args.then}))
 
     try:
-        status, commit = roster_apply.publish(config, change, args.message(args))
+        status, commit = roster_apply.publish(config, change, args.message(args), record=bool(args.request))
     except roster_apply.Stopped as why:
         print(f"stopped: {why}", file=sys.stderr)
         return 1
@@ -578,7 +587,9 @@ def build_parser():
         """P changes the roster: its --apply commits it as MESSAGE(args)."""
         p.add_argument("--apply", action="store_true",
                        help="commit, push, deploy and check it, all in this one command")  # fmt: skip
-        p.set_defaults(message=lambda args: f"feat(people): {message(args)}")
+        p.add_argument("--request", help=argparse.SUPPRESS)  # the Slack request it is of (account_requests)
+        p.set_defaults(message=lambda args: f"feat(people): {message(args)}" + (
+            f"\n\nAccount-Request: {args.request}" if args.request else ""))  # fmt: skip
         return p
 
     def takes_key(p):
@@ -662,6 +673,16 @@ def build_parser():
               lambda a: f"end {a.login}'s quota exception")  # fmt: skip
     q.add_argument("--path")
     quota("list", "every exception, the soonest to end first", cmd_quota_list, login=False)
+
+    p = command(
+        "requests",
+        "the account requests approved in Slack that wait to be applied",
+        cmd_requests,
+        login=False,
+    )
+    p.add_argument(
+        "--apply", action="store_true", dest="apply_them", help="apply them, each once you say yes"
+    )
 
     takes_key(command("apply", "finish an --apply that stopped: deploy and check what is pushed", cmd_apply))
 

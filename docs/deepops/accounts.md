@@ -130,6 +130,32 @@ A person's way out has three steps:
    ends their processes and removes their mail spool, their crontab and their lingering
    flag.
 
+### Requests approved in Slack
+
+Where the site sets `cluster_account_requests` (`roles/deploy_defaults`), the cluster bot
+keeps the account requests an administrator approved, and one command on the provisioning
+machine applies them:
+
+    uv run scripts/deepops/people.py requests            # what waits
+    uv run scripts/deepops/people.py requests --apply    # apply each you say yes to
+
+The bot holds no credential of the config or of a host, and what it says is checked before
+anything runs: the form is the one that was approved (its digest), the approver holds the
+`admin` role in the roster and is not the person it is about, and an administrator's account
+is never removed this way. Each request then runs the commands of the table above (`add`,
+`leave`, `purge`), and its roster commit names it (`Account-Request:`), which is what the
+limits below count from.
+
+- A new account gets the SSH key of the request, and no password.
+- A removal locks the account at once. The files go once `hold_days` have passed since that
+  commit, at the next `--apply`; until then an administrator may stop it in Slack: the files
+  stay and the account stays locked.
+- No more than `per_day` are applied within a day.
+
+A step that fails is told in Slack by its name alone; what it printed is in the file the
+command names on the provisioning machine. Finish an account there with `people.py apply
+LOGIN`, and a removal with `people.py purge LOGIN --apply` and `people-purge.yml`.
+
 ## Login names
 
 A cluster that moves onto deepops keeps its people's logins. Renaming an account would
