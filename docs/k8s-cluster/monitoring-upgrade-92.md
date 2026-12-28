@@ -89,6 +89,11 @@ keys listed in upstream's 90.x notes. Copy the rotating-token settings above int
 **both** local values files if used. Do not overwrite site settings with examples
 or blindly use `--reuse-values`: Helm can preserve removed keys and old defaults.
 Keep ingress addresses, persistence, resource sizing and dashboard settings.
+Where `grafana.adminPassword` is the one DeepOps once published (`deepops`), change it.
+Grafana with a persistent volume keeps the password in its database, so change it in Grafana
+first and then set the same value here; the
+[chart's README](https://github.com/grafana-community/helm-charts/tree/main/charts/grafana)
+has the command. Left apart, Grafana's sidecars are refused.
 The installer injects the three `*.ingress.hosts` lists and optional image
 repository overrides via `--set`; these live in the saved Helm user values,
 not necessarily in the values file (`config/helm/monitoring.yml` when the site has one,

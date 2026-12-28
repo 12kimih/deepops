@@ -1,61 +1,65 @@
 ---
-### This example uses synthetic data
-### mgmt01:5000/roce_multinode_benchmark is the container image hosted in a private registry
-### sriov111,sriov112 are two RoCE interfaces
-###
-apiVersion: kubeflow.org/v1
+# all_reduce_perf on two nodes over the SR-IOV networks of the Network Operator
+# (docs/k8s-cluster/roce-perf-k8s.md; InfiniBand networks are named the same way).
+# Set for your cluster:
+#   image      nccl-tests built with MPI=1, Open MPI and sshd: the MPI Operator starts sshd in
+#              each worker, and the launcher reaches it over SSH
+#   networks   the if_name of each entry of nvidia_network_operator_interfaces
+#   resources  nvidia.com/<res_name> of the same entries, one each
+#   namespace  default, where the playbook makes the networks
+#   GPUs       slotsPerWorker and nvidia.com/gpu are a node's, -np all nodes' together
+apiVersion: kubeflow.org/v2beta1
 kind: MPIJob
 metadata:
-  name: tf-roce
+  name: nccl-roce
+  namespace: default
 spec:
   slotsPerWorker: 8
-  cleanPodPolicy: Running
+  runPolicy:
+    cleanPodPolicy: Running  # the workers end with the launcher, and give their GPUs back
   mpiReplicaSpecs:
     Launcher:
       replicas: 1
       template:
-         spec:
-           containers:
-           - image: mgmt01:5000/roce_multinode_benchmark
-             name: tf-roce
-             command:
-             - sh
-             - "-c"
-             - |
-               /bin/bash << 'EOF'
-               mpirun --allow-run-as-root \
-                 -np 16 \
-                 -bind-to none -map-by slot \
-                 -x NCCL_DEBUG=INFO \
-                 -x NCCL_DEBUG_SUBSYS=NET \
-                 -x NCCL_IB_DISABLE=0 \
-                 -x NCCL_NET_GDR_LEVEL=2 \
-                 -x LD_LIBRARY_PATH \
-                 -x PATH \
-                 -mca pml ob1 \
-                 -mca btl_tcp_if_exclude docker0,lo \
-                 -mca btl ^openib \
-                 python3 scripts/tf_cnn_benchmarks/tf_cnn_benchmarks.py \
-                 --model=vgg16 \
-                 --batch_size=64 \
-                 --variable_update=horovod \
-                 && sleep 5
-               EOF
+        spec:
+          containers:
+            - name: nccl-roce
+              image: registry.example.com/mpi-nccl-tests:latest
+              command:
+                - mpirun
+                - --allow-run-as-root
+                - -np
+                - "16"
+                - -bind-to
+                - none
+                - -x
+                - NCCL_DEBUG=INFO
+                - -x
+                - LD_LIBRARY_PATH
+                - all_reduce_perf
+                - -b
+                - "8"
+                - -e
+                - 4G
+                - -f
+                - "2"
+                - -g
+                - "1"
     Worker:
       replicas: 2
       template:
         metadata:
           annotations:
-            k8s.v1.cni.cncf.io/networks: sriov111,sriov112
+            k8s.v1.cni.cncf.io/networks: ens1f0,ens2f0
         spec:
           containers:
-          - image: mgmt01:5000/roce_multinode_benchmark
-            name: tf-roce
-            securityContext:
-              capabilities:
-                add: [ "IPC_LOCK" ]
-            resources:
-              limits:
-                intel.com/sriov_111: 1
-                intel.com/sriov_112: 1
-                nvidia.com/gpu: 8
+            - name: nccl-roce
+              image: registry.example.com/mpi-nccl-tests:latest
+              securityContext:
+                capabilities:
+                  add: [IPC_LOCK]  # RDMA pins memory
+              resources:
+                limits:
+                  nvidia.com/resens1f0: 1
+                  nvidia.com/resens2f0: 1
+                  nvidia.com/gpu: 8

@@ -19,6 +19,9 @@ the GPU Operator or the NVIDIA driver. Full guide: `docs/k8s-cluster/runai.md`.
 3. Pick one mode. `kai` and `platform` exclude each other (the platform ships its
    own KAI). `platform` is experimental and also needs a default StorageClass,
    `kube-prometheus-stack` at `runai_platform_prometheus_min_version` or newer, a DNS name and TLS (see the guide).
+   It is supported with certain versions of Kubernetes, the GPU Operator and the Network
+   Operator only (`runai_platform_*_versions` in `roles/runai/defaults/main.yml`), and
+   DeepOps' defaults of both operators are newer: such a cluster pins them first.
 4. Fractioning with hard memory limits (`runai_kai_gpu_fractioning: true`) needs a GPU
    Operator and a driver at the minimums in `roles/runai` (`runai_gpu_operator_min_version`,
    `runai_gpu_fractioning_min_driver_major`) or newer already in place. Do not change the
@@ -51,6 +54,8 @@ the GPU Operator or the NVIDIA driver. Full guide: `docs/k8s-cluster/runai.md`.
 | Signal | Do |
 |---|---|
 | Role stops with "No node advertises nvidia.com/gpu" | GPU stack not ready; wait, or run the GPU Operator playbook. Do not bypass with `runai_require_gpu: false` on a real install. |
+| Role stops with "is supported with" | The cluster has a version outside Run:ai's support matrix. The message names it, the span and the setting. Moving an operator or Kubernetes back is the cluster owner's decision; `runai_mode: kai` has no such limit. |
+| Role stops with "one minor version at a time" | An older kgateway of this role. Remove the platform (`runai_state: absent`) and install it again, with the owner's agreement. |
 | Role stops with "ships its own KAI" | Remove the other mode first (`runai_state: absent`). |
 | Role stops on GPU Operator or driver version | Missing fractioning prerequisites. Set `runai_kai_gpu_fractioning: false`, or ask the cluster owner to approve the GPU stack change. |
 | Validator `scheduler deployments missing/not available` | KAI operator still starting; wait and rerun. `kubectl -n kai-scheduler get pods`. |

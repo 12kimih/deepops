@@ -7,7 +7,6 @@ Deploy NVIDIA Network Operator with DeepOps
   - [Requirements](#requirements)
   - [Deployment Steps](#deployment-steps)
   - [Running the Workload](#running-the-workload)
-    - [Using SR-IOV interfaces](#using-sr-iov-interfaces)
     - [NCCL AllReduce Test Result](#nccl-allreduce-test-result)
 
 ## Overview
@@ -124,16 +123,7 @@ Both InfiniBand (`nvidia_network_operator_link_type: ib`) and RoCE (`eth`, throu
 
   Please refer to the [DeepOps Kubernetes Deployment Guide](README.md) for more information.
 
-  Verify that Kubernetes clustering is working with "kubectl get nodes" command (sample output from the 2021 test environment; current clusters show `control-plane` and a current version):
-
-  ```bash
-  nvidia@mgmt01:~$ kubectl get nodes
-  NAME     STATUS   ROLES    AGE    VERSION
-  mgmt01   Ready    master   1d8h   v1.21.6
-  gpu01    Ready    <none>   1d8h   v1.21.6
-  gpu02    Ready    <none>   1d8h   v1.21.6
-  nvidia@mgmt01:~$
-  ```
+  `kubectl get nodes` then lists every node as `Ready`.
 
 5. Deploy NVIDIA Network Operator
    Before running the playbook, describe your hardware in your config
@@ -171,72 +161,26 @@ Both InfiniBand (`nvidia_network_operator_link_type: ib`) and RoCE (`eth`, throu
 
 ## Running the Workload
 
-The cluster is ready to run multi-node workload in the cluster, One last thing is to add related interface configuration to the job file before launching your job.
+A pod reaches the network over a virtual function when its template names the network
+(`k8s.v1.cni.cncf.io/networks: <if_name>`) and asks for the resource
+(`nvidia.com/<res_name>: 1`), both from an entry of `nvidia_network_operator_interfaces`. The
+playbook makes the networks in the namespace `default`.
 
-### Using SR-IOV interfaces
-
-Below is the job file before the SR-IOV interface configuration: add the pod annotation `k8s.v1.cni.cncf.io/networks: <if_name>` (an `if_name` of `nvidia_network_operator_interfaces`) and the limit `nvidia.com/<res_name>: 1` to the worker's template, as the [RoCE example](roce-perf-k8s.md) shows.
-
-```yaml
-apiVersion: kubeflow.org/v2beta1
-kind: MPIJob
-metadata:
-  name: nccltest
-spec:
-  slotsPerWorker: 8
-  runPolicy:
-    cleanPodPolicy: Running
-  mpiReplicaSpecs:
-    Launcher:
-      replicas: 1
-      template:
-        spec:
-          containers:
-            - image: docker.io/deepops/mpi-nccl-test:latest
-              name: nccltest
-              imagePullPolicy: IfNotPresent
-              command:
-                - sh
-                - "-c"
-                - |
-                  /bin/bash << 'EOF'
-                  mpirun --allow-run-as-root \
-                    -np 32 \
-                    -bind-to none -map-by slot \
-                    -x NCCL_DEBUG=INFO \
-                    -x NCCL_ALGO=RING \
-                    -x NCCL_IB_DISABLE=0 \
-                    -x LD_LIBRARY_PATH \
-                    -x PATH \
-                    -mca pml ob1 \
-                    -mca btl self,tcp \
-                    -mca btl_tcp_if_include 192.168.0.0/16 \
-                    -mca oob_tcp_if_include 172.29.0.0/16 \
-                    /nccl_tests/build/all_reduce_perf -b 8 -e 4G -f2 -g 1 \
-                    && sleep infinity
-                  EOF
-```
-
-"nvidia.com/resibs1" is the network resource where SR-IOV is enabled, it is the res_name of an entry in nvidia_network_operator_interfaces.
-
-Alternatively, a local private docker registry can also be used in an air-gapped environment where docker.io is not accessible, In following example, A docker private registry at 192.168.1.11 is used to host and manage the testing images, please refer to this docker [document](https://docs.docker.com/registry/deploying/) for more details.
-
-```yaml
-containers:
-  - image: 192.168.1.11:5000/nccl-test:latest
-    name: nccltest
-    imagePullPolicy: IfNotPresent
-```
-
-Now you can launch the job with your familiar Kubernetes command:
+[`multi_node_roce_jobfile.yml`](../../workloads/examples/k8s/roce/multi_node_roce_jobfile.yml)
+is an MPIJob that does so, for InfiniBand as for RoCE: `all_reduce_perf` on two nodes. Set its
+image, networks and resources, as its comments say. DeepOps publishes no image for it: build
+[nccl-tests](https://github.com/NVIDIA/nccl-tests) with `MPI=1` into one that has Open MPI and
+`sshd`, and push it to a registry the nodes reach.
 
 ```bash
-nvidia@mgmt01:~$ kubectl create -f nccl-test.yaml
+kubectl create -f workloads/examples/k8s/roce/multi_node_roce_jobfile.yml
+kubectl logs -n default -f -l training.kubeflow.org/job-name=nccl-roce,training.kubeflow.org/job-role=launcher
+kubectl delete -f workloads/examples/k8s/roce/multi_node_roce_jobfile.yml
 ```
 
 ### NCCL AllReduce Test Result
 
-Below is a NCCL allreduce test result run on between on a DGX A100 Kubernetes cluster between 2 nodes with 8 x 200G HCA (ConnectX-6 HDR) interfaces each. NCCL delivers near line rate performance: a bus bandwidth of 188.53 GB/s across 8 interfaces translates to 188.53 Gbps per interface, 94.27% of theoretical maximum performance.
+Below is the result of an NCCL allreduce test of 2022, between 2 nodes of a DGX A100 Kubernetes cluster with 8 x 200G HCA (ConnectX-6 HDR) interfaces each. NCCL delivers near line rate performance: a bus bandwidth of 188.53 GB/s across 8 interfaces translates to 188.53 Gbps per interface, 94.27% of theoretical maximum performance.
 
 ```console
 #
