@@ -1,5 +1,6 @@
 """scripts/deepops/kept_variables.py: a role's variables are put together once, and are the same ones."""
 
+import copy
 import re
 import subprocess
 import sys
@@ -37,6 +38,10 @@ BOOK = """
       delegate_to: "{{ groups['all'] | difference([inventory_hostname]) | first }}"
       vars: {here: "{{ item }}"}
       loop: [a, b]
+    - set_fact: {nested: {of: ["{{ inventory_hostname }}"]}, cacheable: true}
+    - debug: {msg: "{{ ansible_facts.nested }}"}
+    - set_fact: {nested: {of: [again, "{{ ansible_facts.nested.of[0] }}"]}, cacheable: true}
+    - debug: {msg: "{{ ansible_facts.nested }} {{ hostvars['b'].ansible_facts.nested }}"}
     - debug: {msg: "{{ base_setting }} {{ shared }} {{ inner }} {{ late }} {{ two_only }}"}
 """
 FILES = {
@@ -107,7 +112,7 @@ class KeptVariables(unittest.TestCase):
         for way in ("off", "on", "compare"):
             done = self.play("-m", "ansible", "playbook", way=way)
             self.assertEqual(done.returncode, 0, f"{way}: {done.stdout[-1500:]}{done.stderr[-1500:]}")
-            said[way] = [line for line in done.stdout.splitlines() if "msg:" in line]
+            said[way] = sorted(line for line in done.stdout.splitlines() if "msg:" in line)
         self.assertGreater(len(said["off"]), 20)
         self.assertEqual(said["off"], said["on"])
         self.assertEqual(said["off"], said["compare"])
@@ -131,6 +136,24 @@ class KeptVariables(unittest.TestCase):
         self.assertEqual(len(said), 2)
         self.assertIn("read for ansible-core 2.0", said[0])
         self.assertIn("Role.get_vars is not the one", said[1])
+
+    def test_a_hosts_facts_are_copied_once_until_they_are_set_again(self):
+        """What is asked for is the asker's own, and a plain mapping goes upstream's way each time."""
+        made = []
+
+        def namespaced(facts):
+            made.append(facts)
+            return {"ansible_facts": copy.deepcopy(dict(facts))}
+
+        ask = kept_variables.once(namespaced)
+        facts = kept_variables.Facts(a={"b": 1})
+        first = ask(facts)["ansible_facts"]
+        first["mine"] = 1
+        self.assertEqual((ask(facts), len(made)), ({"ansible_facts": {"a": {"b": 1}}}, 1))
+        self.assertIsNot(ask(facts)["ansible_facts"]["a"], facts["a"], "the cache's own is given to nobody")
+        self.assertEqual((ask(kept_variables.Facts(a=2)), len(made)), ({"ansible_facts": {"a": 2}}, 2))
+        ask(dict(facts)), ask(dict(facts))
+        self.assertEqual(len(made), 4)
 
     def test_a_role_that_is_given_more_is_put_together_again(self):
         class Role:

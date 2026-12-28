@@ -3,7 +3,7 @@ process.
 
 ansible-core works out a host's variables anew for each task (VariableManager.get_vars). Of 138 s
 of a playbook that changed nothing on 32 hosts, half of the controller's own work was that
-(2026-12-28), and most of it two things that never differ:
+(2026-12-28), and most of it three things that never differ:
 
 - a role's defaults and vars with those of every role it stands on (Role.get_default_vars,
   Role.get_vars), collected through its dependencies at each call, some 2,300,000 times. They
@@ -11,7 +11,10 @@ of a playbook that changed nothing on 32 hosts, half of the controller's own wor
   role is made of is looked at each time, so nothing is kept of one that is still being loaded;
 - `vars`, a second copy of all of a host's variables with a mark of deprecation on each, 620 of them
   for each host and task. Nothing of ours reads it (config_lint.reads_vars, asked of the repository by
-  tests/kept-variables and of a site's config by config_lint.py) and ansible-core 2.24 drops it: it is empty.
+  tests/kept-variables and of a site's config by config_lint.py) and ansible-core 2.24 drops it: it is empty;
+- the host's facts, copied through and through each time so that nobody changes the cache's own. The copy
+  is made once for what the cache holds (Facts, which plugins/cache/inventory_facts.py makes anew
+  whenever a host's facts are set), and whoever asks gets a mapping of its own over it.
 
 It holds for one text of ansible-core's functions alone: READ gives each function it stands on by
 the digest of its source, as it was read. Any other version, or a patched one, works out its variables by
@@ -50,8 +53,17 @@ READ = {
     "Role._load_dependencies": "6a776b0a3d59d7eb",
     "Role.__eq__": "b2d9e3e4b7020f24",
     "VariableManager.get_vars": "1ec644c7f547f64c",
+    "VariableManager.set_host_facts": "55cff7a2aa87024f",
     "combine_vars": "e678e2e52e082ee3",
+    "namespace_facts": "772254d79b15f292",
+    "module_response_deepcopy": "5ab25ec942c7bd3c",
 }
+
+
+class Facts(dict):
+    """A host's facts as the cache holds them: another object once they are set again."""
+
+    copied = None  # what namespace_facts made of them
 
 
 class _Empty(dict):
@@ -73,6 +85,7 @@ def functions():
     """{name: function} of all that this stands on."""
     from ansible.playbook.role import Role
     from ansible.utils import vars as merging
+    from ansible.vars import clean
     from ansible.vars.manager import VariableManager
 
     of_a_role = ("get_default_vars", "get_vars", "get_inherited_vars", "get_role_params",
@@ -81,7 +94,10 @@ def functions():
     return {
         **{f"Role.{name}": getattr(Role, name, None) for name in of_a_role},
         "VariableManager.get_vars": getattr(VariableManager, "get_vars", None),
+        "VariableManager.set_host_facts": getattr(VariableManager, "set_host_facts", None),
         "combine_vars": getattr(merging, "combine_vars", None),
+        "namespace_facts": getattr(clean, "namespace_facts", None),
+        "module_response_deepcopy": getattr(clean, "module_response_deepcopy", None),
     }
 
 
@@ -136,6 +152,20 @@ def kept(method):
     return answer
 
 
+def once(namespace_facts):
+    """NAMESPACE_FACTS, which copies a host's facts, once for each Facts."""
+
+    @functools.wraps(namespace_facts)
+    def answer(facts):
+        if type(facts) is not Facts:
+            return namespace_facts(facts)
+        if facts.copied is None:
+            facts.copied = namespace_facts(facts)["ansible_facts"]
+        return {"ansible_facts": dict(facts.copied)}
+
+    return answer
+
+
 class Ways:
     """The two ways to work out variables, and which is in use."""
 
@@ -144,17 +174,14 @@ class Ways:
         from ansible.vars import manager
 
         self.role, self.manager = Role, manager
-        self.upstream = (
-            {n: getattr(Role, n) for n in ("get_default_vars", "get_vars")},
-            manager._DEPRECATE_VARS,
-        )
-        self.ours = {n: kept(m) for n, m in self.upstream[0].items()}, _Unmarked()
+        methods = {n: getattr(Role, n) for n in ("get_default_vars", "get_vars")}
+        self.upstream = methods, manager._DEPRECATE_VARS, manager.namespace_facts
+        self.ours = {n: kept(m) for n, m in methods.items()}, _Unmarked(), once(manager.namespace_facts)
 
     def use(self, way):
-        methods, manager_mark = way
+        methods, self.manager._DEPRECATE_VARS, self.manager.namespace_facts = way
         for name, method in methods.items():
             setattr(self.role, name, method)
-        self.manager._DEPRECATE_VARS = manager_mark
 
     def compared(self, get_vars):
         """GET_VARS of the variable manager, worked out both ways."""

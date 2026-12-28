@@ -414,7 +414,7 @@ collector said an error, three times. A host that still lacks a part whose absen
 another part it goes on with a warning. A task that wants the facts again says `gather_facts:`.
 
 **What ansible-core would put together again and again.** `scripts/deepops/kept_variables.py`, applied by the fact
-cache `ansible.cfg` names, keeps a role's defaults and vars once they are put together, and leaves the magic variable
+cache `ansible.cfg` names, keeps a role's defaults and vars once they are put together, copies a host's facts once for each time they are set, and leaves the magic variable
 `vars` empty, a stamped second copy of every variable of the host. Six playbooks with nothing to do on 32 hosts took
 398 s before and 299 s with it. It holds for one version of ansible-core and for the text of the functions it stands
 on: with any other, Ansible works its variables out by itself and says so in one line. Whoever moves the pin reads those functions

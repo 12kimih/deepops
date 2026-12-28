@@ -170,7 +170,7 @@ class CacheModule(BaseFileCacheModule):
     def set(self, key, value):
         """In memory, slim; on disk what is kept of it, when that changed in this run."""
         value = slim(value)
-        self._cache[key] = value
+        self._cache[key] = kept_variables.Facts(value)
         if not self._on_disk:
             return
         text = json.dumps(kept(value), default=str, sort_keys=True)
