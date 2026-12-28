@@ -86,19 +86,22 @@ groups:
         expr: sum by (account, partition, mountpoint, fstype, direction) (job_mount_direction:fs_bytes:rate5m)
       # The mean time an operation took on each node: what everyone on it waits. The
       # metadata operations (all but read and write) together: their time does not grow
-      # with a transfer's size, so it reads the filesystem's responsiveness.
+      # with a transfer's size, so it reads the filesystem's responsiveness. Without the
+      # stats (getattr), which the client's cache mostly answers at once and which outnumber
+      # the rest: with them the mean stays low while everything else stalls. In the shares
+      # below they count, being load a source asks for.
       - record: host_mount_op:fs_op_seconds:mean5m
         expr: |
           sum by (host, mountpoint, fstype, op) (rate(fs_usage_operation_seconds_total{mountpoint!=""}[5m]))
           / (host_mount_op:fs_ops:rate5m > 0)
       - record: host_mount:fs_meta_seconds:mean5m
         expr: |
-          sum by (host, mountpoint, fstype) (rate(fs_usage_operation_seconds_total{mountpoint!="", op!~"read|write"}[5m]))
-          / (sum by (host, mountpoint, fstype) (host_mount_op:fs_ops:rate5m{op!~"read|write"}) > 0)
+          sum by (host, mountpoint, fstype) (rate(fs_usage_operation_seconds_total{mountpoint!="", op!~"read|write|getattr"}[5m]))
+          / (sum by (host, mountpoint, fstype) (host_mount_op:fs_ops:rate5m{op!~"read|write|getattr"}) > 0)
       # Storage Scale's waiting threads on each node, the longest in the last 5 minutes.
       - record: host:scale_longest_waiter_seconds:max5m
         expr: max by (host) (max_over_time(io_usage_scale_longest_waiter_seconds[5m]))
-      # A node is slow on a filesystem while its metadata operations take
+      # A node is slow on a filesystem while its metadata operations but stats take
       # deepops_fs_slow_seconds or more on average, or (Storage Scale) its daemon has had a
       # thread waiting deepops_fs_waiter_seconds or more (published on the Prometheus host
       # from slurm_usage_report_fs_slow_ms and slurm_usage_report_fs_waiter_seconds).

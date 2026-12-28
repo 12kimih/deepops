@@ -354,9 +354,12 @@ its load or more over 15 minutes (its bytes or its metadata operations, whicheve
 is larger, each counted only while the cluster's load is at
 `slurm_usage_report_fs_min_bytes_per_second` or `_fs_min_meta_per_second`), while
 `slurm_usage_report_fs_slow_nodes` nodes or more were slow on it (their metadata
-operations at `slurm_usage_report_fs_slow_ms` or more on average, or a Storage Scale
+operations but stats, which the client's cache mostly answers at once, at
+`slurm_usage_report_fs_slow_ms` or more on average, or a Storage Scale
 waiter at `slurm_usage_report_fs_waiter_seconds`). It is recorded whatever the rule
-does. After a week or two of the site's own load:
+does. After a week or two of the site's own load, counted from the deploy of 2026-12-28 at
+the earliest (stats were not counted before it, and they change every source's share of the
+metadata operations and how often the least load is reached):
 
 1. On the dashboard, over the whole range, read the nodes' mean metadata time and the
    waiters at the moments people complained, and on a quiet day: set

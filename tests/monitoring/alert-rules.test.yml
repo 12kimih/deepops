@@ -3848,14 +3848,17 @@ tests:
               dashboard: "d/shared-filesystems?"
 
   # The filesystem rule's judgement: job A asks 750 of the 1000 getattrs and readdirs a minute on the
-  # filesystem while n1's metadata operations take 0.24 s on average (past 0.1 s); job B
+  # filesystem while n1's directory reads take 0.24 s each (past 0.1 s). Its stats are answered from
+  # the node's cache, at once and many more: with them the average would be 3 ms; job B
   # reads all the bytes, but 100 a second, under the minimum load: its share of them
   # counts for nothing. A login is not the largest.
   - name: the largest source past the share holds a filesystem while a node is slow on it
     interval: 1m
     input_series:
       - series: 'fs_usage_operations_total{host="n1", instance="n1:9100", scope="job", cgroup="j1", job_id="A", user="u1", account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
-        values: '0+750x40'
+        values: '0+740x40'
+      - series: 'fs_usage_operations_total{host="n1", instance="n1:9100", scope="job", cgroup="j1", job_id="A", user="u1", account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="readdir"}'
+        values: '0+10x40'
       - series: 'fs_usage_operations_total{host="n2", instance="n2:9100", scope="job", cgroup="j2", job_id="B", user="u2", account="a2", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
         values: '0+125x40'
       - series: 'fs_usage_operations_total{host="l1", instance="l1:9100", scope="login", cgroup="", job_id="", user="u3", account="", partition="", mountpoint="/gpfs/home", fstype="gpfs", op="readdir"}'
@@ -3863,7 +3866,9 @@ tests:
       - series: 'fs_usage_read_bytes_total{host="n2", instance="n2:9100", scope="job", cgroup="j2", job_id="B", user="u2", account="a2", partition="p1", mountpoint="/gpfs/home", fstype="gpfs"}'
         values: '0+6000x40'
       - series: 'fs_usage_operation_seconds_total{host="n1", instance="n1:9100", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
-        values: '0+180x40'
+        values: '0+0.0074x40'
+      - series: 'fs_usage_operation_seconds_total{host="n1", instance="n1:9100", mountpoint="/gpfs/home", fstype="gpfs", op="readdir"}'
+        values: '0+2.4x40'
       - series: 'fs_usage_operation_seconds_total{host="n2", instance="n2:9100", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
         values: '0+1x40'
       - series: 'deepops_fs_heavy_share{host="m", instance="m:9100"}'
@@ -3898,7 +3903,9 @@ tests:
         expr: account_partition_mount_op:fs_ops:rate5m{account="a1"}
         exp_samples:
           - labels: 'account_partition_mount_op:fs_ops:rate5m{account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
-            value: 12.5
+            value: 12.333333333333334
+          - labels: 'account_partition_mount_op:fs_ops:rate5m{account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="readdir"}'
+            value: 0.16666666666666666
 
   - name: a node whose jobs hold GPUs with no job utilisation warns, a short gap does not
     interval: 1m

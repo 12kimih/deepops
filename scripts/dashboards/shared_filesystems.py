@@ -87,9 +87,10 @@ def build():
             unit="s",
             legend="table",
             calcs=("max", "mean"),
-            description="How long an operation took on each node, on average: the metadata operations together (their "
-            "time does not grow with a transfer's size), and reads and writes. A node is slow on the filesystem while "
-            "its metadata operations take the rule's level or more (deepops_fs_slow_seconds).",
+            description="How long an operation took on each node, on average: the metadata operations but stats "
+            "together (their time does not grow with a transfer's size; a stat is mostly answered from the client's "
+            "cache), and reads and writes. A node is slow on the filesystem while the first takes the rule's level or "
+            "more (deepops_fs_slow_seconds).",
             links=host_links("${__field.labels.host}"),
         ),
         timeseries(
