@@ -9,7 +9,9 @@
    program's clocks move on by it, so a daemon's rounds and a client's waits before its next
    try are judged without waiting. A sleep is a wait for nothing but time, of a second or
    more: a wait for a descriptor stays real, and so do the shorter ones, which are how a
-   program looks again whether a child has ended. $JUDGE_END, "SECONDS SIGNAL", sends the
+   program looks again whether a child has ended. A wait for a semaphore is one for nothing but
+   time where the program has a single thread, which could give it (Python's Event.wait, that
+   a signal's handler ends). $JUDGE_END, "SECONDS SIGNAL", sends the
    program that signal in the sleep that would pass that time.
 
    $JUDGE_PACE, a whole number, is for a case that must wait: the monotonic clock runs so many
@@ -21,10 +23,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/select.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -198,4 +202,40 @@ int gettimeofday(struct timeval *at, void *zone) {
     at->tv_sec = now();
     at->tv_usec = 0;
     return 0;
+}
+
+/* Whether the program is a single thread: each has a directory here. */
+static int alone(void) {
+    struct stat tasks;
+    return stat("/proc/self/task", &tasks) == 0 && tasks.st_nlink == 3;
+}
+
+/* A wait for a semaphore until a time of the program's own clock. */
+int sem_clockwait(sem_t *semaphore, clockid_t clock, const struct timespec *until) {
+    static int (*own)(sem_t *, clockid_t, const struct timespec *);
+    static int (*host)(clockid_t, struct timespec *);
+    if (sem_trywait(semaphore) == 0) return 0;
+    struct timespec at, left = *until;
+    clock_gettime(clock, &at);
+    left.tv_sec -= at.tv_sec;
+    left.tv_nsec -= at.tv_nsec;
+    if (left.tv_nsec < 0) left.tv_sec--, left.tv_nsec += 1000000000L;
+    if (left.tv_sec < 0) left.tv_sec = left.tv_nsec = 0;
+    if (alone()) {
+        int passed = passes(left.tv_sec * 1000 + (left.tv_nsec + 999999) / 1000000);
+        if (passed > 0) errno = ETIMEDOUT;
+        if (passed) return -1;
+    }
+    if (!own) own = (int (*)(sem_t *, clockid_t, const struct timespec *))dlsym(RTLD_NEXT, "sem_clockwait");
+    if (!host) host = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
+    left = paced(&left);
+    host(CLOCK_MONOTONIC, &at);
+    at.tv_sec += left.tv_sec;
+    at.tv_nsec += left.tv_nsec;
+    if (at.tv_nsec >= 1000000000L) at.tv_sec++, at.tv_nsec -= 1000000000L;
+    return own(semaphore, CLOCK_MONOTONIC, &at);
+}
+
+int sem_timedwait(sem_t *semaphore, const struct timespec *until) {
+    return sem_clockwait(semaphore, CLOCK_REALTIME, until);
 }

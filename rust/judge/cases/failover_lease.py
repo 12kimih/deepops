@@ -338,7 +338,7 @@ BREAKS = [
     ("failover_lease", "publish(cfg, False, seen)", "pass"),
     ("failover_lease", "if holding != running:", "if holding != bool(running):"),
     ("failover_lease", "holder, left, running = rows[-1]", "holder, left, running = rows[0]"),
-    ("failover_lease", "stopping.append(True)", "sys.exit(0)"),
+    ("failover_lease", "stopping.set())", "sys.exit(0))"),
     ("failover_lease", 'print(f"{holder}, {left:.0f} s left" if holder and left', 'print(f"{holder}, {left:.0f} s left" if holder'),
     ("failover_lease", 'if cfg["ttl"] < (MARGIN + 2)', 'if cfg["ttl"] <= (MARGIN + 2)'),
     ("failover_lease", '        end(cfg["target"], own)\n        for', "        for"),

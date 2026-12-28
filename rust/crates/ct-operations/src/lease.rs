@@ -154,7 +154,7 @@ fn status(config: &Config) -> Result<u8, Error> {
 /// stop that ended the systemctl it waits for would leave the services running.
 struct Stop {
     asked: Arc<AtomicBool>,
-    /// Ctrl-C, which also cuts a wait short and ends the program as it does by default.
+    /// Ctrl-C, which also ends the program as it does by default.
     interrupted: Arc<AtomicBool>,
 }
 
@@ -181,10 +181,10 @@ impl Stop {
         self.interrupted.load(Ordering::Relaxed)
     }
 
-    /// Waits all of a time, a stop asked for or not.
+    /// Waits a time, or until a stop is asked for.
     fn sleep(&self, time: Duration) {
         let until = Instant::now() + time;
-        while !self.interrupted() {
+        while !self.asked() {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -419,5 +419,26 @@ impl Daemon {
         if let Err(failure) = files::write_textfile(path, &text, None) {
             say(&format!("{}: {}", path.display(), words(&failure)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Stop;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    /// A shutdown waited for the rest of the round before the services were stopped.
+    #[test]
+    fn a_stop_ends_the_wait() {
+        let stop = Stop {
+            asked: Arc::default(),
+            interrupted: Arc::default(),
+        };
+        stop.asked.store(true, Ordering::Relaxed);
+        let began = Instant::now();
+        stop.sleep(Duration::from_secs(60));
+        assert!(began.elapsed() < Duration::from_secs(30));
     }
 }
