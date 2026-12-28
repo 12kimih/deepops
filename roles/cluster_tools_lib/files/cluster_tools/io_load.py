@@ -156,9 +156,18 @@ def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
     return out
 
 
+# The tables of what was moved: its rows, their label, its first column, its title and what is
+# counted. A job's is what its programs read and wrote, most of it from memory at times: two
+# jobs shown with 600 GB had 0.4 and 1.7 GB from the storage (2026-12-28).
+MOVED = (
+    ("jobs", "job_id", "JOB", "I/O of jobs", ", reads from memory included"),
+    ("logins", "device", "DISK", "I/O of logins", ""),
+)
+
+
 def render(data, theme, share):
     out = []
-    for key, label, heading, title in (("jobs", "job_id", "JOB", "I/O of jobs"), ("logins", "device", "DISK", "I/O of logins")):  # fmt: skip
+    for key, label, heading, title, counted in MOVED:
         rows = data[key]
         grid = Grid(theme, [heading, "HOST", "READ", "WRITTEN"], align=["l", "l", "r", "r"], wrap=[0, 1])
         for r in rows:
@@ -170,7 +179,7 @@ def render(data, theme, share):
                     (size(r["written"]), "text"),
                 ]
             )
-        tally = [(f"last {data['hours']}h", "sub")] + ([] if rows else [("none", "muted")])
+        tally = [(f"last {data['hours']}h{counted}", "sub")] + ([] if rows else [("none", "muted")])
         out.append(grid.render(title, tally))
     if data.get("disks") is not None:
         grid = Grid(theme, ["DISK", "FROM", "HOST", "SHARE"], align=["l", "l", "l", "r"], wrap=[0, 1, 2])

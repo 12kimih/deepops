@@ -2,7 +2,7 @@
 GPUs idle.
 
 The status channel is a public record that names people as text and never mentions
-anyone; a person is told only by DM (owner, decision 12, 2026-11-28). Reads jobs and
+anyone; a person is told only by DM. Reads jobs and
 node state from Slurm's JSON output, per-GPU utilisation from Prometheus
 (dcgm-exporter). Each hourly run edits the day's one message in the status channel (the
 state now, kept by cluster_tools.slack.keep) and adds the hour's line to its thread: the
@@ -179,7 +179,7 @@ DOWN_TITLE = cards.TITLES["down_nodes"]
 # The jobs IDLE_JOB names, as the status channel titles them.
 IDLE_TITLE = cards.TITLES["idle_jobs"]
 UNKNOWN = "unknown"  # a figure its source did not give
-# The hourly report's one message a day in the status channel (decision 12, 2026-11-28):
+# The hourly report's one message a day in the status channel:
 # its title while the day runs, and once the first run after midnight makes it the day's
 # summary (cards.status_title, the one place a status message's title is built); the key
 # it is kept by (cluster_tools.slack.keep), with its date.
@@ -921,7 +921,7 @@ def allocated(report):
 
 def owners_text(jobs):
     """The owners of JOBS as text, the most GPUs first: "alice, bob" (a record names
-    people, never mentions them: decision 12)."""
+    people, never mentions them)."""
     return ", ".join(escape(u) for u in by_owner(jobs))
 
 
@@ -1251,7 +1251,7 @@ CONFIG_KEYS = {
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
-# never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
+# never mentioned. disk_fill_mentions, disk_fill, disk_fill_top: a fuller
 # filesystem's largest people are told nothing (a second notice of the
 # people their own levels already tell). io_advice: the
 # I/O DM states facts only. io_top_jobs: a person is judged by their own
@@ -1835,7 +1835,7 @@ def keep_disk(slack, cfg, day, card, thread, about):
 def disk(cfg, args):
     """The daily disk usage report, of the last day that has ended, or of --day (ARGS.day): each
     filesystem and person as that day's end left them, by what Prometheus held then, and what
-    changed since its midnight. The card names everyone past a level, as text (decision 12),
+    changed since its midnight. The card names everyone past a level, as text,
     and nobody is sent a DM of it: a hard limit is told within minutes by the 5-minute run
     (disk_due), how full a filesystem is never. Each day's is a message of its own, kept,
     so a run that comes late or again, or one deleted, draws the same."""
@@ -2015,7 +2015,7 @@ def io(cfg, args):
     io_busy with nobody holding it, are recorded (io.json "recent", RECENT_HOURS) for the
     hour's line in the status channel's day message (record_day), the cancelled jobs for
     the hour's record (rule_cancelled): public records by name, nothing in the
-    administrators' channel (decision 12). A preview posts to --to what the cancels due
+    administrators' channel. A preview posts to --to what the cancels due
     now would tell, cancels and records nothing; one failed DM does not stop the others,
     and the run fails at the end naming them."""
     now = time.time()

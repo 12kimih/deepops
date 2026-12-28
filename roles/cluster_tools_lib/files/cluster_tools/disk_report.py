@@ -515,7 +515,7 @@ def render(data, day, *, people=(), stale_days=0):
     """The summary card (text, blocks) of DAY and the thread [(text, blocks)]. The card has a
     part per filesystem: its gauge, its largest users (top_group, among PEOPLE) and
     everyone past a level there, each a bullet named as text: the status channel is a
-    public record and never mentions anyone (decision 12, 2026-11-28; the people at a hard
+    public record and never mentions anyone (the people at a hard
     limit are told by DM, and the DM alone says what it means for their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""

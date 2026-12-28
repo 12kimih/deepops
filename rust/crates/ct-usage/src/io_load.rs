@@ -347,7 +347,7 @@ impl Load {
         figures
     }
 
-    fn moved(&self, theme: &Theme, rows: &[Moved], heading: &str, title: &str) -> String {
+    fn moved(&self, theme: &Theme, rows: &[Moved], [heading, title, counted]: [&str; 3]) -> String {
         let columns = vec![
             Column::left(heading).wrapping(),
             Column::left("HOST").wrapping(),
@@ -365,7 +365,7 @@ impl Load {
         }
         grid.render(
             title,
-            &tally(format!("last {}h", self.hours), rows.is_empty()),
+            &tally(format!("last {}h{counted}", self.hours), rows.is_empty()),
         )
     }
 
@@ -415,8 +415,12 @@ impl Load {
 
     fn render(&self, theme: &Theme, level: f64) -> String {
         let mut tables = vec![
-            self.moved(theme, &self.jobs, "JOB", "I/O of jobs"),
-            self.moved(theme, &self.logins, "DISK", "I/O of logins"),
+            self.moved(
+                theme,
+                &self.jobs,
+                ["JOB", "I/O of jobs", ", reads from memory included"],
+            ),
+            self.moved(theme, &self.logins, ["DISK", "I/O of logins", ""]),
         ];
         if let Some(disks) = &self.disks {
             tables.push(self.disks(theme, disks, level));

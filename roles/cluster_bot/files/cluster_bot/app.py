@@ -182,7 +182,7 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
         dms.dm(slack_id, text, blocks, kind=kind, login=user_of(slack_id) or slack_id, log=log)
 
     def name_of(slack_id, req=None):
-        """Who asked, as text: a channel names a person, never mentions one (decision 12);
+        """Who asked, as text: a channel names a person, never mentions one;
         a newcomer has no login yet, so the one asked for."""
         return escape(user_of(slack_id) or (req or {}).get("user") or slack_id)
 

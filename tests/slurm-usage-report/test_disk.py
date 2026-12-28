@@ -232,7 +232,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("2 over the warning level", text)
         body = text_of(card)
         # A part per filesystem, its gauge, then its people as bullets,
-        # named as text (the status channel mentions no one: decision 12).
+        # named as text (the status channel mentions no one).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
         self.assertIn("`████████░░  75%` 100G free of 400G, +10G in a day", login)
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (over the limit 20G)", login)
@@ -443,7 +443,7 @@ class RenderTests(unittest.TestCase):
 
 class RunTests(unittest.TestCase):
     """usage_report --disk: posts the report naming everyone past a level as text, tells
-    each at a hard limit by DM when due (decision 12: never a mention; nobody at a warn level), and posts nothing when no disk usage is counted."""
+    each at a hard limit by DM when due (never a mention; nobody at a warn level), and posts nothing when no disk usage is counted."""
 
     CFG = dict(REPORT, channel="#status", reports=["hourly", "weekly", "monthly", "disk"], dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},

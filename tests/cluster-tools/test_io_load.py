@@ -34,6 +34,7 @@ class IoTests(unittest.TestCase):
             io_load.collect(FakePrometheus(SERIES), "kim", 24, 10), render.Theme(color=False, cols=100), 0.4
         )
         self.assertRegex(text, r"12\s+gpu2\s+1M\s+5G")
+        self.assertRegex(text, r"I/O of jobs\s+last 24h, reads from memory included\s")
         self.assertRegex(text, r"I/O of logins\s+last 24h\s+none")
 
     def test_your_share_of_each_disk_and_where_it_comes_from(self):

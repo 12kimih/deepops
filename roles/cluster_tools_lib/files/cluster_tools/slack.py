@@ -62,8 +62,7 @@ reply is bounded by its parent and says nothing. A top-level post without a clas
 refused, so no tool can open a new stream of channel messages unnoticed ("nothing may flood a channel"). A person is told only by DM: no channel post
 may mention one, in any class; only an administrators' action may mention their group
 (or everyone), and an action carries a key, so the same one is posted once, never as a
-reminder (found in the channel's history: every sender alike)
-(owner, decision 12, 2026-11-28). Each post is counted
+reminder (found in the channel's history: every sender alike). Each post is counted
 (slack_posts_total{sender, channel_role, class, place}, with counts; place top, thread
 or folded) for the budget alert (SlackChannelPostsHigh), and past POST_BUDGET top-level
 posts of the bot in a channel within the hour (read from Slack, every sender alike) the

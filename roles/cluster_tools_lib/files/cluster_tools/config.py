@@ -30,9 +30,7 @@ that writes it), and
         playbook that rewrites it, and the exit status is 1
 
 A record names its tool by the module's last part and is checked against the tool of
-that name in this package, whatever package the record's writer knew: a package renamed
-since (clustertools -> cluster_tools, 2026-11) leaves every record valid, and a deploy is
-never stopped for a name only.
+that name in this package.
 """
 
 import argparse
