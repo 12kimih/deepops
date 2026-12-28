@@ -16,6 +16,12 @@
         fail_msg: "{{ inventory_hostname }} is no host of the lease ({{ failover_lease_hosts }})."
         quiet: true
 
+    - name: Check the interval of the lease
+      ansible.builtin.assert:
+        that: failover_lease_interval | int >= 1
+        fail_msg: "failover_lease_interval is whole seconds, 1 or more, not {{ failover_lease_interval }}."
+        quiet: true
+
     - name: Create the lease's database
       ansible.mariadb.mariadb_db:
         name: "{{ failover_lease_database }}"

@@ -335,6 +335,16 @@ class Daemon(unittest.TestCase):
         with self.assertRaises(SystemExit):
             lease.load(str(path))
 
+    def test_an_interval_below_zero_is_refused(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "lease.json"
+        path.write_text(
+            '{"host": "b", "place": 1, "ttl": 30, "interval": -5, "target": "t", "database": "d", "socket": "s"}'
+        )
+        with self.assertRaisesRegex(SystemExit, "interval"):
+            lease.load(str(path))
+
 
 if __name__ == "__main__":
     unittest.main()

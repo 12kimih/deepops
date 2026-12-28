@@ -306,6 +306,10 @@ def load(path):
             raise SystemExit(f"{path}: no {key}")
     for key in ("place", "ttl", "interval"):
         cfg[key] = int(cfg[key])
+    if (
+        cfg["interval"] < 0
+    ):  # the wait of a round would end at once, and the database be asked without a pause
+        raise SystemExit(f"{path}: interval must be 0 or more")
     if cfg["ttl"] < (MARGIN + 2) * cfg["interval"]:
         raise SystemExit(f"{path}: ttl must be {MARGIN + 2} intervals or more")
     return cfg
