@@ -36,7 +36,7 @@ MAXRETRY = 5
 DOCKERFILE = """COPY fail2ban.deb /tmp/fail2ban.deb
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
     openssh-server rsyslog /tmp/fail2ban.deb >/dev/null && rm -rf /var/lib/apt/lists/* /tmp/fail2ban.deb
-RUN useradd -m -u 2001 -s /bin/bash kim && echo 'kim:{password}' | chpasswd && mkdir -p /run/sshd /usr/local/libexec
+RUN useradd -m -u 2001 -s /bin/bash kim && echo 'kim:{password}' | chpasswd && mkdir -p /usr/local/libexec
 COPY fail2ban-authenticated /usr/local/libexec/
 COPY deepops-fail2ban /usr/share/pam-configs/
 COPY deepops.local zz-test.local /etc/fail2ban/jail.d/
@@ -45,8 +45,9 @@ RUN chmod 0755 /usr/local/libexec/fail2ban-authenticated \\
     && printf 'PasswordAuthentication yes\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/test.conf \\
     && { ! /usr/sbin/sshd -T | grep -q '^persourcepenalties' || echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config.d/test.conf; } \\
     && touch /var/log/auth.log && chown syslog:adm /var/log/auth.log
-CMD ["sh", "-c", "rsyslogd && fail2ban-client start >/dev/null && exec /usr/sbin/sshd -D"]
+CMD ["sh", "-c", "mkdir -p /run/sshd && rsyslogd && fail2ban-client start >/dev/null && exec /usr/sbin/sshd -D"]
 """.replace("{password}", PASSWORD)
+# /run is made as the container starts: what a build left there is not in it with every builder.
 # The container has no journal, nor the right to change its firewall: sshd's log is
 # rsyslog's file, and a ban is fail2ban's record alone (the dummy action).
 # The engine's port forwarding may show a client by the container's own address, which
