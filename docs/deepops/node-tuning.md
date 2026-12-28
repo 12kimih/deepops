@@ -12,7 +12,7 @@ measure it before relying on a row, above all one with NVLink or InfiniBand.
 | Setting | Effect measured | Set by |
 |---|---|---|
 | PCIe ACS **off** on every bridge | With it on, all-reduce over 2, 4, 8 GPUs falls from 39, 26, 25 GB/s to 5.4, 7.0, 7.2 (*A*); serving a model over 8 GPUs from 9.9 to 3.0 requests/s; training on 2 GPUs from 5.9 to 1.1 steps/s | firmware (ACS Control: Disabled) **and** `roles/pcie_acs` |
-| IOMMU translation **off**: `intel_iommu=off`, or `iommu=pt` with ACS cleared after boot | Translating: as slow as ACS on. `pt` equals `off` within 1 % once ACS is off | the kernel command line |
+| IOMMU translation **off**: `intel_iommu=off` | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | the kernel command line |
 | `NCCL_P2P_LEVEL=PHB` in jobs | All-reduce over 4 GPUs 26 to 41 GB/s, over 8 25 to 31; training 3.25 to 4.79 steps/s on 4 GPUs, 2.76 to 3.52 on 8 | the site's `user_environment` |
 | `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in jobs | A data loader over JPEG files: 9800 to 13400 images/s (*A*), 4600 to 11300 (*B*) | `roles/user_environment_defaults` |
 | Direct I/O on the loop device below a job's `/tmp` | First read 0.94 to 1.79 GB/s, 4 KiB random reads 4100 to 16200 a second | `roles/job_scratch` |
@@ -26,8 +26,10 @@ the others:
 
 - **The firmware.** With "ACS Control: Disabled" server *B* still booted with it on at 45 ports.
 - **The kernel**, whenever an IOMMU is on, `iommu=pt` included (`pci_request_acs()`): 42 ports
-  against the 20 the firmware had left on server *A*. This is why `pt` is often found slower
-  than `off`: with ACS cleared afterwards they are equal, with ACS on both are slow.
+  against the 20 the firmware had left on server *A*. This is most of why `pt` is found slower
+  than `off`: with ACS on both are slow, with it cleared the GPUs copy to each other alike. What
+  remains is the serving row above: 9.49 requests/s in one run against 9.80 to 9.90 in six (*A*),
+  8.66 against 9.20 to 9.23 in three (*B*).
 - Nothing afterwards: `roles/pcie_acs` clears it at each boot, and the node health check drains
   a node where it is on.
 
@@ -58,6 +60,39 @@ user_environment:
   NCCL_P2P_LEVEL: {job: PHB}
 ```
 
+### Small files over NFS
+
+A server that answers `sync` commits each new entry while it holds the directory, so files made
+in one directory are made one after another, by however many processes. Sixteen writers, 8 KiB
+files, two runs each:
+
+| Server | one directory | a directory each |
+|---|---|---|
+| NVMe RAID 5 | 470 to 520 files/s | 2,700 to 2,900 files/s |
+| HDD RAID 5, write-through | 110 to 130 files/s | 280 to 300 files/s |
+
+A program that writes many files does best with a directory for each worker, or one archive.
+
+`mkfs.xfs` takes the array's chunk, up to 256 KiB, for the stripe unit of the log, and pads
+every log write to it (`xfs_info`, `log ... sunit=`). On test images on the same NVMe array a
+unit of 4 KiB made synced files 1.3 to 1.4 times as fast from one thread, 1.5 to 1.7 times
+where the entry is committed with the directory held, and 0.7 to 0.8 times from sixteen
+independent threads. It is a choice for a new filesystem, not a reason to change one in use.
+
+### NFS connections
+
+One client on 10 GbE, two runs each (4 KiB random reads 64 deep; opening and reading small
+files from 16 threads):
+
+| `nconnect` | random reads/s | small files/s | streaming |
+|---|---|---|---|
+| 1 | 58,000 to 61,000 | 8,600 to 9,900 | the link's rate |
+| 4 | 87,000 to 89,000 | 9,100 to 10,100 | the link's rate |
+| 8 | 38,000 (streams slower too) and 103,000 | 13,300 to 14,300 | 706 MB/s, then the link's rate |
+| 16 | 111,000 to 113,000 | 11,700 to 14,200 | the link's rate |
+
+The slow run with 8 did not repeat; others were using the server. Making files stays at 440 to 560 a second with any number: it waits for the server's commits.
+
 ## What made no difference
 
 Within 2 %, on the same programs; leave them at their defaults.
@@ -74,6 +109,9 @@ Within 2 %, on the same programs; leave them at their defaults.
 | Transparent huge pages `always`, huge `/dev/shm` | Nothing, and `always` takes the malloc gain above away |
 | `NCCL_MIN_NCHANNELS`, `NCCL_BUFFSIZE` | 4 and 8 channels, 16 MiB |
 | NFS read-ahead | 128 KiB to 15 MiB on a 10 GbE link the reads already fill |
+| `init_on_alloc=0` | *A* loads images 6 % faster, *B* 8 % slower, one run each; serving and training the same |
+| `mitigations=off` | *B*: loading images, training and starting GPU work the same |
+| `ethtool -C ... rx-usecs`, `ethtool -G ... rx` | 0, 10, 62 and adaptive; rings of 512 and 4096: the same NFS figures on an Intel X710 |
 
 ## A choice, not a gain: Hyper-Threading
 

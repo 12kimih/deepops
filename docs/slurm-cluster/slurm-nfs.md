@@ -173,10 +173,10 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    `vers=4.2` uses COMPOUND ops; `nconnect=16` opens 16 TCP connections per mount to beat
    the single-flow limit. **The default targets a 100GbE+ fabric** -- NetApp shows
    `nconnect` reaching ~line rate (~11 GB/s) on a single 100G NIC at 16 connections. On
-   10/25GbE, lower it to ~4 (gains plateau past 4-8, and too many connections can saturate
-   a slower link); max 16. Needs kernel >= 5.3, and keep it identical on every mount to the
-   same server. Note `nconnect`
-   helps *bandwidth* (streaming, checkpoints), not small-file/metadata random I/O.
+   10 GbE one connection already fills the link with streams, and more of them still serve
+   small random reads and small files faster (`docs/deepops/node-tuning.md`); max 16. Needs
+   kernel >= 5.3, and keep it identical on every mount to the same server. Making small
+   files gains nothing: those of one directory are committed one after another.
    (`man 5 nfs`)
 
 3. **Server `nfsd` thread count.** The Linux default is only **8** threads -- far too few
