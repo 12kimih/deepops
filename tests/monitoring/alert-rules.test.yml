@@ -1822,6 +1822,11 @@ tests:
         values: '1+10x40'
       - series: 'vl_http_request_duration_seconds_count{host="busy", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
         values: '0+10x40'
+      # first: just installed: a burst, all taken, whose count is there a scrape after the other
+      - series: 'vl_http_requests_total{host="first", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '_x16 0 206 210+4x20'
+      - series: 'vl_http_request_duration_seconds_count{host="first", instance="localhost:9428", module="victoria-logs", path="/insert/elasticsearch/_bulk"}'
+        values: '_x17 206 210+4x20'
       - series: 'log_search_queue_bytes{host="away", instance="away:9100", module="node-exporter"}'
         values: '95x40'
       - series: 'log_search_queue_max_bytes{host="away", instance="away:9100", module="node-exporter"}'

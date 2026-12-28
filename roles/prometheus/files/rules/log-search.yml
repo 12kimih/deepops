@@ -30,15 +30,16 @@ groups:
       # Lines that are in the files and will not be found: VictoriaLogs dropped them (a
       # time outside its retention: a host whose clock is wrong), refused batches (it counts
       # each request and, apart, each it took; the few in flight at a scrape are in one
-      # alone), or rsyslog's queue is full, past which it drops each new line and says so
+      # alone; compared at the same moment, as the second count begins with the first one
+      # taken), or rsyslog's queue is full, past which it drops each new line and says so
       # nowhere.
       - alert: LogSearchLinesDropped
         expr: >-
           sum by (host) (increase(vl_rows_dropped_total[15m])) > 0
-          or sum by (host) (
-            increase(vl_http_requests_total{path="/insert/elasticsearch/_bulk"}[15m])
-            - increase(vl_http_request_duration_seconds_count{path="/insert/elasticsearch/_bulk"}[15m])
-          ) > 5
+          or sum by (host) (delta(
+            (vl_http_requests_total{path="/insert/elasticsearch/_bulk"}
+             - vl_http_request_duration_seconds_count{path="/insert/elasticsearch/_bulk"})[15m:1m]
+          )) > 5
           or max by (host) (log_search_queue_bytes / log_search_queue_max_bytes) > 0.9
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -51,9 +52,9 @@ groups:
             them with the reason. For a wrong time, check the sending host's clock
             with `chronyc tracking`.
           # evidence: rows('Dropped in 15m', 'sum by (host, reason) (increase(vl_rows_dropped_total{host=%q}[15m])) > 0', '{reason} {value:count}', by='host', none='none');
-          #   rows('Batches refused in 15m', 'sum by (host) (increase(vl_http_requests_total{host=%q, path="/insert/elasticsearch/_bulk"}[15m]) - increase(vl_http_request_duration_seconds_count{path="/insert/elasticsearch/_bulk"}[15m])) > 5', '{value:count}', by='host', none='none');
+          #   rows('Batches refused in 15m', 'sum by (host) (delta((vl_http_requests_total{host=%q, path="/insert/elasticsearch/_bulk"} - vl_http_request_duration_seconds_count{path="/insert/elasticsearch/_bulk"})[15m:1m])) > 5', '{value:count}', by='host', none='none');
           #   rows('Queue', 'log_search_queue_bytes{host=%q} / log_search_queue_max_bytes', '{value:percent}', by='host')
-          evidence: "Dropped in 15m: {{ with printf `sum by (host, reason) (increase(vl_rows_dropped_total{host=%q}[15m])) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Batches refused in 15m: {{ with printf `sum by (host) (increase(vl_http_requests_total{host=%q, path=\"/insert/elasticsearch/_bulk\"}[15m]) - increase(vl_http_request_duration_seconds_count{path=\"/insert/elasticsearch/_bulk\"}[15m])) > 5` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Queue: {{ with printf `log_search_queue_bytes{host=%q} / log_search_queue_max_bytes` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Dropped in 15m: {{ with printf `sum by (host, reason) (increase(vl_rows_dropped_total{host=%q}[15m])) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Batches refused in 15m: {{ with printf `sum by (host) (delta((vl_http_requests_total{host=%q, path=\"/insert/elasticsearch/_bulk\"} - vl_http_request_duration_seconds_count{path=\"/insert/elasticsearch/_bulk\"})[15m:1m])) > 5` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Queue: {{ with printf `log_search_queue_bytes{host=%q} / log_search_queue_max_bytes` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # At its limit VictoriaLogs drops its oldest day, so a search reaches back less far
       # than log_search_retention_days says; nothing is wrong with the files.
       - alert: LogSearchDiskNearLimit

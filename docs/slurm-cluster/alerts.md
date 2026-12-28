@@ -1636,7 +1636,7 @@ To do: `journalctl -u docker.victoria-logs.service` on the host shows some of th
 
 Evidence: Dropped in 15m, Batches refused in 15m, Queue.
 
-Why: Lines that are in the files and will not be found: VictoriaLogs dropped them (a time outside its retention: a host whose clock is wrong), refused batches (it counts each request and, apart, each it took; the few in flight at a scrape are in one alone), or rsyslog's queue is full, past which it drops each new line and says so nowhere.
+Why: Lines that are in the files and will not be found: VictoriaLogs dropped them (a time outside its retention: a host whose clock is wrong), refused batches (it counts each request and, apart, each it took; the few in flight at a scrape are in one alone; compared at the same moment, as the second count begins with the first one taken), or rsyslog's queue is full, past which it drops each new line and says so nowhere.
 
 ### LogSearchDiskNearLimit
 
