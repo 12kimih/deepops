@@ -3,9 +3,13 @@ the clock is the test's."""
 
 import contextlib
 import io
+import os
 import re
+import signal
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -269,6 +273,15 @@ class Daemon(unittest.TestCase):
             lease.run(CFG, sql, 90, **told(applied), sleep=lambda s: applied.append("round"), rounds=3)
         self.assertEqual(applied, ["stop", "round", "round", "start", "round", "stop"])
         self.assertEqual(said.getvalue().count("waits until the services of a have ended"), 1)
+
+    def test_the_signal_ends_the_wait_between_two_rounds_at_once(self):
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        applied, sql = [], Answers(held("b", 300000), held("b", 300000))
+        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        begun = time.monotonic()
+        lease.run({**CFG, "ttl": 300, "interval": 40}, sql, 90, **told(applied))
+        self.assertLess(time.monotonic() - begun, 10)
+        self.assertEqual(applied, ["start", "stop"])
 
     def test_the_other_hosts_are_told_once_the_services_have_ended(self):
         order = []

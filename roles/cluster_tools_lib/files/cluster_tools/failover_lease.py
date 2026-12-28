@@ -36,6 +36,7 @@ import json
 import re
 import signal
 import sys
+import threading
 import time
 
 from . import files, mariadb, proc
@@ -256,16 +257,17 @@ def publish(cfg, holding, seen):
         say(f"{path}: {e}")
 
 
-def run(cfg, sql, own, start=begin, stop=end, sleep=time.sleep, rounds=None, now=time.time):
+def run(cfg, sql, own, start=begin, stop=end, sleep=None, rounds=None, now=time.time):
     """The daemon: a round each interval; the target follows the lease. OWN: own_seconds() of
     the target, by which it stops for as long as it runs. ROUNDS: how many (None: until
     stopped)."""
     lease, running = Lease(cfg, sql, own), None
     seen = said = 0
-    stopping = []
-    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+    stopping = threading.Event()  # its wait ends at the signal; time.sleep would go on (PEP 475)
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+    sleep = sleep or stopping.wait
     try:
-        while not stopping and rounds != 0:
+        while not stopping.is_set() and rounds != 0:
             holding = lease.step()
             seen = now() if lease.held else seen
             if holding != running:

@@ -2,12 +2,18 @@
 events read by handle, the directories marked, and every case the watch cannot vouch
 for counted as opened now, so nothing is judged unused early."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import signal
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -213,6 +219,24 @@ class Saved(Tree):
         self.assertEqual(watch.main([str(path), "check"]), 1)
         path.write_text(json.dumps({**self.cfg, "extra": 1}))
         self.assertEqual(watch.main([str(path), "check"]), 1)
+
+
+class Stop(Tree):
+    def test_the_signal_ends_the_wait_at_once(self):
+        kernel = FakeKernel()
+        kernel.fd, events = os.pipe2(os.O_NONBLOCK)
+        kernel.init, kernel.read = lambda: None, lambda: b""
+        for fd in (kernel.fd, events):
+            self.addCleanup(os.close, fd)
+        self.addCleanup(signal.set_wakeup_fd, -1)
+        for number in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        begun = time.monotonic()
+        with mock.patch.object(watch, "Kernel", lambda: kernel), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(watch.run(self.cfg), 0)
+        self.assertLess(time.monotonic() - begun, self.cfg["save_seconds"] / 4)
+        self.assertIsNotNone(json.loads(Path(self.cfg["state"]).read_text())["stopped"])
 
 
 if __name__ == "__main__":

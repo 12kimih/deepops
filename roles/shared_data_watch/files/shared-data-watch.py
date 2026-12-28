@@ -364,17 +364,17 @@ def run(cfg):
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
+    # A handler that returns leaves poll waiting on (PEP 475): the signal's byte here ends it.
+    woken, wake = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    signal.set_wakeup_fd(wake)
     poller = select.poll()
     poller.register(kernel.fd, select.POLLIN)
+    poller.register(woken, select.POLLIN)
     next_save = time.monotonic() + cfg["save_seconds"]
     next_scan = time.monotonic() + cfg["rescan_seconds"]
     while not stop:
         wait = max(0.0, min(next_save, next_scan) - time.monotonic())
-        try:
-            ready = poller.poll(wait * 1000)
-        except InterruptedError:
-            ready = []
-        if ready:
+        if poller.poll(wait * 1000):
             while buf := kernel.read():
                 watch.take(buf)
         if time.monotonic() >= next_scan:
