@@ -7,8 +7,10 @@ check as pre-commit.sh does, and sbatch one that runs the job's script at once.
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -237,7 +239,7 @@ class Land(test_push.Base):
 
     def test_a_landing_that_is_stopped_takes_its_job_with_it(self):
         (self.bin / "sbatch").write_text("#!/bin/sh\necho 42\nexec sleep 60\n")
-        (self.bin / "scancel").write_text('#!/bin/sh\necho "cancelled $1" >>"$JOBS"\n')
+        (self.bin / "scancel").write_text('#!/bin/sh\nsleep 1\necho "cancelled $1" >>"$JOBS"\n')
         for name in ("sbatch", "scancel"):
             (self.bin / name).chmod(0o755)
         shared = self.wt / "scripts/deepops/land.py"
@@ -257,8 +259,10 @@ class Land(test_push.Base):
                 self.assertIn("batch job 42", landing.stdout.readline())
                 if alone:
                     subprocess.run(["pkill", "-x", "sleep", "-P", str(landing.pid)], check=True)
-                else:
-                    landing.terminate()
+                else:  # as who stops a whole tree does it: again, while scancel is at work
+                    for _ in range(3):
+                        os.killpg(landing.pid, signal.SIGTERM)
+                        time.sleep(0.3)
                 self.assertEqual(landing.wait(timeout=bounds.CHILD), status)
                 self.assertEqual(self.jobs.read_text(), "cancelled 42\n")
 

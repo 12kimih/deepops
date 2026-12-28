@@ -342,7 +342,14 @@ def land(commits, args):
     say(f"{git('log', '--oneline', '-1')} is on main, {time.monotonic() - began:.0f} s in all")
 
 
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
 def stopped(*_):
+    """Stop, once: a second signal neither interrupts the clean-up nor ends the scancel in it,
+    which a program started from here ignores them with."""
+    for one in SIGNALS:
+        signal.signal(one, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
@@ -385,8 +392,8 @@ def main(argv):
         return 0
     # A stop however it comes, and where a shell started this with Ctrl-C ignored: the job goes
     # with it.
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-        signal.signal(getattr(signal, name), stopped)
+    for one in SIGNALS:
+        signal.signal(one, stopped)
     try:
         land(commits, args)
     except Stop as e:
