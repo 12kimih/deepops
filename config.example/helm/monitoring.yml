@@ -1,4 +1,7 @@
 ---
+# Values of the kube-prometheus-stack chart (scripts/k8s/deploy_monitoring.sh). The pages are
+# on node ports; for host names run the script with -i, or set each component's own ingress
+# (enabled, ingressClassName: haproxy, hosts): the script then installs the controller.
 prometheusOperator:
   nodeSelector:
     node-role.kubernetes.io/control-plane: ""
@@ -9,16 +12,6 @@ prometheus:
     createTokenSecret: false
   controlPlaneScrapeClass:
     enabled: true
-  ingress:
-    pathType: ImplementationSpecific
-    enabled: true
-    annotations:
-      kubernetes.io/ingress.class: "nginx"
-      nginx.ingress.kubernetes.io/ssl-redirect: "false"
-      nginx.ingress.kubernetes.io/rewrite-target: /
-  server:
-    persistentVolume:
-      enabled: true
   prometheusSpec:
     additionalScrapeConfigs:
     - job_name: gpu-metrics
@@ -56,18 +49,8 @@ prometheus:
     - port: scrape
       interval: 1s
       honorLabels: true
-  serviceMonitorsSelector:
-    matchLabels:
-      prometheus: "kube-prometheus"
 
 alertmanager:
-  ingress:
-    pathType: ImplementationSpecific
-    enabled: true
-    annotations:
-      kubernetes.io/ingress.class: "nginx"
-      nginx.ingress.kubernetes.io/ssl-redirect: "false"
-      nginx.ingress.kubernetes.io/rewrite-target: /
   alertmanagerSpec:
     nodeSelector:
       node-role.kubernetes.io/control-plane: ""
@@ -75,19 +58,11 @@ alertmanager:
     type: NodePort
     nodePort: 30400
 
+# Grafana's administrator: without adminPassword the chart makes a password, kept in the
+# secret kube-prometheus-stack-grafana (scripts/k8s/deploy_monitoring.sh -p prints it).
 grafana:
-  adminPassword: deepops
-  ingress:
-    pathType: ImplementationSpecific
-    enabled: true
-    annotations:
-      kubernetes.io/ingress.class: "nginx"
-      nginx.ingress.kubernetes.io/ssl-redirect: "false"
-      nginx.ingress.kubernetes.io/rewrite-target: /
   nodeSelector:
     node-role.kubernetes.io/control-plane: ""
   service:
     type: NodePort
     nodePort: 30200
-  serverDashboardConfigmaps:
-    - kube-prometheus-grafana-gpu

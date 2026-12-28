@@ -43,6 +43,20 @@
       mark a site StorageClass as default, then rerun.
     quiet: true
 
+# Two controllers of one class would both own its IngressClass and the nodes' ports.
+- name: Refuse a second HAProxy Ingress controller
+  ansible.builtin.assert:
+    that: runai_other_haproxy | length == 0
+    fail_msg: >-
+      This cluster has an HAProxy Ingress controller already ({{ runai_other_haproxy | join(', ') }},
+      scripts/k8s/deploy_ingress.sh or the site's own). Set runai_platform_install_ingress: false to use it.
+    quiet: true
+  vars:
+    runai_other_haproxy: >-
+      {{ runai_releases | selectattr('chart', 'match', '^kubernetes-ingress-')
+         | rejectattr('name', 'equalto', runai_platform_ingress_release_name) | map(attribute='name') | list }}
+  when: runai_haproxy_managed | bool
+
 - name: Find kube-prometheus-stack
   ansible.builtin.set_fact:
     runai_prom_chart: "{{ (runai_releases | selectattr('chart', 'match', '^kube-prometheus-stack-') | map(attribute='chart') | list | first) | default('') }}"

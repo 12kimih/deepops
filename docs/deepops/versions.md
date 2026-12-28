@@ -34,6 +34,8 @@ distribution only by the policy in [conformance.md](conformance.md).
 | deploy_defaults | `ngc_ready_tensorflow_container` | `nvcr.io/nvidia/tensorflow:25.02-tf2-py3@sha256:c83b37d26f19` |  |
 | deploy_defaults | `validation_python_container` | `python:3.15-slim@sha256:65a65fc7b30b` |  |
 | deploy_defaults | `validation_small_container` | `alpine:3.25@sha256:694479177966` |  |
+| deploy_defaults | `k8s_metallb_chart_version` | `0.16.2` |  |
+| deploy_defaults | `k8s_monitoring_chart_version` | `92.14.0` |  |
 | docker | `docker_engine_version` | `29.10.2` |  |
 | easy-build | `easybuild_version` | `5.4.2` |  |
 | easy-build | `easybuild_setuptools_version` | `82.0.1` |  |

@@ -94,7 +94,7 @@ CAPABILITY_NAME = re.compile(r"_(packages?|plugins?|modules?|features?|caps|capa
 UPSTREAM_ONLY = re.compile(r"_packages?$|(^|_)install(_|$)|_caps$|_capabilities$")
 RECORD_KEYS = {
     "name", "pin", "scheme", "version", "version_from", "release_notes", "audit", "reason",
-    "roles", "documents", "patches", "requirements", "assumptions", "commands", "own_settings",
+    "roles", "used_by", "documents", "patches", "requirements", "assumptions", "commands", "own_settings",
     "unaudited", "unaudited_reason", "packages", "upstream",
 }  # fmt: skip
 ASSUMPTION_KINDS = ("config-path", "service", "port", "file-capability", "maintainer-script", "path", "other")
@@ -545,8 +545,19 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
         bad("needs release_notes (the changelog or release notes URL)")
     roles = r.get("roles") or []
     # A submodule is run as it is: what judges it is its settings, in the anchors.
-    if not roles and not tree.submodule(str(r.get("pin", "")).partition("#")[0]):
-        bad("needs roles (the roles whose code it judges)")
+    # Nor has what scripts or playbooks run and no role installs (used_by): the validation
+    # images, the charts of scripts/k8s.
+    used_by = r.get("used_by") or []
+    if not roles and not used_by and not tree.submodule(str(r.get("pin", "")).partition("#")[0]):
+        bad(
+            "needs roles (the roles whose code it judges), or used_by (what runs it, where no role installs it)"
+        )
+    key = str(r.get("pin", "")).partition("#")[2].split(".")[0]
+    for path in used_by:
+        if resolve(tree, path):
+            bad(f"used_by: {resolve(tree, path)}")
+        elif path not in tree.files or key not in tree.text(path):
+            bad(f"used_by: {path} does not read {key}: it no longer runs this")
     for role in roles:
         if f"roles/{role}" not in tree.dirs:
             bad(f"roles: no role {role}")
@@ -675,6 +686,7 @@ def touched(tree, comp, rs, changed):
     for r in rs:
         pin = str(r.get("pin", "")).partition("#")[0]
         files |= {pin, tree.submodule(pin) or pin}  # a submodule moves as one entry
+        files |= {str(path).partition("#")[0] for path in r.get("used_by") or []}
         for item in (r.get("requirements") or []) + (r.get("assumptions") or []):
             files |= {str(a).partition("#")[0] for a in item.get("code") or []}
     return next((f for f in sorted(changed) if f in files or f.startswith(prefixes)), None)

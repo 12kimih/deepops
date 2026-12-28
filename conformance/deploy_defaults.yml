@@ -4,41 +4,169 @@ upstreams:
     pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_cuda_container"
     scheme: semver
     version: "13.5.1-base-ubuntu24.04"
+    used_by: [playbooks/ngc-ready-server.yml, scripts/validation/validate_k8s.py, scripts/validation/validate_runai.py, scripts/validation/validate_user_paths.py]
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
-    audit: pending
-    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html, title: "CUDA Toolkit release notes (2.1 components, 2.2 driver)", read: 2026-12-28}
+    requirements:
+      - id: driver
+        text: 'CUDA 13.5 belongs to driver branch R620, and "existing CUDA 13.x applications run on drivers >=580 under CUDA minor version compatibility": both branches deepops installs, the default and R580 for older GPUs.'
+        source: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+        code: ["roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch"]
+        verdict: conforms
   - name: "NGC PyTorch container (validation)"
     pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_pytorch_container"
     scheme: calendar
     version: "26.12-py3"
+    used_by: [playbooks/ngc-ready-server.yml, playbooks/slurm-cluster/slurm-validation.yml, roles/job_examples/defaults/main.yml]
     release_notes: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/index.html
-    audit: pending
-    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/rel-26-12.html, title: "PyTorch release 26.12 (driver, features, announcements)", read: 2026-12-28}
+    requirements:
+      - id: driver
+        text: 'Release 26.12 "is based on CUDA 13.5.1": the driver as for the CUDA container.'
+        source: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/rel-26-12.html
+        code: ["roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch"]
+        verdict: conforms
+      - id: older-gpus
+        text: 'The containers are not tested on Pascal since 23.06, and Volta "is discontinued starting with the 25.01 release": on a server with such GPUs this check may fail though the driver is right.'
+        source: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/rel-26-12.html
+        code: ["playbooks/ngc-ready-server.yml#Run the GPU check in each NGC container"]
+        verdict: deviates
+        reason: >-
+          NGC-Ready servers are of Turing or newer. The CUDA container, checked first in the
+          same play, says whether an older GPU works.
   - name: "NCCL tests (validation)"
     pin: "roles/deploy_defaults/defaults/main.yml#nccl_tests_version"
     scheme: semver
     version: "2.22.0"
+    used_by: [playbooks/slurm-cluster/slurm-validation.yml]
     release_notes: https://github.com/NVIDIA/nccl-tests/releases
-    audit: pending
-    reason: "Benchmarks the NCCL validation playbook builds inside a container, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://github.com/NVIDIA/nccl-tests/blob/v2.22.0/README.md, title: "NCCL Tests (build, usage)", read: 2026-12-28}
+    requirements:
+      - id: build
+        text: '"If you want to compile the tests with MPI support, you need to set MPI=1 and set MPI_HOME to the path where MPI is installed."'
+        source: https://github.com/NVIDIA/nccl-tests/blob/v2.22.0/README.md
+        code: ["playbooks/slurm-cluster/slurm-validation.yml#Set nccl tests compilation command"]
+        verdict: conforms
   - name: "NGC TensorFlow container (validation)"
     pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_tensorflow_container"
     scheme: calendar
     version: "25.02-tf2-py3"
+    used_by: [playbooks/ngc-ready-server.yml]
     release_notes: https://docs.nvidia.com/deeplearning/frameworks/tensorflow-release-notes/index.html
-    audit: pending
-    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/deeplearning/frameworks/tensorflow-release-notes/rel-25-02.html, title: "TensorFlow release 25.02 (driver, announcements)", read: 2026-12-28}
+    requirements:
+      - id: last-release
+        text: '"NVIDIA Optimized TensorFlow containers will no longer be released after the 25.02 release."'
+        source: https://docs.nvidia.com/deeplearning/frameworks/tensorflow-release-notes/rel-25-02.html
+        code: ["playbooks/ngc-ready-server.yml#Run the GPU check in each NGC container"]
+        verdict: deviates
+        reason: >-
+          The last release still runs, on CUDA 12.8 with any driver from R570 on, and the check
+          asks no more of it than to see the GPUs. It gets no fixes: it is run and removed, on
+          no user's behalf, and goes when it stops working.
   - name: "Python container (validation)"
     pin: "roles/deploy_defaults/defaults/main.yml#validation_python_container"
     scheme: semver
     version: "3.15-slim"
+    used_by: [scripts/validation/validate_runai.py, scripts/validation/validate_user_paths.py]
     release_notes: https://docs.python.org/3/whatsnew/index.html
-    audit: pending
-    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://devguide.python.org/versions/, title: Status of Python versions, read: 2026-12-28}
+    requirements:
+      - id: maintained
+        text: '3.15 is in its bugfix phase, released 2026-10-09 by PEP 790.'
+        source: https://devguide.python.org/versions/
+        code: ["roles/deploy_defaults/defaults/main.yml#validation_python_container"]
+        verdict: conforms
   - name: "Alpine container (user-path suite)"
     pin: "roles/deploy_defaults/defaults/main.yml#validation_small_container"
     scheme: semver
     version: "3.25"
+    used_by: [scripts/validation/validate_user_paths.py, roles/user_path_check/vars/main.yml]
     release_notes: https://alpinelinux.org/releases/
-    audit: pending
-    reason: "The small image the user-path suite imports and starts, not installed on hosts; no conformance audit written yet."
+    documents:
+      - {url: https://alpinelinux.org/releases/, title: Releases, read: 2026-12-28}
+    requirements:
+      - id: maintained
+        text: 'v3.25, the newest branch, is supported until 2028-11-01.'
+        source: https://alpinelinux.org/releases/
+        code: ["roles/deploy_defaults/defaults/main.yml#validation_small_container"]
+        verdict: conforms
+  - name: "MetalLB chart"
+    pin: "roles/deploy_defaults/defaults/main.yml#k8s_metallb_chart_version"
+    scheme: semver
+    version: "0.16.2"
+    used_by: [scripts/k8s/deploy_loadbalancer.sh]
+    release_notes: https://metallb.io/release-notes/
+    documents:
+      - {url: https://metallb.io/release-notes/, title: "Release notes (0.13.10 to 0.16.2)", read: 2026-12-28}
+      - {url: https://metallb.io/installation/, title: "Installation (preparation, Helm, upgrade)", read: 2026-12-28}
+      - {url: https://metallb.io/, title: "MetalLB (requirements)", read: 2026-12-28}
+      - {url: https://metallb.io/concepts/layer2/, title: "Layer 2 mode (to the periodic announcements)", read: 2026-12-28}
+      - {url: https://metallb.io/troubleshooting/, title: "Troubleshooting (nodes left out of load balancers)", read: 2026-12-28}
+    requirements:
+      - id: strict-arp
+        text: '"If you''re using kube-proxy in IPVS mode, since Kubernetes v1.14.2 you have to enable strict ARP mode."'
+        source: https://metallb.io/installation/
+        code: ["config.example/group_vars/k8s_cluster.yml#kube_proxy_strict_arp", "scripts/k8s/deploy_loadbalancer.sh#strictARP: false", docs/k8s-cluster/ingress.md, scripts/validation/tests/test_deploy_ingress_loadbalancer.py]
+        verdict: conforms
+      - id: privileged-namespace
+        text: 'With pod security admission the namespace is labelled enforce, audit and warn privileged.'
+        source: https://metallb.io/installation/
+        code: ["scripts/k8s/deploy_loadbalancer.sh#pod-security.kubernetes.io"]
+        verdict: conforms
+      - id: native-mode
+        text: 'The chart deploys FRR-K8s for BGP by default since 0.16; the native mode is "suitable for L2-only" and wants speaker.frr.enabled and frrk8s.enabled false.'
+        source: https://metallb.io/installation/
+        code: ["config.example/helm/metallb.yml#frrk8s", "config.example/helm/metallb-resources.yml#L2Advertisement"]
+        verdict: conforms
+      - id: control-plane-nodes
+        text: 'Since 0.14 "MetalLB honors that label [exclude-from-external-load-balancers] and won''t announce any service from such nodes", which kubeadm gives every control-plane node; the flag --ignore-exclude-lb lets them.'
+        source: https://metallb.io/troubleshooting/
+        code: ["config.example/helm/metallb.yml#ignoreExcludeLB"]
+        verdict: conforms
+      - id: upgrade
+        text: 'From 0.13.9: the chart upgrades its CRDs itself; AddressPool and its CRD are gone since 0.14.2 (the script stops where a cluster has one); 0.16.2 changes the key speakers talk with, so they do not hear each other while they restart; the metrics are on HTTPS and other ports.'
+        source: https://metallb.io/release-notes/
+        code: ["scripts/k8s/deploy_loadbalancer.sh#addresspools.metallb.io", "scripts/common.sh#helm_release_present", docs/k8s-cluster/ingress.md]
+        verdict: conforms
+      - id: memberlist-port
+        text: 'In layer 2 mode "traffic on port 7946 (TCP & UDP ...) must be allowed between nodes".'
+        source: https://metallb.io/
+        code: [docs/k8s-cluster/ingress.md]
+        verdict: conforms
+  - name: "kube-prometheus-stack chart"
+    pin: "roles/deploy_defaults/defaults/main.yml#k8s_monitoring_chart_version"
+    scheme: semver
+    version: "92.14.0"
+    used_by: [scripts/k8s/deploy_monitoring.sh]
+    release_notes: https://github.com/prometheus-community/helm-charts/releases
+    documents:
+      - {url: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/README.md, title: "The chart's README", read: 2026-12-28}
+      - {url: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/UPGRADE.md, title: "Upgrade (89.x to 92.x)", read: 2026-12-28}
+      - {url: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/values.yaml, title: "The chart's values (those we set)", read: 2026-12-28}
+    requirements:
+      - id: values
+        text: 'What the chart is given is a value it reads: a key it does not know does nothing and says nothing.'
+        source: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/values.yaml
+        code: [config.example/helm/monitoring.yml, "scripts/validation/tests/test_monitoring_chart.py#test_the_chart_reads_every_value_we_set"]
+        verdict: conforms
+      - id: grafana-password
+        text: 'grafana.adminPassword is unset in the chart, whose Grafana then makes one and keeps it in its secret.'
+        source: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/values.yaml
+        code: ["scripts/k8s/deploy_monitoring.sh#refuse_published_password", scripts/validation/tests/test_deploy_monitoring.py]
+        verdict: conforms
+      - id: token
+        text: 'createTokenSecret makes a token that "is long-lived and does not expire"; off, the control-plane monitors take the pod''s rotating one by the scrape class.'
+        source: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/UPGRADE.md
+        code: ["config.example/helm/monitoring.yml#createTokenSecret", "scripts/validation/tests/test_monitoring_chart.py#test_rotating_control_plane_credentials_without_static_token"]
+        verdict: conforms
+      - id: crds-by-hand
+        text: '"CRDs created by this chart are not updated by default and should be manually updated": the script never upgrades a release and points to the guide.'
+        source: https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-92.14.0/charts/kube-prometheus-stack/README.md
+        code: ["scripts/k8s/deploy_monitoring.sh#monitoring-upgrade-92.md", docs/k8s-cluster/monitoring-upgrade-92.md]
+        verdict: conforms

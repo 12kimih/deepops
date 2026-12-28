@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests" / "lib"))
 import bounds  # noqa: E402
+from ansible_yaml import role_defaults  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SCRIPT = os.path.join(REPO, "scripts", "k8s", "deploy_monitoring.sh")
@@ -22,7 +23,10 @@ HELM = r"""#!/bin/bash
 echo "helm $*" >> "$STUB_LOG"
 case "$1" in
   repo) [ "$2" = list ] && echo prometheus-community; exit 0 ;;
+  template) [ -n "$CHART_INGRESS" ] && echo "kind: Ingress"; exit 0 ;;
   list)
+    if [[ " $* " == *" --namespace $PLUGIN_NAMESPACE "* ]]; then echo nvidia-device-plugin; exit 0; fi
+    [[ " $* " == *" -n monitoring "* ]] || exit 0
     [ "${LIST_RC:-0}" != 0 ] && exit "$LIST_RC"
     [ -n "$STATUS_BEFORE" ] && echo kube-prometheus-stack
     exit 0 ;;
@@ -41,6 +45,7 @@ exit 0
 KUBECTL = r"""#!/bin/bash
 echo "kubectl $*" >> "$STUB_LOG"
 [ "$1 $2" = "get storageclass" ] && echo "standard (default)"
+[ "$1" = wait ] && exit "${WAIT_RC:-0}"
 exit 0
 """
 
@@ -54,9 +59,20 @@ class TestDeployMonitoringExit(unittest.TestCase):
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
         shutil.copy(SCRIPT, k8s)
-        self.write(os.path.join(self.tmp, "scripts", "common.sh"), "")
+        # The pins and names the script shares with the roles, read from the roles themselves.
+        shutil.copy(os.path.join(REPO, "scripts", "common.sh"), os.path.join(self.tmp, "scripts"))
+        for role in ("deploy_defaults", "nvidia-dcgm-exporter", "nvidia-k8s-gpu-device-plugin"):
+            defaults = os.path.join("roles", role, "defaults")
+            os.makedirs(os.path.join(self.tmp, defaults))
+            shutil.copy(os.path.join(REPO, defaults, "main.yml"), os.path.join(self.tmp, defaults))
+        shutil.copytree(
+            os.path.join(REPO, "config.example/helm"), os.path.join(self.tmp, "config.example/helm")
+        )
+        manifest = os.path.join("workloads", "services", "k8s")
+        os.makedirs(os.path.join(self.tmp, manifest))
+        shutil.copy(os.path.join(REPO, manifest, "dcgm-exporter.yml"), os.path.join(self.tmp, manifest))
         for name in ("deploy_ingress.sh", "install_helm.sh"):
-            self.write(os.path.join(k8s, name), "#!/bin/bash\nexit 0\n")
+            self.write(os.path.join(k8s, name), f'#!/bin/bash\necho "{name}" >> "$STUB_LOG"\n')
         self.write(os.path.join(self.bin, "helm"), HELM)
         self.write(os.path.join(self.bin, "kubectl"), KUBECTL)
         self.log = os.path.join(self.tmp, "log")
@@ -75,6 +91,7 @@ class TestDeployMonitoringExit(unittest.TestCase):
         e = dict(
             os.environ,
             PATH=self.bin + ":" + os.environ["PATH"],
+            DEEPOPS_CONFIG_DIR=os.path.join(self.tmp, "config"),  # never the site's own
             STUB_LOG=self.log,
             STUB_STATE=self.state,
             STUB_ARGS=os.path.join(self.tmp, "helm-args"),
@@ -121,12 +138,66 @@ class TestDeployMonitoringExit(unittest.TestCase):
             },
         )
 
+    def test_the_exporter_goes_with_the_device_plugin_wherever_its_role_puts_it(self):
+        namespace = role_defaults("nvidia-k8s-gpu-device-plugin")["k8s_gpu_plugin_namespace"]
+        _, calls = self.run_script(STATUS_AFTER="deployed", PLUGIN_NAMESPACE=namespace)
+        self.assertIn("get configmap dcgm-custom-metrics", calls)
+        self.assertIn("kubectl rollout status daemonset/dcgm-exporter", calls)
+        os.remove(self.log)
+        os.remove(self.state)
+        _, calls = self.run_script(STATUS_AFTER="deployed", PLUGIN_NAMESPACE="none")
+        self.assertNotIn("dcgm-custom-metrics", calls, "the GPU Operator has an exporter of its own")
+
+    def test_an_ingress_controller_only_where_one_is_needed(self):
+        for args, env, wanted in (
+            ((), {}, False),
+            (("-i",), {}, True),
+            ((), {"CHART_INGRESS": "1"}, True),
+        ):
+            with self.subTest(args=args, env=env):
+                for path in (self.log, self.state):
+                    if os.path.exists(path):
+                        os.remove(path)
+                r, calls = self.run_script(args=args, STATUS_AFTER="deployed", **env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual("deploy_ingress.sh" in calls, wanted)
+                self.assertEqual("grafana.ingress.enabled=true" in calls, "-i" in args)
+
+    def test_the_published_password_is_refused_before_anything_is_installed(self):
+        example = os.path.join(self.tmp, "config.example/helm/monitoring.yml")
+        with open(example) as f:
+            values = f.read()
+        self.assertNotIn("adminPassword:", values)
+        os.makedirs(os.path.join(self.tmp, "config/helm"))
+        site = os.path.join(self.tmp, "config/helm/monitoring.yml")
+        for line, refused in (("deepops", True), ('"deepops"', True), ("deepops-not", False)):
+            with self.subTest(line=line):
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                self.write(site, values.replace("\ngrafana:\n", f"\ngrafana:\n  adminPassword: {line}\n"))
+                r, calls = self.run_script(STATUS_AFTER="deployed")
+                self.assertEqual(r.returncode != 0, refused, r.stderr)
+                if refused:
+                    self.assertEqual(calls, "")
+                    self.assertIn("grafana.adminPassword", r.stderr)
+
     def test_fresh_install_succeeds(self):
         r, calls = self.run_script(STATUS_AFTER="deployed")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("helm install", calls)
         self.assertNotIn("helm upgrade", calls)
         self.assertNotIn("kubectl apply", calls)
+
+    def test_it_ends_when_the_pages_can_answer(self):
+        """The first lab with a warm cache got 503 from all three pages after a run that said
+        it was done (2026-12-28)."""
+        r, calls = self.run_script(STATUS_AFTER="deployed")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(calls, r"helm install .* --wait ")
+        self.assertIn("kubectl wait prometheus,alertmanager", calls)
+        os.remove(self.state)
+        r, _ = self.run_script(STATUS_AFTER="deployed", WAIT_RC="1")
+        self.assertNotEqual(r.returncode, 0)
 
     def test_already_deployed_skips_install(self):
         r, calls = self.run_script(STATUS_BEFORE="deployed", STATUS_AFTER="deployed")

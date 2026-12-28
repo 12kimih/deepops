@@ -62,6 +62,8 @@ upstreams:
     scheme: semver
     version: "4.2.1"                 # the version this record was written for
     roles: [enroot]                  # the roles whose code it judges
+                                     # (used_by: the scripts or playbooks that run it, where
+                                     # no role installs it: a chart of scripts/k8s, a test image)
     release_notes: https://github.com/NVIDIA/enroot/releases/tag/v4.2.1
     documents:                       # every official document read, for this version
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md,
@@ -266,12 +268,14 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements |  |
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
-| deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
-| deploy_defaults | NGC PyTorch container (validation) | `26.12-py3` | pending |  |
-| deploy_defaults | NCCL tests (validation) | `2.22.0` | pending |  |
-| deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
-| deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
-| deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
+| deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | 1 requirements |  |
+| deploy_defaults | NGC PyTorch container (validation) | `26.12-py3` | 2 requirements |  |
+| deploy_defaults | NCCL tests (validation) | `2.22.0` | 1 requirements |  |
+| deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | 1 requirements |  |
+| deploy_defaults | Python container (validation) | `3.15-slim` | 1 requirements |  |
+| deploy_defaults | Alpine container (user-path suite) | `3.25` | 1 requirements |  |
+| deploy_defaults | MetalLB chart | `0.16.2` | 6 requirements |  |
+| deploy_defaults | kube-prometheus-stack chart | `92.14.0` | 4 requirements |  |
 | disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
 | dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |

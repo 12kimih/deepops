@@ -1,24 +1,24 @@
 ---
-#
-# Cluster ingress controller
-# An ingress controller routes external traffic to services
-#
-
-# Ingress controller
+# Values of HAProxy's Ingress controller (scripts/k8s/deploy_ingress.sh), where MetalLB gives its service
+# an address of the pool (config/helm/metallb-resources.yml).
 controller:
-  # Use host network to listen on ports 80 and 443
-  hostNetwork: true
-  # Service type LoadBalancer requires a load balancer to be configured, e.g.
-  # MetalLB in an on-prem cluster. See config/helm/metallb-resources.yml for its address pool.
-  # NodePort can be used instead where we don't have a load balancer.
+  # One on each control-plane node, on the node's own ports 80 and 443.
+  kind: DaemonSet
+  daemonset:
+    useHostPort: true
+    hostPorts:
+      stat: null  # the statistics page asks nobody to log in: not on the nodes
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
   service:
     type: LoadBalancer
-  # Always run on control-plane nodes
-  nodeSelector:
-    node-role.kubernetes.io/control-plane: ""
-
-# Ingress back-end
-defaultBackend:
-  # Always run on control-plane nodes
-  nodeSelector:
-    node-role.kubernetes.io/control-plane: ""
+    # Neither that page nor the debug one on the service.
+    enablePorts: {stat: false, admin: false}
+  config:
+    # Where plain HTTP to a host with a certificate is sent: the port clients reach, not the
+    # container's 8443.
+    ssl-redirect-port: "443"

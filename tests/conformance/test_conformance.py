@@ -476,6 +476,20 @@ class Gate(unittest.TestCase):
         self.assertIsNone(before("docs/new.md"))
         self.assertIsNone(conformance.text_before(self.root, base="origin/main"))
 
+    def test_what_no_role_installs_names_what_runs_it(self):
+        self.write("scripts/tool.sh", 'install app "${app_version}"\n')
+        self.edit("conformance/app.yml", "    roles: [app]\n", "")
+        self.assertFails("needs roles")
+        self.edit(
+            "conformance/app.yml", "    documents:\n", "    used_by: [scripts/tool.sh]\n    documents:\n"
+        )
+        self.assertFalse([p for p in self.problems() if "needs roles" in p or "used_by" in p])
+        self.edit("conformance/app.yml", "used_by: [scripts/tool.sh]", "used_by: [scripts/gone.sh]")
+        self.assertFails("used_by: scripts/gone.sh: no such tracked file")
+        self.edit("conformance/app.yml", "used_by: [scripts/gone.sh]", "used_by: [scripts/tool.sh]")
+        self.write("scripts/tool.sh", "install something else\n")
+        self.assertFails("scripts/tool.sh does not read app_version")
+
     def test_a_requirement_cites_a_document_read(self):
         self.edit("conformance/app.yml", "install.md#packages", "other.md")
         self.assertFails("source must be one of the documents' URLs")

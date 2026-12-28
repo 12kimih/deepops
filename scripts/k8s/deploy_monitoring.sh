@@ -16,8 +16,7 @@ source ${ROOT_DIR}/scripts/common.sh
 
 
 HELM_CHARTS_REPO_PROMETHEUS="${HELM_CHARTS_REPO_PROMETHEUS:-https://prometheus-community.github.io/helm-charts}"
-HELM_PROMETHEUS_CHART_VERSION="${HELM_PROMETHEUS_CHART_VERSION:-92.14.0}"
-ingress_name="ingress-nginx"
+HELM_PROMETHEUS_CHART_VERSION="${HELM_PROMETHEUS_CHART_VERSION:-$(role_default deploy_defaults k8s_monitoring_chart_version)}"
 
 PROMETHEUS_YAML_CONFIG="${PROMETHEUS_YAML_CONFIG:-$(deepops_config_file helm/monitoring.yml)}"
 PROMETHEUS_YAML_NO_PERSIST_CONFIG="${PROMETHEUS_YAML_NO_PERSIST_CONFIG:-$(deepops_config_file helm/monitoring-no-persist.yml)}"
@@ -27,22 +26,21 @@ DCGM_EXPORTER_DEFAULTS="${ROOT_DIR}/roles/nvidia-dcgm-exporter/defaults/main.yml
 DCGM_CONFIG_CSV="${DCGM_CONFIG_CSV:-${ROOT_DIR}/roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv}"
 DCGM_EXPORTER_IMAGE="${DCGM_EXPORTER_IMAGE:-$(sed -n 's/^dcgm_exporter_container: *"\(.*\)"$/\1/p' "${DCGM_EXPORTER_DEFAULTS}")}"
 
-GPU_OPERATOR_NAMESPACE="${GPU_OPERATOR_NAMESPACE:-gpu-operator}"
-
 function help_me() {
     echo "This script installs the DCGM exporter, Prometheus, Grafana, and configures a GPU Grafana dashboard."
-    echo "Default credentials are username: 'admin', password: 'deepops'."
+    echo "Grafana's password is the site's (grafana.adminPassword in config/helm/monitoring.yml), else one the chart makes; -p prints it."
     echo ""
     echo "Usage:"
     echo "-h      This message."
     echo "-p      Print monitoring URLs."
     echo "-d      Delete monitoring namespace and crds. Note, this may delete PVs storing prometheus metrics."
+    echo "-i      Serve the pages by host name too: installs the Ingress controller (deploy_ingress.sh)."
     echo "-x      Disable persistent data, this deploys Prometheus with no PV backing resulting in a loss of data across reboots."
     echo "-w      Wait and poll the grafana/prometheus/alertmanager URLs until they properly return."
 }
 
 function get_opts() {
-    while getopts "hdpxw" option; do
+    while getopts "hdipxw" option; do
         case $option in
             d)
                 delete_monitoring
@@ -55,6 +53,9 @@ function get_opts() {
             h)
                 help_me
                 exit 1
+                ;;
+            i)
+                MONITORING_INGRESS="true"
                 ;;
             x)
 		PROMETHEUS_YAML_CONFIG="${PROMETHEUS_YAML_NO_PERSIST_CONFIG}"
@@ -75,8 +76,6 @@ function get_opts() {
 function delete_monitoring() {
     helm uninstall prometheus-operator
     helm uninstall kube-prometheus-stack -n monitoring
-    helm uninstall "${ingress_name}"
-    helm uninstall "ingress-nginx" -n deepops-ingress
     kubectl delete crd prometheuses.monitoring.coreos.com
     kubectl delete crd prometheusrules.monitoring.coreos.com
     kubectl delete crd servicemonitors.monitoring.coreos.com
@@ -120,6 +119,22 @@ function add_monitoring_image_override() {
     return 0
 }
 
+# helm COMMAND of the pinned chart with the site's values, and what else is given.
+function monitoring_chart() {
+    helm "$1" kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+        --version "${HELM_PROMETHEUS_CHART_VERSION}" --namespace monitoring --values "${PROMETHEUS_YAML_CONFIG}" "${@:2}"
+}
+
+# The example values had this password until 2026-12, and a site's file may be a copy.
+function refuse_published_password() {
+    if grep -Eq "^  adminPassword: *[\"']?deepops[\"']? *(#.*)?$" "${PROMETHEUS_YAML_CONFIG}"; then
+        echo "ERROR: ${PROMETHEUS_YAML_CONFIG} gives Grafana's administrator the password DeepOps published:" >&2
+        echo "anyone who reaches port 30200 of a node could sign in with it. Set grafana.adminPassword to one" >&2
+        echo "of your own, or take the line out: the chart then makes one, which -p prints." >&2
+        exit 1
+    fi
+}
+
 function setup_prom_monitoring() {
     # Add Helm prometheus-community repo if it doesn't exist
     if ! helm repo list | grep prometheus-community >/dev/null 2>&1 ; then
@@ -154,16 +169,21 @@ function setup_prom_monitoring() {
         fi
     fi
 
-    # Deploy the ingress controller with a set name
-    NGINX_INGRESS_APP_NAME="${ingress_name}" ./scripts/k8s/deploy_ingress.sh
-
-    # Get IP information of master and ingress
+    # The way in by host name, where it is asked for (-i) or the site's values make an
+    # Ingress, which nothing answers without a controller.
+    local component host
+    local -a helm_monitoring_ingress_args=()
+    if [ -n "${MONITORING_INGRESS}" ] || monitoring_chart template | grep -q '^kind: Ingress$'; then
+        ./scripts/k8s/deploy_ingress.sh || exit 1
+    fi
     get_ips
-
-    if kubectl describe service -l "app.kubernetes.io/name=${ingress_name},app.kubernetes.io/component=controller" | grep 'LoadBalancer Ingress' >/dev/null 2>&1; then
-        lb_ip="$(kubectl describe service -l "app.kubernetes.io/name=${ingress_name},app.kubernetes.io/component=controller" | grep 'LoadBalancer Ingress' | awk '{print $3}')"
-        ingress_ip_string="$(echo ${lb_ip} | tr '.' '-').nip.io"
-        echo "Using load balancer url: ${ingress_ip_string}"
+    if [ -n "${MONITORING_INGRESS}" ]; then
+        for component in alertmanager prometheus grafana; do
+            host="${component}-${ingress_ip_string}"
+            helm_monitoring_ingress_args+=(--set "${component}.ingress.enabled=true"
+                                           --set "${component}.ingress.ingressClassName=haproxy"
+                                           --set "${component}.ingress.hosts[0]=${host}")
+        done
     fi
 
     # Deploy Monitoring stack via Prometheus Operator Helm chart
@@ -175,17 +195,8 @@ function setup_prom_monitoring() {
     # Only install missing releases. Plain install also fails safely if another
     # process creates the release after our lookup; never race into an upgrade.
     if [ -z "${releases}" ]; then
-        if ! helm install \
-            kube-prometheus-stack \
-            prometheus-community/kube-prometheus-stack \
-            --version "${HELM_PROMETHEUS_CHART_VERSION}" \
-            --namespace monitoring \
-            --values "${PROMETHEUS_YAML_CONFIG}" \
-            --set alertmanager.ingress.hosts[0]="alertmanager-${ingress_ip_string}" \
-            --set prometheus.ingress.hosts[0]="prometheus-${ingress_ip_string}" \
-            --set grafana.ingress.hosts[0]="grafana-${ingress_ip_string}" \
-	    --timeout 1200s \
-            "${helm_monitoring_image_args[@]}" ; then
+        if ! monitoring_chart install --wait --timeout 1200s \
+            "${helm_monitoring_ingress_args[@]}" "${helm_monitoring_image_args[@]}" ; then
             echo "ERROR: helm install of kube-prometheus-stack failed" >&2
             exit 1
         fi
@@ -194,6 +205,11 @@ function setup_prom_monitoring() {
     if ! helm status -n monitoring kube-prometheus-stack -o json 2>/dev/null | grep -Eq '"status": *"deployed"' ; then
         echo "ERROR: Helm release kube-prometheus-stack in namespace monitoring is not in 'deployed' state" >&2
         echo "Inspect with: helm status -n monitoring kube-prometheus-stack" >&2
+        exit 1
+    fi
+    # Prometheus and Alertmanager are made by the chart's operator, which Helm does not wait for.
+    if ! kubectl wait prometheus,alertmanager --all -n monitoring --for=condition=Available --timeout=1200s ; then
+        echo "ERROR: Prometheus or Alertmanager did not start; see: kubectl get pods -n monitoring" >&2
         exit 1
     fi
 }
@@ -226,12 +242,19 @@ function setup_gpu_monitoring() {
         sed "s|image: DCGM_EXPORTER_IMAGE|image: \"${image}\"|" "${ROOT_DIR}/workloads/services/k8s/dcgm-exporter.yml" \
             | kubectl create -f -
     fi
+    if ! kubectl rollout status daemonset/dcgm-exporter -n monitoring --timeout=1200s ; then
+        echo "ERROR: The DCGM exporter does not run on every GPU node; see: kubectl get pods -n monitoring -o wide" >&2
+        exit 1
+    fi
 }
 
 function get_ips(){
-    # Get IP information
+    # The first control-plane node; for host names the Ingress controller's own address,
+    # where a load balancer gave it one.
+    local lb_ip
     master_ip=$(kubectl get nodes -l node-role.kubernetes.io/control-plane= --no-headers -o custom-columns=IP:.status.addresses.*.address | cut -f1 -d, | head -1)
-    ingress_ip_string="$(echo ${master_ip} | tr '.' '-').nip.io"
+    lb_ip="$(kubectl -n deepops-ingress get service -l app.kubernetes.io/instance=haproxy-ingress -o 'jsonpath={.items[*].status.loadBalancer.ingress[0].ip}' 2>/dev/null)"
+    ingress_ip_string="$(echo "${lb_ip:-${master_ip}}" | tr '.' '-').nip.io"
 }
 
 function print_monitoring() {
@@ -241,8 +264,8 @@ function print_monitoring() {
     grafana_user=$(kubectl -n monitoring get secrets kube-prometheus-stack-grafana -o 'go-template={{ index .data "admin-user" }}' | base64 -d)
     grafana_password=$(kubectl -n monitoring get secrets kube-prometheus-stack-grafana -o 'go-template={{ index .data "admin-password" }}' | base64 -d)
 
-    # Use NodePort directly if the IP string uses the master IP, otherwise use Ingress URL
-    if echo "${ingress_ip_string}" | grep "${master_ip}" >/dev/null 2>&1; then
+    # The host names where there are any, else the node ports
+    if [ -z "$(kubectl -n monitoring get ingress -o name 2>/dev/null)" ]; then
         grafana_port=$(kubectl -n monitoring get svc kube-prometheus-stack-grafana --no-headers -o custom-columns=PORT:.spec.ports.*.nodePort)
         prometheus_port=$(kubectl -n monitoring get svc kube-prometheus-stack-prometheus --no-headers -o custom-columns=PORT:.spec.ports.*.nodePort)
         alertmanager_port=$(kubectl -n monitoring get svc kube-prometheus-stack-alertmanager --no-headers -o custom-columns=PORT:.spec.ports.*.nodePort)
@@ -315,17 +338,18 @@ function poll_monitoring_url() {
 
 get_opts "${@}"
 
+refuse_published_password
+
 # Install deps
 install_dependencies
 
 # Install Prom
 setup_prom_monitoring
 
-# Install DCGM-Exporter and setup custom metrics, if needed
-# # GPU Device Plugin is installed into kube-system, GPU Operator installs it into gpu-operator, use uniq for HA K8s clusters
-plugin_namespace=$( kubectl get pods -A -l app.kubernetes.io/instance=nvidia-device-plugin  --no-headers   --no-headers -o custom-columns=NAMESPACE:.metadata.namespace | uniq)
-if [ "${plugin_namespace}" == "kube-system" ] ; then
-    # No GPU Operator DCGM-Exporter Stack
+# The GPU Operator brings a DCGM exporter of its own; the device plugin alone
+# (roles/nvidia-k8s-gpu-device-plugin, whose names these are) brings none.
+if [ -n "$(helm list --short --namespace "$(role_default nvidia-k8s-gpu-device-plugin k8s_gpu_plugin_namespace)" \
+    --filter "^$(role_default nvidia-k8s-gpu-device-plugin k8s_gpu_plugin_release_name)\$")" ]; then
     setup_gpu_monitoring
 fi
 

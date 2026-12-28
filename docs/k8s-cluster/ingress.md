@@ -19,41 +19,62 @@ DeepOps provides scripts you can run to configure a simple Load Balancer and/or 
 
 ## Load Balancer
 
-Copy `config.example/helm/metallb-resources.yml` to `config/helm/` and modify its `IPAddressPool` to configure the IP range that the load balancer will hand out (`metallb.yml` beside it holds the chart values; the script reads config.example's copy of a file the site does not have).
+[MetalLB](https://metallb.io/) answers on layer 2 for addresses of your own network. Copy
+`config.example/helm/metallb-resources.yml` to `config/helm/` and set its `IPAddressPool` to addresses
+nothing else uses, the nodes' own excluded. The chart's values are `metallb.yml` beside it; a file of that
+name in `config/helm/` lies over it, so give yours only what differs. Two of them hold the layer 2 setup
+together, so change them only as you change that:
 
-With IPVS kube-proxy (Kubespray's default), MetalLB L2 requires `kube_proxy_strict_arp: true` before deployment; see [strict ARP setup and existing-cluster steps](runai.md#reaching-the-control-plane-loadbalancer-or-gateway-api).
+| Value | What it is for |
+|---|---|
+| `frrk8s.enabled: false`, `speaker.frr.enabled: false` | Without them the chart runs BGP daemons on every node, which layer 2 does not use. Turn the first on to announce by BGP |
+| `speaker.ignoreExcludeLB: true` | Without it no control-plane node announces an address, and where those are the only nodes no address answers (below) |
 
-Run the script to deploy the load balancer:
+Then run:
 
 ```bash
 ./scripts/k8s/deploy_loadbalancer.sh
 ```
 
-This script will set up a software-based L2 Load Balancer using [MetalLB](https://metallb.universe.tf/)
+- With kube-proxy in IPVS mode, Kubespray's default, MetalLB needs strict ARP. `config.example` sets `kube_proxy_strict_arp: true`, so a cluster DeepOps makes has it. On one without it the script stops and prints the commands that turn it on.
+- The nodes reach each other on port 7946, TCP and UDP, by which they agree on who answers.
+- The addresses are announced from every node, the control-plane nodes included. kubeadm labels those `node.kubernetes.io/exclude-from-external-load-balancers`, and MetalLB by itself announces nothing from a node so labelled: on a small cluster whose control-plane nodes are its only nodes, every service would have an address and none would answer. The values therefore set `speaker.ignoreExcludeLB: true`. On a cluster with nodes enough, take it out of your copy of `metallb.yml` to keep that traffic off the control plane.
+
+A second run changes nothing. An installation at an older chart version is upgraded and keeps its pools: the
+pool file is applied only where the cluster has none, so change a pool with `kubectl`. While the speakers
+restart, an address may go unanswered for some seconds.
 
 ## Ingress controller
 
-When MetalLB is installed, the script deploys the Ingress controller with
-`workloads/examples/k8s/ingress-loadbalancer.yml`, so it is assigned an external IP managed by the Load Balancer.
-
-Without MetalLB (for example, when you do not control IP assignment on your subnet), it uses
-`workloads/examples/k8s/ingress-nodeport.yml` instead, exposing ingress routes on node ports reachable
-via the IP of any node. To use your own chart values, set `HELM_INGRESS_CONFIG` to their path.
-
-Run the script to deploy the Ingress controller:
+The script installs [HAProxy's Ingress controller](https://www.haproxy.com/documentation/kubernetes-ingress/),
+on ports 80 and 443 of the control-plane nodes:
 
 ```bash
 ./scripts/k8s/deploy_ingress.sh
 ```
 
-This script will set up an Ingress controller based on [NGINX](https://github.com/kubernetes/ingress-nginx).
+Where MetalLB is installed it also gets an address of the pool (`workloads/examples/k8s/ingress-loadbalancer.yml`);
+else its service is on node ports (`ingress-nodeport.yml` beside it). To use your own chart values, set
+`HELM_INGRESS_CONFIG` to their path. An Ingress names the class `haproxy`:
+
+```yaml
+spec:
+  ingressClassName: haproxy
+```
+
+**A cluster that runs Ingress NGINX.** DeepOps installed that controller until 26.11. It is
+[retired](https://www.kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/) and gets no security fixes. The
+script finds it, prints the steps to replace it, and removes nothing itself: give your Ingress objects the class
+`haproxy`, translate their `nginx.ingress.kubernetes.io/` annotations to
+[HAProxy's](https://www.haproxy.com/documentation/kubernetes-ingress/community/configuration-reference/ingress/),
+uninstall the old release, and run the script.
 
 ---
 
 The different examples and optional services included with DeepOps may use different mechanisms to provide external access.
 Depending on the config, each may:
 
-- Use an Ingress to get an HTTP route on the shared NGINX IP.
+- Use an Ingress to get an HTTP route on the shared address of the Ingress controller.
 - Use the Load Balancer directly and get their own external IP.
 - Use a [NodePort](https://kubernetes.io/docs/concepts/services-networking/#nodeport) config to expose themselves via a local port on the actual nodes.
 

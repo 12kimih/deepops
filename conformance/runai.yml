@@ -114,6 +114,11 @@ upstreams:
         code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_namespace"]
         verdict: conforms
     assumptions:
+      - id: suites-run-apart
+        kind: other
+        text: 'Three suites play the whole role, and sit out on a host whose system has runai pending in roles/platforms, so a whole check there passes without them. On Ubuntu 24.04 they run as they are. Elsewhere, before a change of roles/runai or roles/helm_release goes out, run them on a copy of the tree with runai taken out of every pending list: python3 -m unittest on the two Python files, and bash tests/runai/run-tests.sh. This ends when the rows are off pending.'
+        source: "observed: a whole check passed over a fault one of them names (2026-12-28)"
+        code: [tests/runai/test_gateway_platform.py, tests/runai/test_gateway_lifecycle.py, tests/runai/run-tests.sh]
       - id: unproven-platform
         kind: other
         text: 'The control plane, the cluster and their web pages work at this version: the refusals and the values were tested against stand-ins, no such install was made. Look first at the pods of runai-backend.'

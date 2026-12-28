@@ -6,6 +6,7 @@ No cluster access or chart download is performed by these tests.
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import unittest
 
@@ -17,6 +18,34 @@ CHART = os.environ.get("KPS_CHART_DIR")
 
 @unittest.skipUnless(CHART, "set KPS_CHART_DIR to the unpacked monitoring chart")
 class TestMonitoringChart(unittest.TestCase):
+    def test_the_chart_reads_every_value_we_set(self):
+        """A key no template and no default of the chart names does nothing: prometheus.server
+        and two others stood in our values for years."""
+        chart = Path(CHART)
+        known = "\n".join(
+            path.read_text(errors="replace")
+            for path in [*chart.rglob("templates/**/*"), *chart.rglob("values.yaml")]
+            if path.is_file()
+        )
+        # Maps whose keys are the user's own, not the chart's.
+        free = {"nodeSelector", "annotations", "labels", "matchLabels", "requests", "limits"}
+
+        def unread(values, path=()):
+            for key, value in values.items():
+                if not re.search(rf"\b{re.escape(key)}\b", known):
+                    yield ".".join((*path, key))
+                elif isinstance(value, dict) and key not in free:
+                    yield from unread(value, (*path, key))
+
+        for filename in ("monitoring.yml", "monitoring-no-persist.yml"):
+            with self.subTest(values=filename):
+                values = yaml.safe_load((ROOT / "config.example/helm" / filename).read_text())
+                self.assertEqual(list(unread(values)), [])
+        old = {"prometheus": {"serviceMonitorsSelector": {}}, "grafana": {"serverDashboardConfigmaps": []}}
+        self.assertEqual(
+            list(unread(old)), ["prometheus.serviceMonitorsSelector", "grafana.serverDashboardConfigmaps"]
+        )
+
     def test_rotating_control_plane_credentials_without_static_token(self):
         # A missing opt-out would mint a non-expiring credential; disabling
         # authentication instead would remove the scrapeClass reference.

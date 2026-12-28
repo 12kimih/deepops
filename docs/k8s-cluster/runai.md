@@ -163,7 +163,8 @@ The role then:
 2. installs the HAProxy ingress controller the Run:ai documentation uses
    (`ingress-nginx` has been retired upstream). Set
    `runai_platform_install_ingress: false` if your site already runs a controller
-   and set `runai_platform_ingress_class` to match;
+   (`scripts/k8s/deploy_ingress.sh` installs the same one) and set
+   `runai_platform_ingress_class` to match;
 3. creates the TLS secrets. With no certificate given it makes a local CA and a
    certificate for the domain (lab use); for a real site set
    `runai_platform_tls_cert_file`, `runai_platform_tls_key_file` and, if privately

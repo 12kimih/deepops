@@ -183,12 +183,13 @@ Deploy Prometheus and Grafana to monitor Kubernetes and cluster nodes:
 ./scripts/k8s/deploy_monitoring.sh
 ```
 
-Available Flags:
+Available flags:
 
-```bash
+```text
 -h      This message.
 -p      Print monitoring URLs.
 -d      Delete monitoring namespace and crds. Note, this may delete PVs storing prometheus metrics.
+-i      Serve the pages by host name too: installs the Ingress controller (deploy_ingress.sh).
 -x      Disable persistent data, this deploys Prometheus with no PV backing resulting in a loss of data across reboots.
 -w      Wait and poll the grafana/prometheus/alertmanager URLs until they properly return.
 ```
@@ -198,6 +199,8 @@ The services can be reached from the following addresses:
 - Grafana: http://\<kube_control_plane\>:30200
 - Prometheus: http://\<kube_control_plane\>:30500
 - Alertmanager: http://\<kube_control_plane\>:30400
+
+Sign in to Grafana as `admin`. Its password is `grafana.adminPassword` of `config/helm/monitoring.yml`; without one the chart makes a password, which `-p` prints.
 
 We deploy our monitoring services using the [prometheus-operator](https://github.com/prometheus-operator/prometheus-operator) project.
 For documentation on configuring and managing the monitoring services, please see the [prometheus-operator user guides](https://github.com/prometheus-operator/prometheus-operator/tree/master/Documentation/user-guides).

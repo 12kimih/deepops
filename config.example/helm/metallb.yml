@@ -1,4 +1,19 @@
 ---
+# Values of the MetalLB chart (scripts/k8s/deploy_loadbalancer.sh).
 controller:
   nodeSelector:
     node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+# Layer 2 only, as metallb-resources.yml announces its pool: no BGP daemon on the nodes. For
+# BGP, take the chart's default (frrk8s.enabled: true) and give MetalLB its peers.
+speaker:
+  frr:
+    enabled: false
+  # kubeadm labels every control-plane node as one load balancers leave out, and MetalLB
+  # follows that since 0.14: a cluster of such nodes alone would announce no address.
+  ignoreExcludeLB: true
+frrk8s:
+  enabled: false

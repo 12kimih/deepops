@@ -150,6 +150,19 @@ class PlatformPath(unittest.TestCase):
             (self.state / f"deepops-runai-{name}").write_text("1")
         self.refused("kgateway-crds-v2.2.9 is installed", "one minor version at a time")
 
+    def test_a_second_haproxy_controller_is_not_installed(self):
+        """scripts/k8s/deploy_ingress.sh's, or the site's own: both would own the class."""
+        self.with_chart("kubernetes-ingress-1.58.3")
+        ingress = ("-e", "runai_platform_exposure=ingress")
+        self.refused("HAProxy Ingress controller already (any-name", extra=ingress)
+        self.play(
+            *ingress,
+            "-e",
+            "runai_platform_install_ingress=false",
+            "-e",
+            "runai_platform_ingress_ip=192.0.2.60",
+        )
+
     def test_versions_within_the_support_matrix_pass(self):
         self.with_chart("gpu-operator-v26.7.1")
         self.play()

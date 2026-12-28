@@ -640,6 +640,13 @@ validation_python_container: "python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4
 # (scripts/validation/validate_user_paths.py --image reads it here).
 # upstream: registry 3\.\d+
 validation_small_container: "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+# The charts scripts/k8s installs, which read their pins here (role_default in
+# scripts/common.sh): the load balancer (deploy_loadbalancer.sh) and the monitoring stack
+# (deploy_monitoring.sh).
+# upstream: helm https://metallb.github.io/metallb metallb
+k8s_metallb_chart_version: "0.16.2"
+# upstream: helm https://prometheus-community.github.io/helm-charts kube-prometheus-stack
+k8s_monitoring_chart_version: "92.14.0"
 # GPU clocks playbooks/utilities/nvidia-set-gpu-clocks.yml locks ("MIN,MAX" MHz), or
 # resets with gpu_clock_reset: true
 gpu_clock_lock: ""
