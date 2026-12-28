@@ -206,7 +206,8 @@ stale_files_host_rules:
   # (.dpkg-dist, .ucf-dist; rpm's .rpmnew) once the file is the package's or a role's;
   # an editor's copy once it equals the file
   # (host_audit.superseded_copy). The run's record keeps what each held. Between deploys
-  # each dpkg run removes the packages' own (roles/os_updates, package-copies).
+  # each dpkg run and dnf transaction removes the packages' own (roles/os_updates,
+  # package-copies), but .rpmsave and .rpmorig, which only this takes.
   - name: prompt copies that hold nothing the host needs
     type: prompt_copies
     dirs: [/etc]

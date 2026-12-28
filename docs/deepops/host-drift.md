@@ -53,11 +53,13 @@ the module's options is still a person's. Runs from before the mark are settled 
 any other item, by date (below).
 
 A package upgrade leaves copies beside a configuration file: the version it replaced
-(`.dpkg-old`, `.ucf-old`, adduser's `.update-old`), or its own version beside a changed
-file (`.dpkg-dist`, `.ucf-dist`). The first goes; the second goes once the file is what
-the installed package ships or a role's record claims it. apt starts
-`package-copies.service` after each dpkg run (roles/os_updates), so an upgrade cleans up
-after itself whoever ran it, and `journalctl -u package-copies` keeps what each copy held;
+(`.dpkg-old`, `.ucf-old`, adduser's `.update-old`; rpm's `.rpmsave`, `.rpmorig`), or its own
+version beside a changed file (`.dpkg-dist`, `.ucf-dist`; rpm's `.rpmnew`). The first goes;
+the second goes once the file is what the installed package ships or a role's record claims
+it. `package-copies.service` runs after each dpkg run and each dnf transaction
+(roles/os_updates), so an upgrade cleans up after itself whoever ran it, and
+`journalctl -u package-copies` keeps what each copy held. It leaves `.rpmsave` and `.rpmorig`:
+there rpm put the host's own changed file, which the next host-baseline run settles;
 the host-baseline run (roles/stale_files, rule type `prompt_copies`) does the same, and
 also takes an editor's copy equal to its file. What stays is a hand change: a package's
 version beside a file changed by hand, or a hand copy that differs, which a rule for that

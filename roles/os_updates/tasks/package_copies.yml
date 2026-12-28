@@ -1,7 +1,8 @@
 ---
-# The copies dpkg, ucf and package scripts leave beside configuration files go after each
-# dpkg run, whoever ran it: unattended upgrades, a rolling update's, a deploy's install, a
-# person's (cluster_tools.package_copies says which; the journal keeps what each held).
+# The copies dpkg, ucf, rpm and package scripts leave beside configuration files go after each
+# run of the package manager, whoever started it: unattended upgrades, a rolling update's, a
+# deploy's install, a person's (cluster_tools.package_copies says which; the journal keeps
+# what each held).
 - name: Install the command that removes the copies upgrades leave
   ansible.builtin.include_role:
     name: cluster_tools_lib
@@ -48,3 +49,15 @@
     group: root
     mode: "0644"
     validate: apt-config -c %s dump
+  when: ansible_facts.os_family == "Debian"
+
+- name: Remove the copies after each dnf transaction
+  ansible.builtin.copy:
+    dest: /etc/dnf/plugins/post-transaction-actions.d/deepops-package-copies.action
+    content: |
+      # Managed by roles/os_updates.
+      *:any:systemctl start --no-block package-copies.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: ansible_facts.os_family == "RedHat"

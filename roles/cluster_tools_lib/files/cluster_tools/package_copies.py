@@ -4,9 +4,14 @@
 
 dpkg, ucf and package scripts keep the version they replace (.dpkg-old, .ucf-old,
 .update-old) and the one they would have installed over a changed file (.dpkg-dist,
-.ucf-dist). Nothing reads them again, and every upgrade can leave more: ca-certificates'
-postinst leaves one each time its certificate list changes. apt starts this after each
-dpkg run (roles/os_updates), so an upgrade cleans up after itself whoever ran it.
+.ucf-dist; rpm's .rpmnew). Nothing reads them again, and every upgrade can leave more:
+ca-certificates' postinst leaves one each time its certificate list changes. apt starts
+this after each dpkg run and dnf after each transaction (roles/os_updates), so an upgrade
+cleans up after itself whoever ran it.
+
+rpm's .rpmsave and .rpmorig stay here: rpm moves the host's own changed file there and puts
+the package's in its place, or removes a package whose file was changed, so the copy is
+what someone wrote and the file no longer holds. A deploy settles them (roles/stale_files).
 
 What goes is host_audit.superseded_copy's judgment, the one roles/stale_files removes by:
 an offer beside a file changed by hand stays and is reported (host_drift). Each removal is
@@ -24,12 +29,18 @@ from . import host_audit, package_files
 from .cli import run_main
 
 
+# The host's own file as rpm moved it away, never a package's version.
+MOVED_AWAY = (".rpmsave", ".rpmorig")
+
+
 def removable(root, claimed, shipped, owned):
     """{path: why} of the packages' copies under ROOT that hold nothing the host needs."""
     found = {}
     for path in host_audit.prompt_copies(root):
         match = host_audit.PROMPT_COPY.fullmatch(path)
-        if not (match.group("offer") or match.group("replaced")) or package_files.canonical(path) in owned:
+        if not (match.group("offer") or match.group("replaced")) or path.endswith(MOVED_AWAY):
+            continue
+        if package_files.canonical(path) in owned:
             continue
         why = host_audit.superseded_copy(path, shipped, claimed)
         if why:

@@ -117,19 +117,9 @@
         - ansible_facts.os_family == "Debian"
         - not deepops_image_build | bool
 
-    # The same on the RHEL family: dnf's post-transaction-actions plugin runs a command
-    # after a transaction that touched a package its filter matches (PACKAGE:STATE:COMMAND,
-    # dnf-plugins-core's post-transaction-actions(8)). check-update itself refreshes
-    # metadata past its age, so a refresh needs no hook of its own.
-    - name: Install dnf's post-transaction actions
-      repo_package:
-        use: dnf
-        name: python3-dnf-plugin-post-transaction-actions
-        state: present
-      when:
-        - ansible_facts.os_family == "RedHat"
-        - not deepops_image_build | bool
-
+    # The same on the RHEL family, by dnf's post-transaction-actions plugin (tasks/redhat.yml
+    # installs it). check-update itself refreshes metadata past its age, so a refresh needs no
+    # hook of its own.
     - name: Measure again after every dnf transaction
       ansible.builtin.copy:
         dest: /etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action

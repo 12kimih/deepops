@@ -26,8 +26,8 @@ _os_updates_vendor_dropin: /etc/systemd/system/dnf-automatic.service.d/deepops-v
 # 20auto-upgrades is unattended-upgrades' own file (its debconf answer) and dnf-automatic's
 # config the package's, and the rocky-repos files os_updates_rocky_minor holds: edit: items,
 # never removed. Each item only where the role writes it: dnf-automatic's config under the
-# security policy (off removes the package and the file), the dnf action outside an image
-# (tasks/metrics.yml).
+# security policy (off removes the package and the file), dnf's actions and the clean-up they
+# start outside an image (tasks/redhat.yml, tasks/metrics.yml).
 os_updates_items: >-
   {{ ((['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
@@ -36,7 +36,10 @@ os_updates_items: >-
      if ansible_facts.os_family == 'Debian'
      else (['edit:/etc/dnf/automatic.conf', 'file:' ~ _os_updates_vendor_dropin] if os_updates_policy == 'security' else [])
           + ['file:' ~ _os_updates_vendor_command]
-          + ([] if deepops_image_build | bool else ['file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action'])
+          + ([] if deepops_image_build | bool
+             else ['file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action',
+                   'file:/etc/dnf/plugins/post-transaction-actions.d/deepops-package-copies.action',
+                   'file:/etc/systemd/system/package-copies.service'])
           + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
              if os_updates_rocky_minor | length > 0 else []))
      + ['file:' ~ _os_updates_upgrade_command, 'file:' ~ _os_updates_reboot_command, 'file:' ~ os_updates_metrics_command]

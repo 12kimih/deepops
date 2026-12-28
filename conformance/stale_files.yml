@@ -19,14 +19,14 @@ upstreams:
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16, whole (used: --queryformat, :fflags)", read: 2026-12-28}
     requirements:
       - id: rpmnew-offer
-        text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file with the same name on the installed machine": a .rpmnew is the package''s offer beside the site''s file, gone once the file is the package''s again.'
+        text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file with the same name on the installed machine": a .rpmnew is the package''s offer beside the site''s file, gone once the file is the package''s again or a role''s, at the next dnf transaction (roles/os_updates, package-copies) or deploy.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md
         code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
         verdict: conforms
       - id: rpmsave-replaced
-        text: 'fsm.c renames a changed configuration file the package replaces or erases to .rpmsave (FA_SAVE) and one in the way of a new install to .rpmorig (FA_BACKUP), "%s saved as %s": both are the site''s replaced copy, as .dpkg-old is.'
+        text: 'fsm.c renames a changed configuration file the package replaces or erases to .rpmsave (FA_SAVE) and one in the way of a new install to .rpmorig (FA_BACKUP), "%s saved as %s": both are the site''s replaced copy, as .dpkg-old is. What someone wrote is in them alone, so only a deploy takes them, never the clean-up after each transaction.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c
-        code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
+        code: [plugins/module_utils/host_audit.py#PROMPT_COPY, roles/cluster_tools_lib/files/cluster_tools/package_copies.py#MOVED_AWAY]
         verdict: conforms
       - id: config-digests
         text: 'rpm records each file''s flags and digest (FILEFLAGS, formatted by :fflags, "c" for a configuration file; FILEDIGESTS, sha256 on these releases): the configuration files and the digest they were shipped with are read from rpm, and a digest''s algorithm is told by its length.'

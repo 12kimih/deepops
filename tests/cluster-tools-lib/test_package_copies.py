@@ -1,5 +1,6 @@
-"""cluster_tools.package_copies: an upgrade's copies go after each dpkg run, nothing else."""
+"""cluster_tools.package_copies: an upgrade's copies go after each package run, nothing else."""
 
+import hashlib
 import io
 import json
 import shutil
@@ -62,6 +63,34 @@ class PackageCopies(unittest.TestCase):
         self.assertIn("sudoers.dpkg-old", out.getvalue())
         self.assertNotIn("hidden", out.getvalue())
         self.assertEqual(again.getvalue(), "", "a second run finds nothing")
+
+    def test_rpms_offer_goes_beside_a_roles_file_and_what_rpm_moved_away_stays(self):
+        role = self.put("chrony.conf", "role\n")
+        self.put("chrony.conf.rpmnew", "package\n")
+        shipped = self.put("dnf.conf", "shipped\n")
+        self.put("dnf.conf.rpmnew", "older offer\n")
+        self.put("sshd_config", "hand\n")
+        self.put("krb5.conf", "package\n")
+        stays = [self.put("sshd_config.rpmnew", "package\n"), self.put("krb5.conf.rpmsave", "what someone wrote\n"),
+                 self.put("krb5.conf.rpmorig", "package\n")]  # fmt: skip
+        record = self.tmp.parent / (self.tmp.name + ".json")
+        record.write_text(json.dumps({"items": {f"file:{role}": ["chrony"]}}))
+        self.addCleanup(record.unlink)
+        digest = hashlib.sha256(b"shipped\n").hexdigest()
+        out = io.StringIO()
+        with (
+            mock.patch.object(package_copies.package_files, "owned_paths", return_value=set()),
+            mock.patch.object(
+                package_copies.package_files, "shipped_checksums", return_value={str(shipped): digest}
+            ),
+        ):
+            package_copies.run(str(self.tmp), str(record), out)
+        left = {p.name for p in self.tmp.iterdir()}
+        self.assertEqual(
+            left, {"chrony.conf", "dnf.conf", "sshd_config", "krb5.conf"} | {p.name for p in stays}
+        )
+        self.assertIn("+package", out.getvalue(), "the journal keeps what the offer held")
+        self.assertNotIn("someone", out.getvalue())
 
 
 if __name__ == "__main__":

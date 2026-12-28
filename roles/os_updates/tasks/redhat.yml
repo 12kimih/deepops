@@ -2,6 +2,21 @@
 - name: Install the full upgrade and Slurm's reboot program
   ansible.builtin.include_tasks: upgrade_command.yml
 
+# dnf's post-transaction-actions plugin runs a command after a transaction that touched a
+# package its filter matches (PACKAGE:STATE:COMMAND, dnf-plugins-core's
+# post-transaction-actions(8)): the clean-up below, and the metrics of tasks/metrics.yml.
+# Not in a node image, whose nodes run no dnf.
+- name: Install dnf's post-transaction actions
+  repo_package:
+    use: dnf
+    name: python3-dnf-plugin-post-transaction-actions
+    state: present
+  when: not deepops_image_build | bool
+
+- name: Clean up after each package run
+  ansible.builtin.include_tasks: package_copies.yml
+  when: not deepops_image_build | bool
+
 - name: Install dnf-automatic
   repo_package:
     use: dnf
