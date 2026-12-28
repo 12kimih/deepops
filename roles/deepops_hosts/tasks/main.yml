@@ -9,7 +9,8 @@
 # (roles/peer_read), never from the fact cache, whose addresses may be a day old. A host
 # that cannot be read keeps the lines the file in place gives it (peer_kept,
 # plugins/filter/peer_read.py), as the Prometheus targets and slurm.conf do; one the file
-# never listed is left out, said so in the file.
+# never listed is at its inventory address, or without one left out, said so in the file: a
+# node that was down as the others learned of it stayed a name they did not know.
 - name: Read the interfaces of every host the file lists
   ansible.builtin.include_role:
     name: peer_read

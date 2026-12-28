@@ -310,7 +310,7 @@ class Kept(unittest.TestCase):
             # h1
             192.0.2.1    h1
             192.0.2.9    h1-ib0
-            # h2 (skipped: it could not be read and was not listed before)
+            # h2 (skipped: it could not be read, was not listed before and has no inventory address in cluster_networks)
             # h3
             192.0.2.3    h3
 
@@ -326,12 +326,12 @@ class Kept(unittest.TestCase):
 class HostsFile(Run):
     """/etc/hosts lists the host read now from its interfaces, keeps the unread one's lines
     from the part in place and drops a host no longer listed; an unread host it never
-    listed is said so, and the run goes on."""
+    listed is at its inventory address, or without one said so, and the run goes on."""
 
-    def run_role(self):
+    def run_role(self, **settings):
         return self.play(HOSTS_PLAY, check=True, hosts_add_ansible_managed_hosts=True,
                          hosts_fragments_dir=str(self.base), hosts_file=str(self.base / "hosts"),
-                         hosts_exclude_interfaces=["lo"])  # fmt: skip
+                         hosts_exclude_interfaces=["lo"], **settings)  # fmt: skip
 
     def test_the_unread_host_keeps_its_lines(self):
         part = self.base / "00-deepops.hosts"
@@ -345,13 +345,24 @@ class HostsFile(Run):
         self.assertIn("127.0.0.3    h3", after)  # kept as it was
         self.assertNotIn("127.0.0.9    gone", after)  # no longer listed: goes
 
+    def test_an_unread_host_never_listed_is_at_its_inventory_address(self):
+        """A node down as it joined was left out of one host's file, which counted as deployed:
+        that host could not mount what the node serves (2026-12-28)."""
+        part = self.base / "00-deepops.hosts"
+        part.write_text("#\n# Hosts managed by Ansible\n#\n")
+        done = self.run_role(cluster_networks=["127.0.0.0/8"])
+        self.assertEqual(done.returncode, 0, done.stdout[-4000:])
+        after = self.after(done.stdout, part)
+        self.assertEqual(after[after.index("# h3") + 1].split(), ["127.0.0.3", "h3"])
+
     def test_an_unread_host_never_listed_is_said_so(self):
         part = self.base / "00-deepops.hosts"
         part.write_text("#\n# Hosts managed by Ansible\n#\n")
         done = self.run_role()
         self.assertEqual(done.returncode, 0, done.stdout[-4000:])
         self.assertIn(
-            "# h3 (skipped: it could not be read and was not listed before)", self.after(done.stdout, part)
+            "# h3 (skipped: it could not be read, was not listed before and has no inventory address in cluster_networks)",
+            self.after(done.stdout, part),
         )
 
 

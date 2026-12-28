@@ -78,8 +78,11 @@ ff02::2  ip6-allrouters
 {% endif -%}
     {% endif -%}
   {% endfor -%}
+{% elif (hostvars | inventory_cluster_addresses([host], cluster_networks))[host] -%}
+# {{ host }}
+{{ (hostvars | inventory_cluster_addresses([host], cluster_networks))[host] }}    {{ host }}
 {% else -%}
-# {{ host }} (skipped: it could not be read and was not listed before)
+# {{ host }} (skipped: it could not be read, was not listed before and has no inventory address in cluster_networks)
 {% endif -%}
 {% endfor -%}
 {% endfor -%}
