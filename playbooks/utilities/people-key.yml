@@ -12,6 +12,9 @@
   roles:
     - role: deploy_defaults
     - role: people_defaults
+  vars:
+    people_key_login: ""
+    people_key: ""
   tasks:
     - name: Require one active person and one key of a line, without options
       ansible.builtin.assert:
@@ -29,4 +32,4 @@
       vars:
         _as_them: [runuser, -u, "{{ people_key_login }}", --, sh, -c]
         _home: "{{ people_home_root }}/{{ people_key_login }}"
-      when: people_key_login not in people | people_elsewhere(inventory_hostname, groups['all'])
+      when: people_key_login not in people | people_elsewhere(inventory_hostname, groups | machines('all'))

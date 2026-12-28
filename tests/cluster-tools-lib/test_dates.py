@@ -18,6 +18,7 @@ from repo_scan import tracked  # noqa: E402
 
 # Where a date is formatted that no message shows, and why: (file under roles/, function).
 NOT_SHOWN = {
+    ("cluster_bot/files/cluster_bot/account_form.py", "_ends"): "a request's form, as its digest covers it",
     ("cluster_tools_lib/files/cluster_tools/alert_acknowledged.py", "rfc3339"):
         "Alertmanager's API takes RFC 3339 times",
     ("cluster_tools_lib/files/cluster_tools/maintenance_window.py", "stamp"):

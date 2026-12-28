@@ -18,7 +18,7 @@
     _people_checked: >-
       {{ (people_check_logins | split(',') | map('trim') | select | list) or (people | people_active | list) }}
     # Of them, those who use this host (their `hosts`): the others have nothing here.
-    _people_checked_here: "{{ _people_checked | difference(people | people_elsewhere(inventory_hostname, groups['all'])) }}"
+    _people_checked_here: "{{ _people_checked | difference(people | people_elsewhere(inventory_hostname, groups | machines('all'))) }}"
   tasks:
     # A login the roster has not, or that may not log in, fails: nothing says they are ready.
     - name: Check the roster has them
