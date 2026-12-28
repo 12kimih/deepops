@@ -345,7 +345,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | 5 requirements |  |
 | nvidia-mig-manager | MIG Manager package on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 1 requirements |  |
-| nvidia-network-operator | Network Operator chart | `26.10.1` | 11 requirements |  |
+| nvidia-network-operator | Network Operator chart | `26.10.1` | 12 requirements |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | 2 requirements |  |
 | nvidia-network-operator | Network Operator on each operating system | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.3-1` | 14 requirements |  |

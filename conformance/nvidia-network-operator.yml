@@ -33,6 +33,11 @@ upstreams:
         source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
         code: ["roles/nvidia-network-operator/tasks/present.yml#Create the NicClusterPolicy", "roles/nvidia-network-operator/vars/main.yml#nvidia_network_operator_image_tag"]
         verdict: conforms
+      - id: readiness
+        text: '"a Ready state indicates that the required components were deployed"; notReady is a component "still deploying, expected to self-heal", error one that needs a person. kubectl wait --for=condition=Ready. What the role''s policy names needs no adapter, so the role waits for Ready, for helm_timeout at most.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/life-cycle-management
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Wait until the NicClusterPolicy is ready"]
+        verdict: conforms
       - id: sriov
         text: 'SR-IOV needs sriovNetworkOperator.enabled, a SriovNetworkNodePolicy per physical function and a SriovNetwork, or on InfiniBand a SriovIBNetwork with linkState enable, whose ipam names an nv-ipam pool.'
         source: https://docs.nvidia.com/networking/network-operator/v26.10.1/deployment-guide-kubernetes
@@ -81,6 +86,11 @@ upstreams:
         code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"]
         verdict: conforms
     assumptions:
+      - id: ready-without-adapter
+        kind: other
+        text: 'The policy ends Ready on a node without an NVIDIA adapter: the operator calls a daemon set ready when every node it is for has its pod, and Multus, the CNI plugins and nv-ipam are for every node. It took 4 minutes, image pulls included (Multus 2, the CNI plugins 3, nv-ipam 4).'
+        source: "observed: Ubuntu 24.04.5, one virtual machine, Kubernetes 1.36.4 (2026-12-28)"
+        code: ["roles/nvidia-network-operator/tasks/present.yml#Wait until the NicClusterPolicy is ready"]
       - id: unproven-fabric
         kind: other
         text: 'Virtual functions are made on each physical function, pods get them with an address of the pool, and RDMA runs between nodes: seen on no adapter yet. Look first at the SriovNetworkNodeState of each node.'
