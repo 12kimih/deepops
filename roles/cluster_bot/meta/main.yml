@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: cluster_bot}
   # deepops_paths, through cluster_tools_lib: deepops_dir, deepops_state_dir (the scopes check's record), node_exporter_prom_dir (the scopes check's metrics)
   - role: cluster_tools_lib  # cluster_tools.slack: every DM, and its log for the administrators
   # deploy_defaults, through cluster_tools_lib: deepops_component_registry (cluster_bot_host), cluster_removal_requires_notice

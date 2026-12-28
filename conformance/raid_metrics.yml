@@ -11,7 +11,7 @@ upstreams:
   - name: Broadcom StorCLI
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [raid_defaults, raid_metrics, raid_policy]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -59,6 +59,13 @@ upstreams:
         source: "observed: storcli64-compatible PERCCLI 007.2313 (Broadcom's build for Dell), /c0 show patrolread, show cc, show prrate, show ccrate, show bgirate, show rebuildrate, /c0/vall show cc and show bgi, J, controller firmware 5.260, Rocky Linux 9.7, 2026-12-21"
         code: [roles/raid_metrics/vars/main.yml#_raid_metrics_state_file]
         verdict: conforms
+      - id: supported-systems
+        text: 'The guides'' "Supported Operating Systems" (tables 1 and 38) end with Red Hat Enterprise Linux 7.5 and 7.4 and SUSE Linux Enterprise Server 12 SP3, and name no Ubuntu.'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
+        verdict: open
+        finding: "no document read names a release deepops deploys to; the tool is the package the site brings, seen at work with a controller on Rocky Linux 9 and Ubuntu 24.04 alone"
+        until: 2027-03-31
       - id: current-manual
         text: 'Every storcli command the roles run is in the 2022 user guide too (StorCLI 12Gb/s MegaRAID Tri-Mode, version 1.8): show all of a controller, its drives and virtual drives; set wrcache, rdcache, iopolicy and pdcache; show and set of patrolread, cc and their rates; show bgi. A newer storcli and its release notes were not read.'
         source: https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf

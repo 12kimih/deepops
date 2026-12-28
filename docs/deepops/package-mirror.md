@@ -10,7 +10,7 @@ snapshot beside the earlier ones. It is a component, off by default (`package_mi
 | | |
 |---|---|
 | Tool | `dnf reposync` (dnf-plugins-core), through `package-mirror` (`cluster_tools.package_mirror`) |
-| Platforms | The RHEL family; pending on Ubuntu and Rocky Linux 10 ([platforms](platforms.md)) |
+| Platforms | Rocky Linux 9 and 10; no Ubuntu host reads a dnf repository ([platforms](platforms.md)) |
 | Playbook | `playbooks/generic/package-mirror.yml` |
 
 ## Setting it up

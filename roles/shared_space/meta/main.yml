@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: shared_space}
   # shared_space_defaults, through cluster_tools_lib: the layout, shared_projects
   # system_accounts, through slack_defaults: the writer's account
   # deploy_defaults, through slack_defaults: cluster_user_warn_fraction (the budget's warn level)

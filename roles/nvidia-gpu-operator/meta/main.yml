@@ -1,6 +1,5 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: nvidia-gpu-operator}
   # proxy_defaults, through deploy_defaults: proxy_env
   - role: deploy_defaults  # deepops_component_registry (the host driver's rule), k8s_gpu_mig_strategy

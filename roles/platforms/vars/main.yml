@@ -29,8 +29,6 @@ deepops_platforms:
     release: noble
     image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
     pending:
-      - fs_usage
-      - miniforge
       - storage_scale_client  # needs IBM's licensed .deb packages (its record)
       - storage_scale_filesets  # needs a Storage Scale cluster
     not_offered:
@@ -40,51 +38,29 @@ deepops_platforms:
         it mirrors dnf repositories, which no Ubuntu host reads
       warewulf: >-
         Warewulf publishes its packages for Enterprise Linux and SUSE, none for Ubuntu
+    unproven:
+      netapp-trident: >-
+        no NetApp storage: a backend and a volume were not seen
+      nvidia-gpu-operator: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-k8s-gpu-device-plugin: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-network-operator: >-
+        no NVIDIA adapter: virtual functions and RDMA were not seen
   ubuntu-26.04:
     name: Ubuntu 26.04
     facts: {distribution: Ubuntu, distribution_version: "26.04"}
     release: resolute
     image: "geerlingguy/docker-ubuntu2604-ansible:latest@sha256:9cdd79f488540af2ebb77baed3690701148d0ab2819cdd82d9a59da46fe51ccb"
     pending:
-      - cluster_bot
-      - disk_quota
-      - easy-build
-      - home_links
-      - io_fairness
-      - job_notice
-      - job_scratch
-      - k8s-internal-container-registry
-      - local_tmp
-      - maas-controller
-      - maintenance_window
-      - move-home-dirs
-      - nat_gateway
-      - netapp-trident
-      - nfs-client-provisioner
-      - nfsd_usage
-      - nginx-docker-registry-cache
-      - nginx-docker-registry-cache-client
-      - nis_server
-      - node_recovery
-      - nvidia-dcgm-exporter
+      - maas-controller  # needs machines of its own to commission
+      - nvidia-dcgm-exporter  # needs a GPU
       - nvidia-dgx  # needs a DGX
       - nvidia-dgx-firmware  # needs a DGX
-      - nvidia-gpu-operator
-      - nvidia-k8s-gpu-device-plugin
       - nvidia-mig-manager  # needs a GPU MIG divides
-      - nvidia-network-operator
-      - nvidia_cuda
-      - nvidia_cuda_toolkit
-      - nvidia_hpc_sdk
-      - openmpi
-      - prometheus-ipmi-exporter
-      - raid_metrics  # needs a controller and Broadcom's storcli
-      - raid_policy  # needs a controller and Broadcom's storcli
-      - runai
-      - scratch_space
+      - runai  # needs a GPU
       - storage_scale_client  # needs IBM's licensed .deb packages (its record)
       - storage_scale_filesets  # needs a Storage Scale cluster
-      - thanos
     not_offered:
       openhpc_software: >-
         OpenHPC publishes no packages for Ubuntu
@@ -94,32 +70,35 @@ deepops_platforms:
         TigerVNC publishes no package for Ubuntu 26.04, whose GNOME has no X11 session to serve
       warewulf: >-
         Warewulf publishes its packages for Enterprise Linux and SUSE, none for Ubuntu
+    unproven:
+      maintenance_window: >-
+        a window that was confirmed and carried out; its rehearsal ran, and a window nobody
+        confirmed was called off
+      node_recovery: >-
+        a server's own BMC; the node was power-cycled through an emulated one
+      netapp-trident: >-
+        no NetApp storage: a backend and a volume were not seen
+      nvidia-gpu-operator: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-k8s-gpu-device-plugin: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-network-operator: >-
+        no NVIDIA adapter: virtual functions and RDMA were not seen
+      prometheus-ipmi-exporter: >-
+        a server's own BMC; it read an emulated one
+      raid_metrics: >-
+        a RAID controller; it read a stand-in for Broadcom's storcli
+      raid_policy: >-
+        a RAID controller; it set a stand-in for Broadcom's storcli
   rocky-9:
     name: Rocky Linux 9
     facts: {distribution: Rocky, distribution_major_version: "9"}
     image: "geerlingguy/docker-rockylinux9-ansible:latest@sha256:bf9cfa0ab99bbb0897a8d281f0b4cbcc8ae2a2cb45dc0913babcbfa9ec261616"
     pending:
-      - easy-build
-      - home_links
-      - k8s-internal-container-registry
-      - move-home-dirs
-      - netapp-trident
-      - nfs-client-provisioner
-      - nfsd_usage
-      - nginx-docker-registry-cache
-      - nginx-docker-registry-cache-client
       - nvidia-dgx  # needs a DGX
       - nvidia-dgx-firmware  # needs a DGX
-      - nvidia-gpu-operator
-      - nvidia-k8s-gpu-device-plugin
       - nvidia-mig-manager  # needs a GPU MIG divides
-      - nvidia_cuda
-      - nvidia_hpc_sdk
-      - openmpi
-      - rolling_updates
-      - runai
-      - shared_space
-      - tigervnc
+      - runai  # needs a GPU
     not_offered:
       maas-controller: >-
         MAAS asks for an Ubuntu LTS release, and its packages are Ubuntu's
@@ -135,45 +114,22 @@ deepops_platforms:
         the release's kernel (5.14) cannot watch a network filesystem with fanotify; set
         slurm_enable_shared_data_watch false for the whole cluster, and the shared data's cleanup
         goes by the files' access times
+    unproven:
+      netapp-trident: >-
+        no NetApp storage: a backend and a volume were not seen
+      nvidia-gpu-operator: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-k8s-gpu-device-plugin: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}
     image: "geerlingguy/docker-rockylinux10-ansible:latest@sha256:2d302c179e3b5b41acbe10a40758cbdfc9a997adcdc2a66950115e70f270aa1a"
     pending:
-      - bubblewrap
-      - disk_quota
-      - dns_resolver
-      - easy-build
-      - egress_policy
-      - fs_usage
-      - home_links
-      - ingress_policy
-      - k8s-internal-container-registry
-      - miniforge
-      - move-home-dirs
-      - nat_gateway
-      - netapp-trident
-      - nfs-client-provisioner
-      - nfsd_usage
-      - nginx-docker-registry-cache
-      - nginx-docker-registry-cache-client
-      - node_recovery
       - nvidia-dgx  # needs a DGX
       - nvidia-dgx-firmware  # needs a DGX
-      - nvidia-gpu-operator
-      - nvidia-k8s-gpu-device-plugin
       - nvidia-mig-manager  # needs a GPU MIG divides
-      - nvidia_cuda
-      - nvidia_hpc_sdk
-      - openhpc_software
-      - openmpi
-      - package_mirror
-      - raid_metrics  # needs a controller and Broadcom's storcli
-      - raid_policy  # needs a controller and Broadcom's storcli
-      - rolling_updates
-      - runai
-      - shared_data_watch
-      - shared_space
+      - runai  # needs a GPU
     not_offered:
       maas-controller: >-
         MAAS asks for an Ubuntu LTS release, and its packages are Ubuntu's
@@ -187,3 +143,18 @@ deepops_platforms:
         NVIDIA supports it on Red Hat Enterprise Linux and names no Rocky Linux
       tigervnc: >-
         no repository of the release has a VNC server, nor an X11 desktop for one to serve (its GNOME runs on Wayland)
+    unproven:
+      maintenance_window: >-
+        a window that was confirmed and carried out
+      node_recovery: >-
+        a server's own BMC; the node was power-cycled through an emulated one
+      netapp-trident: >-
+        no NetApp storage: a backend and a volume were not seen
+      nvidia-gpu-operator: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      nvidia-k8s-gpu-device-plugin: >-
+        no GPU: the driver, the device plugin's GPUs, MIG and GPU metrics were not seen
+      raid_metrics: >-
+        a RAID controller; it read a stand-in for Broadcom's storcli
+      raid_policy: >-
+        a RAID controller; it set a stand-in for Broadcom's storcli

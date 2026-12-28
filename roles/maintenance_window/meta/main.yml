@@ -1,7 +1,6 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: maintenance_window}
   # slurm_paths, through cluster_tools_lib: slurm_install_prefix
   - role: cluster_tools_lib  # cluster_tools.maintenance_window
   # deepops_paths, through cluster_tools_lib: deepops_state_dir, node_exporter_prom_dir

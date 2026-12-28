@@ -257,7 +257,7 @@ class EveryRole(unittest.TestCase):
     def test_a_role_that_loses_its_check_is_found(self):
         """This tree, each time with one rule broken."""
         named = sorted(r for r in MANAGED if "platforms_role" in (dependencies(ROOT, r)[0].get("vars") or {}))
-        self.assertGreater(len(named), 10)
+        self.assertGreater(len(named), 5, "the scan finds the roles that name themselves")
         table = {"p": {"pending": ["late"]}}
         good = {
             "roles/late/meta/main.yml": "dependencies: [{role: platforms, vars: {platforms_role: late}}]",

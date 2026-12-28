@@ -1,6 +1,5 @@
 ---
 dependencies:
   - role: platforms
-    vars: {platforms_role: nvidia-k8s-gpu-device-plugin}
   # deepops_paths, through deploy_defaults: helm_bin, kubectl_bin
   - role: deploy_defaults  # k8s_gpu_mig_strategy, k8s_runtime_is_docker

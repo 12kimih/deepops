@@ -375,7 +375,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | prometheus | Prometheus | `v3.17.0` | 12 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |
-| raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 8 requirements |  |
+| raid_metrics | Broadcom StorCLI | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 9 requirements | `supported-systems` (no document read names a release deepops deploys to; the tool is the package the site brings, seen at work with a controller on Rocky Linux 9 and Ubuntu 24.04 alone, 2027-01-05 other) |
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | restart_due | systemd | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |

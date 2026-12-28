@@ -4,7 +4,6 @@ galaxy_info:
   role_name: move-home-dirs
 dependencies:
   - role: platforms
-    vars: {platforms_role: move-home-dirs}
   # deepops_paths, through system_accounts: deepops_state_dir, deepops_selinux, deepops_selinux_packages
   - role: people_defaults  # people_uid_min, people_uid_max
   - role: system_accounts  # system_account_uids (never a person)
