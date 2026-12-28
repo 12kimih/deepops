@@ -170,10 +170,18 @@ def site_rev():
 
 
 def configs():
-    """(label, Tree, private) for config.example and, when present, the site config."""
+    """(label, Tree, private) for config.example and, when present, the site config: not the
+    copy of config.example a new clone starts from (scripts/setup.sh), told by its inventory,
+    the example's still, without a host. It is judged as the example, and no site."""
     out = [("config.example", settings.Tree(EXAMPLE, tracked_only=False), False)]
     if CONFIG.is_dir():
-        out.append(("config", settings.Tree(CONFIG, rev=site_rev(), tracked_only=False), True))
+        site = settings.Tree(CONFIG, rev=site_rev(), tracked_only=False)
+        inventory = site.text("inventory")
+        copy = inventory == out[0][1].text("inventory") and not any(
+            inventory_groups(inventory or "")[1].values()
+        )
+        if inventory is None or not copy:
+            out.append(("config", site, True))
     return out
 
 

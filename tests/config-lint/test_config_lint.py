@@ -299,6 +299,17 @@ class IdleVars(Configs):
         tree = [t for label, t, _ in cl.configs() if label == "config"][0]
         self.assertEqual(cl.idle_vars(tree), {"host_vars/node04.yml": "host node04 is not in the inventory"})
 
+    def test_the_copy_a_clone_starts_from_is_no_site(self):
+        """scripts/setup.sh copies config.example to config/: every group in it was dead and
+        every comment a copy, so the check of a new clone failed before a line was written."""
+        example = (cl.EXAMPLE / "inventory").read_text() if (cl.EXAMPLE / "inventory").exists() else "#node\n"
+        (cl.EXAMPLE / "inventory").write_text(example)
+        self.write(site="a_setting: 1\n")
+        (self.site / "inventory").write_text(example)
+        self.assertEqual([label for label, _, _ in cl.configs()], ["config.example"])
+        (self.site / "inventory").write_text(example + "[slurm-node]\nn1\n")
+        self.assertEqual([label for label, _, _ in cl.configs()], ["config.example", "config"])
+
     def test_another_config_is_no_reader(self):
         self.assertEqual(cl.config_of("config.example/group_vars/all.yml"), "config.example")
         self.assertEqual(cl.config_of(f"{cl.EXAMPLE}/inventory"), "config.example")
