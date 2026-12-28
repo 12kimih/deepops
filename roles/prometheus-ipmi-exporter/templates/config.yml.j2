@@ -2,3 +2,4 @@
 modules:
   default:
     collectors: {{ ipmi_exporter_collectors | to_json }}
+    collector_timeout: {{ ipmi_exporter_collector_timeout }}

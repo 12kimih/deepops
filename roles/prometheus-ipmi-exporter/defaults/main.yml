@@ -6,6 +6,11 @@ ipmi_exporter_container: "quay.io/prometheuscommunity/ipmi-exporter:v1.11.1@sha2
 ipmi_exporter_config_dir: /etc/ipmi-exporter
 # In-band collectors read through /dev/ipmi0. dcmi gives whole-system power draw.
 ipmi_exporter_collectors: [bmc, ipmi, chassis, dcmi, sel]
+# A FreeIPMI tool that waits for a BMC that does not answer is ended after this long, or it
+# would wait for ever and every scrape start another (the exporter's guide, "Bounding
+# collector runtime"). Longer than the first sweep of a slow BMC takes, which reads all it
+# has (its SDR cache) and never ends if it is cut short.
+ipmi_exporter_collector_timeout: 60s
 ipmi_exporter_kernel_modules: [ipmi_devintf, ipmi_si]
 ipmi_exporter_svc_name: "docker.ipmi-exporter.service"
 ipmi_exporter_service_state: started

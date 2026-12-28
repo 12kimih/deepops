@@ -299,7 +299,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | host_evidence | Linux cgroup v2 memory | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK | `26` | 5 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
-| ipmi_exporter | IPMI exporter | `v1.11.1` | 3 requirements |  |
+| ipmi_exporter | IPMI exporter | `v1.11.1` | 5 requirements | `scrape-interval` (An interval of its own for the ipmi job proposed (1m, timeout 30s, as upstream's example): it changes how often power and sensors are read on running clusters, 2027-01-05 other) |
 | job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | journald | systemd-journald | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `3.0.0` | 7 requirements |  |

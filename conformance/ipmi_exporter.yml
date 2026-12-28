@@ -1,7 +1,7 @@
 ---
 # The IPMI exporter (roles/prometheus-ipmi-exporter), in-band through /dev/ipmi0. From the
 # upstream conformance audit of 2026-12-06 (monitoring group, IPMI exporter section).
-# The upstream configuration and privileges pages were not read.
+# Its configuration, privileges and metrics pages read whole on 2026-12-28.
 upstreams:
   - name: "IPMI exporter"
     pin: "roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_container"
@@ -10,7 +10,10 @@ upstreams:
     roles: [prometheus-ipmi-exporter]
     release_notes: https://github.com/prometheus-community/ipmi_exporter/releases
     documents:
-      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md, title: README, read: 2026-12-24}
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md, title: "README (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/configuration.md, title: "Configuration (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/privileges.md, title: "Privileges (whole, 2026-12-28; how to run without root, through sudo: not ours, the container is root)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/metrics.md, title: "Exported metrics (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://github.com/prometheus-community/ipmi_exporter/compare/v1.10.1...v1.11.1, title: "What changed since v1.10.1 (configuration, metrics, collectors)", read: 2026-12-24}
       - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (exporters), read: 2026-12-06}
     requirements:
@@ -31,5 +34,17 @@ upstreams:
         code: [roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_kernel_modules, roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_collectors, roles/prometheus-ipmi-exporter/tasks/present.yml#Require the IPMI device the component map expects]
         expect: {ipmi_exporter_kernel_modules: {contains: [ipmi_devintf, ipmi_si]}}
         verdict: conforms
+      - id: collector-runtime
+        text: '"a tool stuck on an unresponsive BMC can outlive it indefinitely, and overlapping scrapes will keep spawning more ... To bound the wall-clock runtime of each FreeIPMI invocation, set collector_timeout"; "The first ipmi-collector run against a host rebuilds the SDR cache, which on some BMCs takes considerably longer than a normal sweep". Off by default upstream; the role bounds each tool.'
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/configuration.md
+        code: [roles/prometheus-ipmi-exporter/templates/config.yml.j2#collector_timeout, roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_collector_timeout]
+        expect: {ipmi_exporter_collector_timeout: 60s}
+        verdict: conforms
+      - id: scrape-interval
+        text: '"Collectors run serially, so a scrape can take up to collector_timeout x number-of-collectors - keep the Prometheus scrape_interval above that product to avoid overlapping scrapes"; its example has scrape_interval 1m and scrape_timeout 30s. The job has the interval of every exporter, 15s.'
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/configuration.md
+        code: [roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval]
+        verdict: open
+        finding: 'An interval of its own for the ipmi job proposed (1m, timeout 30s, as upstream''s example): it changes how often power and sensors are read on running clusters'
     own_settings:
       ipmi_exporter_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
