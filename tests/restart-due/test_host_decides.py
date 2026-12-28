@@ -38,6 +38,7 @@ RESTARTED = {
 # file: unit only started, of a role that writes unit files -> why nothing restarts it here.
 STARTED = {
     "roles/cluster_tools/tasks/slurm_share.yml: {{ _cluster_tools_share_unit }}.socket": "its address is fixed; the service is current",
+    "roles/docker/tasks/default_bridge.yml: {{ item }}": "stopped a step before, as the bridge's address was read outside the pools",
     "roles/docker/tasks/present.yml: docker.service": "roles/docker_restart looks for its undone restarts",
     "roles/failover_lease/tasks/main.yml: {{ failover_target }}": "a target runs no program",
     "roles/failover_lease/tasks/resume.yml: {{ failover_lease_unit }}": "stopped before, for the maintenance",

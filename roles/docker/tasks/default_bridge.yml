@@ -1,0 +1,63 @@
+---
+# The default bridge (docker0) inside the site's address pools (default-address-pools).
+# dockerd takes its subnet from the pools once, as it first starts, and keeps it in its
+# network store from then on, over restarts and reboots. The package starts dockerd as it is
+# installed, before daemon.json is written, so on every new host docker0 kept Docker's own
+# 172.17.0.0/16, which a site sets pools to stay out of. The store is forgotten while it holds
+# nothing but the default networks; a network somebody made, or a container on the bridge, is
+# left alone and said.
+- name: Read Docker's networks
+  ansible.builtin.shell:
+    cmd: docker network inspect $(docker network ls --quiet)
+  register: docker_networks
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: not docker_preview_installs | bool
+
+- name: Bring the default bridge into the address pools
+  vars:
+    _networks: "{{ docker_networks.stdout | from_json }}"
+    _bridge: "{{ _networks | selectattr('Name', 'equalto', 'bridge') | first | default({}) }}"
+    _gateway: "{{ ((_bridge.IPAM | default({})).Config | default([], true) | first | default({})).Gateway | default('') }}"
+    _made: "{{ _networks | map(attribute='Name') | reject('in', ['bridge', 'host', 'none']) | list }}"
+    _on_it: "{{ (_bridge.Containers | default({}, true)).values() | map(attribute='Name') | list }}"
+    _kept_by: >-
+      {{ (['networks ' ~ _made | join(', ')] if _made | length > 0 else [])
+         + (['containers on it: ' ~ _on_it | join(', ')] if _on_it | length > 0 else [])
+         + ([] if docker_daemon_restart | bool else ['docker_daemon_restart is false']) }}
+  when:
+    - _gateway | length > 0
+    - not _gateway | ip_in_networks(docker_daemon_options['default-address-pools'] | map(attribute='base') | list)
+    - "'bip' not in docker_daemon_options"
+  block:
+    - name: Say what keeps the default bridge outside the pools
+      ansible.builtin.debug:
+        msg: >-
+          docker0 on {{ inventory_hostname }} is at {{ _gateway }}, outside default-address-pools. It moves
+          when dockerd starts with an empty network store, which this run leaves as it is:
+          {{ _kept_by | join('; ') }}.
+      when: _kept_by | length > 0
+
+    - name: Forget the default bridge made before the pools were set
+      when: _kept_by | length == 0
+      block:
+        - name: Stop dockerd and its socket
+          systemd_unit:
+            name: "{{ item }}"
+            state: stopped
+          loop: [docker.socket, docker.service]
+
+        - name: Remove dockerd's network store
+          ansible.builtin.file:
+            path: "{{ docker_daemon_options['data-root'] | default('/var/lib/docker') }}/network/files/local-kv.db"
+            state: absent
+
+        - name: Remove the bridge
+          change_command:
+            argv: [ip, link, delete, docker0]
+      always:
+        - name: Start dockerd, which makes the bridge anew
+          systemd_unit:
+            name: "{{ item }}"
+            state: started
+          loop: [docker.socket, docker.service]

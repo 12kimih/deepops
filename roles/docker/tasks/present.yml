@@ -243,6 +243,14 @@
         quiet: true
       when: not ansible_check_mode
 
+- name: Hold the default bridge to the address pools
+  ansible.builtin.include_tasks: default_bridge.yml
+  when:
+    - docker_daemon_options['default-address-pools'] | default([]) | length > 0
+    - _docker_api_here | bool
+    - docker_service_state == 'started'
+    - not docker_preview_installs | bool
+
 - name: Raise the kernel limits a container host runs into
   ansible.builtin.include_role:
     name: host_baseline

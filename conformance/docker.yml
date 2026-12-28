@@ -166,6 +166,11 @@ upstreams:
         text: 'The role''s packages at docker_engine_version install and its daemon.json validates (dockerd --validate) on every platform; dockerd 29.10.2 starts with it, live-restore and the local log driver on, the iptables firewall backend over nf_tables.'
         source: "observed: the role run twice (the second changing nothing) in Ubuntu 26.04.1's container, then dockerd in the foreground there, 2026-12-26"
         code: [roles/docker/defaults/main.yml#docker_engine_version, "roles/docker/tasks/present.yml#Apply the daemon-wide Docker options"]
+      - id: default-bridge-is-remembered
+        kind: other
+        text: 'The default bridge takes its subnet from default-address-pools only as dockerd starts without a network store (network/files/local-kv.db under the data root); with one it keeps the subnet it has, docker0 deleted or not, over reboots.'
+        source: "observed: a new host, Docker 29.10.2, 172.17.0.0/16 until the store went, then the pool's first network (2026-12-28)"
+        code: ["roles/docker/tasks/default_bridge.yml#Forget the default bridge made before the pools were set"]
       - id: data-root-leaves-images
         kind: other
         text: '"The data-root option does not affect image and container data stored in /var/lib/containerd when using the containerd image store": a site that moves Docker''s data by docker_daemon_options moves its volumes alone on a host first installed with 29, and sets root in /etc/containerd/config.toml for the images.'
