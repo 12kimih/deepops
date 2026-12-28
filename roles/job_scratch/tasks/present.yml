@@ -120,6 +120,29 @@
       opts: "{{ _job_scratch_entry.mntops }}"
   when: _job_scratch_kind != 'none' and not deepops_containerized | bool and not deepops_image_build | bool
 
+- name: Read whether the image's loop device passes the page cache by
+  ansible.builtin.command:
+    argv: [sh, -c, 'losetup --noheadings --output DIO "$(findmnt --noheadings --output SOURCE --mountpoint "$1")"', sh, "{{ slurm_job_private_base }}"]
+  register: job_scratch_dio
+  changed_when: false
+  failed_when: false  # not mounted yet, in a preview
+  check_mode: false  # read-only
+  when: _job_scratch_kind == 'image' and not deepops_containerized | bool and not deepops_image_build | bool
+
+# At once too, under running jobs: the kernel holds the device's requests while it changes.
+- name: Let it pass the page cache by
+  change_command:
+    argv: [sh, -c, "{{ _job_scratch_direct_io }}", sh, "{{ slurm_job_private_base }}"]
+  register: job_scratch_direct
+  when: job_scratch_dio.stdout | default('1') | trim == '0'
+
+- name: Say where it cannot
+  warn:
+    msg: >-
+      The filesystem of {{ job_scratch_file }} does no direct I/O: what jobs write to their
+      own directories passes two page caches, at about half the disk's speed.
+  when: job_scratch_direct.stdout | default('') == 'refused'
+
 - name: Make slurmd wait for it
   systemd_dropin:
     path: "{{ _job_scratch_dropin }}"

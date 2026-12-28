@@ -3,3 +3,10 @@
 # without it.
 [Unit]
 RequiresMountsFor={{ slurm_job_private_base }}
+{% if _job_scratch_kind == 'image' %}
+
+# Every boot attaches the image to a new loop device, buffered: directly instead, before
+# the first job.
+[Service]
+ExecStartPre=-/bin/sh -c '{{ _job_scratch_direct_io | trim | replace('$', '$$') }}' sh {{ slurm_job_private_base }}
+{% endif %}

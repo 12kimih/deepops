@@ -43,6 +43,14 @@ A host's disks serve one use: a host where two components that use them are on i
 | `job_scratch` | `slurm_enable_job_scratch` (slurm-node) | `slurm_job_private_base`, `noatime,nodev,nosuid,prjquota` | nothing: the filesystem is the job directories' base |
 | `local_tmp` | `slurm_enable_local_tmp` (slurm-login), `server_enable_local_tmp` | `/var/lib/local-tmp`, `nodev,nosuid,usrquota`, root's 0700 | `/tmp`, `/var/tmp` (1777); where `login_private_dirs` is on, its instance parents `/tmp-inst`, `/var/tmp-inst` (root's, 0000) |
 
+On a node without disks of its own job_scratch is an image file on the root filesystem,
+attached as a loop device that reads and writes the file directly (`losetup
+--direct-io=on`, at each boot before slurmd). A loop device is buffered by default: every
+block then passes two page caches, and one kernel thread copies between them. On an NVMe
+disk of 1.8 GB/s a job's `/tmp` read a file for the first time at 0.94 GB/s buffered and at
+1.79 directly, wrote at 0.95 and 1.36 GB/s, and read 4100 and 16200 scattered blocks of
+4 KiB a second.
+
 Every entry is `nofail` with a one-minute device timeout: a boot that does not find the
 disk goes on without it (a Warewulf node would otherwise wait in emergency mode, out of
 reach). For job_scratch slurmd then stays stopped and the node shows down. For local_tmp

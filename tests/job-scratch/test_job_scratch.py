@@ -6,6 +6,7 @@ a node's own disks (roles/local_disk, tested in tests/local-disk) which entry mo
 them and what a node image gets. No host is contacted."""
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import bounds  # noqa: E402
 import host_guard  # noqa: E402
-from ansible_yaml import condition, load, render, role_defaults, same_name  # noqa: E402
+from ansible_yaml import ROOT, condition, load, render, role_defaults, same_name  # noqa: E402
 
 
 def flat(tasks):
@@ -386,6 +387,55 @@ esac""",
             values = {"job_scratch_slurmd": {"stdout": stdout}, "ansible_check_mode": check,
                       "_job_scratch_mount": {"source": source}}  # fmt: skip
             self.assertEqual(condition(when, values), restarts, (stdout, check, source))
+
+
+class DirectIO(unittest.TestCase):
+    """The loop device passes the page cache by: at the deploy and at every boot, one script."""
+
+    def run_it(self, argv, dio, can=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp, "dio")
+            state.write_text(dio)
+            tools = {
+                "findmnt": "echo /dev/loop3",
+                "losetup": f'case "$1" in --noheadings) echo " $(cat {state})";; '
+                f"--direct-io=on) [ $2 = /dev/loop3 ] && {'echo 1 >' + str(state) if can else 'false'};; esac",
+            }
+            for name, body in tools.items():
+                Path(tmp, name).write_text(f"#!/bin/sh\n{body}\n")
+                Path(tmp, name).chmod(0o755)
+            env = {"PATH": f"{tmp}:{host_guard.path('/usr/bin:/bin')}"}
+            done = subprocess.run(
+                argv, env=env, capture_output=True, text=True, timeout=bounds.CHILD, check=True
+            )
+            return done.stdout.strip(), state.read_text().strip()
+
+    def test_it_is_turned_on_once(self):
+        argv = ["sh", "-c", VARS["_job_scratch_direct_io"], "sh", "/var/spool"]
+        self.assertEqual(self.run_it(argv, "0"), ("set", "1"))
+        self.assertEqual(self.run_it(argv, "1"), ("direct", "1"))
+        self.assertEqual(self.run_it(argv, "0", can=False), ("refused", "0"))
+
+    def test_the_boot_runs_the_same_script(self):
+        template = Path(ROOT, "roles/job_scratch/templates/job-scratch.conf.j2")
+        unit = {
+            kind: render(
+                template.read_text(),
+                {
+                    **DEFAULTS,
+                    **VARS,
+                    "ansible_managed": "",
+                    "_job_scratch_kind": kind,
+                    "slurm_job_private_base": "/var/spool",
+                },
+            )
+            for kind in ("image", "disks", "none")
+        }
+        self.assertNotIn("ExecStartPre", unit["disks"] + unit["none"])
+        line = next(x for x in unit["image"].splitlines() if x.startswith("ExecStartPre=-"))
+        script = shlex.split(line.removeprefix("ExecStartPre=-").replace("$$", "$"))
+        self.assertEqual(script[2], VARS["_job_scratch_direct_io"].strip())
+        self.assertEqual(self.run_it(["sh", *script[1:]], "0"), ("set", "1"))
 
 
 if __name__ == "__main__":
