@@ -10,7 +10,6 @@ Ansible is a tool that automates the configuration of systems.
   - [Ansible Playbooks](#ansible-playbooks)
     - [Ansible playbook output](#ansible-playbook-output)
     - [Previewing a run (`--check --diff`)](#previewing-a-run---check---diff)
-    - [Sparing what changes nothing](#sparing-what-changes-nothing)
     - [Run history (ARA)](#run-history-ara)
   - [Ansible Usage](#ansible-usage)
     - [Useful commands](#useful-commands)
@@ -266,8 +265,7 @@ while a run of any account reads them, naming it from the kernel's table of lock
 (`/proc/locks`). The locks go with the process however it ends (a dead holder
 never blocks), so nothing is left to clean up.
 
-`deploy.py` and `people.py --apply` run several playbooks, each a run of its own (a deploy that goes by previews holds
-the lock over all of them, below). Each
+`deploy.py` and `people.py --apply` run several playbooks, each a run of its own. Each
 waits for another's to end (`DEEPOPS_RUN_WAIT`, four hours there), so two people deploying
 at once take turns. A playbook run by hand is refused at once.
 
@@ -305,57 +303,6 @@ kept over a reboot), so whoever deploys next sees them. Where that is missing (u
 locks, and each deploy says so. A playbook run by hand is not noted: its failure is on the
 terminal of whoever ran it, and one that ends well takes no note away, so `deploy.py` runs
 the noted one once more.
-
-### Sparing what changes nothing
-
-A change of code that changes no host (a role split in two, a filter renamed) puts every playbook that reads
-it behind on every host, and in turn Ansible needs half an hour and more to find nothing to do. A preview changes
-nothing, so eight run at once. With `deploy.py --previews on` a playbook whose preview has nothing to do on any of its
-hosts is not run: what its plays would record at their end is written down for it, all of a host's in one call of the
-same module (`playbooks/utilities/record-previews.yml`). The rules are in `scripts/deepops/deploy_previews.py`.
-
-| `--previews` | |
-|---|---|
-| `on` | goes by them |
-| `tell` | the default for a deploy of all that is behind: every playbook is run, and the end says which would have been spared, how long they ran, and any that did change something |
-| `off` | the default with `-l`, `--only` or `--skip`, `people.py --apply` among them |
-
-**When a host has what a playbook asks.** Its preview ran to its end there, would change nothing, left nothing unseen,
-and says every digest the host's record is to hold. Everything else is a run, on all the hosts the playbook is for,
-with the reason said. `--check` alone does not say so much; `plugins/callback/play_told.py` writes down as it happens
-
-- a command Ansible does not run in a preview (`changed_when: false` without `check_mode: false`): run once for a host
-  and noted, by the digest of its text, in the cache of the account that deploys. The same text is not run again;
-- a task a role leaves out of one (`when: not ansible_check_mode`): the same, but noted for these sources alone, as
-  what it would have done is not known. Where a condition says it in one line with others, the task counts as left
-  out whichever of them was false; an item of its own, the last of the list, is told apart. A task that only speaks
-  (`assert`, `fail`, `debug`) is none of these;
-- a systemd that has units to read again (`daemon_reload: due`), which `--check` counts as no change: always a run.
-
-A playbook whose last run did not end well is run whatever its preview says: a restart that never came is in no
-preview.
-
-**How long a preview holds.** For the deploy that made it, and until something changes. After a run that changed a host
-or did not end well, what was to be spared is previewed again before it is recorded, as a host may be rendered from
-another's facts; a run that changed nothing leaves the previews good. The deploy holds the run lock itself from its
-first preview to its end, and its own runs pass (`DEEPOPS_RUN_HOLDER`). What the others refuse to run without (the
-`cluster_tools` package) runs first, before any preview. Fewer than four playbooks are run as they are.
-
-**What it costs.** Measured with 54 playbooks and 32 made-up hosts (containers) and nothing to change, on 48 CPUs: in
-turn 1631 s and 1.7 GiB, eight previews at once 371 s and 6.4 GiB, sixteen 422 s and 10.4 GiB; on 16 CPUs eight take
-416 s. The previews run at nice 10. One playbook was as long as all the others together.
-
-**How it was held to the truth.** On 16 made-up hosts, broken at random in files, units, links, packages, accounts,
-records, mounts, firewall tables and kernel settings, all 54 playbooks were previewed and then run for real. In seven
-rounds 5,118 times a preview had nothing to do on a host. The run changed nothing there, but for one that came after
-another playbook's run had changed the host, which is why a change makes a second look. Then twice a deploy with
-previews on over broken hosts: afterwards Ansible over everything found nothing to do but in the playbooks the deploy
-itself had said failed, and every record was as Ansible leaves it. Where most playbooks have something to do the
-previews cost more than they spare (1301 s in place of some 1100 s).
-
-**What it was chosen over.** Compiling each playbook into a manifest a host compares itself with took 62 % of Ansible's
-time for the same, since a compile is a run of Ansible for each playbook, and stood on a second reading of what
-Ansible's modules mean. Changing one role it could not make faster.
 
 ### Run history (ARA)
 

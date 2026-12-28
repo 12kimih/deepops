@@ -26,7 +26,7 @@
     # Digests for a host of an inventory read from a config directory: not -i host, and not
     # the implicit localhost, which has no inventory_dir at all (an undefined name fails a
     # condition since ansible-core 2.19; ara-server.yml's play stopped on it, 2026-11-29).
-    digests: "{{ component_record_says_sources and inventory_dir | default(none) is string }}"
+    digests: "{{ component_record_whole_run and inventory_dir | default(none) is string }}"
   register: component_record_applied
   run_once: true
   vars:
@@ -73,7 +73,7 @@
     named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
     whole: >-
       {{ component_record_applied.names | difference(component_record_left | default([]))
-         if component_record_says_sources else [] }}
+         if component_record_whole_run else [] }}
     wrote: "{{ component_record_play_wrote | default(false) }}"
     readers: "{{ deepops_component_record_readers | map('textfile_keep_producer') | list if _exported | bool else [] }}"
     textfile_dir: "{{ node_exporter_prom_dir }}"

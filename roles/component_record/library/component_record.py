@@ -196,10 +196,6 @@ written:
     which is not a change).
   type: bool
   returned: always
-play:
-  description: The arguments given, those that say something.
-  type: dict
-  returned: C(action=play) in check mode
 """
 
 import os
@@ -558,10 +554,6 @@ def main():
         dropped=dropped,
         before=before,
         diff=diff if changed else {},
-        # What a deploy hands on for a play it need not run (scripts/deepops/deploy_previews.py).
-        **(
-            {"play": {k: v for k, v in p.items() if v}} if module.check_mode and p["action"] == "play" else {}
-        ),
     )
 
 

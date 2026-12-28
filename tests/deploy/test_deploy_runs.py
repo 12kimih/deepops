@@ -132,10 +132,7 @@ class Deploys(unittest.TestCase):
         self.assertEqual((code, ran, made["only"], made["limit"]), (0, [], ["cluster-bot"], []))
         self.assertEqual(
             made["behind"],
-            [
-                {"host": h, "component": "cluster_bot", "playbook": BOT, "source": "", "unended": unended}
-                for h, unended in (("n2", ""), ("n1", True))
-            ],
+            [{"host": h, "component": "cluster_bot", "playbook": BOT, "source": ""} for h in ("n2", "n1")],
         )
         self.assertIn(deploy.sync.git(ROOT, "rev-parse", "HEAD").stdout.strip(), made["at"].values())
 

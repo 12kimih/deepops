@@ -10,7 +10,7 @@
     # A run of the people tag alone is a whole run of the roster.
     component_record_whole_run: >-
       {{ ansible_run_tags | list in [['all'], ['people']]
-         and ansible_skip_tags | default([]) | length == 0 }}
+         and ansible_skip_tags | default([]) | length == 0 and not ansible_check_mode }}
   roles:
     - role: roster
   post_tasks:

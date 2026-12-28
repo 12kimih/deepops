@@ -1,5 +1,0 @@
----
-# What a deploy writes down for a host whose previews had nothing to do (tasks/found.yml,
-# playbooks/utilities/record-previews.yml): the record it leaves is the one the plays would have,
-# each at its own end.
-{}
