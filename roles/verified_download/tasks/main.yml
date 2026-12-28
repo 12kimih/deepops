@@ -59,11 +59,14 @@
   changed_when: true
   when: ansible_check_mode and not (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
 
+# Written where it goes, not in Ansible's temporary directory first (/tmp, ansible.cfg): that is
+# memory on Ubuntu 26.04, half of the host's, and the HPC SDK's 14 GB did not fit there (2026-12-28).
 - name: Fetch {{ verified_download_url | basename }}
   when: not ansible_check_mode or (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
   ansible.builtin.get_url:
     url: "{{ verified_download_url }}"
     dest: "{{ verified_download_dest }}"
+    tmp_dest: "{{ verified_download_dest | dirname }}"
     checksum: "{{ verified_download_checksum }}"
     owner: "{{ verified_download_owner }}"
     mode: "0644"

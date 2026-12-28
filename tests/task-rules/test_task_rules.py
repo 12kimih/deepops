@@ -1154,6 +1154,15 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "fetch through roles/verified_download (a required checksum)")
         scan.check(self)
 
+    def test_a_large_download_is_written_where_it_goes(self):
+        # get_url writes the whole file to Ansible's temporary directory first, /tmp here, which
+        # is memory on some hosts: too little for an archive of many gigabytes.
+        role = ROOT / "roles/verified_download/tasks/main.yml"
+        fetches = [
+            args for name, args in map(module, tasks(role)) if (name or "").split(".")[-1] == "get_url"
+        ]
+        self.assertEqual([x.get("tmp_dest") for x in fetches], ["{{ verified_download_dest | dirname }}"])
+
     def test_the_slurm_deploy_takes_its_targets_from_the_components(self):
         # A component playbook defaults to its own cluster target, so it acts the same
         # run alone or from slurm-cluster.yml (nfs-server.yml alone once made every node
