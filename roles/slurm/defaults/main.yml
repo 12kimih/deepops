@@ -367,9 +367,18 @@ slurm_conf_defaults:
   # cancelled, with afterok) is cancelled, not left pending for ever with reason
   # DependencyNeverSatisfied, holding its place in the queue and its user's job limits.
   DependencyParameters: [kill_invalid_depend]
+  # A job no partition it names could ever start (too long, too large, an account the
+  # partition does not take) is refused as it is submitted, not left pending with a reason
+  # its owner has to look for (slurm.conf(5), EnforcePartLimits=NO, Slurm's default).
+  EnforcePartLimits: ANY
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
   PropagateResourceLimitsExcept: MEMLOCK
+  # Slurm brings two plugins that write JSON and says nothing sure of which is used where
+  # none is named; they differ in the numbers and in the characters of a job's name or
+  # comment, and the cluster tools read --json. Its list replaces the default, so all that
+  # is needed is named: yaml for namespace.yaml and its like, url-encoded for slurmrestd.
+  SerializerPlugins: [json, yaml, url-encoded, json-patch]
   # Cores and memory are what a job holds; a job's tasks are laid out block by block, so
   # they stay on its GPUs' socket. Where a node runs more than one thread a core, each
   # task takes a whole core (CR_ONE_TASK_PER_CORE: no effect at one thread a core).

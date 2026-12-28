@@ -18,9 +18,14 @@ alphabetical as slurm.conf(5) lists them; a list is joined with commas, except f
 Slurm takes more than once (SlurmctldHost, Prolog), which gets a line per item; true and
 false are YES and NO; a value with blanks is quoted.
 
-Release. The tables are of one release, the one every file is rendered for:
-slurm_conf_predates(version) says VERSION is of an older major release, which an upgrade
-crosses only to convert Slurm's state (roles/slurm/tasks/convert.yml).
+Release. The tables are of one release, slurm_version's; "later" says what an older one a
+cluster may still run does not know. One unknown key stops every command and daemon that
+reads the file ("Parsing error at unrecognized key", fatal: seen on 26.05.6), so a file is
+rendered for the oldest RELEASE that reads it (_slurm_conf_release): a key of deepops' own
+layer, the first, that it does not know is left out, and one of a site's layer is refused
+with the release it needs. slurm_conf_release gives that release. slurm_conf_predates(version)
+says VERSION is of an older major release, which an upgrade crosses only to convert Slurm's
+state (roles/slurm/tasks/convert.yml).
 
 Reading. slurm_conf_parse(text, conf) -> {"global": {key: [values]}, "records": {(kind,
 name): {key: value}}}, keys lower-case, quotes stripped, comments and Jinja-free text
@@ -154,16 +159,97 @@ def slurm_conf_predates(version):
     return _release(version) < _release(PARAMETERS["version"])
 
 
-def slurm_settings(layers, conf, part="global", fixed=None):
+def _unread(conf, part, release):
+    """The keys of CONF's PART that Slurm RELEASE does not know, of those this one reads."""
+    if not release or _release(release) >= _release(PARAMETERS["version"]):
+        return set()
+    major = "{:02d}.{:02d}".format(*_release(release))
+    if major not in PARAMETERS["later"]:
+        raise Error(
+            f"slurm_conf: what Slurm {major} reads is not known (scripts/deepops/slurm_parameters.py --older)"
+        )
+    return set(PARAMETERS["later"][major].get(conf, {}).get(part, {}).get("unread", []))
+
+
+def slurm_settings_unread(settings, release):
+    """What of a site's own SETTINGS, {file: {part: [mappings]}}, Slurm RELEASE does not
+    know, ["file: Key"]: every key that slurm_settings would refuse one at a time, to say
+    before an upgrade stops anything."""
+    return sorted(
+        {
+            f"{conf}: {name}"
+            for conf, parts in settings.items()
+            for part, layers in parts.items()
+            for layer in layers
+            for name in (_key(conf, part, k) for k, v in (layer or {}).items() if v not in (None, ""))
+            if name in _unread(conf, part, release)
+        }
+    )
+
+
+def slurm_conf_known_to(texts):
+    """The oldest release that knows every key of TEXTS, {file: its text}, the files that run:
+    who reads them today knows that much. "" without a file."""
+    if not any(texts.values()):
+        return ""
+    held = set()
+    for conf, text in texts.items():
+        parsed = slurm_conf_parse(text or "", conf)
+        held |= {(conf, "global", k) for k in parsed["global"]}
+        held |= {(conf, part, k) for (part, _), fields in parsed["records"].items() for k in fields}
+    for release in sorted(PARAMETERS["later"], key=_release):
+        if not any(k in {u.lower() for u in _unread(conf, part, release)} for conf, part, k in held):
+            return release
+    return ".".join(PARAMETERS["version"].split(".")[:2])
+
+
+def slurm_conf_release(pinned, hosts, installed, told, now, running):
+    """The oldest Slurm that reads the files a run writes for HOSTS, PINNED being the one the
+    role installs. Of each host: NOW, {host: what slurmctld says its slurmd is}, and INSTALLED,
+    {host: its packages', "" without any}, else TOLD, what slurmctld said of it before in this
+    run: it forgets every node's version as it restarts, until the node registers again. A
+    host nobody tells of (a login host left out by -l, a node that is off) is no newer than
+    RUNNING, slurm_conf_known_to of the files that run: a key it may not know waits."""
+
+    def version(said):
+        return str(said) if re.fullmatch(r"\d+\.\d+(\.\d+)?\S*", str(said or "")) else ""
+
+    found, untold = [str(pinned)], False
+    for host in hosts:
+        said = [v for v in (version(now.get(host)), version(installed.get(host))) if v]
+        if not said and installed.get(host) == "":
+            continue  # no Slurm there yet: it gets PINNED
+        said = said or [v for v in [version(told.get(host))] if v]
+        found += said
+        untold = untold or not said
+    if untold and running and _release(running) < _release(pinned):
+        found.append(running)
+    return min(found, key=lambda r: [int(n) for n in re.findall(r"\d+", r)[:3]])
+
+
+def slurm_settings(layers, conf, part="global", fixed=None, release=None):
     """LAYERS merged in order (null or "" leaves a key out), then FIXED, which no layer
-    may set; keys checked and spelt as Slurm spells them, in slurm.conf(5) order."""
-    merged = {}
+    may set; keys checked and spelt as Slurm spells them, in slurm.conf(5) order. For a file
+    Slurm RELEASE reads too (none: this one alone), a key it does not know is left out of
+    the first layer, deepops', and of FIXED, and refused in any other."""
+    merged, unread = {}, _unread(conf, part, release)
     fixed = {_key(conf, part, k): v for k, v in (fixed or {}).items()}
-    for layer in [x for x in layers if x]:
+    fixed = {k: v for k, v in fixed.items() if k not in unread}
+    for n, layer in enumerate(layers):
+        if not layer:
+            continue
         if not isinstance(layer, dict):
             raise Error(f"{conf}: settings must be a mapping of Slurm keys, not {layer!r}")
         for key, value in layer.items():
             name = _key(conf, part, key)
+            if name in unread:
+                if n and value is not None and value != "":
+                    raise Error(
+                        f"{conf}: {name} needs Slurm {'.'.join(PARAMETERS['version'].split('.')[:2])}, and a host of this"
+                        f" cluster may run Slurm {release}, whose every command and daemon would stop at the key."
+                        " Leave it out until the whole cluster runs the newer release"
+                    )
+                continue
             if name in fixed:
                 raise Error(
                     f"{conf}: {name} is set by roles/slurm from its own settings; it cannot be overridden"
@@ -173,7 +259,7 @@ def slurm_settings(layers, conf, part="global", fixed=None):
     return {k: merged[k] for k in sorted(merged, key=_order) if merged[k] is not None and merged[k] != ""}
 
 
-def slurm_partition_settings(layers, nodes=None, cluster=None):
+def slurm_partition_settings(layers, nodes=None, cluster=None, release=None):
     """A partition line's settings: LAYERS as slurm_settings merges them, the shared ones
     (slurm_partition_conf_defaults, slurm_partition_conf) under the partition's own, the
     last. A shared DefaultTime longer than the partition's MaxTime is left out, so a job
@@ -188,7 +274,7 @@ def slurm_partition_settings(layers, nodes=None, cluster=None):
     from NODES (slurm_node_records), as slurm_memory_per_cpu does; without NODES (a caller
     that reads other keys) it stays auto. A DefCpuPerGPU: auto is slurm_sized_partitions' to
     work out, before this."""
-    settings = slurm_settings(layers, "slurm.conf", "partition")
+    settings = slurm_settings(layers, "slurm.conf", "partition", release=release)
     _one_default_memory(settings, layers, cluster or {})
     if nodes is not None and str(settings.get("DefMemPerCPU", "")).lower() == AUTO:
         settings["DefMemPerCPU"] = slurm_memory_per_cpu(settings, nodes)
@@ -323,10 +409,13 @@ def slurm_lines(settings, conf, part="global"):
     return lines
 
 
-def slurm_record(settings, conf, part):
+def slurm_record(settings, conf, part, release=None):
     """One record line (NodeName=..., PartitionName=..., gres.conf's Name=...), its
-    naming key first."""
+    naming key first. A key Slurm RELEASE does not know is refused: a node's line is a
+    site's own, but for what the role measures."""
     first = RECORDS[conf][part]
+    if unknown := sorted(_unread(conf, part, release) & set(settings)):
+        slurm_settings([{}, {k: settings[k] for k in unknown}], conf, part, release=release)
     if first not in settings:
         raise Error(f"{conf}: a {part} record needs {first}")
     rest = [_pair(k, v) for k, v in settings.items() if k != first]
@@ -1685,14 +1774,11 @@ def _held(d, release, only=()):
     if d["new"] is None:
         return "the settings no longer give it; what runs is left to Slurm's own deploy"
     major = "{:02d}.{:02d}".format(*_release(release))
-    if _release(release) != _release(PARAMETERS["version"]):
-        if major not in PARAMETERS["later"]:
-            raise Error(
-                f"slurm_conf: what Slurm {major} reads is not known (scripts/deepops/slurm_parameters.py --older)"
-            )
-        lacking = PARAMETERS["later"][major].get(conf, {}).get(part, [])
-        if key in {k.lower() for k in lacking}:
-            return f"Slurm {major} does not read it, or reads it as another kind of value"
+    lacking = _unread(conf, part, release)
+    if _release(release) < _release(PARAMETERS["version"]):
+        lacking |= set(PARAMETERS["later"][major].get(conf, {}).get(part, {}).get("retyped", []))
+    if key in {k.lower() for k in lacking}:
+        return f"Slurm {major} does not read it, or reads it as another kind of value"
     if only and key not in {k.lower() for k in only}:
         return "not asked for (slurm_settings_only)"
     if " | " in d["new"]:
@@ -1818,6 +1904,9 @@ class FilterModule:
             "slurm_conf_diff": slurm_conf_diff,
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,
+            "slurm_conf_known_to": slurm_conf_known_to,
+            "slurm_conf_release": slurm_conf_release,
+            "slurm_settings_unread": slurm_settings_unread,
             "slurm_conf_problems": slurm_conf_problems,
             "slurm_dbd_conf_problems": slurm_dbd_conf_problems,
             "slurm_conf_cluster": slurm_conf_cluster,

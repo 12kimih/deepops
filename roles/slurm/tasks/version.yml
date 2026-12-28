@@ -29,6 +29,37 @@
   check_mode: false  # read-only; --check needs the result
   when: slurm_source_bins.results | selectattr('stat.exists') | list | length > 0
 
+# Who reads the slurm.conf this controller serves (_slurm_conf_release). slurmctld knows each
+# slurmd's release from its registration, that of a node this run left out too, and
+# forgets it as it restarts: what it said before in this run is kept beside what it says now.
+- name: Ask slurmctld which Slurm each node runs
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/bin/sinfo", --all, --Node, --noheader, -o, "%N %v"]
+  register: slurm_node_versions
+  changed_when: false
+  failed_when: false  # no Slurm here yet, or slurmctld is down
+  check_mode: false  # read-only; --check needs the result
+  when: inventory_hostname in _slurm_controllers
+
+# Of a node nobody tells of, the files it reads today do.
+- name: Read the configuration that runs
+  ansible.builtin.slurp:
+    src: "{{ slurm_config_dir }}/{{ item }}"
+  loop: [slurm.conf, cgroup.conf, gres.conf, mpi.conf]
+  register: slurm_conf_running
+  failed_when: false  # none yet
+  when: inventory_hostname in _slurm_controllers
+
+- name: Note who reads it
+  vars:
+    _now: "{{ dict((slurm_node_versions.stdout_lines | default([]) if slurm_node_versions.rc == 0 else []) | map('split') | rejectattr(1, 'equalto', 'N/A')) }}"
+    _files: "{{ slurm_conf_running.results | selectattr('content', 'defined') }}"
+  ansible.builtin.set_fact:
+    slurm_nodes_release: "{{ _now }}"
+    slurm_nodes_told_release: "{{ slurm_nodes_told_release | default({}) | combine(_now) }}"
+    slurm_conf_running_release: "{{ dict(_files | map(attribute='item') | zip(_files | map(attribute='content') | map('b64decode'))) | slurm_conf_known_to }}"
+  when: inventory_hostname in _slurm_controllers
+
 - name: Note the installed Slurm
   vars:
     # "name version" of each installed package. Debian: by the package's state

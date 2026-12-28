@@ -79,7 +79,7 @@ class Carry(unittest.TestCase):
 
     def test_a_release_whose_settings_are_not_known_is_refused(self):
         with self.assertRaisesRegex(sc.Error, "not known"):
-            sc.slurm_conf_carry(RUNNING, WANTED, "slurm.conf", "25.11.2")
+            sc.slurm_conf_carry(RUNNING, WANTED, "slurm.conf", "23.11.4")
 
     def test_a_setting_the_site_does_not_have_stays(self):
         self.assertEqual(sc.slurm_conf_carry(RUNNING, "ClusterName=c\n", "slurm.conf", OLD), RUNNING)

@@ -20,9 +20,11 @@ belongs to another file or was retired in this release fails the deploy, not slu
     gres.conf line                                   _gres_options (Name= / NodeName= lines)
     slurmdbd.conf       src/slurmdbd/read_config.c   options of read_slurmdbd_conf
 
---older names the tree of a release a site may hold Slurm back at (_slurm_jobs_oldest and
-later): "later" then lists, for that release, the keys it does not read, or reads as
-another type (roles/slurm/tasks/settings.yml leaves those out of its files).
+--older names the tree of a release some host of a cluster may still run: each an upgrade
+may start from (slurm_upgrade_max_majors), a site held back being at one of them. "later"
+then lists, for that release, the keys it does not know ("unread": one of
+them in a file stops every command and daemon of it) and those it reads as another type
+("retyped"). No file roles/slurm renders for that release has one of the first.
 
 Run it when slurm_version (roles/slurm/defaults) changes; the tests check the pinned
 version is that one.
@@ -79,14 +81,17 @@ def version(source):
 
 
 def lacking(files, older):
-    """{file: {part: [the keys of FILES that OLDER does not read, or as another type]}}."""
+    """{file: {part: {unread: the keys of FILES that OLDER does not know, retyped: those it
+    reads as another type}}}, what there is of each."""
     out = {}
     for conf, parts in files.items():
         for kind, keys in parts.items():
             then = older[conf][kind]
-            missing = [k for k, v in keys.items() if not v["defunct"] and then.get(k) != v]
-            if missing:
-                out.setdefault(conf, {})[kind] = sorted(missing)
+            differ = [k for k, v in keys.items() if not v["defunct"] and then.get(k) != v]
+            said = {"unread": sorted(k for k in differ if k not in then or then[k]["defunct"]),
+                    "retyped": sorted(k for k in differ if k in then and not then[k]["defunct"])}  # fmt: skip
+            if differ:
+                out.setdefault(conf, {})[kind] = {how: found for how, found in said.items() if found}
     return out
 
 

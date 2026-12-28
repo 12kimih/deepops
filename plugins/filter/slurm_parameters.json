@@ -1921,51 +1921,248 @@
   }
  },
  "later": {
-  "26.05": {
+  "25.05": {
    "cgroup.conf": {
-    "global": [
-     "ConstrainDeviceMemory"
-    ]
+    "global": {
+     "unread": [
+      "CgroupJobIdPaths",
+      "CgroupSlice",
+      "ConstrainDeviceMemory"
+     ]
+    }
    },
    "gres.conf": {
-    "line": [
-     "ChunkOrder",
-     "ChunkSizes",
-     "DmemRegion",
-     "Name",
-     "UUID"
-    ]
+    "line": {
+     "retyped": [
+      "Name"
+     ],
+     "unread": [
+      "ChunkOrder",
+      "ChunkSizes",
+      "DmemRegion",
+      "UUID"
+     ]
+    }
+   },
+   "mpi.conf": {
+    "global": {
+     "unread": [
+      "PMIxShareServerTopology"
+     ]
+    }
    },
    "slurm.conf": {
-    "global": [
-     "DefRuntimePlugin",
-     "DefSegmentSize",
-     "RelayIODefaultEnabled",
-     "RelayIOParameters",
-     "RelayIOPlugin",
-     "ResumeTimeout",
-     "SerializerParameters",
-     "SerializerPlugins",
-     "SlurmrestdHttpAuthParameters",
-     "SlurmrestdParameters",
-     "SlurmstepdParameters"
-    ],
-    "node": [
-     "HRES",
-     "MaxDrainedTres"
-    ],
-    "partition": [
-     "DefSegmentSize",
-     "ResumeTimeout"
-    ]
+    "global": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "CliFilterParameters",
+      "DefRuntimePlugin",
+      "DefSegmentSize",
+      "HealthCheckTimeout",
+      "HttpParserType",
+      "JobCompPassScript",
+      "LicenseParameters",
+      "MetricsAuthUsers",
+      "MetricsParameters",
+      "MetricsType",
+      "NamespaceType",
+      "PowerAction",
+      "RelayIODefaultEnabled",
+      "RelayIOParameters",
+      "RelayIOPlugin",
+      "SerializerParameters",
+      "SerializerPlugins",
+      "SlurmctldHttpAuthParameters",
+      "SlurmdHttpAuthParameters",
+      "SlurmrestdHttpAuthParameters",
+      "SlurmrestdParameters",
+      "SlurmstepdParameters",
+      "UrlParserType"
+     ]
+    },
+    "node": {
+     "unread": [
+      "GresConf",
+      "HRES",
+      "MaxDrainedTres",
+      "Parameters",
+      "SuspendTime"
+     ]
+    },
+    "partition": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "DefSegmentSize",
+      "Exclusive"
+     ]
+    }
    },
    "slurmdbd.conf": {
-    "global": [
-     "DisableArchiveAnalyze",
-     "HttpAuthParameters",
-     "SerializerParameters",
-     "SerializerPlugins"
-    ]
+    "global": {
+     "unread": [
+      "ArchiveJobEnv",
+      "ArchiveJobScript",
+      "DisableArchiveAnalyze",
+      "DisableArchiveCommands",
+      "DisableRollups",
+      "HttpAuthParameters",
+      "MaxPurgeLimit",
+      "PurgeJobEnvAfter",
+      "PurgeJobScriptAfter",
+      "SerializerParameters",
+      "SerializerPlugins",
+      "StoragePassScript"
+     ]
+    }
+   }
+  },
+  "25.11": {
+   "cgroup.conf": {
+    "global": {
+     "unread": [
+      "CgroupJobIdPaths",
+      "ConstrainDeviceMemory"
+     ]
+    }
+   },
+   "gres.conf": {
+    "line": {
+     "retyped": [
+      "Name"
+     ],
+     "unread": [
+      "ChunkOrder",
+      "ChunkSizes",
+      "DmemRegion",
+      "UUID"
+     ]
+    }
+   },
+   "slurm.conf": {
+    "global": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "DefRuntimePlugin",
+      "DefSegmentSize",
+      "HealthCheckTimeout",
+      "LicenseParameters",
+      "MetricsAuthUsers",
+      "MetricsParameters",
+      "PowerAction",
+      "RelayIODefaultEnabled",
+      "RelayIOParameters",
+      "RelayIOPlugin",
+      "SerializerParameters",
+      "SerializerPlugins",
+      "SlurmctldHttpAuthParameters",
+      "SlurmdHttpAuthParameters",
+      "SlurmrestdHttpAuthParameters",
+      "SlurmrestdParameters",
+      "SlurmstepdParameters"
+     ]
+    },
+    "node": {
+     "unread": [
+      "HRES",
+      "MaxDrainedTres",
+      "SuspendTime"
+     ]
+    },
+    "partition": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "DefSegmentSize",
+      "Exclusive"
+     ]
+    }
+   },
+   "slurmdbd.conf": {
+    "global": {
+     "unread": [
+      "ArchiveJobEnv",
+      "ArchiveJobScript",
+      "DisableArchiveAnalyze",
+      "DisableRollups",
+      "HttpAuthParameters",
+      "PurgeJobEnvAfter",
+      "PurgeJobScriptAfter",
+      "SerializerParameters",
+      "SerializerPlugins"
+     ]
+    }
+   }
+  },
+  "26.05": {
+   "cgroup.conf": {
+    "global": {
+     "unread": [
+      "ConstrainDeviceMemory"
+     ]
+    }
+   },
+   "gres.conf": {
+    "line": {
+     "retyped": [
+      "Name"
+     ],
+     "unread": [
+      "ChunkOrder",
+      "ChunkSizes",
+      "DmemRegion",
+      "UUID"
+     ]
+    }
+   },
+   "slurm.conf": {
+    "global": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "DefRuntimePlugin",
+      "DefSegmentSize",
+      "RelayIODefaultEnabled",
+      "RelayIOParameters",
+      "RelayIOPlugin",
+      "SerializerParameters",
+      "SerializerPlugins",
+      "SlurmrestdHttpAuthParameters",
+      "SlurmrestdParameters",
+      "SlurmstepdParameters"
+     ]
+    },
+    "node": {
+     "unread": [
+      "HRES",
+      "MaxDrainedTres"
+     ]
+    },
+    "partition": {
+     "retyped": [
+      "ResumeTimeout"
+     ],
+     "unread": [
+      "DefSegmentSize"
+     ]
+    }
+   },
+   "slurmdbd.conf": {
+    "global": {
+     "unread": [
+      "DisableArchiveAnalyze",
+      "HttpAuthParameters",
+      "SerializerParameters",
+      "SerializerPlugins"
+     ]
+    }
    }
   }
  },

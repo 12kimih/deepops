@@ -236,8 +236,8 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    packages are replaced only here, never by a plain deploy, even at the same version.
    Then, with everything still running, it works out the new configuration and refuses what
    it would refuse later: a change that costs jobs or state
-   ([slurm-conf.md](slurm-conf.md), `slurm_conf_accepted_changes`) and files that do not
-   agree.
+   ([slurm-conf.md](slurm-conf.md), `slurm_conf_accepted_changes`), files that do not agree,
+   and a setting of the site's that the older Slurm does not know.
    Where an inventory holds several clusters on one accounting database, `-l` may leave
    clusters out (servers that are off): the run must hold every controller of the
    clusters it upgrades and the host that converts the database, and a cluster left out

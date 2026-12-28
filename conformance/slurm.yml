@@ -196,12 +196,33 @@ upstreams:
         verdict: deviates
         reason: A backup slurmctld is off unless a site asks for it (slurm_enable_ha), and the site then names the tree (slurm_ha_state_save_location), whose default is deepops' shared directory whatever serves that. The role can tell a network filesystem from a local one, not a fast one from a slow one, and refuses only the local one, which would lose the queue.
       - id: serializer-choice
-        text: 'From 26.11 "Both json and xjson provide application/json ... When SerializerPlugins is not set, all plugins found on the system are loaded and which of the two serves application/json is not defined"; xjson writes floating-point numbers in exponential notation and replaces code points Slurm does not accept. The build has both, SerializerPlugins is unset, and the cluster tools read --json.'
+        text: 'From 26.11 "Both json and xjson provide application/json ... When SerializerPlugins is not set, all plugins found on the system are loaded and which of the two serves application/json is not defined"; xjson writes floating-point numbers in exponential notation and "replaces code points outside the subset Slurm accepts with the Unicode replacement character ... This applies to every string field, including job names". The packages have both and the cluster tools read --json, so json is named, with what else "the cluster needs", as the list replaces the default and a name not built is fatal: both builds have json-c and libyaml (observed: slurmctld, slurmdbd and slurmd 26.11.1 run on the list, Rocky Linux 9.9, 2026-12-28). An older Slurm does not know the key and every command of it stops there (observed on 26.05.6): it is written once none reads the file (keys-by-release). slurmdbd''s own list stays unset: with auth/munge it reads and writes no JSON.'
         source: https://slurm.schedmd.com/slurm.conf.html
-        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults, roles/slurm/defaults/main.yml#slurm_required_plugins]
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults, roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps]
+        expect: {slurm_required_plugins: {contains: [serializer_json.so, serializer_yaml.so]}}
+        verdict: conforms
+      - id: part-limits-at-submit
+        text: 'EnforcePartLimits "NO Partition limits will not be enforced at submit time ... A job that exceeds the limits on all requested partitions will remain queued until the partition limits are altered. This is the default"; "ANY Jobs will be accepted if they satisfy the limits on at least one of the requested partitions". Slurm recommends neither: the role takes ANY, so that a job that can never start is refused with the reason.'
+        source: https://slurm.schedmd.com/slurm.conf.html
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: conforms
+      - id: keys-by-release
+        text: '"Changes outlined in the release notes will need to be looked up in the man pages (such as slurm.conf) ... Certain options in your configuration files may need to be changed"; the daemons and the nodes of an upgrade under way read one slurm.conf, and a key a release does not know stops every command and daemon of it (observed: 26.05.6 on SerializerPlugins, "Parsing error at unrecognized key", 2026-12-28). Each file is rendered for the oldest release that reads it, from the tables of each source an upgrade may start from: a default it does not know waits, a site''s own is refused. slurmctld has a node''s release from its registration alone and loses it as it restarts (node_mgr.c), so a host nobody tells of counts as no newer than what the running files show (observed: a node of 26.05.6 beside controllers of 26.11.1, 2026-12-28).'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/vars/main.yml#_slurm_conf_release, plugins/filter/slurm_conf.py#def _unread, "roles/slurm/tasks/version.yml#Note who reads it"]
+        verdict: conforms
+      - id: drain-one-gpu
+        text: 'From 26.11 "Slurm can drain individual GRES, CPUs, or memory and leave the rest of the node schedulable" (scontrol update TresName=gres/gpu NodeName= Uuid= Action=Drain Reason=); the node is DEGRADED, and past MaxDrainedTres it is drained as a whole. "A drained GPU keeps the node working between the GPU going bad and the maintenance that fixes it."'
+        source: https://slurm.schedmd.com/gres.html
+        code: [roles/nhc/defaults/main.yml#nhc_gpu_drain_xids]
         verdict: open
-        finding: SerializerPlugins=json,yaml,url-encoded,json-patch proposed, a new default on running clusters
+        finding: 'A bad GPU takes its whole node out today. To design, for 26.11 and later alone: which check decides (the XIDs and the row remapping name one GPU, check_nv_gpu_count and a fault of the driver or the fabric do not and go on taking the node); by UUID, as the Slurm index can differ from nvidia-smi''s; a job for every GPU of the node never starts on a degraded one, so MaxDrainedTres and a time after which the node goes to repair anyway; the way back is the repair''s, State=UNDRAIN with the rest left drained, and a reset in place needs the node''s other jobs gone, which is why the reboot drains it first'
         looked: 2026-12-28
+      - id: device-memory-of-shards
+        text: 'ConstrainDeviceMemory (cgroup.conf(5), new in 26.11, default no) holds a shard to its share of the GPU''s memory "using the dmem cgroup controller. Requires ConstrainDevices=yes and cgroup/v2, with kernel 6.14 or later and a device driver exposing dmem cgroup regions".'
+        source: https://slurm.schedmd.com/cgroup.conf.html
+        verdict: not-applicable
+        reason: It limits shards alone, and the role configures none. A site that does may set it in slurm_cgroup_conf where every node has such a kernel and driver (NVIDIA's from 610 on).
       - id: memory-for-the-system
         text: '"Either MemSpecLimit should be set or RealMemory should be defined with less than the actual amount of memory for a node to ensure that all system/non-job processes will have sufficient memory at all times" (cgroup.conf(5), EXAMPLE). CoreSpecCount is worked out for every node; MemSpecLimit only where a site gives it, or people log in to the node, and RealMemory is the memory found, rounded down to a GiB.'
         source: https://slurm.schedmd.com/cgroup.conf.html
@@ -265,6 +286,7 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: open
         finding: LaunchParameters=use_interactive_step proposed, a new default that changes where salloc's shell runs
+        looked: 2026-12-28
       - id: mig-and-hwloc
         text: 'With PMIx "hwloc defaults to querying the OpenCL devices, which creates handles on /dev/nvidia* files. These handles are kept by slurmstepd", so that nvidia-smi mig inside a job says "In use by another client"; HWLOC_COMPONENTS=-opencl for slurmd keeps hwloc from it.'
         source: https://slurm.schedmd.com/troubleshoot.html

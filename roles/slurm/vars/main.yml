@@ -234,6 +234,38 @@ _slurm_gpu_defaults: >-
      | slurm_partition_gpu_defaults(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                                     [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                                     core_cpus=_slurm_core_cpus | int) }}
+# The oldest Slurm that reads slurm.conf and the files the nodes fetch beside it: no key it
+# does not know goes in, or its commands and daemons all stop (plugins/filter/slurm_conf.py
+# slurm_settings). Where a site holds Slurm back, the one that runs (tasks/settings.yml).
+# Elsewhere slurm_version, unless a host of the cluster has an older one or nobody tells
+# which it has (slurm_conf_release; tasks/version.yml asks): during an upgrade both releases
+# read the one file.
+_slurm_conf_release: >-
+  {{ slurm_held_release | default('')
+     or (slurm_version | slurm_conf_release(slurm_cluster_hosts, _slurm_hosts_installed, slurm_nodes_told_release | default({}),
+                                            slurm_nodes_release | default({}), slurm_conf_running_release | default(''))) }}
+# {host: its Slurm packages' version, "" without any} of those this run read.
+_slurm_hosts_installed: >-
+  {%- set ns = namespace(out={}) -%}
+  {%- for host in slurm_cluster_hosts if hostvars[host] is defined and hostvars[host].slurm_installed_version is defined -%}
+  {%- set ns.out = ns.out | combine({host: hostvars[host].slurm_installed_version}) -%}
+  {%- endfor -%}
+  {{ ns.out }}
+# The site's own settings of those files, by the part of the file each goes into.
+_slurm_site_settings:
+  slurm.conf:
+    global: ["{{ slurm_conf }}"]
+    partition: "{{ [slurm_partition_conf] + slurm_partitions }}"
+    node: >-
+      {{ (_slurm_nodes | map('extract', hostvars, 'slurm_node_policy') | select('defined') | list)
+         + (_slurm_nodes | map('extract', hostvars, 'slurm_node_conf') | select('defined') | list) }}
+  cgroup.conf: {global: ["{{ slurm_cgroup_conf }}"]}
+  gres.conf:
+    global: ["{{ slurm_gres_conf }}"]
+    line: "{{ _slurm_nodes | map('extract', hostvars, 'slurm_gres') | select('defined') | flatten }}"
+  mpi.conf: {global: ["{{ slurm_mpi_conf }}"]}
+# slurmdbd.conf is read by slurmdbd alone, on a host that has slurm_version by then.
+_slurm_dbd_conf_release: "{{ slurm_held_release | default('') or slurm_version }}"
 # slurm.conf's settings, the later over the earlier: deepops', the site's and, while an
 # upgrade changes a host, the timeouts it runs under (upgrades.html): of any cluster in
 # the run, whose controllers all stop together (playbooks/slurm-cluster/slurm-upgrade.yml).

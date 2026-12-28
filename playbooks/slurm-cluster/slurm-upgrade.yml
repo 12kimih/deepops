@@ -88,6 +88,21 @@
       ansible.builtin.set_fact:
         slurm_upgrade_behind: "{{ slurm_installed_version != slurm_version }}"
 
+    # slurm.conf holds no key the oldest Slurm that reads it does not know
+    # (_slurm_conf_release), or its commands and daemons stop. The rendering refuses such a key
+    # one at a time (slurm_settings), these are all of them.
+    - name: Refuse a setting of the site's that the Slurm it comes from does not know
+      ansible.builtin.assert:
+        that: _unread | length == 0
+        fail_msg: >-
+          Slurm {{ _slurm_conf_release }}, which a host of this cluster may run and which reads the same files until
+          the upgrade is through, does not know {{ _unread | join(', ') }}: every command and daemon of it would
+          stop. Take the settings out for the upgrade and put them back after it.
+        quiet: true
+      vars:
+        _unread: "{{ _slurm_site_settings | slurm_settings_unread(_slurm_conf_release) }}"
+      when: inventory_hostname in _slurm_controllers and not slurm_state_conversion | bool
+
     # Which cgroup hierarchy each node runs weighs in the judgment below (_slurm_conf_detected).
     - name: Note the cgroup hierarchy of the nodes
       ansible.builtin.include_role:

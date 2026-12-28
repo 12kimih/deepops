@@ -38,10 +38,19 @@ value with blanks is quoted. The lines come in the man page's (alphabetical) ord
 Every key must be one that Slurm reads in that file and part, for the Slurm the role
 installs (`slurm_version`): `plugins/filter/slurm_parameters.json` holds Slurm's own
 parameter tables, pinned from its source by `scripts/deepops/slurm_parameters.py`
-(rerun it when `slurm_version` changes, with `--older` for each release a site may be held
-at). A misspelt key (`KilWait`), one of another part
+(rerun it when `slurm_version` changes, with `--older` for each release an upgrade may
+start from). A misspelt key (`KilWait`), one of another part
 (`Weight` outside a node) or one Slurm retired (`AccountingStorageUser`,
 `CgroupAutomount`) fails the rendering, before slurmctld reads it.
+
+A key new in a release stops every command and daemon of an older one that reads the file.
+So each file is rendered for the oldest Slurm that reads it: the one a site is held at, and,
+while an upgrade is under way, the oldest any host of the cluster still has, by its packages
+or by what slurmctld says of its slurmd. A host nobody tells of (one left out by `-l`, a node
+that is off) counts as no newer than what the files that run show: what they hold it knows,
+anything newer waits. A default of deepops' that this release does not
+know is left out, and comes with the last step of the upgrade; one of the site's own
+settings is refused, with the release it needs.
 
 ## What the role works out
 

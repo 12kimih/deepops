@@ -135,6 +135,13 @@
         daemon_reload: due
       when: _slurmd_changes | bool and not is_controller
 
+# Which releases read the cluster's slurm.conf is asked of every host (_slurm_conf_release),
+# so an upgrade's last rendering knows this one is over.
+- name: Note the Slurm this host has now
+  ansible.builtin.set_fact:
+    slurm_installed_version: "{{ slurm_version }}"
+  when: not ansible_check_mode
+
 # Switched off, pyxis goes (plugstack.yml drops its entry in the same run).
 - name: Remove pyxis
   ansible.builtin.include_role:
