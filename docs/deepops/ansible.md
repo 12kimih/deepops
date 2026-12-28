@@ -369,6 +369,45 @@ facts are kept with the run. Test playbooks (`scripts/check.sh`,
 `scripts/deepops/molecule.py`) leave no record: they point `ANSIBLE_CALLBACK_PLUGINS`
 at an empty directory.
 
+### Where a deploy's time goes
+
+Measured in December 2026 with ansible-core 2.22 on 32 made-up hosts (containers) that already had everything, and 48
+cores for the controller; a deploy that changes little waits for the same things. `cluster-tools.yml` took 94 s:
+
+| Tasks | Number | Seconds | A task |
+|---|---|---|---|
+| skipped on every host | 119 | 29 | 0.24 s |
+| that ask no host (`set_fact`, `assert`, an include) | 36 | 18 | 0.5 s |
+| that a host answers | 58 | 47 | 0.8 s |
+
+- **One process does the work the others wait for.** The controller goes through the hosts one after the other: it puts
+  a host's variables together, forks a process for the task, and takes its answer. A fork costs it some 5 ms (counted
+  over 1950 of a trial playbook), most of it its own memory, which it has to copy again wherever it writes after it. The
+  forked processes run side by side, the hosts too. On a real cluster, 97 playbooks previewed on 30 hosts in 100 minutes
+  (with the comparison below on, which forks no more), the controller and its processes spent 69 minutes of system time.
+- **So a task costs by its number of hosts**, whether it does anything or not: fewer tasks help, and an include around
+  many that are skipped together.
+- **A playbook that is behind for nothing costs as much as one that changes every host.** What counts as behind is what
+  the files mean ([Component state](component-state.md)), and `land.py` says when a change puts many behind.
+
+**What was tried and is not here.** Measured on real playbooks or replayed over 400 commits, but where it says otherwise:
+
+- *Playbooks spared by their preview*, eight previews side by side: a third of a deploy's time at the very best, for a
+  second way in which a host counts as current.
+- *One `ansible-playbook` run for all playbooks*, so that facts are gathered once: 1237 s for 53 playbooks, against some
+  1430 s apart. Facts were never the dear part.
+- *Playbooks side by side on hosts they do not share*: 80 steps in place of 87, as most playbooks go to every host.
+- *The widest shared files split by what their callers use*: 5 to 9 % fewer playbook runs for `systemd_unit`, next to
+  nothing for the others.
+- *A task's `when` looked at before the fork*, by the controller: 5 %, for one more part of ansible-core to follow. A
+  dear condition even costs more there, one host after the other.
+- *Python's garbage collector* stopped, or its memory frozen, before a fork: nothing (on a trial playbook alone).
+- *Filters loaded before the first fork*: nothing. A real playbook has them loaded by then.
+- *Joining the tasks that are skipped most* (`component_record`, `cluster_tools_lib`): under 4 % if all of them went.
+
+Measure a change of this kind on real playbooks, by the time that passes, twice. A playbook made for the purpose misled
+twice: it used no filter, and it mentioned one dear setting in every task.
+
 ### What a task costs the controller
 
 A task that does nothing on a host still costs the controller its variables, and over
