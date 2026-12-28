@@ -1,0 +1,18 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Measure which updates each node image lacks
+# The images' repositories are asked: a deploy starts it without waiting (roles/textfile_keep).
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+# Daily and at each boot: only what it did is worth the journal.
+SyslogLevel=notice
+LogLevelMax=notice
+TimeoutStartSec=1h
+# A wanted stop is no failure: systemd counts SIGTERM as one of a oneshot.
+SuccessExitStatus=SIGTERM
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _warewulf_image_metrics_command }} --updates {{ _warewulf_image_updates_config }}

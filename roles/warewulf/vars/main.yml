@@ -56,7 +56,8 @@ _warewulf_image_mounts: >-
 # Each image's dnf cache, on the server: the image's exit script cleans the image's own, so
 # every build fetched each repository's lists again, the unchanging ones of an old minor
 # release too (20 minutes on a busy line, 2026-12-26). dnf asks whether they changed.
-_warewulf_image_dnf_cache: "{{ deepops_cache_dir }}/image-dnf/{{ _warewulf_set_image_name }}"
+_warewulf_image_dnf_cache: "{{ _warewulf_image_dnf_caches }}/{{ _warewulf_set_image_name }}"
+_warewulf_image_dnf_caches: "{{ deepops_cache_dir }}/image-dnf"
 # The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before
 # it switches to it. The packaged default, the initramfs itself (a ramfs), cannot hold a
 # container: "Container runtimes such as Podman require filesystem features ... that are
@@ -354,7 +355,22 @@ warewulf_overlays_items: "{{ warewulf_overlays_files.stdout_lines | map('regex_r
 # (services.yml). A node that runs an earlier build of its image: NodeImageNotBooted.
 _warewulf_image_metrics_command: /usr/local/libexec/warewulf-image-metrics
 _warewulf_image_metrics_textfile: "{{ node_exporter_prom_dir }}/warewulf-images.prom"
-_warewulf_image_metrics_units: [warewulf-image-metrics.service, warewulf-image-metrics.timer]
+_warewulf_image_metrics_units:
+  - warewulf-image-metrics.service
+  - warewulf-image-metrics.timer
+  - warewulf-image-updates.service
+  - warewulf-image-updates.timer
+# What each image lacks (the same program, --updates): its configuration. The mounts are a
+# build's, so that dnf in the image reaches the repositories a build reaches; its cache is each
+# image's own (the program adds it).
+_warewulf_image_updates_config: /etc/warewulf/deepops-image-updates.json
+_warewulf_image_updates:
+  textfile: "{{ node_exporter_prom_dir }}/warewulf-image-updates.prom"
+  state: "{{ deepops_state_dir }}/warewulf-image-updates.json"
+  metrics_command: "{{ os_updates_metrics_command }}"
+  chroot_dir: "{{ warewulf_chroot_dir }}"
+  cache_dir: "{{ _warewulf_image_dnf_caches }}"
+  mounts: "{{ _warewulf_image_mounts | rejectattr('dest', 'equalto', '/var/cache/dnf') | list }}"
 
 warewulf_items: >-
   {{ ['package:warewulf', 'file:' ~ warewulf_conf_file, 'file:' ~ warewulf_nodes_file,
@@ -370,5 +386,8 @@ warewulf_items: >-
      + (_warewulf_rebuild_unit_files | map(attribute='name') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
         if warewulf_syncuser_rebuild | bool else [])
      + ['unit:warewulf-image-metrics.timer', 'unit:warewulf-image-metrics.service',
-        'file:' ~ _warewulf_image_metrics_command, 'file:' ~ _warewulf_image_metrics_textfile]
+        'unit:warewulf-image-updates.timer', 'unit:warewulf-image-updates.service',
+        'file:' ~ _warewulf_image_metrics_command, 'file:' ~ _warewulf_image_metrics_textfile,
+        'file:' ~ _warewulf_image_updates_config, 'file:' ~ _warewulf_image_updates.textfile,
+        'file:' ~ _warewulf_image_updates.state]
      + _warewulf_image_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}

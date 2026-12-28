@@ -240,6 +240,10 @@ REVIEWED = {
     ),
     ("roles/prometheus/tasks/present.yml", "mountpoint"): "an NFS mount point of the configuration",
     ("roles/warewulf/files/warewulf-image-metrics", "source"): "a component's source digest",
+    (
+        "roles/warewulf/files/warewulf-image-metrics",
+        "security",
+    ): "yes or no: whether an update fixes a security hole",
     ("scripts/deepops/component_expected.py", "playbook"): "a playbook of this repository",
     ("scripts/deepops/component_expected.py", "reason"): "a fixed reason word",
     ("roles/cluster_bot/files/cluster_bot/rounds.py", "reason"): "one of the bot's fixed reasons a host "

@@ -146,6 +146,39 @@
       delay: 4
       changed_when: false
 
+    # What the image lacks (warewulf-image-metrics --updates): its own dnf answers, over the
+    # image, and leaves nothing in it. A deploy only starts it, so here it is run to its end.
+    - name: Take the state of every file of the image
+      ansible.builtin.shell: "find {{ scenario_root }} -printf '%P %y %m %U %G %s %T@ %C@ %l\\n' | sort | sha256sum"
+      vars: &scenario_root
+        scenario_root: /var/lib/warewulf/chroots/{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}/rootfs
+      register: warewulf_image_before
+      changed_when: false
+
+    - name: Look at the images' updates
+      ansible.builtin.shell: systemctl start warewulf-image-updates.service || { journalctl -u warewulf-image-updates -o cat -n 20 --no-pager; exit 1; }
+      changed_when: false
+
+    - name: Take the state again
+      ansible.builtin.shell: "find {{ scenario_root }} -printf '%P %y %m %U %G %s %T@ %C@ %l\\n' | sort | sha256sum; grep -c warewulf-image-updates /proc/mounts || true"
+      vars: *scenario_root
+      register: warewulf_image_after
+      changed_when: false
+
+    - name: Read what it found
+      ansible.builtin.command: cat /run/prometheus/warewulf-image-updates.prom
+      register: warewulf_image_lacks
+      changed_when: false
+
+    - name: Check that both images were asked, once each, and nothing was written into one
+      ansible.builtin.assert:
+        that:
+          - warewulf_image_after.stdout_lines[0] == warewulf_image_before.stdout_lines[0]
+          - warewulf_image_after.stdout_lines[1] == "0"  # what it mounted went with it
+          - warewulf_image_lacks.stdout | regex_findall('(?m)^warewulf_image_updates_ok\{.*\} 1$') | length == 2
+          - warewulf_image_lacks.stdout | regex_findall('(?m)^warewulf_image_updates_pending_packages\{image="[^"]+",kind="security"\} \d+$') | length == 2
+          - warewulf_image_lacks.stdout is not search('node=')
+
     - name: Log in on a node of the image
       ansible.builtin.include_tasks: hostbased_login.yml
       vars:

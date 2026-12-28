@@ -1,9 +1,11 @@
 """roles/warewulf files/warewulf-image-metrics: the image each node boots (its own, else its
 profiles' last), the fingerprint of each image a node boots and of none else, and an image
-open for a build keeping the fingerprint it had (none when first seen open)."""
+open for a build keeping the fingerprint it had (none when first seen open); and what each
+image lacks (--updates)."""
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import stat
 import tempfile
@@ -149,6 +151,84 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
         note.unlink()
         self.run_once()
         self.assertEqual(sorted(M.kept(str(self.textfile))), ["logins", "nodes"])
+
+    # --updates: what each image lacks. enter() itself, the namespace and the overlay, is the
+    # molecule scenario's: it takes root.
+    def updates_once(self, answers, opened=(), now=1000):
+        """One look, ANSWERS {image: its packages, or an error}; (exit status, the textfile)."""
+        cfg = self.dir / "updates.json"
+        out = self.dir / "prom/warewulf-image-updates.prom"
+        cfg.write_text(json.dumps({"textfile": str(out), "state": str(self.dir / "state/updates.json"),
+                                   "metrics_command": "/x", "chroot_dir": str(self.dir / "chroots"),
+                                   "cache_dir": str(self.dir / "cache"), "mounts": []}))  # fmt: skip
+        listed = {("node", "list", "--json"): NODES, ("profile", "list", "--json"): PROFILES}
+
+        def look(image, _cfg):
+            if isinstance(answers[image], Exception):
+                raise answers[image]
+            return answers[image]
+
+        with mock.patch.object(M, "wwctl", lambda *a: listed[a]), mock.patch.object(M, "look", look), \
+                mock.patch.object(M, "mounted_under", lambda root: any(f"/{i}/" in root for i in opened)), \
+                mock.patch.object(M.time, "time", lambda: now), mock.patch("sys.stderr"):  # fmt: skip
+            rc = M.main(["--updates", str(cfg)])
+        return rc, out.read_text()
+
+    def test_an_image_is_named_once_with_what_it_lacks_and_since_when(self):
+        lacks = {"all": {"bash", "kernel"}, "security": {"kernel"}}
+        whole = {"all": set(), "security": set()}
+        rc, text = self.updates_once({"nodes": lacks, "logins": whole})
+        self.assertEqual(rc, 0)
+        for line in (
+            'pending_packages{image="nodes",kind="all"} 2',
+            'pending_packages{image="nodes",kind="security"} 1',
+            'pending_packages{image="logins",kind="security"} 0',
+            'pending_package_info{image="nodes",package="bash",security="no"} 1',
+            'pending_package_info{image="nodes",package="kernel",security="yes"} 1',
+            'pending_since_seconds{image="nodes",kind="security"} 1000',
+            'pending_since_seconds{image="logins",kind="security"} 0',
+            'ok{image="nodes"} 1',
+        ):
+            self.assertIn(f"warewulf_image_updates_{line}\n", text)
+        self.assertNotIn("node=", text, "never once for each node")
+        # A build took the kernel and another fix came out: the new one's clock is its own.
+        lacks = {"all": {"bash", "openssl"}, "security": {"openssl"}}
+        _, text = self.updates_once({"nodes": lacks, "logins": whole}, now=5000)
+        self.assertIn('pending_since_seconds{image="nodes",kind="security"} 5000\n', text)
+        self.assertIn('pending_since_seconds{image="nodes",kind="all"} 1000\n', text)
+
+    def test_what_was_known_stands_where_an_image_cannot_be_asked(self):
+        lacks = {"all": {"kernel"}, "security": {"kernel"}}
+        self.updates_once({"nodes": lacks, "logins": lacks})
+        rc, text = self.updates_once(
+            {"nodes": RuntimeError("no mirror"), "logins": {}}, ("logins",), now=9000
+        )
+        self.assertEqual(rc, 1, "the unit fails, with why in the journal")
+        self.assertIn('ok{image="nodes"} 0\n', text)
+        self.assertIn('ok{image="logins"} 1\n', text, "open for a build: not asked, no failure")
+        for image in ("nodes", "logins"):
+            self.assertIn(f'pending_since_seconds{{image="{image}",kind="security"}} 1000\n', text)
+            self.assertIn(f'timestamp_seconds{{image="{image}"}} 1000\n', text)
+
+    def test_a_build_begun_during_the_look_voids_its_answer(self):
+        lacks, whole = {"all": {"kernel"}, "security": {"kernel"}}, {"all": set(), "security": set()}
+        self.updates_once({"nodes": lacks, "logins": whole})
+        opened = []
+
+        class Opening(dict):
+            def __getitem__(self, image):
+                opened.append(image)
+                return whole
+
+        _, text = self.updates_once(Opening(), opened, now=9000)
+        self.assertIn('pending_packages{image="nodes",kind="security"} 1\n', text)
+        self.assertIn('timestamp_seconds{image="nodes"} 1000\n', text)
+
+    def test_an_image_never_known_says_that_and_no_count(self):
+        error = RuntimeError("no mirror")
+        _, text = self.updates_once({"nodes": error, "logins": error})
+        self.assertIn('ok{image="nodes"} 0\n', text)
+        self.assertNotIn('pending_packages{image="nodes"', text, "0 would pass for up to date")
 
     def test_a_mount_under_the_root_is_an_open_image(self):
         info = self.dir / "mountinfo"

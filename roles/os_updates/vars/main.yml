@@ -27,7 +27,7 @@ _os_updates_vendor_dropin: /etc/systemd/system/dnf-automatic.service.d/deepops-v
 # config the package's, and the rocky-repos files os_updates_rocky_minor holds: edit: items,
 # never removed. Each item only where the role writes it: dnf-automatic's config under the
 # security policy (off removes the package and the file), dnf's actions and the clean-up they
-# start outside an image (tasks/redhat.yml, tasks/metrics.yml).
+# start where no image is booted (tasks/redhat.yml, tasks/metrics.yml).
 os_updates_items: >-
   {{ ((['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
@@ -36,7 +36,7 @@ os_updates_items: >-
      if ansible_facts.os_family == 'Debian'
      else (['edit:/etc/dnf/automatic.conf', 'file:' ~ _os_updates_vendor_dropin] if os_updates_policy == 'security' else [])
           + ['file:' ~ _os_updates_vendor_command]
-          + ([] if deepops_image_build | bool
+          + ([] if deepops_warewulf_booted | bool
              else ['file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action',
                    'file:/etc/dnf/plugins/post-transaction-actions.d/deepops-package-copies.action',
                    'file:/etc/systemd/system/package-copies.service'])
@@ -44,6 +44,23 @@ os_updates_items: >-
              if os_updates_rocky_minor | length > 0 else []))
      + ['file:' ~ _os_updates_upgrade_command, 'file:' ~ _os_updates_reboot_command, 'file:' ~ os_updates_metrics_command]
      + (_os_updates_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list) }}
-# The exporter's units (tasks/metrics.yml): in a node image, the component record's alone.
+# The exporter's units (tasks/metrics.yml): on a host that boots an image, the component
+# record's alone.
 _os_updates_metrics_units: >-
-  {{ ['publish.service', 'components.service'] + ([] if deepops_image_build | bool else ['service', 'timer']) }}
+  {{ ['publish.service', 'components.service'] + ([] if deepops_warewulf_booted | bool else ['service', 'timer']) }}
+# What the measurement itself is and keeps, beside the units above, and the clean-up after a
+# dnf transaction (tasks/metrics.yml takes them from a node that runs its image).
+_os_updates_measuring_files:
+  - /etc/systemd/system/os-updates-metrics.service
+  - /etc/systemd/system/os-updates-metrics.timer
+  - /etc/apt/apt.conf.d/54deepops-os-updates-metrics
+  - /etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action
+  - /etc/dnf/plugins/post-transaction-actions.d/deepops-package-copies.action
+  - /etc/systemd/system/package-copies.service
+  - /var/lib/os-updates/os-updates.prom
+  - /var/lib/os-updates/lists-refreshed
+  - /var/lib/os-updates/all-pending
+  - /var/lib/os-updates/security-pending
+  - /var/lib/os-updates/unattended-pending
+  - /var/lib/os-updates/outdated-pending
+  - "{{ node_exporter_prom_dir }}/os-updates.prom"

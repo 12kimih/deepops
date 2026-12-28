@@ -2126,6 +2126,28 @@ To do: Reboot it when its jobs allow, or leave it to the next maintenance.
 
 Evidence: Nodes behind on this image.
 
+### NodeImageSecurityUpdatesPending
+
+**Node image lacks security updates.** The node image {image} has lacked security updates for over 14 days (severity `warning`, class `backlog`)
+
+Effect: Known security holes stay open on every node that boots it.
+
+To do: Build it again on the Warewulf server with playbooks/provisioning/warewulf-image.yml. With `-e '{"os_updates_held_back": {}}'` it takes the kernel, the driver and Slurm too. Each node takes the new image at its next reboot.
+
+Evidence: Security updates, Pending packages, Nodes that boot it.
+
+Why: What an image lacks, its nodes lack, and none of them measures it: the image's server looks at each image once (warewulf_image_updates_*, roles/warewulf), and one alert names the image. As long as a host may wait (OsSecurityUpdatesPending). Not every update: a build takes the security fixes alone (os_updates_image_policy).
+
+### NodeImageUpdatesUnknown
+
+**Updates of a node image not known.** Which updates the node image {image} lacks has not been known for 2 days (severity `warning`, after `2d`)
+
+Effect: Missing security updates would go unseen.
+
+To do: `journalctl -u warewulf-image-updates` on the Warewulf server says why.
+
+Evidence: Last known.
+
 ### OsPackageVersionsDiffer
 
 **Package versions differ.** The hosts have {value} different versions of {package} (severity `warning`, after `26h`)

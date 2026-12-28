@@ -165,7 +165,7 @@ SOURCES = {
     "ssh_rate": r"ssh_rate_\w+",  # new SSH sessions per person (roles/ssh_rate)
     # The image each Warewulf node boots, each such image's packages fingerprint and what it
     # was deployed from (roles/warewulf).
-    "warewulf": r"warewulf_(node_image_info|image_(packages_info|component_source_info|recorded))",
+    "warewulf": r"warewulf_(node_image_info|image_(packages_info|component_source_info|recorded|updates_\w+))",
     # Each session of a last-resort account, written only when one opens (roles/break_glass).
     "break_glass": r"break_glass_\w+",
     # Who may have a user manager, written at each deploy (roles/node_user_policy).

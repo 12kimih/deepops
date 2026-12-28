@@ -650,6 +650,62 @@ tests:
         exp_samples:
           - {labels: '{alertname="OsPackageVersionsDiffer", package="libbar"}', value: 1}
 
+  # What an image lacks is said once, of the image, whatever boots it: old lacks a security fix
+  # since the first hour; fresh lacks others, which no build takes; lost could not be asked.
+  - name: an image without its security updates is named once, not once for each node
+    interval: 1h
+    input_series:
+      - series: 'warewulf_node_image_info{host="hub", instance="hub:9100", node="n1", image="old"}'
+        values: '1x400'
+      - series: 'warewulf_node_image_info{host="hub", instance="hub:9100", node="n2", image="old"}'
+        values: '1x400'
+      - series: 'warewulf_image_updates_pending_since_seconds{host="hub", instance="hub:9100", image="old", kind="security"}'
+        values: '3600x400'
+      - series: 'warewulf_image_updates_pending_since_seconds{host="hub", instance="hub:9100", image="old", kind="all"}'
+        values: '3600x400'
+      - series: 'warewulf_image_updates_pending_since_seconds{host="hub", instance="hub:9100", image="fresh", kind="security"}'
+        values: '0x400'
+      - series: 'warewulf_image_updates_pending_since_seconds{host="hub", instance="hub:9100", image="fresh", kind="all"}'
+        values: '3600x400'
+      - series: 'warewulf_image_updates_pending_packages{host="hub", instance="hub:9100", image="old", kind="all"}'
+        values: '3x400'
+      - series: 'warewulf_image_updates_pending_packages{host="hub", instance="hub:9100", image="old", kind="security"}'
+        values: '1x400'
+      - series: 'warewulf_image_updates_pending_package_info{host="hub", instance="hub:9100", image="old", package="kernel", security="yes"}'
+        values: '1x400'
+      - series: 'warewulf_image_updates_pending_package_info{host="hub", instance="hub:9100", image="old", package="bash", security="no"}'
+        values: '1x400'
+      - series: 'warewulf_image_updates_ok{host="hub", instance="hub:9100", image="old"}'
+        values: '1x400'
+      - series: 'warewulf_image_updates_ok{host="hub", instance="hub:9100", image="lost"}'
+        values: '0x400'
+    promql_expr_test:
+      - expr: count by (alertname, image) (ALERTS{alertname=~"NodeImage(Security|Updates).*", alertstate="firing"})
+        eval_time: 13d
+        exp_samples:
+          - {labels: '{alertname="NodeImageUpdatesUnknown", image="lost"}', value: 1}
+    alert_rule_test:
+      - eval_time: 3d
+        alertname: NodeImageUpdatesUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: hub, instance: "hub:9100", image: lost}
+            exp_annotations:
+              title: "Updates of a node image not known"
+              summary: "Which updates the node image lost lacks has not been known for 2 days"
+              description: "Missing security updates would go unseen."
+              action: "`journalctl -u warewulf-image-updates` on the Warewulf server says why."
+              evidence: "Last known: never."
+      - eval_time: 15d
+        alertname: NodeImageSecurityUpdatesPending
+        exp_alerts:
+          - exp_labels: {severity: warning, class: backlog, host: hub, instance: "hub:9100", image: old, kind: security}
+            exp_annotations:
+              title: "Node image lacks security updates"
+              summary: "The node image old has lacked security updates for over 14 days"
+              description: "Known security holes stay open on every node that boots it."
+              action: "Build it again on the Warewulf server with playbooks/provisioning/warewulf-image.yml. With `-e '{\"os_updates_held_back\": {}}'` it takes the kernel, the driver and Slurm too. Each node takes the new image at its next reboot."
+              evidence: "Pending since 1970-01-01 01:00. Security updates: kernel. Pending packages: all 3, security 1. Nodes that boot it: 2."
+
   # A diskless node booted before its image was built again runs the earlier build: it is
   # behind its image (its fingerprint is not the image's now), no drift, until it boots.
   # A node that reports no fingerprint (down) is not behind.

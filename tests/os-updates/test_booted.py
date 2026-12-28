@@ -48,6 +48,13 @@ class Booted(unittest.TestCase):
         self.assertTrue(render(units, host("image", "community.general.chroot")))
         self.assertFalse(render(units, host("hub")))
 
+    def test_a_running_node_has_the_records_units_alone_like_its_image(self):
+        units = "{{ _os_updates_metrics_units }}"
+        alone = ["publish.service", "components.service"]
+        self.assertEqual(render(units, host("n1")), alone)
+        self.assertEqual(render(units, host("image", "community.general.chroot")), alone)
+        self.assertEqual(render(units, host("hub")), [*alone, "service", "timer"])
+
     def test_the_image_takes_the_security_fixes_and_never_the_held_back_stacks(self):
         task = named(REDHAT, "Upgrade the image's packages with the security fixes")
         image = host("image", "community.general.chroot") | {"deepops_package_bounded": ["bounded"]}

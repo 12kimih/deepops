@@ -288,7 +288,7 @@ upstreams:
         code: ["roles/os_updates/files/os-updates-metrics#--reboothint"]
         verdict: conforms
       - id: after-transaction
-        text: 'post-transaction-actions runs "package_filter:transaction_state:command" lines of the .action files under /etc/dnf/plugins/post-transaction-actions.d/; "any duplicate commands will be removed and each command will only be executed once per transaction", so a filter of every package starts one measurement, and one removal of the copies the transaction left (.rpmnew).'
+        text: 'post-transaction-actions runs "package_filter:transaction_state:command" lines of the .action files under /etc/dnf/plugins/post-transaction-actions.d/; "any duplicate commands will be removed and each command will only be executed once per transaction", so a filter of every package starts one measurement, and one removal of the copies the transaction left (.rpmnew). Not where Warewulf boots the host: its packages change in its image.'
         source: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html
         code: ["roles/os_updates/tasks/redhat.yml#Install dnf's post-transaction actions", "roles/os_updates/tasks/metrics.yml#Measure again after every dnf transaction", "roles/os_updates/tasks/package_copies.yml#Remove the copies after each dnf transaction", tests/os-updates/test_package_copies.py]
         verdict: conforms

@@ -76,11 +76,27 @@ class Triggers(unittest.TestCase):
         # its nodes keep no package metadata: a measurement there could only fail
         boot = UNITS["publish.service"]
         image, host = re.search(
-            r"{% if deepops_image_build \| bool %}(.+?){% else %}(.+?){% endif %}", boot, re.S
+            r"{% if deepops_warewulf_booted \| bool %}(.+?){% else %}(.+?){% endif %}", boot, re.S
         ).groups()
         self.assertEqual(re.findall(r"^ExecStart=(.+)$", image, re.M),
                          ["{{ os_updates_metrics_command }} --components {{ node_exporter_prom_dir }}"])  # fmt: skip
         self.assertNotIn("--components", host)
+
+    def test_a_node_that_runs_its_image_measures_nothing_and_loses_what_measured(self):
+        """2026-12-28: a deploy put the measurement on running nodes, and each asked the
+        repositories for all their metadata at every boot."""
+        booted = "not deepops_warewulf_booted | bool"
+        for name in ("Start the pending-updates metrics timer", "Measure the pending updates now"):
+            self.assertIn(booted, str(task(name)["when"]), name)
+        for name in (HOOK, "Measure again after every dnf transaction"):
+            self.assertIn(booted, task(name)["when"], name)
+        gone = load("roles/os_updates/vars/main.yml")["_os_updates_measuring_files"]
+        # what publishes at each boot: the units, their hooks and the kept series
+        for path in ("/etc/systemd/system/os-updates-metrics.service", "/etc/systemd/system/os-updates-metrics.timer",
+                     "/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action",
+                     "/var/lib/os-updates/os-updates.prom", "{{ node_exporter_prom_dir }}/os-updates.prom"):  # fmt: skip
+            self.assertIn(path, gone)
+        self.assertFalse([p for p in gone if "components" in p or "publish" in p or "units-before" in p])
 
     def test_boot_publishes_then_measures_after_the_network(self):
         boot = UNITS["publish.service"]

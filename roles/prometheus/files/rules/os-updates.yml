@@ -307,6 +307,42 @@ groups:
           action: "Reboot it when its jobs allow, or leave it to the next maintenance."
           # evidence: rows('Nodes behind on this image', 'deepops:node_image_behind:info{image=%q}', '{host}', by='image')
           evidence: "Nodes behind on this image: {{ with printf `(deepops:node_image_behind:info{image=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((deepops:node_image_behind:info{image=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.image $labels.image | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+      # What an image lacks, its nodes lack, and none of them measures it: the image's server
+      # looks at each image once (warewulf_image_updates_*, roles/warewulf), and one alert
+      # names the image. As long as a host may wait (OsSecurityUpdatesPending). Not every
+      # update: a build takes the security fixes alone (os_updates_image_policy).
+      - alert: NodeImageSecurityUpdatesPending
+        expr: |
+          warewulf_image_updates_pending_since_seconds{kind="security"} > 0
+          and time() - warewulf_image_updates_pending_since_seconds{kind="security"} > 14 * 86400
+        keep_firing_for: 15m
+        labels: {severity: warning, class: backlog}
+        annotations:
+          title: "Node image lacks security updates"
+          summary: "The node image {{ $labels.image }} has lacked security updates for over 14 days"
+          description: "Known security holes stay open on every node that boots it."
+          action: >-
+            Build it again on the Warewulf server with
+            playbooks/provisioning/warewulf-image.yml. With `-e
+            '{"os_updates_held_back": {}}'` it takes the kernel, the driver and Slurm too.
+            Each node takes the new image at its next reboot.
+          # evidence: fact('Pending since {value:time}');
+          #   rows('Security updates', 'warewulf_image_updates_pending_package_info{image=%q, security="yes"}', '{package}', by='image');
+          #   rows('Pending packages', 'warewulf_image_updates_pending_packages{image=%q}', '{kind} {value}', by='image');
+          #   rows('Nodes that boot it', 'count by (image) (warewulf_node_image_info{image=%q})', '{value}', by='image')
+          evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Security updates: {{ with printf `warewulf_image_updates_pending_package_info{image=%q, security=\"yes\"}` $labels.image | query }}{{ range $i, $s := sortByLabel \"package\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.package }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `warewulf_image_updates_pending_packages{image=%q}` $labels.image | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Nodes that boot it: {{ with printf `count by (image) (warewulf_node_image_info{image=%q})` $labels.image | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      - alert: NodeImageUpdatesUnknown
+        expr: warewulf_image_updates_ok == 0
+        for: 2d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          title: "Updates of a node image not known"
+          summary: "Which updates the node image {{ $labels.image }} lacks has not been known for 2 days"
+          description: "Missing security updates would go unseen."
+          action: "`journalctl -u warewulf-image-updates` on the Warewulf server says why."
+          # evidence: rows('Last known', 'warewulf_image_updates_timestamp_seconds{image=%q}', '{value:time}', by='image', none='never')
+          evidence: "Last known: {{ with printf `warewulf_image_updates_timestamp_seconds{image=%q}` $labels.image | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}never{{ end }}."
       # Hosts drift apart between maintenance windows: an update one node took and
       # another held back, a package or kernel changed by hand, a component's playbook
       # run on some of its hosts only. Unattended upgrades land on each node at its own

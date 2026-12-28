@@ -27,6 +27,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst, title: "Images (OCI registry import, modifying images, building, excludes)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.3/internal/pkg/image/imprt.go, title: "wwctl image import (source; the same in v4.7.2)", read: 2026-12-27}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.3/internal/pkg/util/util.go, title: "BuildFsImage (source)", read: 2026-12-27}
+      - {url: https://github.com/torvalds/linux/blob/v5.14/Documentation/filesystems/overlayfs.rst, title: "Overlay Filesystem, Linux 5.14 (Rocky Linux 9's; Upper and Lower, Changes to underlying filesystems; the same parts at 6.12, Rocky Linux 10's)", read: 2026-12-28}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/syncuser.rst, title: Syncuser, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst, title: "Overlays (structure, system and runtime, site and distribution overlays, permissions)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst, title: Overlay templates, read: 2026-12-10}
@@ -254,6 +255,11 @@ upstreams:
         text: 'An imported image "remains mutable, and can be modified on the Warewulf server" with `wwctl image shell` or exec, which mount /dev, /sys, /proc and /run and warewulf.conf''s image mounts in it, run /etc/warewulf/image_exit.sh at the end and build the image. The image play enters it the same way through a chroot connection and ends the same way.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
         code: [roles/warewulf/tasks/image_open.yml, roles/warewulf/tasks/image_close.yml, roles/warewulf/defaults/main.yml#warewulf_image_mounts, playbooks/provisioning/warewulf-image.yml]
+        verdict: conforms
+      - id: image-updates
+        text: 'What an image lacks is asked of its own dnf on an overlay: "When a name exists in both filesystems, the object in the ''upper'' filesystem is visible", the upper one takes every write and "must support the creation of trusted.* and/or user.* extended attributes" (a tmpfs does), "The lower filesystem does not need to be writable" and "can even be another overlayfs". "If the underlying filesystem is changed, the behavior of the overlay is undefined": a look during which a build opened the image counts for nothing.'
+        source: https://github.com/torvalds/linux/blob/v5.14/Documentation/filesystems/overlayfs.rst
+        code: [roles/warewulf/files/warewulf-image-metrics#enter, roles/warewulf/files/warewulf-image-metrics#looks, roles/warewulf/tasks/services.yml, tests/warewulf/test_image_metrics.py]
         verdict: conforms
       - id: tls
         text: '"TLS can be enabled by setting tls: true"; "The kernel and system image are always transferred unencrypted." Off by default; the role does not turn it on.'

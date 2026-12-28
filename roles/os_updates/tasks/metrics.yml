@@ -2,10 +2,12 @@
 # The pending updates and the component record as node_exporter metrics, the same on
 # every family (files/os-updates-metrics measures with the host's own package manager).
 #
-# A node image gets the record's units alone, published at each boot with its packages'
-# fingerprint (which build of the image a node runs): its packages are those its build
-# installed and change at the next build, never on a node, and its nodes
-# keep no package metadata to plan an upgrade from (tasks/main.yml masks the refresh).
+# A host Warewulf boots gets the record's units alone, in its image and running alike
+# (deepops_warewulf_booted), published at each boot with its packages' fingerprint (which
+# build of the image it runs): its packages are those the build installed and change at the
+# next build, never on a node. What the image lacks is measured once, on the server
+# (roles/warewulf, warewulf_image_updates_*); each node asked the repositories for all their
+# metadata at every boot, and a deploy hung on it for more than six minutes (2026-12-28).
 - name: Publish pending updates as metrics
   when: os_updates_metrics | bool
   block:
@@ -65,7 +67,7 @@
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             Environment=OS_UPDATES_SHARED_FSTYPES={{ 'network' | fstype_patterns | join('|') }}
-            {% if deepops_image_build | bool %}
+            {% if deepops_warewulf_booted | bool %}
             ExecStart={{ os_updates_metrics_command }} --components {{ node_exporter_prom_dir }}
             {% else %}
             ExecStart={{ os_updates_metrics_command }} --publish {{ node_exporter_prom_dir }}
@@ -121,7 +123,7 @@
         validate: apt-config -c %s dump
       when:
         - ansible_facts.os_family == "Debian"
-        - not deepops_image_build | bool
+        - not deepops_warewulf_booted | bool
 
     # The same on the RHEL family, by dnf's post-transaction-actions plugin (tasks/redhat.yml
     # installs it). check-update itself refreshes metadata past its age, so a refresh needs no
@@ -137,20 +139,48 @@
         mode: "0644"
       when:
         - ansible_facts.os_family == "RedHat"
-        - not deepops_image_build | bool
+        - not deepops_warewulf_booted | bool
 
     - name: Enable the pending-updates metrics timer and boot republish
       systemd_unit:
         name: "{{ item }}"
         enabled: true
         daemon_reload: due
-      loop: "{{ ['os-updates-metrics.publish.service'] + ([] if deepops_image_build | bool else ['os-updates-metrics.timer']) }}"
+      loop: "{{ ['os-updates-metrics.publish.service'] + ([] if deepops_warewulf_booted | bool else ['os-updates-metrics.timer']) }}"
 
     - name: Start the pending-updates metrics timer
       systemd_unit:
         name: os-updates-metrics.timer
         state: started
-      when: not deepops_image_build | bool
+      when: not deepops_warewulf_booted | bool
+
+# A node a deploy reached before it was known to boot an image measured as any host does: it
+# stops, and what it kept goes, or each boot and each deploy would publish that again.
+- name: Stop measuring on a node that runs its image
+  when:
+    - os_updates_metrics | bool
+    - deepops_warewulf_booted | bool
+    - not deepops_image_build | bool
+  block:
+    - name: Look for the units that measure
+      ansible.builtin.stat:
+        path: /etc/systemd/system/os-updates-metrics.timer
+        get_checksum: false
+      register: os_updates_metrics_measuring
+
+    - name: Stop them, a measurement under way too
+      systemd_unit:
+        name: "{{ item }}"
+        enabled: "{{ false if item is search('timer$') else omit }}"
+        state: stopped
+      loop: [os-updates-metrics.timer, os-updates-metrics.service]
+      when: os_updates_metrics_measuring.stat.exists
+
+    - name: Remove what measured and what it kept
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ _os_updates_measuring_files }}"
 
 # Now, not at the timer's next run (a day off): what the command or the units this run
 # changed measure shows with this deploy, on the RHEL family once its dnf has the
@@ -163,7 +193,7 @@
     tasks_from: refresh
   vars:
     textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
-  when: os_updates_metrics | bool
+  when: os_updates_metrics | bool and not deepops_warewulf_booted | bool
 
 - name: Remove the pending-updates metrics when they are off
   when: not os_updates_metrics | bool

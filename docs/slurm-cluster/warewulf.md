@@ -321,6 +321,16 @@ fingerprint is not its image's is behind it (`deepops:node_image_behind:info`): 
 versions being the earlier build's. Reboot it when its jobs allow, or at the maintenance
 window; a package changed on a node by hand shows the same way and goes at the same boot.
 
+What an image lacks, all its nodes lack, so the server measures it once for each image
+(`warewulf-image-updates`, daily and after every image build) and no node asks a repository:
+`warewulf_image_updates_pending_packages{image, kind}` (kind `all` or `security`), each
+package by name, and since when. The image's own dnf answers, on an overlay in memory over
+the image's root, so nothing is written into the image. `NodeImageSecurityUpdatesPending`
+names an image that has lacked a security update for over 14 days. A build takes the security
+fixes but the stacks held back (`os_updates_held_back`: the kernel, the driver, Slurm); to
+take those too, add `-e '{"os_updates_held_back": {}}'` to the build's command above. When to
+build stays yours to choose: each node takes the new image at its next reboot.
+
 ## Migrating from Warewulf 3
 
 Warewulf publishes no guide from Warewulf 3 to 4; what follows is derived from the two

@@ -1,6 +1,6 @@
 """roles/os_updates starts package-copies after every run of the host's package manager, on
-each family by that manager's own hook, and never in a node image of the RHEL family, whose
-nodes run no dnf."""
+each family by that manager's own hook, and never where Warewulf boots the host: its
+packages change in its image."""
 
 import re
 import sys
@@ -38,7 +38,7 @@ class Hooks(unittest.TestCase):
         lines = [x for x in hook["content"].splitlines() if not x.startswith("#")]
         self.assertEqual(lines, [f"*:any:{START}"])
 
-    def test_the_rhel_family_has_the_plugin_before_the_hook_and_neither_in_an_image(self):
+    def test_the_rhel_family_has_the_plugin_before_the_hook_and_neither_where_an_image_is_booted(self):
         tasks = load("roles/os_updates/tasks/redhat.yml")
         names = [t["name"] for t in tasks]
         plugin, clean = (
@@ -47,7 +47,7 @@ class Hooks(unittest.TestCase):
         )
         self.assertLess(plugin, clean)
         for at in (plugin, clean):
-            self.assertEqual(tasks[at]["when"], "not deepops_image_build | bool")
+            self.assertEqual(tasks[at]["when"], "not deepops_warewulf_booted | bool")
 
 
 if __name__ == "__main__":

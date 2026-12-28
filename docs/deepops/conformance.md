@@ -405,7 +405,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 5 requirements |  |
 | tigervnc | tigervnc-server (Rocky Linux package) | `rocky-9` | 3 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 43 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 44 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 4 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 | web_gateway | nginx | `1.30` | 8 requirements |  |

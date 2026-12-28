@@ -98,6 +98,9 @@ groups:
       - record: deepops:textfile_producer:info
         expr: vector(1)
         labels: {name: warewulf-image-metrics.service, textfile: warewulf-images.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: warewulf-image-updates.service, textfile: warewulf-image-updates.prom, one_host: "no"}
       # How old a file may grow, of the programs whose series hold no time of their own that an
       # alert reads: some of their runs missed, never one alone.
       - record: deepops:textfile_producer:max_age_seconds
@@ -121,6 +124,9 @@ groups:
       - record: deepops:textfile_producer:max_age_seconds
         expr: vector(259200)
         labels: {textfile: tls-expiry.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(259200)
+        labels: {textfile: warewulf-image-updates.prom, one_host: "no"}
       - record: deepops:textfile_producer:max_age_seconds
         expr: vector(21600)
         labels: {textfile: warewulf-images.prom, one_host: "no"}

@@ -4,6 +4,7 @@ fingerprint and what the image was deployed from, as node_exporter textfile metr
 (roles/warewulf).
 
     warewulf-image-metrics TEXTFILE METRICS_COMMAND CHROOT_DIR RECORD
+    warewulf-image-metrics --updates CONFIG
 
   warewulf_node_image_info{node, image} 1         the image each node boots (wwctl)
   warewulf_image_packages_info{image, digest} 1   the packages of each image a node
@@ -28,17 +29,50 @@ checkouts gives a node that reboots older code and config: NodeImageBehind. An i
 mounted under its root: roles/warewulf image_open) or not whole (changing) keeps the series it had: a build
 changes it step by step, and its nodes are behind only once it is built; one first seen
 open has none yet. An image's root is CHROOT_DIR/<image>/rootfs (Warewulf's Images).
+
+--updates: what each image a node boots lacks, a textfile of its own (CONFIG, JSON: CONFIG_KEYS):
+
+  warewulf_image_updates_pending_packages{image, kind}       the packages a full upgrade of the
+                                                             image would change, kind all or security
+  warewulf_image_updates_pending_package_info{image, package, security} 1  each of them by name
+  warewulf_image_updates_pending_since_seconds{image, kind}  when the one pending longest was
+                                                             first seen so (0: none)
+  warewulf_image_updates_ok{image} 0 or 1                    whether the last look could tell
+  warewulf_image_updates_timestamp_seconds{image}            the last look that could
+
+One look for an image, not one for each node that boots it. It is the image's own dnf that
+answers, from the image's own repositories (METRICS_COMMAND --lacks, so a kernel in it is judged
+as on a host), and nothing it does reaches the image: it runs in a mount namespace of its own, on
+an overlay whose lower layer is the image's root and whose upper one, where every write goes, is
+memory gone with the look. dnf's cache is the one the image's builds have on the server. An image
+that is changing, or could not be asked, keeps what was known of it.
 Python 3.9 or newer, standard library only.
 """
 
+import collections
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TIMEOUT = 300
+# One look: a repository's whole metadata over a slow line, where a build left no cache.
+LOOK_TIMEOUT = 1500
+CONFIG_KEYS = {
+    "textfile", "state", "metrics_command", "chroot_dir",
+    "cache_dir",  # each image's dnf cache, by the image's name
+    "mounts",  # what an image's repositories need there: {fstype, src, dest, opts}, as a build has them
+}  # fmt: skip
+KINDS = ("all", "security")
+Look = collections.namedtuple("Look", "ok at since")  # since: {kind: {package: first seen}}
+# The capabilities a role in an image goes without (files/image-chroot), for the same reason: the
+# kernel is the server's.
+WITHOUT = "-net_admin,-sys_module,-sys_time,-sys_boot"
+UPDATES = "warewulf_image_updates"
 IMAGE = "warewulf_image_packages_info"
 NODE = "warewulf_node_image_info"
 SOURCE = "warewulf_image_component_source_info"
@@ -205,8 +239,145 @@ def write(path, text):
         raise
 
 
+def enter(root, work, cfg):
+    """In a mount namespace of its own (look): the image at ROOT under an overlay in WORK, what CFG
+    mounts there, and the question asked in it."""
+
+    def mount(*args):
+        subprocess.run(["mount", *args], check=True, timeout=TIMEOUT)
+
+    mount("-t", "tmpfs", "-o", "mode=0700", "tmpfs", work)
+    upper, scratch, top = (os.path.join(work, d) for d in ("upper", "work", "root"))
+    for d in (upper, scratch, top):
+        os.mkdir(d)
+    # A colon separates lower layers; Warewulf allows one in an image's name.
+    lower = root.replace("\\", "\\\\").replace(":", "\\:")
+    mount("-t", "overlay", "-o", f"lowerdir={lower},upperdir={upper},workdir={scratch}", "overlay", top)
+    for m in cfg["mounts"]:
+        # The Slurm repository before the first build made it: dnf says what it cannot reach.
+        if m["fstype"] == "none" and not os.path.exists(m["src"]):
+            continue
+        at = top + m["dest"]
+        if not os.path.lexists(at):
+            os.makedirs(os.path.dirname(at) if os.path.isfile(m["src"]) else at, exist_ok=True)
+            if os.path.isfile(m["src"]):
+                open(at, "w").close()
+        options = ["-o", m["opts"]] if m.get("opts") else []
+        mount(*([] if m["fstype"] == "none" else ["-t", m["fstype"]]), *options, m["src"], at)
+    command = "/tmp/os-updates-metrics"
+    shutil.copyfile(cfg["metrics_command"], top + command)
+    os.execvp(
+        "setpriv", ["setpriv", f"--bounding-set={WITHOUT}", "chroot", top, "/bin/sh", command, "--lacks"]
+    )
+
+
+def look(image, cfg):
+    """{kind: packages} the IMAGE lacks; an error where it could not be asked."""
+    root = os.path.join(cfg["chroot_dir"], image, "rootfs")
+    cache = os.path.join(cfg["cache_dir"], image)
+    os.makedirs(cache, exist_ok=True)
+    mounts = [*cfg["mounts"], {"fstype": "none", "src": cache, "dest": "/var/cache/dnf", "opts": "bind"}]
+    with tempfile.TemporaryDirectory(prefix="warewulf-image-updates-") as work:
+        # What is mounted in the namespace ends with it, and so does whatever still runs there.
+        argv = ["unshare", "--mount", "--propagation", "private", "--pid", "--fork", "--kill-child",
+                sys.executable, "-I", os.path.abspath(__file__), "--enter", root, work,
+                json.dumps({**cfg, "mounts": mounts})]  # fmt: skip
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=LOOK_TIMEOUT)  # fmt: skip
+    if done.returncode:
+        raise RuntimeError(done.stderr.strip()[-500:] or f"exit status {done.returncode}")
+    found = {kind: set() for kind in KINDS}
+    for line in done.stdout.splitlines():
+        kind, _, package = line.partition(" ")
+        if kind not in found or not package:
+            raise RuntimeError(f"{cfg['metrics_command']} --lacks said {line!r}")
+        found[kind].add(package.rsplit(".", 1)[0])
+    return found
+
+
+def looks(images, cfg, before, now):
+    """({image: Look}, [what went wrong]) of IMAGES. A package keeps when it was first seen, as on
+    a host; what BEFORE knew of an image stands where it cannot be asked now."""
+    out, wrong = {}, []
+    for image in sorted(images):
+        known = before.get(image)
+        root = os.path.join(cfg["chroot_dir"], image, "rootfs")
+        # Asked again after the look: an overlay whose lower layer changes under it answers anything
+        # (overlayfs.rst, Changes to underlying filesystems), so a build begun meanwhile voids it.
+        found = error = None
+        if not changing(root):
+            try:
+                found = look(image, cfg)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+                error = e
+        if changing(root):
+            if known:
+                out[image] = known
+            continue
+        if error:
+            wrong.append(f"{image}: {error}")
+            out[image] = known._replace(ok=False) if known else Look(False, 0, {k: {} for k in KINDS})
+            continue
+        since = {
+            k: {p: (known.since[k].get(p, now) if known else now) for p in sorted(found[k])} for k in KINDS
+        }
+        out[image] = Look(True, now, since)
+    return out, wrong
+
+
+def render_updates(found):
+    def metric(name, text, rows):
+        return [f"# HELP {UPDATES}_{name} {text}", f"# TYPE {UPDATES}_{name} gauge", *rows]
+
+    known = {image: x for image, x in sorted(found.items()) if x.at}
+    lines = [
+        *metric("pending_packages", "Packages a full upgrade of an image nodes boot would change.",
+                (f'{UPDATES}_pending_packages{{image="{label(i)}",kind="{k}"}} {len(x.since[k])}'
+                 for i, x in known.items() for k in KINDS)),
+        *metric("pending_package_info", "A package a full upgrade of an image would change (value always 1).",
+                (f'{UPDATES}_pending_package_info{{image="{label(i)}",package="{label(p)}",security="{fix}"}} 1'
+                 for i, x in known.items() for p in x.since["all"]
+                 for fix in ["yes" if p in x.since["security"] else "no"])),
+        *metric("pending_since_seconds", "When the update an image lacks longest was first seen (0 = none).",
+                (f'{UPDATES}_pending_since_seconds{{image="{label(i)}",kind="{k}"}} {min(x.since[k].values(), default=0)}'
+                 for i, x in known.items() for k in KINDS)),
+        *metric("ok", "Whether the last look at an image could tell what it lacks.",
+                (f'{UPDATES}_ok{{image="{label(i)}"}} {int(x.ok)}' for i, x in sorted(found.items()))),
+        *metric("timestamp_seconds", "When what an image lacks was last measured.",
+                (f'{UPDATES}_timestamp_seconds{{image="{label(i)}"}} {x.at}' for i, x in known.items())),
+    ]  # fmt: skip
+    return "\n".join(lines) + "\n"
+
+
+def updates(path):
+    with open(path) as f:
+        cfg = json.load(f)
+    if set(cfg) != CONFIG_KEYS:
+        raise RuntimeError(f"{path}: not the keys {', '.join(sorted(CONFIG_KEYS))}")
+    try:
+        with open(cfg["state"]) as f:
+            before = {image: Look(**x) for image, x in json.load(f).items()}
+    except FileNotFoundError:
+        before = {}
+    images = set(node_images(wwctl("node", "list", "--json"), wwctl("profile", "list", "--json")).values())
+    found, wrong = looks(images, cfg, before, int(time.time()))
+    write(cfg["state"], json.dumps({image: x._asdict() for image, x in found.items()}))
+    write(cfg["textfile"], render_updates(found))
+    if wrong:
+        raise RuntimeError("; ".join(wrong))
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--enter"]:
+        enter(argv[1], argv[2], json.loads(argv[3]))
+    if argv[:1] == ["--updates"] and len(argv) == 2:
+        try:
+            updates(argv[1])
+        except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as e:
+            print(f"warewulf-image-metrics --updates: {e}", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) != 4:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2

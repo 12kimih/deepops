@@ -157,9 +157,30 @@
     state: started
     daemon_reload: due
 
+# What each image lacks, asked once a day and after each run here, so after each build too:
+# one look at the image stands for every node that boots it.
+- name: Say what the look at the images' updates needs
+  ansible.builtin.copy:
+    content: "{{ _warewulf_image_updates | to_nice_json }}\n"
+    dest: "{{ _warewulf_image_updates_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: os_updates_metrics_here | bool
+
+- name: Look at the images' updates daily, or not without the program that tells
+  systemd_unit:
+    name: warewulf-image-updates.timer
+    enabled: "{{ os_updates_metrics_here | bool }}"
+    state: "{{ 'started' if os_updates_metrics_here | bool else 'stopped' }}"
+    daemon_reload: due
+
 - name: Publish the image metrics now
   ansible.builtin.include_role:
     name: textfile_keep
     tasks_from: refresh
   vars:
-    textfile_keep_producers: [{name: warewulf-image-metrics.service, textfile: "{{ _warewulf_image_metrics_textfile | basename }}"}]
+    textfile_keep_producers: >-
+      {{ [{'name': 'warewulf-image-metrics.service', 'textfile': _warewulf_image_metrics_textfile | basename}]
+         + ([{'name': 'warewulf-image-updates.service', 'textfile': _warewulf_image_updates.textfile | basename}]
+            if os_updates_metrics_here | bool else []) }}

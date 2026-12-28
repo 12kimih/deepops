@@ -12,6 +12,10 @@
 #   os-updates-metrics --digest [<root>]            the installed packages' fingerprint
 #   os-updates-metrics --sources <record> <node>    what a component record says NODE was
 #                                                   deployed from, "component digest" lines
+#   os-updates-metrics --lacks                      the packages a full upgrade of the system it
+#                                                   runs in would change, "all NAME" and
+#                                                   "security NAME" lines; nothing kept or
+#                                                   published (roles/warewulf, in a node image)
 #
 # The component record's series and the fingerprint are a file of their own
 # (os-updates-components.prom):
@@ -75,6 +79,7 @@ fi
 
 mode=measure
 case "${1:-}" in
+    --lacks) mode=lacks; set -- "$state" ;;
     --publish) mode=publish; shift ;;
     --components) mode=components; shift ;;
 esac
@@ -321,6 +326,17 @@ measure_dnf() {
         plan_ok=0; all=; security=; unattended=
     fi
 }
+if [ "$mode" = lacks ]; then
+    # With -y, as a repository whose metadata is signed asks for its key the first time.
+    [ "$family" = dnf ] || { echo "os-updates-metrics --lacks: no apt here" >&2; exit 1; }
+    if all=$(pending_dnf -y) && security=$(pending_dnf -y --security); then
+        printf '%s\n' "$all" | sed -n 's/^./all &/p'
+        printf '%s\n' "$security" | sed -n 's/^./security &/p'
+        exit 0
+    fi
+    LC_ALL=C dnf -q -y check-update 2>&1 >/dev/null | tail -n 5 >&2
+    exit 1
+fi
 measure_$family
 count() { printf '%s\n' "$1" | grep -c . || true; }
 # Each kind's clock is when the package of it pending longest was first seen pending:
