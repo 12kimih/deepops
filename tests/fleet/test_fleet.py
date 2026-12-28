@@ -13,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 from repo_scan import ansible_files, tracked  # noqa: E402
 
 # A role's name as roles/ spells them: fail2ban, nvidia-k8s-gpu-device-plugin.
@@ -133,6 +134,20 @@ class FleetDrift(unittest.TestCase):
         )
         self.assertEqual(drift, ["setting of M1: fan mode: full on a; unread, no ipmitool on b"])
 
+    def test_a_component_the_twins_have_is_missing_on_the_new_one(self):
+        """The BMC playbook, run by hand, had never run on a new node (2026-12-28)."""
+        alike = {"model": "M1"}
+        drift = fleet.fleet_drift(
+            {
+                "a": {**state(), **alike, "components": ["bmc", "docker"]},
+                "b": {**state(), **alike, "components": ["bmc", "docker"]},
+                "c": {**state(), **alike, "components": ["docker", "nfs"]},
+                "d": {**state(), "model": "M2", "components": []},
+                "e": {**state(), **alike, "components": ["bmc", "docker", "nfs"]},
+            }
+        )
+        self.assertEqual(drift, ["component bmc of M1: on a,b,e, not on c"])
+
     def test_the_script_s_lines_are_what_the_filter_reads(self):
         """With stand-ins for what asks a machine: a check never does (tests/lib/host_guard.py)."""
         cards = "GPU X, Disabled, Enabled, 450.00 W, Enabled\\nGPU X, Disabled, Enabled, 300.00 W, Enabled\\n"
@@ -144,7 +159,7 @@ class FleetDrift(unittest.TestCase):
                 program.chmod(0o755)
             done = subprocess.run(
                 ["sh", str(ROOT / "roles/maintenance/files/hardware-settings.sh")],
-                env={"PATH": f"{directory}:/usr/bin:/bin"},
+                env={"PATH": f"{directory}:{host_guard.path('/usr/bin:/bin')}"},
                 capture_output=True, text=True, timeout=bounds.CHILD, check=True,
             )  # fmt: skip
         read = fleet.fleet_hardware(done.stdout.splitlines())

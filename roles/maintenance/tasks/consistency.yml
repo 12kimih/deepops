@@ -1,7 +1,7 @@
 ---
 # Hosts that should be identical: the same running kernel, the same version of every
 # package two or more of them have, the same maintenance_consistency_sysctls, the same
-# firmware and card settings on machines of one model, and each
+# firmware and card settings and the same components deployed on machines of one model, and each
 # running what it has installed (no pending reboot, the NVIDIA module loaded at its
 # installed version), and no two sharing /etc/machine-id. Run on
 # all the hosts at once (no serial); the comparison runs once, over every host in the
@@ -26,11 +26,11 @@
   changed_when: false
   check_mode: false
 
-# Five lines: the loaded NVIDIA module, the version and the license of the one the running
+# Six lines: the loaded NVIDIA module, the version and the license of the one the running
 # kernel would load next ("" where none; plugins/filter/nvidia.py makes each
 # "<version> <open|proprietary>"), the pending reboot (the packages that asked for it, "yes" when they
 # are not listed, "" when none; reboot_request.yml and dnf's upgrade write the marker),
-# the machine ID.
+# the machine ID, the machine's model.
 - name: Read whether this host runs what it has installed
   ansible.builtin.shell:
     cmd: |
@@ -44,6 +44,7 @@
         echo
       fi
       cat /etc/machine-id 2>/dev/null || echo
+      cat /sys/class/dmi/id/product_name 2>/dev/null || echo
   register: maintenance_running
   changed_when: false
   check_mode: false
@@ -55,6 +56,13 @@
   changed_when: false
   check_mode: false
 
+- name: Read which components were deployed here
+  ansible.builtin.slurp:
+    src: "{{ deepops_component_record }}"
+  register: maintenance_components
+  failed_when: false  # none on a host deepops never deployed to
+  check_mode: false
+
 - name: Record this host's state
   ansible.builtin.set_fact:
     maintenance_fleet_state:
@@ -62,6 +70,10 @@
       packages: "{{ maintenance_packages.packages | fleet_package_versions }}"
       sysctl: "{{ dict(maintenance_consistency_sysctls.keys() | list | zip(maintenance_sysctl.stdout_lines | default([]))) }}"
       hardware: "{{ maintenance_hardware.stdout_lines | default([]) | fleet_hardware }}"
+      model: "{{ maintenance_running.stdout_lines[5] | default('') | trim }}"
+      components: >-
+        {{ ((maintenance_components.content | default('') | b64decode | default('{}', true) | from_json).components | default({}))
+           | dict2items | selectattr('value.state', 'equalto', 'present') | map(attribute='key') | sort }}
       nvidia_loaded: "{{ maintenance_running.stdout_lines[0] | default('') | nvidia_module_loaded }}"
       nvidia_on_disk: >-
         {{ maintenance_running.stdout_lines[1] | default('')
@@ -83,6 +95,7 @@
       {{ _drift | length }} differences between {{ _hosts | join(', ') }}:
       {{ _drift[:60] | join(_nl) }}{{ _nl ~ '...' if _drift | length > 60 else '' }}
       Bring them level with playbooks/utilities/apt-upgrade.yml{% for kind, owners in [('sysctl', maintenance_consistency_sysctls), ('package', maintenance_consistency_packages)] %}{% for name, playbook in owners.items() if (kind ~ ' ' ~ name ~ ':') in _drift | join(_nl) %}, {{ kind }} {{ name }} with {{ playbook }}{% endfor %}{% endfor %};
+      a component with its playbook (roles/deploy_defaults/vars/main.yml);
       a pending reboot or a stale NVIDIA module goes with playbooks/utilities/reboot.yml;
       a fan mode (bmc_fan_mode) with playbooks/utilities/bmc.yml, another setting of a machine
       in its firmware setup, a GPU's with nvidia-ecc.yml and nvidia-power-limit.yml of

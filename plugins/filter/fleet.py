@@ -5,6 +5,7 @@
                                                     "packages": {name: version},
                                                     "sysctl": {name: value},
                                                     "hardware": {"<model>: <setting>": value},
+                                                    "model": str, "components": [name],
                                                     "nvidia_loaded": str,
                                                     "nvidia_on_disk": str,
                                                     "reboot_pending": str,
@@ -20,6 +21,10 @@ counts only where it is installed on two or more hosts: a package only one host 
 The settings of a machine's firmware and cards (roles/maintenance's hardware-settings.sh:
 threads per core, NUMA nodes, IOMMU, fan mode, the GPUs' ECC and power limit) are compared
 the same way, each between the hosts that have that model.
+
+A component deployed on most machines of a model and not on another of them is
+missing there: a playbook run by hand (the BMC's) is behind nowhere it never ran, so
+deploy.py says nothing of it. One the fewer have is their role in the cluster.
 
 Equal package versions do not mean equal running code: a host also drifts when it
 runs other than what it has installed, a pending reboot (reboot_pending: the
@@ -74,6 +79,19 @@ def _spread(values):
     )
 
 
+def _missing(states):
+    """The components most machines of a model have and another of them has not."""
+    lines = []
+    for model in sorted({s.get("model") for s in states.values() if s.get("model")}):
+        alike = {h: s.get("components", []) for h, s in states.items() if s.get("model") == model}
+        for name in sorted({n for names in alike.values() for n in names}):
+            on = [h for h, names in alike.items() if name in names]
+            without = [h for h in alike if h not in on]
+            if len(on) > len(without) > 0:
+                lines.append(f"component {name} of {model}: on {','.join(on)}, not on {','.join(without)}")
+    return lines
+
+
 def fleet_drift(states):
     lines = []
     spread = _spread({h: s.get("kernel", "?") for h, s in states.items()})
@@ -93,6 +111,7 @@ def fleet_drift(states):
             spread = _spread(held[name])
             if spread:
                 lines.append(f"{label} {name}: {spread}")
+    lines += _missing(states)
     by_id = {}
     for host, state in states.items():
         if state.get("machine_id"):
