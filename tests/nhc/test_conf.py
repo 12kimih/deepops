@@ -332,5 +332,16 @@ class Sysconfig(unittest.TestCase):
         self.assertEqual(int(self.render(nhc_nvidia_smi_timeout=5)["TIMEOUT"]), 2 * 2 * 5 + 15)
 
 
+class FirstDeploy(unittest.TestCase):
+    def test_the_filesystems_it_checks_are_mounted_before_it_is_written(self):
+        """nhc.conf names the mount point each path is on as the deploy finds it: written
+        before job-scratch.yml mounts the job directories' own, a first deploy checked /
+        for them, and only the next one the filesystem (2026-12-28)."""
+        order = [p["import_playbook"] for p in yaml.safe_load((ROOT / "playbooks/slurm-cluster.yml").read_text())
+                 if p.get("vars", {}).get("deepops_phase") == "install"]  # fmt: skip
+        self.assertLess(order.index("slurm-cluster/job-scratch.yml"), order.index("slurm-cluster/nhc.yml"))
+        self.assertLess(order.index("slurm-cluster/nhc.yml"), order.index("slurm-cluster/slurm.yml"))
+
+
 if __name__ == "__main__":
     unittest.main()

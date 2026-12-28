@@ -179,17 +179,19 @@
   vars:
     deepops_phase: install
 
-- name: Install Node Health Check
-  import_playbook: slurm-cluster/nhc.yml
-  vars:
-    deepops_phase: install
-
 - name: Put the job directories on their own filesystem
   import_playbook: slurm-cluster/job-scratch.yml
   vars:
     deepops_phase: install
   tags:
     - job-scratch
+
+# After the filesystems it checks are mounted (nhc_check_free_paths): it names the mount point
+# each path is on, and a first deploy named / for the job directories.
+- name: Install Node Health Check
+  import_playbook: slurm-cluster/nhc.yml
+  vars:
+    deepops_phase: install
 
 # Before Slurm: slurm.conf names its command (MailProg), which the controller requires.
 - name: Send Slurm job notices as Slack DMs
