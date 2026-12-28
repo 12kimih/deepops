@@ -143,7 +143,7 @@ _nvidia_driver_kernel_packages:
 nvidia_driver_kernel_packages: "{{ _nvidia_driver_kernel_packages[ansible_facts.os_family] }}"
 nvidia_driver_kernel_refusal: >-
   a new kernel comes on every node at once, in the maintenance upgrade
-  (playbooks/utilities/apt-upgrade.yml), which brings the driver's modules for it; run
+  (playbooks/utilities/package-upgrade.yml), which brings the driver's modules for it; run
   that, then this playbook
 
 # Rocky Linux (tasks/redhat.yml), as the Driver Installation Guide's Rocky Linux section

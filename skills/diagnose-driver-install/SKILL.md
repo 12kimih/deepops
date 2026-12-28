@@ -62,7 +62,7 @@ lsmod | grep nvidia
   module. Check it matches the running kernel
   (`dpkg -l 'linux-modules-nvidia-*' | grep "$(uname -r)"`); a missing one
   means a kernel the driver's modules do not cover yet: kernels change only
-  in `playbooks/utilities/apt-upgrade.yml`, which brings their modules.
+  in `playbooks/utilities/package-upgrade.yml`, which brings their modules.
 - With `nvidia_repo` (and on Rocky Linux), DKMS builds the module: an error for
   the running kernel → usually missing headers (`linux-headers-$(uname -r)`;
   on Rocky `kernel-devel-matched-$(uname -r)`, which the role installs) or a

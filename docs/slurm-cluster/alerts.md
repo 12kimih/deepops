@@ -1994,7 +1994,7 @@ Why: The rule of a jobs-only host is written (node_user_policy_jobs_only) but no
 
 Effect: Known security holes stay open there.
 
-To do: Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}`.
+To do: Run `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist={host}`.
 
 Evidence: Pending packages.
 
@@ -2018,7 +2018,7 @@ Why: What unattended upgrades installs itself (security fixes and what a role gi
 
 Effect: It runs older software than the other hosts. The monthly update did not reach it.
 
-To do: Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}`, on other than compute nodes in a maintenance.
+To do: Run `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist={host}`, on other than compute nodes in a maintenance.
 
 Evidence: Allowed, Pending packages, Slurm state.
 
@@ -2042,7 +2042,7 @@ Why: An update is on the disk and a service still runs what it replaced: needres
 
 Effect: It runs older software than it should.
 
-To do: Plan a maintenance and run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}` in it.
+To do: Plan a maintenance and run `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist={host}` in it.
 
 Evidence: Pending packages, Pending since, Threshold, Slurm state.
 
@@ -2054,7 +2054,7 @@ Why: Many updates pending, however long: the age clocks above start when the met
 
 Effect: An update it installed has no effect until then.
 
-To do: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}` drains the node, reboots it and puts it back.
+To do: `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist={host}` drains the node, reboots it and puts it back.
 
 Evidence: Running kernel, Host up for, Slurm state.
 

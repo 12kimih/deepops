@@ -455,7 +455,7 @@ def held_refusal(changed):
         "msg": (
             f"the install would upgrade or remove {', '.join(changed)}, which unattended upgrades "
             "hold back (os_updates_held_back) and no role of this task owns: their own restart "
-            "would run now. Upgrade them in a maintenance window (playbooks/utilities/apt-upgrade.yml), "
+            "would run now. Upgrade them in a maintenance window (playbooks/utilities/package-upgrade.yml), "
             "or install this from the role that owns them."
         ),
         "repo_package_held": changed,

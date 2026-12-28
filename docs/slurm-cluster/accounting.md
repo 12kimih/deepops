@@ -318,7 +318,7 @@ the way MariaDB's guide takes one: from each long-term series to the next, a hos
 while the others serve, the one that holds the one-host services last
 (`mariadb-galera-step.yml`, once per series, up to three in a run). Each host is waited for
 until it is in step again before the next stops. A maintenance upgrade
-(`playbooks/utilities/apt-upgrade.yml`) takes the same steps when it upgrades MariaDB.
+(`playbooks/utilities/package-upgrade.yml`) takes the same steps when it upgrades MariaDB.
 
 `-e mariadb_galera_together=true` takes them all at once instead
 (`mariadb-galera-together.yml`): every server is backed up, they stop one after another, the packages are

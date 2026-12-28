@@ -525,7 +525,7 @@
       breaks the private directories of jobs running across it (namespace.yaml(5)).
       Nodes not drained or still running jobs: {{ _busy | join(', ') or 'none' }};
       jobs running: {{ _jobs | join(', ') or 'none' }}. Drain every compute node and wait for
-      its jobs (playbooks/utilities/apt-upgrade.yml drains, or scontrol update
+      its jobs (playbooks/utilities/package-upgrade.yml drains, or scontrol update
       nodename=... state=drain reason=...), then run again: the nodes restart slurmd and
       stay drained. -e slurm_namespace_undrained_ok=true goes ahead anyway.
     quiet: true

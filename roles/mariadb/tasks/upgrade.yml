@@ -14,7 +14,7 @@
     fail_msg: >-
       {{ inventory_hostname }} takes MariaDB from its distribution (mariadb_branch
       '{{ mariadb_branch }}', {{ ansible_facts.distribution }}): it is upgraded with the
-      operating system (playbooks/utilities/apt-upgrade.yml).
+      operating system (playbooks/utilities/package-upgrade.yml).
     quiet: true
 
 # Each step of a Galera cluster names its series (roles/galera upgrade.yml), which a

@@ -7,8 +7,8 @@
 # upgrade asks for it, check slurmd, the GPUs, DCGM and NHC, and resume the node. A failed
 # node stops the run with that node still drained.
 #
-#   ansible-playbook -K playbooks/utilities/apt-upgrade.yml                  # compute nodes
-#   ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<head node>
+#   ansible-playbook -K playbooks/utilities/package-upgrade.yml                  # compute nodes
+#   ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist=<head node>
 #     (run from that host itself, it is upgraded and checked but not rebooted: the
 #     reboot would end the run. No service restarts, and the stateful databases whose
 #     packages change are backed up, stopped and started again on the new version
@@ -30,7 +30,7 @@
   serial: "{{ maintenance_serial | default(1) }}"
   max_fail_percentage: 0
   tags:
-    - apt-upgrade
+    - package-upgrade
   tasks:
     - name: Take the node out, upgrade it and put it back
       ansible.builtin.include_role:
@@ -45,7 +45,7 @@
   become: true
   gather_facts: false
   tags:
-    - apt-upgrade
+    - package-upgrade
   tasks:
     - name: Check the upgraded hosts are level
       ansible.builtin.include_role:

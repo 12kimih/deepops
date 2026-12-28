@@ -209,7 +209,7 @@ class SysctlOwners(unittest.TestCase):
                 self.assertTrue({p.parts[-3] for p in setters} & roles, f"{playbook} runs none of {setters}")
 
     def test_each_package_installed_from_a_release_file_names_its_playbook(self):
-        # apt-upgrade.yml cannot level a package no repository carries; its role's
+        # package-upgrade.yml cannot level a package no repository carries; its role's
         # playbook can, and the comparison's failure must say which.
         defaults = yaml.safe_load((ROOT / "roles/maintenance/defaults/main.yml").read_text())
         owners = defaults["maintenance_consistency_packages"]

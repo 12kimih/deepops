@@ -62,7 +62,7 @@
         maintenance_change: a reboot
         maintenance_undrained_ok: "{{ maintenance_reboot_undrained }}"
         maintenance_drain_hint: >-
-          playbooks/utilities/apt-upgrade.yml -e hostlist={{ inventory_hostname }} -e maintenance_force_reboot=true
+          playbooks/utilities/package-upgrade.yml -e hostlist={{ inventory_hostname }} -e maintenance_force_reboot=true
           drains it, reboots it and returns it; -e maintenance_reboot_undrained=true
           reboots it anyway, losing its jobs.
 

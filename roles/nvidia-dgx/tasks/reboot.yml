@@ -1,6 +1,6 @@
 ---
 # Run as a task, never from a handler (ansible-core refuses include_role there): the
-# reboot is asked for, and done drained by playbooks/utilities/apt-upgrade.yml
+# reboot is asked for, and done drained by playbooks/utilities/package-upgrade.yml
 # (roles/maintenance, reboot_request).
 - name: Ask for a reboot to load the DGX driver
   ansible.builtin.include_role:

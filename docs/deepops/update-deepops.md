@@ -268,7 +268,7 @@ For other major version upgrades, see the instructions documented in the [README
 To update the underlying OS packages, run the maintenance upgrade: one node at a time it drains the node, upgrades every package, reboots it when the upgrade needs it, checks it and returns it to Slurm (a failed node stops the run, still drained):
 
 ```bash
-ansible-playbook playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
+ansible-playbook playbooks/utilities/package-upgrade.yml -e hostlist=<list-of-nodes>
 ```
 
 #### On Rocky Linux: holding a minor release
@@ -381,7 +381,7 @@ the rolling update no longer takes the host's "nothing pending" as known.
 The same playbook runs dnf on Red Hat family nodes (`maintenance_dnf_nobest`); dnf writes no `/var/run/reboot-required`, so the maintenance role decides the reboot from what was upgraded:
 
 ```bash
-ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
+ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist=<list-of-nodes>
 ```
 
 ## Updating Slurm clusters
@@ -409,7 +409,7 @@ How many major releases one upgrade may cross is `slurm_upgrade_max_majors`; rea
 Updates within the driver branch (`nvidia_driver_branch`) are ordinary package upgrades. They go out with the other packages, one node at a time, with the node drained, rebooted, checked and returned:
 
 ```bash
-ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
+ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist=<list-of-nodes>
 ```
 
 To move to another branch, set it in your DeepOps configuration (the CUDA toolkits, DCGM and the toolkit modules follow its CUDA major, `roles/nvidia_versions`):
@@ -428,7 +428,7 @@ Removing the running driver breaks every GPU job until the reboot, so `playbooks
 
 Moving from R580 to R620 (the default since R620 became the newest long-term support branch) is such a switch: the deploy refuses it on nodes that take jobs until each has gone through the playbook above. Before it, check that Hopper GPUs carry a VBIOS of 96.00.68.00.xx or newer (`nvidia-smi --query-gpu=name,vbios_version --format=csv` in a job): NVIDIA's 620 release notes say the driver fails to initialize Hopper GPUs of subrevision 3 with an older one, and the role stops a switch that finds one. The default CUDA module (`module load cuda`) and the system-wide toolkit move to CUDA 13.5, the release R620 ships with. To stay on R580 for now, set `nvidia_driver_branch: "580"`.
 
-To take the driver off hosts (the GPU Operator brings its own, or the hosts left GPU work), turn its switch off (`slurm_cluster_install_nvidia_driver: false`, or on Kubernetes `gpu_operator_preinstalled_nvidia_software: false`) and name it in `deepops_component_removals: [nvidia_driver]`; a switch alone leaves it installed. The deploy refuses a Slurm node that still takes or runs jobs, purges the driver's packages with what only they pulled in, its persistence unit and archive pin, and asks for a reboot to unload the module (`playbooks/utilities/apt-upgrade.yml` reboots it drained). The container toolkit and DCGM are components of their own, with their own switches.
+To take the driver off hosts (the GPU Operator brings its own, or the hosts left GPU work), turn its switch off (`slurm_cluster_install_nvidia_driver: false`, or on Kubernetes `gpu_operator_preinstalled_nvidia_software: false`) and name it in `deepops_component_removals: [nvidia_driver]`; a switch alone leaves it installed. The deploy refuses a Slurm node that still takes or runs jobs, purges the driver's packages with what only they pulled in, its persistence unit and archive pin, and asks for a reboot to unload the module (`playbooks/utilities/package-upgrade.yml` reboots it drained). The container toolkit and DCGM are components of their own, with their own switches.
 
 On DGX systems follow the DGX User Guide instead.
 

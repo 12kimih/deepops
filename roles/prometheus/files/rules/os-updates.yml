@@ -2,7 +2,7 @@
 # Operating system updates (roles/os_updates textfile metrics). Unattended upgrades
 # apply security fixes daily but hold back the kernel, libc, systemd, GPU and scheduler
 # stacks; those land with the rolling maintenance upgrade,
-# playbooks/utilities/apt-upgrade.yml.
+# playbooks/utilities/package-upgrade.yml.
 groups:
   - name: os-updates
     rules:
@@ -25,7 +25,7 @@ groups:
           summary: "Security updates have waited on {{ $labels.host }} for over 14 days"
           description: "Known security holes stay open there."
           action: >-
-            Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e
+            Run `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e
             hostlist={{ $labels.host }}`.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates()
@@ -69,7 +69,7 @@ groups:
           summary: "Updates have waited on {{ $labels.host }} past the monthly update"
           description: "It runs older software than the other hosts. The monthly update did not reach it."
           action: >-
-            Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e
+            Run `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e
             hostlist={{ $labels.host }}`, on other than compute nodes in a
             maintenance.
           # evidence: fact('Pending since {value:time}');
@@ -121,7 +121,7 @@ groups:
           description: "It runs older software than it should."
           action: >-
             Plan a maintenance and run `ansible-playbook -K
-            playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}` in it.
+            playbooks/utilities/package-upgrade.yml -e hostlist={{ $labels.host }}` in it.
           # evidence: pending_updates();
           #   rows('Pending since', 'os_updates_pending_since_seconds{host=%q} > 0', '{value:time}', by='host');
           #   rows('Threshold', 'max(deepops_os_updates_piled_up_threshold)', '{value}');
@@ -145,7 +145,7 @@ groups:
           summary: "{{ $labels.host }} has needed a reboot for over 14 days"
           description: "An update it installed has no effect until then."
           action: >-
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{
+            `ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist={{
             $labels.host }}` drains the node, reboots it and puts it back.
           # evidence: fact('Asked {value:duration} ago');
           #   rows('Running kernel', 'max by (release) (node_uname_info{host=%q})', '{release}', by='host');

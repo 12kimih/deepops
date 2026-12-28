@@ -366,7 +366,7 @@ first registers (`slurm_new_nodes_drained`).
    clustering, turbo), and its BMC with `playbooks/utilities/bmc.yml -e hostlist=<node>`, which
    `deploy.py` runs only where it ran before (`bmc_fan_mode`: a new board's quiet mode can leave its GPUs too hot). Then
    reboot: kernel parameters and the GPUs' ECC mode apply only then.
-   `playbooks/utilities/apt-upgrade.yml -e hostlist=<node> -e maintenance_force_reboot=true`
+   `playbooks/utilities/package-upgrade.yml -e hostlist=<node> -e maintenance_force_reboot=true`
    does both and leaves a drained node drained.
 4. Deploy again until `scripts/deepops/deploy.py --list` names nothing for the node, and compare
    it with the others: `playbooks/utilities/fleet-consistency.yml` (packages, kernel, and the
@@ -513,13 +513,13 @@ alerts on tunnels and exposed listeners (roles/egress_policy).
 each to come back. `-e maintenance_serial=N` reboots N at a time, and
 `-e maintenance_reboot_timeout=N` sets how long a node has to return -- the default 1800s allows for
 BIOS POST and memory training on a GPU server. A compute node Slurm still schedules on
-is refused: drain it first, or use `playbooks/utilities/apt-upgrade.yml`, which drains,
+is refused: drain it first, or use `playbooks/utilities/package-upgrade.yml`, which drains,
 reboots, checks and resumes (`-e maintenance_reboot_undrained=true` overrides, losing
 the node's jobs).
 
 Roles never reboot a node themselves. A change that needs one (a new driver or kernel
 module, kernel options, firmware) writes `/var/run/reboot-required`; the OS update
-metrics report it and apt-upgrade.yml performs it. On nodes nobody uses yet,
+metrics report it and package-upgrade.yml performs it. On nodes nobody uses yet,
 `-e maintenance_reboot_now=true` reboots at once instead.
 
 Before rebooting, the play detaches every NFS mount. Without that, a node holding a

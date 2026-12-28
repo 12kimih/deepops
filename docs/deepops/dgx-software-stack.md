@@ -88,7 +88,7 @@ dpkg, upgrades, reboots with the shared filesystems detached and checks the node
 before it takes jobs again:
 
 ```bash
-ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<dgx group>
+ansible-playbook -K playbooks/utilities/package-upgrade.yml -e hostlist=<dgx group>
 ```
 
 On Red Hat, add `-e maintenance_dnf_nobest=true` for the guide's `dnf update --nobest`.

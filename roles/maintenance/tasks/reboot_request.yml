@@ -2,7 +2,7 @@
 # A role whose change takes effect only after a reboot (a new kernel module, kernel
 # command line or firmware) asks for one here instead of rebooting: the node may be
 # running jobs. The request is the file Debian's packages write, on every OS:
-# os_updates reports it (os_updates_reboot_required) and apt-upgrade.yml acts on it,
+# os_updates reports it (os_updates_reboot_required) and package-upgrade.yml acts on it,
 # draining the node first and putting it back after the checks. On a node nobody uses
 # yet, -e maintenance_reboot_now=true reboots at once.
 - name: Create the directory of reboot requests
@@ -40,7 +40,7 @@
   ansible.builtin.debug:
     msg: >-
       {{ inventory_hostname }} needs a reboot to {{ maintenance_reason }}. A maintenance
-      run reboots it drained (playbooks/utilities/apt-upgrade.yml -e
+      run reboots it drained (playbooks/utilities/package-upgrade.yml -e
       hostlist={{ inventory_hostname }}) and then runs {{ maintenance_reboot_requester or 'the asking role' }} again on
       the new kernel or module.
   when: not maintenance_reboot_now | bool

@@ -5,7 +5,7 @@
     fail_msg: >-
       rolling_updates_nodes names {{ rolling_updates_nodes | intersect(_rolling_updates_never) | join(', ') }},
       a controller or an NFS server (slurm-master, slurm-nfs): every host waits for it while
-      it reboots. Leave it out; it is updated in a maintenance window (utilities/apt-upgrade.yml).
+      it reboots. Leave it out; it is updated in a maintenance window (utilities/package-upgrade.yml).
     quiet: true
 
 - name: Record what this component installs

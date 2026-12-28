@@ -18,7 +18,7 @@
 #            by hand: the host came back whole (playbooks/utilities/reboot-check.yml)
 #
 # run.yml runs a list of them (maintenance_steps) so that a failed node stops the run
-# only once its batch is done. playbooks/utilities/apt-upgrade.yml runs them one node
+# only once its batch is done. playbooks/utilities/package-upgrade.yml runs them one node
 # at a time;
 # playbooks/utilities/reboot.yml runs the reboot step alone.
 
@@ -164,7 +164,7 @@ maintenance_consistency_sysctls:
   kernel.apparmor_restrict_unprivileged_userns: playbooks/container/bubblewrap.yml
 
 # The packages a role installs from a release file rather than a repository, each with
-# its playbook: the maintenance upgrade (apt-upgrade.yml) cannot level them, the role's
+# its playbook: the maintenance upgrade (package-upgrade.yml) cannot level them, the role's
 # next run does, so a difference names that playbook. tests/fleet keeps it complete.
 maintenance_consistency_packages:
   enroot: playbooks/container/enroot.yml

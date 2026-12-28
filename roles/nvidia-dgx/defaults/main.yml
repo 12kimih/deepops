@@ -1,7 +1,7 @@
 ---
 # Site switches. They live here, not in vars/, so config/group_vars can set them;
 # vars/ holds only the platform and package tables from NVIDIA's DGX guides.
-# Upgrading every package is not this role's job: use playbooks/utilities/apt-upgrade.yml.
+# Upgrading every package is not this role's job: use playbooks/utilities/package-upgrade.yml.
 
 # Build the md array on the data disks with NVIDIA's configure_raid_array.py, once:
 # only where nothing is mounted at dgx_raid_mount_path and fstab names nothing there,

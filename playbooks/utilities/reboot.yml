@@ -9,7 +9,7 @@
 #   -e maintenance_detach_nfs=false    skip the pre-reboot unmount
 #   -e maintenance_reboot_undrained=true   reboot compute nodes that still take jobs
 #
-# To take nodes out of Slurm first and check them afterwards, use apt-upgrade.yml
+# To take nodes out of Slurm first and check them afterwards, use package-upgrade.yml
 # (with -e maintenance_force_reboot=true for a reboot without upgrading anything new).
 - hosts: "{{ hostlist | default('all') }}"
   become: true

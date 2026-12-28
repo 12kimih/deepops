@@ -83,7 +83,7 @@ The packages go into a flat apt repository (on Rocky Linux a dnf repository:
 `/sw/.slurm-repo`, on the shared software filesystem), signed with
 the key in `slurm_repo_signing_key_file`. Every node trusts that key for that repository only
 (`signed-by`), installs exactly `slurm_deb_version`, and an apt pin keeps any upgrade
-(unattended, or `playbooks/utilities/apt-upgrade.yml`) from moving it. A signed
+(unattended, or `playbooks/utilities/package-upgrade.yml`) from moving it. A signed
 repository rather than a trusted unsigned one: apt runs as root on every node, so
 whoever could write the share (or alter NFS traffic, which AUTH_SYS does not protect)
 would otherwise be root everywhere; with the signature, the share only stores files.

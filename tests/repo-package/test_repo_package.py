@@ -618,7 +618,7 @@ class HeldBack(unittest.TestCase):
         self.assertTrue(said["failed"])
         self.assertIn("libc6", said["msg"])
         self.assertIn("os_updates_held_back", said["msg"])
-        self.assertIn("apt-upgrade.yml", said["msg"])
+        self.assertIn("package-upgrade.yml", said["msg"])
 
     def test_the_list_is_the_roles_default_when_the_site_sets_none(self):
         held = [str(g) for g in rp.yaml.safe_load(rp.HELD_DEFAULTS.read_text())["os_updates_held_back"]]

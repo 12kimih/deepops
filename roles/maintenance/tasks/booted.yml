@@ -41,7 +41,7 @@
       - maintenance_booted_note.boot_id != (maintenance_booted_boot.content | b64decode | trim)
     fail_msg: >-
       {% if maintenance_booted_note.boot_id is not defined %}{{ inventory_hostname }} has no note of the
-      units it kept up ({{ units_kept_snapshot }}): playbooks/utilities/apt-upgrade.yml writes it when it
+      units it kept up ({{ units_kept_snapshot }}): playbooks/utilities/package-upgrade.yml writes it when it
       leaves the reboot of the machine running Ansible to its operator (-e maintenance_force_reboot=true
       for a reboot without an upgrade that asks for one).{% else %}{{ inventory_hostname }} has not
       rebooted since its note was written: `sudo systemctl reboot` there first.{% endif %}

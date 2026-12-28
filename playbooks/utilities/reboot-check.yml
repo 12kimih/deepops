@@ -1,13 +1,13 @@
 ---
 # After the reboot of the machine Ansible runs on, which its operator does by hand once
-# apt-upgrade.yml (or reboot.yml) has finished there: prove the host came back whole
+# package-upgrade.yml (or reboot.yml) has finished there: prove the host came back whole
 # (roles/maintenance booted and verify steps) and that every host mounts its NFS shares
 # again. Read-only, but for an NFS mount still missing, which it mounts as
 # nfs-mount.yml does.
 #
 #   ansible-playbook -K playbooks/utilities/reboot-check.yml -e hostlist=<the host>
 #
-# The host: rebooted since apt-upgrade.yml wrote down the units it kept up, each of them
+# The host: rebooted since package-upgrade.yml wrote down the units it kept up, each of them
 # running again, on the kernel it boots by default, no reboot pending, and its services
 # answering (Slurm's controller and accounting, the directory, the NFS exports and nfsd's
 # threads, the time source), then the units verify requires of its kind.

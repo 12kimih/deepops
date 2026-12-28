@@ -333,7 +333,7 @@ EOF
             )
 
     def test_a_package_no_source_offers_is_local(self):
-        # A .deb installed from a URL (enroot, a vendor tool): apt-upgrade cannot level it,
+        # A .deb installed from a URL (enroot, a vendor tool): package-upgrade cannot level it,
         # only the role that installs it; apt list marks it [installed,local].
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
