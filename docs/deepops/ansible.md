@@ -405,6 +405,14 @@ it dear, with the guard each has:
   result. What no task reads of the gathered facts stays out of them
   (`plugins/cache/inventory_facts.py`, `slim`).
 
+**Facts are whole, or the host is refused.** Ansible's setup module catches an error of one of its
+collectors and succeeds without that part: an interface that goes away while it is read, as a
+container's does when it stops, took every network fact of the host with it. `gather_facts`
+(`plugins/action`), which Ansible finds before its own for every play, and `read_facts` read again where a
+collector said an error, three times. A host that still lacks a part whose absence no role would notice
+(`NEEDED`, `plugins/module_utils/deepops_facts.py`) is refused with the collector's words; without
+another part it goes on with a warning. A task that wants the facts again says `gather_facts:`.
+
 **What ansible-core would put together again and again.** `scripts/deepops/kept_variables.py`, applied by the fact
 cache `ansible.cfg` names, keeps a role's defaults and vars once they are put together, and leaves the magic variable
 `vars` empty, a stamped second copy of every variable of the host. Six playbooks with nothing to do on 32 hosts took

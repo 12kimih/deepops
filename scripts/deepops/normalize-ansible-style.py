@@ -35,10 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
+# Not gather_facts: plugins/action has its own, found by the short name alone.
 BUILTIN = set(
     """
 add_host apt apt_key apt_repository assemble assert async_status blockinfile command copy cron
-deb822_repository debconf debug dnf dnf5 dpkg_selections expect fail fetch file find gather_facts
+deb822_repository debconf debug dnf dnf5 dpkg_selections expect fail fetch file find
 get_url getent git group group_by hostname import_playbook import_role import_tasks include_role
 include_tasks include_vars iptables known_hosts lineinfile meta package package_facts pause ping pip
 raw reboot replace rpm_key script service service_facts set_fact set_stats setup shell slurp stat

@@ -45,7 +45,7 @@
       when: image_node_reached is unreachable
 
     - name: Gather the node's facts
-      ansible.builtin.setup:
+      gather_facts:
   roles:
     - facts
   post_tasks:

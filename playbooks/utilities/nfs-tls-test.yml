@@ -71,7 +71,7 @@
       when: inventory_hostname not in [nfs_tls_test_server, nfs_tls_test_client]
 
     - name: Read the two nodes' facts
-      ansible.builtin.setup:
+      gather_facts:
 
     - name: Require the nodes drained and empty
       ansible.builtin.include_role:
