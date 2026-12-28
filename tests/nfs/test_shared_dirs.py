@@ -1,6 +1,7 @@
 """roles/nfs: an exported directory that nfs_shared_dirs names too (a sticky scratch, 1777)
 keeps its mode through a run. It was set to 0755 and then back each time: a moment in which
-nobody could write there, and a run that always changed something."""
+nobody could write there, and a run that always changed something. Any other export that
+is there keeps the mode it has."""
 
 import os
 import sys
@@ -12,19 +13,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import role_tasks  # noqa: E402
 
-TASK = "Ensure export path exists"
+TASKS = ["Look at the export paths", "Ensure export path exists"]
 
 
 class SharedExport(unittest.TestCase):
     def modes(self, shared):
-        """The modes of a 1777 export and a plain one after the first task alone."""
+        """The modes of a 1777 export and a new one after the first tasks alone."""
         with tempfile.TemporaryDirectory() as tmp:
             scratch, plain = Path(tmp, "scratch"), Path(tmp, "plain")
             scratch.mkdir()
             scratch.chmod(0o1777)
             code, out = role_tasks.run(
                 "roles/nfs/tasks/server.yml",
-                [TASK],
+                TASKS,
                 {
                     "nfs_exports": [{"path": str(scratch)}, {"path": str(plain)}],
                     "nfs_shared_dirs": [{"path": f"{scratch}{end}", "mode": "1777"} for end in shared],
@@ -37,8 +38,10 @@ class SharedExport(unittest.TestCase):
         self.assertEqual(self.modes([""]), ["0o1777", "0o755"])
         self.assertEqual(self.modes(["/"]), ["0o1777", "0o755"], "a trailing slash is the same directory")
 
-    def test_any_other_export_is_0755(self):
-        self.assertEqual(self.modes([]), ["0o755", "0o755"])
+    def test_any_other_export_keeps_its_mode_and_a_new_one_is_0755(self):
+        """A project's folder, 2770 by its own role, was open to everyone after each run
+        (2026-12-28)."""
+        self.assertEqual(self.modes([]), ["0o1777", "0o755"])
 
 
 if __name__ == "__main__":
