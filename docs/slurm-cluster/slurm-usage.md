@@ -85,6 +85,17 @@ wait
 The variable holds the part's CPUs on its node; of a part on two nodes it reads `96(x2)`,
 which `${SLURM_JOB_CPUS_PER_NODE_HET_GROUP_1%%[!0-9]*}` cuts to the number.
 
+## "Requested time limit is invalid"
+
+```
+sbatch: error: Batch job submission failed: Requested time limit is invalid (missing or exceeds some limit)
+```
+
+`--time` is longer than any partition the job names allows (`TIMELIMIT` in `sinfo`), so the
+job could never start. Ask for less time; work that needs more saves its state and goes on
+in a next job. A job over any other limit of its partitions is refused as it is submitted
+too, with Slurm's reason, and never waits in the queue for it.
+
 ## "Requested node configuration is not available"
 
 Where `sinfo --version` says 26.05, on a node whose GPUs all hang on one CPU socket (`nvidia-smi topo -m`,
