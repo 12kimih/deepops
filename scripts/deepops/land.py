@@ -107,7 +107,11 @@ def counts(summary):
         seconds, _, name = longest.partition(" ")
         longest = f"; longest {seconds} s, {name}"
     why = "".join(f"\n      {line[5]}" for line in lines if len(line) > 5 and line[5])
-    return f"{ran} steps ran, {cached} from the cache{longest}{why}"
+    skipped = sum(int(line[6]) for line in lines if len(line) > 6)
+    skipped = (
+        f"; {skipped} tests skipped on that host (scripts/check.sh names the reasons)" if skipped else ""
+    )
+    return f"{ran} steps ran, {cached} from the cache{longest}{skipped}{why}"
 
 
 def stage(name, argv, folder, env):

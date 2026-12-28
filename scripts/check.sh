@@ -614,22 +614,30 @@ for i in "${!names[@]}"; do
     fi
 done
 
+# What no step ran here for want of a package, a daemon or a right of this host, by its
+# reason: a test skipped on every host fails for days without anybody seeing it.
+sed -nE 's/^summary: skipped on this host: //p' "${logs}"/[0-9]* | sed 's/); /)\n/g' |
+    awk '{n = $1; sub(/^[0-9]+ /, ""); count[$0] += n} END {for (why in count) printf "  %4d %s\n", count[why], why}' |
+    sort -k1,1nr -k2 >"${logs}/skipped"
 if [ -n "${summary}" ]; then
-    # seconds, steps run, steps cached, failed ones, the longest step that ran, why they ran
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
+    # seconds, steps run, steps cached, failed ones, the longest step that ran, why they ran,
+    # tests skipped
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
         "$(cat "${logs}"/*.time 2>/dev/null | sort -rn | head -1 | tr '\t' ' ')" \
-        "$(cat "${logs}/cache/why" 2>/dev/null || true)" >>"${summary}"
+        "$(cat "${logs}/cache/why" 2>/dev/null || true)" \
+        "$(awk '{n += $1} END {print n + 0}' "${logs}/skipped")" >>"${summary}"
 fi
 if [ "${#failed[@]}" -gt 0 ]; then
     printf 'Failed: %s\n' "${failed[@]}" >&2
     [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
     exit 1
 fi
-# The tests of a filesystem that answers nothing run in a virtual machine alone
-# (tests/lib/dead_mount.py): how many of them this check only skipped.
-dead="$(sed -nE '/^summary: skipped on this host: /{s/.*[ ;]([0-9]+) \(a filesystem that answers nothing.*/\1/p}' "${logs}"/[0-9]* |
-    awk '{n += $1} END {print n + 0}')"
-[ "${dead}" -eq 0 ] || echo "${dead} cases of a filesystem that answers nothing ran nowhere here: scripts/deepops/guest_tests.py runs them, in a virtual machine."
+if [ -s "${logs}/skipped" ]; then
+    echo "Tests skipped on this host, by reason:"
+    cat "${logs}/skipped"
+    ! grep -q '(a filesystem that answers nothing' "${logs}/skipped" ||
+        echo "scripts/deepops/guest_tests.py runs those of a filesystem that answers nothing, in a virtual machine."
+fi
 echo "All checks passed ($((SECONDS - started))s): $((${#names[@]} - cached)) ran, ${cached} cached."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.
