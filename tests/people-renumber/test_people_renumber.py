@@ -511,5 +511,23 @@ class Config(unittest.TestCase):
             pr.load_config(str(path))
 
 
+class Slurm(unittest.TestCase):
+    """slurmdbd and slurmctld keep the number they first read for a person (Slurm's FAQ)."""
+
+    def test_the_daemons_that_run_here_start_anew(self):
+        play = yaml.safe_load((ROOT / "playbooks/utilities/people-renumber.yml").read_text())[0]
+        names = [t["name"] for t in play["tasks"]]
+        task = play["tasks"][names.index("Let Slurm's daemons read the people's new numbers")]
+        self.assertGreater(
+            names.index(task["name"]),
+            names.index("Check every account, group and range has the roster's numbers"),
+        )
+        unit = task["systemd_unit"]
+        self.assertEqual(task["loop"], ["slurmdbd.service", "slurmctld.service"])
+        self.assertEqual((unit["state"], unit["start"], unit["own_files"]), ("current", False, False))
+        self.assertTrue(unit["reads"].endswith("/state.json"), "what a renumbering writes last")
+        self.assertNotIn("when", task, "a run cut short before this is made good by the next")
+
+
 if __name__ == "__main__":
     unittest.main()

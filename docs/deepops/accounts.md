@@ -226,7 +226,9 @@ host's local filesystems that has an old number, its POSIX ACL entries included,
 walk that reads each file's owner before moving it: a number one person leaves and another
 takes moves once. The preview names what moves, and refuses a number another account,
 group or range holds. While it walks, nobody logs in (`/run/nologin`) and the people's
-processes are ended, all but the session that runs it, which ends after. An apply cut short
+processes are ended, all but the session that runs it, which ends after. On a Slurm
+controller slurmdbd and slurmctld restart then: they keep the numbers they first read, and
+would refuse the person's jobs. An apply cut short
 mid-walk leaves its record (`/var/lib/deepops/people-renumber/state.json`) and the next
 apply refuses to start: walking again would move some files twice. Then the people
 component finds every account as the roster has it.

@@ -36,15 +36,20 @@ upstreams:
       - {url: https://slurm.schedmd.com/prolog_epilog.html, title: "Prolog and Epilog Guide (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/network.html, title: "Network Configuration Guide (26.11), whole", read: 2026-12-28}
       - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5", title: "slurmdbd.conf(5) (26.11.1), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/cgroups.html, title: "Control Group in Slurm (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/faq.html, title: "Frequently Asked Questions (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/troubleshoot.html, title: "Slurm Troubleshooting Guide (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/high_throughput.html, title: "High Throughput Computing Administration Guide (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/big_sys.html, title: "Large Cluster Administration Guide (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/authentication.html, title: "Authentication Plugins (26.11), whole", read: 2026-12-28}
-      - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: "Job Submit Plugin API (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: "MPI Users Guide (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/metrics.html, title: "Metrics guide (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/preempt.html, title: "Preemption (26.11; whole)", read: 2026-12-28}
-      - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.11), read: 2026-12-23}
-      - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/gres.html, title: "Generic Resource Scheduling (26.11), whole", read: 2026-12-28}
+      - {url: https://slurm.schedmd.com/namespace.html, title: "Namespace plugins (26.11), whole", read: 2026-12-28}
       - {url: https://www.freedesktop.org/software/systemd/man/255/logind.conf.html, title: "logind.conf(5) (systemd 255: RemoveIPC=)", read: 2026-12-28}
-      - {url: https://slurm.schedmd.com/reservations.html, title: "Advanced Resource Reservation Guide (26.11, doc/html/reservations.shtml of the release)", read: 2026-12-26}
+      - {url: https://slurm.schedmd.com/reservations.html, title: "Advanced Resource Reservation Guide (26.11), whole", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/news.html, title: News (current releases), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_listfile/pam_listfile.c, title: Linux-PAM pam_listfile.c (onerr default), read: 2026-12-06}
     requirements:
@@ -249,6 +254,27 @@ upstreams:
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
         code: [roles/slurm/vars/main.yml#_slurm_sshd_policy, "roles/slurm/tasks/node-access.yml#Let sshd reach the jobs' steps past SELinux", roles/selinux_module/tasks/main.yml#Load the policy module]
         verdict: conforms
+      - id: changed-uid
+        text: '"When changing UIDs, you will also need to restart the slurmctld for the changes to take effect ... it doesn''t recognize UID changes of preexisting users"; slurmdbd fills in only the missing ones too (assoc_mgr_set_missing_uids). The one play that changes a person''s number restarts both where they run.'
+        source: https://slurm.schedmd.com/faq.html
+        code: ["playbooks/utilities/people-renumber.yml#Let Slurm's daemons read the people's new numbers"]
+        verdict: conforms
+      - id: salloc-shell
+        text: '"Starting in 20.11, the recommended way to get an interactive shell prompt is to configure use_interactive_step in slurm.conf". Without it salloc without a command opens its shell on the host it was typed on, a login node, beside the allocation; srun --pty, which the page advises against, "consumes all resources in the job".'
+        source: https://slurm.schedmd.com/faq.html
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: open
+        finding: LaunchParameters=use_interactive_step proposed, a new default that changes where salloc's shell runs
+      - id: mig-and-hwloc
+        text: 'With PMIx "hwloc defaults to querying the OpenCL devices, which creates handles on /dev/nvidia* files. These handles are kept by slurmstepd", so that nvidia-smi mig inside a job says "In use by another client"; HWLOC_COMPONENTS=-opencl for slurmd keeps hwloc from it.'
+        source: https://slurm.schedmd.com/troubleshoot.html
+        verdict: not-applicable
+        reason: MIG instances are made by playbooks/nvidia-software/nvidia-mig.yml, outside any job, and only root may make them.
+      - id: throughput-tuning
+        text: The guides for "the execution of many short jobs" and for "clusters containing 1,024 nodes or more" raise somaxconn, MUNGE's threads and the daemons' connections, and drop accounting, the Lua submit plugin and the prologs.
+        source: https://slurm.schedmd.com/high_throughput.html
+        verdict: not-applicable
+        reason: The role is for clusters of tens to hundreds of nodes with long jobs, whose accounting and submit policy are what they are run for. A site sets any of it in slurm_conf and slurm_dbd_conf; the kernel's own somaxconn is 4096 on every platform.
       - id: systemd-run-escape
         text: '"Processes started through systemd escape the job cgroup"; of the system manager "the default policy requires administrator authentication", and systemd-run --user "only needs a running user manager. Ensure that none exists on the compute nodes: do not enable lingering for regular users". A host for jobs alone starts no user manager and lets nobody but its deployers linger.'
         source: https://slurm.schedmd.com/cgroup_v2.html
@@ -843,7 +869,7 @@ upstreams:
     roles: [slurm]
     release_notes: https://slurm.schedmd.com/mpi_guide.html
     documents:
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: "MPI Users Guide (26.11), whole", read: 2026-12-28}
       - {url: https://github.com/NVIDIA/pyxis/wiki/Setup, title: "Pyxis wiki, Setup (PMIx)", read: 2026-12-06}
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Slurm release tarball 26.11.1 (debian/control)", read: 2026-12-23}
     requirements:

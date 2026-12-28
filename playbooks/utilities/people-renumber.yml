@@ -163,6 +163,19 @@
       vars:
         _left: "{{ people_renumber_left.stdout | from_json }}"
       when: people_renumber_apply is changed and not ansible_check_mode
+
+    # Slurm fills in a person's number once and never looks again (faq.html, "I had to change
+    # a user's UID and now they cannot submit jobs"): a daemon that runs here since before the
+    # last renumbering starts anew, slurmdbd first. Running jobs go on through it.
+    - name: Let Slurm's daemons read the people's new numbers
+      systemd_unit:
+        name: "{{ item }}"
+        state: current
+        start: false
+        own_files: false
+        reads: "{{ _people_renumber_record }}/state.json"
+      loop: [slurmdbd.service, slurmctld.service]
+
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
