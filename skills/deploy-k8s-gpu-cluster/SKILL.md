@@ -7,10 +7,11 @@ description: Deploy a Kubernetes GPU cluster with DeepOps (Kubespray + GPU Opera
 
 ## Preconditions
 
-- Ubuntu 24.04 hosts you may fully manage (driver installs may reboot them; no
-  active users or workloads). The roles of this deploy, the GPU Operator's among them,
-  are not yet ported to the other platforms (`docs/deepops/platforms.md`), and the play
-  stops there.
+- Ubuntu 24.04 or 26.04, or Rocky Linux 9 or 10, on hosts you may fully manage (driver
+  installs may reboot them; no active users or workloads). What a system has no role
+  for, or nobody has seen run on it, is in `docs/deepops/platforms.md`: the Network
+  Operator is for Ubuntu alone, and Run:ai and the MIG manager stop on all but Ubuntu
+  24.04 until they are shown on a GPU there.
 - SSH access from the provisioning machine to every host as a sudo-capable
   user.
 - `submodules/kubespray` initialized: Kubernetes playbooks fail on missing

@@ -224,7 +224,7 @@ before it has finished its 5 days on a kind of host.
 | 6. Ends, moves or removes; one program at a time, those with a mode on `report` first | `host_evidence`, `egress_metrics`, `disk_quota`, `container_gc`, `package_copies`, `scratch_space`, `home_links`, `shared_data`, `private_dirs`, `dcgm_diag`, `user_path_check` | a person's process or files |
 | never by the switch | `people_renumber`, `move_to_owners` | they run once, by hand, with their `plan` read first |
 
-The programs that are not ported yet join by the same rule: `energy_ledger`, `slurm_backup`,
+The programs ported since this table was drawn up join by the same rule: `energy_ledger`, `slurm_backup`,
 `slurm_share` and `status_mail` with 2 or 5, `record_archive` and `package_mirror` with 6, and at
 the very end those that act on jobs, nodes or logins: `usage_report`, `node_recovery`,
 `rolling_updates`, `maintenance_window`, `failover_lease`, `bans`, `submit_holds`.
