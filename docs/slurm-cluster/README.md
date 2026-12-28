@@ -363,7 +363,7 @@ first registers (`slurm_new_nodes_drained`).
    versions the archive has now: `ansible <node> -b -m apt -a "upgrade=full update_cache=true"`.
 2. Deploy everything on the controller and the node: `scripts/deepops/deploy.py -l <controller>,<node>`.
 3. Set the firmware as on the other nodes of its model (threads per core, NUMA, sub-NUMA
-   clustering), and its BMC with `playbooks/utilities/bmc.yml -e hostlist=<node>`, which
+   clustering, turbo), and its BMC with `playbooks/utilities/bmc.yml -e hostlist=<node>`, which
    `deploy.py` runs only where it ran before (`bmc_fan_mode`: a new board's quiet mode can leave its GPUs too hot). Then
    reboot: kernel parameters and the GPUs' ECC mode apply only then.
    `playbooks/utilities/apt-upgrade.yml -e hostlist=<node> -e maintenance_force_reboot=true`

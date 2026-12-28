@@ -19,7 +19,7 @@ counts only where it is installed on two or more hosts: a package only one host 
 (the controller's database) is a role difference, not drift.
 
 The settings of a machine's firmware and cards (roles/maintenance's hardware-settings.sh:
-threads per core, NUMA nodes, IOMMU, fan mode, the GPUs' ECC and power limit) are compared
+threads per core, NUMA nodes, the CPU's highest clock, IOMMU, fan mode, the GPUs' ECC and power limit) are compared
 the same way, each between the hosts that have that model.
 
 A component deployed on most machines of a model and not on another of them is

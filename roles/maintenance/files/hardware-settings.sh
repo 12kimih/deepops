@@ -11,6 +11,10 @@ of_model() { [ -z "$model" ] || printf '%s: %s\t%s\n' "$model" "$1" "$2"; }
 
 of_model "threads per core" "$(LC_ALL=C lscpu | sed -n 's/^Thread(s) per core: *//p')"
 of_model "NUMA nodes" "$(find /sys/devices/system/node -maxdepth 1 -name 'node[0-9]*' | wc -l)"
+# Of the CPU's model: lower than another's where the firmware has turbo off.
+cpu=$(LC_ALL=C lscpu | sed -n 's/^Model name: *//p' | head -n 1)
+clock=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -n 1)
+[ -z "$cpu" ] || [ -z "$clock" ] || printf '%s: highest clock\t%s MHz\n' "$cpu" "$((clock / 1000))"
 groups=$(find /sys/kernel/iommu_groups -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
 of_model "IOMMU" "$([ "$groups" -gt 0 ] && echo on || echo off)"
 if command -v lspci >/dev/null; then
