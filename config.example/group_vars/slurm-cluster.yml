@@ -84,6 +84,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_conf_accepted_changes: []
 #slurm_conf_accepted_effects: []
 #slurm_conf_settle: 120
+#slurm_new_nodes_drained: true
 
 # --- Slack (empty = disabled) -------------------------------------------------
 # Vault secrets: ansible-vault encrypt_string --prompt --name <var>

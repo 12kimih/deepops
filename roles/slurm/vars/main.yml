@@ -143,6 +143,11 @@ _slurm_conf_journal: "{{ deepops_state_dir }}/slurm-conf-under-way.json"
 _slurm_reregistering: >-
   {{ slurm_conf_declared | default([]) | rejectattr('same', 'defined') | map(attribute='where')
      | select('match', '^(node|line) ') | map('split', ' ') | map(attribute=1) | unique | list }}
+# The nodes this run adds to a cluster that runs (their lines are in the new slurm.conf alone;
+# a first install has no older file, so none).
+_slurm_new_nodes: >-
+  {{ slurm_conf_declared | default([]) | selectattr('added', 'defined') | map(attribute='where')
+     | select('match', '^node ') | map('split', ' ') | map(attribute=1) | unique | list }}
 
 # What the role works out for its config files from the inventory and its other settings
 # (defaults/main.yml renders the rest): no site setting overrides these. An empty value

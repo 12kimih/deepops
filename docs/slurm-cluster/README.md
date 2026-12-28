@@ -352,6 +352,38 @@ It drains a node that went down without a shutdown three times within 24 hours, 
 
 To turn NHC off, set `slurm_install_nhc: false`: `slurm_health_check_program` follows it.
 
+## Adding a node
+
+A node is put into service by an admin once everything about it is proven, not by the
+deploy that adds it: slurmctld drains it (`new node: not tested yet`) before its slurmd
+first registers (`slurm_new_nodes_drained`).
+
+1. Install the operating system, add the host to the inventory (`slurm-node`) and give it
+   its host_vars. Upgrade every package before the first deploy, so the roles meet the
+   versions the archive has now: `ansible <node> -b -m apt -a "upgrade=full update_cache=true"`.
+2. Deploy everything on the controller and the node: `scripts/deepops/deploy.py -l <controller>,<node>`.
+3. Set the firmware as on the other nodes of its model (threads per core, NUMA, sub-NUMA
+   clustering), then reboot: kernel parameters and the GPUs' ECC mode apply only then.
+   `playbooks/utilities/apt-upgrade.yml -e hostlist=<node> -e maintenance_force_reboot=true`
+   does both and leaves a drained node drained.
+4. Deploy again until `scripts/deepops/deploy.py --list` names nothing for the node, and compare
+   it with one of its model: `slurmd -C`, `lscpu`, `/proc/cmdline`, `nvidia-smi -q`, and
+   `playbooks/utilities/fleet-consistency.yml`.
+5. Open it to the testers alone. A drained node runs no job, in a reservation neither, so
+   the reservation comes first:
+
+   ```bash
+   scontrol create reservation reservationname=new-node nodes=<node> users=<admin> \
+     starttime=now duration=infinite flags=ignore_jobs
+   scontrol update nodename=<node> state=resume
+   python3 scripts/validation/validate_slurm.py --json --reservation new-node
+   ```
+
+   Add a job on every GPU at once, `dcgmi diag -r 3`, and the shared file systems as an
+   ordinary user.
+6. `scontrol delete reservationname=new-node` puts it into service. If a test failed, drain
+   it before the reservation goes.
+
 ## Changing a node's GPUs
 
 After GPUs were added, removed or replaced in a node, drained and empty:

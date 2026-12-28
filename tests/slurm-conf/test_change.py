@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import in_tree  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import condition, load, same_name  # noqa: E402
+from ansible_yaml import condition, load, render, same_name  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filter/slurm_conf.py")
@@ -867,6 +867,28 @@ class Role(unittest.TestCase):
             if "slurm_conf_guard" in task:
                 self.assertEqual(task["slurm_conf_guard"]["state"], "verify")
                 self.assertIn("slurm_conf_declared", task["slurm_conf_guard"]["declared"])
+
+    def test_a_node_added_to_a_running_cluster_takes_no_job_before_it_is_tested(self):
+        """One took a user's job in the middle of its first deploy, before the reboot its settings
+        needed (2026-12-28)."""
+        block, _rescue = self.restart()
+        names = [t.get("name") for t in block]
+        drain = block[names.index("Keep jobs off the nodes this run adds until they are tested")]
+        self.assertEqual(names.index(drain["name"]), names.index("Check slurmctld answers") + 1)
+        new = load("roles/slurm/vars/main.yml")["_slurm_new_nodes"]
+        old = "ClusterName=c\nNodeName=n1 CPUs=2\n"
+        for before, after, drained in (
+            (old, old + "NodeName=n2 CPUs=2\nNodeName=n3 CPUs=2\nPartitionName=p Nodes=n[1-3]\n", ["n2", "n3"]),
+            (old, "ClusterName=c\nNodeName=n1 CPUs=4\n", []),
+            (old + "NodeName=n2 CPUs=2\n", old, []),
+            (old, old, []),
+        ):  # fmt: skip
+            values = {"slurm_conf_declared": sc.slurm_conf_diff(before, after, "slurm.conf")}
+            self.assertEqual(render(new, values), drained)
+            self.assertEqual(
+                condition(drain["when"], {**values, "_slurm_new_nodes": drained, "slurm_new_nodes_drained": True}), bool(drained))  # fmt: skip
+        self.assertFalse(
+            condition(drain["when"], {"_slurm_new_nodes": ["n2"], "slurm_new_nodes_drained": False}))  # fmt: skip
 
     def test_a_failure_puts_the_files_back_for_the_controller_and_the_nodes(self):
         _block, rescue = self.restart()

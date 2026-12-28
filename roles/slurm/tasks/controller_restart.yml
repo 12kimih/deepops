@@ -39,6 +39,15 @@
       ansible.builtin.include_tasks: controller_healthy.yml
       when: not ansible_check_mode
 
+    # Before its slurmd starts later in the run (compute.yml): once registered, it is given jobs.
+    - name: Keep jobs off the nodes this run adds until they are tested
+      change_command:
+        argv: ["{{ slurm_install_prefix }}/bin/scontrol", update, "nodename={{ _slurm_new_nodes | join(',') }}", state=drain,
+               "reason=new node: not tested yet"]
+      when:
+        - slurm_new_nodes_drained | bool
+        - _slurm_new_nodes | length > 0
+
     # A node whose own lines change is judged only after it fetched the files.
     - name: Hold the restart to what the files said
       slurm_conf_guard:
