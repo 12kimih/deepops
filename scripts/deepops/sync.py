@@ -91,6 +91,20 @@ def settle(repo: Path) -> str:
     return said
 
 
+def in_the_way(repo: Path, upstream: str) -> tuple[list[str], list[str]]:
+    """Of the files UPSTREAM brings, those already here untracked: (the same as it brings,
+    other ones). A deploy writes a new secret into the config, and its commit comes back
+    from another clone: git refuses to move over the file it would write."""
+    brought = git(repo, "diff", "--name-only", "-z", "--diff-filter=A", "HEAD", upstream).stdout.split("\0")
+    here = [f for f in brought if f and (repo / f).is_file()]
+    same = [
+        f
+        for f in here
+        if git(repo, "hash-object", "--", f).stdout == git(repo, "rev-parse", f"{upstream}:{f}").stdout
+    ]
+    return same, [f for f in here if f not in same]
+
+
 def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
     """Fast-forward REPO's checked-out branch to its fetched upstream: (what happened, in words,
     the commit it was at, the commit it is at now or would be at: equal when it stays)."""
@@ -102,13 +116,24 @@ def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
     if git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all").stdout.strip():
         return f"{name}: tracked files changed here, left alone (commit or discard them first)", head, head
     upstream = f"origin/{branch}"
-    new = git(repo, "rev-parse", upstream).stdout.strip()
+    new = git(repo, "rev-parse", "--verify", "--quiet", upstream, check=False).stdout.strip()
+    if not new:
+        return f"{name}: {branch} is on no remote, left alone", head, head
     if head == new:
         return f"{name}: up to date at {head[:8]}{'' if dry_run else settle(repo)}", head, head
     if git(repo, "merge-base", "--is-ancestor", "HEAD", upstream, check=False).returncode != 0:
         return f"{name}: {branch} has commits {upstream} lacks, left alone", head, head
+    same, other = in_the_way(repo, upstream)
+    if other:
+        return (
+            f"{name}: {', '.join(other)} here, untracked, is not what {upstream} brings, left alone",
+            head,
+            head,
+        )
     if dry_run:
         return f"{name}: would move {head[:8]} -> {new[:8]}", head, new
+    if same:  # tracked as it comes, so git keeps the file in place
+        git(repo, "add", "--force", "--", *same)
     git(repo, "merge", "--ff-only", "--quiet", upstream)
     return f"{name}: moved {head[:8]} -> {new[:8]}{settle(repo)}", head, new
 

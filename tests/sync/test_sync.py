@@ -244,6 +244,27 @@ class Forward(unittest.TestCase):
         self.advance()
         self.assertIn("has commits", self.forward(self.clone, dry_run=False)[0])
 
+    def test_a_branch_on_no_remote_is_left_alone(self):
+        git(self.clone, "checkout", "-q", "-b", "mine")
+        self.assertIn("mine is on no remote, left alone", self.forward(self.clone, dry_run=False)[0])
+
+    def test_a_file_the_deploy_wrote_comes_back_as_a_commit(self):
+        """A new secret a deploy wrote into the config was committed from another clone: git
+        refused to move over the same file, and the sync ended in a traceback (2026-12-28)."""
+        secret = "the vaulted key\n"
+        Path(self.seed, "key").write_text(secret)
+        git(self.seed, "add", "key")
+        self.advance()
+        Path(self.clone, "key").write_text("another one\n")
+        said, old, new = self.forward(self.clone, dry_run=False)
+        self.assertIn("key here, untracked, is not what origin/main brings, left alone", said)
+        self.assertEqual((old, Path(self.clone, "key").read_text()), (new, "another one\n"))
+        Path(self.clone, "key").write_text(secret)
+        self.assertIn("would move", self.forward(self.clone, dry_run=True)[0])
+        self.assertIn("moved", self.forward(self.clone, dry_run=False)[0])
+        self.assertEqual(Path(self.clone, "key").read_text(), secret)
+        self.assertEqual(git(self.clone, "status", "--porcelain"), "")
+
 
 class Uninstalled(unittest.TestCase):
     def test_a_collection_pinned_anew_is_said_with_what_installs_it(self):
