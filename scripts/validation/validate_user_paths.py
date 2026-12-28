@@ -2954,7 +2954,7 @@ def choose_node(
     partition's defaults then decide (DEFAULTS). ONLY limits the choice to those nodes
     (--node): one that does not fit is a skip, never a reason to take another. Skip when
     no node qualifies, or ONLY names a node Slurm does not have. A job in RESERVATION
-    (--reservation) may take that reservation's nodes, in maintenance too; WHOLE_CORES:
+    (--reservation) takes that reservation's nodes alone, in maintenance too; WHOLE_CORES:
     each task takes whole cores (node_cpus). PARTITIONS: where the job lands
     (job_partitions), so only their nodes can run it; empty for any."""
     unknown = sorted(set(only or ()) - {n["name"] for n in nodes}, key=site.host_key)
@@ -2967,6 +2967,9 @@ def choose_node(
             continue
         if not slurm_job.schedulable(n, reservation):
             why[name] = "not schedulable"
+            continue
+        if reservation and reservation not in str(n.get("reservation") or "").split(","):
+            why[name] = f"not in the reservation {reservation}"
             continue
         if partitions and not set(partitions) & set(n.get("partitions") or ()):
             why[name] = f"not in {', '.join(partitions)}"
@@ -3269,7 +3272,7 @@ def parse_args(argv):
     p.add_argument(
         "--reservation",
         default="",
-        help="the reservation every job runs in, whose nodes it may take, in maintenance too"
+        help="the reservation every job runs in, whose nodes alone it takes, in maintenance too"
         " (default: SLURM_RESERVATION)",
     )
     p.add_argument(

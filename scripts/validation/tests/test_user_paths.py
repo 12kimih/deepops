@@ -209,6 +209,17 @@ class Submitting(unittest.TestCase):
             "would preempt", self.submit(FakeSlurm(preempts=[standby]))[3], "none allowed by default"
         )
 
+    def test_a_job_in_a_reservation_goes_to_its_nodes_alone(self):
+        """The first idle node was one outside it, and Slurm refused every job (2026-12-28)."""
+        free = [
+            dict(n, name=name, reservation="") for n in NODES if n["name"] == "node4" for name in ("a1", "a2")
+        ]
+        self.assertEqual(vup.choose_node(free, [], 4, 8192)[0], "a1")
+        free[1]["reservation"] = "other,tests"
+        self.assertEqual(vup.choose_node(free, [], 4, 8192, reservation="tests")[0], "a2")
+        with self.assertRaisesRegex(vup.Skip, "a1 not in the reservation gone"):
+            vup.choose_node(free, [], 4, 8192, reservation="gone")
+
     def test_a_job_that_would_not_start_now_is_never_submitted(self):
         fake = FakeSlurm(start_in=3600)
         self.assertIn("would not start it now", self.submit(fake)[3])
