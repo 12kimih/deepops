@@ -3,6 +3,7 @@ the role renders it, checked by sshd itself (sshd -t, then sshd -T for a connect
 each port), with the package's own sshd_config after it as on a host; the door's keys
 tasks run on localhost with the keys directory moved; and the roster's keys."""
 
+import getpass
 import json
 import os
 import re
@@ -190,13 +191,13 @@ class KeysTasks(unittest.TestCase):
                 tasks_from: door
         """)
 
-    def run_door(self, keys_dir, port, check=True, roster=ROSTER):
+    def run_door(self, keys_dir, port, check=True, roster=ROSTER, **env):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "play.yml").write_text(self.PLAY)
             argv = [str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", "-c", "local",
                     str(Path(d) / "play.yml"), "-e", f"sshd_door_keys_dir={keys_dir}", "-e", f"sshd_door_port={port}",
                     "-e", '{"people": ' + json.dumps(roster) + "}"] + (["--check"] if check else [])  # fmt: skip
-            return subprocess.run(argv, cwd=ROOT, env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default"),
+            return subprocess.run(argv, cwd=ROOT, env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default", **env),
                                   capture_output=True, text=True, timeout=unrecorded.TIMEOUT)  # fmt: skip
 
     def test_declared_writes_off_removes_and_a_stale_account_goes(self):
@@ -213,6 +214,31 @@ class KeysTasks(unittest.TestCase):
             off = self.run_door(keys, 0, check=False, roster={"user": ROSTER["user"]})
             self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
             self.assertFalse(keys.exists(), "no administrator's key: no file")
+
+    def test_a_run_does_not_take_away_the_key_it_came_in_with(self):
+        """2026-12-28: a new host was set up as its last-resort account with a key the roster
+        did not have, and the run after the one that wrote these files could not sign in."""
+        other = "ssh-rsa AAAAB3NzaC1yc2EAAAAother deployer@head"
+        me = getpass.getuser()
+        roster = {**ROSTER, me: {"uid": 1000, "roles": ["admin", "break_glass"]}}
+        for name, has, door, taken in (
+            ("its home's key is not the roster's", [other], False, True),
+            ("nor is the one written before", [other], True, True),
+            ("one of them is, the other may be the run's", [other, KEY], True, True),
+            ("all of them are", [KEY.replace("admin@laptop", "under another name")], False, False),
+            ("it has none: it came in with a password", [], False, False),
+        ):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                file = Path(d) / "door_keys" / me if door else Path(d) / ".ssh/authorized_keys"
+                file.parent.mkdir()
+                file.write_text("".join(key + "\n" for key in has))
+                done = self.run_door(Path(d) / "door_keys", 0, roster=roster, HOME=d)
+                self.assertEqual(
+                    "the next connection would be refused" in " ".join(done.stdout.split()),
+                    taken,
+                    done.stdout,
+                )
+                self.assertEqual(done.returncode != 0, taken, done.stdout + done.stderr)
 
     def test_a_door_without_a_key_or_on_a_main_port_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

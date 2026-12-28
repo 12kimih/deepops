@@ -31,6 +31,42 @@
   no_log: true
   when: sshd_door_port | int > 0
 
+# A new host is often set up as its last-resort account, whose key the installer put in
+# its home. From here on sshd reads the roster's keys for it and no others, and the
+# directory's accounts may not be there yet: without the key this run signed in with, its
+# next connection is refused. Which of the account's keys that was is not known
+# here, so each has to stay.
+- name: Read the keys the last-resort account this run comes in as has now
+  ansible.builtin.shell: |
+    login=$(id -un)
+    case " $USERS " in *" $login "*) ;; *) exit 0 ;; esac
+    if [ -e "$KEYS/$login" ]; then cat "$KEYS/$login"; else cat ~/.ssh/authorized_keys 2>/dev/null; fi || true
+  environment:
+    USERS: "{{ sshd_door_users | join(' ') }}"
+    KEYS: "{{ sshd_door_keys_dir }}"
+  become: false
+  register: sshd_door_own_keys
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: sshd_last_resort_keys | bool
+
+- name: Refuse to lock out the account this run comes in as
+  ansible.builtin.assert:
+    that: _has | difference(_gets) | length == 0
+    fail_msg: >-
+      This run comes in as a last-resort account, and {{ _has | difference(_gets) | length }} of
+      the {{ _has | length }} keys that account has here would go: it keeps those of the people
+      with the admin role alone (people.yml ssh_keys). If the run came in with one of them, the
+      next connection would be refused. Add the key to the roster, remove it here if nothing uses
+      it, or run playbooks/generic/authentication.yml first and come in as an account of the
+      directory.
+    quiet: true
+  vars:
+    _key: '(?:ssh|ecdsa|sk)-\S+ (AAAA\S+)'
+    _has: "{{ sshd_door_own_keys.stdout | default('') | regex_findall(_key) }}"
+    _gets: "{{ sshd_door_keys | join('\n') | regex_findall(_key) }}"
+  when: sshd_last_resort_keys | bool
+
 - name: Keep the last-resort accounts' keys
   when: sshd_last_resort_keys | bool
   block:
