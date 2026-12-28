@@ -264,6 +264,21 @@ class Ended(unittest.TestCase):
         self.assertEqual(went, [(goes.pid, -signal.SIGKILL, "goes")])
 
 
+class Mounts(unittest.TestCase):
+    def test_none_covers_what_the_run_needs(self):
+        """A checkout in /tmp/m, which a case of private_dirs mounts over: ten differences of ten."""
+        for needed, path, hidden in (
+            ("/tmp/m", "/tmp/m", True), ("/tmp/m/roles", "/tmp/m", True), ("/tmp/m/roles", "/tmp/m/", True),
+            ("/tmp/m2", "/tmp/m", False), ("/tmp", "/tmp/m", False),
+        ):  # fmt: skip
+            with self.subTest(needed=needed, path=path):
+                refused = (
+                    self.assertRaisesRegex(ValueError, f"would hide {needed}") if hidden else mock.MagicMock()
+                )
+                with refused:
+                    world.refuse_to_hide(["/usr", needed], path)
+
+
 class Pipes(unittest.TestCase):
     def test_a_file_gone_before_its_next_reader_ends_the_telling(self):
         host = world.World.__new__(world.World)

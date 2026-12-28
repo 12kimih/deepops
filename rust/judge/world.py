@@ -189,6 +189,14 @@ def make(path, kind, more):
         os.utime(path, (more.get("atime", last), last), follow_symlinks=False)
 
 
+def refuse_to_hide(needed, path):
+    """ValueError where a mount on PATH would cover one of the directories NEEDED: the program was
+    not found then, and that went for a difference, or for two runs alike."""
+    for one in needed:
+        if f"{one}/".startswith(f"{path.rstrip('/')}/"):
+            raise ValueError(f"a mount on {path} would hide {one}: judge from a checkout elsewhere")
+
+
 def entry(path, names):
     """What an entry is, on one line; NAMES keeps the first name of each file of several."""
     st = os.lstat(path)
@@ -528,6 +536,8 @@ class World:
         self.see_only_ours_is_writable({"/", "/proc", self.place})
         os.umask(0)  # a mode of the tree is the case's own
         for path, kind, *more in self.spec.get("tree", ()):
+            if kind == "mount":
+                refuse_to_hide([*self.kept, self.place], path)
             make(path, kind, more[0] if more else {})
         os.umask(0o022)
         return argv
