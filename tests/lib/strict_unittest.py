@@ -30,6 +30,9 @@ and a test written on a host in Korea passed there and failed on the hub the day
 deploy moved it to UTC (2026-12-13), and on CI's UTC runners. A zone with an offset also
 fails a test whose code mixes UTC and local time, which UTC itself would hide. A test of
 zone handling sets its own.
+
+And by one umask, UMASK: Ubuntu's 002 for a person's own files made a role's `mode: "0644"` a change,
+and three suites failed there alone (2026-12-28).
 """
 
 import collections
@@ -143,6 +146,8 @@ def _audit(event, args):
         _refuse(f"it looked up {args[0]}", socket.gaierror(socket.EAI_NONAME, "refused to a test"))
 
 
+UMASK = 0o022
+os.umask(UMASK)
 sys.addaudithook(_audit)
 sys.path[0] = os.getcwd()  # as `python -m unittest` has it, not this file's directory
 program = unittest.main(

@@ -284,7 +284,8 @@ class Audit(unittest.TestCase):
         with mock.patch.object(
             ha, "run_lines", side_effect=lambda argv, **kw: verify if argv[0] == "dpkg" else status
         ):
-            with dpkg_here(True):
+            # What the packages of the host ship is not asked: on an Ubuntu host the file is as shipped.
+            with dpkg_here(True), mock.patch.object(ha.package_files, "shipped_checksums", return_value={}):
                 self.assertEqual(ha.changed_conffiles(), ["/etc/bash.bashrc"])
                 self.assertEqual(
                     ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"]

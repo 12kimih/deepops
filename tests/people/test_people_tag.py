@@ -341,7 +341,8 @@ class PeopleTag(unittest.TestCase):
         self.assertEqual(rc, 0, out[-3000:])
         self.assertIn("Close the parents of the per-user directories", ran)
         self.assertEqual(ran[-1], "Keep the per-user directories (tmpfiles.d)")
-        rc, podman, out = self.reached("podman", podman_storage_root=f"{base}/podman")
+        # Not this host's SELinux: localhost runs by the environment's Python, which has no bindings.
+        rc, podman, out = self.reached("podman", podman_storage_root=f"{base}/podman", deepops_selinux=False)
         self.assertEqual(rc, 0, out[-3000:])
         self.assertIn("Write the subordinate UID and GID ranges", podman)
         self.assertEqual(podman[-1], "Keep each user's storage directory (tmpfiles.d)")

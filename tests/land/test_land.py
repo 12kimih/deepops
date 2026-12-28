@@ -60,8 +60,14 @@ class Land(test_push.Base):
         (self.bin / "scancel").write_text("#!/bin/sh\n")
         (self.bin / "scancel").chmod(0o755)
         self.checks, self.jobs = self.tmp / "checks", self.tmp / "jobs"
-        self.env = {**test_push.ENV, "DEEPOPS_CONFIG_DIR": "none", "CHECKS": str(self.checks), "JOBS": str(self.jobs),
-                    "PATH": f"{self.bin}:{os.environ['PATH']}"}  # fmt: skip
+        self.env = {
+            **test_push.ENV,
+            "DEEPOPS_CONFIG_DIR": "none",
+            "CHECKS": str(self.checks),
+            "JOBS": str(self.jobs),
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }  # fmt: skip  the clone has no .gitignore for it
         self.env.pop("DEEPOPS_PUSH_GATE")
 
     git = staticmethod(test_push.git)

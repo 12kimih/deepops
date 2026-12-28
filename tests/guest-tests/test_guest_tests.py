@@ -54,6 +54,28 @@ class Guest(unittest.TestCase):
         self.assertIn("tests/cluster-tools-lib/test_shares.py", guest_tests.suites())
         self.assertGreater(len(guest_tests.suites()), 4)
 
+    def test_a_reason_a_package_mends_is_no_excuse_and_the_other_familys_is(self):
+        docker, apt = "DEEPOPS_CONTAINER_TESTS=1 and Docker", "needs apt"
+        self.assertEqual(guest_tests.unmet([docker, apt], "rhel"), [docker])
+        self.assertEqual(guest_tests.unmet([docker, apt], "debian"), [docker, apt])
+        self.assertEqual(guest_tests.unmet(["x is not offered on Rocky Linux 9: no"], "rhel"), [])
+        slapd = "slapd is not installed"
+        self.assertEqual(
+            (guest_tests.unmet([slapd], "rhel"), guest_tests.unmet([slapd], "debian")), ([], [slapd])
+        )
+
+    def test_a_suite_that_is_skipped_or_fails_there_is_not_passed(self):
+        made = "import unittest\nclass T(unittest.TestCase):\n def test(self): %s\n"
+        for body, said in (("pass", ""), ("self.skipTest('dash is not installed')", "skipped: dash is not installed"),
+                           ("self.fail('no')", "failed")):  # fmt: skip
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "test_made.py").write_text(made % body)
+                self.assertEqual(guest_tests.run_one(f"{tmp}/test_made.py")[2].split("\n")[0], said)
+
+    def test_the_suites_that_skip_are_found(self):
+        self.assertIn("tests/ssh-rate/test_pam.py", guest_tests.skipping())
+        self.assertGreater(len(guest_tests.skipping()), 60)
+
     def test_it_runs_nothing_but_in_a_virtual_machine(self):
         with mock.patch.object(guest_tests.dead_mount, "in_a_vm", return_value=False), \
                 mock.patch.object(guest_tests, "outcome", side_effect=AssertionError("ran")), \
