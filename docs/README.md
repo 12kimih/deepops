@@ -88,7 +88,6 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [MIG](k8s-cluster/nvidia-mig.md) | Splitting a GPU |
 | [Network Operator](k8s-cluster/nvidia-network-operator.md), [RoCE](k8s-cluster/roce-perf-k8s.md) | Fast networks in pods |
 | [Run:ai and KAI Scheduler](k8s-cluster/runai.md) | GPU queues and fractions |
-| [Kubeflow](k8s-cluster/kubeflow.md) | Workloads |
 | [Behind a proxy](deepops/proxy-k8s-cluster.md) | Deploying through an HTTP proxy |
 
 ## GPUs and software

@@ -18,7 +18,7 @@
 When you first clone the DeepOps repository and run `scripts/setup.sh`, the setup script creates a new directory called `config` from the [`config.example` directory](../../config.example): the inventory and its variables (`inventory`, `group_vars/`, `host_vars/`), which Ansible reads from the inventory directory alone.
 This directory is your DeepOps configuration directory, and contains the files that govern the behavior of the Ansible playbooks used by DeepOps.
 
-Every other file of `config.example` (Helm values, Kubeflow manifests, `env.sh`, `requirements.yml`, the example playbooks) is the default the tools read while `config/` has none of its own (`deepops_config_file` in `scripts/common.sh`).
+Every other file of `config.example` (Helm values, `env.sh`, `requirements.yml`, the example playbooks) is the default the tools read while `config/` has none of its own (`deepops_config_file` in `scripts/common.sh`).
 To change one, put your version at the same path under `config/`. A file left equal to `config.example`'s says nothing and would hide the next update, so `scripts/deepops/config_lint.py` refuses it (`--fix` deletes it).
 
 In particular, the configuration includes:

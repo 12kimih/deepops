@@ -21,11 +21,7 @@ FIXED = {
 
 class OneEnding(unittest.TestCase):
     def test_every_yaml_file_ends_in_yml(self):
-        ours = [
-            path.relative_to(ROOT).as_posix()
-            for path in tracked("*.yaml")
-            if path.name not in FIXED and "kubeflow" not in path.parts
-        ]
+        ours = [path.relative_to(ROOT).as_posix() for path in tracked("*.yaml") if path.name not in FIXED]
         self.assertEqual(ours, [])
 
 

@@ -12,7 +12,6 @@ Updating a cluster deployed with DeepOps
     - [Re-deploying the full cluster](#re-deploying-the-full-cluster)
     - [Component-based upgrades](#component-based-upgrades)
       - [Updating Kubernetes](#updating-kubernetes)
-        - [Troubleshooting: failure to drain node when Kubeflow is installed](#troubleshooting-failure-to-drain-node-when-kubeflow-is-installed)
       - [Update verification](#update-verification)
       - [Updating the NVIDIA GPU Operator](#updating-the-nvidia-gpu-operator)
       - [Updating NVIDIA Kubernetes components (no GPU Operator)](#updating-nvidia-kubernetes-components-no-gpu-operator)
@@ -154,44 +153,6 @@ ansible-playbook -l k8s_cluster playbooks/k8s-cluster.yml   # what deepops keeps
 An `etcd_deployment_type: kubeadm` in `config/group_vars` (the example had it until 2026-12) goes first: `playbooks/k8s-cluster.yml` always deployed `host`, and `upgrade-cluster.yml` would leave that etcd out.
 
 Where each version of Kubernetes in the chain should be supported by the Kubespray release in use, and is written as its checksums file has it, without a leading `v`.
-
-##### Troubleshooting: failure to drain node when Kubeflow is installed
-
-If Kubeflow has been installed on your Kubernetes cluster, you may find that the upgrade process fails due to an inability to drain nodes where Istio pods are running.
-The default configuration for Istio sets a [pod disruption budget](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) which may prevent these pods from being migrated.
-
-In this case, you can work around the issue by disabling the Istio pod disruption budgets and restoring them following the upgrade.
-
-1. Show the pod disruption budget configuration for the Istio namespace
-   ```bash
-   kubectl -n istio-system get pdb
-   NAME                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
-   cluster-local-gateway    1               N/A               0                     3m40s
-   istio-ingressgateway     1               N/A               0                     3m40s
-   istiod                   1               N/A               0                     3m40s
-   ```
-1. Save the pod disruption configuration to a file
-   ```bash
-   kubectl -n istio-system get pdb -o yaml > config/istio-pdb.yaml
-   ```
-1. Remove the pod disruption budget objects from the active cluster
-   ```bash
-   $ for x in $(kubectl -n istio-system get pdb  | grep -v NAME | awk '{print $1}'); do echo ${x}; kubectl -n istio-system delete pdb ${x}; done
-   cluster-local-gateway
-   poddisruptionbudget.policy "cluster-local-gateway" deleted
-   istio-ingressgateway
-   poddisruptionbudget.policy "istio-ingressgateway" deleted
-   istiod
-   poddisruptionbudget.policy "istiod" deleted
-   ```
-1. Proceed with your Kubernetes upgrade
-1. Once the upgrade is complete, restore the pod disruption budget configuration
-   ```bash
-   kubectl apply -f config/istio-pdb.yaml
-   poddisruptionbudget.policy/cluster-local-gateway created
-   poddisruptionbudget.policy/istio-ingressgateway created
-   poddisruptionbudget.policy/istiod created
-   ```
 
 #### Update verification
 
