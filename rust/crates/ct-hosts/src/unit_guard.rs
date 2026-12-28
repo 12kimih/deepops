@@ -9,14 +9,16 @@
 //! After the change a unit still on the host that no longer runs is stopped, unless it starts
 //! again when asked for (a running socket, path or automount triggers it, or D-Bus activates its
 //! bus name). A unit whose file went with its package is the change's own. After a reboot only
-//! the units the boot target pulls in are expected back.
+//! the units the boot target pulls in are expected back, and of those not systemd's own one-shots
+//! that run only where /usr was updated since the last boot, or at a machine's first: they ran at
+//! one boot and rightly not at the next ([`not_due`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::sync::LazyLock;
 
 use ct_text::Json;
-use ct_text::json::{Map, object};
+use ct_text::json::{self, Map, object};
 use ct_text::text::{lines, words};
 use indexmap::IndexMap;
 use regex::Regex;
@@ -24,7 +26,7 @@ use regex::Regex;
 use crate::fixed;
 
 const PROPERTIES: &str = "Id,Names,LoadState,ActiveState,UnitFileState,Job,InvocationID,TriggeredBy,\
-    BusName,Slice,Transient,FragmentPath,SourcePath,PartOf,BindsTo,Requires";
+    BusName,Slice,Transient,FragmentPath,SourcePath,PartOf,BindsTo,Requires,Type,ConditionResult";
 const KINDS: [&str; 5] = ["service", "socket", "timer", "path", "mount"];
 /// The kinds the boot target is held to where mounts are not looked at.
 pub(crate) const BOOT_KINDS: [&str; 4] = ["service", "socket", "timer", "path"];
@@ -35,6 +37,12 @@ const BUS_DIRS: [&str; 3] = [
     "/usr/share/dbus-1/system-services",
     "/lib/dbus-1/system-services",
 ];
+/// The conditions that hold at some boots only, on a host nothing is wrong with
+/// (systemd.unit(5)): after /usr was updated, and at a machine's first boot.
+const OCCASIONS: [&str; 2] = ["ConditionNeedsUpdate", "ConditionFirstBoot"];
+/// And while the machine's id is a mount of its own, which it is at a boot that found none
+/// (systemd-machine-id-commit.service(8)).
+const MACHINE_ID: (&str, &str) = ("ConditionPathIsMountPoint", "/etc/machine-id");
 static LISTED: LazyLock<Regex> = LazyLock::new(|| {
     fixed(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(service|socket|timer|path|mount))\s*$")
 });
@@ -186,6 +194,10 @@ pub(crate) trait Systemctl {
     type Error;
     fn ask(&self, arguments: &[&str]) -> Result<String, Self::Error>;
 
+    /// Runs a whole command line: its exit status, 127 where the program is not there, and its
+    /// output.
+    fn run(&self, argv: &[&str]) -> Result<(i32, String), Self::Error>;
+
     fn show(&self, names: &[&str]) -> Result<Units, Self::Error> {
         let property = format!("--property={PROPERTIES}");
         let mut arguments = vec!["show", &property, "--"];
@@ -280,6 +292,142 @@ fn is_on_demand(unit: &Unit, shown: &Units, buses: &BTreeSet<String>) -> bool {
         || (!unit.of("BusName").is_empty() && buses.contains(unit.of("BusName")))
 }
 
+/// The D-Bus path of a unit: each byte but a letter or a digit, and a leading digit, as `_` and
+/// its two hexadecimal digits (`sd_bus_path_encode(3)`).
+fn object_path(name: &str) -> String {
+    let escaped = name.bytes().enumerate().map(|(at, byte)| {
+        if byte.is_ascii_alphabetic() || (at > 0 && byte.is_ascii_digit()) {
+            char::from(byte).to_string()
+        } else {
+            format!("_{byte:02x}")
+        }
+    });
+    format!(
+        "/org/freedesktop/systemd1/unit/{}",
+        escaped.collect::<String>()
+    )
+}
+
+/// A condition of a unit, as the system manager has it.
+struct Condition {
+    kind: String,
+    /// Marked `|`: any one of those marked so is enough.
+    is_one_of_several: bool,
+    is_negated: bool,
+    argument: String,
+    /// 1 held, -1 failed, 0 not known.
+    result: i64,
+}
+
+impl Condition {
+    fn read(given: &Json) -> Option<Self> {
+        let [kind, one_of_several, negated, argument, result] = given.items() else {
+            return None;
+        };
+        Some(Condition {
+            kind: kind.text().to_owned(),
+            is_one_of_several: one_of_several.truthy(),
+            is_negated: negated.truthy(),
+            argument: argument.text().to_owned(),
+            result: result.as_int().unwrap_or_default(),
+        })
+    }
+
+    /// One that holds at some boots only.
+    fn is_occasion(&self) -> bool {
+        let of_a_kind = OCCASIONS.contains(&self.kind.as_str())
+            || (self.kind.as_str(), self.argument.as_str()) == MACHINE_ID;
+        !self.is_negated && of_a_kind
+    }
+
+    /// The manager forgets each condition's result when it is reloaded, and keeps the unit's
+    /// alone: what it no longer knows is asked anew of systemd-analyze, which holds one
+    /// condition to the host. One nobody can ask did not fail.
+    fn has_failed<S: Systemctl>(&self, systemctl: &S) -> Result<bool, S::Error> {
+        if self.result != 0 {
+            return Ok(self.result < 0);
+        }
+        let not = if self.is_negated { "!" } else { "" };
+        // A specifier's mark, in a unit's own language.
+        let argument = self.argument.replace('%', "%%");
+        let condition = format!("{}={not}{argument}", self.kind);
+        let (status, _) = systemctl.run(&["systemd-analyze", "condition", &condition])?;
+        Ok(status == 1)
+    }
+}
+
+/// The conditions of a unit, none where the manager does not say.
+fn conditions<S: Systemctl>(systemctl: &S, name: &str) -> Result<Vec<Condition>, S::Error> {
+    let (status, answer) = systemctl.run(&[
+        "busctl",
+        "--json=short",
+        "get-property",
+        "org.freedesktop.systemd1",
+        &object_path(name),
+        "org.freedesktop.systemd1.Unit",
+        "Conditions",
+    ])?;
+    let answer = json::parse(&answer).ok().filter(|_| status == 0);
+    let given = answer.as_ref().map(|answer| answer.get("data").items());
+    Ok(given
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Condition::read)
+        .collect())
+}
+
+/// Whether a unit did not run since the boot was no occasion for it: of the conditions each must
+/// hold, and of those marked `|` any one is enough.
+fn had_no_occasion<S: Systemctl>(systemctl: &S, name: &str) -> Result<bool, S::Error> {
+    let given = conditions(systemctl, name)?;
+    let (enough, each): (Vec<_>, Vec<_>) = given
+        .iter()
+        .partition(|condition| condition.is_one_of_several);
+    for condition in each {
+        if condition.is_occasion() && condition.has_failed(systemctl)? {
+            return Ok(true);
+        }
+    }
+    if !enough.iter().any(|condition| condition.is_occasion()) {
+        return Ok(false);
+    }
+    for condition in enough {
+        if !condition.has_failed(systemctl)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The expected units that did not run at this boot since it was no occasion for them: a one-shot
+/// nobody enabled, whose conditions systemd found not to hold, and that for one that holds at some
+/// boots only. Every other keeps to what it was: a unit whose device or file is gone since the
+/// upgrade fails its condition too, and that is the fault.
+pub(crate) fn not_due<S: Systemctl>(
+    systemctl: &S,
+    before: &Snapshot,
+    shown: &Units,
+) -> Result<BTreeSet<String>, S::Error> {
+    let mut found = BTreeSet::new();
+    for (name, _) in expected(before) {
+        let is_asked = shown.get(name).is_some_and(|unit| {
+            unit.of("LoadState") == "loaded"
+                && unit.of("ActiveState") == "inactive"
+                && unit.of("Type") == "oneshot"
+                && unit.of("ConditionResult") == "no"
+                && !is_enabled(unit.of("UnitFileState"))
+        });
+        if is_asked && had_no_occasion(systemctl, name)? {
+            found.insert(name.to_owned());
+        }
+    }
+    Ok(found)
+}
+
+fn is_enabled(state: &str) -> bool {
+    matches!(state, "enabled" | "enabled-runtime")
+}
+
 /// What a reboot left down.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Judged {
@@ -289,8 +437,14 @@ pub(crate) struct Judged {
 }
 
 /// The expected units that neither run, nor are about to, nor start again on demand, and those
-/// that are enabled no more. A failed unit is stopped whatever triggers it.
-pub(crate) fn judge(before: &Snapshot, shown: &Units, buses: &BTreeSet<String>) -> Judged {
+/// that are enabled no more; `undue` is what [`not_due`] found. A failed unit is stopped whatever
+/// triggers it.
+pub(crate) fn judge(
+    before: &Snapshot,
+    shown: &Units,
+    buses: &BTreeSet<String>,
+    undue: &BTreeSet<String>,
+) -> Judged {
     let mut out = Judged::default();
     for (name, was) in expected(before) {
         let unit = shown.get(name).cloned().unwrap_or_default();
@@ -299,15 +453,14 @@ pub(crate) fn judge(before: &Snapshot, shown: &Units, buses: &BTreeSet<String>) 
         if load == "not-found" {
             continue;
         }
-        if active != "active" && !unit.is_starting() {
+        if active != "active" && !unit.is_starting() && !undue.contains(name) {
             let masked = load == "masked";
             if masked || active == "failed" || !is_on_demand(&unit, shown, buses) {
                 let state = if masked { "masked" } else { active };
                 out.stopped.push((name.to_owned(), state.to_owned()));
             }
         }
-        let enabled = matches!(was.enabled.as_str(), "enabled" | "enabled-runtime");
-        if enabled && unit.of("UnitFileState") == "disabled" {
+        if is_enabled(&was.enabled) && unit.of("UnitFileState") == "disabled" {
             out.disabled.push(name.to_owned());
         }
     }

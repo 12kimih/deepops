@@ -16,7 +16,8 @@ and the round stops there.
 The snapshot is the one Ansible's own guard holds a removal to (plugins/module_utils
 unit_guard, shipped in this package: one reading for both); across the reboot only the
 units default.target pulls in are expected back. A unit whose file the upgrade removed
-is the upgrade's own and is not counted. One the boot has not reached (systemd has a
+is the upgrade's own and is not counted, nor is one of systemd's that runs only at a boot after
+an update of /usr or at a machine's first (unit_guard.not_due). One the boot has not reached (systemd has a
 start job queued for it, as for everything ordered after slurmd when the health check
 first runs) is not judged yet: the snapshot stays for the next run. One that is neither
 running, nor about to, nor started again on demand is the fault.
@@ -56,6 +57,16 @@ def reader(command):
     return lambda *args: systemctl(*args, command=command)
 
 
+def runner(*argv):
+    """A command line as unit_guard runs one: (its exit status, its output); 127 where the
+    program is not there, as a shell says it."""
+    try:
+        done = proc.run(argv, timeout=TIMEOUT, check=False, capture_output=True, text=True)
+    except FileNotFoundError:
+        return 127, ""
+    return done.returncode, done.stdout
+
+
 def snapshot(path, command="systemctl", boot=BOOT_ID, now=None):
     """Write the units that run (unit_guard.snapshot), with the boot they ran in."""
     record = {
@@ -78,7 +89,8 @@ def verify(path, command="systemctl", boot=BOOT_ID):
         return True, "not rebooted since the snapshot: nothing to judge yet"
     before = record["units"]
     now = unit_guard.read(reader(command), sorted(unit_guard.expected(before, rebooted=True)))
-    found = unit_guard.judge(before, now, rebooted=True, buses=unit_guard.activatable())
+    undue = unit_guard.not_due(runner, before, now)
+    found = unit_guard.judge(before, now, rebooted=True, buses=unit_guard.activatable(), undue=undue)
     stopped, disabled = found["stopped"], found["disabled"]
     if stopped or disabled:
         taken = time.strftime("%Y-%m-%d %H:%M", time.localtime(record["taken"]))
@@ -91,7 +103,9 @@ def verify(path, command="systemctl", boot=BOOT_ID):
     if waiting:
         return True, f"{len(waiting)} units still starting: not judged yet"
     os.replace(path, f"{path}.verified")
-    return True, f"{len(unit_guard.expected(before, rebooted=True))} units run as before the upgrade"
+    run = len(unit_guard.expected(before, rebooted=True)) - len(undue)
+    said = f"{run} units run as before the upgrade"
+    return True, said + (f", {len(undue)} not due at this boot" if undue else "")
 
 
 def main(argv=None):

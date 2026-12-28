@@ -5,7 +5,8 @@
 //! node must not take jobs until someone has looked. The program that upgrades and reboots a
 //! node takes the snapshot; the node's health check verifies it on the new boot.
 //!
-//! It judges only once the host has booted again since the snapshot. A unit the boot has not
+//! It judges only once the host has booted again since the snapshot. One of systemd's that runs only
+//! at a boot after an update of /usr, or at a machine's first, is not counted. A unit the boot has not
 //! reached (its start is queued) is not judged yet: the snapshot stays for the next run. When
 //! every unit runs the snapshot is retired, so a unit an administrator stops later is not held
 //! against an upgrade long past. It starts nothing.
@@ -18,14 +19,14 @@ use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, Failure, OK};
-use ct_sys::proc::Failed;
+use ct_sys::proc::{Call, Failed, How};
 use ct_sys::{files, output, time};
 use ct_text::Json;
 use ct_text::json::{self, Style, dumps, object};
 use ct_text::text::{repr, strip};
 
 use crate::unit_guard::{
-    self, Snapshot, Systemctl, activatable, expected, judge, moving, read_snapshot,
+    self, Snapshot, Systemctl, activatable, expected, judge, moving, not_due, read_snapshot,
 };
 use crate::{ask, os_words};
 
@@ -56,6 +57,21 @@ impl Systemctl for Host {
         let mut argv = vec!["systemctl", "--no-pager"];
         argv.extend(arguments);
         ask::answer(&argv, TIMEOUT)
+    }
+
+    fn run(&self, argv: &[&str]) -> Result<(i32, String), Failed> {
+        match Call::new(argv.iter().copied(), TIMEOUT).check() {
+            Ok(raw)
+            | Err(Failed {
+                how: How::Ended(raw),
+                ..
+            }) => Ok((raw.status, raw.text().stdout)),
+            Err(Failed {
+                how: How::NotStarted(error),
+                ..
+            }) if error.kind() == ErrorKind::NotFound => Ok((127, String::new())),
+            Err(failed) => Err(failed),
+        }
     }
 }
 
@@ -105,7 +121,8 @@ fn verify(path: &Path) -> Result<(bool, String), Error> {
     let before: Snapshot = of("units")?.as_map().map(read_snapshot).unwrap_or_default();
     let names: Vec<&str> = expected(&before).map(|(name, _)| name).collect();
     let now = unit_guard::read(&Host, &names)?;
-    let found = judge(&before, &now, &activatable());
+    let undue = not_due(&Host, &before, &now)?;
+    let found = judge(&before, &now, &activatable(), &undue);
     if !found.stopped.is_empty() || !found.disabled.is_empty() {
         let taken = of("taken")?.as_float().unwrap_or_default();
         let taken = time::minute(time::local(ct_text::number::truncate(taken)));
@@ -127,10 +144,12 @@ fn verify(path: &Path) -> Result<(bool, String), Error> {
     let mut retired = path.as_os_str().to_owned();
     retired.push(".verified");
     fs::rename(path, &retired).map_err(|error| Failure::file(path, error))?;
-    Ok((
-        true,
-        format!("{} units run as before the upgrade", names.len()),
-    ))
+    let run = names.len() - undue.len();
+    let said = format!("{run} units run as before the upgrade");
+    Ok(match undue.len() {
+        0 => (true, said),
+        idle => (true, format!("{said}, {idle} not due at this boot")),
+    })
 }
 
 pub(crate) fn main(arguments: &[String]) -> ExitCode {

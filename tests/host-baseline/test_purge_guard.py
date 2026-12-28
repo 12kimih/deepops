@@ -334,7 +334,9 @@ class Kept(unittest.TestCase):
         shown = self.after(mariadb_service={"InvocationID": "a2"}, ssh_service={"ActiveState": "inactive"},
                            polkit_service={"ActiveState": "inactive"}, fwupd_service={"ActiveState": "inactive"})  # fmt: skip
         got = self.judge(shown, rebooted=True)
-        self.assertEqual(got, {"stopped": {}, "disabled": [], "restarted": [], "on_demand": []})
+        self.assertEqual(
+            got, {"stopped": {}, "disabled": [], "restarted": [], "on_demand": [], "not_due": []}
+        )
         # A snapshot written before the boot mark was kept holds only the boot's units.
         old = {"mariadb.service": {"enabled": "enabled"}}
         self.assertEqual(guard.judge(old, self.after(mariadb_service={"ActiveState": "inactive"}), True)["stopped"],

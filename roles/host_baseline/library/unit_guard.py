@@ -54,6 +54,11 @@ def reader(module):
     return systemctl
 
 
+def runner(module):
+    """A command line as unit_guard runs one: (its exit status, its output)."""
+    return lambda *argv: deepops_command.run(module, list(argv))[:2]
+
+
 def own_units(module, packages):
     """The units PACKAGES ship, by their file lists (dpkg's, or rpm's on the RHEL family);
     one not on the host ships none."""
@@ -86,7 +91,8 @@ def verify(module):
     while unit_guard.moving(before, now, rebooted) and time.monotonic() < deadline:
         time.sleep(2)
         now = unit_guard.read(systemctl, names)
-    found = unit_guard.judge(before, now, rebooted, buses)
+    undue = unit_guard.not_due(runner(module), before, now) if rebooted else []
+    found = unit_guard.judge(before, now, rebooted, buses, undue)
     stopped, disabled = found["stopped"], found["disabled"]
     noted = []
     if found["restarted"]:
