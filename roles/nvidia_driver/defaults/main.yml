@@ -86,7 +86,8 @@ nvidia_driver_hopper_vbios_checked: false
 # "nvidia_repo": NVIDIA's CUDA apt repo (cuda-keyring + nvidia-open / cuda-drivers),
 #   branch-pinned via nvidia-driver-pinning-{branch}. Use for newer point releases,
 #   a single repo shared with the CUDA toolkit, or non-stock kernels. NOTE: this
-#   path builds DKMS modules, which require MOK enrollment under Secure Boot.
+#   path builds DKMS modules, which require MOK enrollment under Secure Boot: the role
+#   refuses them until the key is enrolled, and says how.
 #   https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html
 nvidia_driver_install_method: "ubuntu_repo"
 

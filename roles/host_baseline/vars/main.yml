@@ -170,3 +170,14 @@ _host_baseline_mark:
 host_baseline_rpm_kept: >-
   {{ host_baseline_rpm_config.stdout_lines | default([]) | select('match', '/')
      | select('in', component_record_read | default({}) | record_kept_files) | list }}
+# The certificate DKMS signs the modules it builds with (tasks/built_modules.yml): the one its
+# configuration names, else dkms's own choice, Ubuntu's shim key there and its own elsewhere
+# (dkms prepare_signing, 3.0.11 to 3.5.1), and how each is made before a module is built.
+_host_baseline_mok: >-
+  {{ ((host_baseline_dkms_conf.stdout | default('') | regex_findall('(?m)^\s*mok_certificate="?([^"\s]+)') or ['']) | last)
+     or ('/var/lib/shim-signed/mok/MOK.der' if ansible_facts.distribution == 'Ubuntu' else '/var/lib/dkms/mok.pub') }}
+_host_baseline_mok_make: >-
+  {{ 'update-secureboot-policy --new-key' if ansible_facts.distribution == 'Ubuntu'
+     else 'dkms generate_mok, with the dkms package of EPEL' }}
+# What mokutil --test-key says of a key the firmware or shim takes (print_skip_message).
+_host_baseline_mok_enrolled: "is already (enrolled|in db|in the built-in trusted keyring)"

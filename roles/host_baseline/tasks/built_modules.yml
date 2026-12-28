@@ -1,0 +1,60 @@
+---
+# Refuse kernel modules a role is about to have built on this host (DKMS) where Secure Boot
+# would keep the kernel from loading them: DKMS signs them with a key made on the host, and
+# "the public key must be enrolled via the Machine Owner Key (MOK) utility" (DOCA-Host
+# Installation and DKMS Management Guide), which asks at the console as the host boots. The
+# including role names what it builds (host_baseline_built_modules) and runs this before it
+# touches anything. A host whose firmware says nothing of Secure Boot (a container, a BIOS
+# boot) passes, as a node's image does; modules the distribution built and signed never come
+# here.
+- name: Ask the firmware for Secure Boot
+  ansible.builtin.command:
+    argv: [mokutil, --sb-state]
+  register: host_baseline_secure_boot
+  changed_when: false
+  failed_when: false  # no EFI variables, or no mokutil: shim, which Secure Boot starts from, brings it
+  check_mode: false  # read-only
+  when: not deepops_image_build | bool
+
+# "Validation is disabled in shim": the kernel then takes Secure Boot for off.
+- name: Hold modules built here to Secure Boot
+  when:
+    - host_baseline_secure_boot.stdout | default('') is search('^SecureBoot enabled', multiline=true)
+    - host_baseline_secure_boot.stdout is not search('validation is disabled in shim')
+  block:
+    # dkms.conf(5), mok_certificate; else the key dkms itself takes (its prepare_signing).
+    - name: Read which key DKMS signs with
+      ansible.builtin.command:
+        argv: [sh, -c, 'cat /etc/dkms/framework.conf /etc/dkms/framework.conf.d/*.conf 2>/dev/null; true']
+      register: host_baseline_dkms_conf
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Ask whether that key is enrolled
+      ansible.builtin.command:
+        argv: [mokutil, --test-key, "{{ _host_baseline_mok }}"]
+      register: host_baseline_mok_test
+      changed_when: false
+      # Its exit code says nothing: an enrolled key is 1 on Ubuntu and 0 on Rocky Linux (mokutil
+      # 0.6.0 and 0.7.2, guests with Secure Boot, 2026-12-28). What it says is read below.
+      failed_when: false
+      check_mode: false  # read-only
+
+    - name: Refuse modules this host's Secure Boot would not load
+      ansible.builtin.assert:
+        that: _said is search(_host_baseline_mok_enrolled)
+        fail_msg: >-
+          Secure Boot is on, and {{ host_baseline_built_modules }} are built on this host by DKMS and signed with
+          the key {{ _host_baseline_mok }}, which is not enrolled ({{ _said | trim }}): the kernel would refuse to
+          load them. Nothing was changed. As root on the host:{{ _steps }} reboot with the console at hand, and in
+          the MOK menu, which waits a few seconds only, choose Enroll MOK, Continue, Yes, give the password, and
+          Reboot. Then run this again.
+        quiet: true
+      vars:
+        _said: "{{ host_baseline_mok_test.stdout ~ ' ' ~ host_baseline_mok_test.stderr }}"
+        _made: "{{ 'is not enrolled' in _said }}"
+        _asked: "{{ 'in the enrollment request' in _said }}"
+        _steps: >-
+          {{ '' if _asked else
+             ('' if _made else ' make the key (' ~ _host_baseline_mok_make ~ '),') ~ ' mokutil --import ' ~ _host_baseline_mok
+             ~ ', which asks for a password of your choice, then' }}

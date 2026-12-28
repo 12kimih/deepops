@@ -166,6 +166,9 @@ nvidia_driver_rhel_target: >-
 # whose precompiled modules are Red Hat's (a RHEL subscription's Extensions repository).
 nvidia_driver_rhel_dkms: >-
   {{ not nvidia_driver_rhel_module_streams | bool or nvidia_driver_rhel_stream is search('-(open|dkms)$') }}
+# Whether DKMS builds the modules on this host: Ubuntu's archive has them built and signed.
+_nvidia_driver_built_here: >-
+  {{ nvidia_driver_install_method == 'nvidia_repo' if ansible_facts.os_family == 'Debian' else nvidia_driver_rhel_dkms }}
 # The headers and development packages of the kernel the host boots (deepops_kernel:
 # the running one, a node image's own in an image), by the metapackage the guide names
 # (kernel-devel-matched, kernel-64k-devel-matched for the 64k kernel on aarch64), at that

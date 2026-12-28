@@ -17,10 +17,10 @@ upstreams:
     release_notes: https://networking-docs.nvidia.com/software/lts-releases
     documents:
       - {url: https://networking-docs.nvidia.com/software/lts-releases, title: NVIDIA networking LTS releases, read: 2026-12-26}
-      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade, title: DOCA-Host Installation and Upgrade (3.6.1), read: 2026-12-26}
-      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide, title: DOCA-Host Installation and DKMS Management Guide (3.6.1), read: 2026-12-26}
-      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-profiles, title: DOCA Profiles (3.6.1), read: 2026-12-26}
-      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/general-support, title: "DOCA General Support (3.6.1; supported host systems and tested kernels per profile)", read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade, title: "DOCA-Host Installation and Upgrade (3.6.1; read whole)", read: 2026-12-28}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide, title: "DOCA-Host Installation and DKMS Management Guide (3.6.1; read whole)", read: 2026-12-28}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-profiles, title: "DOCA Profiles (3.6.1; read whole)", read: 2026-12-28}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/general-support, title: "DOCA General Support (3.6.1; read whole)", read: 2026-12-28}
       - {url: https://networking-docs.nvidia.com/doca/archive/3-2-3/general-support, title: "DOCA General Support (3.2.3; the systems it stops at)", read: 2026-12-26}
       - {url: https://ubuntu.com/server/docs/how-to/networking/install-doca-ofed/, title: "Ubuntu Server: Install and maintain DOCA-OFED (Canonical's own packages, Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5), read: 2026-12-06}
@@ -66,6 +66,11 @@ upstreams:
         text: '"If the system uses a DKMS package other than the one included with DOCA-Host, you may need to regenerate the initramfs after installation and then reboot": dracut -f, or update-initramfs -u.'
         source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade
         code: [roles/mofed/tasks/main.yml#Build the initramfs with the OFED modules, roles/mofed/tasks/main.yml#Ask for a reboot to load the OFED kernel modules]
+        verdict: conforms
+      - id: secure-boot
+        text: '"Kernel modules built via DKMS are not NVIDIA-signed. For systems with Secure Boot enabled, DKMS utilizes a locally generated key pair to sign the built modules", whose public key "must be enrolled via the Machine Owner Key (MOK) utility": mokutil --import /var/lib/dkms/mok.pub, a reboot, and the MOK menu on the console. Enrolment needs somebody at the console, so the role refuses before it touches a package and gives those steps; Ubuntu''s dkms signs with shim''s own key instead (/var/lib/shim-signed/mok/MOK.der, dkms prepare_signing).'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_built_modules, "roles/mofed/tasks/main.yml#Hold DOCA-OFED's modules to Secure Boot", "roles/host_baseline/tasks/built_modules.yml#Refuse modules this host's Secure Boot would not load", roles/host_baseline/vars/main.yml#_host_baseline_mok]
         verdict: conforms
       - id: canonical-packages
         text: 'Canonical packages DOCA-OFED for Ubuntu 26.04 itself (ppa:canonical-nvidia/doca-stable, doca-ofed-<kernel flavour>); "if you''ve already installed DOCA-OFED from NVIDIA''s repository, please uninstall that version before proceeding", and the other way round.'

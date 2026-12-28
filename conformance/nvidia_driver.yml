@@ -320,9 +320,9 @@ upstreams:
         code: ["roles/nvidia_driver/tasks/ubuntu.yml#Install the compiler DKMS builds the modules with (Ubuntu, nvidia_repo)"]
       - id: secure-boot
         kind: other
-        text: The archive's precompiled modules are signed and work under Secure Boot without MOK enrollment; DKMS modules need an enrolled key.
+        text: The archive's precompiled modules are signed and work under Secure Boot without MOK enrollment; DKMS modules need an enrolled key, without which the role refuses them before it touches a package (Ubuntu's nvidia_repo method, and the RHEL family but for a precompiled stream).
         source: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/
-        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_install_method]
+        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_install_method, roles/nvidia_driver/tasks/present.yml#Hold modules DKMS builds to Secure Boot]
       - id: branchless-names
         kind: other
         text: '"Starting with branch 590, the Ubuntu packages will be renamed by removing the branch designation" (NVIDIA repository); the Canonical archive still carries the branch.'

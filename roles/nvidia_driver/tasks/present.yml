@@ -64,6 +64,14 @@
       pass -e nvidia_driver_hopper_vbios_checked=true once the vendor has said they are not concerned.
     quiet: true
 
+- name: Hold modules DKMS builds to Secure Boot
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: built_modules
+  vars:
+    host_baseline_built_modules: the NVIDIA driver's kernel modules
+  when: _nvidia_driver_built_here | bool
+
 # The kernel the modules are for: the running one on a host, the one a node image boots
 # in an image (whose /proc, uname -r and services are the build server's: there the role
 # installs, builds and enables, and checks what is on disk for that kernel).

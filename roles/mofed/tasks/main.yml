@@ -2,6 +2,15 @@
 # DOCA-OFED from NVIDIA's DOCA network repository, as the DOCA-Host installation guide
 # of mofed_doca_version describes (see defaults/main.yml).
 
+# Before anything is touched: under Secure Boot the kernel loads them only with the key DKMS
+# signs with enrolled.
+- name: Hold DOCA-OFED's modules to Secure Boot
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: built_modules
+  vars:
+    host_baseline_built_modules: DOCA-OFED's kernel modules
+
 # --- Prerequisites: headers of the running kernel and DKMS, which builds the modules ---
 - name: Add EPEL for DKMS (RHEL family)
   ansible.builtin.include_role:

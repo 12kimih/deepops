@@ -326,7 +326,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
 | mariadb | MariaDB Server | `12.3` | 8 requirements |  |
 | miniforge | Miniforge | `26.11.0-0` | 6 requirements |  |
-| mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 10 requirements | `driver-after-ofed` (nvidia M3. The driver guide gives the way ("Automatic rebuild of nvidia-peermem", optional-components.html): BUILD_DEPENDS[4]="mlnx-ofed-kernel" and BUILD_DEPENDS_REBUILD="yes" in /etc/dkms/nvidia.conf, "prior or after installing the GPU driver or the OFED components", the number being nvidia-peermem's in /usr/src/nvidia-*/dkms.conf; where OFED came after the driver, dkms uninstall, build --force and install of nvidia. To try on each platform with the driver's DKMS modules, the precompiled ones having no source, parked other) |
+| mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 11 requirements | `driver-after-ofed` (nvidia M3. The driver guide gives the way ("Automatic rebuild of nvidia-peermem", optional-components.html): BUILD_DEPENDS[4]="mlnx-ofed-kernel" and BUILD_DEPENDS_REBUILD="yes" in /etc/dkms/nvidia.conf, "prior or after installing the GPU driver or the OFED components", the number being nvidia-peermem's in /usr/src/nvidia-*/dkms.conf; where OFED came after the driver, dkms uninstall, build --force and install of nvidia. To try on each platform with the driver's DKMS modules, the precompiled ones having no source, parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | 4 requirements |  |
 | netapp-trident | Trident operator chart | `100.2610.2` | 5 requirements |  |

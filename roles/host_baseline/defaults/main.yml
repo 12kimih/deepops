@@ -200,6 +200,10 @@ host_baseline_kernel_args: []
 host_baseline_kernel_args_grub: {}
 host_baseline_kernel_args_reason: ""
 
+# What the including role has DKMS build on this host (tasks_from: built_modules), for the
+# message where Secure Boot would refuse it.
+host_baseline_built_modules: ""
+
 # Packages built per kernel (tasks_from: kernel_packages, Debian family): the kinds the
 # including role needs (tools, headers), for the kernel flavour and the kernel the host boots.
 host_baseline_kernel_packages: []
