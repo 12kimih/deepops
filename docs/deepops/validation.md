@@ -63,7 +63,9 @@ when it does not start within `--gpu-job-timeout` seconds it is cancelled, so
 it does not wait in the queue to take a GPU later. Where it only waited its turn (Slurm's
 reason `Resources` or `Priority`, in `gpu_job_waiting`), every GPU is in use: a job
 without a GPU then shows that jobs start and end (`cpu_job_ok`), and the verdict fails
-because no GPU was seen, unless `--allow-busy-gpus` is given. The job also reports
+because no GPU was seen, unless `--allow-busy-gpus` is given. No GPU configured on any node
+(`no_gpus`) is a failure, unless `--allow-no-gpus` says the cluster is to have none: the job
+without a GPU then runs alone, and `gpu_job_ok` stays false. The GPU job also reports
 whether its `/tmp` was its own (`private_tmp_in_job`): with a `NamespaceType`
 set (`slurm_job_private_dirs`, docs/slurm-cluster/epilog-job-scoped-cleanup.md)
 one that was not is a failure. It also reports whether it sees NVIDIA's Vulkan driver
@@ -82,6 +84,7 @@ Example JSON:
   "nodes_unavailable": 0,
   "node_states": {"idle": 1},
   "gpus_configured": 1,
+  "no_gpus": false,
   "gpu_job_ran": true,
   "gpu_job_ok": true,
   "gpus_in_job": 1,

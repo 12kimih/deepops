@@ -288,7 +288,8 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    `scripts/validation/validate_slurm.py --json --allow-unavailable-nodes --allow-busy-gpus`
    runs one single-GPU job with `srun` and must report `"ok": true` with `gpu_job_ok: true`.
    When every GPU is in use for two minutes, that job is cancelled and one without a GPU
-   must run instead (`cpu_job_ok: true`).
+   must run instead (`cpu_job_ok: true`). Where slurm.conf gives no node a GPU, the job
+   without one is the check (`--allow-no-gpus`); GPUs it names and Slurm does not show fail.
 
 ### Crossing more releases than Slurm's window
 

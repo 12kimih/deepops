@@ -573,6 +573,31 @@ class TestSlurmGpuJob(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertEqual(len(result["failures"]), 1)
 
+    def test_a_cluster_without_gpus_runs_a_job_without_one_where_the_caller_says_so(self):
+        """2026-12-28: an upgrade of one ended failed, everything upgraded and no job run. Said by
+        nobody it stays a failure (GPUs a cluster lost), and never is it a GPU job that ran."""
+        cpu = [node("n1", ["IDLE"], ""), node("n2", ["IDLE"], "")]
+        for uid, submits in ((0, "srun"), (1000, "sbatch")):
+            rc, result, calls = self.main(["--allow-no-gpus"], job_rc=0, nodes=cpu, uid=uid)
+            self.assertEqual((rc, result["failures"], result["cpu_job_ok"]), (0, [], True))
+            self.assertEqual(
+                (result["no_gpus"], result["gpu_job_ran"], result["gpu_job_ok"]), (True, False, False)
+            )
+            jobs = [c for c in calls if c[0] in ("srun", "sbatch")]
+            self.assertEqual([(c[0], c[-1]) for c in jobs], [(submits, "true")])
+            self.assertNotIn("--gres", " ".join(jobs[0]))
+        rc, result, _ = self.main(["--allow-no-gpus"], job_rc=1, nodes=cpu, uid=0)
+        self.assertEqual((rc, result["cpu_job_ok"]), (1, False))
+        self.assertIn("the test job without a GPU failed", result["failures"][0])
+        rc, result, calls = self.main([], job_rc=0, nodes=cpu)
+        self.assertEqual((rc, result["no_gpus"], result["cpu_job_ok"]), (1, True, None))
+        self.assertIn("no GPUs", result["failures"][0])
+        self.assertFalse([c for c in calls if c[0] in ("srun", "sbatch")])
+        rc, result, _ = self.main(["--allow-no-gpus"], job_rc=0)
+        self.assertEqual(
+            (rc, result["no_gpus"], result["gpu_job_ok"]), (0, False, True), "GPUs there are tested"
+        )
+
     def test_roots_job_needs_no_home_the_nodes_share(self):
         """2026-12-24: slurm-upgrade.yml runs this as root on the controller; the job ran on
         another node, wrote its output into that node's /root and was called failed."""

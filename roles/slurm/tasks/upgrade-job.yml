@@ -8,6 +8,8 @@
 # it reads, removed after. Nodes out of service for other reasons do not fail it
 # (--allow-unavailable-nodes), nor do GPUs people compute on (--allow-busy-gpus: a job
 # without a GPU then runs through the cluster); a job that cannot start otherwise does.
+# --allow-no-gpus, for the job without a GPU alone, only where slurm.conf gives no node one:
+# GPUs it names and slurmctld does not show are a failure.
 - name: Make a directory for the validator
   ansible.builtin.tempfile:
     state: directory
@@ -46,8 +48,11 @@
       # minutes at the longest, after the node reads.
       timeout: 1200
       ansible.builtin.command:
-        argv: [python3, "{{ _slurm_validator_dir.path }}/scripts/validation/validate_slurm.py", --json,
-               --allow-unavailable-nodes, --allow-busy-gpus, --gpu-job-timeout, "120"]
+        argv: >-
+          {{ ['python3', _slurm_validator_dir.path ~ '/scripts/validation/validate_slurm.py', '--json',
+              '--allow-unavailable-nodes', '--allow-busy-gpus', '--gpu-job-timeout', '120']
+             + ([] if _slurm_node_records | selectattr('Gres', 'defined') | map(attribute='Gres') | map('string')
+                      | select('search', 'gpu') | list else ['--allow-no-gpus']) }}
       register: _slurm_validator
       changed_when: false
       failed_when: false

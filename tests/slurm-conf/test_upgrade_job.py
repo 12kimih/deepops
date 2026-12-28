@@ -45,6 +45,15 @@ class UpgradeJob(unittest.TestCase):
             got = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True)
             self.assertEqual(got.returncode, 0, got.stderr[-400:])
 
+    def test_no_gpus_is_allowed_only_where_slurm_conf_names_none(self):
+        argv = next(t for t in self.STEPS if t.get("name") == "Run the validator's job")["command"]["argv"]
+        for records, allowed in (
+            ([{"NodeName": "n1"}, {"NodeName": "n2", "Gres": "fpga:1"}], True),
+            ([{"NodeName": "n1"}, {"NodeName": "n2", "Gres": "gpu:a:8"}], False),
+        ):
+            v = {"_slurm_node_records": records, "_slurm_validator_dir": {"path": "/tmp/v"}}
+            self.assertEqual("--allow-no-gpus" in render(argv, v), allowed)
+
     def test_a_verdict_without_the_job_reports_its_own_failure(self):
         check = next(t for t in self.STEPS if "assert" in t)
         for verdict in ({}, {"failures": ["no GPU was free"]}):
