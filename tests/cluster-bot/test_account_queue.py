@@ -101,7 +101,7 @@ class Requests(unittest.TestCase):
     def test_the_service_answers_one_request_or_says_why_not(self):
         self.put()
         cfg = Path(self.queue.path).with_name("config.json")
-        cfg.write_text(json.dumps({"account_queue": self.queue.path}))
+        cfg.write_text(json.dumps({"accounts": {"queue": self.queue.path}}))
 
         def ask(request, path=cfg):
             env = {**os.environ, "SSH_ORIGINAL_COMMAND": request, "PYTHONPATH": os.pathsep.join(PACKAGES)}

@@ -477,9 +477,9 @@ cluster_quota_increase: {}
 # provisioning machine (scripts/deepops/people.py requests, docs/deepops/accounts.md): {}
 # takes none. All of its keys:
 #   host                    a host the bot runs on (roles/cluster_bot), asked for what waits
-#   members                 the kinds of member a new person may be, {kind: {hosts: [the only
-#                           hosts they may use], account: their Slurm account}}, each key
-#                           optional; {}: all alike
+#   members                 the kinds of member a new person may be, {kind: {label: what the
+#                           form calls it, hosts: [the only hosts they may use], account:
+#                           their Slurm account}}, each key optional; {}: all alike
 #   hold_days               the files of someone removed go so many days after the account is
 #                           locked; until then an administrator may stop it in Slack
 #   per_day                 no more are applied within a day

@@ -4,7 +4,10 @@ the provisioning machine asks for what waits and says what became of it, through
 restricted way in every client of the bot's host has (cluster_tools.bot_serve).
 
     queue = Queue(path)
-    queue.put(key, form, asked_by, approved_by)     the bot, once an administrator approved
+    queue.put(key, form, asked_by, approved_by, about)
+                                                    the bot, once an administrator approved;
+                                                    about: the person's Slack member ID
+    queue.place(key, channel, ts)                   the bot: the message it was approved in
     queue.stop(key, who)                            the bot: not to be applied after all
     queue.untold() / queue.told(key, state)         the bot: what to say in the channel
 
@@ -73,13 +76,13 @@ class Queue:
         """When the provisioning machine last asked (epoch seconds), None when never."""
         return state.read(self.path, {}).get(HEARD)
 
-    def put(self, key, form, asked_by, approved_by):
+    def put(self, key, form, asked_by, approved_by, about=""):
         """Keep the approved FORM as KEY. Its digest is taken here, of what was approved."""
         if not KEY.fullmatch(key):
             raise Refused(f"no key of a request: {key!r}")
         form, now = account_form.read(form), int(self.now())
         record = {"key": key, "form": form, "digest": account_form.digest(form), "asked_by": asked_by,
-                  "approved_by": approved_by, "approved": now, "state": "approved", "at": now,
+                  "approved_by": approved_by, "about": about, "approved": now, "state": "approved", "at": now,
                   "detail": "", "told": "approved"}  # fmt: skip
         with state.locked(self.path, {}) as doc:
             requests = self._requests(doc)
@@ -91,7 +94,11 @@ class Queue:
             requests[key] = record
         return record
 
-    def _step(self, key, to, detail=""):
+    def place(self, key, channel, ts):
+        with state.locked(self.path, {}) as doc:
+            self._requests(doc)[key]["place"] = {"channel": channel, "ts": ts}
+
+    def _become(self, key, to, detail=""):
         with state.locked(self.path, {}) as doc:
             record = self._requests(doc).get(key)
             if record is None:
@@ -104,14 +111,14 @@ class Queue:
             return dict(record)
 
     def stop(self, key, who):
-        return self._step(key, "stopped", who)
+        return self._become(key, "stopped", who)
 
     def report(self, key, to, detail=""):
         if to not in REPORTED:
             raise Refused(f"not a step to report: {to}")
         if len(detail) > DETAIL_LONGEST:
             detail = detail[: DETAIL_LONGEST - 3] + "..."
-        return self._step(key, to, detail)
+        return self._become(key, to, detail)
 
     def waiting(self):
         """The requests the provisioning machine still has to do something about, the oldest
@@ -148,9 +155,9 @@ def main(argv=None):
         return 2
     try:
         cfg = config.read(args[0])
-        path = cfg.get("account_queue")
+        path = (cfg.get("accounts") or {}).get("queue")
         if not isinstance(path, str) or not path:
-            raise config.ConfigError(f"{args[0]}: account_queue is missing: no account requests here")
+            raise config.ConfigError(f"{args[0]}: accounts.queue is missing: no account requests here")
         state.configure(cfg.get("state"))
         print(serve(Queue(path), shlex.join(args[1:]) or os.environ.get("SSH_ORIGINAL_COMMAND")))
     except (Refused, bot_serve.Error, config.ConfigError, NoAnswer) as e:

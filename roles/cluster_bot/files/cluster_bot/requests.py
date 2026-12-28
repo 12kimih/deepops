@@ -45,7 +45,8 @@ class Outcome:
 
 class Feature:
     """What a feature provides. decide -> ("auto" | "admin" | ("people", [login]), why);
-    apply -> (text, data)."""
+    apply -> (text, data); an approved request has who approved it (approved_by) and the key
+    it was held by (held)."""
 
     def decide(self, req):
         raise NotImplementedError
@@ -55,6 +56,10 @@ class Feature:
 
     def describe(self, req):
         raise NotImplementedError
+
+    def objection(self, req, admin):
+        """Why ADMIN may not be the one to approve REQ, for them; "" when they may."""
+        return ""
 
 
 class Engine:
@@ -132,10 +137,13 @@ class Engine:
             return pending.pop(key, None)
 
     def approve(self, key, admin):
+        asked = self._pending().get(key)
+        if asked and (why := self.features[asked["kind"]].objection(asked, admin)):
+            return Outcome("refused", why, {"objection": why})  # it stays held
         req = self._take(key)
         if req is None:
             return Outcome("refused", "이미 처리된 요청")
-        out = self._apply(req)
+        out = self._apply({**req, "held": key, "approved_by": admin})
         out.text += f" (승인: {admin})"
         return out
 

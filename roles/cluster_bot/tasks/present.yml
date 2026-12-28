@@ -234,7 +234,7 @@
       {{ (['slack_bot_token (the app\'s xoxb- bot token, vaulted)'] if slack_bot_token | length == 0 else [])
          + (['slack_app_token (a Socket Mode xapp- app-level token with connections:write, vaulted)']
             if cluster_bot_people | bool and slack_app_token | length == 0 else [])
-         + (['cluster_bot_github_app_id, cluster_bot_github_installation_id and cluster_bot_github_app_key (vaulted) for account requests on ' ~ cluster_bot_github_repo]
+         + (['cluster_bot_github_app_id, cluster_bot_github_installation_id and cluster_bot_github_app_key (vaulted) for project requests on ' ~ cluster_bot_github_repo]
             if cluster_bot_people | bool and cluster_bot_github_repo | length > 0 and (cluster_bot_github_app_id | string | length == 0
               or cluster_bot_github_installation_id | string | length == 0 or cluster_bot_github_app_key | length == 0) else [])
          + (['slack_admin_group_id (the administrators\' user group S... ID) for their mentions'] if slack_admin_group_id | length == 0 else []) }}

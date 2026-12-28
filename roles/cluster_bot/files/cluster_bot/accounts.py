@@ -1,30 +1,28 @@
-"""Account requests as features of the request engine: join and leave become pull
-requests on the site configuration, which an administrator merges and deploys.
+"""Account requests as features of the request engine: a new account, someone's last day, an
+account removed with its files. An administrator approves each; approved, it waits in
+cluster_bot.account_queue until the provisioning machine applies it (scripts/deepops/people.py
+requests). The bot edits no roster and holds no credential of the site's.
 
-    JoinFeature(repo, people, settings)    LeaveFeature(repo, people, settings)
+    features(settings, queue, logins)      {"join": ..., "leave": ..., "remove": ...}
+    tell(queue, dms, channel)              one round: say each new state of what was approved
 
-`people` is the roster module (plugins/filter/people.py: check, roster_add,
-roster_leave): the same editors an administrator's people.py uses, so the bot never
-edits the roster its own way. `settings`: base (branch), roster and accounting (paths
-in the repository), reserved (the system accounts' and cluster groups' IDs). The roster stays the only source of
-accounts: the bot proposes, a person reviews, the deploy applies.
+`settings` is the config's `accounts` (roles/cluster_bot): members ({kind: {label, account}}),
+teams (the accounts a new person may pick), logins and admins (the roster's, as deployed),
+linked ({Slack member ID: login}), hold_days, command (what an administrator applies them
+with). `logins` is the roster's login rule (plugins/filter/logins.py).
+
+What is refused here is refused early, for the person asking: the roster may have moved
+since the deploy, so the provisioning machine judges each request again by the newest one.
 """
 
 import datetime
-import re
-import secrets
+import sys
 import time
 
-from ruamel.yaml import YAML
+from cluster_tools.slack import NotDelivered  # the cluster's library (PYTHONPATH)
 
-from . import sshkeys
-from .requests import Failed, Feature, Refused
-from .github import Error as GitHubError
-
-
-def load(text):
-    """A YAML document (ruamel, pure Python: the bot's venv has no compiled YAML)."""
-    return YAML(typ="safe", pure=True).load(text)
+from . import account_form, accounts_blocks
+from .requests import Feature, Refused
 
 
 def leaving_deadlines(leaving):
@@ -51,135 +49,150 @@ def leaving_events(leaving, kind):
     return out
 
 
-class RosterFeature(Feature):
-    """A feature that proposes roster edits: reads the roster at the base branch and opens
-    a pull request with the edited file (Join, Leave, projects)."""
+class AccountFeature(Feature):
+    """What the three share: the form the request becomes, and the queue it goes to.
+    req: user (the login), asked_by (a login or a Slack member ID), slack (who it is about,
+    "" when unknown)."""
 
-    def __init__(self, repo, people, settings):
-        self.repo, self.people, self.s = repo, people, settings
+    def __init__(self, settings, queue, logins):
+        self.s, self.queue, self.logins = settings, queue, logins
 
-    def _read(self, path):
+    def form(self, req):
+        raise NotImplementedError
+
+    def judge(self, req, form):
+        """Refused for a request the roster as deployed already rules out."""
+        if form["login"] not in self.s["logins"]:
+            raise Refused(f"명부에 없는 아이디입니다: {form['login']}")
+
+    def _form(self, req):
         try:
-            return self.repo.read(path, self.s["base"])
-        except GitHubError as e:
-            raise Failed(str(e)) from None
-
-    def _document(self):
-        text, _ = self._read(self.s["roster"])
-        return load(text)
-
-    def _accounts(self):
-        """The accounts the site declares (slurm_accounting_file), {} when it declares none."""
-        if not self.s.get("accounting"):
-            return {}
-        return (load(self._read(self.s["accounting"])[0]) or {}).get("accounts") or {}
-
-    def _roster(self):
-        return self._document()["people"]
-
-    def _propose(self, branch, text, sha, title, body):
-        try:
-            return self.repo.propose(self.s["base"], branch, {self.s["roster"]: (text, sha)}, title, body)
-        except GitHubError as e:
-            raise Failed(str(e)) from None
-
-
-def branch(kind, login):
-    """The pull request's branch for LOGIN: KIND/LOGIN-TOKEN, what a Git ref may not hold
-    (a dot: a.., a trailing ., x.lock; git-check-ref-format(1)) made "-"; the token makes
-    each proposal's branch its own, so a branch an earlier one left never refuses it."""
-    safe = re.sub(r"[^A-Za-z0-9_-]", "-", login)
-    return f"{kind}/{safe}-{secrets.token_hex(3)}"
-
-
-class JoinFeature(RosterFeature):
-    """req: user (the requested login), name, account, key (a public key line), slack."""
-
-    # The last list read_teams() made: the join form opens on it, within the 3 seconds
-    # Slack gives a command's trigger_id (views.open), never after a GitHub read.
-    _teams = None
-
-    def read_teams(self):
-        """Read the accounts a new person may pick from GitHub now (cluster_bot.app reads
-        them on a round of their own): those without children, but the
-        excluded, as the accounting file lists them (the order every list has)."""
-        accounts = self._accounts()
-        parents = {(a or {}).get("parent") for a in accounts.values()}
-        self._teams = [n for n in accounts if n not in parents and n not in set(self.s.get("exclude", []))]
-        return self._teams
-
-    def teams(self):
-        """The accounts a new person may pick, as last read; read now when none was yet."""
-        return self._teams if self._teams is not None else self.read_teams()
+            return self.form(req)
+        except account_form.Invalid as e:
+            raise Refused(str(e)) from None
 
     def decide(self, req):
-        why = self.people.logins.problem(req["user"])  # the roster's one rule (plugins/filter/logins.py)
+        self.judge(req, self._form(req))
+        return "admin", ""
+
+    def objection(self, req, admin):
+        """Whoever applies it goes by the roster: only its administrators' word counts there,
+        and nobody's on their own account."""
+        if admin not in self.s["admins"]:
+            return f"{admin} holds no admin role in the roster: another administrator has to approve it."
+        if admin == req["user"]:
+            return "It is about your own account: another administrator has to approve it."
+        return ""
+
+    def apply(self, req):
+        self.queue.put(
+            req["held"], self._form(req), req.get("asked_by", ""), req["approved_by"], req.get("slack", "")
+        )
+        return self.approved(req), {"queued": req["held"], "next": f"Apply it with `{self.s['command']}`."}
+
+    def approved(self, req):
+        raise NotImplementedError
+
+
+class JoinFeature(AccountFeature):
+    """req, besides: name, key (a public key line), member and account where the site has
+    kinds of members and teams."""
+
+    def form(self, req):
+        return account_form.make("join", login=req["user"], name=req.get("name"), member=req.get("member"),
+                                 account=req.get("account"), key=req.get("key"), slack=req.get("slack"))  # fmt: skip
+
+    def judge(self, req, form):
+        why = self.logins.problem(form["login"])
         if why:
             raise Refused(f"사용할 수 없는 아이디입니다: {why}")
-        try:
-            sshkeys.parse(req["key"])
-        except sshkeys.Invalid as e:
-            raise Refused(str(e)) from None
-        taken = {self.people.logins.fold(str(n)): n for n in self._roster()}
-        if self.people.logins.fold(req["user"]) in taken:  # Ab and ab: one user to Slurm and LDAP
-            raise Refused(f"이미 사용 중인 아이디입니다: {taken[self.people.logins.fold(req['user'])]}")
-        accounts = self._accounts()
-        if req["account"] not in accounts:
-            raise Refused(f"없는 팀입니다: {req['account']}")
-        return "admin", ""
+        taken = {self.logins.fold(str(n)): n for n in self.s["logins"]}
+        if self.logins.fold(form["login"]) in taken:  # Ab and ab: one user to Slurm and LDAP
+            raise Refused(f"이미 사용 중인 아이디입니다: {taken[self.logins.fold(form['login'])]}")
+        if form.get("slack") in self.s["linked"]:
+            raise Refused(f"이미 계정이 있는 Slack 사용자입니다: {self.s['linked'][form['slack']]}")
+        if self.s["members"] and form.get("member") not in self.s["members"]:
+            raise Refused(f"없는 구성원 종류입니다: {form.get('member', '')}")
+        if form.get("account") and form["account"] not in self.s["teams"]:
+            raise Refused(f"없는 팀입니다: {form['account']}")
 
-    def apply(self, req):
-        text, sha = self._read(self.s["roster"])
-        accounts = self._accounts()
-        try:
-            added = self.people.roster_add(text, req["user"], req["account"], req.get("name"), req.get("slack"),
-                                           self.s["reserved"], accounts)  # fmt: skip
-        except self.people.EditError as e:
-            raise Refused(str(e)) from None
-        new, uid = added.text, added.uid
-        key = sshkeys.parse(req["key"])
-        body = (f"Account request from Slack ({req.get('slack', '')}), approved in the admin channel.\n\n"
-                f"- login: {req['user']} (uid {uid})\n- account: {req['account']}\n"
-                f"- SSH key: {key.kind} {key.fingerprint}\n\n"
-                "Merge, then run `scripts/deepops/deploy.py`.")  # fmt: skip
-        url = self._propose(branch("join", req["user"]), new, sha, f"people: add {req['user']}", body)
-        return f"계정 신청 PR: {url}", {
-            "url": url,
-            "uid": uid,
-        }
+    def approved(self, req):
+        return f"새 계정 {req['user']} 생성 대기 중 (생성 후 DM으로 안내)"
+
+    def _of(self, req):
+        return ", ".join(v for v in (req.get("member"), req.get("account")) if v)
 
     def describe(self, req):
-        return f"새 계정 {req['user']} ({req['account']})"
+        return f"새 계정 {req['user']}" + (f" ({self._of(req)})" if self._of(req) else "")
 
     def describe_en(self, req):
-        return f"new account {req['user']} ({req['account']})"
+        return f"new account {req['user']}" + (f" ({self._of(req)})" if self._of(req) else "")
 
 
-class LeaveFeature(RosterFeature):
-    """req: user (the login that leaves), ends (their last day, YYYY-MM-DD), asked_by.
-    The PR sets `ends`: the account stays for the grace period, then login stops."""
+class LeaveFeature(AccountFeature):
+    """req, besides: ends (the last day, YYYY-MM-DD). The account stays for the grace period
+    after it, then login stops; the files stay as long as the site keeps them."""
 
-    def decide(self, req):
-        person = self._roster().get(req["user"])
-        if person is None:
-            raise Refused(f"명부에 없는 아이디입니다: {req['user']}")
-        if (person or {}).get("status") == "left":
-            raise Refused(f"이미 정리된 계정입니다: {req['user']}")
-        return "admin", ""
+    def form(self, req):
+        return account_form.make("leave", login=req["user"], ends=req.get("ends"))
 
-    def apply(self, req):
-        text, sha = self._read(self.s["roster"])
-        try:
-            new = self.people.roster_leave(text, req["user"], req["ends"])
-        except self.people.EditError as e:
-            raise Refused(str(e)) from None
-        body = (f"Leave request from Slack (asked by {req.get('asked_by', req['user'])}): last day {req['ends']}.\n\n"
-                "Merge, then run `scripts/deepops/deploy.py`.")  # fmt: skip
-        url = self._propose(branch("leave", req["user"]), new, sha, f"people: {req['user']} leaves", body)
-        return f"계정 정리 PR: {url}", {"url": url}
+    def approved(self, req):
+        return f"계정 {req['user']} 종료일 {req['ends']}"
 
     def describe(self, req):
         return f"계정 정리 {req['user']} (종료일 {req['ends']})"
 
     def describe_en(self, req):
         return f"account {req['user']} leaves (last day {req['ends']})"
+
+
+class RemoveFeature(AccountFeature):
+    """The account locked now, and every file of it gone hold_days later."""
+
+    def form(self, req):
+        return account_form.make("remove", login=req["user"])
+
+    def judge(self, req, form):
+        super().judge(req, form)
+        if form["login"] in self.s["admins"]:
+            raise Refused(f"관리자 계정은 신청으로 삭제할 수 없습니다: {form['login']}")
+
+    def approved(self, req):
+        return f"계정 {req['user']} 삭제 대기 중 (계정이 잠기고 {self.s['hold_days']}일 뒤 모든 파일 삭제)"
+
+    def describe(self, req):
+        return f"계정과 모든 파일 삭제 {req['user']}"
+
+    def describe_en(self, req):
+        return (
+            f"account {req['user']} removed with all its files, {self.s['hold_days']} days after it is locked"
+        )
+
+
+def features(settings, queue, logins):
+    kinds = {"join": JoinFeature, "leave": LeaveFeature, "remove": RemoveFeature}
+    return {kind: made(settings, queue, logins) for kind, made in kinds.items()}
+
+
+def tell(queue, dms, channel):
+    """Say each state the administrators have not been told, in the thread of the request's
+    own message (CHANNEL itself when that is not known), and the person whose files go when
+    they do. The failures, one line each: what was not said is said by the next round."""
+    failures = []
+    for record in queue.untold():
+        place, now = record.get("place") or {}, record["state"]
+        text, blocks = accounts_blocks.state_line(record)
+        try:
+            dms.post(place.get("channel", channel), text, blocks, thread_ts=place.get("ts"),
+                     cls=None if place else "answer", key=f"account {record['key']} {now}")  # fmt: skip
+            words = accounts_blocks.files_go(record)
+            if words and record.get("about"):
+                try:
+                    dms.dm(record["about"], words, kind="account", login=record["form"]["login"])
+                except NotDelivered as e:  # they left the workspace: nobody to tell
+                    print(f"cluster-bot: account {record['key']}: {e}", file=sys.stderr)
+        except Exception as e:  # noqa: BLE001 - the others are still said
+            failures.append(f"{record['key']} {now}: {e}")
+            continue
+        queue.told(record["key"], now)
+    return failures

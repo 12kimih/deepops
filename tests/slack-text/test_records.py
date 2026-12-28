@@ -31,8 +31,9 @@ REVIEWED = {
     ),
     "cluster_tools/job_notice.py": (2, "a coalesced DM and its last reply only grow: every job stays"),
     "cluster_bot/app.py": (
-        1,
-        "a decided request keeps every block it showed, its buttons gone, the decision below",
+        2,
+        "a decided request, and an approved one stopped later, keeps every block it showed, its "
+        "buttons gone, the decision below",
     ),
     "cluster_bot/notices.py": (2, "an edit through revise(), a delete through delete_logged()"),
     "cluster_bot/remove.py": (

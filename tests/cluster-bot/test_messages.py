@@ -53,7 +53,7 @@ def messages():
     for i, page in enumerate(bans_blocks.lifted_bans([BAN])):
         yield f"lifted bans, reply {i + 1}", page
     yield "unban form", bans_blocks.unban_form()
-    yield "join form", accounts_blocks.join_form(["team-a"])
+    yield "join form", accounts_blocks.join_form({"intern": {"label": "인턴"}}, ["team-a"], True)
     yield "leave form", accounts_blocks.leave_form("alice", True, "2026-11-25")
     yield (
         "leave reminder",

@@ -45,7 +45,7 @@ KINDS = {
 }
 BOT = "roles/cluster_bot/files/cluster_bot/"
 ALLOWED = {
-    (BOT + "accounts.py", "decide"): "reply",
+    (BOT + "accounts.py", "judge"): "reply",
     (BOT + "accounts_blocks.py", "join_form"): "form",
     (BOT + "accounts_blocks.py", "leave_form"): "form",
     (BOT + "app.py", "<module>"): "reply",  # NOT_IN_ROSTER

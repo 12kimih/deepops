@@ -504,7 +504,8 @@ class Quota(unittest.TestCase):
         self.assertEqual(names("fail2ban"), ["unban", "usage", "help"])
         self.assertEqual(names("shared_space"), ["data", "usage", "help"])
         repo = {"cluster_bot_github_repo": "lab/config"}
-        self.assertEqual(names(**repo), ["join", "leave", "usage", "help"])
+        self.assertEqual(names(**repo), ["usage", "help"])
+        self.assertEqual(names(cluster_account_requests={"host": "h1"}), ["join", "leave", "usage", "help"])
         self.assertIn("project", names("shared_space", **repo))
         self.assertIn("quota", names(cluster_quota_increase={"factor": 1.5}))
 

@@ -41,7 +41,12 @@ Sub = namedtuple("Sub", "name feature ko en")
 # (cluster_bot.requests features), or None for always.
 SUBCOMMANDS = (
     Sub("join", "join", "클러스터 계정 신청", "ask for a cluster account"),
-    Sub("leave", "join", "계정 정리 신청 (졸업 등)", "give back your cluster account"),
+    Sub(
+        "leave",
+        "join",
+        "계정 정리 신청 (졸업 등), 계정과 파일 삭제 신청",
+        "give back your cluster account, or have it removed with its files",
+    ),
     Sub(
         "unban",
         "unban",
@@ -180,13 +185,13 @@ def parse(text):
 
 def features(cfg):
     """The request kinds the cluster takes, by CFG, the bot's config (roles/cluster_bot): each
-    where the config names what does it. A project is a pull request, as an account is."""
+    where the config names what does it. A project is a pull request on the roster."""
 
     def names(part, key):
         return bool((cfg.get(part) or {}).get(key))
 
     kinds = {
-        "join": names("github", "repo"),
+        "join": names("accounts", "queue"),
         "project": names("github", "repo") and bool(cfg.get("projects")),
         "unban": names("bans", "hosts"),
         "data": names("data", "host"),

@@ -1,9 +1,7 @@
-"""cluster_bot.accounts: join and leave requests go through the engine to a pull request made
-with the roster's own editors (plugins/filter/people.py); bad logins, keys, teams and
-duplicates are refused before an administrator sees them."""
+"""cluster_bot.accounts: what is refused before an administrator sees it, what an approval
+puts in the queue, and what is said of it afterwards."""
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,144 +12,164 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 sys.path.insert(0, str(ROOT / "tests/lib"))
-import bounds  # noqa: E402
 import in_tree  # noqa: E402
-from cluster_bot import accounts, accounts_blocks, requests  # noqa: E402
+from cluster_bot import account_form, account_queue, accounts, accounts_blocks, blocks, requests  # noqa: E402
 
 people = in_tree.load("plugins/filter/people.py")
-
-FILES = {"people.yml": (ROOT / "config.example/people.yml").read_text(),
-         "files/slurm/accounting.yml": (ROOT / "config.example/files/slurm/accounting.yml").read_text()}  # fmt: skip
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f carl@laptop"
 SETTINGS = {
-    "base": "main",
-    "roster": "people.yml",
-    "accounting": "files/slurm/accounting.yml",
-    "exclude": ["root", "admin"],
-    "reserved": [22078],
+    "members": {},
+    "teams": ["team-a", "team-b"],
+    "logins": ["alice", "boss", "chief"],
+    "admins": ["boss", "chief"],
+    "linked": {"UALICE": "alice"},
+    "hold_days": 7,
+    "command": "people.py requests --apply",
 }
 
 
-class FakeRepo:
-    def __init__(self):
-        self.proposed = []
-
-    def read(self, path, ref):
-        return FILES[path], "sha-" + path
-
-    def propose(self, base, branch, files, title, body):
-        self.proposed.append((base, branch, files, title, body))
-        return f"https://github.example/pr/{len(self.proposed)}"
-
-
-class Accounts(unittest.TestCase):
+class Harness(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        key = os.path.join(tmp.name, "k")
-        subprocess.run(
-            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True, timeout=bounds.CHILD
-        )
-        self.key = Path(key + ".pub").read_text()
-        self.repo = FakeRepo()
-        self.engine = requests.Engine({"join": accounts.JoinFeature(self.repo, people, SETTINGS),
-                                       "leave": accounts.LeaveFeature(self.repo, people, SETTINGS)},
-                                      os.path.join(tmp.name, "pending.json"))  # fmt: skip
+        self.queue = account_queue.Queue(os.path.join(tmp.name, "queue.json"))
+        self.pending = os.path.join(tmp.name, "pending.json")
+        self.serve()
+
+    def serve(self, **settings):
+        made = accounts.features({**SETTINGS, **settings}, self.queue, people.logins)
+        self.engine = requests.Engine(made, self.pending)
 
     def join(self, **kw):
-        req = {
-            "kind": "join",
-            "user": "carl",
-            "name": "Carl",
-            "account": "team-a",
-            "key": self.key,
-            "slack": "U0CARL001",
-        }
-        return self.engine.submit({**req, **kw})
+        return self.engine.submit(
+            {"kind": "join", "user": "carl", "name": "Carl", "member": "", "account": "team-a", "key": KEY,
+             "slack": "U0CARL001", "asked_by": "U0CARL001", **kw})  # fmt: skip
 
-    def test_join_waits_for_an_admin_then_opens_a_pull_request(self):
+    def remove(self, user="alice"):
+        return self.engine.submit({"kind": "remove", "user": user, "slack": "UALICE", "asked_by": "boss"})
+
+
+class Accounts(Harness):
+    def test_an_approved_join_waits_in_the_queue(self):
         held = self.join()
-        self.assertEqual((held.status, self.repo.proposed), ("held", []))
-        done = self.engine.approve(held.key, "<@UADMIN>")
+        self.assertEqual((held.status, self.queue.all()), ("held", {}))
+        done = self.engine.approve(held.key, "boss")
         self.assertEqual(done.status, "done", done.text)
-        base, branch, files, title, body = self.repo.proposed[0]
-        self.assertEqual((base, title), ("main", "people: add carl"))
-        self.assertRegex(branch, r"^join/carl-[0-9a-f]{6}$")
-        text, sha = files["people.yml"]
-        self.assertEqual(sha, "sha-people.yml")
-        self.assertEqual(people.check(accounts.load(text)), [])
-        self.assertIn("carl", accounts.load(text)["people"])
-        self.assertIn("SHA256:", body)
-
-    def test_a_new_uid_is_no_ones_group_on_a_migrated_roster(self):
-        """The roster's last person, dave (1004), has his own group at 1005, as a migrated
-        site numbers groups: the next UID, also the new group's GID, skips it."""
-        migrated = FILES["people.yml"].replace("    uid: 1004\n", "    uid: 1004\n    gid: 1005\n", 1)
-        self.assertIn("gid: 1005", migrated)
-        with mock.patch.dict(FILES, {"people.yml": migrated}):
-            held = self.join()
-            done = self.engine.approve(held.key, "<@UADMIN>")
-        self.assertEqual(done.status, "done", done.text)
-        text = self.repo.proposed[0][2]["people.yml"][0]
-        self.assertEqual(accounts.load(text)["people"]["carl"]["uid"], 1006)
-        self.assertEqual(people.check(accounts.load(text)), [])
+        (record,) = self.queue.waiting()
+        self.assertEqual(
+            (record["key"], record["approved_by"], record["about"]), (held.key, "boss", "U0CARL001")
+        )
+        self.assertEqual(record["form"], account_form.make(
+            "join", login="carl", name="Carl", account="team-a", key=KEY, slack="U0CARL001"))  # fmt: skip
+        self.assertIn("people.py requests --apply", blocks.decided_admin(done, True, "boss"))
 
     def test_join_refuses_before_an_admin_sees_it(self):
-        for kw in ({"user": "Bad Name"}, {"user": "alice"}, {"account": "nosuch"}, {"key": "ssh-rsa AAAA"},
-                   {"user": "Alice"}, {"user": "1234"}, {"user": ".carl"}):  # fmt: skip
+        for kw in ({"user": "Bad Name"}, {"user": "alice"}, {"user": "Alice"}, {"account": "nosuch"}, {"key": "ssh-rsa AAAA"},
+                   {"user": "1234"}, {"user": ".carl"}, {"name": ""}, {"slack": "UALICE"}):  # fmt: skip
             self.assertEqual(self.join(**kw).status, "refused", kw)
 
     def test_join_takes_the_logins_the_roster_takes(self):
-        """The roster's one rule (plugins/filter/logins.py): a dot, a capital, a leading
-        digit. The branch holds no dot: a Git ref may not end in '.' or hold '..'."""
         for login in ("c.arl", "Carl", "1carl"):
-            held = self.join(user=login)
-            self.assertEqual(held.status, "held", (login, held.text))
-            self.assertEqual(self.engine.approve(held.key, "<@UADMIN>").status, "done", login)
-        branches = [p[1] for p in self.repo.proposed]
-        self.assertRegex(branches[0], r"^join/c-arl-[0-9a-f]{6}$")
-        self.assertRegex(branches[1], r"^join/Carl-[0-9a-f]{6}$")
-        self.assertRegex(branches[2], r"^join/1carl-[0-9a-f]{6}$")
-        self.assertIn("Carl", accounts.load(self.repo.proposed[1][2]["people.yml"][0])["people"])
+            self.assertEqual(self.join(user=login).status, "held", login)
 
-    def test_each_proposal_has_a_branch_of_its_own(self):
-        """A fixed join/LOGIN branch, left by a failed proposal, refused every later
-        approval for that login (422): each proposal's branch is its own now."""
-        self.assertNotEqual(accounts.branch("join", "carl"), accounts.branch("join", "carl"))
-        self.assertNotEqual(accounts.branch("leave", "a.b"), accounts.branch("leave", "a-b"))
+    def test_a_site_with_kinds_of_members_takes_one_of_them(self):
+        self.serve(members={"regular": {}, "intern": {"account": "x"}}, teams=[])
+        self.assertEqual(self.join(account="").status, "refused", "none given")
+        self.assertEqual(self.join(account="", member="guest").status, "refused")
+        self.assertEqual(self.join(account="", member="intern").status, "held")
 
-    def test_leave_sets_the_last_day_and_keeps_the_account(self):
-        held = self.engine.submit(
-            {"kind": "leave", "user": "alice", "ends": "2027-02-28", "asked_by": "alice"}
-        )
-        self.assertEqual(self.engine.approve(held.key, "<@UADMIN>").status, "done")
-        text = self.repo.proposed[0][2]["people.yml"][0]
-        alice = accounts.load(text)["people"]["alice"]
+    def test_only_another_administrator_of_the_roster_approves(self):
+        """One who may not leaves the request held for one who may."""
+        held = self.remove()
+        for admin, why in (("alice", "no admin role"), ("U0BOSS", "no admin role")):
+            said = self.engine.approve(held.key, admin)
+            self.assertEqual((said.status, said.request), ("refused", {}))
+            self.assertIn(why, blocks.decided_admin(said, True, admin))
+        own = self.engine.submit({"kind": "leave", "user": "boss", "ends": "2027-02-28", "asked_by": "boss"})
+        self.assertIn("your own account", self.engine.approve(own.key, "boss").text)
+        self.assertEqual(self.engine.approve(own.key, "chief").status, "done")
+        self.assertEqual(self.engine.approve(held.key, "boss").status, "done")
         self.assertEqual(
-            (alice.get("status", "active"), str(alice["ends"]), alice["uid"]), ("active", "2027-02-28", 1001)
-        )
-        self.assertIn("2027-02-28", self.repo.proposed[0][4])
-        self.assertEqual(
-            self.engine.submit({"kind": "leave", "user": "nobody", "ends": "2027-01-01"}).status, "refused"
+            {r["form"]["kind"]: r["approved_by"] for r in self.queue.waiting()},
+            {"leave": "chief", "remove": "boss"},
         )
 
-    def test_the_form_opens_on_the_teams_last_read_without_asking_github(self):
-        """Slack gives a command's trigger_id 3 seconds; the form opened only after a
-        GitHub read (a token, then the file) and could miss it. The round reads ahead
-        (cluster_bot.app TEAMS_EVERY); a command reads only when no round has yet."""
-        join = accounts.JoinFeature(self.repo, people, SETTINGS)
-        self.assertEqual(join.read_teams(), ["team-a", "team-b"])
-        with mock.patch.object(self.repo, "read", side_effect=AssertionError("read at the command")):
-            self.assertEqual(join.teams(), ["team-a", "team-b"])
+    def test_leave_and_remove_are_of_someone_in_the_roster(self):
+        self.assertEqual(self.remove("nobody").status, "refused")
+        self.assertEqual(self.remove("chief").status, "refused", "an administrator")
+        leave = {"kind": "leave", "user": "alice", "asked_by": "alice"}
+        self.assertEqual(self.engine.submit({**leave, "ends": "soon"}).status, "refused")
+        self.assertEqual(self.engine.submit({**leave, "ends": "2027-02-28"}).status, "held")
 
-    def test_the_form_offers_the_leaf_teams_and_names_what_the_handler_reads(self):
-        teams = accounts.JoinFeature(self.repo, people, SETTINGS).teams()
-        self.assertEqual(teams, ["team-a", "team-b"])
-        form = accounts_blocks.join_form(teams)
-        self.assertEqual([b.get("block_id") for b in form["blocks"][1:]], ["login", "name", "team", "key"])
-        leave = accounts_blocks.leave_form("alice", False, "2026-11-22")
-        self.assertEqual([b.get("block_id") for b in leave["blocks"]], [None, "ends"])
+
+class Told(Harness):
+    """The states of an approved request, said by the bot's round."""
+
+    def setUp(self):
+        super().setUp()
+        self.dms = mock.Mock()
+        self.key = self.remove().key
+        self.engine.approve(self.key, "boss")
+
+    def round(self):
+        self.dms.reset_mock()
+        return accounts.tell(self.queue, self.dms, "#admin")
+
+    def test_each_state_is_said_once_in_the_thread_of_the_request(self):
+        self.queue.place(self.key, "CADMIN", "5.0")
+        self.assertEqual(self.round(), [])
+        self.dms.post.assert_not_called()  # the approval's own message says it
+        self.queue.report(self.key, "applying")
+        self.queue.report(self.key, "held", "2027-01-05")
+        self.round()
+        (channel, text, shown), kw = self.dms.post.call_args
+        self.assertEqual((channel, kw["thread_ts"], kw["cls"]), ("CADMIN", "5.0", None))
+        self.assertIn("2027-01-05", text)
+        self.assertEqual(shown[-1]["elements"][0]["action_id"], accounts_blocks.STOP)
+        self.assertEqual(self.dms.dm.call_args.args[0], "UALICE")
+        self.assertIn("2027-01-05", self.dms.dm.call_args.args[1])
+        self.round()
+        self.dms.post.assert_not_called()
+
+    def test_what_slack_did_not_take_is_said_by_the_next_round(self):
+        self.queue.report(self.key, "failed", "people.py leave")
+        self.dms.post.side_effect = OSError("away")
+        self.assertIn("away", self.round()[0])
+        self.dms.post.side_effect = None
+        self.assertEqual(self.round(), [])
+        self.assertIn("people.py leave", self.dms.post.call_args.args[1])
+        self.dms.dm.assert_not_called()
+
+    def test_every_state_has_its_words(self):
+        record = self.queue.all()[self.key]
+        for kind in ("join", "leave", "remove"):
+            for state in account_queue.STEPS:
+                if state != "approved":  # told by the approval itself
+                    form = {**record["form"], "kind": kind}
+                    text, shown = accounts_blocks.state_line(
+                        {**record, "form": form, "state": state, "detail": "x"}
+                    )
+                    self.assertTrue(text and shown, (kind, state))
+
+
+class Forms(unittest.TestCase):
+    @staticmethod
+    def fields(form):
+        return [b["block_id"] for b in form["blocks"] if "block_id" in b]
+
+    def test_a_form_asks_only_what_the_site_has(self):
+        for args, want in (
+            (({}, []), ["login", "name", "key"]),
+            (({}, ["team-a"]), ["login", "name", "team", "key"]),
+            (({"regular": {}}, [], True), ["login", "name", "member", "key", "slack"]),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(self.fields(accounts_blocks.join_form(*args)), want)
         self.assertEqual(
-            accounts_blocks.leave_form("alice", True, "2026-11-22")["blocks"][-1]["block_id"], "login"
+            self.fields(accounts_blocks.leave_form("alice", False, "2026-11-22")), ["how", "ends"]
+        )
+        self.assertEqual(
+            self.fields(accounts_blocks.leave_form(None, True, "2026-11-22")), ["how", "ends", "login"]
         )
 
 

@@ -49,7 +49,7 @@ the cluster's name, `/<cluster>`; alone, it is the help):
 
 <!-- BEGIN GENERATED: bot-subcommands -->
 - `/<cluster> join`: ask for a cluster account
-- `/<cluster> leave`: give back your cluster account
+- `/<cluster> leave`: give back your cluster account, or have it removed with its files
 - `/<cluster> unban`: ask to lift a ban after failed logins
 - `/<cluster> project`: start a collaboration folder
 - `/<cluster> data`: ask for public data stored once for everyone
@@ -72,14 +72,19 @@ Features: account requests, unban requests, collaboration folders and shared dat
 requests (below), reminders before a person's last day, the pinned ban list, the docs
 site's notices posted on their date and each channel's guide.
 
-Account requests (`/<cluster> join`, `/<cluster> leave`): a newcomer gives a login, a name, a team (the
-accounting file's accounts without children, but `cluster_bot_join_exclude`) and an SSH
-public key; a person leaving (or an administrator, for anyone) asks to give an account
-back. Both are checked first, wait for an administrator's button, and then become a pull
-request on the site configuration made with the roster's own editors
-(`plugins/filter/people.py`, as `scripts/deepops/people.py add` and `leave`). An
-administrator merges it and runs `deploy.py`; the roster stays the
-only source of accounts.
+Account requests (`/<cluster> join`, `/<cluster> leave`), where the site takes them
+(`cluster_account_requests`, `roles/deploy_defaults`): a newcomer gives a login, a name, an
+SSH public key and, where the site has them, the kind of member they are and their team (the
+accounting file's accounts without children, but `cluster_bot_join_exclude`). Someone who
+leaves gives their last day, or asks for the account and all its files to go now; an
+administrator may ask for anyone. Each request is checked against the roster as deployed and
+waits for the button of an administrator, who is not the person it is about. Approved, it
+waits in the bot's queue (`cluster_bot.account_queue`) until an administrator runs
+`scripts/deepops/people.py requests --apply` on the provisioning machine, which judges it
+again and applies it ([accounts.md](../deepops/accounts.md#requests-approved-in-slack)). The
+bot holds no credential of the config or of a host for it. What became of a request is told
+in the thread of its approval. A button there stops it: before it is applied, and before a
+removed account's files go, `hold_days` after the account was locked.
 
 Every DM the bot sends goes through `cluster_tools.slack` (the cluster's tools library,
 which the bot imports): the notices (the decision on a request, a request held for a
@@ -461,7 +466,7 @@ authentication and the host keys the deploy pinned. A site's client settings (ho
 authentication, shared connections) are for people and Ansible. A host that refuses it is
 named by its alert, with the reason in a few words and what an administrator does about it.
 
-### The GitHub App for account requests
+### The GitHub App for project requests
 
 1. On GitHub, under the organization's settings, create a GitHub App: no webhook;
    repository permissions Contents (read and write) and Pull requests (read and write),
@@ -629,7 +634,7 @@ A cluster that tells nobody needs steps 1, 5 and 6 alone, with the `channels` ma
    `cd ~/deepops && uv run ansible-vault encrypt_string --stdin-name slack_app_token`
    (paste the token, then Ctrl-D) and put the result in the group_vars file that holds
    `slack_bot_token`.
-4. For account requests, [the GitHub App](#the-github-app-for-account-requests): `cluster_bot_github_repo`,
+4. For the collaboration folders' requests, [the GitHub App](#the-github-app-for-project-requests): `cluster_bot_github_repo`,
    `cluster_bot_github_app_id`, `cluster_bot_github_installation_id`, and its private key
    vaulted as `cluster_bot_github_app_key`
    (`uv run ansible-vault encrypt_string --stdin-name cluster_bot_github_app_key < key.pem`).
@@ -662,12 +667,12 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 
 | Path | What |
 |---|---|
-| `/usr/local/sbin/cluster-bot` | The administrators' command (`sudo cluster-bot notices [--dry-run]`, `unban <address>`): the bot's code as its user, with its unit's interpreter, path and config |
+| `/usr/local/sbin/cluster-bot` | The administrators' command (`sudo cluster-bot notices [--dry-run]`, `accounts waiting`, `unban <address>`): the bot's code as its user, with its unit's interpreter, path and config |
 | `/etc/cluster-bot/config.json` | Channels, members, admins, feature settings (0640, the bot's group) |
 | `/etc/cluster-bot/bot.token`, `app.token` | The tokens, read by the bot alone; never on a command line |
 | `/etc/cluster-bot/github-app.pem` | The GitHub App's private key, read by the bot alone |
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
-| `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
+| `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, approved account requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
 | Database `cluster_bot` | Its state where its host holds the cluster's database server (`is_db_host`): the same documents, a row each in `documents`, reached as the bot's account (unix_socket); the files there are moved in once. With the database on every failover host (`roles/galera`), the host that takes the bot over takes its state too |
 | `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-quota-increases.*`, `cluster-bot-docs-notices.*`, `cluster-bot-channel-guides.*` | The rounds that act on other hosts and those that keep the channels, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |

@@ -1440,6 +1440,7 @@ def bot(settings_, on):
     spec.loader.exec_module(module)
     shared_space = "shared_space" in on
     kinds = module.features({
+        "accounts": {"queue": settings_.get("cluster_account_requests")},
         "github": {"repo": settings_.get("cluster_bot_github_repo")}, "projects": shared_space,
         "bans": {"hosts": "fail2ban" in on}, "data": {"host": shared_space},
         "quota": {"host": settings_.get("cluster_quota_increase")},

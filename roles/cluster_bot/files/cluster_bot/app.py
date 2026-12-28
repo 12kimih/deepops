@@ -11,6 +11,8 @@ requests of every feature, cluster_bot.requests), reminders (what went out,
 cluster_bot.reminders), ssh {key, user, known_hosts} (cluster_bot.remote, to the hosts
 it acts on), bans
 {hosts {name: address}, seen} (no hosts leaves unban requests off),
+accounts {queue, members, teams, logins, admins, hold_days, command} (account requests,
+cluster_bot.accounts; no queue takes none),
 leave {remind_days, leaving (people_leaving), grace_days, keep_days}, command (the one slash command, its
 subcommands cluster_bot.commands'), data {host, kinds, root, stale_days, grace_days,
 requires_notice, seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
@@ -52,6 +54,8 @@ from cluster_tools.slack import NoAnswer as SlackNoAnswer
 from cluster_tools.slack import escape, mentioning  # the library
 
 from . import (
+    account_queue,
+    accounts,
     accounts_blocks,
     bans_blocks,
     commands,
@@ -64,7 +68,7 @@ from . import (
     unanswered,
 )
 from . import blocks as shared
-from .accounts import JoinFeature, LeaveFeature, leaving_deadlines, leaving_events
+from .accounts import leaving_deadlines, leaving_events
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature, address
 from .data import SERVICE as SHARED_DATA
@@ -81,8 +85,8 @@ from .rounds import begun, succeeded
 from .sender import messenger, tells
 
 REMIND_EVERY = 3600
-# How often the teams the join form offers are read from GitHub (JoinFeature.read_teams).
-TEAMS_EVERY = 600
+# How often the administrators are told what became of the approved account requests.
+ACCOUNTS_EVERY = 60
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
 NOT_IN_ROSTER = "명부에 등록되지 않은 Slack 계정입니다."
 
@@ -146,7 +150,7 @@ def refused_token(dms):
     return ""
 
 
-def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=None, *, dms):
+def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=None, *, dms):
     """The app; DMS (messenger(cfg)) sends everything: no handler takes Bolt's own client."""
     from slack_bolt import App  # the venv's; imported here so the logic tests need no Slack
     from slack_bolt.error import BoltUnhandledRequestError
@@ -161,6 +165,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=Non
         return members.get(slack_id)
 
     slack_of = {login: slack_id for slack_id, login in members.items()}.get
+    asked = cfg.get("accounts") or {}  # what an account request may ask for (cluster_bot.accounts)
     projects = (cfg.get("projects") or {}).get("deployed") or {}
     projects_root = (cfg.get("projects") or {}).get("root", "")
 
@@ -290,31 +295,27 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=Non
     # The subcommands' handlers: each is asked only where the cluster takes its request
     # (cluster_command).
     def join_command(body, respond):
-        user = user_of(body["user_id"])
-        if user:
+        user, for_others = user_of(body["user_id"]), body["user_id"] in admins
+        if user and not for_others:  # an administrator asks for somebody else
             answer(respond, "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user))
             return
-        try:
-            teams = join.teams()
-        except Exception as e:  # noqa: BLE001 - a GitHub read failed: told to the person, the cause to the log
-            print(f"cluster-bot: join: the teams could not be read: {e}", file=sys.stderr)
-            answer(respond, "팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
-            return
-        open_form(body, accounts_blocks.join_form(teams))
+        open_form(body, accounts_blocks.join_form(asked["members"], asked["teams"], for_others))
 
     @app.view("join.submit")
     def join_submit(ack, body, view):
-        v = view["state"]["values"]
+        v, slack_id = view["state"]["values"], body["user"]["id"]
+        chosen = {k: v[k]["v"]["selected_option"]["value"] for k in ("member", "team") if k in v}
+        whose = (v["slack"]["v"].get("selected_user") or "") if "slack" in v else slack_id
         req = {"kind": "join", "user": v["login"]["v"]["value"].strip(), "name": v["name"]["v"]["value"].strip(),
-               "account": v["team"]["v"]["selected_option"]["value"], "key": v["key"]["v"]["value"],
-               "slack": body["user"]["id"]}  # fmt: skip
+               "member": chosen.get("member", ""), "account": chosen.get("team", ""), "key": v["key"]["v"]["value"],
+               "slack": whose, "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
         ack()
-        if submit(body["user"]["id"], req).status != "refused":
+        if submit(slack_id, req).status != "refused" and whose == slack_id:
             dm(body["user"]["id"], onboarding.join_text(connect, cfg["command"]), kind="join", log=False)
 
     def leave_command(body, respond):
         user = user_of(body["user_id"])
-        if not user:
+        if not user and body["user_id"] not in admins:
             answer(respond, "정리할 계정이 없습니다.")
             return
         leave = cfg.get("leave") or {}
@@ -324,6 +325,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=Non
             dates.day(time.time()),
             leave.get("grace_days"),
             leave.get("keep_days"),
+            asked["hold_days"],
         )
         open_form(body, view)
 
@@ -336,9 +338,30 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=Non
         else:
             login = user_of(slack_id)  # anyone else may give back only their own account
         if login:
-            req = {"kind": "leave", "user": login, "ends": values["ends"]["v"]["selected_date"],
+            kind = values["how"]["v"]["selected_option"]["value"]
+            req = {"kind": kind, "user": login, "slack": slack_of(login) or "",
                    "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
+            if kind == accounts_blocks.LEAVE:
+                req["ends"] = values["ends"]["v"]["selected_date"]
             submit(slack_id, req)
+
+    @app.action(accounts_blocks.STOP)
+    def stop_request(ack, body, respond, action):
+        """An approved account request ended before it is applied, or before the files go."""
+        ack()
+        admin, key = body["user"]["id"], action["value"]
+        if admin not in admins:
+            answer(respond, "Only an administrator may stop it.")
+            return
+        name = user_of(admin) or admin
+        try:
+            queue.stop(key, name)
+        except account_queue.Refused as e:
+            answer(respond, f"Not stopped: {escape(str(e))}")
+            return
+        text, blocks = shared.decided(body["message"], f"Stopped by {escape(name)}.")
+        dms.update(body["channel"]["id"], body["message"]["ts"], text, blocks)
+        queue.told(key, "stopped")
 
     def unban_command(body, respond):
         if not user_of(body["user_id"]):
@@ -609,7 +632,12 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, quota=Non
             answer(respond, line)
             return
         # The held message keeps all it said, its buttons gone, the decision below it.
-        text, blocks = shared.decided(body["message"], line)
+        queued = outcome.data.get("queued")  # an account request: applied later, stopped until then
+        if queued:
+            queue.place(queued, channel, body["message"]["ts"])
+        text, blocks = shared.decided(
+            body["message"], line, *([accounts_blocks.stop(queued)] if queued else [])
+        )
         dms.update(channel, body["message"]["ts"], text, blocks)
         if req.get("slack_id"):
             tell(outcome.request["slack_id"], outcome, log=True)
@@ -745,7 +773,7 @@ def main(argv=None):
         return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
 
     kinds = commands.features(cfg)
-    features, join, unban, project, data, quota = {}, None, None, None, None, None
+    features, queue, unban, project, data, quota = {}, None, None, None, None, None
     if "unban" in kinds:
         hosts = {name: remote(addr, BANS) for name, addr in cfg["bans"]["hosts"].items()}
         unban = features["unban"] = UnbanFeature(hosts, cfg["command"])
@@ -760,22 +788,22 @@ def main(argv=None):
             remote(settings["host"], QUOTA_INCREASE), settings["filesystem"]
         )
     if "join" in kinds:
+        from . import people_roster  # the roster module the role installs
+
+        queue = account_queue.Queue(cfg["accounts"]["queue"])
+        settings = {**cfg["accounts"], "linked": cfg["members"]}
+        features.update(accounts.features(settings, queue, people_roster.logins))
+    if "project" in kinds:
         from . import github, people_roster  # the roster module the role installs
 
         gh = cfg["github"]
         repo = github.Repo(github.App(gh["app_id"], gh["installation_id"], gh["key_file"]), gh["repo"])
         settings = {**cfg["roster"], "base": gh["base"]}
-        join = JoinFeature(repo, people_roster, settings)
-        features.update(join=join, leave=LeaveFeature(repo, people_roster, settings))
-        if "project" in kinds:
-            p = cfg["projects"]
-            project = features["project"] = ProjectFeature(
-                repo,
-                people_roster,
-                {**settings, "gid_min": p["gid_min"]},
-            )
+        project = features["project"] = ProjectFeature(
+            repo, people_roster, {**settings, "gid_min": cfg["projects"]["gid_min"]}
+        )
     engine = Engine(features, cfg["pending"])
-    app = build(cfg, engine, join, unban, project, data, quota, dms=dms)
+    app = build(cfg, engine, queue, unban, project, data, quota, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
     events = event_sources(cfg)
@@ -792,15 +820,20 @@ def main(argv=None):
 
     every(REMIND_EVERY, "reminders", remind_round, done, start)
 
-    if join is not None:  # the account notice: once the roster's account exists here
+    if queue is not None:  # the account notice: once the roster's account exists here
 
         def welcome_round():
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
         every(REMIND_EVERY, "account notices", welcome_round, done, start)
-        # The teams the join form offers, read ahead of any /<cluster> join.
-        every(TEAMS_EVERY, "join teams", join.read_teams, done, start)
+
+        def account_requests_round():
+            failures = accounts.tell(queue, dms, cfg["channels"]["admin"])
+            if failures:
+                raise RuntimeError("; ".join(failures))
+
+        every(ACCOUNTS_EVERY, "account requests", account_requests_round, done, start)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():

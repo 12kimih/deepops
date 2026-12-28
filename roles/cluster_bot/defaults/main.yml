@@ -70,9 +70,10 @@ cluster_bot_admins: "{{ people_admins }}"
 cluster_bot_remind_days: [14, 7, 1]
 cluster_bot_leave_remind_days: "{{ cluster_bot_remind_days }}"
 
-# Account requests (the join and leave subcommands) become pull requests on the site
-# configuration, made as the bot's GitHub App (docs/slurm-cluster/cluster-bot.md:
+# Requests about the collaboration folders (the project subcommand) become pull requests on
+# the site configuration, made as the bot's GitHub App (docs/slurm-cluster/cluster-bot.md:
 # creating it). Empty repo leaves them off. The App's private key (PEM) is a secret: vault it.
+# Account requests need none: cluster_account_requests (roles/deploy_defaults).
 cluster_bot_github_repo: ""
 cluster_bot_github_base: main
 cluster_bot_github_app_id: ""

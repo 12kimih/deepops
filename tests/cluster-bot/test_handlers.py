@@ -75,7 +75,7 @@ sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
 )
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import app, commands, rounds, sender  # noqa: E402
+from cluster_bot import app, commands, requests, rounds, sender  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
 from cluster_tools.slack import Error as SlackError  # noqa: E402
@@ -129,6 +129,7 @@ class DMs(FakeDM):
 CFG = {"bot_token": "x", "command": "/cluster", "members": {"UALICE": "alice", "UBOSS": "boss"}, "admins": ["UBOSS"],
        "channels": {"help": "#help", "admin": "#admin"}, "help_channel": "#help", "admin_group": "@admins",
        "admin_mention": "<!subteam^SADMINS>", "connect": {"login_host": "login.example.org", "ssh_port": 2222},
+       "accounts": {"members": {}, "teams": ["team-a"], "hold_days": 7},
        "dm_log": {"channel": "#admin", "state": "/nonexistent/dm-log.json"}}  # fmt: skip
 
 
@@ -156,10 +157,10 @@ class Harness(unittest.TestCase):
         self.engine = mock.Mock(features={s.feature: object() for s in commands.SUBCOMMANDS if s.feature})
         self.engine.approvers.return_value = []  # held for the administrators
         self.engine.submit.return_value = mock.Mock(status="done", text="ok", request={})
-        self.join = mock.Mock(teams=mock.Mock(return_value=["team-a"]))
+        self.queue = mock.Mock()
         self.respond = mock.Mock(return_value=mock.Mock(status_code=200))
         self.dms = DMs()
-        self.app = app.build(CFG, self.engine, self.join, unban=mock.Mock(), dms=self.dms)
+        self.app = app.build(CFG, self.engine, self.queue, unban=mock.Mock(), dms=self.dms)
         self.addCleanup(self.no_dm_bypasses_the_sender)
 
     def no_dm_bypasses_the_sender(self):
@@ -227,7 +228,7 @@ class Handlers(Harness):
         name other than the bot's is counted for the administrators."""
         CFG["command"] = "/example-cluster"
         self.addCleanup(CFG.__setitem__, "command", "/cluster")
-        self.app = app.build(CFG, self.engine, self.join, unban=mock.Mock(), dms=self.dms)
+        self.app = app.build(CFG, self.engine, self.queue, unban=mock.Mock(), dms=self.dms)
         for name in ("/example-cluster", "/cluster"):
             self.respond.reset_mock()
             with mock.patch("sys.stderr"):
@@ -255,23 +256,6 @@ class Handlers(Harness):
         self.assertEqual(
             self.counted(), {("unhandled", "view", "old.submit"): 1, ("failed", "command", "/cluster"): 1}
         )
-
-    def test_join_with_teams_unread_opens_nothing_and_tells_the_person(self):
-        """A GitHub read that fails (JoinFeature.teams before its round read them) raised
-        out of the handler: the person saw nothing and nothing said why. They are told,
-        and the cause goes to the log."""
-        self.join.teams.side_effect = RuntimeError("GitHub answered 502")
-        with mock.patch("sys.stderr") as err:
-            self.call(
-                "command",
-                "/cluster",
-                body={"user_id": "UNEW", "channel_id": "C", "trigger_id": "T", "text": "join"},
-            )
-            self.assertIn("GitHub answered 502", "".join(c.args[0] for c in err.write.call_args_list))
-        self.assertEqual(self.dms.calls, [])
-        said = self.respond.call_args.kwargs
-        self.assertEqual((said["response_type"], said["replace_original"]), ("ephemeral", False))
-        self.assertIn("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.", said["text"])
 
     def test_an_answer_slack_refuses_is_said_in_the_log(self):
         """The response_url's refusal is a status, never an exception."""
@@ -432,7 +416,7 @@ class Handlers(Harness):
 
     def test_data_opens_its_form_and_checks_it_before_a_request(self):
         shared = mock.Mock(kinds=["datasets", "models"], root="/home/shared")
-        built = app.build(CFG, self.engine, self.join, unban=mock.Mock(), data=shared, dms=self.dms)
+        built = app.build(CFG, self.engine, self.queue, unban=mock.Mock(), data=shared, dms=self.dms)
         self.app = built
         self.call(
             "command",
@@ -488,14 +472,66 @@ class Handlers(Harness):
         )
 
     def test_leave_gives_back_only_ones_own_account_unless_admin(self):
-        state = {"ends": {"v": {"selected_date": "2027-02-28"}}, "login": {"v": {"value": "boss"}}}
+        way = lambda kind: {"v": {"selected_option": {"value": kind}}}  # noqa: E731
+        state = {
+            "how": way("leave"),
+            "ends": {"v": {"selected_date": "2027-02-28"}},
+            "login": {"v": {"value": "boss"}},
+        }
         body, view = submitted(state, "UALICE", "leave.submit", "alice")
         self.call("view", "leave.submit", body=body, view=view)
         self.assertEqual(self.engine.submit.call_args.args[0]["user"], "alice", "not the login typed")
         body, view = submitted(state, "UBOSS", "leave.submit", "boss")
         self.call("view", "leave.submit", body=body, view=view)
         req = self.engine.submit.call_args.args[0]
-        self.assertEqual((req["user"], req["ends"]), ("boss", "2027-02-28"))
+        self.assertEqual((req["kind"], req["user"], req["ends"]), ("leave", "boss", "2027-02-28"))
+        body, view = submitted({**state, "how": way("remove")}, "UALICE", "leave.submit", "alice")
+        self.call("view", "leave.submit", body=body, view=view)
+        self.assertEqual(self.engine.submit.call_args.args[0],
+                         {"kind": "remove", "user": "alice", "slack": "UALICE", "asked_by": "alice"})  # fmt: skip
+
+    def test_an_administrator_asks_for_somebody_else(self):
+        body = {"user_id": "UBOSS", "channel_id": "C", "trigger_id": "T", "text": "join"}
+        self.call("command", "/cluster", body=body)
+        self.assertIn("slack", [b.get("block_id") for b in self.dms.views()[-1]["blocks"]])
+        for chosen, slack in (("UNEW", "UNEW"), (None, "")):
+            state = {"login": {"v": {"value": "carl"}}, "name": {"v": {"value": "Carl"}}, "key": {"v": {"value": "k"}},
+                     "slack": {"v": {"selected_user": chosen}}}  # fmt: skip
+            body, view = submitted(state, "UBOSS", "join.submit")
+            self.call("view", "join.submit", body=body, view=view)
+            req = self.engine.submit.call_args.args[0]
+            self.assertEqual((req["slack"], req["asked_by"]), (slack, "boss"))
+        self.assertFalse(
+            any("/cluster join" in t for _, t, *_ in self.dms.to("UBOSS")), "not their own account"
+        )
+
+    def test_an_approved_account_request_keeps_a_button_that_stops_it(self):
+        self.engine.approve.return_value = requests.Outcome("done", "ok", {"queued": "0000000a", "next": "Apply it."},
+                                                   {"kind": "remove", "user": "alice"})  # fmt: skip
+        body = {"user": {"id": "UBOSS"}, "channel": {"id": "CADMIN"}, "message": {"ts": "5.0", "text": "x"}}
+        self.call(
+            "action",
+            "request.approve",
+            body=body,
+            action={"action_id": "request.approve", "value": "0000000a"},
+        )
+        self.queue.place.assert_called_once_with("0000000a", "CADMIN", "5.0")
+        button = self.dms.edits[-1]["blocks"][-1]["elements"][0]
+        self.assertEqual((button["action_id"], button["value"]), ("account.stop", "0000000a"))
+        press = lambda who: self.call(  # noqa: E731
+            "action", "account.stop", body={**body, "user": {"id": who}}, action={"value": "0000000a"})  # fmt: skip
+        press("UALICE")
+        self.queue.stop.assert_not_called()
+        press("UBOSS")
+        self.queue.stop.assert_called_once_with("0000000a", "boss")
+        self.assertIn("Stopped by boss", self.dms.edits[-1]["text"])
+        self.queue.stop.side_effect = app.account_queue.Refused(
+            "0000000a is removing: it cannot become stopped"
+        )
+        before = len(self.dms.edits)
+        press("UBOSS")
+        self.assertIn("removing", self.respond.call_args.kwargs["text"])
+        self.assertEqual(len(self.dms.edits), before)
 
     def test_the_delete_shortcut_answers_only_whoever_used_it(self):
         payload = {"user": {"id": "UALICE"}, "channel": {"id": "CNEWS"}, "message": {"ts": "5.0"}}
@@ -516,7 +552,7 @@ class Handlers(Harness):
             "action", "request.approve", body=body, action={"action_id": "request.approve", "value": "k"}
         )
         self.engine.approve.assert_not_called()
-        self.engine.approve.return_value = mock.Mock(text="done", request={})
+        self.engine.approve.return_value = mock.Mock(text="done", request={}, data={})
         body["user"]["id"] = "UBOSS"
         self.call(
             "action", "request.approve", body=body, action={"action_id": "request.approve", "value": "k"}
@@ -571,7 +607,7 @@ class Handlers(Harness):
         self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
         self.assertTrue(self.dms.edits[-1]["text"].endswith("\n거절되었습니다 (boss)"))
         self.dms.edits.clear()
-        self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청", request=None)
+        self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청", request=None, data={})
         for channel, said in (("CADMIN", "Already decided."), ("DBOSS", "이미 처리된 요청")):
             body["channel"]["id"] = channel
             self.call(
@@ -621,7 +657,7 @@ class NobodyTold(Harness):
         rule = {"factor": 1.5, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3}
         now = {"rule": rule, "running": [], "waiting": []}
         quota = mock.Mock(of=mock.Mock(return_value=(None, now)), filesystem="/home")
-        self.app = app.build(off, self.engine, self.join, unban=mock.Mock(), project=mock.Mock(), data=shared,
+        self.app = app.build(off, self.engine, self.queue, unban=mock.Mock(), project=mock.Mock(), data=shared,
                              quota=quota, dms=sender.messenger(off))  # fmt: skip
         rows = mock.patch.object(app, "usage_lines", return_value=["row"])  # its rows ask Prometheus
         rows.start()

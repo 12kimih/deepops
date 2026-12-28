@@ -94,7 +94,7 @@ class Commands(unittest.TestCase):
         """The bot's start, the app's manifest and the docs' data ask features(): the hint
         of one cluster's command named folders and shared data only another has."""
         every = {"github": {"repo": "lab/config"}, "projects": {"root": "/s"}, "bans": {"hosts": {"n1": "a"}},
-                 "data": {"host": "n1"}, "quota": {"host": "n1"}}  # fmt: skip
+                 "data": {"host": "n1"}, "quota": {"host": "n1"}, "accounts": {"queue": "/q"}}  # fmt: skip
         self.assertEqual(commands.features(every), {s.feature for s in commands.SUBCOMMANDS if s.feature})
         self.assertEqual(commands.features({}), set())
         only = {"github": {"repo": ""}, "projects": {}, "bans": {"hosts": {"n1": "a"}}, "data": {"host": ""}}

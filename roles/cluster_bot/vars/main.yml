@@ -72,11 +72,13 @@ _cluster_bot_rounds:
 _cluster_bot_docs_url: "{{ cluster_bot_connect.docs_url | regex_replace('/+$', '') }}"
 # The rounds that do not run here, whose last success their staleness alert would go by
 # for good: the timers off, and without people's side the bot's own (cluster_bot.app
-# main, every()).
+# main, every()); join-teams is a round no bot has any more.
 _cluster_bot_rounds_off: >-
   {%- set off = [] -%}
   {%- for r in _cluster_bot_rounds if not r.runs | bool -%}{%- set _ = off.append(r.name) -%}{%- endfor -%}
-  {{ off + ([] if cluster_bot_people | bool else ['reminders', 'account-notices', 'join-teams', 'project-notices']) }}
+  {{ off + ['join-teams']
+     + ([] if cluster_bot_people | bool else ['reminders', 'project-notices'])
+     + ([] if cluster_bot_people | bool and cluster_account_requests else ['account-notices', 'account-requests']) }}
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
@@ -130,11 +132,30 @@ _cluster_bot_projects:
 # The parts of the config that say which requests the cluster takes (cluster_bot.commands
 # features), for the app's manifest: without the roster, so a roster run leaves the app be.
 _cluster_bot_offers:
+  accounts: {queue: "{{ _cluster_bot_docs.account_queue if cluster_account_requests else '' }}"}
   github: {repo: "{{ cluster_bot_github_repo }}"}
   projects: "{{ _cluster_bot_data_hosts | length > 0 }}"
   bans: {hosts: "{{ _cluster_bot_ban_hosts }}"}
   data: {host: "{{ _cluster_bot_data_hosts[:1] | join }}"}
   quota: {host: "{{ _cluster_bot_quota_hosts[:1] | join }}"}
+# What an account request may ask for and who may approve one, by the roster and the
+# accounting file as deployed. A new person picks a team (an account without children, but
+# cluster_bot_join_exclude) where some kind of member leaves it open.
+_cluster_bot_accounts:
+  queue: "{{ _cluster_bot_docs.account_queue }}"
+  members: "{{ cluster_account_requests.members }}"
+  teams: >-
+    {{ []
+       if cluster_account_requests.members
+          and cluster_account_requests.members.values() | rejectattr('account', 'defined') | list | length == 0
+       else _cluster_bot_team_accounts | list
+            | reject('in', _cluster_bot_team_accounts.values() | select('mapping') | map(attribute='parent', default='') | list)
+            | reject('in', cluster_bot_join_exclude) | list }}
+  logins: "{{ people | list }}"
+  admins: "{{ people_admins }}"
+  hold_days: "{{ cluster_account_requests.hold_days }}"
+  command: uv run scripts/deepops/people.py requests --apply
+_cluster_bot_team_accounts: "{{ slurm_accounting_declared.accounts | default({}, true) }}"
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
   app_token_file: "{{ _cluster_bot_tokens.app }}"
@@ -199,8 +220,8 @@ _cluster_bot_cfg:
     state: "{{ _cluster_bot_docs.guides }}"
   connect: "{{ cluster_bot_connect }}"
   prefs_file: "{{ cluster_bot_prefs_file }}"
-  # Approved account requests (cluster_bot.account_queue); "" where the site takes none.
-  account_queue: "{{ _cluster_bot_docs.account_queue if cluster_account_requests else '' }}"
+  # Account requests (cluster_bot.accounts); {} where the site takes none.
+  accounts: "{{ _cluster_bot_accounts if cluster_account_requests else {} }}"
   state: "{{ _cluster_bot_state }}"
   github:
     repo: "{{ cluster_bot_github_repo }}"
@@ -209,15 +230,12 @@ _cluster_bot_cfg:
     installation_id: "{{ cluster_bot_github_installation_id }}"
     key_file: "{{ _cluster_bot_github_key }}"
   roster:
+    # The config repository's own path: the roster is beside the inventory.
     roster: people.yml
-    # The config repository's own paths: the roster beside the inventory, and the
-    # accounting file wherever the site points it.
-    accounting: "{{ slurm_accounting_file | relpath(inventory_dir) if slurm_accounting_file | length > 0 else '' }}"
     # What a new person's UID (also their group's GID) and a new project's GIDs avoid:
     # every service account's UID and GID, their shared groups' and the cluster groups'
     # (people_reserved_ids).
     reserved: "{{ system_accounts | people_reserved_ids(system_groups, directory_groups) }}"
-    exclude: "{{ cluster_bot_join_exclude }}"
   ssh:
     key: "{{ cluster_bot_key }}"
     user: "{{ cluster_bot_user }}"

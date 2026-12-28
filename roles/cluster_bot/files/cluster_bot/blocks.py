@@ -62,15 +62,17 @@ def decided_admin(outcome, approved, by):
     login, as text) and how it went (OUTCOME, cluster_bot.requests); for a request decided
     already, the answer to the late click."""
     if not outcome.request:
-        return "Already decided."
+        return outcome.data.get("objection") or "Already decided."
     if not approved:
         return f"Denied by {escape(by)}."
     error = outcome.data.get("error")  # what the system acted on answered
-    return f"Approved by {escape(by)}. " + (f"Failed: {escape(error)}" if error else "Done.")
+    return f"Approved by {escape(by)}. " + (
+        f"Failed: {escape(error)}" if error else outcome.data.get("next", "Done.")
+    )
 
 
-def decided(message, line):
-    """(text, blocks) of a held MESSAGE (Slack's, as the button's payload carries it) once
+def decided(message, line, *more):
+    """(text, blocks, MORE below) of a held MESSAGE (Slack's, as the button's payload carries it) once
     decided: all it said, as it said it, its buttons gone, and LINE below (an edit never takes a record away)."""
     kept = [b for b in message.get("blocks") or [] if b.get("type") != "actions"]
-    return f"{message.get('text', '')}\n{line}", kept + [rich.section(line)]
+    return f"{message.get('text', '')}\n{line}", kept + [rich.section(line), *more]

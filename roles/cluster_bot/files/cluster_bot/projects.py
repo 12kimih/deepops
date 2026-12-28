@@ -1,6 +1,6 @@
 """Collaboration folder requests as a feature of the request engine: every change is a
 pull request on the roster's `projects` (plugins/filter/people.py), which an
-administrator merges and deploys, as for the join and leave requests.
+administrator merges and deploys.
 
     ProjectFeature(repo, people, settings)
 
@@ -24,8 +24,10 @@ purpose (purpose). `settings` adds to the roster's (base, roster, reserved): gid
 import secrets
 import sys
 
-from .accounts import RosterFeature
-from .requests import Refused
+from ruamel.yaml import YAML
+
+from .github import Error as GitHubError
+from .requests import Failed, Feature, Refused
 
 ROLE_NAMES = {"owners": "소유자", "members": "멤버", "viewers": "열람자"}
 
@@ -34,7 +36,34 @@ def role_name(role):
     return ROLE_NAMES.get(role, "없음") if role else "없음"
 
 
-class ProjectFeature(RosterFeature):
+def load(text):
+    """A YAML document (ruamel, pure Python: the bot's venv has no compiled YAML)."""
+    return YAML(typ="safe", pure=True).load(text)
+
+
+class ProjectFeature(Feature):
+    def __init__(self, repo, people, settings):
+        self.repo, self.people, self.s = repo, people, settings
+
+    def _read(self, path):
+        try:
+            return self.repo.read(path, self.s["base"])
+        except GitHubError as e:
+            raise Failed(str(e)) from None
+
+    def _document(self):
+        text, _ = self._read(self.s["roster"])
+        return load(text)
+
+    def _roster(self):
+        return self._document()["people"]
+
+    def _propose(self, branch, text, sha, title, body):
+        try:
+            return self.repo.propose(self.s["base"], branch, {self.s["roster"]: (text, sha)}, title, body)
+        except GitHubError as e:
+            raise Failed(str(e)) from None
+
     def _project(self, name):
         proj = (self._document().get("projects") or {}).get(name)
         if proj is None:
