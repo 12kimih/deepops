@@ -280,8 +280,8 @@ holds the checkouts still under each playbook, lets a waiting sync move them bef
 and where they moved asks what is behind again, through the moved checkout's own `deploy.py`,
 says so in one line and goes on with that. It never runs a playbook twice on a host for the
 same source, whether it ended well or not; what the move put behind again, or mended, it runs.
-`deploy.py --stop` ends this account's running deploy after the playbook it is in, the rest
-named as not run (`Ctrl-C` ends the playbook too, and leaves its hosts half done). The closing
+`deploy.py --stop` ends this account's running deploy of the clone's config after the playbook
+it is in, the rest named as not run; one it runs of another config goes on (`Ctrl-C` ends the playbook too, and leaves its hosts half done). The closing
 summary gives each playbook's time, the slowest first.
 
 ### A run that did not end well

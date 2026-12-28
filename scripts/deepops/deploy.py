@@ -35,7 +35,7 @@ them there; while a playbook runs they stand still. Where they moved, the next p
 not taken from the old plan: what is behind is asked again (by the moved checkout's own
 deploy.py), said in one line, and the deploy goes on with that. What this run has already
 run on a host is not run there again for the same source, whether it ended well or not;
-one the move put behind again, or mended, is. --stop ends the running deploy of this
+one the move put behind again, or mended, is. --stop ends the running deploy of this config by this
 account after the playbook it is in. With --check each run is a preview
 (ansible-playbook --check --diff), several at a time: nothing on a host changes. The sudo password
 is asked once and handed to each run on its standard input, never in a file or an
@@ -938,7 +938,9 @@ def main(argv):
         "--images", action="store_true", help="build the node images that are behind, and deploy nothing else"
     )
     parser.add_argument(
-        "--stop", action="store_true", help="end this account's running deploy after the playbook it is in"
+        "--stop",
+        action="store_true",
+        help="end this account's running deploy of this clone's config after the playbook it is in",
     )
     parser.add_argument("--plan-to", metavar="FILE", help=argparse.SUPPRESS)  # planned_again()'s
     args = parser.parse_args(argv)
@@ -946,8 +948,8 @@ def main(argv):
     if args.stop:
         if chosen or args.list or args.check or args.images:
             parser.error("--stop ends the running deploy, and takes nothing with it")
-        lines = deploy_stop.stop()
-        print("\n".join(lines) or "no deploy of this account runs")
+        lines, others = deploy_stop.stop(CONFIG)
+        print("\n".join((lines or [f"no deploy of {CONFIG.resolve()} by this account runs"]) + others))
         return 0 if lines else 1
     if args.images and (chosen or args.check):
         parser.error(
@@ -1020,7 +1022,7 @@ def main(argv):
         noted = deploy_runs.noted(run, asked.cluster, components)
         checkouts = Checkouts()
         try:
-            with deploy_stop.Listed() as listed:
+            with deploy_stop.Listed(CONFIG) as listed:
                 turns = Turns(checkouts, made, lambda: planned_again(args), listed, components)
                 done = deploy(runs, password, first=made["first"], run=noted, turn=turns)
         finally:

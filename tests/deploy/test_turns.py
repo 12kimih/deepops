@@ -43,7 +43,7 @@ def run(playbook, hosts, password):
 trees = deploy.Checkouts(clone, clone, say)
 made = plan(first)
 runs, _ = deploy.plan(made["behind"], [])
-with deploy_stop.Listed(say) as listed:
+with deploy_stop.Listed(sys.argv[4] if len(sys.argv) > 4 else deploy.CONFIG, say) as listed:
     turns = deploy.Turns(trees, made, lambda: plan(second), listed, {}, say)
     done = deploy.deploy(runs, "", run=run, say=say, turn=turns)
 say("done", json.dumps([done.failed, [p for p, _ in done.took]]))
@@ -95,10 +95,10 @@ class Beside(unittest.TestCase):
         self.addCleanup(p.stdin.close)
         return p
 
-    def deploy(self, first, second=()):
+    def deploy(self, first, second=(), *config):
         """The deploy of FIRST ([host, component, playbook, source] rows), SECOND behind once
         the clone moved."""
-        return self.start(DEPLOY, json.dumps(first), json.dumps(list(second)))
+        return self.start(DEPLOY, json.dumps(first), json.dumps(list(second)), *config)
 
     def until(self, p, *starts):
         """P's lines up to the first that begins with one of STARTS, it included."""
@@ -193,18 +193,30 @@ class Beside(unittest.TestCase):
             )  # fmt: skip
 
         none = stop()
-        self.assertEqual((none.returncode, none.stdout), (1, "no deploy of this account runs\n"))
+        self.assertEqual(
+            (none.returncode, none.stdout),
+            (1, f"no deploy of {deploy.CONFIG.resolve()} by this account runs\n"),
+        )
+        # One account deploys two clusters: a stop meant for one ended the other's too (2026-12-28).
+        other = self.deploy([["m1", c, f"{c}.yml", "1"] for c in ("a", "b")], (), "/other/config")
+        self.until(other, "in ")
+        self.assertEqual(stop().returncode, 1, "none of this config runs")
         p = self.deploy([["n1", c, f"{c}.yml", "1"] for c in ("a", "b", "c")])
         self.until(p, "in ")
         asked = stop()
         self.assertEqual(asked.returncode, 0, asked.stderr)
         self.assertRegex(asked.stdout, rf"\(pid {p.pid}\) ends after a.yml; the rest is named as not run\n")
+        self.assertIn(f"the deploy of /other/config (pid {other.pid}) goes on\n", asked.stdout)
         self.ends(p)
         said = self.until(p, "done")
         self.assertTrue([line for line in said if line.startswith("ended here, as asked (deploy.py --stop")])
         self.assertEqual(said[-1], 'done [[["b.yml", "not run"], ["c.yml", "not run"]], ["a.yml"]]')
         self.assertEqual(p.wait(30), 0)
         self.assertEqual(stop().returncode, 1, "it is off the list")
+        self.ends(other)
+        self.assertEqual(self.until(other, "in ")[-1], "in b.yml m1", "nobody asked it to stop")
+        self.ends(other)
+        self.until(other, "done")
         killed = self.deploy([["n1", "a", "a.yml", "1"]])
         self.until(killed, "in ")
         killed.kill()
