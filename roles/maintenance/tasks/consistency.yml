@@ -74,6 +74,7 @@
       components: >-
         {{ ((maintenance_components.content | default('') | b64decode | default('{}', true) | from_json).components | default({}))
            | dict2items | selectattr('value.state', 'equalto', 'present') | map(attribute='key') | sort }}
+      unmeant: "{{ deepops_components | dict2items | selectattr('value', 'equalto', 'absent') | map(attribute='key') | sort }}"
       nvidia_loaded: "{{ maintenance_running.stdout_lines[0] | default('') | nvidia_module_loaded }}"
       nvidia_on_disk: >-
         {{ maintenance_running.stdout_lines[1] | default('')

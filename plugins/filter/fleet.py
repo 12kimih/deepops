@@ -6,6 +6,7 @@
                                                     "sysctl": {name: value},
                                                     "hardware": {"<model>: <setting>": value},
                                                     "model": str, "components": [name],
+                                                    "unmeant": [name],
                                                     "nvidia_loaded": str,
                                                     "nvidia_on_disk": str,
                                                     "reboot_pending": str,
@@ -24,7 +25,9 @@ the same way, each between the hosts that have that model.
 
 A component deployed on most machines of a model and not on another of them is
 missing there: a playbook run by hand (the BMC's) is behind nowhere it never ran, so
-deploy.py says nothing of it. One the fewer have is their role in the cluster.
+deploy.py says nothing of it. One the fewer have is their role in the cluster, and one the
+component map keeps off a host (unmeant: deepops_components absent) is none of its: a
+controller may be of the login nodes' model.
 
 Equal package versions do not mean equal running code: a host also drifts when it
 runs other than what it has installed, a pending reboot (reboot_pending: the
@@ -86,7 +89,7 @@ def _missing(states):
         alike = {h: s.get("components", []) for h, s in states.items() if s.get("model") == model}
         for name in sorted({n for names in alike.values() for n in names}):
             on = [h for h, names in alike.items() if name in names]
-            without = [h for h in alike if h not in on]
+            without = [h for h in alike if h not in on and name not in states[h].get("unmeant", [])]
             if len(on) > len(without) > 0:
                 lines.append(f"component {name} of {model}: on {','.join(on)}, not on {','.join(without)}")
     return lines

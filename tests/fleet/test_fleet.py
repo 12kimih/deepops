@@ -148,6 +148,13 @@ class FleetDrift(unittest.TestCase):
         )
         self.assertEqual(drift, ["component bmc of M1: on a,b,e, not on c"])
 
+    def test_a_component_not_meant_for_a_host_is_not_missing_there(self):
+        """A controller of the login nodes' model lacked five of theirs (2026-12-28)."""
+        login = {**state(), "model": "M1", "components": ["bmc", "local_tmp"]}
+        controller = {**state(), "model": "M1", "components": [], "unmeant": ["local_tmp"]}
+        drift = fleet.fleet_drift({"l1": login, "l2": login, "c": controller})
+        self.assertEqual(drift, ["component bmc of M1: on l1,l2, not on c"])
+
     def test_the_script_s_lines_are_what_the_filter_reads(self):
         """With stand-ins for what asks a machine: a check never does (tests/lib/host_guard.py)."""
         cards = "GPU X, Disabled, Enabled, 450.00 W, Enabled\\nGPU X, Disabled, Enabled, 300.00 W, Enabled\\n"
