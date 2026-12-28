@@ -7,6 +7,7 @@ short_description: Run the oneshot services that write node_exporter textfiles
 description:
   - Runs each producer that is on, waits for it, and fails when the run fails (with its
     journal) or leaves its textfile missing or empty (module_utils/textfile_producers.py).
+    One whose unit has C(Wants=network-online.target) is only started, never waited for.
     A measurement is no change to the host, so it is never reported as one.
   - Under --check nothing runs.
 options:

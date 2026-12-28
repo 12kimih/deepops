@@ -32,6 +32,12 @@
             [Unit]
             Description=Publish pending package updates as node_exporter metrics
             After=apt-daily.service dnf-makecache.service
+            {% if ansible_facts.os_family == 'RedHat' %}
+            # dnf check-update asks the repositories; apt reads the lists the host has. A
+            # deploy starts it without waiting (roles/textfile_keep).
+            Wants=network-online.target
+            After=network-online.target
+            {% endif %}
 
             [Service]
             Slice={{ deepops_services_slice }}
@@ -146,8 +152,10 @@
         state: started
       when: not deepops_image_build | bool
 
-# Now, not at the timer's next run (a day off): the command or the units this run changed,
-# and the source digests this deploy's record holds, show at once. Outside the block: its
+# Now, not at the timer's next run (a day off): what the command or the units this run
+# changed measure shows with this deploy, on the RHEL family once its dnf has the
+# repositories' answers. The record's own series, the source digests in them, never wait for
+# that: a unit of their own puts them out (os-updates-metrics.components). Outside the block: its
 # condition would be read inside textfile_keep too (tests/task-rules, rule 42).
 - name: Measure the pending updates now
   ansible.builtin.include_role:

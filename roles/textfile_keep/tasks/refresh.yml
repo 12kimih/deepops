@@ -10,6 +10,10 @@
 # wrote an empty one on every run, their services never failed, and the deploy said ok
 # (neighbour-metrics, 2026-12-07). empty: true is for a producer with nothing to report.
 #
+# A producer that asks the network (a repository, Slack, a download's server) says so in its
+# unit, Wants=network-online.target: it is started, and neither its end nor its file is
+# waited for, since a crowded line is no fault of the host's.
+#
 # A producer is {name, textfile}: its unit, and the file it writes in
 # node_exporter_prom_dir. The calling role has just installed it: not on the host, the run
 # fails. With {playbook, on} too, another role installs it: off (its role does not run it

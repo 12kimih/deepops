@@ -23,8 +23,9 @@ textfile_keep_producer = in_tree.load("plugins/filter/textfile_keep.py").textfil
 SYSTEMCTL = """#!/bin/sh
 case "$1 $2" in
     "show -P") [ "$3" = Type ] && echo oneshot ;;
-    "show "*) printf '%s\\n' Id=x.service LoadState=loaded Type=oneshot RemainAfterExit=no ActiveState=inactive ;;
+    "show "*) printf '%s\\n' Id=x.service LoadState=loaded Type=oneshot RemainAfterExit=no ActiveState=inactive "Wants=$(cat "$FAKE/wants")" ;;
     "reset-failed "*) rm -f "$FAKE/starts" ;;
+    "start --no-block") echo "$3" >> "$FAKE/accepted"; exit "$(cat "$FAKE/refuse" 2>/dev/null || echo 0)" ;;
     "start "*)
         [ -e "$FAKE/starts" ] && { echo "Start request repeated too quickly." >&2; exit 1; }
         : > "$FAKE/starts"
@@ -49,24 +50,42 @@ PLAY = """
 
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")
 class Refresh(unittest.TestCase):
-    def refresh(self, producer, *args, empty=False, runs=1):
+    def refresh(self, producer, *args, empty=False, runs=1, wants="", refuse=0):
         base = local_scratch.directory("textfile-refresh")
         self.addCleanup(local_scratch.remove, base)
         (base / "systemctl").write_text(SYSTEMCTL)
         (base / "systemctl").chmod(0o755)
         (base / "producer").write_text(producer.format(out=base / "x.prom"))
         (base / "play.yml").write_text(PLAY)
+        (base / "wants").write_text(wants)
+        (base / "refuse").write_text(str(refuse))
         extra = {"fake": str(base), "node_exporter_prom_dir": str(base), "empty": empty, "runs": runs}
         done = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), "-e", json.dumps(extra), *args],
             cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
+        accepted = base / "accepted"
+        self.accepted = accepted.read_text().split() if accepted.exists() else []
         return done.returncode, " ".join(done.stdout.split())
 
     def test_metrics_pass_and_are_no_change(self):
         rc, out = self.refresh("echo 'x 1' > {out}")
         self.assertEqual(rc, 0, out)
         self.assertIn("changed=0", out)
+
+    def test_one_that_asks_the_network_is_started_and_not_waited_for(self):
+        # its unit says so; a run that would hang or fail for the line's sake stops no deploy
+        wants = "system.slice network-online.target"
+        rc, out = self.refresh("exit 1", wants=wants)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.accepted, ["x.service"])
+        self.assertIn("changed=0", out)
+        rc, out = self.refresh("exit 1", wants=wants, refuse=1)
+        self.assertNotEqual(rc, 0, "systemd did not take the start")
+        self.assertIn("x.service failed", out)
+        rc, out = self.refresh("exit 1", wants="system.slice network.target")
+        self.assertNotEqual(rc, 0, "one of the host alone is waited for")
+        self.assertEqual(self.accepted, [])
 
     def test_a_start_limit_never_refuses_a_deploys_run(self):
         # one deploy runs a producer once per role that feeds it (tls-expiry, 2026-12-21)

@@ -63,6 +63,15 @@ class Triggers(unittest.TestCase):
         line = [x for x in hook["content"].splitlines() if not x.startswith("#")]
         self.assertEqual(line, ["*:any:systemctl start --no-block os-updates-metrics.service"])
 
+    def test_only_dnfs_measurement_says_it_asks_the_network(self):
+        # what the unit says decides whether a deploy waits for it (textfile_producers)
+        asks = re.search(
+            r"\{% if ansible_facts\.os_family == 'RedHat' %\}(.+?)\{% endif %\}", UNITS["service"], re.S
+        )[1]
+        self.assertIn("Wants=network-online.target", asks)
+        self.assertNotIn("network-online.target", UNITS["service"].replace(asks, ""))
+        self.assertNotIn("network-online.target", UNITS["components.service"], "the record is the host's own")
+
     def test_a_node_image_publishes_the_record_alone(self):
         # its nodes keep no package metadata: a measurement there could only fail
         boot = UNITS["publish.service"]
