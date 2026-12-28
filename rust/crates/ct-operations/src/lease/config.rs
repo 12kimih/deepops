@@ -63,6 +63,10 @@ impl Config {
                 socket: text("socket")?,
             },
         };
+        // The wait of a round would end at once, and the database be asked without a pause.
+        if read.interval < 0 {
+            return Err(Error::Config(format!("{path}: interval must be 0 or more")));
+        }
         let least = MARGIN + 2;
         if read.ttl < read.interval.saturating_mul(least) {
             return Err(Error::Config(format!(

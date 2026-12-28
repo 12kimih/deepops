@@ -280,6 +280,7 @@ def cases():
         add(f"config: no {key}", ("status", "lease.json"), {k: v for k, v in CONFIG.items() if k != key})
     for name, config in {
         "a ttl too short": {**CONFIG, "interval": 5, "ttl": 19}, "just long enough": {**CONFIG, "interval": 5, "ttl": 20}, "numbers in text": {**CONFIG, "interval": "5", "ttl": " 60 "},
+        "an interval below none": {**CONFIG, "interval": -1}, "one that comes to none": {**CONFIG, "interval": -0.5},
         "fractions": {**CONFIG, "interval": 5.9, "ttl": 20.9, "place": 1.7}, "a list": [], "a text": '"x"',
         "keys nobody reads": {**CONFIG, "x": 1},
     }.items():  # fmt: skip
@@ -341,6 +342,7 @@ BREAKS = [
     ("failover_lease", "stopping.set())", "sys.exit(0))"),
     ("failover_lease", 'print(f"{holder}, {left:.0f} s left" if holder and left', 'print(f"{holder}, {left:.0f} s left" if holder'),
     ("failover_lease", 'if cfg["ttl"] < (MARGIN + 2)', 'if cfg["ttl"] <= (MARGIN + 2)'),
+    ("failover_lease", 'cfg["interval"] < 0', 'cfg["interval"] < -1'),
     ("failover_lease", '        end(cfg["target"], own)\n        for', "        for"),
     ("failover_lease", "if self.holding() else mariadb.TIMEOUT", "if False else mariadb.TIMEOUT"),
     ("failover_lease", '["systemctl", "--no-block", "start", target]', '["systemctl", "start", target]'),

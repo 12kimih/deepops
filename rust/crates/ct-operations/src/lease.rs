@@ -371,12 +371,7 @@ impl Daemon {
             }
             let interval = self.lease.config.interval;
             let Ok(interval) = u32::try_from(interval) else {
-                let why = if interval < 0 {
-                    "sleep length must be non-negative"
-                } else {
-                    "timestamp too large to convert to C _PyTime_t"
-                };
-                return Err(Error::Unplanned(why.to_owned()));
+                return Err(Error::Unplanned("timeout value is too large".to_owned()));
             };
             stop.sleep(Duration::from_secs(interval.into()));
         }

@@ -277,9 +277,21 @@ class Daemon(unittest.TestCase):
     def test_the_signal_ends_the_wait_between_two_rounds_at_once(self):
         self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
         applied, sql = [], Answers(held("b", 300000), held("b", 300000))
-        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        done = threading.Event()
+
+        def ask():
+            """Again until it ended: a signal in the moment before the wait begins cuts none short."""
+            while not done.wait(0.3):
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        asking = threading.Thread(target=ask)
+        asking.start()
         begun = time.monotonic()
-        lease.run({**CFG, "ttl": 300, "interval": 40}, sql, 90, **told(applied))
+        try:
+            lease.run({**CFG, "ttl": 300, "interval": 40}, sql, 90, **told(applied))
+        finally:
+            done.set()
+            asking.join()
         self.assertLess(time.monotonic() - begun, 10)
         self.assertEqual(applied, ["start", "stop"])
 
