@@ -89,3 +89,18 @@
           - "'warewulf' not in record.components"
       vars:
         record: "{{ warewulf_record.content | b64decode | from_json }}"
+
+# Both releases' images are in by now. Whole or not at all: a run beside this one may read it.
+- name: Keep the images' layers for the next run
+  hosts: warewulf-server
+  gather_facts: false
+  vars:
+    _kept: "{{ lookup('ansible.builtin.env', 'DEEPOPS_MOLECULE_KEPT') }}"
+    _new: "{{ _kept }}/.{{ inventory_hostname }}"
+  tasks:
+    - name: Copy them to the controller
+      ansible.builtin.command:
+        argv: [sh, -c, 'mkdir "$1" && docker cp "$2:/var/cache/warewulf" "$1/" && mv "$1/warewulf" "$3/" && rmdir "$1"', sh, "{{ _new }}", "{{ inventory_hostname }}", "{{ _kept }}"]
+        creates: "{{ _kept }}/warewulf"
+      delegate_to: localhost
+      when: _kept | length > 0

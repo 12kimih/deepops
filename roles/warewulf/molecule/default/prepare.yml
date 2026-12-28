@@ -42,3 +42,27 @@
         gid: 970
         system: true
       when: ansible_facts.distribution_major_version == '9'
+
+    # The images' layers, 35 minutes on a slow line, kept between runs where
+    # DEEPOPS_MOLECULE_KEPT names a directory of the controller (side_effect.yml fills it).
+    # Warewulf copies an image by way of this layout and takes from it what is there already
+    # (4.7.3, internal/pkg/oci/puller.go): the source, its digest and the role stay as they are.
+    # It holds each layer to its digest: one changed or cut short is refused ("Digest did not
+    # match"), with no image left, and is not used in silence (tried on a server, 2026-12-28).
+    - name: Look for the layers an earlier run kept
+      ansible.builtin.stat:
+        path: "{{ _kept }}/warewulf/index.json"
+      register: prepare_layers
+      delegate_to: localhost
+      become: false
+      when: _kept | length > 0
+
+    - name: Give Warewulf the layers an earlier run kept
+      ansible.builtin.command:
+        argv: [docker, cp, "{{ _kept }}/warewulf", "{{ inventory_hostname }}:/var/cache/"]
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      when: prepare_layers.stat.exists | default(false)
+  vars:
+    _kept: "{{ lookup('ansible.builtin.env', 'DEEPOPS_MOLECULE_KEPT') }}"

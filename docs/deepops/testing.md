@@ -453,6 +453,11 @@ gives each of the containers it runs at once an equal share of what that storage
 free (its free space or the host's available memory, the lesser), never under 4g
 (`DEEPOPS_MOLECULE_MEMORY` chooses otherwise).
 
+The `warewulf` scenario imports two operating system images. Where `DEEPOPS_MOLECULE_KEPT`
+names a directory, the first run leaves their layers there, and a later one takes from them
+what is unchanged and asks the registry for the manifests alone. Warewulf refuses a layer that
+is damaged there ("Digest did not match"): delete the directory's `warewulf` then.
+
 On a Docker host with AppArmor, the host's profiles attach by a program's path, inside the
 containers too, whatever `security_opts` says. Ubuntu 24.04's `unix-chkpwd` denies a Rocky
 Linux 9 container's `unix_chkpwd` its `/etc/shadow`: `sudo` fails there before the role's
