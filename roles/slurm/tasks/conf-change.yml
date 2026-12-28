@@ -70,16 +70,35 @@
         -e '{"slurm_conf_accepted_changes": {{ _risky | map(attribute='change') | list | to_json }}}'
     quiet: true
 
-# A run reads it with the packages it installed (packages.yml, before this file). A
-# preview installs nothing: where the host has another release than the run installs,
-# its commands are not the ones the run reads with (25.05.9's built without a JSON
-# serializer could not), so the preview says the run reads it instead.
+- name: Check slurm.conf's settings agree with each other
+  ansible.builtin.assert:
+    that: _problems | length == 0
+    fail_msg: "slurm.conf: {{ _problems | join('; ') }} (plugins/filter/slurm_conf.py)"
+    quiet: true
+  vars:
+    _problems: "{{ lookup('ansible.builtin.template', slurm_conf_template) | slurm_conf_problems }}"
+
+- name: Check slurmdbd.conf and slurm.conf say alike what they must
+  vars:
+    _problems: >-
+      {{ lookup('ansible.builtin.template', slurm_dbd_conf_template)
+         | slurm_dbd_conf_problems(lookup('ansible.builtin.template', slurm_conf_template)) }}
+  ansible.builtin.assert:
+    that: _problems | length == 0
+    fail_msg: "{{ _problems | join('; ') }}. Set both alike (slurm_dbd_conf, slurm_conf)."
+    quiet: true
+  when: is_dbd_host
+
+# Read with the commands of the release the run installs, which the host has once
+# packages.yml has run (slurm_installed_version): not by a preview, nor by an upgrade that
+# looks ahead (conf-foresee.yml), where the older commands may not know how (25.05.9's built
+# without a JSON serializer could not).
 - name: Say the run reads slurmctld's state with the release it installs
   ansible.builtin.debug:
     msg: >-
       This host has Slurm {{ slurm_installed_version }} and the run installs {{ slurm_version }}: what
-      slurmctld holds is read by the run, with the commands it installs, not by this preview.
-  when: ansible_check_mode and slurm_installed_version != slurm_version
+      slurmctld holds is read with the commands it installs, not now.
+  when: slurm_installed_version | default(slurm_version) != slurm_version
 
 - name: Read what slurmctld holds before the change
   slurm_conf_guard:
@@ -87,4 +106,4 @@
     bin: "{{ slurm_install_prefix }}/bin"
   register: slurm_effective_before
   check_mode: false  # read-only
-  when: not (ansible_check_mode and slurm_installed_version != slurm_version)
+  when: slurm_installed_version | default(slurm_version) == slurm_version

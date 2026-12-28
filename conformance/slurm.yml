@@ -156,12 +156,12 @@ upstreams:
       - id: settings-agree
         text: 'If PriorityDecayHalfLife is 0, "PriorityUsageResetPeriod must be set to some interval"; PrivateData "causes metrics plugins endpoints to be restricted (plus enable JWT authentication for querying) and available only for SlurmUser and root, unless MetricsAuthUsers or MetricsParameters=ignore_private_data are configured", and Prometheus asks without a token; UnkillableStepTimeout, HealthCheckTimeout, CompleteWait and BatchStartTimeout each hold in relation to another setting.'
         source: https://slurm.schedmd.com/slurm.conf.html
-        code: [plugins/filter/slurm_conf.py#def slurm_conf_problems, "roles/slurm/tasks/controller.yml#Check slurm.conf's settings agree with each other"]
+        code: [plugins/filter/slurm_conf.py#def slurm_conf_problems, "roles/slurm/tasks/conf-change.yml#Check slurm.conf's settings agree with each other"]
         verdict: conforms
       - id: dbd-agrees
         text: 'slurmdbd.conf: AuthType "should match the AuthType used in slurm.conf", "Make sure that HashPlugin has the same value both in slurm.conf and in slurmdbd.conf", and EnableIPv6 and DisableIPv4 "must match in both slurmdbd.conf and slurm.conf" (the network guide). A run that would write them unlike stops. PrivateData is the site''s to set in each: "The PrivateData value in slurm.conf is not used by slurmdbd".'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5
-        code: [plugins/filter/slurm_conf.py#def slurm_dbd_conf_problems, roles/slurm/tasks/controller.yml#Check slurmdbd.conf and slurm.conf say alike what they must]
+        code: [plugins/filter/slurm_conf.py#def slurm_dbd_conf_problems, roles/slurm/tasks/conf-change.yml#Check slurmdbd.conf and slurm.conf say alike what they must]
         verdict: conforms
       - id: storage-password
         text: 'StoragePass: "The ''#'' character is not permitted in a password". No Slurm value with one is written, a # being a comment to its parser; the refusal names the setting and never shows the value.'

@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import in_tree  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import load, same_name  # noqa: E402
+from ansible_yaml import condition, load, same_name  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filter/slurm_conf.py")
@@ -747,6 +747,27 @@ class Role(unittest.TestCase):
             steps.index("Refuse a change that costs running jobs or the controller's state"),
             steps.index("Read what slurmctld holds before the change"),
         )
+
+    def test_an_upgrade_judges_it_before_anything_stops(self):
+        """A CoreSpecCount the old settings did not have was refused with the controllers stopped and
+        on the new packages, and the scheduler stayed down (2026-12-28)."""
+        plays = load("playbooks/slurm-cluster/slurm-upgrade.yml")
+        at = {
+            t.get("name"): (n, i, t) for n, p in enumerate(plays) for i, t in enumerate(p.get("tasks") or [])
+        }
+        judged = at["Judge the new configuration while everything still runs"]
+        self.assertLess(judged[:2], at["Stop and back up the controllers behind slurm_version"][:2])
+        self.assertGreater(judged[:2], at["Note the cgroup hierarchy of the nodes"][:2])
+        self.assertEqual(judged[2]["include_role"]["tasks_from"], "conf-foresee")
+        foresee = load("roles/slurm/tasks/conf-foresee.yml")
+        self.assertIn("conf-change.yml", str(foresee[-1]), "the same judgment, not another")
+        read = task_of("conf-change.yml", "Read what slurmctld holds before the change")
+        for installed, asks in (("26.05.6", False), ("26.11.1", True), (None, True)):
+            values = {
+                "slurm_version": "26.11.1",
+                **({"slurm_installed_version": installed} if installed else {}),
+            }
+            self.assertEqual(condition(read["when"], values), asks, "with the new release's commands")
 
     def test_the_files_are_compared_as_the_site_comparison_compares_them(self):
         def files(path, name):

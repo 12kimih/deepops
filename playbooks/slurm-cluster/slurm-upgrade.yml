@@ -88,6 +88,23 @@
       ansible.builtin.set_fact:
         slurm_upgrade_behind: "{{ slurm_installed_version != slurm_version }}"
 
+    # Which cgroup hierarchy each node runs weighs in the judgment below (_slurm_conf_detected).
+    - name: Note the cgroup hierarchy of the nodes
+      ansible.builtin.include_role:
+        name: slurm
+        public: true
+        tasks_from: cgroup-hierarchy
+      when: inventory_hostname in _slurm_nodes
+
+    - name: Judge the new configuration while everything still runs
+      ansible.builtin.include_role:
+        name: slurm
+        public: true
+        tasks_from: conf-foresee
+      vars:
+        slurm_upgrade: true
+      when: inventory_hostname in _slurm_controllers and not slurm_state_conversion | bool
+
     # Slurm's order starts at the controllers, and the packages build on the first;
     # a --limit without them would upgrade nodes past their slurmctld, or install
     # packages never built (after draining the nodes and removing their old Slurm). Of
