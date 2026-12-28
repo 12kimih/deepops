@@ -57,7 +57,7 @@ class DMs:
     def permit(self, *args): pass
 cfg = {"bot_token": "xoxb-test", "command": "/example-cluster", "members": {"UALICE": "alice"}, "admins": [],
        "channels": {"help": "#help", "admin": "#admin"}, "admin_mention": "", "prefs_file": prefs,
-       "requests": {"metrics": metrics}}
+       "help_channel": "#help", "requests": {"metrics": metrics}}
 app = bot.build(cfg, types.SimpleNamespace(features={}), dms=DMs())
 
 def command(name):
