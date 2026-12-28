@@ -42,7 +42,7 @@ def host(files, shipped=None, links=None, modes=None, rpm=False, owned=("/etc/ow
 
 TEXT = "".join(f"line {n}\n" for n in range(40))
 CHANGED = TEXT.replace("line 3\n", "line three\n").replace("line 20\n", "").replace("line 21\n", "a\nb\nc\n") + "end"
-ENDS = ("dpkg-dist", "ucf-dist", "rpmnew", "dpkg-old", "ucf-old", "update-old", "rpmsave", "rpmorig", "dpkg-new", "dpkg-bak", "dpkg-tmp", "ucf-new", "bak", "orig", "save", "old")
+ENDS = ("dpkg-dist", "ucf-dist", "rpmnew", "dpkg-old", "ucf-old", "update-old", "curtin.orig", "curtin.old", "rpmsave", "rpmorig", "dpkg-new", "dpkg-bak", "dpkg-tmp", "ucf-new", "bak", "orig", "save", "old")
 
 
 class Cases(list):

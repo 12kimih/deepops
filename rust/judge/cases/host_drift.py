@@ -28,7 +28,7 @@ def md5(text):
 def config(h, **more):
     cfg = {"textfile": "/run/prom/drift.prom", "state": "/run/state.json", "config_dirs": ["/etc/cron.d", "/etc/sysctl.d", "/etc/sysctl.d/ours", "/etc/udev/rules.d", "/etc/none"],
            "records": "/etc/ansible/facts.d/components.fact", "manifests": "/var/lib/staged", "apt_history": "/var/log/apt", "full_hours": 24, "info_limit": 25, "history_days": 30, "allowed": [],
-           "apt_tools": [r"/unattended-upgrade\b", r"(^| )-o APT::Architecture::deepops=", r"^/usr/bin/apt-get (-q )?-y( -o Dpkg::Options::=--[a-z-]+)+ -o DPkg::Lock::Timeout=\d+ "],
+           "apt_tools": [r"/unattended-upgrades?\b", r"(^| )-o APT::Architecture::deepops=", r"^/usr/bin/apt-get (-q )?-y( -o Dpkg::Options::=--[a-z-]+)+ -o DPkg::Lock::Timeout=\d+ "],
            "dnf_tools": ["^-y update"], "package_mark": "deepops", "dnf_history": "/var/lib/dnf/history.sqlite", **more}
     h.put(CONFIG[1:], {k: v for k, v in cfg.items() if v is not None})
     return h

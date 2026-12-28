@@ -54,8 +54,9 @@ any other item, by date (below).
 
 A package upgrade leaves copies beside a configuration file: the version it replaced
 (`.dpkg-old`, `.ucf-old`, adduser's `.update-old`; rpm's `.rpmsave`, `.rpmorig`), or its own
-version beside a changed file (`.dpkg-dist`, `.ucf-dist`; rpm's `.rpmnew`). The first goes;
-the second goes once the file is what the installed package ships or a role's record claims
+version beside a changed file (`.dpkg-dist`, `.ucf-dist`; rpm's `.rpmnew`). Ubuntu's installer
+leaves the package sources it replaced (`.curtin.orig`). A replaced version goes; a package's
+own goes once the file is what the installed package ships or a role's record claims
 it. `package-copies.service` runs after each dpkg run and each dnf transaction
 (roles/os_updates), so an upgrade cleans up after itself whoever ran it, and
 `journalctl -u package-copies` keeps what each copy held. It leaves `.rpmsave` and `.rpmorig`:

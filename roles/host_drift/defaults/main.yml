@@ -26,14 +26,17 @@ host_drift_new_hours: 24
 # typed.
 host_drift_history_days: 30
 # The apt command lines a tool runs, never a person (regexes on apt's Commandline):
-# unattended-upgrades; deepops' own apt-get runs, which carry deepops_package_mark
-# (roles/deepops_paths); and Ansible's apt module, which no option of its own can mark
+# unattended-upgrades, by either of its two names; Ubuntu's installer, by the options curtin
+# gives every apt-get run (a new host's history starts with them); deepops' own apt-get
+# runs, which carry deepops_package_mark (roles/deepops_paths); and Ansible's apt module,
+# which no option of its own can mark
 # (dpkg_options becomes Dpkg::Options only): its exact shape, the binary by its path and
 # the options in its order (ansible.builtin.apt: "%s -y %s ..." with dpkg_options, then
 # -o DPkg::Lock::Timeout=lock_timeout; remove puts -q first), whatever dpkg_options a
 # role gives (web_gateway's force-confnew was listed as a person's install).
 host_drift_apt_tools:
-  - '/unattended-upgrade\b'
+  - '/unattended-upgrades?\b'
+  - "^apt-get --quiet --assume-yes --option=Dpkg::options::=--force-unsafe-io --option=Dpkg::Options::=--[a-z-]+ "
   - "(^| )-o {{ deepops_package_mark | regex_escape }}="
   - '^/usr/bin/apt-get (-q )?-y( -o Dpkg::Options::=--[a-z-]+)+ -o DPkg::Lock::Timeout=\d+ '
 # The dnf command lines a tool runs, never a person (regexes on the history's command

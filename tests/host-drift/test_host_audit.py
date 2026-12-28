@@ -240,7 +240,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(ha.superseded_copy(offer, current), f"{grub} is its package's current version")
         self.assertEqual(ha.superseded_copy(offer, {}, {grub}), f"a role writes {grub}")
         # The version a package replaced is read by nothing; a hand backup is a person's.
-        for suffix in ("dpkg-old", "ucf-old", "update-old"):
+        for suffix in ("dpkg-old", "ucf-old", "update-old", "curtin.orig", "curtin.old"):
             old = self.put(f"etc/default/grub.{suffix}", "GRUB_TIMEOUT=5\n")
             self.assertEqual(ha.superseded_copy(old, {}), f"the version {grub} replaced")
         # While a package's script has moved the file away, the copy is the only one.
@@ -525,13 +525,18 @@ class HandApt(unittest.TestCase):
             # a role's own dpkg_options (web_gateway, 2026-12-13)
             "/usr/bin/apt-get -y -o Dpkg::Options::=--force-confnew -o DPkg::Lock::Timeout=60 install nginx=1.30.9-1~noble": False,
             "/usr/bin/unattended-upgrade": False,
+            "/usr/bin/unattended-upgrades -v": False,
+            # Ubuntu's installer (curtin), in every new host's history (2026-12-28)
+            "apt-get --quiet --assume-yes --option=Dpkg::options::=--force-unsafe-io "
+            "--option=Dpkg::Options::=--force-confold install linux-generic": False,
+            "apt-get --quiet --assume-yes install htop": True,
             "apt install lua5.4": True,
             "apt-get -y -o Dpkg::Options::=--force-confdef install htop": True,
             f"apt-get install {mark.split(':')[0]}-tools": True,
         }
         with tempfile.TemporaryDirectory() as d:
             history = Path(d, "history.log")
-            history.write_text("\n".join(f"Start-Date: 2026-12-01  0{n}:00:00\nCommandline: {c}\nEnd-Date: x\n"
+            history.write_text("\n".join(f"Start-Date: 2026-12-01  {n:02}:00:00\nCommandline: {c}\nEnd-Date: x\n"
                                          for n, c in enumerate(runs)))  # fmt: skip
             found = [line.split(": ", 1)[1] for line in ha.hand_apt([str(history)], "2026-11-01", tools)]
         self.assertEqual(found, [c for c, hand in runs.items() if hand])

@@ -2,12 +2,12 @@
 
     package-copies [--records PATH] [--root DIR]
 
-dpkg, ucf and package scripts keep the version they replace (.dpkg-old, .ucf-old,
-.update-old) and the one they would have installed over a changed file (.dpkg-dist,
-.ucf-dist; rpm's .rpmnew). Nothing reads them again, and every upgrade can leave more:
-ca-certificates' postinst leaves one each time its certificate list changes. apt starts
-this after each dpkg run and dnf after each transaction (roles/os_updates), so an upgrade
-cleans up after itself whoever ran it.
+dpkg, ucf, package scripts and Ubuntu's installer keep the version they replace
+(.dpkg-old, .ucf-old, .update-old, .curtin.orig) and the one they would have installed
+over a changed file (.dpkg-dist, .ucf-dist; rpm's .rpmnew). Nothing reads them again, and
+every upgrade can leave more: ca-certificates' postinst leaves one each time its
+certificate list changes. apt starts this after each dpkg run and dnf after each
+transaction (roles/os_updates), so an upgrade cleans up after itself whoever ran it.
 
 rpm's .rpmsave and .rpmorig stay here: rpm moves the host's own changed file there and puts
 the package's in its place, or removes a package whose file was changed, so the copy is

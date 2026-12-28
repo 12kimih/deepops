@@ -200,8 +200,8 @@ stale_files_host_rules:
     dirs: [/etc]
     pattern: '.+\.\d+\.\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d~'
   # What a package upgrade leaves beside a configuration file: the version it replaced
-  # (.dpkg-old, .ucf-old, .update-old; rpm's .rpmsave, .rpmorig) goes, and its own version
-  # (.dpkg-dist, .ucf-dist; rpm's .rpmnew) once the file is the package's or a role's;
+  # (.dpkg-old, .ucf-old, .update-old, .curtin.orig of Ubuntu's installer; rpm's
+  # .rpmsave, .rpmorig) goes, and its own version (.dpkg-dist, .ucf-dist; rpm's .rpmnew) once the file is the package's or a role's;
   # an editor's copy once it equals the file
   # (host_audit.superseded_copy). The run's record keeps what each held. Between deploys
   # each dpkg run and dnf transaction removes the packages' own (roles/os_updates,

@@ -61,8 +61,9 @@ else:
 # A copy's name: the file it sits beside (group "beside"), then what left it. A package's
 # offer (group "offer") is the version dpkg, ucf or rpm would have installed over a
 # changed file; a replaced version (group "replaced") is the file before dpkg, ucf, rpm
-# or a package's script (adduser's .update-old) put the package's in its place. Neither
-# is read again. rpm's: a %config(noreplace) file changed on the host gets the package's
+# or a package's script (adduser's .update-old) put the package's in its place, or before
+# Ubuntu's installer wrote its own (curtin's .curtin.orig, .curtin.old before 24.04's
+# release: https://bugs.launchpad.net/curtin/+bug/2058741). Neither is read again. rpm's: a %config(noreplace) file changed on the host gets the package's
 # new version beside it as .rpmnew; a %config file changed on the host is kept as .rpmsave
 # when the package's version replaces it, and a file that was there before the package
 # as .rpmorig (rpm's "Configuration files" document).
@@ -70,8 +71,9 @@ else:
 # file waits as .dpkg-new, and dpkg skips the file when that is gone (dpkg's configure.c).
 # .dpkg-bak is what dpkg-maintscript-helper(1) keeps for a package's scripts.
 PROMPT_COPY = re.compile(
-    r"(?P<beside>.+)"
-    r"(\.(?P<offer>dpkg-dist|ucf-dist|rpmnew)|\.(?P<replaced>dpkg-old|ucf-old|update-old|rpmsave|rpmorig)"
+    r"(?P<beside>.+?)"
+    r"(\.(?P<offer>dpkg-dist|ucf-dist|rpmnew)"
+    r"|\.(?P<replaced>dpkg-old|ucf-old|update-old|curtin\.(orig|old)|rpmsave|rpmorig)"
     r"|\.dpkg-(new|bak|tmp)|\.ucf-new|\.bak|\.orig|\.save|\.old|~)"
 )
 # A copy named by its day, after the file it was made of: name.2025-01-31, name.20250131,
@@ -313,10 +315,10 @@ def shipped_as(path, recorded):
 
 def superseded_copy(path, shipped, claimed=frozenset()):
     """Why the prompt copy at PATH holds nothing the host needs, or None while it may:
-    it is the version a package replaced (.dpkg-old, .ucf-old, .update-old, .rpmsave,
-    .rpmorig), which nothing reads; or a package's offer (.dpkg-dist, .ucf-dist, .rpmnew)
-    beside a file that is already what
-    the installed package ships (SHIPPED: package_files.shipped_checksums()) or that a
+    it is the version a package or the installer replaced (.dpkg-old, .ucf-old,
+    .update-old, .curtin.orig, .rpmsave, .rpmorig), which nothing reads; or a package's
+    offer (.dpkg-dist, .ucf-dist, .rpmnew) beside a file that is already what the
+    installed package ships (SHIPPED: package_files.shipped_checksums()) or that a
     role writes (CLAIMED: record_claims' files); or it equals the file it sits beside. An
     offer beside a file changed by hand stays, the sign of that change, and so does a
     hand copy that differs. Never without the file itself (a package's script may be

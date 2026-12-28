@@ -23,7 +23,7 @@ use crate::fixed;
 pub(crate) enum Left {
     /// The version dpkg, ucf or rpm would have installed over a changed file.
     Offer,
-    /// The file before a package's took its place. Nothing reads it again.
+    /// The file before a package's or the installer's took its place. Nothing reads it again.
     Replaced,
     /// dpkg's working files: an unpacked package's file waits as one, and dpkg skips the file
     /// when that is gone.
@@ -32,13 +32,15 @@ pub(crate) enum Left {
     Hand,
 }
 
-const ENDS: [(&str, Left); 18] = [
+const ENDS: [(&str, Left); 20] = [
     (".dpkg-dist", Left::Offer),
     (".ucf-dist", Left::Offer),
     (".rpmnew", Left::Offer),
     (".dpkg-old", Left::Replaced),
     (".ucf-old", Left::Replaced),
     (".update-old", Left::Replaced),
+    (".curtin.orig", Left::Replaced),
+    (".curtin.old", Left::Replaced),
     (".rpmsave", Left::Replaced),
     (".rpmorig", Left::Replaced),
     (".dpkg-new", Left::Working),
@@ -225,6 +227,7 @@ mod tests {
         for (name, known) in [
             ("a.dpkg-dist", Some(("a", Left::Offer))),
             ("a.dpkg-old", Some(("a", Left::Replaced))),
+            ("a.sources.curtin.orig", Some(("a.sources", Left::Replaced))),
             ("a.bak~", Some(("a.bak", Left::Hand))),
             (".old", None),
             ("a.old", Some(("a", Left::Hand))),
