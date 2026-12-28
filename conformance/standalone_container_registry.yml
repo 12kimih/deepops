@@ -15,10 +15,10 @@ upstreams:
     patches:
       - {version: "3.1.5", notes: "https://github.com/distribution/distribution/releases/tag/v3.1.5", read: 2026-12-24, note: "ten security advisories; a pull-through cache now checks a whole blob before it sends any of it (requirement cache-write-timeout)"}
     documents:
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md, title: Configuration, read: 2026-12-24}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/insecure.md, title: Test an insecure registry, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md, title: Registry as a pull through cache, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md, title: "Configuration (storage, http, health and proxy read whole; auth, middleware, notifications, redis and the cloud drivers have nothing to do with us)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: "Deploying a registry server (its start and restart, load balancing, headers and access; not the TLS, swarm and compose walk-throughs)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/insecure.md, title: "Test an insecure registry (read whole)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md, title: "Registry as a pull through cache (read whole)", read: 2026-12-28}
       - {url: https://docs.docker.com/docker-hub/image-library/mirror/, title: Docker Hub mirror, read: 2026-12-10}
     requirements:
       - id: config-path
@@ -68,6 +68,11 @@ upstreams:
         code: [roles/standalone-container-registry/templates/config.yml#addr]
         verdict: deviates
         reason: Plain HTTP on the cluster network only; the ingress policy (roles/ingress_policy) keeps it from other networks (containers R3).
+      - id: nosniff
+        text: '"Including X-Content-Type-Options: [nosniff] is recommended, so that browsers will not interpret content as HTML if they are directed to load a page from the registry" (http.headers).'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
+        code: [roles/standalone-container-registry/templates/config.yml#X-Content-Type-Options]
+        verdict: conforms
       - id: tracing-off
         text: The registry exports traces to localhost:4318 unless OTEL_TRACES_EXPORTER says otherwise.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md

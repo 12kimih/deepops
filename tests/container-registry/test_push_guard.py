@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import role_tasks  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import role_defaults  # noqa: E402
+from ansible_yaml import render, role_defaults  # noqa: E402
 
 ROLE = ROOT / "roles/standalone-container-registry"
 GUARD = "Refuse a registry anyone can push to"
@@ -97,6 +97,19 @@ class ClusterRegistry(unittest.TestCase):
     def test_nothing_is_installed_before_it(self):
         first = yaml.safe_load((ROOT / "roles" / self.ROLE / "tasks/main.yml").read_text())[0]
         self.assertEqual(first["name"], GUARD)
+
+
+class Config(unittest.TestCase):
+    def test_a_browser_shows_no_content_as_html(self):
+        """configuration.md, headers: "Including X-Content-Type-Options: [nosniff] is recommended"."""
+        for cache in (False, True):
+            values = {
+                **role_defaults(ROLE.name),
+                "standalone_container_registry_cache_enable": cache,
+                "ansible_managed": "managed",
+            }
+            text = render((ROLE / "templates/config.yml").read_text(), values)
+            self.assertEqual(yaml.safe_load(text)["http"]["headers"], {"X-Content-Type-Options": ["nosniff"]})
 
 
 if __name__ == "__main__":

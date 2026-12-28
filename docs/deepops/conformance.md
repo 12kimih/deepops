@@ -399,7 +399,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | stale_files | dpkg and ucf (configuration file copies) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 10 requirements |  |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 11 requirements |  |
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 27 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |

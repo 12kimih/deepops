@@ -16,6 +16,9 @@ http:
   # loses what it scheduled since its last save, up to 5 s: manifests that never expire and
   # look pushed (tasks/pushed.yml). Under the 10 s docker stop gives a container.
   draintimeout: 5s
+  # A browser sent to a page of the registry shows no content of it as HTML.
+  headers:
+    X-Content-Type-Options: [nosniff]
   # The debug server (pprof, metrics) is for this host only.
   debug:
     addr: "127.0.0.1:5001"
