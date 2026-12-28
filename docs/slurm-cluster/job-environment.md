@@ -83,6 +83,23 @@ and may open the step's other GPUs on the node, and the same allreduce ran over 
 SHARP as with `--gpus-per-node`. A step of its own (`srun --exact --gpus=1`) still sees
 its GPU alone, and a `--gres-flags` the user gives replaces it.
 
+## Memory that programs take and give back
+
+Every job starts with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (`user_environment_defaults`):
+glibc's malloc asks the kernel for huge pages and grows and shrinks its heap by one, where
+it otherwise gives a few MiB back after each use and takes them again, a page fault for
+every 4 KiB. One process hardly notices; a data loader with a worker on each core does,
+because the page faults of all of them slow one another. A PyTorch `DataLoader` over JPEG
+files went from 9800 to 13400 images a second on two sockets of 40 cores and from 4600 to
+11300 on two of 64. glibc 2.35 and newer read it, in a container too, and it is the
+default there on AArch64; an older glibc and musl ignore it.
+
+The kernel's switch for every program (`/sys/kernel/mm/transparent_hugepage/enabled`) stays
+at `madvise`: `always` brought no gain, and took this one away, as glibc asks for huge
+pages only at `madvise`. `export GLIBC_TUNABLES=glibc.malloc.hugetlb=0` in the batch script turns it
+off, for a program whose memory grows by it. PyTorch's own tuning guide names jemalloc and
+TCMalloc (`LD_PRELOAD`), which replace glibc's malloc and with it this setting.
+
 ## Between nodes
 
 A job uses the InfiniBand adapters without a setting of its own: the verbs devices are
