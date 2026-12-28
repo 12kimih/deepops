@@ -86,6 +86,9 @@ local function as_slurm(d)
             if k == "gres" then return rawget(t, "tres_per_node") end
         end,
         __newindex = function(t, k, v)
+            -- slurmctld's setters take a string or a number (luaL_checkstring,
+            -- luaL_checknumber): nil ends the hook, and the job is refused.
+            if v == nil then error("bad argument #3 to 'newindex' (string expected, got nil)", 2) end
             if k == "gres" then
                 rawset(t, "tres_per_node", v ~= "" and prepend_gres(v) or nil)
             else
