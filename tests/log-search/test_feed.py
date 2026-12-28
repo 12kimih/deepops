@@ -36,7 +36,8 @@ def free_port():
 
 def variables(**more):
     return {**role_variables("rsyslog_server"), **role_variables("log_search"), "ansible_managed": "test",
-            "ansible_facts": {"os_family": "Debian"}, "log_search_password": PASSWORD, "log_search_forward_files": {},
+            "ansible_facts": {"os_family": "Debian"}, "groups": {"all": ["h1"]},
+            "log_search_password": PASSWORD, "log_search_forward_files": {},
             "rsyslog_allowed_senders": [], **more}  # fmt: skip
 
 
