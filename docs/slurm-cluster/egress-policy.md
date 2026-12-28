@@ -274,7 +274,20 @@ itself and its containers, on a bridge that is not the host's own way out, reach
 as before; a node image, built where its nodes' bridges are not known, lets no container in
 that way. A port served by Docker's userland proxy or by rootless Docker is a listener of
 the host, and the input chain's. The first run that brings these rules, and its `--check`,
-name each published port they close to strangers.
+name each published port they close to strangers. That list alone, without changing
+anything, a line for each host that closes one:
+
+```bash
+uv run ansible-playbook --check playbooks/generic/ingress-policy.yml 2>&1 |
+  grep -o '[^ ]*: only the policy.*published ports from now on: .*'
+```
+
+A container on the same Docker network as another does not reach the other's published port
+by the host's address: Docker hands that connection to its userland proxy, a listener of the
+host, and the policy lets no container bridge in to the host's own ports. On a network of
+their own (`docker network create NAME`, `docker run --network NAME`) it reaches the other by
+its container's name and the port it serves inside. From another network of the host, and
+with `--network host`, the published port is reached.
 
 Every container a role starts uses host networking (the exporters, Prometheus, Grafana,
 Alertmanager, the registry, dcgm-exporter) or publishes on an explicit address
