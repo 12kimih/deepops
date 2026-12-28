@@ -116,3 +116,39 @@
       environment: "{{ proxy_env }}"
       no_log: "{{ helm_release.sensitive | default(false) }}"
       when: helm_release_needs_change | bool
+
+    # helm --wait lets a DaemonSet miss as many pods as its maxUnavailable, on a cluster of
+    # one node all of them, and a release whose wait failed once is "deployed" to the next
+    # run. So each run asks, whether it changed the release or not. The manifest says what
+    # the release runs, whatever its labels.
+    - name: "Read what it runs ({{ helm_release.release }})"
+      ansible.builtin.command:
+        argv: ["{{ helm_bin }}", get, manifest, "{{ helm_release.release }}", --namespace, "{{ helm_release.namespace }}"]
+      register: helm_release_manifest
+      changed_when: false
+      check_mode: false  # read-only; --check asks too
+      no_log: "{{ helm_release.sensitive | default(false) }}"
+      when:
+        - helm_release.wait | default(true)
+        - helm_release_current | length > 0 or not ansible_check_mode
+
+    - name: "Read whether its pods run ({{ helm_release.release }})"
+      ansible.builtin.command:
+        argv: ["{{ kubectl_bin }}", get, --namespace, "{{ helm_release.namespace }}", --ignore-not-found, --output, json, -f, "-"]
+        stdin: "{{ {'apiVersion': 'v1', 'kind': 'List', 'items': _workloads} | to_json }}"
+      vars:
+        _workloads: "{{ helm_release_manifest.stdout | default('') | helm_workloads }}"
+      register: helm_release_workloads
+      changed_when: false
+      check_mode: false  # read-only; --check asks too
+      no_log: "{{ helm_release.sensitive | default(false) }}"
+      when: _workloads | length > 0
+
+    - name: "Wait until every pod of it runs ({{ helm_release.release }})"
+      ansible.builtin.command:
+        argv: ["{{ kubectl_bin }}", rollout, status, "{{ item.name }}", --namespace, "{{ item.namespace }}", --timeout, "{{ helm_timeout }}"]
+      changed_when: false
+      loop: "{{ helm_release_workloads.stdout | default('') | helm_unready }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: not ansible_check_mode

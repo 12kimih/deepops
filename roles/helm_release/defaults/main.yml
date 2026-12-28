@@ -13,7 +13,8 @@
 #         repo: https://netapp.github.io/trident-helm-chart   # optional (helm --repo)
 #         helm_values: {}                    # the release's user-supplied values
 #         sensitive: false                   # values hold secrets: hide them in output
-#         wait: true                         # helm --wait (present only)
+#         wait: true                         # helm --wait, and in every run until each pod
+#                                            # of the release runs (present only)
 #         namespace_labels: {}               # labels the namespace has (present only), such as
 #                                            # the Pod Security level the chart's pods need
 #         secrets: []                        # Secrets its pods read ({name, type, data}, the

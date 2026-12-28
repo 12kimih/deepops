@@ -41,6 +41,8 @@ if verb == 'list':
                       for k, v in rels.items() if '--all-namespaces' in opts or v['ns'] == ns]))
 elif verb == 'get':
     count(p, 2)
+    if p[0] == 'manifest' and '--output' not in opts and ns + '/' + p[1] in rels:
+        sys.exit(0)  # a chart of no workload: nothing to wait for
     if p[0] != 'values' or opts.get('--output') != 'json':
         fail('unsupported get')
     key = ns + '/' + p[1]

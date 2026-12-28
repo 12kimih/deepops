@@ -32,7 +32,7 @@ RELEASE = {"release": "r", "namespace": "n", "chart": "c", "version": "1", "repo
 
 
 class HelmRelease(unittest.TestCase):
-    def run_role(self, replies=None, **asked):
+    def run_role(self, replies=None, check=False, **asked):
         """(the clients' calls that are no question, the run's output)."""
         with tempfile.TemporaryDirectory() as d:
             here = Path(d)
@@ -49,12 +49,14 @@ class HelmRelease(unittest.TestCase):
             )
             done = subprocess.run(
                 [str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", "-e",
-                 json.dumps({"helm_bin": f"{d}/helm", "kubectl_bin": f"{d}/kubectl"}), str(here / "play.yml")],
+                 json.dumps({"helm_bin": f"{d}/helm", "kubectl_bin": f"{d}/kubectl"}), str(here / "play.yml"), *(["--check"] if check else [])],
                 cwd=ROOT, capture_output=True, text=True, env=env, timeout=unrecorded.TIMEOUT,
             )  # fmt: skip
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             calls = [json.loads(line) for line in (here / "calls").read_text().splitlines()]
-        return [c for c in calls if c[0][1] not in ("list", "get")], done.stdout
+        self.calls = calls
+        self.asked = [" ".join(args) for args, _ in calls]
+        return [c for c in calls if c[0][1] not in ("list", "get", "rollout")], done.stdout
 
     DEPLOYED = {"helm list": json.dumps([{"name": "r", "status": "deployed", "chart": "c-1"}]),
                 "helm get": json.dumps({"a": 1})}  # fmt: skip
@@ -63,6 +65,65 @@ class HelmRelease(unittest.TestCase):
         calls, out = self.run_role(self.DEPLOYED)
         self.assertEqual(calls, [])
         self.assertIn("changed=0", out)
+
+    MANIFEST = """
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: on-each, labels: {a: b}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: s}
+stringData: {k: hidden}
+---
+# an empty document, as charts leave them
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: d, namespace: other}
+"""
+
+    @staticmethod
+    def workloads(ready):
+        """What kubectl says of the two: one node, READY pods of the DaemonSet."""
+        each = {"desiredNumberScheduled": 1, "updatedNumberScheduled": 1, "observedGeneration": 2}
+        return json.dumps({"kind": "List", "items": [
+            {"kind": "DaemonSet", "metadata": {"name": "on-each", "namespace": "n", "generation": 2},
+             "spec": {}, "status": {**each, "numberAvailable": ready}},
+            {"kind": "Deployment", "metadata": {"name": "d", "namespace": "other", "generation": 1},
+             "spec": {"replicas": 2},
+             "status": {"observedGeneration": 1, "updatedReplicas": 2, "availableReplicas": 2}}]})  # fmt: skip
+
+    def waited(self):
+        return [call.split(" --timeout")[0] for call in self.asked if "rollout" in call]
+
+    def test_it_is_done_when_its_pods_run_in_every_run(self):
+        """helm --wait asks nothing of a DaemonSet on one node, and calls a release whose
+        wait failed deployed: a lab saw a pod at 0/1 after such a run (2026-12-28)."""
+        for before in ({}, self.DEPLOYED):  # installed now, and found as asked
+            with self.subTest(before=before):
+                found = {"helm get manifest": self.MANIFEST, **before}
+                calls, out = self.run_role({**found, "kubectl get": self.workloads(ready=0)})
+                self.assertEqual(self.waited(), ["kubectl rollout status daemonset/on-each --namespace n"])
+                (question,) = [given for args, given in self.calls if args[:2] == ["kubectl", "get"]]
+                self.assertEqual([w["metadata"] for w in json.loads(question)["items"]],
+                                 [{"name": "on-each"}, {"name": "d", "namespace": "other"}])  # fmt: skip
+                self.assertNotIn("hidden", question)
+                calls, out = self.run_role({**found, "kubectl get": self.workloads(ready=1)})
+                self.assertEqual(self.waited(), [])
+                self.assertIn("changed=0" if before else "changed=1", out)
+
+    def test_a_preview_asks_and_waits_for_nothing(self):
+        found = {"helm get manifest": self.MANIFEST, "kubectl get": self.workloads(ready=0)}
+        self.run_role({**found, **self.DEPLOYED}, check=True)
+        self.assertTrue(any(call.startswith("kubectl get") for call in self.asked))
+        self.assertEqual(self.waited(), [])
+        self.run_role(found, check=True)
+        self.assertFalse([c for c in self.asked if "manifest" in c], "a release that is not there yet")
+
+    def test_wait_false_asks_nothing(self):
+        self.run_role({"helm get manifest": self.MANIFEST}, wait=False)
+        self.assertFalse([c for c in self.asked if "rollout" in c or "manifest" in c])
 
     def test_the_openapi_check_is_left_out_only_on_request(self):
         for asked, there in (({}, False), ({"openapi_validation": False}, True)):
