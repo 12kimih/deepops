@@ -266,6 +266,46 @@ class OffDefault(unittest.TestCase):
             self.shares("big", "cpu=1,mem=9280M,node=1,gres/gpu=4", "PENDING", threads=1, config=plain), {}
         )
 
+    def test_a_waiting_job_is_judged_by_what_it_will_hold(self):
+        """2026-12-26 to 28: four jobs that waited were "1 % of the default". Their CPUs come with
+        their GPUs, and Slurm counts such a job at one CPU until it starts, after a preemption
+        too; each time one ran it had its 96. The first is Slurm's own reply."""
+        asked = "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:x=4"
+        more = {"cpus": value(1), "cpus_per_task": value(1), "memory_per_cpu": value(9280)}
+        self.assertEqual(self.shares("big", asked, "PENDING", cpus_per_tres="gpu:12", **more), {})
+        self.assertEqual(self.shares("big", asked, "PENDING", cpus_per_tres="gres/gpu:12", **more), {})
+        self.assertEqual(
+            self.shares("big", asked, "PENDING", cpus_per_tres="gpu:6", **more), {"cpu": 0.5, "memory": 0.5}
+        )
+        half = {**more, "memory_per_cpu": value(4640)}
+        self.assertEqual(
+            self.shares("big", asked, "PENDING", cpus_per_tres="gpu:12", **half), {"memory": 0.5}
+        )
+        self.assertEqual(
+            self.shares("big", asked, "PENDING", **more),
+            {"cpu": 0.01, "memory": 0.01},
+            "nothing brings it more",
+        )
+        # Memory for the node: what it asks is what it will hold.
+        of_node = {**more, "memory_per_cpu": value(0)}
+        whole = asked.replace("9280M", "870G")
+        self.assertEqual(self.shares("big", whole, "PENDING", cpus_per_tres="gpu:12", **of_node), {})
+        # Over two nodes, and one that runs: what it has.
+        two = "cpu=2,mem=18560M,node=2,gres/gpu=8,gres/gpu:x=8"
+        self.assertEqual(
+            self.shares(
+                "big",
+                two,
+                "PENDING",
+                cpus_per_tres="gpu:12",
+                **{**more, "cpus": value(2), "node_count": value(2), "tasks": value(2)},
+            ),
+            {},
+        )
+        self.assertEqual(
+            self.shares("big", asked, cpus_per_tres="gpu:12", **more), {"cpu": 0.01, "memory": 0.01}
+        )
+
     def test_one_thread_a_core_counts_cpus(self):
         plain = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}
         job = ("big", "cpu=48,mem=435G,node=1,gres/gpu=4,gres/gpu:x=4")

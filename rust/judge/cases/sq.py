@@ -305,7 +305,7 @@ def made_up(seed):
                 "time_limit": r.choice((value(60), value(4320), value(0), ENDLESS, UNSET)),
                 "start_time": value(r.choice((0, now - 5000, now - 400000, now + 7200))), "submit_time": value(now - 9999),
                 "priority": value(r.choice((0, 1, 500, 500, 4294901760))), "tasks": value(r.choice((1, 1, 3))), "cpus_per_task": value(r.choice((1, 2, 5))),
-                "cpus_per_tres": r.choice(("", "", "gpu:3", "gres/gpu:12", "gpu:x")), "licenses": "",
+                "cpus_per_tres": r.choice(("", "", "gpu:3", "gres/gpu:12", "gpu:x")), "memory_per_cpu": value(9280), "licenses": "",
                 "job_resources": r.choice((None, {"nodes": {"allocation": [{"name": n["name"], "cpus": {"count": cpu}} for n in on]}})),
                 "gres_detail": [], "end_time": value(0), "suspend_time": value(0), "admin_comment": "",
             })  # fmt: skip

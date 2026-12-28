@@ -240,7 +240,7 @@ def _job(job_id, partition, state, cpus, req, alloc="", nodes="", tasks=1, per_t
         "tres_alloc_str": alloc, "tres_per_node": "", "array_job_id": _v(0), "array_task_id": {"set": False},
         "array_task_string": "", "het_job_id": _v(0), "het_job_offset": _v(0), "time_limit": _v(60),
         "start_time": _v(0), "submit_time": _v(0), "priority": _v(1), "tasks": _v(tasks),
-        "cpus_per_task": _v(per_task), "cpus_per_tres": per_tres, "licenses": "",
+        "cpus_per_task": _v(per_task), "cpus_per_tres": per_tres, "memory_per_cpu": _v(0), "licenses": "",
         "job_resources": {"nodes": {"allocation": [{"name": h, "cpus": {"count": c}} for h, c in (on or {}).items()]}},
         "end_time": _v(0), "suspend_time": _v(0), "admin_comment": "",
     }  # fmt: skip

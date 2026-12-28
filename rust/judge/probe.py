@@ -853,7 +853,12 @@ class MadeUp:
             "partition": r.choice(("cpu", "gpu", "gpu,gpu2", "", None, "cpu,gpu")),
             "tres_alloc_str": ",".join(tres),
             "tres_req_str": r.choice((",".join(tres), "", None)),
-            "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8")),
+            "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8", "gpu:4")),
+            "memory_per_cpu": r.choice(
+                (None, 0, 2000, {"set": True, "infinite": False, "number": 4000}, {"set": False})
+            ),
+            "cpus": r.choice((None, cpus, 1)),
+            "cpus_per_task": r.choice((None, 1, cpus)),
             "tasks": r.choice((None, 0, 1, 3, 5)),
         }
 

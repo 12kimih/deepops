@@ -84,6 +84,7 @@ JOB_FIELDS = (
     "tasks",
     "cpus_per_task",
     "cpus_per_tres",
+    "memory_per_cpu",
     "licenses",
     "job_resources",
     "end_time",

@@ -12,7 +12,7 @@ MASKS = (HOLDS,)
 FIELDS = {"partitions": ["p"], "cpus": 8, "alloc_cpus": 0, "effective_cpus": 8, "real_memory": 1000, "alloc_memory": 0, "specialized_memory": 0, "threads": 1,
           "res_cores_per_gpu": 0, "gpu_spec": "", "tres": "", "tres_used": "", "reason_changed_at": 0, "address": ""}  # fmt: skip
 JOB = {"name": "j", "user_name": "user1", "account": "a", "partition": "p", "qos": "q", "state_reason": "", "state_description": "", "node_count": 1, "cpus": 1, "tres_req_str": "", "tres_alloc_str": "", "tres_per_node": "",
-       "array_job_id": 0, "array_task_id": 0, "array_task_string": "", "het_job_id": 0, "het_job_offset": 0, "time_limit": 60, "start_time": 0, "submit_time": 0, "priority": 1, "tasks": 1, "cpus_per_task": 1, "cpus_per_tres": "",
+       "array_job_id": 0, "array_task_id": 0, "array_task_string": "", "het_job_id": 0, "het_job_offset": 0, "time_limit": 60, "start_time": 0, "submit_time": 0, "priority": 1, "tasks": 1, "cpus_per_task": 1, "cpus_per_tres": "", "memory_per_cpu": 0,
        "licenses": "", "job_resources": None, "suspend_time": 0, "admin_comment": ""}  # fmt: skip
 
 

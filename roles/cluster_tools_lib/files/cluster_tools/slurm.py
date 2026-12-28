@@ -168,6 +168,7 @@ _JOB_FIELDS = (
     "tasks",
     "cpus_per_task",
     "cpus_per_tres",
+    "memory_per_cpu",
     "licenses",
     "job_resources",
     "end_time",
@@ -986,6 +987,19 @@ def expected_cpus(job, threads, config):
     return max(cpus, gpus * per_gpu)
 
 
+def waiting_size(job, threads, config):
+    """(CPUs, MiB) a pending JOB will hold when it starts, on nodes of THREADS a core. One
+    whose CPUs come with its GPUs (cpus_per_tres) is counted at one CPU until it starts, and
+    again after each preemption, though every start gives it the whole (measured, 26.05.6:
+    cpu=1,mem=9280M waiting, 96 CPUs and 870G each of nine times it ran); memory per CPU
+    follows those CPUs. Any other holds what it asks."""
+    tres = tres_str(job.get("tres_req_str"))
+    if not _per_gpu(job):
+        return int(tres.get("cpu") or 0), mem_mib(tres.get("mem"))
+    cpus = expected_cpus(job, threads, config)
+    return cpus, cpus * (num(job.get("memory_per_cpu")) or 0) or mem_mib(tres.get("mem"))
+
+
 # --- What a job's GPUs and CPUs bring --------------------------------------------------
 # Read from Slurm alone, never from what the submit policy was told: the policy sizes some
 # jobs and Slurm the others, and only a judge apart from both sees them differ (2026-12:
@@ -1032,8 +1046,8 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
     follow from its GPUs (GPU_JOBS) by the partition it runs in: the same GPUs there bring
     the same, however the job asked for them. One that waits is judged where the submit
     policy sizes it at submission, on nodes whose tasks take whole cores of several CPUs
-    (job_submit.lua [2c]), by any partition it is offered to; elsewhere Slurm sizes it when
-    it starts. A CPU job's memory follows from its CPUs (CPU_JOBS) from its submission on,
+    (job_submit.lua [2c]), by any partition it is offered to, by what it will hold there
+    (waiting_size); elsewhere Slurm sizes it when it starts. A CPU job's memory follows from its CPUs (CPU_JOBS) from its submission on,
     so a waiting one is judged by any it is offered to. A job of two GPU types is
     root's alone (job_submit.lua names_a_mixed_node: a diagnosis of a node of two models),
     which takes the node whole and is sized by no default."""
@@ -1059,6 +1073,8 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
         core = max(threads, default=1) if task_per_core(config) else 1
         if not d.get("DefCpuPerGPU") or not (holds or core > 1):
             return {}
+        if not holds:
+            cpus, memory = waiting_size(job, core, config)
         want = d["DefCpuPerGPU"] * core * gpus
         # Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave
         # the rest, in whole cores each.

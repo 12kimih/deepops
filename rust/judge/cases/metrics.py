@@ -46,7 +46,7 @@ def job(
 ):
     return {"job_id": number, "name": "run", "user_name": "user1", "account": "lab", "partition": partition, "qos": "high", "job_state": [state], "state_reason": "None", "state_description": "", "nodes": "n1" if state == "RUNNING" else "",
             "node_count": value(1), "cpus": value(4), "tres_req_str": tres, "tres_alloc_str": tres if state == "RUNNING" else "", "tres_per_node": "", "array_job_id": value(0), "array_task_id": UNSET, "array_task_string": "", "het_job_id": value(0),
-            "het_job_offset": value(0), "time_limit": value(60), "start_time": value(NOW - 5), "submit_time": value(NOW - 60), "priority": value(5), "tasks": value(1), "cpus_per_task": value(1), "cpus_per_tres": "", "licenses": "", "job_resources": None,
+            "het_job_offset": value(0), "time_limit": value(60), "start_time": value(NOW - 5), "submit_time": value(NOW - 60), "priority": value(5), "tasks": value(1), "cpus_per_task": value(1), "cpus_per_tres": "", "memory_per_cpu": value(0), "licenses": "", "job_resources": None,
             "gres_detail": ["gpu:x:4(IDX:0-3)"] if state == "RUNNING" else [], "end_time": value(NOW + 3595), "suspend_time": value(0), "admin_comment": "", **more}  # fmt: skip
 
 
@@ -357,6 +357,21 @@ def off_default(add):
     ]
     for name, select in {"whole cores": ("CR_ONE_TASK_PER_CORE",), "one thread": ("CR_CORE",)}.items():
         add(f"GPU jobs that wait, {name}", cluster(offered, select=select), site=site)
+    # A waiting job whose CPUs come with its GPUs is counted at one CPU until it starts.
+    waiting = [
+        job(n, "PENDING", parts, f"cpu={cpus},mem={mem},node={nodes},gres/gpu={gpus}{kind}", cpus=value(cpus), cpus_per_tres=each,
+            memory_per_cpu=per_cpu, node_count=value(nodes), tasks=value(tasks), cpus_per_task=value(per_task))
+        for n, (parts, cpus, mem, nodes, gpus, kind, each, per_cpu, tasks, per_task) in enumerate((
+            ("big", 1, "9280M", 1, 4, ",gres/gpu:x=4", "gpu:12", value(9280), 1, 1), ("big", 1, "9280M", 1, 4, "", "gres/gpu:12", value(9280), 1, 1),
+            ("big", 1, "9280M", 1, 4, ",gres/gpu:x=4", "gpu:6", value(9280), 1, 1), ("big", 1, "4640M", 1, 4, "", "gpu:12", value(4640), 1, 1),
+            ("big", 1, "9280M", 1, 4, "", "", value(9280), 1, 1), ("big", 1, "870G", 1, 4, "", "gpu:12", value(0), 1, 1), ("big", 1, "100G", 1, 4, "", "gpu:12", UNSET, 1, 1),
+            ("big", 2, "18560M", 2, 8, "", "gpu:12", value(9280), 2, 1), ("big", 4, "37120M", 1, 4, "", "gpu:12", value(9280), 4, 1), ("big", 4, "37120M", 1, 4, "", "gpu:2", value(9280), 4, 24),
+            ("big,small", 1, "9280M", 1, 4, "", "gpu:8", value(9280), 1, 1), ("small,big", 1, "9280M", 1, 4, "", "gpu:9", value(9280), 1, 1), ("whole", 1, "128000M", 1, 2, ",gres/gpu:y=2", "gpu:4", UNSET, 1, 1),
+            ("cpu", 1, "4320M", 1, 0, "", "gpu:12", value(4320), 1, 1), ("big", 1, "9280M", 1, 4, "", "x:12", value(9280), 1, 1),
+        ), 1)
+    ]  # fmt: skip
+    for name, select in {"whole cores": ("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"), "one thread": ("CR_CORE_MEMORY",)}.items():  # fmt: skip
+        add(f"GPU jobs whose CPUs come with the GPUs, {name}", cluster(waiting, select=select), site=site)
     one_right = job(1, "PENDING", "big,small", "cpu=128,mem=1160G,gres/gpu=8", tasks=value(1))
     add("a GPU job that waits, right in one of two", cluster([one_right]), site=site)
     for name, on in {"for GPU jobs": {"gpu_jobs_use_defaults": True}, "for CPU jobs": {"cpu_jobs_use_default_memory": True}}.items():  # fmt: skip
@@ -458,6 +473,10 @@ def undeclared(add, busy):
 
 
 BREAKS = [
+    ("slurm", "        if not holds:\n            cpus, memory = waiting_size(job, core, config)\n", ""),
+    ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, mem_mib(tres.get(\"mem\"))"),
+    ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0)"),
+    ("slurm", "    if not _per_gpu(job):\n        return int(", "    if False:\n        return int("),
     ("metrics", "for name in sorted(set(names) - set(declared.get(key) or names)):", "for name in sorted(set(names) - set(declared.get(key) or ())):"),
     ("metrics", '    except slurm.Error:\n        return ""\n', "    except slurm.Error:\n        pass\n"),
     ("metrics", "    if not declared:\n        return \"\"\n", ""),
