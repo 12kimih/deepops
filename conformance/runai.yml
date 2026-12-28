@@ -1,37 +1,219 @@
 ---
+# The optional schedulers on top of the GPU stack (roles/runai): KAI Scheduler alone, or the
+# Run:ai control plane and cluster with the way in they need. Of Run:ai's documentation the
+# system requirements, the manual Helm path, the support matrix, the Gateway API guide and the
+# prerequisites of GPU fractions were read; not its guided installer, air-gapped and Gov-ready
+# paths, OpenShift, inference (Knative) and the optional operators: the role brings none.
 upstreams:
   - name: "KAI Scheduler chart"
     pin: "roles/runai/defaults/main.yml#runai_kai_chart_version"
     scheme: semver
     version: "v0.18.11"
+    roles: [runai]
     release_notes: https://github.com/kai-scheduler/KAI-Scheduler/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/README.md, title: "README (prerequisites, installation)", read: 2026-12-28}
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/gpu-sharing/README.md, title: GPU Sharing, read: 2026-12-28}
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/operator/README.md, title: KAI Operator, read: 2026-12-28}
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/quickstart/README.md, title: Quick Start Setup, read: 2026-12-28}
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/migrationguides/README.md, title: Breaking changes and migration guides, read: 2026-12-28}
+      - {url: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/SUPPORT.md, title: Support Policy, read: 2026-12-28}
+    requirements:
+      - id: prerequisites
+        text: 'A running cluster, Helm, and the "NVIDIA GPU-Operator installed in order to schedule workloads that request GPU resources". The role asks for a node that offers GPUs, which the device plugin alone gives too.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/README.md
+        code: ["roles/runai/tasks/preflight.yml#Require the GPU stack (GPU Operator or device plugin)", "roles/runai/defaults/main.yml#runai_require_gpu"]
+        expect: {runai_require_gpu: true}
+        verdict: conforms
+      - id: install
+        text: 'helm upgrade -i kai-scheduler from the OCI chart in the namespace kai-scheduler, at a named version; workloads never run in that namespace.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/README.md
+        code: ["roles/runai/tasks/kai.yml#Install KAI Scheduler", docs/k8s-cluster/runai.md]
+        verdict: conforms
+      - id: components
+        text: 'The chart installs the operator, which deploys the scheduler, binder, queue controller and admission webhook itself.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/operator/README.md
+        code: ["roles/runai/tasks/kai.yml#Wait for the KAI Scheduler components"]
+        verdict: conforms
+      - id: sharing-mode
+        text: 'global.gpuSharingMode is NonMemoryEnforced by default; global.nvFractions.set=true brings gpu-fractioning and must go with NvFractions, which needs GPU Operator v26.7.1 and an r615 driver or newer.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/operator/README.md
+        code: ["roles/runai/vars/main.yml#runai_kai_base_values", "roles/runai/defaults/main.yml#runai_kai_gpu_fractioning", "roles/runai/tasks/fractioning_preflight.yml#Require a new enough driver on every GPU node"]
+        expect: {runai_kai_gpu_fractioning: false}
+        verdict: conforms
+      - id: no-rollback
+        text: '"helm rollback does not work with the KAI Scheduler chart": a downgrade is an uninstall and an install. The role never rolls back, and a rerun gives every value anew, which the 0.14 guide asks of an upgrade.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/docs/migrationguides/README.md
+        code: ["roles/helm_release/tasks/main.yml"]
+        verdict: conforms
+    assumptions:
+      - id: support-window
+        kind: other
+        text: '0.18 is a long-term line, a year from its release, by the rule that even lines are. The policy file of its own tag lists neither the line nor the Kubernetes versions it was validated on: the last it names is 0.16, up to 1.36.1.'
+        source: https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.18.11/SUPPORT.md
+        code: ["roles/runai/defaults/main.yml#runai_kai_chart_version"]
   - name: "Run:ai control plane chart"
     pin: "roles/runai/defaults/main.yml#runai_chart_version"
     scheme: semver
     version: "3.0.33"
+    roles: [runai]
     release_notes: https://run-ai-docs.nvidia.com/
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/support-matrix, title: Support Matrix, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/infrastructure-requirements, title: Infrastructure Requirements, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/networking-setup, title: Networking Setup, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/preparations, title: "Manual Helm: Preparations (connected)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/prerequisites-and-features, title: "Manual Helm: Prerequisites and Features (GPU Operator, Prometheus)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/install-the-control-plane, title: "Manual Helm: Install the Control Plane", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/install-the-cluster, title: "Manual Helm: Install the Cluster", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/platform-management/runai-scheduler/resource-optimization/gpu-fractions/memory-fractions, title: "GPU Memory Fractions (prerequisites)", read: 2026-12-28}
+    requirements:
+      - id: support-matrix
+        text: 'Run:ai 3.0 is verified with GPU Operator 25.10 to 26.7.1, Network Operator 25.10 to 26.7 and Kubernetes 1.35 to 1.37. deepops pins a newer GPU Operator and Network Operator, for the clusters without Run:ai: platform mode refuses to install beside them and names the setting that takes the cluster to a version within the matrix.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/support-matrix
+        code: ["roles/runai/tasks/platform_preflight.yml#Refuse a version Run:ai is not supported with", "roles/runai/defaults/main.yml#runai_platform_gpu_operator_versions", "roles/runai/defaults/main.yml#runai_platform_network_operator_versions", tests/runai/test_gateway_platform.py]
+        verdict: conforms
+      - id: prometheus
+        text: 'The kube-prometheus-stack at 88.6.5 or newer is a prerequisite of the cluster.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/support-matrix
+        code: ["roles/runai/tasks/platform_preflight.yml#Require kube-prometheus-stack at the version Run:ai needs", "roles/runai/defaults/main.yml#runai_platform_prometheus_min_version"]
+        verdict: conforms
+      - id: default-storage-class
+        text: 'The control plane "requires a default storage class to create persistent volume claims".'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/infrastructure-requirements
+        code: ["roles/runai/tasks/platform_preflight.yml#Require a default storage class (the control plane needs persistent volumes)"]
+        verdict: conforms
+      - id: operating-system
+        text: 'Any Linux supported by both Kubernetes and the GPU Operator; tested on Ubuntu 22.04.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/infrastructure-requirements
+        code: ["roles/platforms/vars/main.yml#deepops_platforms"]
+        verdict: conforms
+      - id: secrets
+        text: 'The certificate is the secret runai-backend-tls in runai-backend; a private CA is runai-ca-cert in both namespaces, labelled run.ai/cluster-wide in runai, with global.customCA.enabled on both charts.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/preparations
+        code: ["roles/runai/tasks/platform_tls.yml#Create the TLS secret for the control plane", "roles/runai/tasks/platform_tls.yml#Label the cluster CA secret as cluster-wide", "roles/runai/vars/main.yml#runai_cp_base_values"]
+        verdict: conforms
+      - id: administrator
+        text: 'The first administrator is an email address with a password of 8 or more characters of four kinds, given at the first install.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/install-the-control-plane
+        code: ["roles/runai/tasks/platform.yml#Check platform settings", "roles/runai/filter_plugins/runai.py#def runai_password_ok"]
+        verdict: conforms
+      - id: cluster-token
+        text: 'The cluster chart takes the values the control plane generates, whose bootstrap token ends after two hours.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/install-the-cluster
+        code: ["roles/runai/tasks/platform_cluster.yml#Register the cluster and fetch its install settings"]
+        verdict: conforms
+      - id: fractions
+        text: 'GPU fractions need GPU Operator 26.7.1 and an r615 driver or newer, and cdi.nriPluginEnabled false: they "do not function while the NRI plugin is enabled".'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/platform-management/runai-scheduler/resource-optimization/gpu-fractions/memory-fractions
+        code: ["roles/runai/tasks/fractioning_preflight.yml#Refuse GPU fractions beside the NRI plugin", "roles/runai/tasks/preflight.yml#Check GPU memory fractioning prerequisites"]
+        verdict: conforms
+      - id: gpu-operator-namespace
+        text: '"Use the default gpu-operator namespace. Otherwise" the cluster chart is told where the DCGM exporter is (clusterConfig.global.nvidiaDcgmExporter.namespace).'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/install/manual-helm/prerequisites-and-features
+        code: ["roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_namespace"]
+        verdict: conforms
+    assumptions:
+      - id: unproven-platform
+        kind: other
+        text: 'The control plane, the cluster and their web pages work at this version: the refusals and the values were tested against stand-ins, no such install was made. Look first at the pods of runai-backend.'
+        source: "observed: not yet, no cluster with GPUs at hand for it (2026-12-28)"
+        code: ["roles/runai/tasks/platform.yml#Install the Run:ai control plane"]
+    own_settings:
+      runai_platform_manage_hosts_entry: 'Whether the control-plane host knows the domain from its hosts file, for a lab without DNS; deepops'' own.'
+      runai_platform_coredns_rewrite: 'Whether the cluster''s DNS knows the domain, for a lab without DNS; deepops'' own.'
+      runai_uninstall_remove_crds: 'Whether a removal takes the CRDs, and with them queues and projects; deepops'' own.'
   - name: "HAProxy kubernetes-ingress chart"
     pin: "roles/runai/defaults/main.yml#runai_platform_ingress_chart_version"
     scheme: semver
     version: "1.58.3"
+    roles: [runai]
     release_notes: https://github.com/haproxytech/helm-charts/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://github.com/haproxytech/helm-charts/blob/kubernetes-ingress-1.58.3/kubernetes-ingress/README.md, title: "The chart's README (to multi-ingress environments)", read: 2026-12-28}
+      - {url: https://github.com/haproxytech/kubernetes-ingress/blob/v3.4.4/documentation/lifecycle.md, title: Lifecycle, read: 2026-12-28}
+      - {url: https://github.com/haproxytech/kubernetes-ingress/blob/v3.4.4/documentation/annotations.md, title: "Options (ssl-redirect-port)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/networking-setup, title: "Run:ai: Networking Setup (Ingress Controller)", read: 2026-12-28}
+    requirements:
+      - id: kubernetes
+        text: 'Controller 3.4, the chart''s, is tested with Kubernetes 1.35 to 1.37 and maintained until 2028-01.'
+        source: https://github.com/haproxytech/kubernetes-ingress/blob/v3.4.4/documentation/lifecycle.md
+        code: ["roles/runai/defaults/main.yml#runai_platform_ingress_chart_version"]
+        verdict: conforms
+      - id: redirect-port
+        text: 'ssl-redirect-port is "the HTTPS port as seen by the client", 8443 by default; Run:ai''s guide sets 443 behind a load balancer. The role serves the domain on 443 whichever way it is reached.'
+        source: https://github.com/haproxytech/kubernetes-ingress/blob/v3.4.4/documentation/annotations.md
+        code: ["roles/runai/vars/main.yml#runai_platform_ingress_values", tests/runai/test_gateway_platform.py]
+        verdict: conforms
+      - id: class
+        text: 'The ingress class given to the controller is the one both Run:ai charts name (haproxy).'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/networking-setup
+        code: ["roles/runai/defaults/main.yml#runai_platform_ingress_class"]
+        verdict: conforms
+      - id: one-controller
+        text: 'An ingress controller is a prerequisite, HAProxy the recommended one: the role installs it unless the site has its own, as a Deployment behind a LoadBalancer service, or as a DaemonSet on the nodes'' own ports.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/system-requirements/networking-setup
+        code: ["roles/runai/defaults/main.yml#runai_platform_install_ingress", "roles/runai/defaults/main.yml#runai_platform_ingress_host_ports"]
+        expect: {runai_platform_install_ingress: true, runai_platform_ingress_host_ports: false}
+        verdict: conforms
   - name: "Gateway API CRDs"
     pin: "roles/runai/defaults/main.yml#runai_gateway_api_version"
     scheme: semver
     version: "v1.4.0"
+    roles: [runai]
     release_notes: https://github.com/kubernetes-sigs/gateway-api/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/config/networking/kubernetes-gateway-api, title: "Run:ai: Kubernetes Gateway API", read: 2026-12-28}
+      - {url: https://github.com/kubernetes-sigs/gateway-api/blob/v1.4.0/site-src/guides/index.md, title: "Getting started (installing the CRDs)", read: 2026-12-28}
+    requirements:
+      - id: crds
+        text: 'kubectl apply of the standard channel''s standard-install.yaml at v1.4.0, before the controller.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/config/networking/kubernetes-gateway-api
+        code: ["roles/runai/tasks/gateway_controller.yml#Install the Gateway API CRDs (standard channel, pinned), marked as this role's"]
+        verdict: conforms
+      - id: gateway
+        text: 'One Gateway in the cluster''s namespace: an HTTPS listener for the domain, and with host routing one for its subdomains, each with its secret.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/config/networking/kubernetes-gateway-api
+        code: ["roles/runai/vars/main.yml#runai_gateway_manifest", "roles/runai/vars/main.yml#runai_gateway_listeners_host"]
+        verdict: conforms
   - name: "kgateway"
     pin: "roles/runai/defaults/main.yml#runai_gateway_controller_version"
     scheme: semver
-    version: "v2.2.9"
-    release_notes: https://github.com/kgateway-dev/kgateway/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    version: "v2.4.9"
+    roles: [runai]
+    release_notes: https://kgateway.dev/docs/envoy/2.4.x/reference/release-notes/
+    documents:
+      - {url: https://kgateway.dev/docs/envoy/2.4.x/install/helm/, title: Install with Helm, read: 2026-12-28}
+      - {url: https://kgateway.dev/docs/envoy/2.4.x/operations/upgrade/, title: Upgrade, read: 2026-12-28}
+      - {url: https://kgateway.dev/docs/envoy/2.4.x/operations/uninstall/, title: Uninstall, read: 2026-12-28}
+      - {url: https://kgateway.dev/docs/envoy/2.4.x/reference/release-notes/, title: "Release notes (2.4)", read: 2026-12-28}
+      - {url: https://kgateway.dev/docs/envoy/2.3.x/reference/release-notes/, title: "Release notes (2.3: breaking changes, Gateway API)", read: 2026-12-28}
+      - {url: https://kgateway.dev/docs/envoy/2.2.x/reference/versions/, title: Version support, read: 2026-12-28}
+      - {url: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/config/networking/kubernetes-gateway-api, title: "Run:ai: Kubernetes Gateway API", read: 2026-12-28}
+    requirements:
+      - id: versions
+        text: '2.4 runs on Kubernetes 1.32 to 1.36 with Gateway API 1.4 to 1.6; 2.2, the line of Run:ai''s example, on 1.31 to 1.35 alone. Run:ai takes "any conformant Gateway API implementation".'
+        source: https://kgateway.dev/docs/envoy/2.2.x/reference/versions/
+        code: ["roles/runai/defaults/main.yml#runai_gateway_controller_version", "roles/runai/defaults/main.yml#runai_gateway_api_version"]
+        verdict: conforms
+      - id: charts
+        text: 'The kgateway-crds chart, then kgateway, both in kgateway-system at one version.'
+        source: https://kgateway.dev/docs/envoy/2.4.x/install/helm/
+        code: ["roles/runai/tasks/gateway_controller.yml#Install missing or role-owned KGateway releases", "roles/runai/defaults/main.yml#runai_gateway_install_controller"]
+        expect: {runai_gateway_install_controller: true}
+        verdict: conforms
+      - id: websockets
+        text: '"Make sure that your Gateway controller allows WebSocket upgrades on the Gateway": a ListenerPolicy with upgradeConfig websocket, and from 2.4 allowConnect for clients that open them over HTTP/2.'
+        source: https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/config/networking/kubernetes-gateway-api
+        code: ["roles/runai/tasks/gateway.yml#Let WebSockets through the Gateway", "roles/runai/vars/main.yml#runai_gateway_websocket_policy", tests/runai/test_gateway_platform.py]
+        verdict: conforms
+      - id: upgrade-by-one
+        text: '"Do not skip minor versions during your upgrade": the role refuses to take the 2.2 of an earlier deepops to 2.4, which is removed and installed anew (2.3 supports neither Kubernetes 1.36 nor allowConnect). The notes of 2.3 and 2.4 ask nothing more of what the role makes: it sets no field they removed (spec.kube.agentgateway of GatewayParameters), no transformation, CORS origin, XListenerSet or image digest.'
+        source: https://kgateway.dev/docs/envoy/2.4.x/operations/upgrade/
+        code: ["roles/runai/tasks/gateway_release.yml#Refuse to upgrade past a minor version ({{ runai_gw_release }})", docs/k8s-cluster/runai.md]
+        verdict: conforms
+      - id: removal
+        text: 'Routes and Gateways first, then the release, its CRDs and the Gateway API''s. The namespace stays, as it may hold what others put there.'
+        source: https://kgateway.dev/docs/envoy/2.4.x/operations/uninstall/
+        code: ["roles/runai/tasks/gateway_remove.yml#Remove the Gateway", "roles/runai/tasks/gateway_remove.yml#Remove unused Gateway API CRDs this role installed"]
+        verdict: conforms

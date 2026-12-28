@@ -58,4 +58,4 @@
 
 - name: Check GPU memory fractioning prerequisites
   ansible.builtin.include_tasks: fractioning_preflight.yml
-  when: runai_mode == 'kai' and runai_kai_gpu_fractioning | bool
+  when: runai_kai_gpu_fractioning | bool  # both modes' charts bring the same fractioning

@@ -21,6 +21,11 @@ runai_platform_ingress_values:
     kind: "{{ 'DaemonSet' if runai_platform_ingress_host_ports | bool else 'Deployment' }}"
     daemonset:
       useHostPort: "{{ runai_platform_ingress_host_ports | bool }}"
+    # Where plain HTTP is redirected to: the port clients reach, which is the domain's 443 in
+    # every way this role serves it. The controller's own default is its container's 8443,
+    # which no client reaches.
+    config:
+      ssl-redirect-port: "443"
 
 # The role installs and removes the HAProxy controller only for ingress exposure.
 runai_haproxy_managed: "{{ runai_platform_exposure == 'ingress' and runai_platform_install_ingress | bool }}"
@@ -98,7 +103,8 @@ runai_gateway_listeners_base:
     tls:
       mode: Terminate
       certificateRefs:
-        - kind: Secret
+        - group: ""  # written out: a default the API server fills in is a change to the next apply
+          kind: Secret
           name: runai-cluster-domain-tls-secret
     allowedRoutes:
       namespaces:
@@ -111,7 +117,8 @@ runai_gateway_listeners_host:
     tls:
       mode: Terminate
       certificateRefs:
-        - kind: Secret
+        - group: ""
+          kind: Secret
           name: runai-cluster-domain-star-tls-secret
     allowedRoutes:
       namespaces:
@@ -127,3 +134,26 @@ runai_gateway_manifest:
   spec:
     gatewayClassName: "{{ runai_gateway_class }}"
     listeners: "{{ runai_gateway_listeners_base + (runai_gateway_listeners_host if runai_gateway_workload_routing == 'host' else []) }}"
+
+# "Make sure that your Gateway controller allows WebSocket upgrades on the Gateway": workload
+# logs, terminals and notebooks use them, and kgateway allows none by itself. allowConnect is
+# for the browsers that open them over HTTP/2.
+runai_gateway_websocket_policy:
+  apiVersion: gateway.kgateway.dev/v1alpha1
+  kind: ListenerPolicy
+  metadata:
+    name: "{{ runai_gateway_name }}-websocket"
+    namespace: "{{ runai_cluster_namespace }}"
+    labels:
+      app.kubernetes.io/managed-by: deepops-runai
+  spec:
+    targetRefs:
+      - group: gateway.networking.k8s.io
+        kind: Gateway
+        name: "{{ runai_gateway_name }}"
+    default:
+      httpSettings:
+        upgradeConfig:
+          enabledUpgrades: [websocket]
+        http2ProtocolOptions:
+          allowConnect: true

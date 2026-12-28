@@ -39,3 +39,23 @@
       (nvidia_driver_branch for a host driver, gpu_operator_driver_version for the GPU Operator's;
       the DeepOps defaults are R620), then rerun. See docs/k8s-cluster/runai.md.
     quiet: true
+
+# "GPU memory fractions do not function while the NRI plugin is enabled" (Run:ai, GPU Memory
+# Fractions); the chart leaves it off.
+- name: Read whether the GPU Operator's NRI plugin is on
+  ansible.builtin.command: "{{ runai_kubectl }} get clusterpolicies.nvidia.com --output json"
+  register: runai_cluster_policy
+  changed_when: false
+  check_mode: false
+  when: runai_mode == 'platform'
+
+- name: Refuse GPU fractions beside the NRI plugin
+  ansible.builtin.assert:
+    that: >-
+      (runai_cluster_policy.stdout | from_json)['items'] | map(attribute='spec.cdi.nriPluginEnabled', default=false)
+      | select | list | length == 0
+    fail_msg: >-
+      The GPU Operator's NRI plugin is on, and Run:ai's GPU fractions do not work beside it. Turn
+      cdi.nriPluginEnabled off in the GPU Operator's values, or leave runai_kai_gpu_fractioning false.
+    quiet: true
+  when: runai_mode == 'platform'

@@ -79,12 +79,13 @@ def store(doc):
 
 if verb == 'version':
     count(p, 0)
-    print(json.dumps({'clientVersion': {'gitVersion': 'v1.35.4'}}))
+    print(json.dumps({'clientVersion': {'gitVersion': 'v1.35.4'},
+                      'serverVersion': {'gitVersion': os.environ.get('FAKE_KUBERNETES', 'v1.36.4')}}))
 elif verb == 'api-resources':
     count(p, 0)
     if os.environ.get('FAKE_DISCOVERY_FAIL'):
         fail('forbidden')
-    print('gateways.gateway.networking.k8s.io\nhttproutes.gateway.networking.k8s.io')
+    print('gateways.gateway.networking.k8s.io\nhttproutes.gateway.networking.k8s.io\nlistenerpolicies.gateway.kgateway.dev')
 elif verb == 'get':
     if not p:
         fail('resource required')
@@ -94,6 +95,9 @@ elif verb == 'get':
         print(json.dumps({'items': [{'metadata': {'name': 'n1', 'labels': {
             'nvidia.com/gpu.present': 'true', 'nvidia.com/cuda.driver-version.major': os.environ.get('FAKE_DRIVER_MAJOR', '580')}},
             'status': {'allocatable': {'nvidia.com/gpu': os.environ.get('FAKE_GPUS', '1')}}}]}))
+    elif kind == 'clusterpolicies.nvidia.com':
+        count(p, 1)
+        print(json.dumps({'items': [{'spec': {'cdi': {'enabled': True, 'nriPluginEnabled': bool(os.environ.get('FAKE_NRI'))}}}]}))
     elif kind == 'storageclass':
         count(p, 1)
         print(json.dumps({'items': [{'metadata': {'name': 'nfs', 'annotations': {'storageclass.kubernetes.io/is-default-class': 'true'}}}]}))
@@ -135,6 +139,9 @@ elif verb == 'get':
         addr = os.environ.get('FAKE_LB_IP', '192.0.2.60')
         if addr != 'none':
             print(addr)
+    elif kind == 'listenerpolicies.gateway.kgateway.dev':
+        count(p, 1)
+        print('\n'.join(k for k in manifests() if k.startswith('ListenerPolicy/')))
     elif kind in ('gateways.gateway.networking.k8s.io', 'httproutes.gateway.networking.k8s.io'):
         count(p, 1)
         if kind.startswith('gateways'):
@@ -210,7 +217,7 @@ elif verb == 'apply':
             (state / doc['metadata']['name']).write_text('1')
         elif doc['kind'] == 'Gateway':
             (state / 'gateway').write_text('1')
-        elif doc['kind'] not in ('Namespace', 'Secret'):
+        elif doc['kind'] not in ('Namespace', 'Secret', 'ListenerPolicy'):
             fail('unsupported manifest kind')
         print(doc['kind'].lower() + '/' + doc['metadata']['name'] + ' created')
     else:
@@ -225,9 +232,9 @@ elif verb == 'delete':
     elif kind == 'crd':
         save_lines('gwcrds', [c for c in lines('gwcrds') if c != name])
         save_lines('crd-owned', [c for c in lines('crd-owned') if c != name])
-    elif kind == 'secret':
+    elif kind in ('secret', 'listenerpolicies.gateway.kgateway.dev'):
         db = manifests()
-        key = 'Secret/' + ns + '/' + name
+        key = ('Secret/' if kind == 'secret' else 'ListenerPolicy/') + ns + '/' + name
         if key not in db:
             if '--ignore-not-found' in opts:
                 sys.exit(0)

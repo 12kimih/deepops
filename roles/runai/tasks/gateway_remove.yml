@@ -14,6 +14,15 @@
     ansible_check_mode or ('deleted' in runai_rm_gw.stdout)
   when: "'gateways.gateway.networking.k8s.io' in runai_gw_types.stdout_lines"
 
+# Ours, or it would count below as somebody's.
+- name: Remove the Gateway's WebSocket policy
+  change_command:
+    cmd: "{{ runai_kubectl }} --namespace {{ runai_cluster_namespace }} delete listenerpolicies.gateway.kgateway.dev {{ runai_gateway_name }}-websocket --ignore-not-found"
+  register: runai_rm_gw_websocket
+  changed_when: >-
+    ansible_check_mode or ('deleted' in runai_rm_gw_websocket.stdout)
+  when: "'listenerpolicies.gateway.kgateway.dev' in runai_gw_types.stdout_lines"
+
 # Check every route/policy as well as Gateways BEFORE removing either controller
 # release. API discovery and resource queries must fail closed on access errors.
 - name: Look for remaining Gateway API and KGateway users

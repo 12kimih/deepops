@@ -3,6 +3,7 @@ before it ends. It was made only where none was, so another runai_platform_domai
 old name's certificate, and nothing renewed one at its end (2026-12-26)."""
 
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,39 @@ class LocalCertificate(unittest.TestCase):
         self.assertTrue(self.run_role("gpu.example.com"))
         self.assertTrue(self.valid_for("gpu.example.com"))
         self.assertEqual((self.dir / "ca.pem").read_text(), ca, "whoever trusts the CA goes on trusting it")
+
+    def test_a_strict_client_takes_it(self):
+        """Python 3.13 and newer asks a CA for its key usage (VERIFY_X509_STRICT), and refused
+        the role's own, seen in a lab on 2026-12-28; one made before is made again."""
+
+        def handshake():
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(self.dir / "tls.crt", self.dir / "tls.key")
+            client = ssl.create_default_context(cafile=self.dir / "ca.pem")
+            client.verify_flags |= ssl.VERIFY_X509_STRICT
+            to_server, to_client = ssl.MemoryBIO(), ssl.MemoryBIO()
+            ends = [
+                client.wrap_bio(to_client, to_server, server_hostname="runai.example.com"),
+                server.wrap_bio(to_server, to_client, server_side=True),
+            ]
+            for end in ends * 3:
+                try:
+                    end.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+            return ends[0].version()
+
+        old = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825", "-subj", "/CN=old"]
+        subprocess.run(
+            [*old, "-keyout", "ca.key", "-out", "ca.pem"],
+            cwd=self.dir,
+            capture_output=True,
+            check=True,
+            timeout=bounds.CHILD,
+        )
+        self.assertTrue(self.run_role())
+        self.assertIsNotNone(handshake())
+        self.assertFalse(self.run_role(), "a second run makes nothing")
 
     def test_it_is_made_again_before_it_ends(self):
         self.assertTrue(self.run_role(days=20))

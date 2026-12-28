@@ -60,6 +60,28 @@ def runai_driver_majors(nodes_doc):
     return out
 
 
+def runai_supported(version, span):
+    """Whether VERSION is within SPAN, [lowest, highest], each compared at the parts it
+    names: 26.7.3 is within a highest of 26.7 and past one of 26.7.1."""
+
+    def parts(text):
+        return [int(n) for n in re.findall(r"\d+", str(text).split("-")[0])]
+
+    is_, (low, high) = parts(version), map(parts, span)
+    return bool(is_) and is_ >= low and is_[: len(high)] <= high
+
+
+def runai_next_minor(chart, target):
+    """Whether TARGET is of CHART's minor version (NAME-vX.Y.Z) or the one after it, or of an
+    earlier one, which is no upgrade."""
+
+    def minor(text):
+        return tuple(int(n) for n in re.search(r"v?(\d+)\.(\d+)\.\d+", str(text)).groups())
+
+    (major, now), (to_major, to) = minor(chart), minor(target)
+    return (to_major, to) <= (major, now + 1)
+
+
 def runai_default_storageclasses(sc_doc):
     """Names of default StorageClasses in a ``kubectl get storageclass -o json`` document."""
     out = []
@@ -78,5 +100,7 @@ class FilterModule(object):
             "runai_gpu_count": runai_gpu_count,
             "runai_driver_majors": runai_driver_majors,
             "runai_default_storageclasses": runai_default_storageclasses,
+            "runai_supported": runai_supported,
+            "runai_next_minor": runai_next_minor,
             "runai_password_ok": runai_password_ok,
         }

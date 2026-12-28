@@ -105,9 +105,11 @@ runai_gateway_api_version: "v1.4.0"
 runai_gateway_api_crds_url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/{{ runai_gateway_api_version }}/standard-install.yaml"
 runai_gateway_install_controller: true
 runai_gateway_class: "kgateway"
-# The Run:ai 3.0 Gateway API guide's kgateway 2.2 line, patch releases only.
-# upstream: git https://github.com/kgateway-dev/kgateway v(2)\.(2)\.(\d+)
-runai_gateway_controller_version: "v2.2.9"
+# The guide's own example is 2.2, which runs on Kubernetes 1.31 to 1.35 alone. 2.4 is the
+# line for 1.32 to 1.36 (ours) that still takes the guide's Gateway API 1.4, and the first
+# whose listener lets WebSockets through over HTTP/2 (runai_gateway_websocket_policy).
+# upstream: git https://github.com/kgateway-dev/kgateway v(2)\.(4)\.(\d+)
+runai_gateway_controller_version: "v2.4.9"
 runai_gateway_controller_chart: "oci://cr.kgateway.dev/kgateway-dev/charts/kgateway"
 runai_gateway_controller_crds_chart: "oci://cr.kgateway.dev/kgateway-dev/charts/kgateway-crds"
 runai_gateway_controller_namespace: "kgateway-system"
@@ -132,6 +134,14 @@ runai_platform_coredns_rewrite: false
 # kube-prometheus-stack is a prerequisite that DeepOps installs separately
 # (scripts/k8s/deploy_monitoring.sh). Run:ai 3.0 needs this chart version or newer.
 runai_platform_prometheus_min_version: "88.6.5"
+
+# What Run:ai 3.0 is supported with, first and last ([lowest, highest]; a highest without a
+# patch covers its patches), as its support matrix has it. Platform mode refuses to install
+# beside another: set gpu_operator_chart_version or nvidia_network_operator_version for
+# this cluster to one within them.
+runai_platform_kubernetes_versions: ["1.35", "1.37"]
+runai_platform_gpu_operator_versions: ["25.10", "26.7.1"]
+runai_platform_network_operator_versions: ["25.10", "26.7"]
 
 # Extra Helm values merged over the role's values (advanced).
 runai_platform_cp_extra_values: {}

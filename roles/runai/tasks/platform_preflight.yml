@@ -1,4 +1,29 @@
 ---
+# Releases of the charts by any name, as a site's own may differ from ours.
+- name: Note the versions Run:ai would stand on
+  ansible.builtin.set_fact:
+    runai_stands_on:
+      - {what: Kubernetes, setting: kube_version, span: "{{ runai_platform_kubernetes_versions }}",
+         found: "{{ (runai_kube_version.stdout | from_json).serverVersion.gitVersion }}"}
+      - {what: GPU Operator, setting: gpu_operator_chart_version, span: "{{ runai_platform_gpu_operator_versions }}",
+         found: "{{ runai_releases | selectattr('chart', 'match', '^gpu-operator-v?[0-9]') | map(attribute='chart') | map('regex_replace', '^gpu-operator-v?', '') | first | default('') }}"}
+      - {what: Network Operator, setting: nvidia_network_operator_version, span: "{{ runai_platform_network_operator_versions }}",
+         found: "{{ runai_releases | selectattr('chart', 'match', '^network-operator-v?[0-9]') | map(attribute='chart') | map('regex_replace', '^network-operator-v?', '') | first | default('') }}"}
+
+# "To ensure a stable and performant deployment" each is within the support matrix; what is
+# not installed is not judged here (the GPU stack's own check is in preflight.yml).
+- name: Refuse a version Run:ai is not supported with
+  ansible.builtin.assert:
+    that: item.found | length == 0 or item.found | runai_supported(item.span)
+    fail_msg: >-
+      Run:ai {{ runai_chart_version }} is supported with {{ item.what }} {{ item.span | join(' to ') }}
+      and this cluster has {{ item.found }}. Set {{ item.setting }} to a version within them for this
+      cluster and deploy it, or leave runai_mode at kai, which has no such limit.
+    quiet: true
+  loop: "{{ runai_stands_on }}"
+  loop_control:
+    label: "{{ item.what }} {{ item.found }}"
+
 - name: Find the default storage class
   ansible.builtin.command: "{{ runai_kubectl }} get storageclass --output json"
   register: runai_sc

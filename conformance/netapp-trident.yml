@@ -1,19 +1,86 @@
 ---
+# NetApp Trident by its operator's Helm chart (roles/netapp-trident). Read for NFS backends on
+# ONTAP, the only ones the role makes: not the iSCSI, NVMe, FC and SMB preparation, the other
+# backends, offline installation, Trident Protect and concurrency.
 upstreams:
   - name: "Trident"
     pin: "roles/netapp-trident/defaults/main.yml#trident_version"
     scheme: calendar
     version: "26.10.2"
+    roles: [netapp-trident]
     release_notes: https://github.com/NetApp/trident/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.netapp.com/us-en/trident/trident-get-started/requirements.html, title: Trident requirements, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-use/ontap-nas-examples.html, title: "ONTAP NAS configuration options (backend options, to the examples)", read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-use/create-stor-class.html, title: Create a storage class, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-use/vol-snapshots.html, title: Work with snapshots, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-rn.html, title: "What's new (26.10 to 26.10.2)", read: 2026-12-28}
+      - {url: https://github.com/NetApp/trident/blob/v26.10.2/core/orchestrator_core.go, title: "The orchestrator's source (adding a backend)", read: 2026-12-28}
+    requirements:
+      - id: tridentctl
+        text: 'The tridentctl of the release''s installer is the tested one for Linux; 26.10.0 must not be used ("node pods might detach volumes that are still in use").'
+        source: https://docs.netapp.com/us-en/trident/trident-rn.html
+        code: ["roles/netapp-trident/defaults/main.yml#trident_installer_url", "roles/netapp-trident/tasks/main.yml#Download and extract Trident installer"]
+        verdict: conforms
+      - id: backends
+        text: 'A backend is a JSON file given to tridentctl create backend; one with the name of an existing backend updates it. The role asks on every run and tells a change where the backend was missing or its file is new.'
+        source: https://github.com/NetApp/trident/blob/v26.10.2/core/orchestrator_core.go
+        code: ["roles/netapp-trident/tasks/main.yml#Create or update the Trident backends", tests/netapp-trident/test_backends.py]
+        verdict: conforms
+      - id: storage-class
+        text: 'A StorageClass names the provisioner csi.trident.netapp.io and the backendType.'
+        source: https://docs.netapp.com/us-en/trident/trident-use/create-stor-class.html
+        code: ["roles/netapp-trident/defaults/main.yml#storageClasses_to_create"]
+        verdict: conforms
+      - id: snapshot-controller
+        text: '"You must have an external snapshot controller and Custom Resource Definitions", which is "the responsibility of the Kubernetes orchestrator": Kubespray''s, which the role asks for.'
+        source: https://docs.netapp.com/us-en/trident/trident-use/vol-snapshots.html
+        code: ["roles/netapp-trident/tasks/main.yml#Require Kubespray's snapshot controller", docs/k8s-cluster/README.md]
+        verdict: conforms
+    assumptions:
+      - id: unproven-backend
+        kind: other
+        text: 'A backend is made, and a pod mounts a volume of it: tested against a stand-in tridentctl, on no NetApp system. Look first at tridentctl logs.'
+        source: "observed: not yet, no ONTAP system at hand (2026-12-28)"
+        code: ["roles/netapp-trident/tasks/main.yml#Create or update the Trident backends"]
   - name: "Trident operator chart"
     pin: "roles/netapp-trident/defaults/main.yml#trident_helm_chart_version"
     scheme: semver
     version: "100.2610.2"
+    roles: [netapp-trident]
     release_notes: https://github.com/NetApp/trident/releases
-    audit: pending
-    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+    documents:
+      - {url: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-deploy.html, title: Learn about Trident installation, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-deploy-helm.html, title: Deploy the operator with Helm, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-customize-deploy.html, title: "Customize the operator installation (TridentOrchestrator)", read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-managing-k8s/upgrade-operator.html, title: Upgrade with the operator, read: 2026-12-28}
+      - {url: https://docs.netapp.com/us-en/trident/trident-managing-k8s/uninstall-trident.html, title: Uninstall Trident, read: 2026-12-28}
+    requirements:
+      - id: privileged
+        text: '"The cluster must support privileged workloads": the namespace is labelled for them.'
+        source: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-deploy.html
+        code: ["roles/netapp-trident/tasks/main.yml#Install Trident from its Helm chart"]
+        verdict: conforms
+      - id: helm
+        text: 'helm install of netapp-trident/trident-operator at a named version; an upgrade gives the custom values again, "otherwise the values will reset to default".'
+        source: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-deploy-helm.html
+        code: ["roles/netapp-trident/tasks/main.yml#Install Trident from its Helm chart", "roles/netapp-trident/defaults/main.yml#trident_helm_values"]
+        verdict: conforms
+      - id: installed
+        text: 'The operator installs Trident after the chart is in; the TridentOrchestrator''s status is Installed when it is done. The role waits for that.'
+        source: https://docs.netapp.com/us-en/trident/trident-managing-k8s/upgrade-operator.html
+        code: ["roles/netapp-trident/tasks/main.yml#Wait until the operator has installed Trident", tests/netapp-trident/test_backends.py]
+        verdict: conforms
+      - id: namespace-stays
+        text: 'spec.namespace "cannot be updated after Trident is installed".'
+        source: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-customize-deploy.html
+        code: ["roles/netapp-trident/defaults/main.yml#trident_namespace"]
+        verdict: conforms
+      - id: autosupport
+        text: 'Trident reports to NetApp periodically unless tridentSilenceAutosupport is true. The role leaves the chart''s default and names the value.'
+        source: https://docs.netapp.com/us-en/trident/trident-install/kubernetes-deploy-helm.html
+        code: ["roles/netapp-trident/defaults/main.yml#trident_helm_values", config.example/group_vars/netapp-trident.yml]
+        verdict: conforms
   - name: 'Trident on each operating system'
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -34,6 +101,14 @@ upstreams:
         source: https://docs.netapp.com/us-en/trident/trident-use/worker-node-prep.html
         code: ["playbooks/k8s-cluster/netapp-trident.yml#Install nfs utils (Ubuntu)", "playbooks/k8s-cluster/netapp-trident.yml#Install nfs utils (Red Hat / CentOS)"]
         verdict: conforms
+      - id: reboot
+        text: '"Reboot your worker nodes after installing the NFS tools to prevent failure when attaching volumes to containers."'
+        source: https://docs.netapp.com/us-en/trident/trident-use/worker-node-prep.html
+        code: [docs/k8s-cluster/README.md]
+        verdict: deviates
+        reason: >-
+          The playbook runs on nodes with other people's pods and reboots none of them. The guide
+          says to, one node at a time, before the first volume.
     own_settings:
       create_StorageClasses: 'Whether the role creates the site''s StorageClasses; deepops'' own step.'
       create_backends: 'Whether the role creates the sites backends; deepops own step.'

@@ -78,7 +78,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | runai | `runai_chart_version` | `3.0.33` |  |
 | runai | `runai_platform_ingress_chart_version` | `1.58.3` |  |
 | runai | `runai_gateway_api_version` | `v1.4.0` |  |
-| runai | `runai_gateway_controller_version` | `v2.2.9` |  |
+| runai | `runai_gateway_controller_version` | `v2.4.9` |  |
 | runai | `runai_platform_prometheus_min_version` | `88.6.5` |  |
 | slurm | `slurm_version` | `26.11.1` |  |
 | slurm | `slurm_pyxis_version` | `0.24.0` |  |

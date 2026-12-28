@@ -24,6 +24,13 @@ and any DeepOps-owned UI. The web UI in `platform` mode is the upstream one.
 - Kubernetes 1.35 to 1.37 (the Kubespray default in this release is inside that range).
 - `kai`: nothing else.
 - `platform`, which you must provide before running the role:
+  - versions of the GPU Operator, the Network Operator and Kubernetes that Run:ai is
+    supported with ([support matrix](https://docs.nvidia.com/run-ai/self-hosted/v3.0/documentation/installation-and-configuration/support-matrix);
+    `runai_platform_gpu_operator_versions` and its neighbours in `roles/runai/defaults/main.yml`).
+    The DeepOps defaults of both operators are newer, and the role refuses to install beside
+    them, naming the version it found, those it takes and the setting. For such a cluster set
+    `gpu_operator_chart_version` (and `nvidia_network_operator_version`, where that operator
+    is used) to one within them and deploy it first
   - a default StorageClass (`playbooks/k8s-cluster/nfs-client-provisioner.yml`)
   - a load balancer for a `LoadBalancer` service ([Load Balancer and Ingress](ingress.md)),
     or set `runai_platform_ingress_service_type: NodePort` (26.11 live-tested
@@ -122,7 +129,10 @@ DeepOps defaults do not use:
   host driver, `gpu_operator_driver_version` for the GPU Operator's); a node kept on an
   older branch, such as R580 for GPUs older than Turing, does not.
 
-The role checks both and stops with an explanation if either is missing. It never
+In `platform` mode the GPU Operator's NRI plugin (`cdi.nriPluginEnabled`) must be off as well,
+as its chart leaves it: Run:ai's fractions do not work beside it.
+
+The role checks these and stops with an explanation if one is missing. It never
 changes your driver or GPU Operator. Then verify the limits actually hold:
 
 ```bash
@@ -204,13 +214,18 @@ The role then, instead of installing HAProxy:
    in per-release `deepops-runai-kgateway*` ConfigMaps. Existing unowned releases
    are not upgraded or adopted;
 2. creates one `Gateway` (`runai-gateway`) in the Run:ai cluster namespace with a TLS
-   listener for the domain, using the same certificate as the ingress path;
+   listener for the domain, using the same certificate as the ingress path, and a
+   `ListenerPolicy` that lets WebSockets through it (workload logs, terminals, notebooks);
 3. installs the control plane and cluster with Ingress off and Gateway API on, pointing at
    that Gateway, and uses the Gateway's address for the lab DNS helpers.
 
-KGateway is the controller in the guide, it is Apache-2.0 and conformant. Any conformant
+KGateway is the controller in the guide, it is Apache-2.0 and conformant. DeepOps installs
+its 2.4 line, as the 2.2 of the guide's example does not support Kubernetes 1.36. KGateway
+is upgraded one minor version at a time, so the role refuses to take an installed 2.2 to
+2.4: remove the platform and install it again. Any conformant
 controller works: set `runai_gateway_install_controller: false` and
-`runai_gateway_class` to its class; you then install it yourself. Workloads are served
+`runai_gateway_class` to its class; you then install it yourself, and let WebSockets
+through as its documentation says. Workloads are served
 under URL paths of the one domain (`runai_gateway_workload_routing: path`, the default).
 `host` gives each workload a sub-domain: it needs wildcard DNS and a certificate that covers
 `*.<domain>` (the generated lab certificate does).

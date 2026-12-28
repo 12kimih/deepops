@@ -26,3 +26,14 @@
   register: runai_gw_apply
   changed_when: >-
     ansible_check_mode or ('created' in runai_gw_apply.stdout or 'configured' in runai_gw_apply.stdout)
+
+# Another controller's own documentation says how it lets WebSockets through.
+- name: Let WebSockets through the Gateway
+  change_command:
+    cmd: "{{ runai_kubectl }} apply --filename -"
+  args:
+    stdin: "{{ runai_gateway_websocket_policy | to_json }}"
+  register: runai_gw_websocket
+  changed_when: >-
+    ansible_check_mode or ('created' in runai_gw_websocket.stdout or 'configured' in runai_gw_websocket.stdout)
+  when: runai_gateway_class == 'kgateway'

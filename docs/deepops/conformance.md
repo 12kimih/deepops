@@ -324,9 +324,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | miniforge | Miniforge | `26.11.0-0` | 6 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 10 requirements | `driver-after-ofed` (nvidia M3. The driver guide gives the way ("Automatic rebuild of nvidia-peermem", optional-components.html): BUILD_DEPENDS[4]="mlnx-ofed-kernel" and BUILD_DEPENDS_REBUILD="yes" in /etc/dkms/nvidia.conf, "prior or after installing the GPU driver or the OFED components", the number being nvidia-peermem's in /usr/src/nvidia-*/dkms.conf; where OFED came after the driver, dkms uninstall, build --force and install of nvidia. To try on each platform with the driver's DKMS modules, the precompiled ones having no source, parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
-| netapp-trident | Trident | `26.10.2` | pending |  |
-| netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
-| netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
+| netapp-trident | Trident | `26.10.2` | 4 requirements |  |
+| netapp-trident | Trident operator chart | `100.2610.2` | 5 requirements |  |
+| netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 12 requirements |  |
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements |  |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
@@ -377,11 +377,11 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | root_access | OpenSSH server, root's authorized_keys | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 9 requirements |  |
 | rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 14 requirements |  |
-| runai | KAI Scheduler chart | `v0.18.11` | pending |  |
-| runai | Run:ai control plane chart | `3.0.33` | pending |  |
-| runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |
-| runai | Gateway API CRDs | `v1.4.0` | pending |  |
-| runai | kgateway | `v2.2.9` | pending |  |
+| runai | KAI Scheduler chart | `v0.18.11` | 5 requirements |  |
+| runai | Run:ai control plane chart | `3.0.33` | 9 requirements |  |
+| runai | HAProxy kubernetes-ingress chart | `1.58.3` | 4 requirements |  |
+| runai | Gateway API CRDs | `v1.4.0` | 2 requirements |  |
+| runai | kgateway | `v2.4.9` | 5 requirements |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 7 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |

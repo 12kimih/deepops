@@ -6,6 +6,22 @@
   changed_when: false
   check_mode: false
 
+# "Do not skip minor versions during your upgrade" (kgateway, Upgrade): a release of an
+# earlier deepops may be further behind than that. The site's own is never upgraded here.
+- name: "Refuse to upgrade past a minor version ({{ runai_gw_release }})"
+  ansible.builtin.assert:
+    that: runai_gw_chart | runai_next_minor(runai_gateway_controller_version)
+    fail_msg: >-
+      {{ runai_gw_chart }} is installed, and kgateway is upgraded one minor version at a time: to
+      {{ runai_gateway_controller_version }} it cannot go in one step. Remove the platform (-e
+      runai_state=absent) and install it again.
+    quiet: true
+  vars:
+    runai_gw_chart: >-
+      {{ runai_gw_helm_before.stdout | from_json | selectattr('name', 'equalto', runai_gw_release)
+         | map(attribute='chart') | first | default('') }}
+  when: runai_gw_owner.stdout | length > 0 and runai_gw_release in runai_gw_releases_before
+
 # Before the release: a run that stopped after the install, with nothing recorded, left a
 # release every later run took for somebody else's, never upgraded and never removed. In
 # the namespace the release goes to, which a first record comes to before Helm does.

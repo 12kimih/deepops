@@ -27,6 +27,32 @@ class TestFilters(unittest.TestCase):
         )
         self.assertEqual(base["a"]["b"], 1)  # inputs untouched
 
+    def test_a_version_is_compared_at_the_parts_the_span_names(self):
+        for version, span, within in (
+            ("v1.36.4", ["1.35", "1.37"], True),
+            ("v1.37.9", ["1.35", "1.37"], True),
+            ("v1.38.0", ["1.35", "1.37"], False),
+            ("v26.7.1", ["25.10", "26.7.1"], True),
+            ("v26.7.3", ["25.10", "26.7.1"], False),
+            ("25.10.0", ["25.10", "26.7"], True),
+            ("25.9.4", ["25.10", "26.7"], False),
+            ("26.10.1", ["25.10", "26.7"], False),
+            ("", ["25.10", "26.7"], False),
+        ):
+            with self.subTest(version=version, span=span):
+                self.assertIs(filters.runai_supported(version, span), within)
+
+    def test_an_upgrade_goes_one_minor_version_at_a_time(self):
+        for chart, target, allowed in (
+            ("kgateway-v2.2.9", "v2.4.9", False),
+            ("kgateway-crds-v2.3.8", "v2.4.9", True),
+            ("kgateway-v2.4.1", "v2.4.9", True),
+            ("kgateway-v2.5.0", "v2.4.9", True),
+            ("kgateway-v2.9.0", "v3.0.0", False),
+        ):
+            with self.subTest(chart=chart, target=target):
+                self.assertIs(filters.runai_next_minor(chart, target), allowed)
+
     def test_password_policy(self):
         ok = filters.runai_password_ok
         self.assertTrue(ok("Passw0rd!x"))

@@ -23,14 +23,19 @@
       cd {{ runai_work_dir | quote }}
       # Made again a month before the end, or for another domain.
       in_a_month=$(($(date +%s) + 30 * 86400))
-      if ! openssl verify -attime "$in_a_month" -CAfile ca.pem ca.pem >/dev/null 2>&1; then
+      # Strictly by RFC 5280, as Python 3.13 and newer judge one (the API helper's, on a host
+      # with that Python): a CA says what its key is for, a certificate whose it is.
+      if ! openssl x509 -in ca.pem -noout -ext keyUsage 2>/dev/null | grep -q 'Certificate Sign' \
+          || ! openssl verify -attime "$in_a_month" -CAfile ca.pem ca.pem >/dev/null 2>&1; then
         openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=DeepOps Run:ai local CA" \
-          -keyout ca.key -out ca.pem
+          -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.pem
       fi
-      if ! openssl verify -attime "$in_a_month" -verify_hostname {{ runai_platform_domain | quote }} \
+      if ! openssl verify -x509_strict -attime "$in_a_month" -verify_hostname {{ runai_platform_domain | quote }} \
           -CAfile ca.pem tls.crt >/dev/null 2>&1; then
         openssl req -newkey rsa:3072 -nodes -subj "/CN={{ runai_platform_domain }}" -keyout tls.key -out tls.csr
-        printf 'subjectAltName=DNS:{{ runai_platform_domain }},DNS:*.{{ runai_platform_domain }}\n' > san.ext
+        printf '%s\n' 'subjectAltName=DNS:{{ runai_platform_domain }},DNS:*.{{ runai_platform_domain }}' \
+          basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature,keyEncipherment \
+          extendedKeyUsage=serverAuth authorityKeyIdentifier=keyid subjectKeyIdentifier=hash > san.ext
         openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 825 \
           -extfile san.ext -out tls.crt
         rm -f tls.csr san.ext
