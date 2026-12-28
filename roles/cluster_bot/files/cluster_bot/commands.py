@@ -11,8 +11,8 @@
                                    the bot host's cluster_tools_commands), each with what
                                    its own definition says (COMMAND.summary_ko)
     manifest(command, name, features=...)   the Slack app manifest (python -m cluster_bot.commands)
-    quiet_manifest(shape, name)    -> the manifest of an app nobody talks to: every SHAPE
-                                   but people
+    quiet_manifest(shape, name)    -> the manifest of an app nobody talks to: every one of
+                                   QUIET
     SHAPES                         what an app is for, each shape the ones before it and more
     SCOPES, API_SCOPES             the bot token's scopes, each with the first shape that
                                    needs it and why, from the Web API methods the
@@ -114,6 +114,7 @@ API_SCOPES = {
     "users.lookupByEmail": "users:read.email",
     "usergroups.list": "usergroups:read",
     "views.open": None,  # forms: the interactivity of a slash command, no scope
+    "views.update": None,  # the answer in a form just sent: no scope
     "views.publish": None,  # the Home tab: no scope
 }
 # What an app is for, each shape all that the ones before it do and more:
@@ -121,13 +122,16 @@ API_SCOPES = {
 #             Alertmanager through the bot token (alertmanager_slack_bot), their first
 #             notices and the pinned open alerts (cluster_tools.alert_notices), and the
 #             status reports (cluster_tools.usage_report). A cluster without this bot
-#   channels  this bot on a cluster that tells nobody (cluster_bot_people false): it also
+#   channels  this bot on a cluster that tells nobody (cluster_bot_serves nobody): it also
 #             keeps each channel's purpose, topic, canvas and bookmarks (.channels); the
 #             ban list needs no more than posting. It cannot open a DM: no im:write
-#   dms       the same where people are told by DM (cluster_notify_medium slack) and ask
+#   admins    the same, and the administrators' commands, forms and buttons over Socket
+#             Mode (cluster_bot_serves admins); no DM
+#   dms       channels where people are told by DM (cluster_notify_medium slack) and ask
 #             nothing in Slack
 #   people    all of it: people's commands, forms, Home tab and DMs, over Socket Mode
-SHAPES = ("posts", "channels", "dms", "people")
+SHAPES = ("posts", "channels", "admins", "dms", "people")
+QUIET = ("posts", "channels", "dms")  # those nobody talks to
 Scope = namedtuple("Scope", "shape why")
 # Each scope with the first shape that needs it. The read scopes cover a public or a
 # private channel, given by ID or by #name.
@@ -155,7 +159,7 @@ SCOPES = {
     "users:read.email": Scope(
         "dms", "find a person's Slack member by <login>@<domain> when the roster has no ID (with users:read)"
     ),
-    "commands": Scope("people", f"the one slash command ({'/'.join(NAMES)})"),
+    "commands": Scope("admins", f"the one slash command ({'/'.join(NAMES)})"),
     "chat:write.public": Scope(
         "people", "post in a channel the app was not invited to (the report channels)"
     ),
@@ -168,9 +172,10 @@ SCOPES = {
 
 
 def needed(shape):
-    """The scopes an app of SHAPE needs (SCOPES): its own and every earlier shape's."""
+    """The scopes an app of SHAPE needs (SCOPES): its own and every earlier shape's, but
+    the administrators' of one that sends DMs and answers nobody."""
     upto = SHAPES[: SHAPES.index(shape) + 1]
-    return {scope for scope, s in SCOPES.items() if s.shape in upto}
+    return {scope for scope, s in SCOPES.items() if s.shape in upto and (shape, s.shape) != ("dms", "admins")}
 
 
 def parse(text):
@@ -183,9 +188,14 @@ def parse(text):
     return (name if name in NAMES else "help"), (words[1] if len(words) > 1 else "")
 
 
+# The requests an administrator makes for somebody else.
+FOR_OTHERS = ("join", "unban")
+
+
 def features(cfg):
     """The request kinds the cluster takes, by CFG, the bot's config (roles/cluster_bot): each
-    where the config names what does it. A project is a pull request on the roster."""
+    where the config names what does it. A project is a pull request on the roster. A bot
+    that serves the administrators alone takes what they ask for others (FOR_OTHERS)."""
 
     def names(part, key):
         return bool((cfg.get(part) or {}).get(key))
@@ -197,7 +207,8 @@ def features(cfg):
         "data": names("data", "host"),
         "quota": names("quota", "host"),
     }
-    return {kind for kind, on in kinds.items() if on}
+    served = FOR_OTHERS if cfg.get("serves") == "admins" else kinds
+    return {kind for kind, on in kinds.items() if on and kind in served}
 
 
 def offered(features):
@@ -267,20 +278,22 @@ SHORTCUT_DESCRIPTION = "봇이 올린 메시지 삭제 (관리자 전용)"
 EVENTS = ("app_home_opened",)
 
 
-def manifest(command, name=APP_NAME, extra_scopes=(), features=()):
+def manifest(command, name=APP_NAME, extra_scopes=(), features=(), shape="people"):
     """The Slack app manifest: NAME (the existing app's, so an import renames nothing),
     one slash command whose usage hint lists the subcommands of FEATURES (features(); none
     given, those every cluster has), the message shortcut that
     deletes one of the bot's messages (SHORTCUT), every scope a feature
     needs (SCOPES) and EXTRA_SCOPES the app keeps for what is not this code's (an
     incoming webhook another tool posts through), the events and Socket Mode; every
-    other setting as Slack creates an app, stated, so an import changes none."""
+    other setting as Slack creates an app, stated, so an import changes none. Of SHAPE
+    admins, which sends no DM: no Home or Messages tab, their events nor their scopes."""
+    people = shape == "people"
     return {
         "display_information": {"name": name},
         "features": {
             "app_home": {
-                "home_tab_enabled": True,
-                "messages_tab_enabled": True,
+                "home_tab_enabled": people,
+                "messages_tab_enabled": people,
                 "messages_tab_read_only_enabled": True,
             },
             "bot_user": {"display_name": name, "always_online": True},
@@ -301,9 +314,9 @@ def manifest(command, name=APP_NAME, extra_scopes=(), features=()):
                 }
             ],
         },
-        "oauth_config": {"scopes": {"bot": sorted(set(SCOPES) | set(extra_scopes))}, "pkce_enabled": False},
+        "oauth_config": {"scopes": {"bot": sorted(needed(shape) | set(extra_scopes))}, "pkce_enabled": False},
         "settings": {
-            "event_subscriptions": {"bot_events": list(EVENTS)},
+            **({"event_subscriptions": {"bot_events": list(EVENTS)}} if people else {}),
             "interactivity": {"is_enabled": True},
             "socket_mode_enabled": True,
             "org_deploy_enabled": False,
@@ -321,8 +334,8 @@ def quiet_manifest(shape, name=APP_NAME, extra_scopes=()):
     Messages tab, where a person could write to it and never be answered; every other
     setting as Slack creates an app, stated, so an import changes none. One app per
     cluster: the notices' records and the tidy's keys name no cluster."""
-    if shape not in SHAPES[:-1]:
-        raise ValueError(f"{shape!r} is not one of {', '.join(SHAPES[:-1])}")
+    if shape not in QUIET:
+        raise ValueError(f"{shape!r} is not one of {', '.join(QUIET)}")
     return {
         "display_information": {"name": name},
         "features": {
@@ -353,7 +366,7 @@ def doc_lines(command):
 
 USAGE = (
     "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]] [< CONFIG.json]"
-    f" | manifest {'|'.join(SHAPES[:-1])} [APP NAME [EXTRA SCOPE ...]] | docs /COMMAND"
+    f" | manifest {'|'.join(QUIET)} [APP NAME [EXTRA SCOPE ...]] | docs /COMMAND"
 )
 
 
@@ -363,11 +376,12 @@ def main(argv=None):
     editor takes; or the doc lines."""
     argv = sys.argv[1:] if argv is None else argv
     what, of, rest = (argv + ["", ""])[0], (argv + ["", ""])[1], argv[2:]
-    if what == "manifest" and (of.startswith("/") or of in SHAPES[:-1]):
+    if what == "manifest" and (of.startswith("/") or of in QUIET):
         name = rest[0] if rest else APP_NAME
         if of.startswith("/"):
             text = "" if sys.stdin.isatty() else sys.stdin.read()
-            made = manifest(of, name, rest[1:], features(json.loads(text)) if text.strip() else ())
+            cfg = json.loads(text) if text.strip() else {}
+            made = manifest(of, name, rest[1:], features(cfg), cfg.get("serves", "people"))
         else:
             made = quiet_manifest(of, name, rest[1:])
         print(json.dumps(made, indent=2))

@@ -362,6 +362,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | mail: a server that takes CRAM-MD5 alone | logs in | the login is refused | PLAIN and LOGIN are offered, over TLS |
 | mail: a display name longer than a line among several addresses | cut word by word, with empty encoded words | not cut so | the email package's folding |
 | mail: an address that is not ASCII, or of odd syntax | passed on | refused | the server would refuse it later |
+| slack: `answers`, a client that tells nobody and answers whoever asks (`to_the_asker`) | the cluster bot's alone | not there: `permit` refuses it | the bot is not ported; whoever ports it brings this |
 | slack: `granted_scopes` where the transport fails | names the Python's exception | says what failed | as the first row |
 | a CA file without a certificate in it | OpenSSL's words | other words | two libraries |
 | job_notice: a token file that cannot be read | a traceback, status 1 | one line, status 3 | as the first row |

@@ -7,7 +7,7 @@
 #     channel's purpose, topic, canvas and bookmarks, the docs notices, the bans passed
 #     between the hosts and their pinned list. They need slack_bot_token at most (roles/
 #     slack_defaults).
-#   - people's side (cluster_bot_people, roles/slack_defaults): slash commands, forms,
+#   - people's side (cluster_bot_serves, roles/slack_defaults): slash commands, forms,
 #     buttons, the Home tab and DMs through Socket Mode, an outbound connection, so no
 #     port is opened. It needs slack_app_token too; without both tokens it is installed
 #     but not started, and where the cluster tells nobody it is not installed.

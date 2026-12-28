@@ -127,7 +127,7 @@ class AppName(unittest.TestCase):
 
     def test_every_manifest_defaults_to_the_same_name(self):
         self.assertEqual(commands.manifest("/c")["display_information"]["name"], commands.APP_NAME)
-        for shape in commands.SHAPES[:-1]:
+        for shape in commands.QUIET:
             made = commands.quiet_manifest(shape)
             self.assertEqual(made["display_information"]["name"], commands.APP_NAME)
 
@@ -138,7 +138,7 @@ class Shapes(unittest.TestCase):
     serving them. Each has the scopes its work calls and no more."""
 
     def test_only_an_app_people_talk_to_has_anything_that_listens(self):
-        for shape in commands.SHAPES[:-1]:
+        for shape in commands.QUIET:
             with self.subTest(shape):
                 manifest = commands.quiet_manifest(shape, "c1-cluster-bot", ["incoming-webhook"])
                 self.assertEqual(manifest["display_information"]["name"], "c1-cluster-bot")
@@ -156,11 +156,23 @@ class Shapes(unittest.TestCase):
         with self.assertRaises(ValueError):
             commands.quiet_manifest("people")
 
+    def test_an_app_of_the_administrators_alone_has_the_command_and_no_dm(self):
+        made = commands.manifest("/c", shape="admins")
+        scopes = set(made["oauth_config"]["scopes"]["bot"])
+        self.assertEqual(scopes, commands.needed("channels") | {"commands"})
+        self.assertTrue(
+            made["settings"]["socket_mode_enabled"] and made["settings"]["interactivity"]["is_enabled"]
+        )
+        self.assertNotIn("event_subscriptions", made["settings"])
+        self.assertFalse(made["features"]["app_home"]["home_tab_enabled"])
+        self.assertNotIn("commands", commands.needed("dms"), "nobody asks that app anything")
+
     def test_each_shape_needs_the_ones_before_it_and_more(self):
-        needed = [commands.needed(s) for s in commands.SHAPES]
-        for less, more in zip(needed, needed[1:]):
-            self.assertLess(less, more)
-        self.assertEqual(needed[-1], set(commands.SCOPES))
+        for way in (("posts", "channels", "admins", "people"), ("posts", "channels", "dms", "people")):
+            needed = [commands.needed(s) for s in way]
+            for less, more in zip(needed, needed[1:]):
+                self.assertLess(less, more)
+        self.assertEqual(commands.needed("people"), set(commands.SCOPES))
 
     def test_an_app_that_tells_nobody_cannot_open_a_dm(self):
         """The exact scopes of the app of a cluster that tells nobody: a new one is a

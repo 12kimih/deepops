@@ -19,14 +19,22 @@ there runs only the services the host offers (below).
 | The channels and the hosts | each channel's purpose, topic, canvas and bookmarks; the docs site's notices in the announcement channel, the current ones pinned; the bans passed between the hosts (`cluster_bot_share_bans`) and their list, a pinned message and a canvas; the shared data's cleanup and the temporary disk limits, where the cluster has them | rounds, each a timer of its own ([below](#how-the-bot-acts-on-other-hosts)) | `slack_bot_token`; the rounds that act on hosts act without it too |
 | People | the slash command, forms and buttons, the Home tab, the message shortcut, reminders and every answer | `cluster-bot.service`, over Socket Mode | both tokens, `slack_bot_token` and `slack_app_token` |
 
-People's side is `cluster_bot_people` (`roles/slack_defaults`), on where the cluster tells
-people by Slack (`cluster_notify_medium: slack`). Where it tells nobody (`none`: many of
-its users may not even be in the workspace) it is off, and a deploy refuses it on: every
-answer of the bot is a message to a person. Off, the service, the app-level token and
-the GitHub App's key are not on the host (a deploy that turns it off takes them away), no
-message names the slash command, and the channels are kept all the same, from the same
-state. An administrator lifts a ban there with `sudo cluster-bot unban <address>`, on every
-host at once, as an approved request does.
+## Whom it answers
+
+`cluster_bot_serves` (`roles/slack_defaults`):
+
+- `people`: everyone, by DM too. The default where the cluster tells people by Slack
+  (`cluster_notify_medium: slack`), and refused where it does not.
+- `admins`: the administrators alone (`cluster_bot_admins`: the `admin` role in the roster and
+  a `slack` member ID), for a cluster whose people are not in Slack. They ask for whoever a
+  request is about (`join`, `leave`, `unban`). The bot sends no DM: the form says what became
+  of a request, and the administrators' channel holds it. Anybody else is told that the
+  commands are the administrators'.
+- `nobody`: the default where the cluster tells nobody. The service, the app-level token and
+  the GitHub App's key are not on the host (a deploy that turns it to this takes them away),
+  no message names the slash command, and the channels are kept all the same, from the same
+  state. An administrator lifts a ban there with `sudo cluster-bot unban <address>`, on every
+  host at once, as an approved request does.
 
 With `cluster_notify_medium: none` no tool of the cluster can send a DM. There is one
 client for Slack (`cluster_tools.slack.Slack`); it tells nobody unless its maker says the
@@ -36,8 +44,9 @@ method Slack adds later. It posts and edits in channels alone, and mentions no p
 group and not everyone (@here, @channel), so an announcement there carries no
 `slack_announce_mention`. One mention passes: the administrators' group
 (`slack_admin_group_id`) in their own channel, which calls them to what they must act on. The
-bot's own forms, Home tab and answers go through the same client, and the bot does not start
-on such a cluster. The app cannot reach a person either: its token has no
+bot's own forms, Home tab and answers go through the same client: on such a cluster it may
+answer an administrator where they asked (`cluster_bot_serves` admins) and nothing else. The app
+cannot reach a person either: its token has no
 `im:write` ([Turning it on](#turning-it-on)). A deploy refuses a channel setting that holds
 a person's ID. `tests/slack/test_tells_no_one.py` names every maker of a client, fails on
 a new one, and drives each on such a cluster with the network recorded.
@@ -525,11 +534,12 @@ this bot all use. Each deploy writes its manifest,
 | Shape | The app of a cluster that | Scopes it adds |
 |---|---|---|
 | `posts` | runs no cluster bot: alerts and status reports | `chat:write` (post, edit, delete its own), `pins:write` (the open alerts, the newest daily, weekly and monthly report), `channels:history`, `groups:history` (its own messages and threads again), `channels:read`, `groups:read` (a channel's ID by its name, its topic and canvas), `users:read` (`bots.info`: which messages are its own) |
-| `channels` | runs this bot and tells nobody (`cluster_bot_people` false, `cluster_notify_medium: none`) | `channels:write.topic`, `groups:write.topic` (purpose and topic), `canvases:write`, `bookmarks:read`, `bookmarks:write` |
+| `channels` | runs this bot and tells nobody (`cluster_bot_serves: nobody`, `cluster_notify_medium: none`) | `channels:write.topic`, `groups:write.topic` (purpose and topic), `canvases:write`, `bookmarks:read`, `bookmarks:write` |
+| `admins` | runs this bot for its administrators alone (`cluster_bot_serves: admins`) | `commands`, and the command, the shortcut, interactivity and Socket Mode; no Home tab, no event, no DM |
 | `dms` | runs this bot and tells people by DM, without people's side | `im:write` (open a DM), `users:read.email` (a member by email) |
-| `people` | runs all of it | `commands`, `chat:write.public`, `usergroups:read`, and the command, the shortcut, the Home tab, events, interactivity and Socket Mode |
+| `people` | runs all of it: `admins` and `dms`, and | `chat:write.public`, `usergroups:read`, and the command, the shortcut, the Home tab, events, interactivity and Socket Mode |
 
-The `groups:` scopes are the same for a private channel. The first three have nothing that
+The `groups:` scopes are the same for a private channel. `posts`, `channels` and `dms` have nothing that
 listens: no command, event, form or Socket Mode, so no app-level token, and no Messages tab a
 person could write to unanswered. They have no `usergroups:read` either, so name the
 administrators' group by its ID (`slack_admin_group_id`): a mention needs no scope, only the

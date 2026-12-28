@@ -16,7 +16,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
+import in_tree  # noqa: E402
 from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
+
+
+# Loaded before a test takes the PATH away (Harness): it asks git for the tree's modules.
+LOGINS = in_tree.load("plugins/filter/people.py").logins
 
 
 class FakeUnhandled(Exception):
@@ -31,6 +36,7 @@ class FakeApp:
 
     def __init__(self, token, raise_error_for_unhandled_request=False):
         self.handlers = {}
+        self.before = None
         self.raise_unhandled = raise_error_for_unhandled_request
         self.error_handler = None
 
@@ -40,6 +46,10 @@ class FakeApp:
             if k == kind and (key == name if isinstance(key, str) else key.search(name) is not None):
                 return fn
         return None
+
+    def middleware(self, fn):
+        self.before = fn
+        return fn
 
     def error(self, fn):
         self.error_handler = fn
@@ -75,7 +85,7 @@ sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
 )
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import app, commands, requests, rounds, sender  # noqa: E402
+from cluster_bot import account_queue, accounts, app, commands, requests, rounds, sender  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
 from cluster_tools.slack import Error as SlackError  # noqa: E402
@@ -174,6 +184,11 @@ class Harness(unittest.TestCase):
         fn = self.app.find(kind, name)
         self.assertIsNotNone(fn, f"no listener for the {kind} {name}")
         offered = {"ack": mock.Mock(), "respond": self.respond, **kw}
+        if self.app.before:
+            go = mock.Mock()
+            self.app.before(ack=offered["ack"], body=kw["body"], respond=self.respond, next=go)
+            if not go.called:
+                return offered["ack"]
         fn(**{k: v for k, v in offered.items() if k in inspect.signature(fn).parameters})
         return offered["ack"]
 
@@ -636,6 +651,66 @@ class Handlers(Harness):
         self.assertIn("#help", text)
         self.assertIn("스레드", text)
         self.assertIn("@admins 잡이", text, "a ready-made example that tags the group")
+
+
+class AdministratorsAlone(Harness):
+    """The bot of a cluster whose people are not in Slack: it answers its administrators for
+    whoever a request is about, where they asked, and sends no DM at all."""
+
+    def setUp(self):
+        super().setUp()
+        cfg = {**CFG, "serves": "admins", "notify_medium": "none"}
+        self.queue = account_queue.Queue(os.path.join(os.path.dirname(self.prefs), "queue.json"))
+        settings = {"members": {}, "teams": [], "logins": ["alice", "boss"], "admins": ["boss"], "linked": {},
+                    "hold_days": 7, "command": "apply"}  # fmt: skip
+        self.engine = requests.Engine(accounts.features(settings, self.queue, LOGINS),
+                                      os.path.join(os.path.dirname(self.prefs), "pending.json"))  # fmt: skip
+        self.app = app.build(cfg, self.engine, self.queue, unban=mock.Mock(), dms=self.dms)
+        self.addCleanup(lambda: self.assertEqual(self.dms.sent, [], "no DM"))
+
+    def leave(self, login):
+        state = {"how": {"v": {"selected_option": {"value": "remove"}}}, "ends": {"v": {"selected_date": "2027-02-28"}},
+                 "login": {"v": {"value": login}}}  # fmt: skip
+        body, view = submitted(state, "UBOSS", "leave.submit")
+        view["id"] = "V1"
+        return self.call("view", "leave.submit", body=body, view=view)
+
+    def said(self):
+        (view,) = self.dms.views("views.update")
+        self.dms.calls.clear()
+        return rich.read(view["blocks"])
+
+    def test_the_form_says_what_became_of_the_request(self):
+        ack = self.leave("ghost")
+        self.assertEqual(ack.call_args.kwargs["response_action"], "update")
+        self.assertIn("명부에 없는 아이디입니다: ghost", self.said())
+        self.assertEqual(self.dms.posts, [])
+        self.leave("alice")
+        self.assertIn("승인 대기", self.said())
+        (post,) = self.dms.posts
+        self.assertEqual((post["channel"], post["cls"]), ("#admin", "action"))
+        key = post["blocks"][-1]["elements"][0]["value"]
+        body = {"user": {"id": "UBOSS"}, "channel": {"id": "CADMIN"}, "message": {"ts": "5.0", **post}}
+        self.call(
+            "action", "request.approve", body=body, action={"action_id": "request.approve", "value": key}
+        )
+        self.assertEqual([r["key"] for r in self.queue.waiting()], [key])
+
+    def test_nobody_else_is_served(self):
+        for word in commands.NAMES:
+            body = {
+                "command": "/cluster",
+                "user_id": "UALICE",
+                "channel_id": "C",
+                "trigger_id": "T",
+                "text": word,
+            }
+            self.call("command", "/cluster", body=body)
+            self.assertIn("관리자만", self.respond.call_args.kwargs["text"])
+        body, view = submitted({}, "UALICE", "leave.submit")
+        self.call("view", "leave.submit", body=body, view=view)
+        self.call("action", "request.approve", body={"user": {"id": "UALICE"}}, action={"value": "x"})
+        self.assertEqual((self.dms.calls, self.dms.posts, self.queue.all()), ([], [], {}))
 
 
 class NobodyTold(Harness):

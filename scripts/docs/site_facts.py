@@ -126,7 +126,7 @@ Facts:
   bot       the cluster bot's slash command (cluster_bot_command) and the subcommands it
             offers here (no collaboration folders or shared data without the shared
             space) with their Korean help, in order (cluster_bot.commands SUBCOMMANDS);
-            only where the bot serves people (cluster_bot_people)
+            only where the bot serves people (cluster_bot_serves people)
   reports   when the status channel's reports run (systemd OnCalendar):
             usage (slurm_usage_report_schedule), weekly, monthly, disk
   report_titles
@@ -1313,7 +1313,7 @@ def services(config, settings_, on):
         "slack": bool(settings_.get("grafana_slack_client_id")),
     }
     gateway = dashboard and "web_gateway" in on
-    bot_on = "cluster_bot" in on and to_bool(settings_.get("cluster_bot_people", False))
+    bot_on = "cluster_bot" in on and settings_.get("cluster_bot_serves") == "people"
     return {
         "dashboard": dashboard,
         "dashboard_login": [way for way, on in ways.items() if gateway and on],

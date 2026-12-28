@@ -62,6 +62,8 @@ retired_settings:
   slurm_usage_report_io_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the I/O cancel in the run that finds the disk held slurm_usage_report_io_cancel_after_hours)
   cluster_disk_fill_fraction: nothing; how full a filesystem is shows on the disk card's gauge, and nobody is told of it
   shared_space_data_unused_days: shared_space_data_stale_days in roles/shared_space_defaults (cluster_user_stale_days by default); a shared data entry's use is read from its files' access times, never recorded by a button
+  cluster_disk_increase: "cluster_quota_increase in roles/deploy_defaults, the same rule under the name of its command, `quota`"
+  cluster_bot_people: "cluster_bot_serves in roles/slack_defaults, whom the bot answers: people (what true was), admins or nobody (what false was)"
   cluster_bot_retired_bot_ids: cluster_bot_known_integrations in roles/cluster_bot, a mapping of bot_id to what the integration is; Slack lets the bot delete only its own messages, so `cluster-bot tidy` lists an integration's to delete by hand
   cluster_tools_environment: user_environment in roles/user_environment_defaults (the one list of the users' environment; a value may differ inside jobs)
   submit_holds_from: the from day of each limit in disk_quota_filesystems (or a person's disk_quota in the roster), roles/disk_quota; the limit is announced until then and enforced, holds included, from it (docs/deepops/disk-quota.md)

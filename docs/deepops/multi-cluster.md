@@ -283,8 +283,8 @@ through an app of its own.
 
   | App | Socket Mode | App-level token (xapp-) | Bot token (xoxb-) |
   |-----|-------------|-------------------------|-------------------|
-  | `<cluster>-bot` that takes requests (`slurm_enable_cluster_bot`, `cluster_bot_people`) | on | one, `socket-mode` (`connections:write`) | one |
-  | `<cluster>-bot` that only keeps the channels (`cluster_bot_people` false) or only posts | off | none | one |
+  | `<cluster>-bot` that takes requests (`slurm_enable_cluster_bot`, `cluster_bot_serves` people or admins) | on | one, `socket-mode` (`connections:write`) | one |
+  | `<cluster>-bot` that only keeps the channels (`cluster_bot_serves` nobody) or only posts | off | none | one |
   | `<cluster>-login` | off | none | none: a client ID and secret |
 
   Slack makes a "Default ... App Token" of its own for some apps; one no setting holds is

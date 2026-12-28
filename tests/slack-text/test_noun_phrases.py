@@ -49,6 +49,7 @@ ALLOWED = {
     (BOT + "accounts_blocks.py", "join_form"): "form",
     (BOT + "accounts_blocks.py", "leave_form"): "form",
     (BOT + "app.py", "<module>"): "reply",  # NOT_IN_ROSTER
+    (BOT + "app.py", "administrators_alone"): "reply",
     (BOT + "app.py", "cluster_command"): "reply",
     (BOT + "app.py", "decide"): "reply",
     (BOT + "app.py", "quota_ask"): "reply",

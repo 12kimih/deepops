@@ -116,6 +116,41 @@ class TheClient(Sent):
         self.assertEqual(self.wire.to_people(), [], "refused here, before Slack is asked")
         self.assertFalse([m for m, _ in self.wire.sent if m.startswith("chat.")])
 
+    def test_one_that_answers_reaches_the_one_who_asked_alone(self):
+        """A bot of the administrators' alone: a form by the trigger of their own command, the
+        open form by its ID, an answer only they see. Nothing else, however it is put."""
+        client = slack.Slack("xoxb-x", answers=True)
+        mine = [
+            ("views.open", {"trigger_id": "1.2", "view": "{}"}),
+            ("views.update", {"view_id": "V1", "view": "{}"}),
+            ("response_url", {"text": "x"}),
+            ("response_url", {"text": "x", "response_type": "ephemeral", "replace_original": False}),
+        ]
+        for method, params in mine:
+            client.permit(method, params)
+            with self.assertRaises(slack.Error):
+                slack.Slack("xoxb-x").permit(method, params)
+        others = [
+            ("response_url", {"text": "x", "response_type": "in_channel"}),
+            ("response_url", {"text": "x", "replace_original": True}),
+            ("response_url", {"delete_original": True}),
+            ("views.open", {"view": "{}"}),
+            ("views.open", {"trigger_id": "1.2", "user_id": MEMBER, "view": "{}"}),
+            ("views.update", {"external_id": "home", "view": "{}"}),
+            ("views.publish", {"user_id": MEMBER, "view": "{}"}),
+        ]
+        others += [
+            (method, {"channel": "C0", "users": MEMBER}) for method in REACHING if method != "response_url"
+        ]
+        for method, params in others:
+            with self.subTest(method, **params), self.assertRaisesRegex(slack.Error, "tells no one"):
+                client.permit(method, params)
+        for place in (DM, MEMBER):
+            with self.assertRaises(slack.Error):
+                client.call("chat.postMessage", channel=place, text="x")
+        with self.assertRaises(slack.Error):
+            client.dm_channel(MEMBER)
+
     def test_a_canvas_is_a_channels_and_mentions_no_person(self):
         client = slack.Slack("xoxb-x")
         said, rings = (
@@ -378,21 +413,23 @@ class TheDeploy(unittest.TestCase):
                                             "cluster_bot_state": "present", **values})  # fmt: skip
 
     def test_peoples_side_follows_the_medium_and_is_refused_where_none(self):
-        self.assertTrue(self.bot("cluster_bot_people", cluster_notify_medium="slack"))
-        self.assertFalse(self.bot("cluster_bot_people", cluster_notify_medium="none"))
-        check = next(t for t in load("roles/cluster_bot/tasks/main.yml") if "people's side" in t["name"])
+        self.assertEqual(self.bot("cluster_bot_serves", cluster_notify_medium="slack"), "people")
+        self.assertEqual(self.bot("cluster_bot_serves", cluster_notify_medium="none"), "nobody")
+        check = next(t for t in load("roles/cluster_bot/tasks/main.yml") if "serves people only" in t["name"])
         that = check["assert"]["that"]
-        for people, medium, passes in ((True, "slack", True), (False, "none", True), (False, "slack", True),
-                                       (True, "none", False)):  # fmt: skip
-            values = {"cluster_bot_people": people, "cluster_notify_medium": medium}
+        for serves, medium, passes in (("people", "slack", True), ("nobody", "none", True), ("nobody", "slack", True),
+                                       ("admins", "none", True), ("people", "none", False), (True, "slack", False)):  # fmt: skip
+            values = {"cluster_bot_serves": serves, "cluster_notify_medium": medium}
             self.assertEqual(condition(that, values), passes, values)
 
     def test_the_app_is_what_the_cluster_does(self):
-        for people, medium, shape in ((True, "slack", "people"), (False, "slack", "dms"), (False, "none", "channels")):  # fmt: skip
-            got = self.bot("_cluster_bot_shape", cluster_bot_people=people, cluster_notify_medium=medium)
+        for serves, medium, shape in (("people", "slack", "people"), ("nobody", "slack", "dms"),
+                                      ("nobody", "none", "channels"), ("admins", "none", "admins")):  # fmt: skip
+            got = self.bot("_cluster_bot_shape", cluster_bot_serves=serves, cluster_notify_medium=medium)
             self.assertEqual(got, shape)
             self.assertIn(got, commands.SHAPES)
-        self.assertFalse(self.bot("_cluster_bot_ready", cluster_bot_people=False), "no Socket Mode bot")
+        self.assertFalse(self.bot("_cluster_bot_ready", cluster_bot_serves="nobody"), "no Socket Mode bot")
+        self.assertTrue(self.bot("_cluster_bot_ready", cluster_bot_serves="admins"))
 
     def test_an_announcement_rings_for_nobody(self):
         config = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()

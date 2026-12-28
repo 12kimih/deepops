@@ -73,9 +73,9 @@ upstreams:
         code: [roles/slack_defaults/defaults/main.yml#slack_app_token, docs/slurm-cluster/cluster-bot.md#connections:write]
         verdict: conforms
       - id: a-bot-token-alone-listens-to-nobody
-        text: 'A connection needs "the app-level token"; the Web API methods the bot''s rounds call take the bot token alone. So people''s side (cluster_bot_people) alone needs the second token, and an app without that side has "socket_mode_enabled" false and none of the settings that make Slack send it anything.'
+        text: 'A connection needs "the app-level token"; the Web API methods the bot''s rounds call take the bot token alone. So only a bot that answers somebody (cluster_bot_serves) needs the second token, and an app of one that answers nobody has "socket_mode_enabled" false and none of the settings that make Slack send it anything.'
         source: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/
-        code: [roles/slack_defaults/defaults/main.yml#cluster_bot_people, roles/cluster_bot/vars/main.yml#_cluster_bot_ready, 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": False']
+        code: [roles/slack_defaults/defaults/main.yml#cluster_bot_serves, roles/cluster_bot/vars/main.yml#_cluster_bot_ready, 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": False']
         verdict: conforms
       - id: hashes-wheels-only
         text: 'Hash-checking mode ("--require-hashes", "when at least one requirement has hashes, hashes become required for all requirements"), sha256 the recommended algorithm; pip "fetches only the preferred archive for each package". With --only-binary :all: that archive is the one wheel of each version, whose PyPI sha256 the role pins; the three libraries need no other package (their required dependencies are each other or none, the rest are optional extras).'

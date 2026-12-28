@@ -31,10 +31,12 @@ _cluster_bot_known_hosts: "{{ _cluster_bot_etc }}/known_hosts"
 _cluster_bot_manifest: "{{ _cluster_bot_etc }}/slack-app-manifest.json"
 # People's side, the Socket Mode bot, needs both tokens; the rest the bot token at most.
 _cluster_bot_token: "{{ slack_bot_token | length > 0 }}"
-_cluster_bot_ready: "{{ cluster_bot_people | bool and _cluster_bot_token | bool and slack_app_token | length > 0 }}"
+# Whether it listens to anybody (cluster_bot_serves), so its unit and app-level token are here.
+_cluster_bot_listens: "{{ cluster_bot_serves != 'nobody' }}"
+_cluster_bot_ready: "{{ _cluster_bot_listens | bool and _cluster_bot_token | bool and slack_app_token | length > 0 }}"
 # What the cluster's Slack app is for (cluster_bot.commands SHAPES), which decides its
 # manifest and the scopes its token needs.
-_cluster_bot_shape: "{{ 'people' if cluster_bot_people | bool else 'dms' if cluster_notify_medium == 'slack' else 'channels' }}"
+_cluster_bot_shape: "{{ cluster_bot_serves if _cluster_bot_listens | bool else 'dms' if cluster_notify_medium == 'slack' else 'channels' }}"
 # Whether the one-host services run on this host now (roles/failover_lease), so the bot
 # does (present.yml reads it).
 _cluster_bot_here: "{{ cluster_bot_primary.stdout | default('') == 'active' }}"
@@ -77,8 +79,9 @@ _cluster_bot_rounds_off: >-
   {%- set off = [] -%}
   {%- for r in _cluster_bot_rounds if not r.runs | bool -%}{%- set _ = off.append(r.name) -%}{%- endfor -%}
   {{ off + ['join-teams']
-     + ([] if cluster_bot_people | bool else ['reminders', 'project-notices'])
-     + ([] if cluster_bot_people | bool and cluster_account_requests else ['account-notices', 'account-requests']) }}
+     + ([] if cluster_bot_serves == 'people' else ['reminders', 'project-notices'])
+     + ([] if cluster_bot_serves == 'people' and cluster_account_requests else ['account-notices'])
+     + ([] if _cluster_bot_listens | bool and cluster_account_requests else ['account-requests']) }}
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
@@ -132,6 +135,7 @@ _cluster_bot_projects:
 # The parts of the config that say which requests the cluster takes (cluster_bot.commands
 # features), for the app's manifest: without the roster, so a roster run leaves the app be.
 _cluster_bot_offers:
+  serves: "{{ cluster_bot_serves }}"
   accounts: {queue: "{{ _cluster_bot_docs.account_queue if cluster_account_requests else '' }}"}
   github: {repo: "{{ cluster_bot_github_repo }}"}
   projects: "{{ _cluster_bot_data_hosts | length > 0 }}"
@@ -163,9 +167,11 @@ _cluster_bot_cfg:
   # The help channel as people read it, in the help and on the Home tab.
   help_channel: "{{ slack_channels.help | default('') }}"
   # Its slash command; "" where it serves nobody, so no message names one.
-  command: "{{ cluster_bot_command if cluster_bot_people | bool else '' }}"
+  command: "{{ cluster_bot_command if _cluster_bot_listens | bool else '' }}"
   # What its app is for: the scopes its token needs (cluster_bot.scopes).
   shape: "{{ _cluster_bot_shape }}"
+  # Whom it answers (cluster_bot.sender).
+  serves: "{{ cluster_bot_serves }}"
   # What the owner imports into the Slack app when a scope is missing (cluster_bot.scopes).
   manifest: "{{ _cluster_bot_manifest }}"
   # The cluster commands the help and the Home tab list, each with its own definition's
@@ -308,5 +314,5 @@ _cluster_bot_round_items: >-
      | map('join') | list }}
 # With the OS packages its venv needs (roles/python_venv).
 cluster_bot_record_items: >-
-  {{ (_cluster_bot_people_items if cluster_bot_people | bool or cluster_bot_state != 'present' else [])
+  {{ (_cluster_bot_people_items if _cluster_bot_listens | bool or cluster_bot_state != 'present' else [])
      + cluster_bot_items + _cluster_bot_round_items + ('python3' | python_venv_items(ansible_facts.os_family)) }}

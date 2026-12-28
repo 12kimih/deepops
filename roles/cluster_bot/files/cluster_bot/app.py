@@ -22,8 +22,9 @@ person by DM are logged for the administrators, cluster_tools.slack.DmLog; no ch
 logs none), requests {metrics} (what Slack sent that the bot did not answer as asked,
 counted, cluster_bot.unanswered; none counts nothing), notify_medium (whether the cluster
 tells a person anything, its cluster_person_notices; slack by default). This is people's
-side of the bot: where the cluster tells nobody (none) it does not start, and nothing of
-the rest needs it.
+side of the bot: where the cluster tells nobody (none) it starts only for the administrators
+(serves admins: any other request is answered that it is theirs, and no DM is sent), and
+nothing of the rest needs it.
 
 Everything goes to Slack through the one client (cluster_tools.slack.Slack), never Bolt's
 own, so each call is asked whether the cluster tells people: a DM (dm()), a form or the Home
@@ -82,7 +83,7 @@ from .remote import Remote
 from . import remove
 from .requests import Engine, Failed
 from .rounds import begun, succeeded
-from .sender import messenger, tells
+from .sender import answers_admins, messenger, tells
 
 REMIND_EVERY = 3600
 # How often the administrators are told what became of the approved account requests.
@@ -161,6 +162,12 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
     unanswered_metrics = (cfg.get("requests") or {}).get("metrics", "")
     members, admins, channels = cfg["members"], set(cfg["admins"]), cfg["channels"]
 
+    # Where the bot is the administrators' alone, it sends no DM: the form and the message
+    # in their channel say what became of a request, and no line goes to the help channel.
+    admins_only = answers_admins(cfg)
+    if admins_only:
+        channels = {**channels, "help": ""}
+
     def user_of(slack_id):
         return members.get(slack_id)
 
@@ -170,6 +177,8 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
     projects_root = (cfg.get("projects") or {}).get("root", "")
 
     def dm(slack_id, text, blocks=None, *, kind, log):
+        if admins_only:
+            return
         dms.dm(slack_id, text, blocks, kind=kind, login=user_of(slack_id) or slack_id, log=log)
 
     def name_of(slack_id, req=None):
@@ -238,6 +247,18 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
             tell(slack_id, outcome)
         return outcome
 
+    def submit_form(ack, view, slack_id, req):
+        """Submit REQ, sent with the form VIEW: the form closes and a DM says what became of
+        it, or, without DMs, the form says so itself. The form is acknowledged first either
+        way: Slack gives 3 seconds, and a host asked may take longer."""
+        if not admins_only:
+            ack()
+            return submit(slack_id, req)
+        ack(response_action="update", view=shared.said("처리 중"))
+        outcome = submit(slack_id, req)
+        dms.call("views.update", view_id=view["id"], view=json.dumps(shared.said(escape(outcome.text))))
+        return outcome
+
     def open_form(body, view):
         """VIEW shown to whoever sent BODY, over what they are looking at."""
         dms.call("views.open", trigger_id=body["trigger_id"], view=json.dumps(view))
@@ -287,10 +308,23 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
         them alone: through the request's own response_url, which Slack gives for every
         place. chat.postEphemeral reaches only a channel the bot is in, so /<cluster> help in
         a DM or another channel ended in channel_not_found and no answer (2026-12-13)."""
-        dms.permit("response_url")
-        sent = respond(**rich.message(text), response_type="ephemeral", replace_original=False)
+        said = {**rich.message(text), "response_type": "ephemeral", "replace_original": False}
+        dms.permit("response_url", said)
+        sent = respond(**said)
         if sent.status_code != 200:
             print(f"cluster-bot: an answer Slack refused: {sent.status_code} {sent.body}", file=sys.stderr)
+
+    if admins_only:
+
+        @app.middleware
+        def administrators_alone(ack, body, respond, next):  # noqa: A002 - Bolt passes it by this name
+            """Before every listener: anybody else is told whose this app is, and nothing runs.
+            Bolt takes what this returns for the request's answer when next() was not called."""
+            if (body.get("user_id") or (body.get("user") or {}).get("id")) in admins:
+                return next()
+            if body.get("command"):
+                answer(respond, "클러스터 관리자만 사용할 수 있습니다.")
+            return ack()
 
     # The subcommands' handlers: each is asked only where the cluster takes its request
     # (cluster_command).
@@ -309,8 +343,7 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
         req = {"kind": "join", "user": v["login"]["v"]["value"].strip(), "name": v["name"]["v"]["value"].strip(),
                "member": chosen.get("member", ""), "account": chosen.get("team", ""), "key": v["key"]["v"]["value"],
                "slack": whose, "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
-        ack()
-        if submit(slack_id, req).status != "refused" and whose == slack_id:
+        if submit_form(ack, view, slack_id, req).status != "refused" and whose == slack_id:
             dm(body["user"]["id"], onboarding.join_text(connect, cfg["command"]), kind="join", log=False)
 
     def leave_command(body, respond):
@@ -331,7 +364,6 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
 
     @app.view("leave.submit")
     def leave_submit(ack, body, view):
-        ack()
         slack_id, values = body["user"]["id"], view["state"]["values"]
         if slack_id in admins and "login" in values:
             login = values["login"]["v"]["value"].strip()
@@ -343,7 +375,9 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
                    "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
             if kind == accounts_blocks.LEAVE:
                 req["ends"] = values["ends"]["v"]["selected_date"]
-            submit(slack_id, req)
+            submit_form(ack, view, slack_id, req)
+        else:
+            ack()
 
     @app.action(accounts_blocks.STOP)
     def stop_request(ack, body, respond, action):
@@ -376,14 +410,17 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
         if ip is None:
             ack(response_action="errors", errors={"ip": "IP 주소 형식이 아닙니다 (예: 203.0.113.7)"})
             return
-        ack()
         slack_id = body["user"]["id"]
         user = user_of(slack_id)
         if user:
-            submit(
+            submit_form(
+                ack,
+                view,
                 slack_id,
                 {"kind": "unban", "user": user, "ip": ip, "reason": v["reason"]["v"]["value"] or ""},
             )
+        else:
+            ack()
 
     # Collaboration folders (cluster_bot.projects): the Home tab's buttons and menu, and
     # the forms they open.
@@ -759,7 +796,7 @@ def main(argv=None):
     except state.StateError as e:  # the database is still starting: the unit starts it again
         print(f"cluster-bot: cannot start yet: {e}", file=sys.stderr)
         return e.status
-    if not tells(cfg):  # every answer here is a message to a person
+    if not tells(cfg) and not answers_admins(cfg):  # nobody it could answer
         print("cluster-bot: cannot start: the cluster tells no one (notify_medium none)", file=sys.stderr)
         return EX_CONFIG
     dms = messenger(cfg)
@@ -818,15 +855,18 @@ def main(argv=None):
         if unread:  # after what was sent is recorded: no success of this round (every)
             raise RuntimeError("; ".join(unread))
 
-    every(REMIND_EVERY, "reminders", remind_round, done, start)
+    people = not answers_admins(cfg)  # a bot of the administrators' alone tells nobody else
+    if people:
+        every(REMIND_EVERY, "reminders", remind_round, done, start)
 
-    if queue is not None:  # the account notice: once the roster's account exists here
+    if queue is not None and people:  # the account notice: once the roster's account exists here
 
         def welcome_round():
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
         every(REMIND_EVERY, "account notices", welcome_round, done, start)
+    if queue is not None:
 
         def account_requests_round():
             failures = accounts.tell(queue, dms, cfg["channels"]["admin"])

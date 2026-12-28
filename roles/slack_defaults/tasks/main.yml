@@ -77,5 +77,5 @@
         msg: >-
           [WARNING] Slack did not name {{ slack_admin_group }}'s ID ({{ (_slack_usergroups.json | default({})).get('error', _slack_usergroups.msg | default('no answer')) }}):
           notices to administrators mention no one. Set slack_admin_group_id, or give the app
-          usergroups:read (in the manifest of a bot that serves people, cluster_bot_people).
+          usergroups:read (in the manifest of a bot that serves people, cluster_bot_serves).
       when: slack_admin_group_id | length == 0

@@ -1,6 +1,7 @@
 """The bot's one sender of every DM and channel post, for the Socket Mode bot
 (cluster_bot.app) and the rounds that run beside it or without it (cluster_bot.rounds)
-alike, and whether it tells a person anything of its own accord (tells)."""
+alike, whether it tells a person anything of its own accord (tells), and whether it answers
+the administrators where it does not (answers_admins)."""
 
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
@@ -12,9 +13,17 @@ def tells(cfg):
     """Whether the bot tells a person anything of its own accord (notify_medium, the
     cluster's cluster_person_notices; slack by default): none sends no welcome, reminder,
     project or shared data DM; a removal waiting for its notice then never comes
-    (data.watch requires_notice). Nor does the bot answer anyone then: it does not start
-    (cluster_bot.app load), and the sender refuses every DM (cluster_tools.slack)."""
+    (data.watch requires_notice). Nor does the bot answer anyone by DM then: it starts for
+    the administrators alone (answers_admins), and the sender refuses every DM
+    (cluster_tools.slack)."""
     return notices_tell(notice_channel(cfg.get("notify_medium", SLACK)))
+
+
+def answers_admins(cfg):
+    """Whether the bot is the administrators' alone (cluster_bot_serves admins): what one of
+    them asks is answered where they asked, in the form or the answer to the command, and
+    nobody gets a DM."""
+    return cfg.get("serves") == "admins"
 
 
 def messenger(cfg):
@@ -30,4 +39,4 @@ def messenger(cfg):
         places[cfg["notices"]["channel"]] = "announce"
     return Slack(cfg["bot_token"], dm_log=DmLog(log["channel"]) if log["channel"] else None,
                  counts=DmCounts(log["metrics"], "cluster-bot") if log.get("metrics") else None,
-                 places=places, tells=tells(cfg), admins=cfg.get("admin_mention", ""))  # fmt: skip
+                 places=places, tells=tells(cfg), answers=answers_admins(cfg), admins=cfg.get("admin_mention", ""))  # fmt: skip

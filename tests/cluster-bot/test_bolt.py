@@ -78,8 +78,15 @@ for name, body in requests.items():
     status[name] = app.dispatch(BoltRequest(body=body, mode="socket_mode")).status
     # Bolt runs a listener on a thread of its own once acknowledged.
     time.sleep(0.5)
+# The administrators' own bot: anybody else is answered before any listener runs.
+alone = bot.build({**cfg, "serves": "admins", "members": {"UBOSS": "boss"}, "admins": ["UBOSS"]},
+                  types.SimpleNamespace(features={}), dms=DMs())
+for who in ("UALICE", "UBOSS"):
+    status[f"alone {who}"] = alone.dispatch(
+        BoltRequest(body={**command("/example-cluster"), "user_id": who}, mode="socket_mode")).status
+    time.sleep(0.5)
 deadline = time.monotonic() + 10
-while len(answers) < 2 and time.monotonic() < deadline:
+while len(answers) < 4 and time.monotonic() < deadline:
     time.sleep(0.1)
 print(json.dumps({"status": status, "answers": answers}))
 """
@@ -100,10 +107,12 @@ class Bolt(unittest.TestCase):
             counts = Path(metrics).read_text() if os.path.exists(metrics) else ""
         self.assertEqual(seen["status"]["own command"], 200)
         self.assertEqual(seen["status"]["old command"], 200, "answered under the name Slack still has")
-        self.assertEqual(len(seen["answers"]), 2, "each command's help reached the person")
+        self.assertEqual(len(seen["answers"]), 4, "each command's answer reached the person")
+        self.assertIn("관리자만", seen["answers"].pop(2), "nobody but an administrator")
         self.assertTrue(
             all("/example-cluster" in a for a in seen["answers"]), "the help gives the bot's name"
         )
+        self.assertEqual((seen["status"]["alone UALICE"], seen["status"]["alone UBOSS"]), (200, 200))
         self.assertEqual(seen["status"]["old button"], 200, "every action acknowledged")
         for name in ("old form", "event"):
             self.assertEqual(seen["status"][name], 404, f"{name}: Bolt's answer for no listener")

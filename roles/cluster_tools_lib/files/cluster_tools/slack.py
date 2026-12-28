@@ -90,7 +90,9 @@ place is a channel and which mentions nobody: no person, no group, not everyone)
 asks. So a new tool that forgets the medium, and a method nobody has judged yet, are refused,
 never heard. One mention passes: the administrators' own group (ADMINS) in their own channel,
 or nobody would be called to what they must act on. What is sent to Slack past call() (the
-bot's answer to a command, to an address Slack gave it) asks permit() first.
+bot's answer to a command, to an address Slack gave it) asks permit() first. A client whose
+maker answers whoever asks (ANSWERS) may do that and no more (to_the_asker): it shows a form to,
+or answers, the one whose own command or button Slack is waiting on, and still sends no DM.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError,
 NoAnswer the Error of a call Slack gave no answer to (a timeout, a reset, HTTP 5xx).
@@ -285,6 +287,21 @@ def reaches_person(method, params, spared=frozenset()):
     return method not in REACHES_NOBODY
 
 
+def to_the_asker(method, params):
+    """Whether METHOD with PARAMS reaches only the one who asked just now: a form opened with the
+    trigger of their own command or button, or the open one written again by its ID; an answer
+    to the address that came with it (response_url), seen by them alone, which puts nothing
+    in the channel and replaces nothing there."""
+    if method == "views.open":
+        return bool(params.get("trigger_id")) and {"trigger_id", "view"}.issuperset(params)
+    if method == "views.update":
+        return bool(params.get("view_id")) and {"view_id", "view", "hash"}.issuperset(params)
+    if method == "response_url":
+        alone = params.get("response_type") in (None, "ephemeral")
+        return alone and not (params.get("replace_original") or params.get("delete_original"))
+    return False
+
+
 class NotDelivered(Error):
     """A DM that reached no one: the person is not linked to Slack (no member ID), or
     the run is a dry run (printed, never sent). Slack.dm raises it, the one place that
@@ -445,7 +462,7 @@ class DmCounts:
 class Slack:
     def __init__(
         self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None,
-        tells=False, ledger=None, admins="",
+        tells=False, ledger=None, admins="", answers=False,
     ):  # fmt: skip
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
         # Each person's actions, the ones dm() is told of (cluster_tools.actions.Ledger), or None.
@@ -453,6 +470,7 @@ class Slack:
         # Whether people are told (cluster_tools.notices: tells(medium)): where not, dm() logs
         # the notice and sends none, and call() refuses whatever would reach a person.
         self.tells = tells
+        self.answers = answers  # whether it answers whoever asks where nobody is told (to_the_asker)
         # The mention of the administrators' group (<!subteam^S...>), or "": the one that
         # reaches somebody where nobody is told, in the administrators' channel alone (PLACES).
         self.admins = admins
@@ -479,7 +497,11 @@ class Slack:
         """Error (code "tells_no_one") when this client tells nobody and METHOD with PARAMS may
         reach a person: the one check, asked by call() and by whatever sends to Slack past it."""
         params = params or {}
-        if self.tells or not reaches_person(method, params):
+        if (
+            self.tells
+            or not reaches_person(method, params)
+            or (self.answers and to_the_asker(method, params))
+        ):
             return
         called = mentioned({"text": self.admins}) if self.admins.startswith("<!subteam^") else frozenset()
         if (

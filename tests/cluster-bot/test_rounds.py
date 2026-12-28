@@ -433,7 +433,7 @@ class Units(unittest.TestCase):
 
     def site(self, name, **values):
         return render(
-            self.VARS[name], {**self.VARS, **SITE, **self.SITE, "cluster_bot_people": False, **values}
+            self.VARS[name], {**self.VARS, **SITE, **self.SITE, "cluster_bot_serves": "nobody", **values}
         )
 
     def on(self, **values):
@@ -457,10 +457,13 @@ class Units(unittest.TestCase):
         self.assertEqual(set(self.site("_cluster_bot_rounds_off")),
                          {"shared-data", "quota-increases", "docs-notices", "join-teams"} | own)  # fmt: skip
         taken = {"host": "h1", "members": {}, "hold_days": 7, "per_day": 5}
-        self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_people=True,
+        self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="people",
                                              cluster_account_requests=taken)))  # fmt: skip
-        self.assertEqual(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_people=True)),
+        self.assertEqual(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="people")),
                          {"account-notices", "account-requests"})  # fmt: skip
+        self.assertEqual(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="admins",
+                                             cluster_account_requests=taken)),
+                         {"reminders", "account-notices", "project-notices"}, "no DM of its own")  # fmt: skip
 
     def test_the_teams_a_new_person_picks_from(self):
         """The accounts without children, in the file's order, but those never offered; none
@@ -507,7 +510,7 @@ class Units(unittest.TestCase):
                 "quota": "host",
                 "accounts": "queue",
             }
-            self.assertEqual(set(keys), set(offers))
+            self.assertEqual({*keys, "serves"}, set(offers))
             made = [{part: ({key: of(v, part, key)} if key else of(v, part, None)) for part, key in keys.items()}
                     for v in (whole, offers)]  # fmt: skip
             self.assertEqual(*(commands.features(m) for m in made))
@@ -523,7 +526,7 @@ class Units(unittest.TestCase):
         with mock.patch.dict(self.VARS, cluster_bot_record_items=record):
             self.assertFalse(people & set(self.site("cluster_bot_record_items", **found)))
             self.assertLess(
-                people, set(self.site("cluster_bot_record_items", **found, cluster_bot_people=True))
+                people, set(self.site("cluster_bot_record_items", **found, cluster_bot_serves="people"))
             )
             gone = self.site("cluster_bot_record_items", **found, cluster_bot_state="absent")
             self.assertLess(people, set(gone), "a removal takes an earlier deploy's too")

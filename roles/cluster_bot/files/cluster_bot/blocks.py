@@ -27,6 +27,16 @@ def field(block_id, label, element, optional=False):
             "label": {"type": "plain_text", "text": label}, "element": {**element, "action_id": "v"}}  # fmt: skip
 
 
+def said(text):
+    """A form that only says TEXT: the answer to what was sent with it."""
+    return {
+        "type": "modal",
+        "title": {"type": "plain_text", "text": "신청 결과"},
+        "close": {"type": "plain_text", "text": "닫기"},
+        "blocks": [rich.section(text)],
+    }
+
+
 def held(user_mention, text, key):
     """The message to a person a request is held for (a project's owner, by DM)."""
     return [

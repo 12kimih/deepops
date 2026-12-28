@@ -5,13 +5,16 @@
     fail_msg: "cluster_bot_state must be present, absent or kept, not {{ cluster_bot_state }}."
     quiet: true
 
-- name: Check people's side is off where the cluster tells nobody
+- name: Check the bot serves people only where the cluster tells them
   ansible.builtin.assert:
-    that: not cluster_bot_people | bool or cluster_notify_medium == 'slack'
+    that:
+      - cluster_bot_serves in ['people', 'admins', 'nobody']
+      - cluster_bot_serves != 'people' or cluster_notify_medium == 'slack'
     fail_msg: >-
-      cluster_bot_people is on and the cluster tells nobody (cluster_notify_medium is
-      {{ cluster_notify_medium }}): every answer of the bot is a message to a person. Leave
-      cluster_bot_people unset or false; the bot keeps the channels all the same.
+      cluster_bot_serves is people, admins or nobody (it is {{ cluster_bot_serves }}), and
+      people only where the cluster tells them (cluster_notify_medium is
+      {{ cluster_notify_medium }}): the bot answers them by DM. admins answers the
+      administrators alone, without one.
     quiet: true
   when: cluster_bot_state == 'present'
 
