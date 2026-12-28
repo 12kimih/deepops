@@ -826,9 +826,25 @@ upstreams:
     pin: "roles/slurm/defaults/main.yml#slurm_build_images"
     scheme: distro
     version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
+    used_by: [roles/slurm/defaults/main.yml]
     release_notes: https://documentation.ubuntu.com/release-notes/
-    audit: pending
-    reason: "The containers the Slurm packages are built in, one per platform (ubuntu, and the Rocky project's rockylinux/rockylinux); their contents are not installed on hosts."
+    documents:
+      - {url: https://hub.docker.com/_/ubuntu, title: "ubuntu (maintainer, supported tags)", read: 2026-12-28}
+      - {url: https://hub.docker.com/r/rockylinux/rockylinux, title: "rockylinux/rockylinux (rolling builds, minor tags, package documentation)", read: 2026-12-28}
+    requirements:
+      - id: own-platform
+        text: 'Each platform''s packages are built in its own image: Canonical maintains ubuntu:24.04 and ubuntu:26.04, the Rocky project rockylinux/rockylinux:9 and :10, tagged "with the major version number only" and "updated monthly or as needed for emergency fixes". The digest holds one of them.'
+        source: https://hub.docker.com/r/rockylinux/rockylinux
+        code: ["roles/slurm/defaults/main.yml#slurm_build_images"]
+        verdict: conforms
+      - id: minor-images
+        text: 'Images of a minor release "DO NOT receive updates", and the page asks to update them. A site that holds its hosts to a minor names one on purpose: the build then links to what that minor has. It is run for a build and removed.'
+        source: https://hub.docker.com/r/rockylinux/rockylinux
+        code: ["roles/slurm/defaults/main.yml#slurm_build_image", "roles/slurm/tasks/packages-build-container.yml#Remove the build container"]
+        verdict: deviates
+        reason: >-
+          Updating the image would bring packages newer than the minor the hosts are held to,
+          which is what the site asks to avoid.
   - name: "MUNGE"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
