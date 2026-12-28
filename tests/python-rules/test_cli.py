@@ -6,6 +6,8 @@ upstream check for minutes, and a mistyped `--chek` ran a script's default actio
 for several rewrites files. The repository's own tools build their parser one way,
 scripts/deepops/cli.py, so each prints its docstring as its help. The validators
 (scripts/validation) run alone on cluster nodes and keep argparse of their own.
+A benchmark's measured programs (scripts/benchmark) are no commands: a batch job runs them
+inside an environment of its own (torch), which this one lacks.
 """
 
 import ast
@@ -35,7 +37,7 @@ def is_main(node):
 
 def scripts():
     """The tracked scripts/ programs (a module with a __main__ block), tests left out."""
-    for path in tracked("scripts/*.py", ":!**/tests/**"):
+    for path in tracked("scripts/*.py", ":!**/tests/**", ":!scripts/benchmark/**"):
         if any(is_main(node) for node in ast.parse(path.read_text(), str(path)).body):
             yield path
 

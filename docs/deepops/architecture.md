@@ -328,6 +328,7 @@ Various scripts used to setup environments and collect information.
 <!-- BEGIN GENERATED: tree:scripts -->
 ```text
 ├── scripts
+│   ├── benchmark
 │   ├── dashboards
 │   ├── deepops
 │   ├── docs
