@@ -226,9 +226,9 @@ upstreams:
       - id: memory-for-the-system
         text: '"Either MemSpecLimit should be set or RealMemory should be defined with less than the actual amount of memory for a node to ensure that all system/non-job processes will have sufficient memory at all times" (cgroup.conf(5), EXAMPLE). CoreSpecCount is worked out for every node; MemSpecLimit only where a site gives it, or people log in to the node, and RealMemory is the memory found, rounded down to a GiB.'
         source: https://slurm.schedmd.com/cgroup.conf.html
-        code: [roles/slurm/defaults/main.yml#slurm_node_policy_defaults, plugins/filter/slurm_conf.py#RealMemory]
-        verdict: open
-        finding: MemSpecLimit auto beside CoreSpecCount auto proposed, a new default that takes memory from jobs
+        code: [roles/slurm/defaults/main.yml#slurm_node_policy_defaults, plugins/filter/slurm_conf.py#RealMemory, roles/prometheus/files/rules/host.yml]
+        verdict: deviates
+        reason: No default is right. What a node holds outside its jobs depends on its GPUs, on a parallel filesystem's locked memory and on a root filesystem in memory, and a rule fitted to three kinds of node promised jobs more than two of them had left at their maximum (2026-12-28). A site gives the number it measures (docs/slurm-cluster/slurm-conf.md, Nodes), and HostMemoryOutsideJobsHigh says when a node outgrows it.
       - id: state-save-local
         text: StateSaveLocation on a low-latency local disk.
         source: https://slurm.schedmd.com/quickstart_admin.html

@@ -96,15 +96,31 @@ schedules its own GPUs keeps from its jobs what it keeps from its logins,
 nothing to set here: the cores of [Sizes](#sizes) and 32 GiB by default. Slurm confines slurmd
 alone to them; deepops' own services get the same cores and at most that memory as their
 one budget ([the services' budget](../deepops/service-budget.md)), and the other daemons
-(a filesystem's client among them) run where they need. Size the memory from what a node
-holds outside jobs: `host_evidence_memory_outside_jobs_bytes` (roles/host_evidence)
-measures it every minute, and `HostMemoryOutsideJobsHigh` fires when it reaches 90% of
-the reserve. Leave room for what grows; on a node whose root filesystem is memory the
-files written there count too, and on a GPU node the host memory its driver allocates for
-the jobs, where the driver does not charge it to the job's cgroup
-(`host:memory_uncounted_bytes` shows it; conformance/nvidia_driver.yml says from which
-branch the driver charges it). Every partition's default memory, `DefMemPerCPU: auto`,
-follows the reserve ([Partitions](#partitions)).
+(a filesystem's client among them) run where they need.
+
+`MemSpecLimit` has no default where nobody logs in: it is a number to measure, since what
+a node holds outside its jobs depends on what runs there:
+
+- the system and its services;
+- the GPU driver's own pages, and the host memory it allocates for the jobs where it does not
+  charge it to the job's cgroup (`host:memory_uncounted_bytes` shows both;
+  conformance/nvidia_driver.yml says from which branch it charges it);
+- the locked memory of a parallel filesystem's daemon (its page pool);
+- a root filesystem that is memory: the image, and every file written there since.
+
+`host_evidence_memory_outside_jobs_bytes` (roles/host_evidence) measures it every minute.
+Take its maximum over two weeks of ordinary use for each kind of node:
+
+```promql
+max by (host) (max_over_time(host_evidence_memory_outside_jobs_bytes[14d]))
+```
+
+Round it up so that the maximum stays below 90% of the number: there
+`HostMemoryOutsideJobsHigh` begins, after 30 minutes. One node far above the others of its
+kind holds something to find, not to reserve for. Where people log in too, the bound on
+their logins is the figure instead (`cluster_tools_system_reserve`, above). Every
+partition's default memory, `DefMemPerCPU: auto`, follows the reserve
+([Partitions](#partitions)).
 
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and
