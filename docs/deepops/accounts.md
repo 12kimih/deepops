@@ -256,10 +256,14 @@ takes moves once. The preview names what moves, and refuses a number another acc
 group or range holds. While it walks, nobody logs in (`/run/nologin`) and the people's
 processes are ended, all but the session that runs it, which ends after. On a Slurm
 controller slurmdbd and slurmctld restart then: they keep the numbers they first read, and
-would refuse the person's jobs. An apply cut short
-mid-walk leaves its record (`/var/lib/deepops/people-renumber/state.json`) and the next
-apply refuses to start: walking again would move some files twice. Then the people
-component finds every account as the roster has it.
+would refuse the person's jobs. Then the people component finds every account as the
+roster has it. An apply cut short mid-walk leaves its record
+(`/var/lib/deepops/people-renumber/state.json`) and the next apply refuses to start: walking
+again would move some files twice.
+
+`sacct -u <person>` shows only the jobs they ran since: slurmdbd keeps with each job the
+number it ran under, and no command changes it (sacctmgr(1) lists what `modify job` can).
+`sacct -a` shows the earlier ones too, under their name.
 
 To draft a migrating site's roster from its live accounts, save `getent passwd` and
 `getent group` from the host that holds them, then:
