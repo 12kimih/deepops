@@ -6,6 +6,8 @@
   become: true
   become_method: ansible.builtin.sudo
   tasks:
+    # Before Trident, whose node pods look for the tools when they start. The guide asks for a
+    # reboot after a first install, which a playbook on running nodes leaves to the site.
     - name: Install nfs utils (Ubuntu)
       repo_package:
         name: nfs-common

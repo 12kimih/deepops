@@ -10,6 +10,9 @@
 #trident_helm_release_name: trident-operator
 #trident_helm_chart: trident-operator
 #trident_helm_chart_version: 100.2610.2
+# Values of the chart over its defaults: {tridentSilenceAutosupport: true} stops the reports
+# Trident sends to NetApp.
+#trident_helm_values: {}
 
 # Namespace to install Trident in
 trident_namespace: deepops-trident

@@ -11,7 +11,19 @@
       chart: "{{ trident_helm_chart }}"
       repo: "{{ trident_helm_repo_url }}"
       version: "{{ trident_helm_chart_version }}"
-      helm_values: {}
+      # "The cluster must support privileged workloads": its node pods mount the volumes.
+      namespace_labels: {pod-security.kubernetes.io/enforce: privileged}
+      helm_values: "{{ trident_helm_values }}"
+  run_once: true
+
+# The chart brings the operator and a TridentOrchestrator, and Helm waits for the first
+# alone: the operator installs Trident itself and says so in the second's status.
+- name: Wait until the operator has installed Trident
+  ansible.builtin.command:
+    argv: ["{{ kubectl_bin }}", wait, tridentorchestrators.trident.netapp.io, trident,
+           "--for=jsonpath={.status.status}=Installed", "--timeout={{ helm_timeout }}"]
+  changed_when: false
+  when: not ansible_check_mode
   run_once: true
 
 # Resolved here, where this role's defaults are in scope: the download role templates
@@ -47,12 +59,24 @@
     src: backend.j2
     dest: "{{ deepops_dir }}/trident-installer/backend-{{ item.backendName }}.json"
     mode: "0600"
-  with_items: "{{ backends_to_create }}"
+  loop: "{{ backends_to_create }}"
   when: create_backends
   run_once: true
+  register: trident_backend_files
   no_log: "{{ trident_hide_backend_details | bool }}"
 
-- name: Create Trident backend(s)
+- name: List the backends Trident has
+  ansible.builtin.command:
+    argv: ["{{ deepops_dir }}/trident-installer/tridentctl", -n, "{{ trident_namespace }}", get, backend, -o, name]
+  register: trident_backends
+  changed_when: false
+  when: create_backends and not ansible_check_mode
+  run_once: true
+
+# "create backend" with the name of one Trident has updates that one. Asked on every run, as
+# one that failed before left its file behind; a change only where the backend is missing or
+# its file is new.
+- name: Create or update the Trident backends
   change_command:
     argv:
       - "{{ deepops_dir }}/trident-installer/tridentctl"
@@ -61,19 +85,9 @@
       - create
       - backend
       - -f
-      - "{{ deepops_dir }}/trident-installer/backend-{{ item.backendName }}.json"
-  with_items: "{{ backends_to_create }}"
-  retries: 10
-  delay: 30
-  register: result
-  # Stop retrying once created OR already present (a re-run hits the latter
-  # immediately instead of spinning ~5 min then failing the play).
-  until: >-
-    ansible_check_mode or (result.rc == 0 or 'already exists' in (result.stdout + result.stderr))
-  changed_when: >-
-    ansible_check_mode or ('already exists' not in (result.stdout + result.stderr))
-  failed_when: >-
-    not ansible_check_mode and ((result.rc != 0) and ('already exists' not in (result.stdout + result.stderr)))
+      - "{{ deepops_dir }}/trident-installer/backend-{{ item.item.backendName }}.json"
+  loop: "{{ trident_backend_files.results | default([]) }}"
+  changed_when: item is changed or item.item.backendName not in (trident_backends.stdout_lines | default([]))
   when: create_backends
   run_once: true
   no_log: "{{ trident_hide_backend_details | bool }}"

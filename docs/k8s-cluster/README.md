@@ -156,10 +156,12 @@ The Trident role is optional and community-supported in DeepOps. Use it only whe
    ansible-playbook -l k8s_cluster playbooks/k8s-cluster/netapp-trident.yml
    ```
 
+   The playbook installs the NFS client tools on the nodes. NetApp asks to reboot a node after they are first installed, "to prevent failure when attaching volumes to containers": do that before the first volume, one node at a time.
+
 3. Verify that Trident is running.
 
    ```bash
-   ./tridentctl -n trident version
+   ./tridentctl -n deepops-trident version   # trident_namespace
    ```
 
    Output of the above command should resemble the following:

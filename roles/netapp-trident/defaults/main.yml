@@ -15,8 +15,11 @@ trident_helm_release_name: trident-operator
 trident_helm_chart: trident-operator
 # upstream: helm https://netapp.github.io/trident-helm-chart trident-operator
 trident_helm_chart_version: "100.2610.2"
+# Values of the chart over its defaults. Trident reports to NetApp periodically (AutoSupport):
+# {tridentSilenceAutosupport: true} turns that off, tridentAutosupportProxy sends it by a proxy.
+trident_helm_values: {}
 
-# Namespace to install Trident in
+# Namespace to install Trident in. "This parameter cannot be updated after Trident is installed".
 trident_namespace: trident
 
 # Denotes whether or not to create new backends after deploying trident
