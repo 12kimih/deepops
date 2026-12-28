@@ -1,11 +1,24 @@
 ---
 # The feed alone: VictoriaLogs is a container, and Docker inside this one needs a
 # privilege it never gets (docs/deepops/testing.md). A stand-in answers in its place.
+# The host is the cluster's log server and its Grafana's by its groups, as a site says it: the
+# role's own settings compute the component map from them, over one given here.
 provisioner:
   inventory:
+    hosts:
+      all:
+        children:
+          slurm-cluster:
+            children:
+              slurm-master:
+                hosts:
+                  ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
+              slurm-metric:
+                hosts:
+                  ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
     group_vars:
       all:
         slurm_enable_log_search: true
+        slurm_enable_rsyslog_server: true
         log_search_password: molecule-only
         rsyslog_allowed_senders: [127.0.0.1]
-        deepops_components: {rsyslog_server: present, log_search: present, grafana: present}
