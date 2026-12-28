@@ -2,7 +2,8 @@
 # Are the hosts level? The running kernel, every package two or more of them have, the
 # loaded NVIDIA module and the kernel policy sysctls (roles/maintenance consistency.yml)
 # must agree, and no host may have a reboot pending or a module loaded at another
-# version than it has installed, and no two hosts may share /etc/machine-id (a cloned
+# version than it has installed, machines and GPUs of one model must hold the same settings
+# (threads per core, NUMA nodes, IOMMU, fan mode, ECC, power limit), and no two hosts may share /etc/machine-id (a cloned
 # image); fails listing each difference and the hosts on each side. Read-only.
 #
 #   ansible-playbook -K playbooks/utilities/fleet-consistency.yml

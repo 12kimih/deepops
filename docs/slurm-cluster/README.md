@@ -363,12 +363,14 @@ first registers (`slurm_new_nodes_drained`).
    versions the archive has now: `ansible <node> -b -m apt -a "upgrade=full update_cache=true"`.
 2. Deploy everything on the controller and the node: `scripts/deepops/deploy.py -l <controller>,<node>`.
 3. Set the firmware as on the other nodes of its model (threads per core, NUMA, sub-NUMA
-   clustering), then reboot: kernel parameters and the GPUs' ECC mode apply only then.
+   clustering), and its BMC with `playbooks/utilities/bmc.yml -e hostlist=<node>`, which no
+   deploy runs (`bmc_fan_mode`: a new board's quiet mode can leave its GPUs too hot). Then
+   reboot: kernel parameters and the GPUs' ECC mode apply only then.
    `playbooks/utilities/apt-upgrade.yml -e hostlist=<node> -e maintenance_force_reboot=true`
    does both and leaves a drained node drained.
 4. Deploy again until `scripts/deepops/deploy.py --list` names nothing for the node, and compare
-   it with one of its model: `slurmd -C`, `lscpu`, `/proc/cmdline`, `nvidia-smi -q`, and
-   `playbooks/utilities/fleet-consistency.yml`.
+   it with the others: `playbooks/utilities/fleet-consistency.yml` (packages, kernel, and the
+   firmware and GPU settings of its model), `slurmd -C`, `/proc/cmdline`.
 5. Open it to the testers alone. A drained node runs no job, in a reservation neither, so
    the reservation comes first:
 

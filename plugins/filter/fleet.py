@@ -4,6 +4,7 @@
     {{ states | fleet_drift }}      states: {host: {"kernel": str,
                                                     "packages": {name: version},
                                                     "sysctl": {name: value},
+                                                    "hardware": {"<model>: <setting>": value},
                                                     "nvidia_loaded": str,
                                                     "nvidia_on_disk": str,
                                                     "reboot_pending": str,
@@ -16,6 +17,10 @@ has them (the caller's: slurm_hosts_shown). A package
 counts only where it is installed on two or more hosts: a package only one host has
 (the controller's database) is a role difference, not drift.
 
+The settings of a machine's firmware and cards (roles/maintenance's hardware-settings.sh:
+threads per core, NUMA nodes, IOMMU, fan mode, the GPUs' ECC and power limit) are compared
+the same way, each between the hosts that have that model.
+
 Equal package versions do not mean equal running code: a host also drifts when it
 runs other than what it has installed, a pending reboot (reboot_pending: the
 packages that asked for it, or "yes") or an NVIDIA module loaded at another version or
@@ -27,6 +32,7 @@ One value must differ instead: /etc/machine-id. Hosts cloned from one image shar
 until it is regenerated, and systemd (journald, networkd's DHCP identity, D-Bus) then
 takes them for one machine.
 
+    {{ hardware-settings.sh's lines | fleet_hardware }}  -> {"<model>: <setting>": value}
     {{ ansible_facts.packages | fleet_package_versions }}  -> {name: version}
 
 package_facts gives an rpm package's version and release apart (and its epoch), a
@@ -51,6 +57,11 @@ def fleet_package_versions(packages):
     return out
 
 
+def fleet_hardware(lines):
+    """Lines "<model>: <setting><TAB><value>" -> {"<model>: <setting>": value}."""
+    return dict(line.split("\t", 1) for line in lines or [] if "\t" in line)
+
+
 def _spread(values):
     """{host: value} -> "v1 on h1,h2; v2 on h3", or None when all agree."""
     by_value = {}
@@ -73,15 +84,15 @@ def fleet_drift(states):
         spread = _spread({h: s.get("sysctl", {}).get(name, "unset") for h, s in states.items()})
         if spread:
             lines.append(f"sysctl {name}: {spread}")
-    installed = {}
-    for host, state in states.items():
-        for name, version in state.get("packages", {}).items():
-            installed.setdefault(name, {})[host] = version
-    for name in sorted(installed):
-        if len(installed[name]) > 1:
-            spread = _spread(installed[name])
+    for kind, label in (("hardware", "setting of"), ("packages", "package")):
+        held = {}
+        for host, state in states.items():
+            for name, value in state.get(kind, {}).items():
+                held.setdefault(name, {})[host] = value
+        for name in sorted(held):
+            spread = _spread(held[name])
             if spread:
-                lines.append(f"package {name}: {spread}")
+                lines.append(f"{label} {name}: {spread}")
     by_id = {}
     for host, state in states.items():
         if state.get("machine_id"):
@@ -107,4 +118,8 @@ def fleet_drift(states):
 
 class FilterModule:
     def filters(self):
-        return {"fleet_drift": fleet_drift, "fleet_package_versions": fleet_package_versions}
+        return {
+            "fleet_drift": fleet_drift,
+            "fleet_hardware": fleet_hardware,
+            "fleet_package_versions": fleet_package_versions,
+        }

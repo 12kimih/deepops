@@ -2,7 +2,9 @@
 
 import importlib.util
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
 from repo_scan import ansible_files, tracked  # noqa: E402
 
 # A role's name as roles/ spells them: fail2ban, nvidia-k8s-gpu-device-plugin.
@@ -20,8 +23,18 @@ fleet = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fleet)
 
 
-def state(kernel="6.8.0-149", packages=None, sysctl=None, loaded="", on_disk="", reboot="", machine_id=""):
+def state(
+    kernel="6.8.0-149",
+    packages=None,
+    sysctl=None,
+    loaded="",
+    on_disk="",
+    reboot="",
+    machine_id="",
+    hardware=None,
+):
     return {
+        "hardware": hardware or {},
         "kernel": kernel,
         "packages": packages or {},
         "sysctl": sysctl or {},
@@ -105,6 +118,47 @@ class FleetDrift(unittest.TestCase):
         )
         self.assertEqual(len(drift), 1)
         self.assertTrue(drift[0].startswith("machine-id shared by a,b:"), drift)
+
+    def test_a_model_s_settings_are_compared_between_its_machines_alone(self):
+        """A new node had its fans on another mode than its twins, and no NUMA nodes
+        (2026-12-28): nothing on its disks says so."""
+        read = fleet.fleet_hardware(["M1: fan mode\tfull", "M1: NUMA nodes\t2", "a warning"])
+        self.assertEqual(read, {"M1: fan mode": "full", "M1: NUMA nodes": "2"})
+        drift = fleet.fleet_drift(
+            {
+                "a": state(hardware=read),
+                "b": state(hardware={**read, "M1: fan mode": "unread, no ipmitool"}),
+                "c": state(hardware={"M2: fan mode": "optimal"}),
+            }
+        )
+        self.assertEqual(drift, ["setting of M1: fan mode: full on a; unread, no ipmitool on b"])
+
+    def test_the_script_s_lines_are_what_the_filter_reads(self):
+        """With stand-ins for what asks a machine: a check never does (tests/lib/host_guard.py)."""
+        cards = "GPU X, Disabled, Enabled, 450.00 W, Enabled\\nGPU X, Disabled, Enabled, 300.00 W, Enabled\\n"
+        answers = {"ipmitool": " 01\\n", "lspci": "ACSCtl: SrcValid-\\n", "nvidia-smi": cards}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, answer in answers.items():
+                program = Path(directory) / name
+                program.write_text(f"#!/bin/sh\nprintf '{answer}'\n")
+                program.chmod(0o755)
+            done = subprocess.run(
+                ["sh", str(ROOT / "roles/maintenance/files/hardware-settings.sh")],
+                env={"PATH": f"{directory}:/usr/bin:/bin"},
+                capture_output=True, text=True, timeout=bounds.CHILD, check=True,
+            )  # fmt: skip
+        read = fleet.fleet_hardware(done.stdout.splitlines())
+        self.assertEqual(len(read), len(done.stdout.splitlines()), done.stdout)
+        self.assertEqual(
+            {k: v for k, v in read.items() if k.startswith("GPU X")},
+            {
+                "GPU X: ECC": "Disabled",
+                "GPU X: ECC after a reboot": "Enabled",
+                "GPU X: persistence": "Enabled",
+                "GPU X: power limit": "300.00 W,450.00 W",
+            },
+        )
+        self.assertLessEqual({v for k, v in read.items() if k.endswith(": fan mode")}, {"full"})
 
 
 class SysctlOwners(unittest.TestCase):
