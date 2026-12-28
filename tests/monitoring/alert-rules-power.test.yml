@@ -1,0 +1,41 @@
+---
+# host:wall_power_watts as the energy ledger reads it (cluster_tools.energy_ledger WALL, once
+# a minute), for a BMC scraped every 15 s and one scraped once a minute (prometheus_exporters):
+# the rule is evaluated every 15 s and holds the last reading, so the ledger averages what
+# was read however often that was.
+rule_files:
+  - ../../roles/prometheus/files/rules/power.yml
+evaluation_interval: 15s
+
+tests:
+  # A load that swings every 165 s between 2000 and 800 W: 75 s high, 90 s low. In 11 minutes
+  # both see each part of it as often: 1345.45 W on average, 888 kJ.
+  - name: the energy is the same at one reading a minute as at four
+    interval: 15s
+    input_series:
+      - series: 'ipmi_dcmi_power_consumption_watts{host="often", instance="often:9290"}'
+        values: '2000x4 800x5 2000x4 800x5 2000x4 800x5 2000x4 800x5 2000x4 800x5'
+      - series: 'ipmi_dcmi_power_consumption_watts{host="minute", instance="minute:9290"}'
+        values: '2000 _x3 2000 _x3 800 _x3 2000 _x3 800 _x3 800 _x3 2000 _x3 800 _x3 800 _x3 2000 _x3 800 _x3 2000 _x3 2000 _x3 800 _x3'
+      # Its scrape at 5 min failed: 45 s without a reading, and each of the ledger's minutes
+      # still has one.
+      - series: 'ipmi_dcmi_power_consumption_watts{host="missed", instance="missed:9290"}'
+        values: '1000 _x3 1000 _x3 1000 _x3 1000 _x3 1000 _x3 stale _x3 1000 _x3 1000 _x3 1000 _x3 1000 _x3 1000 _x3 1000 _x3 1000 _x3'
+    promql_expr_test:
+      - expr: 60 * sum by (host) (sum_over_time((avg_over_time(host:wall_power_watts{host!="missed"}[1m]))[11m:1m]))
+        eval_time: 12m
+        exp_samples:
+          - labels: '{host="often"}'
+            value: 888000
+          - labels: '{host="minute"}'
+            value: 888000
+      - expr: 60 * sum_over_time((avg_over_time(host:wall_power_watts{host="missed"}[1m]))[11m:1m])
+        eval_time: 12m
+        exp_samples:
+          - labels: '{host="missed", source="dcmi"}'
+            value: 660000
+      # A reading a minute old counts, one from before the last scrape does not linger: where
+      # the exporter fails the host has no power until it is back.
+      - expr: host:wall_power_watts{host="missed"}
+        eval_time: 5m30s
+        exp_samples: []

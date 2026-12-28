@@ -24,11 +24,11 @@ TEMPLATE = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
 LONE = {"alertmanager_clustered": False, "_prometheus_alertmanagers": ["localhost:9093"]}
 
 
-def scrape_job():
+def scrape_job(name="cluster", **values):
     values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), **LONE, "ansible_managed": "",
-              "inventory_hostname": "m", "prometheus_slurmctld_targets": []}  # fmt: skip
+              "inventory_hostname": "m", "prometheus_slurmctld_targets": [], "_prometheus_secrets_subdir": "secrets", **values}  # fmt: skip
     cfg = yaml.safe_load(render(TEMPLATE, values))
-    return next(job for job in cfg["scrape_configs"] if job["job_name"] == "cluster")
+    return next(job for job in cfg["scrape_configs"] if job["job_name"] == name)
 
 
 def relabel(rules, labels):
@@ -46,6 +46,20 @@ def relabel(rules, labels):
         if action == "replace" and match:
             labels[rule["target_label"]] = match.expand(rule.get("replacement", "$1").replace("$", "\\"))
     return labels
+
+
+class Intervals(unittest.TestCase):
+    def test_the_ipmi_exporter_has_a_minute_with_a_password_or_without(self):
+        """Its tools run one after another: a scrape of 10 s and more was cut off (2026-12-28)."""
+        for password in ("secret", ""):
+            with self.subTest(password=bool(password)):
+                job = scrape_job("ipmi-exporter", ipmi_exporter_web_password=password)
+                self.assertEqual((job["scrape_interval"], job["scrape_timeout"]), ("1m", "30s"))
+                self.assertEqual("basic_auth" in job, bool(password))
+                shared = scrape_job(ipmi_exporter_web_password=password)
+                self.assertNotIn("scrape_interval", shared, "every other exporter's stays")
+                dropped = [r["regex"] for r in shared["relabel_configs"] if r.get("action") == "drop"]
+                self.assertIn("ipmi-exporter", dropped, "and it is scraped once")
 
 
 class Mountstats(unittest.TestCase):
@@ -115,9 +129,6 @@ class Passwords(unittest.TestCase):
     def test_open_endpoints_have_no_credentials(self):
         cfg = self.config()
         self.assertNotIn("basic_auth", str(cfg))
-        self.assertEqual(
-            [j["job_name"] for j in cfg["scrape_configs"] if j["job_name"] == "ipmi-exporter"], []
-        )
 
     def test_each_password_goes_only_where_it_is_asked(self):
         cfg = self.config(am="a", ipmi="i")

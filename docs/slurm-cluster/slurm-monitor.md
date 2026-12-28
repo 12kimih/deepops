@@ -40,7 +40,8 @@ every name the Slurm dashboard reads against the pinned release's
 `ipmi-exporter` reads the BMC in-band (hosts with `/dev/ipmi0`) and provides whole-system power draw
 (`ipmi_dcmi_power_consumption_watts`), PSU, fan and temperature sensors. The GPU dashboard
 falls back to it when a node has no ACPI power meter (`node_hwmon_power_average_watt`).
-Install it on its own with `playbooks/slurm-cluster/prometheus-ipmi-exporter.yml`.
+It is asked once a minute, with 30 s to answer, as its guide's example has it: a slow BMC takes
+10 s and more. Install it on its own with `playbooks/slurm-cluster/prometheus-ipmi-exporter.yml`.
 
 A host's whole wall power is one series for every host, `host:wall_power_watts{host,
 source}` (`roles/prometheus/files/rules/power.yml`): the ACPI power meter where the host

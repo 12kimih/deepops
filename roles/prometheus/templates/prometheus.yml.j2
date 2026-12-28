@@ -90,13 +90,19 @@ scrape_configs:
         regex: '(.+):\d+'
         target_label: host
 {% endfor %}
-{% for exporter in prometheus_exporters if exporter.password | default('') %}
-  # {{ exporter.module }} asks for a password (roles/prometheus_paths): a job of its own,
-  # so no other exporter is ever sent it.
+{% for exporter in prometheus_exporters if exporter.password | default('') or exporter.scrape_interval | default('') %}
+  # {{ exporter.module }}: a job of its own for its interval or its password, which no other
+  # exporter is ever sent (roles/prometheus_paths prometheus_exporters).
   - job_name: {{ exporter.module }}
+{% if exporter.scrape_interval | default('') %}
+    scrape_interval: {{ exporter.scrape_interval }}
+    scrape_timeout: {{ exporter.scrape_timeout }}
+{% endif %}
+{% if exporter.password | default('') %}
     basic_auth:
       username: {{ monitoring_web_user }}
       password_file: /etc/prometheus/{{ _prometheus_secrets_subdir }}/{{ exporter.module }}
+{% endif %}
     file_sd_configs:
       - files:
           - {{ prometheus_cfg_endpoint_dir }}/*.yml
@@ -113,7 +119,7 @@ scrape_configs:
       - files:
           - {{ prometheus_cfg_endpoint_dir }}/*.yml
     relabel_configs:
-{% for exporter in prometheus_exporters if exporter.password | default('') %}
+{% for exporter in prometheus_exporters if exporter.password | default('') or exporter.scrape_interval | default('') %}
       - source_labels: [module]
         regex: '{{ exporter.module }}'
         action: drop

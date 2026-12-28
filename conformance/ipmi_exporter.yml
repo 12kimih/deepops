@@ -41,10 +41,9 @@ upstreams:
         expect: {ipmi_exporter_collector_timeout: 60s}
         verdict: conforms
       - id: scrape-interval
-        text: '"Collectors run serially, so a scrape can take up to collector_timeout x number-of-collectors - keep the Prometheus scrape_interval above that product to avoid overlapping scrapes"; its example has scrape_interval 1m and scrape_timeout 30s. The job has the interval of every exporter, 15s.'
+        text: '"Collectors run serially, so a scrape can take up to collector_timeout x number-of-collectors - keep the Prometheus scrape_interval above that product to avoid overlapping scrapes"; its example has scrape_interval 1m and scrape_timeout 30s. The job has that interval and timeout. The product with collector_timeout (60s, five tools) is longer, as a first sweep of a slow BMC is: what overlaps then is bounded, not excluded.'
         source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/docs/configuration.md
-        code: [roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval]
-        verdict: open
-        finding: 'An interval of its own for the ipmi job proposed (1m, timeout 30s, as upstream''s example): it changes how often power and sensors are read on running clusters'
+        code: [roles/prometheus_paths/defaults/main.yml#prometheus_exporters, roles/prometheus/templates/prometheus.yml.j2#exporter.scrape_interval]
+        verdict: conforms
     own_settings:
       ipmi_exporter_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

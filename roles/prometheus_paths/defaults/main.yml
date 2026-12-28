@@ -101,10 +101,14 @@ ipmi_exporter_port: 9290
 dcgm_exporter_port: 9400
 # Every exporter Prometheus scrapes: its component (roles/deploy_defaults/vars/main.yml
 # says on which hosts it is present), the port, the module label alerts name it by and,
-# where it asks for one, the password Prometheus signs in with (monitoring_web_user).
+# where it asks for one, the password Prometheus signs in with (monitoring_web_user);
+# scrape_interval and scrape_timeout where prometheus_cfg_scrape_interval is not its own.
+# The IPMI exporter runs its FreeIPMI tools one after another for each scrape, 10 s and more on
+# a slow BMC: at 15 s, and Prometheus' timeout of 10, such a scrape was cut off. A minute
+# and 30 s are what its guide's example has (docs/slurm-cluster/slurm-monitor.md).
 prometheus_exporters:
   - {component: node_exporter, port: "{{ node_exporter_port }}", module: node-exporter}
-  - {component: ipmi_exporter, port: "{{ ipmi_exporter_port }}", module: ipmi-exporter, password: "{{ ipmi_exporter_web_password }}"}
+  - {component: ipmi_exporter, port: "{{ ipmi_exporter_port }}", module: ipmi-exporter, password: "{{ ipmi_exporter_web_password }}", scrape_interval: 1m, scrape_timeout: 30s}
   - {component: dcgm_exporter, port: "{{ dcgm_exporter_port }}", module: dcgm-exporter}
 # Where node_exporter's container sees the host's root: its mount table shows every
 # host mount under it (mountstats' mountpoint label), which the scrape strips again.
