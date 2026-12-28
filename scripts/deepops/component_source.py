@@ -107,13 +107,11 @@ RECORDS = 3
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
 # What a deploy only asks before it changes a host: it stops the deploy or lets it go on and
-# leaves nothing behind, so a change of it puts no component behind; nor does one of a
-# command a message only names. With them goes what they import, this file among it: each
-# fix to it had 63 components deployed again.
+# leaves nothing behind, so a change of it puts no component behind. With them goes what they
+# import, this file among it: each fix to it had 63 components deployed again.
 CHECKS = (
     "plugins/action/check_platform.py",
     "scripts/deepops/tool_modules.py",
-    "scripts/deepops/vault_set.py",
 )
 # Where the collections (and Galaxy roles) are pinned.
 REQUIREMENTS = "roles/requirements.yml"
@@ -664,7 +662,12 @@ class Closure:
                     add(f"{ACTIONS}/{name}.py", source_meaning.ALL)
         if rel.endswith((".yml", ".yaml", ".j2")):
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", "{#")))
-            lands = {p for p in REPO_PATH.findall(code) if not p.startswith("plugins/callback/")}
+            # A tool of the controller's that a task runs or a value reads is named from somewhere
+            # (role_path ~ '/../../scripts/...'); a bare one is a command a message tells a person.
+            lands = {
+                p for p in REPO_PATH.findall(code)
+                if not p.startswith("plugins/callback/") and (not p.startswith(CONTROLLERS) or f"/{p}" in code)
+            }  # fmt: skip
             for directory in REPO_DIRECTORY.findall(code):
                 lands |= {p for p in self.blobs if p.startswith(f"{directory}/")}
             # Another role's files taken by a glob (roles/x/files/y/*.py: a program that is

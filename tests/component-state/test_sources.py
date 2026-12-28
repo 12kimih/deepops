@@ -148,6 +148,17 @@ class Sources(unittest.TestCase):
         for name in ("tasks/packages.yml", "tasks/controller.yml", "templates/etc/slurm/slurmdbd.conf"):
             self.assertNotIn(f"roles/slurm/{name}", files)
 
+    def test_a_command_a_message_tells_a_person_is_no_code_of_the_component(self):
+        """The package's refusal says to run deploy.py, and the bot shows the requests' command:
+        each fix of those and of all they import deployed both again on every host."""
+        for name in ("cluster_tools_lib", "cluster_bot"):
+            files = {line.split()[0] for line in self.closure.code(name, name)[1]}
+            tools = {f for f in files if f.startswith(cs.CONTROLLERS)}
+            self.assertEqual(tools, set(), name)
+        # Prometheus' play writes what each host should have, which such a tool works out.
+        files = {line.split()[0] for line in self.closure.code("prometheus", "prometheus")[1]}
+        self.assertIn("scripts/deepops/component_expected.py", files)
+
     def test_what_a_play_hands_a_role_counts(self):
         """Grafana's key was one more secret in prometheus_paths' list, which the play hands
         site_secrets: the deploy that wanted the key had nothing behind that makes it."""
