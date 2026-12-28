@@ -12,7 +12,7 @@ upstreams:
     upstream: 'git https://github.com/linux-rdma/rdma-core v(\d+)\.(\d+)'
     release_notes: https://github.com/linux-rdma/rdma-core/releases
     documents:
-      - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md, title: "rdma-core: Kernel Module Loading (v57.0, Rocky Linux 9.7's)", read: 2026-12-12}
+      - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md, title: "rdma-core: Kernel Module Loading (v57.0, Rocky Linux 9.7's; read whole)", read: 2026-12-28}
       - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/kernel-boot/modules/infiniband.conf, title: "rdma-core: the modules loaded for an InfiniBand device (v57.0)", read: 2026-12-12}
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_infiniband_and_rdma_networks/index, title: "RHEL 9: Configuring InfiniBand and RDMA networks", refused: 2026-12-28}
       - {url: https://github.com/openucx/ucx/blob/v1.18.1/ucx.spec.in, title: "UCX v1.18.1 (Rocky Linux 9.7's): its packages", read: 2026-12-13}

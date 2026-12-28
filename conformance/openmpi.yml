@@ -13,13 +13,13 @@ upstreams:
     roles: [openmpi]
     release_notes: https://github.com/open-mpi/ompi/blob/v5.0.x/NEWS
     documents:
-      - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: Launching with Slurm (v5.0.11), read: 2026-12-26}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: "Launching with Slurm (v5.0.11; read whole)", read: 2026-12-28}
       - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.11), read: 2026-12-26}
-      - {url: https://docs.open-mpi.org/en/v5.0.x/tuning-apps/networking/ib-and-roce.html, title: InfiniBand / RoCE support (v5.0.x), read: 2026-12-14}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/tuning-apps/networking/ib-and-roce.html, title: "InfiniBand / RoCE support (v5.0.11; read whole)", read: 2026-12-28}
       - {url: https://docs.open-mpi.org/en/v5.0.x/tuning-apps/networking/tcp.html, title: TCP (v5.0.x), read: 2026-12-28}
-      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/required-support-libraries.html, title: Required support libraries (v5.0.11), read: 2026-12-26}
-      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/required-support-libraries.html, title: "configure options: required support libraries (v5.0.11)", read: 2026-12-26}
-      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/runtime.html, title: "configure options: run-time systems (v5.0.11)", read: 2026-12-26}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/required-support-libraries.html, title: "Required support libraries (v5.0.11; read whole)", read: 2026-12-28}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/required-support-libraries.html, title: "configure options: required support libraries (v5.0.11; read whole)", read: 2026-12-28}
+      - {url: https://docs.open-mpi.org/en/v5.0.x/installing-open-mpi/configure-cli-options/runtime.html, title: "configure options: run-time systems (v5.0.11; read whole)", read: 2026-12-28}
       - {url: https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2, title: "Release tarball 5.0.11 (VERSION, 3rd-party/prrte)", read: 2026-12-26}
     requirements:
       - id: external-pmix

@@ -15,7 +15,7 @@ upstreams:
     upstream: 'git https://github.com/containers/podman v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
     documents:
-      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md, title: Basic setup and use of Podman in a rootless environment, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/troubleshooting.md, title: Troubleshooting, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md, title: Release notes, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/install.md, title: Installation, read: 2026-12-06}
@@ -125,7 +125,7 @@ upstreams:
     release_notes: https://raw.githubusercontent.com/containers/podman/v5.7.0/RELEASE_NOTES.md
     documents:
       - {url: https://podman.io/docs/installation, title: "Podman Installation Instructions (Ubuntu: apt-get -y install podman)", read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/containers/podman/v5.7.0/docs/tutorials/rootless_tutorial.md, title: Basic setup and use of Podman in a rootless environment (v5.7.0), read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/containers/podman/v5.7.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.7.0; read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/podman/v5.7.0/RELEASE_NOTES.md, title: Release notes (4.9.3 to 5.7.0), read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/containers/container-libs/common/v0.66.0/common/docs/containers.conf.5.md, title: "containers.conf(5) (common v0.66.0, podman 5.7.0's)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/containers/container-libs/storage/v1.61.0/storage/docs/containers-storage.conf.5.md, title: "containers-storage.conf(5) (storage v1.61.0, podman 5.7.0's)", read: 2026-12-26}
@@ -204,13 +204,13 @@ upstreams:
     upstream: 'git https://github.com/containers/podman v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://raw.githubusercontent.com/containers/podman/v5.6.0/RELEASE_NOTES.md
     documents:
-      - {url: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.6.0, Rocky Linux 9.7)", read: 2026-12-12}
-      - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v6.1.4, Rocky Linux 10.3)", read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.6.0, Rocky Linux 9.7; read whole)", read: 2026-12-28}
+      - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v6.1.4, Rocky Linux 10.3; read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/common/v0.64.1/docs/containers.conf.5.md, title: "containers.conf(5) (containers/common v0.64.1, podman 5.6.0's)", read: 2026-12-12}
       - {url: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md, title: "containers-storage.conf(5) (containers/storage v1.59.1, podman 5.6.0's)", read: 2026-12-12}
       - {url: https://raw.githubusercontent.com/containers/storage/v1.59.1/types/utils.go, title: containers/storage types/utils.go (v1.59.1), read: 2026-12-12}
       - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/RELEASE_NOTES.md, title: "Release notes (v6.0.0, Breaking Changes: the configuration files' loading rewritten)", read: 2026-12-26}
-      - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/contrib/design-docs/config-file-parsing.md, title: "Config file parsing (v6.1.4: which file is read, the drop-in directories, their order)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/contrib/design-docs/config-file-parsing.md, title: "Config file parsing (v6.1.4: which file is read, the drop-in directories, their order; read whole)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/containers/container-libs/storage/v1.64.2/storage/docs/containers-storage.conf.5.md, title: "containers-storage.conf(5) (storage v1.64.2, podman 6.1.4's)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/containers/container-libs/storage/v1.64.2/storage/types/options.go, title: "storage types/options.go (v1.64.2, LoadStoreOptions)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/containers/container-libs/common/v0.69.2/common/docs/containers.conf.5.md, title: "containers.conf(5) (common v0.69.2, podman 6.1.4's)", read: 2026-12-26}
