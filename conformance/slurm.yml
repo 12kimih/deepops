@@ -284,9 +284,7 @@ upstreams:
         text: '"Starting in 20.11, the recommended way to get an interactive shell prompt is to configure use_interactive_step in slurm.conf". Without it salloc without a command opens its shell on the host it was typed on, a login node, beside the allocation; srun --pty, which the page advises against, "consumes all resources in the job".'
         source: https://slurm.schedmd.com/faq.html
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
-        verdict: open
-        finding: LaunchParameters=use_interactive_step proposed, a new default that changes where salloc's shell runs
-        looked: 2026-12-28
+        verdict: conforms
       - id: mig-and-hwloc
         text: 'With PMIx "hwloc defaults to querying the OpenCL devices, which creates handles on /dev/nvidia* files. These handles are kept by slurmstepd", so that nvidia-smi mig inside a job says "In use by another client"; HWLOC_COMPONENTS=-opencl for slurmd keeps hwloc from it.'
         source: https://slurm.schedmd.com/troubleshoot.html

@@ -371,6 +371,11 @@ slurm_conf_defaults:
   # partition does not take) is refused as it is submitted, not left pending with a reason
   # its owner has to look for (slurm.conf(5), EnforcePartLimits=NO, Slurm's default).
   EnforcePartLimits: ANY
+  # salloc without a command opens its shell on the first allocated node, in a step that
+  # takes none of the job's resources, so that srun works in it (slurm.conf(5),
+  # InteractiveStepOptions). Without it the shell is on the login host salloc was typed on,
+  # and what is started there without srun runs beside the job.
+  LaunchParameters: [use_interactive_step]
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
   PropagateResourceLimitsExcept: MEMLOCK
