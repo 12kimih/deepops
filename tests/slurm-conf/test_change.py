@@ -131,6 +131,24 @@ class Undeclared(unittest.TestCase):
         declared = diff("PropagateResourceLimits=NONE\n", "PropagateResourceLimitsExcept=MEMLOCK\n")
         self.assertEqual(se.undeclared(snapshot(), after, declared), [])
 
+    def test_a_default_computed_from_another_setting_follows_it(self):
+        """MaxDBDMsgs is MaxJobCount * 2 + nodes * 4: the ninth node moved it, and a good
+        change was put back (2026-12-28)."""
+        nodes = "NodeName=n1 CPUs=4\n"
+        for key, conf_old, conf_new in (
+            ("MaxDBDMsgs", nodes, nodes + "NodeName=n2 CPUs=4\n"),
+            ("MaxDBDMsgs", "MaxJobCount=10000\n", "MaxJobCount=20000\n"),
+            ("PrologTimeout", "", "PrologEpilogTimeout=60\n"),
+            ("EpilogTimeout", "", "PrologEpilogTimeout=60\n"),
+            ("TrackWCKey", "", "AccountingStorageEnforce=wckeys\n"),
+            ("UnkillableStepTimeout", "MessageTimeout=10\n", "MessageTimeout=30\n"),
+        ):
+            old = snapshot(SHOW + f"{key:<23} = 20032\n")
+            new = snapshot(SHOW + f"{key:<23} = 20036\n")
+            with self.subTest(key, new=conf_new):
+                self.assertEqual(len(se.undeclared(old, new, [])), 1)
+                self.assertEqual(se.undeclared(old, new, diff(conf_old, conf_new)), [])
+
     def test_the_job_completion_file_follows_its_plugin(self):
         before = snapshot(SHOW + "JobCompLoc = /var/log/slurm_jobcomp.log\nJobCompType = jobcomp/filetxt\n")
         after = snapshot(SHOW + "JobCompLoc = (null)\nJobCompType = (null)\n")
