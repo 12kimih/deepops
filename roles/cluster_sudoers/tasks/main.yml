@@ -311,7 +311,8 @@
   failed_when: false  # no record yet on a host no component has run on
 
 # Unmanaged = present, not ours, not explicitly kept, owned by no package and recorded
-# by no component.
+# by no component. Outgrown = this role's own by the record, and no longer a name it
+# writes (cluster_sudoers_file changed): it goes whether or not the site prunes.
 # `inert` are the ones sudo SKIPS -- it ignores any name containing a dot or ending
 # in '~' -- so they grant nothing.
 - name: Classify the sudoers drop-ins
@@ -321,17 +322,27 @@
       {{ cluster_sudoers_unmanaged_names | select('search', '[.]|~$') | list }}
     cluster_sudoers_active: >-
       {{ cluster_sudoers_unmanaged_names | reject('search', '[.]|~$') | list }}
+    cluster_sudoers_outgrown: "{{ cluster_sudoers_outgrown_names }}"
   vars:
     cluster_sudoers_unmanaged_names: >-
       {{ cluster_sudoers_dropins.stdout_lines | select('match', '^no ')
          | map('regex_replace', '^no ', '') | list
-         | difference([cluster_sudoers_file, _cluster_sudoers_unattended_file | basename,
-                       _cluster_sudoers_mail_file | basename, _cluster_sudoers_path_file | basename])
+         | difference(cluster_sudoers_own)
          | difference(cluster_sudoers_keep)
          | difference(cluster_sudoers_recorded) | sort }}
+    cluster_sudoers_own: >-
+      {{ [cluster_sudoers_file, _cluster_sudoers_unattended_file | basename,
+          _cluster_sudoers_mail_file | basename, _cluster_sudoers_path_file | basename] }}
+    cluster_sudoers_recorded_owners: >-
+      {{ (cluster_sudoers_records.content | default('e30=') | b64decode | from_json).get('items', {})
+         | dict2items | selectattr('key', 'match', '^file:/etc/sudoers[.]d/[^/]+$') | list }}
     cluster_sudoers_recorded: >-
-      {{ ((cluster_sudoers_records.content | default('e30=') | b64decode | from_json).get('items', {})).keys()
-         | select('match', '^file:/etc/sudoers[.]d/[^/]+$') | map('regex_replace', '^file:/etc/sudoers[.]d/', '') | list }}
+      {{ cluster_sudoers_recorded_owners | map(attribute='key') | map('regex_replace', '^file:/etc/sudoers[.]d/', '') | list }}
+    cluster_sudoers_outgrown_names: >-
+      {{ cluster_sudoers_recorded_owners | selectattr('value', 'eq', ['cluster_sudoers']) | map(attribute='key')
+         | map('regex_replace', '^file:/etc/sudoers[.]d/', '') | list
+         | intersect(cluster_sudoers_dropins.stdout_lines | select('match', '^no ') | map('regex_replace', '^no ', '') | list)
+         | difference(cluster_sudoers_own) | difference(cluster_sudoers_keep) | sort }}
 
 # Reported on every run, whether or not pruning is on.
 - name: Report unmanaged sudoers drop-ins that actually grant sudo
@@ -408,11 +419,12 @@
           root as. Grant the login another way (cluster_sudoers_nopasswd_logins) first.
       when: cluster_sudoers_prune_now | length < cluster_sudoers_unmanaged | length
 
-- name: Remove unmanaged sudoers drop-ins
+- name: Remove the drop-ins that go
   ansible.builtin.include_tasks: prune.yml
-  when:
-    - cluster_sudoers_prune | bool
-    - cluster_sudoers_prune_now | default([]) | length > 0
+  vars:
+    cluster_sudoers_going: >-
+      {{ cluster_sudoers_outgrown + (cluster_sudoers_prune_now | default([]) if cluster_sudoers_prune | bool else []) }}
+  when: cluster_sudoers_going | length > 0
 
 # Catch a broken /etc/sudoers, or a drop-in this role does not own, before the play
 # ends. Only a parse error is fatal: visudo also exits non-zero for a drop-in whose

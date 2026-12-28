@@ -13,7 +13,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import role_tasks  # noqa: E402
+import in_tree  # noqa: E402
 from ansible_yaml import load  # noqa: E402
+
+sudoers = in_tree.load("plugins/filter/sudoers.py")
 
 TASKS = "roles/cluster_sudoers/tasks/main.yml"
 
@@ -43,6 +46,15 @@ class Passwordless(unittest.TestCase):
         self.assertGreater(own, defaults["cluster_sudoers_file"])
         self.assertNotIn(".", own)
 
+    def test_the_rule_that_asks_comes_before_every_grant_that_does_not(self):
+        """2026-12-28: a new host's run came in by a grant named 90-bootstrap; the
+        netgroup's rule, read after it, asked for a password, and the next task had none."""
+        rule = load("roles/cluster_sudoers/defaults/main.yml")["cluster_sudoers_file"]
+        for login in ("alice", "Bob", "user", "0day", "first.last", "_svc"):
+            self.assertLess(rule, sudoers.sudoers_dropin_name(login), login)
+        for name in ("90-cloud-init-users", "90-bootstrap"):
+            self.assertLess(rule, name)
+
 
 class LocalGroupsAlone(unittest.TestCase):
     def test_nothing_ends_the_role_early(self):
@@ -50,14 +62,14 @@ class LocalGroupsAlone(unittest.TestCase):
 
     def test_the_roles_own_files_are_not_unmanaged(self):
         variables = {
-            "cluster_sudoers_file": "cluster-admins",
+            "cluster_sudoers_file": "00-cluster-admins",
             "_cluster_sudoers_unattended_file": "/etc/sudoers.d/cluster-unattended",
             "_cluster_sudoers_mail_file": "/etc/sudoers.d/deepops-no-mail",
             "_cluster_sudoers_path_file": "/etc/sudoers.d/deepops-secure-path",
             "cluster_sudoers_keep": ["README"],
             "cluster_sudoers_records": {},
             "cluster_sudoers_dropins": {
-                "stdout_lines": ["no cluster-admins", "no cluster-unattended", "no deepops-no-mail",
+                "stdout_lines": ["no 00-cluster-admins", "no cluster-unattended", "no deepops-no-mail",
                                  "no README", "yes packaged", "no zz-alice-nopasswd"]
             },
         }  # fmt: skip

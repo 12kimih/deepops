@@ -76,8 +76,11 @@ cluster_sudoers_nopasswd_logins: []
 cluster_sudoers_privilege: "ALL=(ALL:ALL)"
 
 # Filename under /etc/sudoers.d. sudo skips any name containing a dot or ending in
-# '~', so the role asserts the name is one sudo will read.
-cluster_sudoers_file: cluster-admins
+# '~', so the role asserts the name is one sudo will read. Of the rules that match a
+# login the last read decides, by the files' names: this one, which asks for a password,
+# comes before any grant that asks for none (bootstrap-sudo.yml's, named after the login,
+# or cloud-init's), or a run that has no password to give stops right after it.
+cluster_sudoers_file: 00-cluster-admins
 
 # Fail rather than install a rule whose netgroup does not resolve on the node, since
 # such a rule grants nothing.
@@ -86,7 +89,8 @@ cluster_sudoers_require_netgroup: true
 # Drop-ins in /etc/sudoers.d that this role did not write are always REPORTED. Set
 # prune to true to delete them as well. `playbooks/bootstrap/bootstrap-sudo.yml` (run
 # by hand on a new node) leaves one per host for whoever ran it, granting
-# passwordless root outside any group.
+# passwordless root outside any group. One this role wrote under an earlier name (the
+# component record says so) goes either way.
 #
 # A drop-in owned by a PACKAGE is never reported or pruned. Ownership is asked of
 # dpkg/rpm rather than matched against a list of names, so components installed later

@@ -184,7 +184,7 @@ class SecurePath(unittest.TestCase):
         name = Path(VARS["_cluster_sudoers_path_file"]).name
         self.assertRegex(name, r"^[\w-]+$", "sudo skips a name with a dot")
         self.assertIn("_cluster_sudoers_path_items", VARS["cluster_sudoers_items"])
-        classify = self.TASKS["Classify the sudoers drop-ins"]["vars"]["cluster_sudoers_unmanaged_names"]
+        classify = self.TASKS["Classify the sudoers drop-ins"]["vars"]["cluster_sudoers_own"]
         self.assertIn("_cluster_sudoers_path_file | basename", classify, "a prune leaves it")
         write = self.TASKS[self.WRITE]["copy"]
         self.assertEqual(

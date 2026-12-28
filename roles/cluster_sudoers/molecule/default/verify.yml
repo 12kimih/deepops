@@ -14,7 +14,7 @@
 
     - name: Read the administrators' rule
       ansible.builtin.slurp:
-        src: /etc/sudoers.d/cluster-admins
+        src: /etc/sudoers.d/00-cluster-admins
       register: rule
 
     - name: Read the local groups

@@ -32,7 +32,7 @@ upstreams:
         code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
         verdict: conforms
       - id: last-match
-        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (cluster-admins), and after the group''s in /etc/sudoers, whose @includedir is its last line.'
+        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (00-cluster-admins), as every bootstrap grant does, and after the group''s in /etc/sudoers, whose @includedir is its last line.'
         source: "man:sudoers(5)"
         code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_unattended_file, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named]
         verdict: conforms
@@ -110,7 +110,7 @@ upstreams:
         code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
         verdict: conforms
       - id: last-match
-        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (cluster-admins), and after the group''s in /etc/sudoers, whose @includedir is its last line.'
+        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (00-cluster-admins), as every bootstrap grant does, and after the group''s in /etc/sudoers, whose @includedir is its last line.'
         source: "man:sudoers(5)"
         code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_unattended_file, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named]
         verdict: conforms

@@ -87,12 +87,12 @@ class Prune(unittest.TestCase):
 
     def test_the_removal_is_proven_and_undone_otherwise(self):
         tasks = load("roles/cluster_sudoers/tasks/prune.yml")
-        block = next(t for t in tasks if same_name(t.get("name"), "Remove unmanaged sudoers drop-ins"))
+        block = next(t for t in tasks if same_name(t.get("name"), "Remove the drop-ins with a way back"))
         steps = [(t.get("include_role") or {}).get("tasks_from") or "remove" for t in block["block"]]
         self.assertEqual(steps, ["check", "arm", "remove", "confirm"])
         confirm = block["block"][-1]["include_role"]
         self.assertTrue(confirm["apply"]["become"])
-        self.assertIn("cluster_sudoers_prune_now", block["vars"]["way_back_restore"])
+        self.assertIn("cluster_sudoers_going", block["vars"]["way_back_restore"])
 
 
 class Bootstrap(unittest.TestCase):

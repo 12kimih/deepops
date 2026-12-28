@@ -41,7 +41,7 @@ class Mail(unittest.TestCase):
         self.assertIs(defaults["cluster_sudoers_mail"], True)
 
     def test_the_file_is_the_roles_own_when_drop_ins_are_pruned(self):
-        classify = TASKS["Classify the sudoers drop-ins"]["vars"]["cluster_sudoers_unmanaged_names"]
+        classify = TASKS["Classify the sudoers drop-ins"]["vars"]["cluster_sudoers_own"]
         self.assertIn("_cluster_sudoers_mail_file | basename", classify)
         self.assertIn("_cluster_sudoers_mail_items", VARS["cluster_sudoers_items"])
         self.assertIn("'file:' ~ _cluster_sudoers_mail_file", VARS["_cluster_sudoers_mail_items"])
