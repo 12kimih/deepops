@@ -9,7 +9,6 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 ROOT_DIR="${SCRIPT_DIR}/../.."
 source ${ROOT_DIR}/scripts/common.sh
 
-export KFCTL=${KFCTL:-~/kfctl}
 export CLUSTER_VERIFY_NS=${CLUSTER_VERIFY_NS:-cluster-gpu-verify}
 export CLUSTER_VERIFY_EXPECTED_PODS=${CLUSTER_VERIFY_EXPECTED_PODS:-}
 export CLUSTER_VERIFY_JOB="${CLUSTER_VERIFY_JOB:-workloads/examples/k8s/cluster-gpu-test-job.yml}"
@@ -17,7 +16,6 @@ export CLUSTER_VERIFY_JOB="${CLUSTER_VERIFY_JOB:-workloads/examples/k8s/cluster-
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 ROOT_DIR="${SCRIPT_DIR}/../.."
 cd "${ROOT_DIR}" || exit 1
-TESTS_DIR="${TESTS_DIR:-$ROOT_DIR/workloads/examples/k8s}"
 
 job_name=$(grep 'name:' ${CLUSTER_VERIFY_JOB} | awk -F": " '{print $2}' | tail -n1)
 echo "job_name=$job_name"
@@ -50,12 +48,11 @@ echo "Creating/Deleting sandbox Namespace"
 kubectl delete ns ${CLUSTER_VERIFY_NS} > /dev/null 2>&1
 kubectl create ns ${CLUSTER_VERIFY_NS} > /dev/null 2>&1
 
-echo "updating test yml"
-sed -i "s/.*DYNAMIC_PARALLELISM.*/  parallelism: ${total_gpus} # DYNAMIC_PARALLELISM/g" $TESTS_DIR/cluster-gpu-test-job.yml
-sed -i "s/.*DYNAMIC_COMPLETIONS.*/  completions: ${total_gpus} # DYNAMIC_COMPLETIONS/g" $TESTS_DIR/cluster-gpu-test-job.yml
-
 echo "downloading containers ..."
-kubectl -n ${CLUSTER_VERIFY_NS} create -f ${CLUSTER_VERIFY_JOB} > /dev/null
+# One pod for each GPU, in the validators' own CUDA image; the example file stays as it is.
+sed -e "s/.*DYNAMIC_PARALLELISM.*/  parallelism: ${total_gpus}/" -e "s/.*DYNAMIC_COMPLETIONS.*/  completions: ${total_gpus}/" \
+    -e "s|^\( *image:\).*|\1 $(role_default deploy_defaults ngc_ready_cuda_container)|" "${CLUSTER_VERIFY_JOB}" \
+    | kubectl -n ${CLUSTER_VERIFY_NS} create -f - > /dev/null
 kubectl -n ${CLUSTER_VERIFY_NS} wait --for=condition=complete --timeout=600s job/${job_name}
 
 echo "executing ..."

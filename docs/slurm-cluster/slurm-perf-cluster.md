@@ -25,7 +25,7 @@ It leverages open source tools such as Pyxis and Enroot to optimize Slurm for mu
 
 These packages have been installed and tested with the following Linux distributions and hardware platforms:
 
-- [NVIDIA DGX OS 7](https://docs.nvidia.com/dgx/dgx-os-server-release-notes/index.html#dgx-os-server-sw-versions)
+- NVIDIA DGX OS 7
 - DGX A100
 - Non-blocking InfiniBand switches with the DGX A100s [configured in InfiniBand mode](https://docs.nvidia.com/dgx/dgx1-user-guide/configuring-managing-dgx1.html#switching-from-ethernet-to-infiniband).
 - Persistent network storage with [RAID cache](https://docs.nvidia.com/dgx/bp-dgx/storage.html#storage-nfs-cache-deep-learning) configured on DGX A100s

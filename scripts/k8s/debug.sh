@@ -44,26 +44,15 @@ kubectl get storageclass > ${logdir}/get-storageclass.log
 kubectl get events -A > ${logdir}/get-events.log
 kubectl get svc -A > ${logdir}/get-svc.log
 
-# Kubectl / GPU Operator (Generic for any Kubernetes cluster)
-kubectl get pvc -A > ${logdir}/get-pvc.log
-for pod in $(kubectl get pods -n gpu-operator  | grep nvidia-device-plugin | awk '{print $1}'); do
-  kubectl -n gpu-operator  logs ${pod} > ${logdir}/get-plugin-logs-${pod}.log
+# The GPU stack: the GPU Operator's, or the device plugin alone where its role puts it
+for ns in gpu-operator "$(role_default nvidia-k8s-gpu-device-plugin k8s_gpu_plugin_namespace)"; do
+  for pod in $(kubectl get pods -n "${ns}" -o name 2>/dev/null); do
+    kubectl -n "${ns}" logs "${pod}" --all-containers --prefix > "${logdir}/${ns}-${pod##*/}.log"
+  done
+  kubectl describe pods -n "${ns}" > "${logdir}/describe-${ns}-pods.log"
 done
-for pod in $(kubectl get pods -n gpu-operator  | grep gpu-feature-discovery | awk '{print $1}'); do
-  kubectl -n gpu-operator  logs ${pod} > ${logdir}/get-plugin-logs-${pod}.log
-done
-for pod in $(kubectl get pods -n gpu-operator  | grep nvidia-operator-validator | awk '{print $1}'); do
-  kubectl -n gpu-operator  logs ${pod} > ${logdir}/get-plugin-logs-${pod}.log
-done
-for pod in $(kubectl get pods -n gpu-operator  | grep driver | awk '{print $1}'); do
-  kubectl -n gpu-operator  logs ${pod} > ${logdir}/get-plugin-logs-${pod}.log
-done
-for pod in $(kubectl get pods -n gpu-operator  | grep mig | awk '{print $1}'); do
-  kubectl -n gpu-operator  logs ${pod} > ${logdir}/get-plugin-logs-${pod}.log
-done
-kubectl describe pods -n gpu-operator > ${logdir}/describe-gpu-operator-pods.log
 kubectl describe configmap -n gpu-operator default-mig-parted-config > ${logdir}/default-mig-parted-config.log
-
+kubectl get clusterpolicies.nvidia.com -o yaml > ${logdir}/clusterpolicy.log
 
 # Helm
 helm list -aA > ${logdir}/helm-list.log

@@ -42,7 +42,7 @@ The goal of this solution to provide a high performance GPU on-demands Ethernet 
   - 2 x Mellanox ConnectX-5 VPI 100G NICs (configured as RoCE)
 - 1 x Mellanox Spectrum SN2700 non-blocking 3.2T RoCE Ethernet switch
 - Software components:
-  - [NVIDIA DGX OS 4.4](https://docs.nvidia.com/dgx/dgx-os-server-release-notes/index.html#dgx-os-server-sw-versions)
+  - NVIDIA DGX OS 4.4
   - Kubernetes v.1.15 and v.1.16
   - latest MPI operator for Kubernetes
   - latest Multus CNI to support multiple interfaces

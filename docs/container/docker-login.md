@@ -56,7 +56,7 @@ export SINGULARITY_DOCKER_PASSWORD=<password>
 
 Note that because Singularity downloads the container image to a file in your local directory, you can typically pull the container before running your Slurm job, and then make use of the downloaded file in your job.
 
-The [Singularity documentation](https://sylabs.io/guides/3.5/user-guide/singularity_and_docker.html#making-use-of-private-images-from-docker-hub) has more detail on how to use private images.
+The [Apptainer documentation](https://apptainer.org/docs/user/latest/docker_and_oci.html) has more detail on how to use private images.
 
 ### Enroot
 
@@ -97,7 +97,7 @@ DeepOps performs some container pulls as part of setting up a cluster, so many d
 **_Note that we recommend registering a separate service account on the container registries for system setup, rather than relying on the individual account of an individual person._**
 
 First, create an Ansible vars file to store your registry login information.
-You can put this directly in your DeepOps [config directory](../../config.example), but for security, we recommend creating a separate [Ansible Vault](https://docs.ansible.com/ansible/2.8/user_guide/vault.html) file.
+You can put this directly in your DeepOps [config directory](../../config.example), but for security, we recommend creating a separate [Ansible Vault](https://docs.ansible.com/ansible/latest/vault_guide/index.html) file.
 
 ```bash
 ansible-vault create config/docker-login.yml

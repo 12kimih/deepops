@@ -16,6 +16,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "lib"))
 import bounds  # noqa: E402
 import host_guard  # noqa: E402
+import yaml  # noqa: E402
+from ansible_yaml import role_defaults  # noqa: E402
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 
@@ -27,6 +29,7 @@ class VerifyGPU(unittest.TestCase):
             for name in (
                 "scripts/k8s/verify_gpu.sh",
                 "scripts/common.sh",
+                "roles/deploy_defaults/defaults/main.yml",
                 "workloads/examples/k8s/cluster-gpu-test-job.yml",
             ):
                 target = root / name
@@ -41,6 +44,7 @@ class VerifyGPU(unittest.TestCase):
 printf '%s\\n' "$*" >> "$CALLS"
 case "$*" in
   'describe nodes') printf '%s' "$CAPACITY" ;;
+  *' create -f -') cat > "$CALLS.job" ;;
   *' get pods')
     for ((i=0; i<${PODS}; i++)); do
       echo "cluster-gpu-tests-$i 0/1 Completed 0 1m"
@@ -66,7 +70,6 @@ esac
                 "CLUSTER_VERIFY_EXPECTED_PODS": "",
                 "CLUSTER_VERIFY_NS": "fixture-gpu-verify",
                 "CLUSTER_VERIFY_JOB": str(manifest),
-                "TESTS_DIR": str(manifest.parent),
             }
             result = subprocess.run(
                 ["bash", str(root / "scripts/k8s/verify_gpu.sh")],
@@ -75,24 +78,30 @@ esac
                 capture_output=True,
                 timeout=bounds.CHILD,
             )
-            return result, (root / "calls").read_text().splitlines(), original, manifest.read_text()
+            self.assertEqual(manifest.read_text(), original, "the example is the repository's file")
+            job = root / "calls.job"
+            job = yaml.safe_load(job.read_text()) if job.exists() else None
+            return result, (root / "calls").read_text().splitlines(), job
 
     def test_zero_capacity_does_not_mutate_cluster_or_manifest(self):
         for capacities in ([], [None], [0], [None, 0, 0]):
             with self.subTest(capacities=capacities):
-                result, calls, before, after = self.run_script(capacities)
+                result, calls, job = self.run_script(capacities)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("nvidia.com/gpu", result.stdout + result.stderr)
                 self.assertEqual(calls, ["describe nodes"])
-                self.assertEqual(before, after)
+                self.assertIsNone(job)
 
     def test_positive_capacity_keeps_existing_job_flow(self):
         for capacities, count in (([1], 1), ([None, 2, 1], 3)):
             with self.subTest(capacities=capacities):
-                result, calls, _, manifest = self.run_script(capacities)
+                result, calls, job = self.run_script(capacities)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f"parallelism: {count} # DYNAMIC_PARALLELISM", manifest)
-                self.assertIn(f"completions: {count} # DYNAMIC_COMPLETIONS", manifest)
+                self.assertEqual((job["spec"]["parallelism"], job["spec"]["completions"]), (count, count))
+                (container,) = job["spec"]["template"]["spec"]["containers"]
+                self.assertEqual(
+                    container["image"], role_defaults("deploy_defaults")["ngc_ready_cuda_container"]
+                )
                 self.assertIn(f"{count} / {count} GPU Jobs COMPLETED", result.stdout)
                 self.assertTrue(any("create -f" in call for call in calls))
                 self.assertEqual(calls[-1], "delete ns fixture-gpu-verify")
@@ -100,7 +109,7 @@ esac
     def test_logs_are_read_once_from_every_completed_pod(self):
         for capacities, count in (([1], 1), ([None, 2, 1], 3)):
             with self.subTest(capacities=capacities):
-                result, calls, _, _ = self.run_script(capacities)
+                result, calls, _ = self.run_script(capacities)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 logged = [call.split()[-1] for call in calls if " logs -f " in call]
                 self.assertEqual(logged, [f"cluster-gpu-tests-{i}" for i in range(count)])

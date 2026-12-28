@@ -29,9 +29,9 @@ _Admin Steps:_
 
 ## Enabling MIG
 
-The K8s MIG Manager will handle enabling and disabling MIG on all devices, as necessary.
-
-There are some caveats depending on the state of your cluster and a node reboot may be necessary.
+The MIG Manager of the GPU Operator turns MIG mode on and off itself, as the profile a node is
+labelled with needs it. It first ends every GPU pod of the node, and the change may need the
+node to reboot.
 
 ## Configuring MIG Mode in Kubernetes
 
@@ -47,30 +47,28 @@ ansible-playbook playbooks/k8s-cluster/nvidia-gpu-operator.yml
 
 ## Configuring MIG Devices
 
-MIG devices are configured on a per-node or cluster-wide basis depending on the MIG configmap and the node labels applied to each node. When in production, it is recommended to do a rolling upgrade node-by-node following the below steps on each GPU node.
+Each node's label `nvidia.com/mig.config` names the profile it is divided by, `all-disabled` at
+first. The MIG Manager writes the profiles a node's GPUs can have into the ConfigMap
+`<node>-mig-config` when it starts (`all-1g.10gb`, `all-balanced`, `all-disabled` and so on), so
+look there first; with an old driver, such as branch 535, it uses `default-mig-parted-config` instead.
 
-Configuration and reconfiguration require that you:
-
-1. Taint your node
-2. Evacuate all GPU pods
-3. Configure MIG
-4. Remove the taint
+Do one node at a time: keep new pods off it, let its GPU pods end, set the profile, and wait for
+the state to be `success`.
 
 ```bash
-kubectl taint node gpu01 mig=maintenance:NoSchedule
-kubectl taint node gpu01 mig=maintenance:NoExecute # Optionally, Deep Learning jobs and Notebooks could be allowed to "time out"
-kubectl label node gpu01 nvidia.com/mig.config=all-1g.5gb
-sleep 60 # 60 seconds is the default polling period of GPU Feature Discovery
-kubectl describe node gpu01 # Manual verification of MIG resources
-kubectl taint node gpu01 mig=maintenance:NoSchedule-
-kubectl taint node gpu01 mig=maintenance:NoExecute-
+kubectl get configmap -n gpu-operator gpu01-mig-config -o yaml | grep -E '^ +all-'   # what gpu01 can have
+kubectl cordon gpu01
+kubectl label node gpu01 nvidia.com/mig.config=all-1g.10gb --overwrite
+kubectl get node gpu01 -L nvidia.com/mig.config.state -w     # pending, then success
+kubectl describe node gpu01 | grep nvidia.com/mig-            # with the mixed strategy
+kubectl uncordon gpu01
 ```
 
 For information on configuring MIG see the [official documentation](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/).
 
 ## Using MIG in Kubernetes
 
-Full details are in [MIG support in Kubernetes](https://docs.nvidia.com/datacenter/cloud-native/kubernetes/latest/index.html).
+Full details are in [GPU Operator with MIG](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html).
 
 Example YAML:
 
