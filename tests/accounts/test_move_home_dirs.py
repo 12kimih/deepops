@@ -3,6 +3,7 @@ or shared filesystem is the same tree on every host that mounts it, and the role
 every host at once, each killing its owner's processes and moving it; it also took a
 person to be any UID from 1000 up."""
 
+import base64
 import subprocess
 import sys
 import tempfile
@@ -73,8 +74,31 @@ class MoveHomeDirs(unittest.TestCase):
             condition(refuse["assert"]["that"], places(**{"/local": "nfs4"})), "the new root too"
         )
 
+    def test_a_run_on_the_host_itself_never_moves_its_own_operator(self):
+        """pkill ended the run in the middle, with the temporary user's sudo rule in place."""
+        refuse = named("Refuse to end this very run")
+
+        def allowed(here, *people):
+            values = {
+                "_here": here,
+                "_operator": "alice",
+                "user_list": {"stdout_lines": [f"{p}:/home/{p}" for p in people]},
+            }
+            return condition(refuse["assert"]["that"], values)
+
+        self.assertFalse(allowed(True, "alice", "bob"))
+        self.assertTrue(allowed(True, "bob"))
+        self.assertTrue(allowed(False, "alice", "bob"), "from another host")
+        boot = Path("/proc/sys/kernel/random/boot_id").read_bytes()
+        for content, here in ((boot, True), (b"another\n", False)):
+            read = {"move_home_dirs_boot": {"content": base64.b64encode(content).decode()}}
+            self.assertEqual(
+                render(refuse["vars"]["_here"].replace("ansible.builtin.file", "file"), read), here
+            )
+
     def test_the_refusal_comes_before_any_move_and_the_move_runs_once(self):
         names = [t.get("name") for t in block()["block"]]
+        self.assertLess(names.index("Refuse to end this very run"), names.index("Skip if no work to do"))
         self.assertLess(
             names.index("Refuse homes on a network filesystem"), names.index("Skip if no work to do")
         )

@@ -61,6 +61,25 @@
           once; move it on its server, and keep move_home_dirs_new_root local. Nothing was moved.
         quiet: true
 
+    # Each move ends its owner's processes. On the host the run is on, the run is its
+    # operator's: it ended itself there, and left the temporary user and its sudo rule.
+    - name: Read which boot this host is in
+      ansible.builtin.slurp:
+        src: /proc/sys/kernel/random/boot_id
+      register: move_home_dirs_boot
+
+    - name: Refuse to end this very run
+      vars:
+        _here: "{{ move_home_dirs_boot.content | b64decode | trim == lookup('ansible.builtin.file', '/proc/sys/kernel/random/boot_id') | trim }}"
+        _operator: "{{ lookup('ansible.builtin.pipe', 'id -un') }}"
+      ansible.builtin.assert:
+        that: not _here or _operator not in user_list.stdout_lines | map('split', ':') | map('first')
+        fail_msg: >-
+          This run is {{ _operator }}'s and on {{ inventory_hostname }}, whose home of {{ _operator }} it would
+          move: moving a home ends its owner's processes, the run's among them. Nothing was moved. Run it from
+          another host, or as root or a service's account here.
+        quiet: true
+
     # The moves log in as a temporary user the run creates, with a key it makes: a preview
     # has neither, so it names the homes that would move and stops there.
     - name: Name the homes a run would move
