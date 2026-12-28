@@ -138,6 +138,8 @@ REGISTRY = "deepops_component_registry"
 # that are asked of it, never by how: a new kind of rule for one component put a hundred others
 # behind on every host, and a host more in any group would have (2026-12-28).
 STATES = "deepops_components"
+# What of its state a run is to bring about, which each play hands its role beside STATES.
+PHASE = "deepops_phase"
 STATE_ASKED = re.compile(
     rf"\b{STATES}\b(?:\.(?P<attribute>\w+)|\[\s*['\"](?P<item>\w+)['\"]\s*\]|\.get\(\s*['\"](?P<got>\w+)['\"])?"
 )
@@ -203,6 +205,15 @@ def wider(a, b):
 
 def _wanted(rel):
     return not any(p in SKIP_PARTS for p in PurePosixPath(rel).parts)
+
+
+def _play_roles(play):
+    """The names of the roles PLAY applies, in its roles and its tasks."""
+    names = {e.get("role") or e.get("name") if isinstance(e, dict) else e for e in play.get("roles") or []}
+    for key in ("pre_tasks", "tasks", "post_tasks", "handlers"):
+        for task in _tasks(play.get(key)):
+            names |= {task[inc].get("name") for inc in INCLUDES if isinstance(task.get(inc), dict)}
+    return {n for n in names if _static(n)}
 
 
 def _static(name):
@@ -528,6 +539,34 @@ class Closure:
             todo = {d for r in todo for d in self.meta_deps(r)} - found - set(SELF)
         return found
 
+    def handed(self, role):
+        """{name: (file, value)} of the defaults and vars the plays that apply ROLE hand it as
+        its settings, from the roles they apply beside it, with what those values read in
+        turn. The secrets a site config lacks (site_secrets) are lists of slurm_paths and
+        prometheus_paths: a list gained one, and no deploy made it (2026-12-28). Whether ROLE
+        runs at all (when) and in which state are counted by what they come to (STATES)."""
+        given, todo = {}, set()
+        for rel in sorted(self.playbooks({role})):
+            plays = self.parsed(rel)
+            for play in plays if isinstance(plays, list) else []:
+                names = _play_roles(play) if isinstance(play, dict) else set()
+                if role not in names:
+                    continue
+                for entry in play.get("roles") or []:
+                    if isinstance(entry, dict) and entry.get("role") == role:
+                        todo |= settings.names_read(
+                            {k: v for k, v in entry.items() if k not in ("when", "tags")}
+                        )
+                for r in sorted(names - {role, *SELF}):
+                    for giver in sorted(self.givers(r) - {role}) if self.role_files(r) else ():
+                        for name, item in self.entries(giver).items():
+                            given.setdefault(name, item)
+        found = {}
+        while todo := (todo & set(given)) - set(found) - {STATES, PHASE}:
+            found |= {name: given[name] for name in todo}
+            todo = set().union(*(settings.names_read(given[name][1]) for name in todo))
+        return found
+
     def _applied(self):
         """{playbook: the role names its plays apply}, outside the two deploys."""
         if self._playbook_roles is None:
@@ -539,21 +578,14 @@ class Closure:
                     or rel in repo_files.DEPLOYS
                 ):
                     continue
-                names = set()
                 plays = self.parsed(rel)
-                for play in plays if isinstance(plays, list) else []:
-                    if not isinstance(play, dict):
-                        continue
-                    for entry in play.get("roles") or []:
-                        if isinstance(entry, dict):
-                            entry = entry.get("role") or entry.get("name")
-                        names.add(entry)
-                    for key in ("pre_tasks", "tasks", "post_tasks", "handlers"):
-                        for task in _tasks(play.get(key)):
-                            for inc in INCLUDES:
-                                if isinstance(task.get(inc), dict):
-                                    names.add(task[inc].get("name"))
-                self._playbook_roles[rel] = {n for n in names if _static(n)}
+                self._playbook_roles[rel] = set().union(
+                    *(
+                        _play_roles(p)
+                        for p in (plays if isinstance(plays, list) else [])
+                        if isinstance(p, dict)
+                    )
+                )
         return self._playbook_roles
 
     def shared_playbooks(self, name):
@@ -793,6 +825,8 @@ class Closure:
         for r in sorted(self.givers(role) - {role}):
             for name, item in self.entries(r).items():
                 entries.setdefault(name, item)
+        for name, item in self.handed(role).items():
+            entries.setdefault(name, item)
         taken, todo = {}, sorted(names & set(entries))
         while todo:
             name = todo.pop()

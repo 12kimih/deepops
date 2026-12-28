@@ -148,6 +148,20 @@ class Sources(unittest.TestCase):
         for name in ("tasks/packages.yml", "tasks/controller.yml", "templates/etc/slurm/slurmdbd.conf"):
             self.assertNotIn(f"roles/slurm/{name}", files)
 
+    def test_what_a_play_hands_a_role_counts(self):
+        """Grafana's key was one more secret in prometheus_paths' list, which the play hands
+        site_secrets: the deploy that wanted the key had nothing behind that makes it."""
+        lines = {line.split()[0] for line in self.closure.code("site_secrets", "site_secrets")[1]}
+        for role, name in (
+            ("prometheus_paths", "monitoring_site_secrets"),
+            ("prometheus_paths", "grafana_secret_key_file"),
+            ("slurm_paths", "slurm_site_secrets"),
+        ):
+            self.assertIn(f"roles/{role}/defaults/main.yml:{name}", lines)
+        self.assertNotIn("deploy_defaults", {n.split("/")[1] for n in lines if n.endswith(":deepops_phase")})
+        # What another role of the same playbook reads of them is that role's alone.
+        self.assertNotIn("monitoring_site_secrets", {n.split(":")[-1] for n in self.closure.handed("docker")})
+
     def test_a_node_image_records_what_its_nodes_would(self):
         """The image is no host of the inventory: it recorded no digest at all, and a node
         that rebooted said it was never deployed (2026-12-23)."""
