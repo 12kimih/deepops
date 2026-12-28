@@ -1,7 +1,6 @@
 ---
 # Upgrade Slurm to slurm_version in the order Slurm requires
-# (https://slurm.schedmd.com/upgrades.html), and replace the retired source build with
-# the packages on the way:
+# (https://slurm.schedmd.com/upgrades.html):
 #
 #   0. the controller: create the site's missing secret files (site-secrets.yml)
 #   1. every host: refuse a downgrade or a jump of more than slurm_upgrade_max_majors
@@ -326,7 +325,7 @@
 # will not interrupt running jobs as long as SlurmdTimeout is not reached"; packages.yml
 # keeps it down for the install alone), and a drain would leave a node's free GPUs idle
 # for as long as its longest job runs. Between this role's own packages, that is: a
-# build of another packaging (the source build, a distribution's) keeps its plugins in
+# build of another packaging (a distribution's) keeps its plugins in
 # directories its removal takes away from under the jobs, so its node is drained.
 - hosts: slurm-node
   become: true

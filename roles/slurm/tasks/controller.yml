@@ -267,8 +267,7 @@
   tags:
     - config
 
-# The source build's PluginDir (/usr/local/lib/slurm) is gone after the move to the
-# packages; slurmdbd would start without its plugins.
+# With another PluginDir than the packages' slurmdbd would start without its plugins.
 - name: Check the slurmdbd.conf template
   vars:
     _conf: "{{ lookup('ansible.builtin.template', slurm_dbd_conf_template) }}"

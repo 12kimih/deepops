@@ -129,14 +129,6 @@ apt-get update
 On each cluster's primary controller (`slurm-primary`), also remove the package build (`/var/cache/deepops/build/slurm-deb`, the user
 `slurmbuild`, the build image `slurm_build_image`).
 
-A node that still has the older source build (`make install` under `/usr/local`, with
-`/opt/deepops/{pmix,hwloc}`): the upgrade playbook removes it
-([slurm-upgrade.md](slurm-upgrade.md)); by hand, `make uninstall` in
-`/opt/deepops/build/slurm` and its `contribs/pam_slurm_adopt`, then
-`/usr/local/lib/slurm`, `/usr/local/include/slurm`, `/opt/deepops/{pmix,hwloc}`, the
-build trees under `/opt/deepops/build`, `/etc/ld.so.conf.d/slurm.conf` (then
-`ldconfig`) and the unit copies in `/etc/systemd/system`.
-
 ### 3. Remove configuration, state, and logs
 
 ```bash

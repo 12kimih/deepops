@@ -6,22 +6,10 @@
 # say (stale_files_audit: hand-made config, unit overrides, conffile prompt copies,
 # changed conffiles, packages removed but not purged, orphan kernel module trees).
 # Changes nothing; the deploy's own runs remove what the rules match
-# (roles/host_baseline, roles/slurm).
+# (roles/host_baseline).
 #
 #   ansible-playbook playbooks/utilities/stale-files.yml [-l <hosts>]
-- hosts: slurm-cluster
-  become: true
-  gather_facts: true
-  tasks:
-    - name: Report what retired installs left (Slurm hosts, with Slurm's rules)
-      ansible.builtin.include_role:
-        name: slurm
-        tasks_from: stale-files
-        public: true
-      vars:
-        slurm_stale_files_state: report
-
-- hosts: all:!slurm-cluster
+- hosts: all
   become: true
   gather_facts: true
   roles:

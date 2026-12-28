@@ -1,7 +1,6 @@
 ---
 # roles/stale_files: the leftovers of retired installs, found by evidence and removed
-# (library/stale_files.py says what each rule type takes). A component's own rules
-# live with it (roles/slurm: slurm_stale_files_rules); the ones here fit any host.
+# (library/stale_files.py says what each rule type takes).
 #   stale_files_rules   the rules to apply (default: stale_files_default_rules, the
 #                       host rules here, then the site's own stale_files_site_rules and
 #                       one host's stale_files_site_rules_here)
@@ -9,8 +8,7 @@
 #   stale_files_report  with report: also count the files under these no package owns
 #                       and no rule matched, for a person to judge
 #   stale_files_ignore  paths deepops itself installs there: never removed, never counted
-# Every host's rules, written once: the default, and what a component's own run adds
-# to a report (roles/slurm), so a report on any host shows the site's rules too.
+# Every host's rules, written once.
 stale_files_default_rules: "{{ stale_files_host_rules + stale_files_site_delete_set }}"
 # The site's rules, its delete set (tasks_from: diff shows them first): each refuses a
 # path a package, a build or a role holds (owned: refuse, library/stale_files.py), so the

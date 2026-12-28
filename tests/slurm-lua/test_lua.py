@@ -229,12 +229,11 @@ class VersionCheck(unittest.TestCase):
         values.update(self.SUPPORTED["vars"])
         return condition(self.SUPPORTED["assert"]["that"], values)
 
-    def allowed(self, installed, wanted, upgrade, source=False, foreign=()):
+    def allowed(self, installed, wanted, upgrade, foreign=()):
         values = variables(
             slurm_installed_version=installed,
             slurm_version=wanted,
             slurm_upgrade=upgrade,
-            slurm_source_build=source,
             slurm_foreign_packages=list(foreign),
         )
         return condition(self.PLAYBOOK["assert"]["that"], values)
@@ -249,7 +248,6 @@ class VersionCheck(unittest.TestCase):
         values = variables(
             ansible_facts=facts,
             slurm_installed_pkg={"rc": 0, "stdout_lines": lines},
-            slurm_source_version={"stdout": ""},
         )
         values.update(self.NOTE["vars"])
         facts_set = self.NOTE["set_fact"]
@@ -314,10 +312,6 @@ class VersionCheck(unittest.TestCase):
         ended), until it had a playbook of its own that needs no version (slurm-people.yml)."""
         self.assertNotIn("run_tags", str(self.PLAYBOOK["assert"]["that"]))
         self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False))
-
-    def test_the_source_build_needs_the_upgrade_playbook_even_at_the_same_version(self):
-        self.assertFalse(self.allowed("26.05.6", "26.05.6", upgrade=False, source=True))
-        self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=True, source=True))
 
 
 def walk(tasks):

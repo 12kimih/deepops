@@ -278,7 +278,6 @@ class Evidence(unittest.TestCase):
             if "stale_files_host_rules +" in p.read_text() or "+ stale_files_site_rules" in p.read_text()
         ]
         self.assertEqual(spelled, ["roles/stale_files/defaults/main.yml"])
-        self.assertIn("stale_files_default_rules", (ROOT / "roles/slurm/tasks/stale-files.yml").read_text())
 
     def test_a_script_rule_without_names_is_refused(self):
         with self.assertRaises(ValueError):

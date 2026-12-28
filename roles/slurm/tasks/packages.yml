@@ -77,12 +77,6 @@
       {{ slurm_distro_installed.stdout_lines | reject('search', slurm_build_mark) | map('split') | map('first')
          | packages_matching(slurm_distro_packages[ansible_facts.os_family]) }}
 
-# Only the upgrade playbook gets here with a source build (version.yml refuses it
-# otherwise), its daemons stopped.
-- name: Remove the retired source build
-  ansible.builtin.include_tasks: migrate-source-build.yml
-  when: slurm_source_build | bool
-
 # dpkg starts and restarts no Slurm daemon (the packages are built that way), and rpm
 # restarts only a running one (slurm.spec's %systemd_postun_with_restart); the handlers
 # restart them in Slurm's order: slurmdbd, slurmctld, slurmd. pyxis is in the same
@@ -150,6 +144,3 @@
   vars:
     host_baseline_absent_packages: ["{{ slurm_pyxis_package }}"]
   when: not slurm_pyxis_wanted | bool
-
-- name: Remove what the retired source builds left
-  ansible.builtin.include_tasks: stale-files.yml

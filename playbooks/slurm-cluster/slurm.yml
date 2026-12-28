@@ -25,7 +25,7 @@
         name: component_record
         tasks_from: sources
 
-# Every host first: a Slurm version change (or the retired source build) stops the
+# Every host first: a Slurm version change stops the
 # whole deploy before anything is installed. That is the upgrade playbook's job
 # (slurm-upgrade.yml), which orders it. Under any --tags: the role's later steps read
 # the version it notes (slurm_installed_version), and its refusals hold for every run.

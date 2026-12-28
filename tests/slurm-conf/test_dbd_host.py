@@ -377,7 +377,7 @@ class UpgradeNodes(unittest.TestCase):
 
     def drains(self, host, **facts):
         play = next(p for p in load(self.UPGRADE) if p.get("hosts") == "slurm-node")
-        facts = {"slurm_source_build": False, "slurm_foreign_packages": [], **facts}
+        facts = {"slurm_foreign_packages": [], **facts}
         return render(play["vars"]["_drain"], values("slurm_paths", host, **facts))
 
     def test_a_node_keeps_its_jobs_between_this_roles_packages(self):
@@ -385,9 +385,8 @@ class UpgradeNodes(unittest.TestCase):
         self.assertTrue(self.drains("node01", slurm_upgrade_drain="true"))
 
     def test_another_builds_node_is_drained(self):
-        self.assertTrue(self.drains("node01", slurm_source_build=True))
         self.assertTrue(self.drains("node01", slurm_foreign_packages=["slurm-slurmd"]))
-        self.assertFalse(self.drains("ctl01", slurm_source_build=True))
+        self.assertFalse(self.drains("ctl01", slurm_foreign_packages=["slurm-slurmctld"]))
 
     def test_a_node_with_jobs_runs_no_diagnostics(self):
         facts = {"install_dcgm": True, "maintenance_gpus_baseline": 8}

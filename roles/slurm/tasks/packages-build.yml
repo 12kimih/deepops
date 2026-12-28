@@ -11,7 +11,7 @@
 # whatever the host has installed (an older Slurm under /usr/local, libraries of other
 # software, its ld.so.conf) would otherwise be found before the build's own files. (Perl
 # links its modules with -L/usr/local/lib first: on 2026-11-20 the Perl bindings linked
-# the retired source build's libslurm.so.44, and dh_shlibdeps refused them.) The tree
+# a libslurm.so.44 there, and dh_shlibdeps refused them.) The tree
 # lives on the host, owned by slurm_build_user, who builds; root in the container
 # only installs the build dependencies, and root on the host publishes.
 - name: Setup role

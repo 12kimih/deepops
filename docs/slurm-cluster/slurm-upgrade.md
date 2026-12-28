@@ -1,8 +1,7 @@
 # Slurm packages, upgrades and renaming
 
 How DeepOps installs Slurm, the one-time settings it needs, how to change the Slurm
-version of a running cluster (including the move from the older source build), and
-how to rename a cluster.
+version of a running cluster, and how to rename a cluster.
 
 - [Slurm packages, upgrades and renaming](#slurm-packages-upgrades-and-renaming)
   - [How Slurm is installed](#how-slurm-is-installed)
@@ -16,7 +15,6 @@ how to rename a cluster.
     - [Going back](#going-back)
     - [Proving nothing was lost](#proving-nothing-was-lost)
     - [Drafting deepops config from an export](#drafting-deepops-config-from-an-export)
-  - [Moving from the source build](#moving-from-the-source-build)
   - [Renaming the cluster](#renaming-the-cluster)
 
 ## How Slurm is installed
@@ -232,7 +230,7 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 1. Every host: refuses a downgrade, and a jump of more than `slurm_upgrade_max_majors`
    major releases (Slurm's own window: three from 24.11 on, two before). The installed
    Slurm is whatever built it: this role's packages, the distribution's, EPEL's or
-   OpenHPC's (`slurm_distro_packages`), or the retired source build. Another build's
+   OpenHPC's (`slurm_distro_packages`). Another build's
    packages are replaced only here, never by a plain deploy, even at the same version.
    Then, with everything still running, it works out the new configuration and refuses what
    it would refuse later: a change that costs jobs or state
@@ -272,7 +270,7 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    running jobs, as upgrades.html allows while `slurmd` is back within `SlurmdTimeout`:
    stop `slurmd`, install (pyxis with it), start it at once, and check `slurmd`, the
    GPUs and NHC. A running job keeps the `slurmstepd` it began with. A node whose Slurm
-   is another build's (the source build, a distribution's packages) is drained first and
+   is another build's (a distribution's packages) is drained first and
    resumed after, with the DCGM diagnostics between, since that build's removal takes
    its plugins from under the jobs; `-e slurm_upgrade_drain=true` does so on every node.
    A failing node stops the run, and stays drained if it was.
@@ -388,30 +386,6 @@ left to Slurm, and the `sacctmgr` commands the accounting module would still run
 against the exported database (none, for a draft that reproduces it, besides declaring
 a QoS a member already inherits). Nothing is dropped in silence; what is listed there
 is carried by hand or becomes a deepops setting.
-
-## Moving from the source build
-
-Older DeepOps built Slurm with `make install` under `/usr/local`, with its own PMIx and
-hwloc under `/opt/deepops`. The upgrade playbook replaces it, in the same order: on
-each host it stops the daemons, runs `make uninstall` where the build tree is still
-there, removes what the packages now provide from `/usr/local` (commands, libraries,
-manual pages, `lib/slurm`, `include/slurm`), the PMIx and hwloc builds, their build
-trees, `/etc/ld.so.conf.d/slurm.conf` and the unit copies in `/etc/systemd/system`,
-then installs the packages. Compute nodes are drained first: their running jobs
-would lose the old plugin directory.
-
-Before it, in this order:
-
-1. The MUNGE key file holding the current key ([munge-key.md](munge-key.md)) and
-   deployed on its own, which the version check does not block:
-   `ansible-playbook playbooks/slurm-cluster/slurm.yml --tags munge --check` must report
-   no change to `/etc/munge/munge.key` on any host; then the same without `--check`.
-2. The repository signing key pair set.
-3. The settings the source build used, which the role now refuses, removed (the error
-   names each): `slurm_autodetect_nvml`, `slurm_conf_symlink`, `pmix_install_prefix`,
-   `hwloc_install_prefix` (an `openmpi_configure` naming them takes
-   `--with-pmix=external --with-hwloc=external`), and the other retired ones.
-4. A site `slurm.conf` template adapted (above).
 
 ## Renaming the cluster
 

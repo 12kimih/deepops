@@ -302,4 +302,4 @@ slurm_gpu_types_renamed: {}
 # slurm-upgrade.yml: whether a compute node is drained before its slurmd changes. Not
 # between this role's own packages, whose change its running jobs live through; a build of
 # another packaging (roles/slurm/tasks/version.yml finds it) takes its plugins with it.
-slurm_upgrade_drain: "{{ slurm_source_build | bool or slurm_foreign_packages | length > 0 }}"
+slurm_upgrade_drain: "{{ slurm_foreign_packages | length > 0 }}"

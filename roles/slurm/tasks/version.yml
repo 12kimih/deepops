@@ -1,7 +1,7 @@
 ---
 # Which Slurm the host runs now: its Slurm packages, whoever built them (this role's
 # carry slurm_build_mark in their version; the distribution's, EPEL's or OpenHPC's are
-# slurm_distro_packages), or the retired source build under slurm_source_build_prefix.
+# slurm_distro_packages).
 # Slurm's state does not care who built the daemons that wrote it, so every one counts.
 # Then refuse what Slurm does not support (going back a version, crossing too many major
 # releases), any change of version or of build outside the upgrade playbook, which
@@ -14,20 +14,6 @@
   changed_when: false
   failed_when: false  # a name nothing installed matches
   check_mode: false  # read-only; --check needs the result
-
-- name: Look for the retired source build
-  ansible.builtin.stat:
-    path: "{{ slurm_source_build_prefix }}/{{ item }}"
-  register: slurm_source_bins
-  loop: [sbin/slurmd, sbin/slurmctld, sbin/slurmdbd, bin/sinfo]
-
-- name: Read the source build's version
-  ansible.builtin.command:
-    argv: ["{{ (slurm_source_bins.results | selectattr('stat.exists') | first).stat.path }}", --version]
-  register: slurm_source_version
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-  when: slurm_source_bins.results | selectattr('stat.exists') | list | length > 0
 
 # Who reads the slurm.conf this controller serves (_slurm_conf_release). slurmctld knows each
 # slurmd's release from its registration, that of a node this run left out too, and
@@ -73,11 +59,9 @@
     _versions: >-
       {{ _packages | select('match', '^\S+ ([0-9]+:)?[0-9][^ -]*-')
          | map('regex_replace', '^\S+ (?:[0-9]+:)?([^ -]+)-.*$', '\1') | unique | list }}
-    _source_version: "{{ (slurm_source_version.stdout | default('')).split() | last | default('') }}"
   ansible.builtin.set_fact:
-    slurm_source_build: "{{ slurm_source_version is not skipped }}"
     slurm_installed_versions: "{{ _versions }}"
-    slurm_installed_version: "{{ _versions | first if _versions | length > 0 else _source_version }}"
+    slurm_installed_version: "{{ _versions | first | default('') }}"
     # Another build's packages, which this role's replace (packages.yml).
     slurm_foreign_packages: >-
       {{ _packages | reject('search', '^\S+ \S*' ~ slurm_build_mark) | map('split') | map('first') | list }}
@@ -119,11 +103,9 @@
     that: >-
       slurm_upgrade | bool
       or slurm_installed_version | length == 0
-      or (slurm_installed_version == slurm_version and not slurm_source_build | bool
-          and slurm_foreign_packages | length == 0)
+      or (slurm_installed_version == slurm_version and slurm_foreign_packages | length == 0)
     fail_msg: >-
-      {{ inventory_hostname }} runs Slurm {{ slurm_installed_version }}{{ ' (the retired source
-      build)' if slurm_source_build | bool else '' }}{{ (" (" ~ slurm_foreign_packages | join(", ")
+      {{ inventory_hostname }} runs Slurm {{ slurm_installed_version }}{{ (" (" ~ slurm_foreign_packages | join(", ")
       ~ ", another build than this role's)") if slurm_foreign_packages | length > 0 else "" }}, not the
       {{ _slurm_pkg.main }} {{ slurm_version }} packages. Changing it needs the daemons upgraded in
       order with a backup first: {{ ('the site holds it back (' ~ deepops_deploy_holds.slurm ~ ')')

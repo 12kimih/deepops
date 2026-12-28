@@ -195,7 +195,7 @@ slurm_pmix_runtime_package:
   Debian: libpmix2t64
   RedHat: pmix
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
-# installed Slurm version (or replace the source build), in the order the playbook runs it.
+# installed Slurm version, in the order the playbook runs it.
 slurm_upgrade: false
 # Set only by that playbook's controllers' step, where no host may take the one-host
 # services: the lease on them is stopped, and the first host alone runs slurmdbd, which
@@ -223,58 +223,6 @@ slurm_distro_packages:
 # The mark in the version of every package this role builds (slurm_deb_version,
 # slurm_rpm_release).
 slurm_build_mark: deepops
-
-# The retired source build (make install under /usr/local, its own hwloc and PMIx),
-# which the upgrade playbook removes from a host before installing the packages.
-slurm_source_build_prefix: /usr/local
-slurm_source_build_dirs: [/opt/deepops/build/slurm, /opt/deepops/build/hwloc, /opt/deepops/build/pmix]
-slurm_source_build_trees: [/opt/deepops/hwloc, /opt/deepops/pmix]
-
-# What the retired source builds (Slurm with its contrib, the Perl API, hwloc and PMIx;
-# pyxis, built on every host) left, found by evidence (roles/stale_files) on every run,
-# so a host converted before a rule existed is cleaned too. stale-files.yml fills the
-# command and manual page names from the packages that replaced them.
-slurm_stale_files_state: absent
-slurm_package_commands: []  # filled by stale-names.yml
-slurm_package_manpages: []  # filled by stale-names.yml
-slurm_stale_files_rules:
-  - name: Slurm programs of the retired build
-    type: links
-    dirs: "{{ ['bin', 'sbin', 'lib', 'libexec'] | map('regex_replace', '^', slurm_source_build_prefix ~ '/') | list }}"
-    needed: "^libslurm"
-  - name: Slurm scripts of the retired build
-    type: scripts
-    dirs: ["{{ slurm_source_build_prefix }}/bin", "{{ slurm_source_build_prefix }}/sbin"]
-    names: "{{ slurm_package_commands }}"
-    contains: "(?i)slurm"
-  - name: Slurm's Perl API of the retired build
-    type: packlist
-    globs:
-      - "{{ slurm_source_build_prefix }}/lib/*/perl*/*/auto/Slurm*/.packlist"
-      - "{{ slurm_source_build_prefix }}/lib/perl*/*/auto/Slurm*/.packlist"
-      - "{{ slurm_source_build_prefix }}/share/perl*/*/auto/Slurm*/.packlist"
-  # Their files elsewhere, told by their text: the library path (/etc/ld.so.conf.d) and
-  # the log import into the local syslog, which roles/rsyslog_client's forwarding
-  # replaced (it stored every line twice).
-  - name: the library path the retired build added
-    type: files
-    dirs: [/etc/ld.so.conf.d]
-    pattern: slurm\.conf
-    contains: '\A{{ slurm_source_build_prefix }}/lib\s+{{ slurm_source_build_prefix }}/lib64\s*\Z'
-  - name: the Slurm log import into the local syslog
-    type: files
-    dirs: [/etc/rsyslog.d]
-    pattern: 99-slurm\.conf
-    contains: Tag="slurm-prolog-epilog"
-  - name: What the retired builds left where they installed
-    type: glob
-    globs: >-
-      {{ (slurm_package_manpages | map('regex_replace', '^', 'share/man/') | list)
-         + ['lib/libslurm*', 'lib/libnss_slurm*', 'lib/slurm', 'include/slurm', 'share/doc/slurm-*',
-            'lib/*/slurm-wlm', 'src/pyxis', 'src/pyxis-*', 'share/pyxis']
-         | map('regex_replace', '^', slurm_source_build_prefix ~ '/') | list
-         + slurm_source_build_dirs + slurm_source_build_trees
-         + [slurm_plugin_dir ~ '/spank_pyxis.so.built-from'] }}
 
 slurm_sysconf_dir: /etc/sysconfig
 slurm_contain_ssh: true

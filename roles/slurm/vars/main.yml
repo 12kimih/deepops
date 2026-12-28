@@ -25,7 +25,6 @@ _slurm_build_account: "{{ system_accounts[slurm_build_user] }}"
 #                       goes before requires_after)
 #   lua                 how a dependency on the Lua 5.4 library reads there
 #   pyxis_requires      a regular expression of pyxis's dependency on this Slurm
-#   addons              the add-on packages (the PBS and LSF wrappers), by file name
 #   repo_tools          what the build host indexes and signs the repository with
 #   nvml_package        NVIDIA's NVML header and link stub, of slurm_nvml_cuda_version
 _slurm_pkg_formats:
@@ -48,7 +47,6 @@ _slurm_pkg_formats:
     requires_after: [Depends]
     lua: "{{ slurm_deb_lua_dev | regex_replace('-dev$', '') }}"
     pyxis_requires: "slurm-smd \\(= {{ slurm_deb_version | regex_escape }}\\)"
-    addons: "/slurm-smd-(torque|openlava)_"
     repo_tools: [apt-utils, gpg, gpg-agent]  # gpg only recommends the agent that holds the key
     nvml_package: "cuda-nvml-dev-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
   RedHat:
@@ -71,7 +69,6 @@ _slurm_pkg_formats:
     lua: liblua-5.4.so
     # %{?_isa}: slurm(x86-64), slurm(aarch-64).
     pyxis_requires: "(?m)^slurm(\\([^)]*\\))? = {{ (slurm_version ~ '-' ~ slurm_rpm_release ~ slurm_rpm_dist) | regex_escape }}$"
-    addons: "/slurm-(torque|openlava)-"
     repo_tools: [createrepo_c, rpm-sign, gnupg2]
     nvml_package: "cuda-nvml-devel-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
 _slurm_rpm_file_tail: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
