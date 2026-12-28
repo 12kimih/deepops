@@ -80,12 +80,6 @@ class Build(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in Path(self.path + ".d").iterdir()),
                          sorted([second.name, Path(self.path).resolve().name]))  # fmt: skip
 
-    def test_a_directory_of_the_earlier_layout_is_taken_over(self):
-        Path(self.path, "bin").mkdir(parents=True)
-        self.assertTrue(self.run_task([{"requirements": "# nothing pinned\n", "args": ""}]))
-        self.assertTrue(Path(self.path).is_symlink())
-        self.assertTrue(Path(self.path + ".d", "earlier-layout", "bin").is_dir())
-
     def test_a_build_that_stopped_partway_is_built_again_and_replaces_nothing(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_task(self.BAD)

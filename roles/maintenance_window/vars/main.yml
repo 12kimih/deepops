@@ -2,8 +2,6 @@
 # Run by a timer and by administrators, by its name (`sudo maintenance-window`): where
 # sudo looks (roles/cluster_sudoers).
 _maintenance_window_command: /usr/local/sbin/maintenance-window
-# Where it stood until 2026-12-27, which no sudo's path holds.
-_maintenance_window_earlier_command: /usr/local/libexec/maintenance-window
 _maintenance_window_config: "{{ cluster_tools_lib_config_dir }}/maintenance-window.json"
 _maintenance_window_token: "{{ cluster_tools_lib_config_dir }}/maintenance-window.token"
 _maintenance_window_state_dir: "{{ deepops_state_dir }}/maintenance-window"

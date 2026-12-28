@@ -74,9 +74,9 @@ upstreams:
       - id: csh-fish-links
         text: Link init/cshrc into /etc/profile.d as z00_lmod.csh, and the fish file into /etc/fish/conf.d.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/vars/main.yml#lmod_retired_links, roles/lmod/tasks/retired.yml#Remove the retired shell init links]
+        code: [roles/lmod/vars/main.yml#lmod_init_links]
         verdict: deviates
-        reason: The cluster supports bash and zsh alone (user_environment_shells, the only login shells roles/login_shells accepts), so the csh and fish init are not linked, and the links earlier versions made are removed.
+        reason: The cluster supports bash and zsh alone (user_environment_shells, the only login shells roles/login_shells accepts), so the csh and fish init are not linked.
       - id: modulespath
         text: 'The module path file /etc/lmod/.modulespath ("If this file exists then MODULEPATH_ROOT method is not used"); MODULEPATH is defined before z00_lmod runs, with no module use in later profile.d files. init/profile.in reads the file and skips a listed directory that does not exist.'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html

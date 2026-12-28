@@ -8,8 +8,6 @@ _cluster_bot_venv_steps:
       slack_bolt=={{ cluster_bot_slack_bolt_version }} --hash=sha256:{{ cluster_bot_sha256.slack_bolt[cluster_bot_slack_bolt_version] }}
       slack_sdk=={{ cluster_bot_slack_sdk_version }} --hash=sha256:{{ cluster_bot_sha256.slack_sdk[cluster_bot_slack_sdk_version] }}
       ruamel.yaml=={{ cluster_bot_ruamel_yaml_version }} --hash=sha256:{{ cluster_bot_sha256.ruamel_yaml[cluster_bot_ruamel_yaml_version] }}
-# Where its program was before it was in the cluster_tools package's release.
-_cluster_bot_lib: "{{ _cluster_bot_prefix }}/lib"
 # How the bot's Python runs: its unit and the administrators' command (cluster-bot.j2)
 # both take these, so the two never name a different interpreter, path or config.
 _cluster_bot_python: "{{ _cluster_bot_venv }}/bin/python"

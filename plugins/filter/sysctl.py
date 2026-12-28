@@ -10,8 +10,6 @@ text | sysctl_boot_values                    -> {key: {"value": v, "file": path}
 text | sysctl_boot_values(without=[path])    -> the same, as if the files WITHOUT were gone
 text | sysctl_boot_mismatches({key: value})  -> one line per key boot sets otherwise
 text | sysctl_file_settings(path)            -> {key: value} the file PATH sets
-text | sysctl_superseded(path, by)           -> whether PATH sets something and every
-                                                setting of it is set the same in BY
 file | sysctl_hand_settings(shipped, boot, prefix)
                                              -> [{key, value, covered}] each setting a
                                                 file has that its package's version
@@ -64,11 +62,6 @@ def sysctl_file_settings(text, path):
     return {key: value for file, key, value in _settings(text) if file == path}
 
 
-def sysctl_superseded(text, path, by):
-    old, new = sysctl_file_settings(text, path), sysctl_file_settings(text, by)
-    return path != by and bool(old) and all(new.get(key) == value for key, value in old.items())
-
-
 def sysctl_hand_settings(text, shipped, boot, prefix):
     """The settings TEXT (one file) has that SHIPPED (its package's version) lacks: what
     putting the shipped version back would drop. Each is covered when a file under
@@ -116,6 +109,5 @@ class FilterModule:
             "sysctl_boot_mismatches": sysctl_boot_mismatches,
             "sysctl_file_settings": sysctl_file_settings,
             "sysctl_hand_settings": sysctl_hand_settings,
-            "sysctl_superseded": sysctl_superseded,
             "sysctl_port_list": sysctl_port_list,
         }

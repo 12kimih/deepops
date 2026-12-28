@@ -69,10 +69,6 @@ def installed():
             if not line.lstrip().startswith("#"):
                 for where, name in OURS.findall(line):
                     out.setdefault(name, set()).add(f"/usr/local/{where}")
-    # Told where it stood until it moved, to be removed.
-    window = load("roles/maintenance_window/vars/main.yml")
-    earlier = Path(window["_maintenance_window_earlier_command"])
-    out[earlier.name].discard(str(earlier.parent))
     for name in load("roles/cluster_tools_defaults/defaults/main.yml")["cluster_tools_builtin"]:
         out.setdefault(name, set()).add("/usr/local/bin")
     return out

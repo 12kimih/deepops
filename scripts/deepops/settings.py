@@ -910,9 +910,7 @@ def held(root, rev):
 
 def start(deploy):
     """Where a deploy's diff starts: its last full run (every tag), else its last partial
-    one (roles/deploy_record keeps both; a flat record is the earlier layout's full run)."""
-    if "deepops" in deploy:
-        return deploy
+    one (roles/deploy_record keeps both)."""
     return deploy.get("full") or deploy.get("partial")
 
 

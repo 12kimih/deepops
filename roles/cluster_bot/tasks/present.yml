@@ -91,20 +91,6 @@
     restart_due_handler: Restart the cluster bot
   when: python_venv_built is changed and _cluster_bot_listens | bool
 
-# The DM log's day message and count are read from Slack now (cluster_tools.slack.DmLog),
-# shared with every other sender; the bot's own copy of them goes.
-- name: Remove the DM log's earlier state
-  ansible.builtin.file:
-    path: "{{ _cluster_bot_home }}/{{ item }}"
-    state: absent
-  loop: [dm-log.json, dm-log.json.lock]
-
-# Where the first deploys wrote the pins; they live in the venv now.
-- name: Remove the pins' earlier place
-  ansible.builtin.file:
-    path: "{{ _cluster_bot_prefix }}/requirements.txt"
-    state: absent
-
 - name: Write the GitHub App's private key
   ansible.builtin.copy:
     dest: "{{ _cluster_bot_github_key }}"
@@ -249,11 +235,6 @@
     mode: "0644"
   notify: Restart the cluster bot
   when: _cluster_bot_listens | bool
-
-- name: Remove the program's earlier place
-  ansible.builtin.file:
-    path: "{{ _cluster_bot_lib }}"
-    state: absent
 
 - name: Install the administrators' command (cluster-bot notices [--dry-run])
   ansible.builtin.template:

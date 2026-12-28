@@ -17,7 +17,7 @@ upstreams:
     release_notes: https://docs.easybuild.io/release-notes/
     documents:
       - {url: https://docs.easybuild.io/installation/, title: Installing EasyBuild, read: 2026-12-26}
-      - {url: https://docs.easybuild.io/configuration/, title: Configuring EasyBuild, read: 2026-12-06}
+      - {url: https://docs.easybuild.io/configuration/, title: "Configuring EasyBuild, whole", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py, title: easybuild-framework 5.4.2 easybuild/tools/options.py, read: 2026-12-06}
       - {url: https://pypi.org/project/easybuild/5.4.2/, title: "easybuild 5.4.2 on PyPI (classifiers: Python 3.6 to 3.14) and the sdists of its four packages", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/framework/easyblock.py, title: "easybuild-framework 5.4.2 easybuild/framework/easyblock.py (build_and_install_one)", read: 2026-12-26}

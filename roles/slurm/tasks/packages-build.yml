@@ -39,49 +39,6 @@
       rockylinux/rockylinux:' ~ os_updates_rocky_minor ~ ' by its digest)' if os_updates_rocky_minor | length > 0 else '' }}.
     quiet: true
 
-# The build once ran on the host itself: its dependency package goes, and with it the
-# packages only it pulled in (those it orphans, not every orphan the host has). Only
-# the Debian build ever did.
-- name: Remove the build dependencies an earlier build installed on the host
-  when: ansible_facts.os_family == 'Debian'
-  block:
-    - name: List what apt would remove before
-      ansible.builtin.command:
-        argv: [apt-get, --simulate, autoremove]
-      register: slurm_deb_orphans_before
-      until: slurm_deb_orphans_before is succeeded  # apt may be rebuilding its cache
-      retries: 3
-      delay: 10
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    - name: Remove the host build's dependency package
-      ansible.builtin.include_role:
-        name: host_baseline
-        tasks_from: absent
-      vars:
-        host_baseline_absent_packages: [slurm-smd-build-deps]
-
-    - name: List what apt would remove after
-      ansible.builtin.command:
-        argv: [apt-get, --simulate, autoremove]
-      register: slurm_deb_orphans_after
-      until: slurm_deb_orphans_after is succeeded  # apt may be rebuilding its cache
-      retries: 3
-      delay: 10
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    - name: Remove the packages only the host build needed
-      ansible.builtin.include_role:
-        name: host_baseline
-        tasks_from: absent
-      vars:
-        # apt-get --simulate prints "Remv <package> [<version>]" per package.
-        host_baseline_absent_packages: >-
-          {{ slurm_deb_orphans_after.stdout | regex_findall('(?m)^Remv (\S+)')
-             | difference(slurm_deb_orphans_before.stdout | regex_findall('(?m)^Remv (\S+)')) }}
-
 # Before the build: the build container mounts it.
 - name: Create the repository directory
   ansible.builtin.file:

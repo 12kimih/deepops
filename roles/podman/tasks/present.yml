@@ -204,29 +204,6 @@
   when: podman_storage_contexts is changed
   tags: [people]
 
-# A job's XDG_RUNTIME_DIR now comes from Slurm's task prolog (roles/slurm,
-# slurm_user_runtime_root). Earlier releases of this role used a podman wrapper and a
-# runtime directory of their own.
-- name: Remove the earlier podman wrapper and runtime directories
-  ansible.builtin.include_role:
-    name: stale_files
-  vars:
-    stale_files_state: absent
-    stale_files_rules:
-      - name: the podman wrapper earlier releases installed
-        type: files
-        dirs: [/usr/local/bin]
-        pattern: podman
-        contains: roles/podman keeps for this user
-      - name: their runtime directories at boot
-        type: files
-        dirs: [/etc/tmpfiles.d]
-        pattern: podman-users\.conf
-        contains: Rootless podman runtime directories, one per user
-      - name: their runtime root
-        type: glob
-        globs: [/run/podman-users]
-
 # A node image's specification is written on its nodes, at boot
 # (nvidia-cdi-refresh.service, roles/nvidia_container_toolkit).
 - name: Check a GPU job's podman can take its GPUs by CDI name

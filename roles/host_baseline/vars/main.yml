@@ -123,17 +123,6 @@ _host_baseline_sysctl_fetch:
     if test "$(sha256sum < shipped | cut -d' ' -f1)" = "$4"; then found=$v; break; fi;
     done;
     test -n "${found:-}" || { echo "no version of $1 in the repositories ships $2 as $3 did; upgrade $1 first" >&2; exit 1; }
-# The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>
-# .conf (tasks_from: sysctl): removed once every setting there is set the same in the
-# role's file, so only the role's own earlier file goes, never a site's of that name. The
-# component records removed them only where they had recorded the old name: a host first
-# recorded after the move kept them (30-nfs-tuning and 90-enroot on the login node,
-# 2026-12-03).
-_host_baseline_sysctl_retired:
-  coredump: [/etc/sysctl.d/90-deepops-coredump.conf]
-  docker: [/etc/sysctl.d/90-docker.conf]
-  enroot: [/etc/sysctl.d/90-enroot.conf]
-  nfs_common: [/etc/sysctl.d/30-nfs-tuning.conf]
 # What this role writes as host_baseline (its own tasks, not a tasks_from a component
 # includes, which that component records), for its claim (roles/component_record tasks_from:
 # claim). /etc/fstab is the system's: an edit: item, when mount options are declared.

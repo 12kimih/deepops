@@ -34,17 +34,6 @@ lmod_profile_alternative: >-
 lmod_distro_module_path: >-
   {{ {'file': '/etc/profile.d/00-lmod-module-path.sh', 'path': '/etc/modulefiles:/usr/share/modulefiles'}
      if ansible_facts.os_family == 'RedHat' else {} }}
-# What earlier versions wrote for shells the cluster no longer supports (tcsh, fish), and
-# the hooks they put in the shells' rc files before roles/login_shells read the
-# cluster's environment files: removed by present and absent (tasks/retired.yml).
-lmod_retired_links:
-  - /etc/profile.d/z00_lmod.csh
-  - /etc/fish/conf.d/z00_lmod.fish
-lmod_retired_hooks:
-  files: [/etc/bash.bashrc, /etc/zsh/zshenv, /etc/zshenv, /etc/csh.cshrc]
-  markers:
-    - "# {mark} DeepOps: Lmod in every shell (roles/lmod)"
-    - "# {mark} DeepOps: Lmod (roles/lmod)"
 # What this component installs, for its record (roles/component_record), besides the
 # install itself (roles/source_build's manifest). The module path file holds other
 # roles' trees too (tasks_from: register); they mean nothing without Lmod. Its build

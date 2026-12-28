@@ -32,8 +32,7 @@
 # <path>.d/<digest>), so a service keeps its files while the new one is built; the
 # record is written last, then the link is replaced in one rename. The venv in use until
 # now stays until the next build (the caller restarts its service on python_venv_built);
-# older ones go. A directory at the path from the earlier layout moves into the store
-# first, a moment without the path, once.
+# older ones go.
 - name: Build the venv from its pinned requirements
   change_shell:
     cmd: |
@@ -54,10 +53,6 @@
       old=""
       if [ -L "$link" ]; then
         old="$store/$(basename "$(readlink "$link")")"
-      elif [ -e "$link" ]; then
-        old="$store/earlier-layout"
-        rm -rf "$old"
-        mv -T "$link" "$old"
       fi
       ln -sfn "$(basename "$store")/$(basename "$new")" "$link.new"
       mv -T "$link.new" "$link"

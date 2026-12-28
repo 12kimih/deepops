@@ -68,9 +68,6 @@
     state: absent
   when: lmod_profile_alternative | length > 0
 
-- name: Remove what earlier versions wrote for shells
-  ansible.builtin.include_tasks: retired.yml
-
 - name: Remove the Lmod install
   ansible.builtin.include_role:
     name: source_build

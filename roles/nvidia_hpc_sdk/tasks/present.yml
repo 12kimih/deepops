@@ -187,13 +187,6 @@
     mode: "0644"
   when: hpcsdk_install_in_path
 
-# Superseded: the LMOD_SITE_MODULEPATH snippets only login bash and csh read.
-- name: Remove the old module-path snippets
-  ansible.builtin.file:
-    path: "/etc/profile.d/{{ item }}"
-    state: absent
-  loop: [00-nvhpc-modulepath.sh, 00-nvhpc-modulepath.csh]
-
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

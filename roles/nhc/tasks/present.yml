@@ -36,12 +36,6 @@
   vars:
     source_build: "{{ nhc_source_build }}"
 
-# Earlier versions built in, and kept, this tree.
-- name: Remove the build tree earlier versions kept
-  ansible.builtin.file:
-    path: /opt/deepops/build/nhc
-    state: absent
-
 - name: Add deepops checks to nhc
   ansible.builtin.copy:
     src: "deepops.nhc"

@@ -21,7 +21,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html, title: "nv-hostengine (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html, title: "DCGM User Guide, Getting Started (the former installation page, still served)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: "DCGM User Guide (Feature overview; whole, its tail on 2026-12-28)", read: 2026-12-28}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: "DCGM User Guide (Diagnostics; not every plugin's parameters)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: "DCGM User Guide, Diagnostics, whole", read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: "DCGM release notes (4.8.0 back to 4.6.0)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Driver release notes 620.70.10 (the DCGM it needs), read: 2026-12-10}
     requirements:

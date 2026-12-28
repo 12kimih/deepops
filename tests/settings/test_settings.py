@@ -324,7 +324,7 @@ class DeployRecords(unittest.TestCase):
         old = {"deepops": "a", "config": "x", "time": "2026-01-01T00:00:00Z"}
         new = {"deepops": "b", "config": "y", "time": "2026-02-01T00:00:00Z"}
         found = self.run_with({
-            "h1": {"ansible_local.deepops_deploy": {"slurm-cluster": old, "k8s-cluster": new}},
+            "h1": {"ansible_local.deepops_deploy": {"slurm-cluster": {"full": old}, "k8s-cluster": {"full": new}}},
             "h2": {"ansible_local.deepops_deploy": "VARIABLE IS NOT DEFINED!"},
         })  # fmt: skip
         self.assertEqual(found, {"h1": new})
@@ -335,9 +335,8 @@ class DeployRecords(unittest.TestCase):
         found = self.run_with({
             "h1": {"ansible_local.deepops_deploy": {"slurm-cluster": {"full": full, "partial": partial}}},
             "h2": {"ansible_local.deepops_deploy": {"slurm-cluster": {"partial": partial}}},
-            "h3": {"ansible_local.deepops_deploy": {"slurm-cluster": full}},  # the earlier layout
         })  # fmt: skip
-        self.assertEqual(found, {"h1": full, "h2": partial, "h3": full})
+        self.assertEqual(found, {"h1": full, "h2": partial})
 
     def test_unreadable_output_stops_and_says_why(self):
         # Read as "no host has a record", every host was reported never deployed.

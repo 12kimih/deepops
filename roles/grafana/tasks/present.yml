@@ -375,14 +375,6 @@
   when: grafana_service_state != "stopped" and not ansible_check_mode
   tags: [people]
 
-# Earlier layouts kept the provisioned dashboards in the data directory. Removed only
-# after the restart above loaded the provider on grafana_dashboards_dir: while the old
-# provider still watches it, Grafana deletes each dashboard whose file goes.
-- name: Remove the dashboards from the data directory
-  ansible.builtin.file:
-    path: "{{ grafana_data_dir }}/dashboards"
-    state: absent
-
 # Provisioning never moves a dashboard to a changed folder, renames the folder or removes
 # a dashboard it stopped managing; this converges those (see the script).
 - name: Reconcile dashboards, folders and who is signed in

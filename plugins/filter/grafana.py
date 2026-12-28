@@ -15,8 +15,7 @@ def grafana_dashboard_set(sets, name, folders, root, forms=None):
     SETS: each file of src/dashboards (src: its form in FORMS, grafana_dashboard_forms,
     where it has one) at ROOT/<folder>/<NAME>/ under its own name (dest), where the
     provider of that folder, a key of FOLDERS, reads it; the directories it fills (dirs);
-    and its directories in the other folders and of the earlier layout, ROOT/<NAME>,
-    that it leaves empty (elsewhere)."""
+    and its directories in the other folders, which it leaves empty (elsewhere)."""
     forms = forms or {}
     if not isinstance(forms, dict):
         _fail(f"grafana_dashboard_forms maps a file to its form, not {forms!r}")
@@ -39,7 +38,7 @@ def grafana_dashboard_set(sets, name, folders, root, forms=None):
             _fail(f"the dashboard set {name!r} lists no files in {folder!r}")
         dirs.append(f"{root}/{folder}/{name}")
         files += [{"src": str(forms.get(n, n)), "dest": f"{root}/{folder}/{name}/{n}"} for n in names]
-    elsewhere = [f"{root}/{f}/{name}" for f in folders if f not in by_folder] + [f"{root}/{name}"]
+    elsewhere = [f"{root}/{f}/{name}" for f in folders if f not in by_folder]
     return {"files": files, "dirs": dirs, "elsewhere": elsewhere}
 
 

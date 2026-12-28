@@ -63,12 +63,6 @@
   vars:
     source_build: "{{ lmod_source_build }}"
 
-# Earlier versions built in, and kept, this tree.
-- name: Remove the build tree earlier versions kept
-  ansible.builtin.file:
-    path: "{{ deepops_dir }}/build/lmod"
-    state: absent
-
 - name: Make the software tree
   ansible.builtin.include_tasks: tree.yml
 
@@ -202,24 +196,6 @@
     group: root
     mode: "0644"
   when: lmod_default_modules | length > 0
-
-- name: Remove what earlier versions wrote for shells
-  ansible.builtin.include_tasks: retired.yml
-
-# Superseded: the trees used to reach Lmod through LMOD_SITE_MODULEPATH snippets, which
-# only bash and csh login shells read; /etc/lmod/.modulespath covers every shell. Only
-# this role's own: EPEL's Lmod ships files of the same names.
-- name: Remove the old module-path snippets
-  ansible.builtin.include_role:
-    name: stale_files
-  vars:
-    stale_files_state: absent
-    stale_files_rules:
-      - name: the module-path snippets earlier releases of roles/lmod wrote
-        type: files
-        dirs: [/etc/profile.d]
-        pattern: 00-modulepath\.c?sh
-        contains: with Lmod via LMOD_SITE_MODULEPATH
 
 # As a user would meet it: an unprivileged account with a clean environment, in every
 # way each supported shell installed here starts (login, interactive, a command over
