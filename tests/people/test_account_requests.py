@@ -250,6 +250,8 @@ class Operator(unittest.TestCase):
         self.assertIn("takes no account requests", said[0])
         with self.assertRaisesRegex(SystemExit, "hold_days, per_day"):
             ar.operator({"host": "h1", "members": {}}, "/config")
+        with self.assertRaisesRegex(SystemExit, "no template"):
+            ar.operator({"host": "{{ groups.x[0] }}", "members": {}, "hold_days": 7, "per_day": 1}, "/config")
 
     def test_a_request_in_one_line_without_the_key_itself(self):
         line = ar.described(JOIN)

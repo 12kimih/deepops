@@ -476,7 +476,8 @@ cluster_quota_increase: {}
 # Accounts asked for in Slack, approved there by an administrator and applied from the
 # provisioning machine (scripts/deepops/people.py requests, docs/deepops/accounts.md): {}
 # takes none. All of its keys:
-#   host                    a host the bot runs on (roles/cluster_bot), asked for what waits
+#   host                    a host the bot runs on (roles/cluster_bot), asked for what waits:
+#                           its inventory name, no template
 #   members                 the kinds of member a new person may be, {kind: {label: what the
 #                           form calls it, hosts: [the only hosts they may use], account:
 #                           their Slurm account}}, each key optional; {}: all alike

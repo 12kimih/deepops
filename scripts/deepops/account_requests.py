@@ -283,6 +283,8 @@ def operator(rule, config, apply=False, say=print, asks=input):
         return 1
     if missing := [k for k in RULE if k not in rule]:
         raise SystemExit(f"cluster_account_requests lacks {', '.join(missing)}")
+    if "{" in rule["host"]:  # read as written, by no Ansible
+        raise SystemExit("cluster_account_requests: host is a host's own name, no template")
     password = deploy.become_password("BECOME password (empty: sudo asks none): ")
     ask = through_ansible(config, rule["host"], password)
     if apply:
