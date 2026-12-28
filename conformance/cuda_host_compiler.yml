@@ -11,7 +11,7 @@ upstreams:
     roles: [cuda_host_compiler]
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
     documents:
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5): 2.3 Host Compiler Support Policy, Table 2 Native Linux Distribution Support, Table 3 Supported Compilers; Ubuntu 26.04 in both", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5; whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: "CUDA 12.3.2 Installation Guide (an older release's compiler range: GCC 6.x to 12.2)", read: 2026-12-06}
     requirements:
       - id: major-check

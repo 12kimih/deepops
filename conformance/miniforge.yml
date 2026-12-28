@@ -13,7 +13,7 @@ upstreams:
     roles: [miniforge]
     release_notes: https://github.com/conda-forge/miniforge/releases/tag/26.11.0-0
     documents:
-      - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md, title: "Miniforge README at 26.11.0-0 (Requirements and installers, Install: Unix-like platforms, Uninstall)", read: 2026-12-26}
+      - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md, title: "Miniforge README at 26.11.0-0 (whole, 2026-12-28, but the end of its Release section, how the project makes one)", read: 2026-12-28}
       - {url: https://github.com/conda-forge/miniforge/blob/26.11.0-0/Miniforge3/construct.yaml, title: "Miniforge3's construct.yaml at 26.11.0-0 (write_condarc: True)", read: 2026-12-26}
       - {url: https://github.com/conda-forge/miniforge/releases/tag/26.11.0-0, title: "Release 26.11.0-0 (Miniforge3-26.11.0-0-Linux-<arch>.sh and the .sha256 beside each)", read: 2026-12-24}
       - {url: https://lmod.readthedocs.io/en/latest/050_lua_modulefiles.html, title: "Lmod: Lua modulefile functions (execute, myShellType, prepend_path)", read: 2026-12-16}

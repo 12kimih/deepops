@@ -13,11 +13,11 @@ upstreams:
     roles: [log_search]
     release_notes: https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/docs/victorialogs/CHANGELOG.md
     documents:
-      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md", title: "VictoriaLogs (tuning, monitoring, upgrading, retention, storage, capacity planning; v1.57.0)", read: 2026-12-26}
-      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/README.md", title: "Data ingestion (Elasticsearch bulk API, HTTP parameters, troubleshooting; v1.57.0)", read: 2026-12-26}
-      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/syslog.md", title: "Syslog setup (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/README.md", title: "VictoriaLogs (v1.57.0; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/README.md", title: "Data ingestion (v1.57.0; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/data-ingestion/syslog.md", title: "Syslog setup (v1.57.0; whole, 2026-12-28)", read: 2026-12-28}
       - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/vlagent.md", title: "vlagent (collect logs from files; v1.57.0)", read: 2026-12-26}
-      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/security-and-lb.md", title: "Security and load balancing (v1.57.0)", read: 2026-12-26}
+      - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/security-and-lb.md", title: "Security and load balancing (v1.57.0; whole, 2026-12-28)", read: 2026-12-28}
       - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/victoria_logs_common_flags.md", title: "Command-line flags (v1.57.0)", read: 2026-12-26}
       - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/docs/victorialogs/metrics.md", title: "Metrics (v1.57.0)", read: 2026-12-26}
       - {url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/deployment/docker/rules/alerts-vlogs.yml", title: "Upstream's alerts (v1.57.0)", read: 2026-12-26}

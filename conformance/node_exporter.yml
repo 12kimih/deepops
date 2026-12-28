@@ -11,7 +11,7 @@ upstreams:
     roles: [prometheus-node-exporter, textfile_keep]
     release_notes: https://github.com/prometheus/node_exporter/releases
     documents:
-      - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: "README (Installation and Usage: Linux distribution packages, Ansible, Docker)", read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: "README (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-28}
       - {url: https://prometheus.io/docs/guides/node-exporter/, title: Monitoring Linux host metrics with the Node Exporter, read: 2026-12-10}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/Dockerfile, title: Dockerfile (USER nobody), read: 2026-12-10}
@@ -62,6 +62,12 @@ upstreams:
         source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
         code: [roles/deepops_paths/defaults/main.yml#node_exporter_prom_dir_tmpfiles]
         verdict: conforms
+      - id: tcpstat-warning
+        text: 'tcpstat, off by default: "Exposes TCP connection status information from /proc/net/tcp and /proc/net/tcp6. (Warning: the current version has potential performance issues in high load situations.)" The role turns it on.'
+        source: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_extra_collectors]
+        verdict: deviates
+        reason: The hosts dashboard shows the connections by state. The collector of v1.13.1 asks the kernel over netlink (sock_diag, collector/tcpstat_linux.go) and no longer reads the two files the warning is about.
     assumptions:
       - id: statfs-timeout
         kind: other

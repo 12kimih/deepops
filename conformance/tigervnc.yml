@@ -14,8 +14,8 @@ upstreams:
     roles: [tigervnc]
     release_notes: https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2
     documents:
-      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: How to start TigerVNC server, read: 2026-12-26}
-      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncsession.man.in, title: vncsession(8), read: 2026-12-13}
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: "How to start TigerVNC server (whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncsession.man.in, title: "vncsession(8) (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncserver@.service.in, title: vncserver@.service, read: 2026-12-13}
       - {url: https://github.com/microsoft/vscode-docs/blob/main/docs/setup/linux.md, title: Visual Studio Code on Linux, read: 2026-12-20}
     requirements:

@@ -13,8 +13,8 @@ upstreams:
     upstream: 'git https://github.com/apptainer/apptainer v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/apptainer/apptainer/releases
     documents:
-      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer", read: 2026-12-26}
-      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst, title: "Apptainer 1.6 admin guide: User Namespaces & Fakeroot", read: 2026-12-26}
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer (whole, 2026-12-28; Windows and macOS are not ours)", read: 2026-12-28}
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst, title: "Apptainer 1.6 admin guide: User Namespaces & Fakeroot (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://launchpad.net/~apptainer/+archive/ubuntu/ppa, title: "Launchpad: the Apptainer PPA (signing key F6B0F5193D4F3301EF491FF0AFE36534FC6218AE)", read: 2026-12-12}
     requirements:
       - id: epel-package
@@ -32,3 +32,14 @@ upstreams:
         source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst
         code: [roles/apptainer/vars/main.yml#apptainer_packages, roles/apptainer/molecule/default/verify.yml]
         verdict: conforms
+      - id: cache-and-tmpdir
+        text: 'TMPDIR "should be on a local filesystem wherever possible", and the cache on one "that supports atomic rename ... Rename on NFS is only atomic to a single client, not across systems accessing the same NFS share": jobs that pull the same image at once from a shared home would break each other''s cache. In a job both are its own /tmp.'
+        source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst
+        code: [roles/user_environment_defaults/defaults/main.yml#APPTAINER_CACHEDIR, docs/container/apptainer.md#APPTAINER_TMPDIR]
+        verdict: conforms
+      - id: network-namespaces
+        text: '"even though the Apptainer project recommends enabling unprivileged user namespaces, it recommends disabling network namespaces when possible in order to substantially reduce the risk profile" (user.max_net_namespaces = 0).'
+        source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst
+        code: [roles/apptainer/tasks/present.yml]
+        verdict: deviates
+        reason: 'The limit is the whole host''s, root''s too ("it is not possible to disable only unprivileged network namespaces"), and the hosts need them: Docker and Podman beside Apptainer, bubblewrap''s sandbox of the coding agents, and the systemd services with PrivateNetwork=.'

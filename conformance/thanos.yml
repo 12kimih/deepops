@@ -11,8 +11,8 @@ upstreams:
     roles: [thanos]
     release_notes: https://github.com/thanos-io/thanos/releases
     documents:
-      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/sidecar.md", title: "Sidecar (v0.42.5)", read: 2026-12-21}
-      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md", title: "Querier/Query (v0.42.5)", read: 2026-12-21}
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/sidecar.md", title: "Sidecar (v0.42.5; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md", title: "Querier/Query (v0.42.5; whole, 2026-12-28)", read: 2026-12-28}
       - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/Dockerfile", title: "The image's Dockerfile (v0.42.5)", read: 2026-12-21}
       - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/pkg/promclient/promclient.go", title: "The sidecar's Prometheus client (v0.42.5)", read: 2026-12-21}
       - {url: "https://github.com/grafana/grafana/blob/v13.4.0/docs/sources/datasources/prometheus/configure/_index.md", title: "Grafana: configure the Prometheus data source (v13.4.0)", read: 2026-12-21}

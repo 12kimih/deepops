@@ -241,7 +241,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | Component | Upstream | Version | Record | Open (finding, due and class) |
 |---|---|---|---|---|
 | alertmanager | Alertmanager | `v0.35.0` | 13 requirements |  |
-| apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
+| apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
 | bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
@@ -260,7 +260,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
-| cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 5 requirements |  |
+| cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 6 requirements |  |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 17 requirements |  |
@@ -297,7 +297,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | host_baseline | dnf and rpm (package removal) | `rocky-9, rocky-10` | 11 requirements |  |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | host_evidence | Linux cgroup v2 memory | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
-| hpcsdk | NVIDIA HPC SDK | `26` | 5 requirements |  |
+| hpcsdk | NVIDIA HPC SDK | `26` | 6 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
 | ipmi_exporter | IPMI exporter | `v1.11.1` | 5 requirements | `scrape-interval` (An interval of its own for the ipmi job proposed (1m, timeout 30s, as upstream's example): it changes how often power and sensors are read on running clusters, 2027-01-05 other) |
 | job_scratch | xfsprogs and mdadm | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
@@ -323,7 +323,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
 | mariadb | MariaDB Server | `12.3` | 8 requirements |  |
 | miniforge | Miniforge | `26.11.0-0` | 6 requirements |  |
-| mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 10 requirements | `driver-after-ofed` (nvidia M3, parked other) |
+| mofed | NVIDIA DOCA (MOFED) | `3.6.1` | 10 requirements | `driver-after-ofed` (nvidia M3. The driver guide gives the way ("Automatic rebuild of nvidia-peermem", optional-components.html): BUILD_DEPENDS[4]="mlnx-ofed-kernel" and BUILD_DEPENDS_REBUILD="yes" in /etc/dkms/nvidia.conf, "prior or after installing the GPU driver or the OFED components", the number being nvidia-peermem's in /usr/src/nvidia-*/dkms.conf; where OFED came after the driver, dkms uninstall, build --force and install of nvidia. To try on each platform with the driver's DKMS modules, the precompiled ones having no source, parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
@@ -337,7 +337,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nhc | LBNL Node Health Check | `1.5.1` | 7 requirements |  |
 | nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | nis_server | ypserv | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
-| node_exporter | node_exporter | `v1.13.1` | 8 requirements |  |
+| node_exporter | node_exporter | `v1.13.1` | 9 requirements |  |
 | node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | node_recovery | ipmitool | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 7 requirements |  |

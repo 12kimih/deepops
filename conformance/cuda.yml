@@ -14,7 +14,7 @@ upstreams:
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
     documents:
       - {url: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html, title: CUDA Toolkit release notes (13.5; CUDA Toolkit and Corresponding Driver Branch; 13.5 R620), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; 2.1 supported distributions, 4.2 Rocky Linux and 4.7 Ubuntu read again for every platform; the FAQ and appendix tail not read), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5; whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (system requirements and compilers; an archived edition not tied to the branch), read: 2026-12-06}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/index.html, title: CUDA Compatibility, read: 2026-12-10}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-10}
@@ -46,6 +46,11 @@ upstreams:
         text: '"Applications that compile device code to PTX will not work on older drivers": cuda-toolkit-<major> is a moving metapackage that follows past the driver''s CUDA release, so the role installs the release the driver branch ships with (cuda-toolkit-13-5 for R620, in the repository at 13.5.1), not the metapackage (nvidia F11, closed by cuda_version).'
         source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
         code: [roles/nvidia_cuda/defaults/main.yml#cuda_version, roles/nvidia_versions/defaults/main.yml#nvidia_driver_cuda_release]
+        verdict: conforms
+      - id: driver-stays
+        text: '"Starting with CUDA 13.4, the CUDA Toolkit and the NVIDIA driver are managed independently ... if the NVIDIA driver was originally installed as an automatic dependency of the cuda meta package (CUDA 13.3 and earlier), upgrading to CUDA 13.4 or later leaves the driver installed but no longer required by any package. In this state, running dnf autoremove ... or apt autoremove can remove the entire NVIDIA driver stack"; "Mark the installed package as explicitly installed" (12). The driver role installs its packages by name, and each package a task names is marked the host''s own, on dnf too, which leaves one that is there already as it was.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [plugins/action/repo_package.py#dnf mark install, roles/nvidia_driver/tasks/redhat.yml, roles/nvidia_driver/tasks/ubuntu.yml]
         verdict: conforms
     assumptions:
       - id: keyring-source

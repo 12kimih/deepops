@@ -13,10 +13,10 @@ upstreams:
     roles: [lmod]
     release_notes: https://github.com/TACC/Lmod/releases
     documents:
-      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst; main's is the same), read: 2026-12-26}
-      - {url: https://lmod.readthedocs.io/en/latest/070_standard_modules.html, title: Providing a standard set of modules for all users (9.5.1 docs/source/070_standard_modules.rst), read: 2026-12-12}
-      - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (9.5.1 docs/source/130_spider_cache.rst), read: 2026-12-10}
-      - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
+      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: "Installing Lmod (9.5.1 docs/source/030_installing.rst; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://lmod.readthedocs.io/en/latest/070_standard_modules.html, title: "Providing a standard set of modules for all users (9.5.1 docs/source/070_standard_modules.rst; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: "System spider cache (9.5.1 docs/source/130_spider_cache.rst; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (whole, 2026-12-28; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-28}
       - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz, title: "Release archive 9.5.1 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-10}
       - {url: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec, title: "EPEL 9 Lmod.spec (9.4.2: Provides environment(modules), the modules.sh alternative at priority 20)", read: 2026-12-12}
       - {url: "https://bugzilla.redhat.com/show_bug.cgi?id=2123487", title: "Red Hat bug 2123487 (scl-init.sh reads ${MODULESHOME}/init/.modulespath where MODULEPATH is unset), closed as RHEL-6300 won't do", read: 2026-12-15}

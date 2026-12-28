@@ -12,8 +12,8 @@ upstreams:
     roles: [nvidia_hpc_sdk]
     release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
     documents:
-      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: HPC SDK Installation Guide (26.9), read: 2026-12-26}
-      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/release-notes/index.html, title: HPC SDK Release Notes (26.9; 3.1 the supported Linux distributions), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: "HPC SDK Installation Guide (26.9; whole, 2026-12-28)", read: 2026-12-28}
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/release-notes/index.html, title: "HPC SDK Release Notes (26.9; whole, 2026-12-28)", read: 2026-12-28}
     requirements:
       - id: distributions
         text: 'x86_64: "RHEL/Rocky 9.2 - 9.6, 10.0 - 10.2", "Ubuntu 22.04, 24.04, 26.04" (3.1; 26.11 lists Rocky 9 up to 9.8). The tarball is one for every distribution; what it needs of the host is the GNU compilers.'
@@ -30,6 +30,12 @@ upstreams:
         source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
         code: [roles/nvidia_hpc_sdk/tasks/present.yml#Run the installer, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_install_type, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_default_cuda]
         verdict: conforms
+      - id: network-install
+        text: '"If you choose to perform a network installation, the installation location must be on a shared file system accessible to all nodes"; "For a network installation, you must run the local installation script on each system on the network where the compilers and tools will be available for use" (add_network_host, which writes a localrc.<machine name> for each).'
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_install_type, roles/nvidia_hpc_sdk/tasks/present.yml#Run the makelocalrc script]
+        verdict: deviates
+        reason: The tree is shared, and one localrc serves every host. It names the directories of the host's gcc, which each distribution names by the major version alone, and a cluster's hosts run one release of one distribution. The role writes it anew where the gcc changes.
       - id: user-environment
         text: End users set PATH and MANPATH, or module load nvhpc through MODULEPATH.
         source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html

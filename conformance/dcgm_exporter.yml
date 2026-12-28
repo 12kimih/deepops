@@ -11,10 +11,10 @@ upstreams:
     roles: [nvidia-dcgm-exporter]
     release_notes: https://github.com/NVIDIA/dcgm-exporter/releases
     documents:
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html, title: Installing DCGM Exporter, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html, title: "Installing DCGM Exporter (whole, 2026-12-28; Helm and the GPU Operator are Kubernetes' ways)", read: 2026-12-28}
       - {url: https://github.com/NVIDIA/dcgm-exporter/blob/main/README.md, title: dcgm-exporter README, read: 2026-12-06}
       - {url: https://github.com/NVIDIA/dcgm-exporter/releases, title: dcgm-exporter releases, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: "DCGM User Guide (Feature overview; whole, its tail on 2026-12-28)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/internal/pkg/rendermetrics/render_metrics.go, title: "render_metrics.go (4.9.0: the hostname label)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/4.9.0/etc/default-counters.csv, title: default-counters.csv (4.9.0), read: 2026-12-28}
       - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: NVIDIA Container Toolkit troubleshooting, read: 2026-12-06}

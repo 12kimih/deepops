@@ -78,7 +78,7 @@ upstreams:
         source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
         code: [roles/mofed/tasks/main.yml#Install DOCA-OFED]
         verdict: open
-        finding: nvidia M3
+        finding: 'nvidia M3. The driver guide gives the way ("Automatic rebuild of nvidia-peermem", optional-components.html): BUILD_DEPENDS[4]="mlnx-ofed-kernel" and BUILD_DEPENDS_REBUILD="yes" in /etc/dkms/nvidia.conf, "prior or after installing the GPU driver or the OFED components", the number being nvidia-peermem''s in /usr/src/nvidia-*/dkms.conf; where OFED came after the driver, dkms uninstall, build --force and install of nvidia. To try on each platform with the driver''s DKMS modules, the precompiled ones having no source'
         until: 2027-01-05
     assumptions:
       - id: signing-key
@@ -110,7 +110,7 @@ upstreams:
     documents:
       - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5; names no driver branch; re-read for 620), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide 620 (Kernel modules; nvidia-peermem.ko among the driver's modules), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide 620 (Optional components; Using nvidia-peermem), read: 2026-12-12}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: "Driver Installation Guide 620 (Optional components; whole, 2026-12-28)", read: 2026-12-28}
     requirements:
       - id: load-peermem
         text: 'nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. "The kernel must have the required support for RDMA peer memory either through additional patches to the kernel or via MLNX_OFED as a prerequisite for loading and using nvidia-peermem", "unless the MLNX_OFED distribution is installed prior to installing the NVIDIA driver, the nvidia-peermem module will simply be built as a stub" (Driver Installation Guide 620, Using nvidia-peermem). The role loads it on a GPU host with MLNX_OFED (ofed_info answers) or DOCA-OFED (its kernel modules'' package is installed), or where the site says the kernel has the support.'
