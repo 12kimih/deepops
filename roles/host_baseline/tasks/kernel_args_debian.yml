@@ -17,6 +17,9 @@
       # deepops: roles/{{ host_baseline_kernel_args_requester }} ({{ host_baseline_kernel_args_owner }})
       {% if host_baseline_kernel_args | length > 0 %}
       GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} {{ host_baseline_kernel_args | join(' ') }}"
+      # GRUB puts these after the ones above, and the last of a name wins: an installer run over
+      # a serial line leaves its own console= here.
+      GRUB_CMDLINE_LINUX_DEFAULT="$(printf ' %s ' "${GRUB_CMDLINE_LINUX_DEFAULT}" | sed -E ':a;s/ ({{ host_baseline_kernel_args | map('split', '=') | map('first') | unique | map('regex_escape') | join('|') }})(=[^ ]*)? / /;ta;s/^ +| +$//g')"
       {% endif %}
       {% for name, value in host_baseline_kernel_args_grub.items() %}
       {{ name }}="{{ value }}"

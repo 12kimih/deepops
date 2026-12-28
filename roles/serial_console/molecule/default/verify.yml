@@ -38,6 +38,17 @@
           vars:
             dropin: "{{ grub_dropin.content | b64decode }}"
 
+        - name: Read the arguments GRUB gives a kernel
+          ansible.builtin.shell:
+            cmd: . /etc/default/grub; . /etc/default/grub.d/deepops-serial-console.cfg; echo $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT
+          register: grub_arguments
+          changed_when: false
+
+        - name: The installer's console is not after the role's
+          ansible.builtin.assert:
+            that: grub_arguments.stdout == 'ro console=tty0 console=ttyS1,115200n8 quiet'
+            fail_msg: "{{ grub_arguments.stdout }}"
+
     # RHEL family: grubby put the arguments on every kernel's entry and on the command
     # line later kernels get (/etc/kernel/cmdline, GRUB_CMDLINE_LINUX); GRUB's other
     # settings are a block of the role's own in the defaults.
