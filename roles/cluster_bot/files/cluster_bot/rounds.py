@@ -5,7 +5,7 @@ libraries missing stop the bot, never a ban passed on or an unused entry removed
 cluster that tells nobody runs them with no Socket Mode bot at all.
 
     python -m cluster_bot.rounds CONFIG ROUND
-    python -m cluster_bot.rounds CONFIG --forget ROUND...
+    python -m cluster_bot.rounds CONFIG --keep ROUND...
 
 ROUND is one of
 
@@ -304,7 +304,7 @@ ROUNDS = {
 }
 # The rounds whose failure is told by their last success's age alone (the module).
 KEPT_BY_AGE = ("docs-notices", "channel-guides")
-USAGE = f"usage: python -m cluster_bot.rounds CONFIG {'|'.join(ROUNDS)} | CONFIG --forget ROUND..."
+USAGE = f"usage: python -m cluster_bot.rounds CONFIG {'|'.join(ROUNDS)} | CONFIG --keep ROUND..."
 
 
 def succeeded(textfile, name, now=None):
@@ -319,9 +319,9 @@ def begun(textfile, name, now=None):
     count_in_textfile(textfile, first={key(METRIC, round=name): int(time.time() if now is None else now)})
 
 
-def _refusals(textfile, name):
-    """The keys of the hosts TEXTFILE says refused the round NAME."""
-    return [k for k in parse(read_textfile(textfile)) if k[0] == REFUSED and ("round", name) in k[1]]
+def _said(textfile):
+    """{each key TEXTFILE has of a round: the round's name}."""
+    return {k: dict(k[1])["round"] for k in parse(read_textfile(textfile)) if k[0] in (METRIC, REFUSED)}
 
 
 def refused(textfile, name, errors):
@@ -332,17 +332,22 @@ def refused(textfile, name, errors):
         key(REFUSED, round=name, target=host, reason=str(e) if e.fix else "a request to it failed"): 1
         for host, e in errors.items()
     }
-    count_in_textfile(textfile, put=now, drop=[k for k in _refusals(textfile, name) if k not in now])
+    count_in_textfile(
+        textfile,
+        put=now,
+        drop=[k for k, of in _said(textfile).items() if k[0] == REFUSED and of == name and k not in now],
+    )
 
 
-def forget(textfile, names):
-    """What TEXTFILE says of each of NAMES, rounds that run here no more, taken out: the last
-    success, the ban list's with the bans', and the hosts that refused it. The rounds that
-    were there."""
-    gone = {key(METRIC, round=name): name for name in names}
-    more = [key(METRIC, round=LIST)] if "bans" in names else []
-    more += [k for name in names for k in _refusals(textfile, name)]
-    return sorted(gone[k] for k in count_in_textfile(textfile, drop=[*gone, *more]) if k in gone)
+def keep(textfile, names):
+    """What TEXTFILE says of any round but NAMES, those that run here, taken out: its last
+    success and the hosts that refused it; the ban list's go with the bans'. By the rounds
+    that run, not by a list of those that stopped: one given a new name was on no such list,
+    and its old name alerted for good (2026-12-28). The rounds that were there."""
+    names = {*names, *([LIST] if "bans" in names else [])}
+    gone = {k: of for k, of in _said(textfile).items() if of not in names}
+    count_in_textfile(textfile, drop=list(gone))
+    return sorted(set(gone.values()) - {LIST})
 
 
 def run(name, cfg, dms, now=None):
@@ -367,13 +372,13 @@ def run(name, cfg, dms, now=None):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    forgets = argv[1:2] == ["--forget"]
-    if not forgets and (len(argv) != 2 or argv[1] not in ROUNDS):
+    keeps = argv[1:2] == ["--keep"]
+    if not keeps and (len(argv) != 2 or argv[1] not in ROUNDS):
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        if forgets:
-            for name in forget(config.read(argv[0])["rounds"]["metrics"], argv[2:]):
+        if keeps:
+            for name in keep(config.read(argv[0])["rounds"]["metrics"], argv[2:]):
                 print(f"{name}: runs here no more, its last success forgotten")
             return 0
         cfg = load(argv[0])

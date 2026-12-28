@@ -338,16 +338,15 @@
     label: "cluster-bot-{{ item.name }}.timer"
 
 # A round's staleness alert goes by its last success, so one that runs here no more would
-# alert for good. Nothing to do while none of them has one.
+# alert for good, one renamed too. Nothing to do while the file has only those that run here.
 - name: Forget the last success of the rounds that do not run here
   change_command:
-    argv: "{{ [_cluster_bot_python, '-m', 'cluster_bot.rounds', _cluster_bot_config, '--forget'] + _cluster_bot_rounds_off }}"
-    unless: [sh, -c, '! grep -qsE "$1" "$2"', sh, 'round="({{ _cluster_bot_rounds_off | join("|") }})"', "{{ _cluster_bot_rounds_metrics }}"]
+    argv: "{{ [_cluster_bot_python, '-m', 'cluster_bot.rounds', _cluster_bot_config, '--keep'] + _cluster_bot_rounds_on }}"
+    unless: [sh, -c, '! grep -ohsE "round=\"[^\"]*\"" "$2" | grep -qvxE "$1"', sh, 'round="({{ (_cluster_bot_rounds_on + ["ban-list"]) | join("|") }})"', "{{ _cluster_bot_rounds_metrics }}"]
   environment:
     PYTHONPATH: "{{ _cluster_bot_pythonpath }}"
   become: true
   become_user: "{{ cluster_bot_user }}"
-  when: _cluster_bot_rounds_off | length > 0
 
 # Whether Slack granted the token every scope the bot needs (cluster_bot.scopes): daily,
 # and now, so a scope a new feature needs and the app lacks shows with this deploy.

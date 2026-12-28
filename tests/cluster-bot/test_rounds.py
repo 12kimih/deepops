@@ -197,7 +197,7 @@ class Rounds(unittest.TestCase):
         self.assertEqual(self.refusals(), [], "a host that is off is HostDown's to tell")
         self.hosts["node1"].down = True
         self.run_round("bans", FakeChannel())
-        rounds.forget(self.metrics, ["bans"])
+        rounds.keep(self.metrics, [])
         self.assertEqual(
             Path(self.metrics).read_text().count("{"), 0, "a round that runs no more says nothing"
         )
@@ -304,16 +304,19 @@ class Rounds(unittest.TestCase):
             self.assertEqual(self.run_round("docs-notices", FakeChannel())[0], 0)
 
     def test_a_round_that_runs_here_no_more_is_forgotten(self):
-        """Its last success stayed in the textfile, and the staleness alert went by it."""
-        for name in ("bans", "reminders"):
+        """Its last success stayed in the textfile, and the staleness alert went by it: of a
+        renamed one too, which no list of the rounds that stopped had (2026-12-28)."""
+        for name in ("bans", "ban-list", "a-former-name"):
             rounds.succeeded(self.metrics, name, now=100)
         Path(self.d, "config.json").write_text(json.dumps({"rounds": {"metrics": self.metrics}}))
         with mock.patch("sys.stdout", io.StringIO()) as out:
-            argv = [f"{self.d}/config.json", "--forget", "reminders", "join-teams"]
+            argv = [f"{self.d}/config.json", "--keep", "bans", "quota-increases"]
             self.assertEqual(rounds.main(argv), 0)
             self.assertEqual(rounds.main(argv), 0)
         self.assertEqual(out.getvalue().count("\n"), 1, "said once, for the one that was there")
-        self.assertEqual((self.last_success("bans"), self.last_success("reminders")), (100, None))
+        self.assertEqual(
+            [self.last_success(name) for name in ("bans", "ban-list", "a-former-name")], [100, 100, None]
+        )
 
     def test_an_administrator_lifts_a_ban_everywhere_without_slack(self):
         self.hosts["node1"].banned = [BAN]
@@ -454,16 +457,13 @@ class Units(unittest.TestCase):
     def test_a_round_off_is_forgotten_the_bots_own_with_peoples_side(self):
         source = Path(app.__file__).read_text()
         own = {m.replace(" ", "-") for m in re.findall(r'every\(\w+, "([^"]+)"', source)}
-        self.assertEqual(set(self.site("_cluster_bot_rounds_off")),
-                         {"shared-data", "quota-increases", "docs-notices", "join-teams"} | own)  # fmt: skip
+        on = lambda **values: own & set(self.site("_cluster_bot_rounds_on", **values))  # noqa: E731
+        self.assertEqual(self.site("_cluster_bot_rounds_on"), self.on())
         taken = {"host": "h1", "members": {}, "hold_days": 7, "per_day": 5}
-        self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="people",
-                                             cluster_account_requests=taken)))  # fmt: skip
-        self.assertEqual(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="people")),
-                         {"account-notices", "account-requests"})  # fmt: skip
-        self.assertEqual(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_serves="admins",
-                                             cluster_account_requests=taken)),
-                         {"reminders", "account-notices", "project-notices"}, "no DM of its own")  # fmt: skip
+        self.assertEqual(on(cluster_bot_serves="people", cluster_account_requests=taken), own)
+        self.assertEqual(on(cluster_bot_serves="people"), own - {"account-notices", "account-requests"})
+        self.assertEqual(on(cluster_bot_serves="admins", cluster_account_requests=taken),
+                         {"account-requests"}, "no DM of its own")  # fmt: skip
 
     def test_the_teams_a_new_person_picks_from(self):
         """The accounts without children, in the file's order, but those never offered; none

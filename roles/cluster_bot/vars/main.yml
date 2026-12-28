@@ -72,16 +72,14 @@ _cluster_bot_rounds:
     every: 900
     runs: "{{ _cluster_bot_token | bool and _cluster_bot_docs_url | length > 0 }}"
 _cluster_bot_docs_url: "{{ cluster_bot_connect.docs_url | regex_replace('/+$', '') }}"
-# The rounds that do not run here, whose last success their staleness alert would go by
-# for good: the timers off, and without people's side the bot's own (cluster_bot.app
-# main, every()); join-teams is a round no bot has any more.
-_cluster_bot_rounds_off: >-
-  {%- set off = [] -%}
-  {%- for r in _cluster_bot_rounds if not r.runs | bool -%}{%- set _ = off.append(r.name) -%}{%- endfor -%}
-  {{ off + ['join-teams']
-     + ([] if cluster_bot_serves == 'people' else ['reminders', 'project-notices'])
-     + ([] if cluster_bot_serves == 'people' and cluster_account_requests else ['account-notices'])
-     + ([] if _cluster_bot_listens | bool and cluster_account_requests else ['account-requests']) }}
+# The rounds that run here: the timers on, and the bot's own (cluster_bot.app main, every()),
+# most of them people's side alone.
+_cluster_bot_rounds_on: >-
+  {%- set on = [] -%}
+  {%- for r in _cluster_bot_rounds if r.runs | bool -%}{%- set _ = on.append(r.name) -%}{%- endfor -%}
+  {{ on + (['reminders', 'project-notices'] if cluster_bot_serves == 'people' else [])
+     + (['account-notices'] if cluster_bot_serves == 'people' and cluster_account_requests else [])
+     + (['account-requests'] if _cluster_bot_listens | bool and cluster_account_requests else []) }}
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
