@@ -16,6 +16,7 @@ upstreams:
       - {url: https://github.com/grafana/grafana/blob/v13.4.0/pkg/services/provisioning/dashboards/file_reader.go, title: "file_reader.go (13.4.0: the dashboards' file provider)", read: 2026-12-28}
       - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/generic-oauth/, title: Configure generic OAuth authentication, read: 2026-12-13}
       - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/, title: Configure security, read: 2026-12-13}
+      - {url: https://github.com/grafana/grafana/blob/v13.4.1/pkg/services/secrets/migrator/migrator.go, title: "secrets/migrator/migrator.go (13.4.1: every table that holds a secret)", read: 2026-12-28}
       - {url: https://grafana.com/docs/grafana/v13.4/administration/data-source-management/, title: "Data source management (permissions)", read: 2026-12-26}
       - {url: https://grafana.com/docs/grafana/v13.4/administration/organization-management/, title: Manage organizations, read: 2026-12-26}
       - {url: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-grafana/, title: "Configure Grafana ([snapshots], [public_dashboards])", read: 2026-12-26}
@@ -72,7 +73,7 @@ upstreams:
       - id: database-backup
         text: '"We recommend that you back up your Grafana database so that you can roll back to a previous version", "shut down your Grafana service before backing up the SQLite database"; the v13.4 upgrade notes repeat "Always back up your Grafana database before performing an upgrade" (13.4 adds a column and an index to the annotation table at startup). Before a new image first runs on it, roles/container_service stops Grafana and copies grafana_data_dir to grafana_backup_dir, the last grafana_backup_keep kept (tests/container-service/test_backup.py).'
         source: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/
-        code: [roles/grafana/defaults/main.yml#grafana_backup_dir, roles/grafana/tasks/present.yml#Run Grafana, roles/container_service/tasks/backup.yml#Copy the state]
+        code: [roles/grafana/defaults/main.yml#grafana_backup_dir, roles/grafana/tasks/present.yml#Run Grafana, roles/container_service/tasks/copy_state.yml#Copy the state]
         verdict: conforms
       - id: admin-password
         text: admin_password applies only at the first start; the role checks /api/user and resets it with grafana cli admin reset-admin-password --password-from-stdin (observed on the deployed 13.3.1; the command and its password-from-stdin flag are unchanged in 13.4.0's source); required_secret refuses the placeholder.
@@ -137,13 +138,10 @@ upstreams:
         code: [roles/grafana/templates/grafana.ini.j2#admin_password, roles/grafana/templates/grafana.ini.j2#client_secret]
         verdict: conforms
       - id: secret-key
-        text: 'Grafana encrypts the secrets in its database under data keys "themselves encrypted with a single key encryption key (KEK), configured through the secret_key attribute", "that you can change when you configure a new Grafana instance". The role sets none, so the key is the one every Grafana ships with, and whoever reads the database or a copy of it reads the logs data source''s password. On an existing instance it "Cannot be changed without requiring an update to data source settings to re-encode them".'
+        text: 'Grafana encrypts the secrets in its database under data keys "themselves encrypted with a single key encryption key (KEK), configured through the secret_key attribute", "that you can change when you configure a new Grafana instance"; without one it is the key every Grafana ships with. The site has its own from the site-secrets step, for [security] and for [secrets_manager.encryption.secret_key.v1]. On an existing instance it "Cannot be changed without requiring an update to data source settings to re-encode them", and no page names an order: a changed key stops at a secret somebody wrote there, by name; then Grafana stops, its database is copied ("shut down your Grafana service before backing up the SQLite database"), what the old key encrypted goes, and the role writes its data sources again and asks each a question. Everybody signs in once more.'
         source: https://grafana.com/docs/grafana/v13.4/setup-grafana/configure-security/configure-database-encryption/
-        code: ["roles/grafana/templates/grafana.ini.j2#[security]"]
-        verdict: open
-        finding: apps reading of 2026-12-28 (the published secret_key)
-        class: risk
-        until: 2027-01-12
+        code: [roles/prometheus_paths/defaults/main.yml#grafana_secret_key, roles/grafana/tasks/secret_key.yml#Start the secrets afresh, roles/grafana/tasks/present.yml#Ask each data source of ours a question, tests/grafana-sign-in/test_secret_key.py]
+        verdict: conforms
     assumptions:
       - id: anonymous-viewer
         kind: other
@@ -175,9 +173,15 @@ upstreams:
         text: '13.4 "adds an alert_uid column and an index on (org_id, alert_uid) to the annotation table" at startup, "so on a large annotation table, Grafana takes longer to start". The role assumes its SQLite annotation table is small enough for the migration to finish within container_service''s health wait (its default health_timeout, 120 s) on the first start of 13.4.0; a run that times out there fails, and the rerun waits again.'
         source: https://grafana.com/docs/grafana/v13.4/upgrade-guide/upgrade-v13/upgrade-v13.4/
         code: [roles/grafana/tasks/present.yml#Run Grafana]
+      - id: encrypted-tables
+        kind: other
+        text: What Grafana encrypts is where its own secrets-migration looks for it (data_source, plugin_setting, secrets, alert_configuration, sso_setting, user_auth, user_external_session, signing_key, dashboard_snapshot, provisioned repositories) and in the secret_* tables; a session's token is hashed with the key, a service account's without it. The script refuses a database that lacks a table it needs; a new release's list is to be compared.
+        source: https://github.com/grafana/grafana/blob/v13.4.1/pkg/services/secrets/migrator/migrator.go
+        code: [roles/grafana/files/grafana_secrets.py#EMPTIED, roles/grafana/files/grafana_secrets.py#def foreign]
     commands:
       - {command: "python3 tests/grafana-sign-in/test_sign_in.py (Docker and slapd)", needs: [directory-sign-in, one-person-one-user, user-path]}
     own_settings:
+      grafana_secrets_written_down: Whether a run may take out the secrets somebody typed into Grafana when its key changes; deepops' own question to the operator, no upstream capability.
       grafana_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
 
   # The data source the logs are searched through (roles/log_search), a plugin.

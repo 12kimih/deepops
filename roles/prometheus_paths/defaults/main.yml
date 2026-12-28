@@ -90,10 +90,18 @@ log_search_password_file: >-
 log_search_password: >-
   {{ query('ansible.builtin.file', log_search_password_file, errors='ignore') | first | default('')
      if log_search_password_file else '' }}
+# What Grafana encrypts the secrets in its database with ([security] secret_key and
+# [secrets_manager.encryption.secret_key.v1]): without one of the site's own, the key every
+# Grafana ships with, which anybody can read. A changed one starts those secrets afresh
+# (roles/grafana tasks/secret_key.yml).
+grafana_secret_key_file: "{{ (inventory_dir ~ '/files/monitoring/grafana-secret-key') if inventory_dir | default('') else '' }}"
+grafana_secret_key: >-
+  {{ query('ansible.builtin.file', grafana_secret_key_file, errors='ignore') | first | default('')
+     if grafana_secret_key_file else '' }}
 # The secret files roles/site_secrets makes for these (32 printable characters: bcrypt
 # reads at most 72 bytes; the URL-safe alphabet, which a header and nginx take as written).
 monitoring_site_secrets: >-
-  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file, prometheus_reader_token_file, log_search_password_file] | select
+  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file, prometheus_reader_token_file, log_search_password_file, grafana_secret_key_file] | select
      | map('community.general.dict_kv', 'path') | map('combine', {'kind': 'password', 'chars': 32}) | list }}
 # The exporters' ports (host network), which they listen on and Prometheus scrapes.
 node_exporter_port: 9100

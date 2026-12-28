@@ -172,6 +172,15 @@
     that: grafana_cfg_pass | required_secret('grafana_cfg_pass') | length > 0
     quiet: true
 
+# Before the file that brings the key, whatever tags write it: until it is there, a run that
+# stopped starts over.
+- name: Start the database's secrets afresh for a changed key
+  ansible.builtin.include_tasks:
+    file: secret_key.yml
+    apply:
+      tags: [people]
+  tags: [people]
+
 # Holds the admin password; the container runs as uid 472, gid 0.
 - name: Install config file
   diff: false  # the file holds a secret; --diff would print it
@@ -329,6 +338,41 @@
   diff: false  # the file holds a secret; --diff would print it
   notify: Restart grafana
   when: grafana_ldap_enabled | bool and _grafana_logs_enabled | bool
+  tags: [people]
+
+# The role's own, read through Grafana by a real query: one whose password Grafana cannot
+# read any more answers its health and its settings, and no question. Only one that answers
+# by itself can be asked: a first install brings the log server after Grafana, and one that is
+# down is its own alert's.
+- name: See which data sources of ours answer
+  ansible.builtin.uri:
+    url: "{{ item.url }}"
+  loop: "{{ _grafana_datasource_questions }}"
+  loop_control:
+    label: "{{ item.uid }}"
+  register: grafana_datasources_up
+  failed_when: false  # refused (status -1), or not ready yet (503)
+  when: grafana_service_state != "stopped" and not ansible_check_mode
+  tags: [people]
+
+- name: Ask each data source of ours a question
+  ansible.builtin.uri:
+    url: "{{ _grafana_url }}/api/ds/query"
+    method: POST
+    user: "{{ grafana_cfg_user }}"
+    password: "{{ grafana_cfg_pass }}"
+    force_basic_auth: true
+    headers: "{{ {'X-Grafana-Org-Id': item.org | string} }}"
+    body_format: json
+    body: "{{ {'from': 'now-5m', 'to': 'now', 'queries': [{'refId': 'A', 'datasource': {'uid': item.uid}} | combine(item.query)]} }}"
+  loop: "{{ grafana_datasources_up.results | default([]) | selectattr('status', 'defined') | selectattr('status', 'in', [200, 401]) | map(attribute='item') }}"
+  loop_control:
+    label: "{{ item.uid }}"
+  register: grafana_datasource_answers
+  until: grafana_datasource_answers is succeeded
+  retries: 6
+  delay: 5
+  when: grafana_service_state != "stopped" and not ansible_check_mode
   tags: [people]
 
 # Earlier layouts kept the provisioned dashboards in the data directory. Removed only

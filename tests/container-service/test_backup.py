@@ -27,7 +27,8 @@ PLAY = """
     - ansible.builtin.include_role:
         name: container_service
 """
-TASKS = yaml.safe_load((ROOT / "roles/container_service/tasks/backup.yml").read_text())
+TASKS = [t for name in ("backup", "copy_state")
+         for t in yaml.safe_load((ROOT / f"roles/container_service/tasks/{name}.yml").read_text())]  # fmt: skip
 
 
 def task(name):
@@ -103,7 +104,7 @@ class Rotation(unittest.TestCase):
         for changed in (1, 0):
             done = subprocess.run(
                 [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(base / "play.yml"),
-                 "-e", json.dumps({"_container_service_backup": backup})],
+                 "-e", json.dumps({"container_service_copy": backup})],
                 cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
             )  # fmt: skip
             self.assertEqual(done.returncode, 0, done.stdout[-3000:])

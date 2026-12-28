@@ -15,10 +15,18 @@ admin_user = {{ grafana_cfg_user }}
 {# Wrapped as Configure Grafana asks of a password: a bare # or ; starts a comment. #}
 admin_password = """{{ grafana_cfg_pass | required_secret('grafana_cfg_pass') }}"""
 disable_gravatar = true
+{% if grafana_secret_key %}
+secret_key = """{{ grafana_secret_key }}"""
+{% endif %}
 {% if grafana_root_url is match('https://') %}
 cookie_secure = true
 {% endif %}
 
+{% if grafana_secret_key %}
+[secrets_manager.encryption.secret_key.v1]
+secret_key = """{{ grafana_secret_key }}"""
+
+{% endif %}
 [users]
 allow_sign_up = false
 

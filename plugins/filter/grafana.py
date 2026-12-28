@@ -1,4 +1,7 @@
-"""roles/grafana: where one component's dashboards go (tasks_from: dashboards)."""
+"""roles/grafana: where one component's dashboards go (tasks_from: dashboards), and what its
+secret_key was and holds (tasks/secret_key.yml)."""
+
+import configparser
 
 
 def _fail(text):
@@ -50,9 +53,24 @@ def grafana_folders_filled(folders, sets, own, components):
     return {uid: title for uid, title in folders.items() if uid in filled}
 
 
+def grafana_ini_secret_key(text):
+    """[security] secret_key of grafana.ini TEXT, "" where it sets none: the installed one."""
+    ini = configparser.ConfigParser(interpolation=None)
+    ini.read_string(text)
+    value = ini.get("security", "secret_key", fallback="")
+    return value[3:-3] if len(value) >= 6 and value.startswith('"""') and value.endswith('"""') else value
+
+
+def grafana_secrets_named(found):
+    """The list of grafana_secrets.py (roles/grafana) in words, one each."""
+    return [f"{f['kind']} {f['name']} (organisation {f['org']})" for f in found]
+
+
 class FilterModule:
     def filters(self):
         return {
             "grafana_dashboard_set": grafana_dashboard_set,
             "grafana_folders_filled": grafana_folders_filled,
+            "grafana_ini_secret_key": grafana_ini_secret_key,
+            "grafana_secrets_named": grafana_secrets_named,
         }

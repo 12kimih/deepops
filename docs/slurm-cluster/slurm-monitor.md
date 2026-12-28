@@ -278,6 +278,28 @@ Grafana allows you to view custom time-slices, set the polling duration, and man
 
 For more information on creating custom dashboards and the available GPU metrics provided by Prometheus refer to the [DCGM Exporter README](https://github.com/NVIDIA/dcgm-exporter) or [Grafana home page](https://grafana.com/).
 
+### Grafana's own key
+
+Grafana encrypts the secrets in its database (data sources' passwords, sign-in tokens) with
+a key of the site's, `files/monitoring/grafana-secret-key`, which `playbooks/slurm-cluster/site-secrets.yml`
+makes like the others: commit it. A site without one is told at each run that Grafana uses
+the key every Grafana ships with.
+
+A new or changed key cannot read what the old one encrypted, so the run that brings it
+starts those secrets afresh: it copies the database to `grafana_backup_dir`, takes them out,
+writes deepops' data sources again and asks each a question. **Everybody signs in once
+more.** Dashboards, people and organisations stay.
+
+What somebody typed into Grafana by hand (a data source, a contact point, a plugin's
+password) only they can write again. The run names each and stops before it changes
+anything. Write the secrets down, then:
+
+```bash
+ansible-playbook -l slurm-cluster playbooks/slurm-cluster/grafana.yml -e '{"grafana_secrets_written_down": true}'
+```
+
+and type them in again. To put it off, set `grafana_secret_key_file: ""`.
+
 ## Prometheus
 
 In order to make ad-hoc queries Prometheus can be used. Visit Prometheus at http://\<slurm-metric ip\>:\<`prometheus_port`\>/query and enter an expression (the field completes metric names). After constructing a query click the Execute button and inspect the results: as text on the Table tab, drawn on the Graph tab.

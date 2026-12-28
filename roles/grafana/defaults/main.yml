@@ -74,6 +74,11 @@ grafana_logs_plugin_checksums:
 grafana_cfg_user: admin
 # Enforced on every run, also on an existing database. Vault a real one per site.
 grafana_cfg_pass: deepops
+# A changed key (grafana_secret_key, roles/prometheus_paths) starts the secrets in the
+# database afresh, and the run stops where somebody wrote one there by hand (a data source,
+# a contact point ...), naming it. true, once those are written down: they go too, and are
+# to be typed in again after the run (-e '{"grafana_secrets_written_down": true}').
+grafana_secrets_written_down: false
 # Whether a visitor who signs in as nobody is a Viewer too. A Viewer can send any query to
 # the data source, the figures about people included, so only where Grafana is on loopback
 # and no web gateway shows it: the role refuses any other place.

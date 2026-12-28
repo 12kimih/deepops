@@ -94,9 +94,24 @@ _grafana_logs_datasource:
   basicAuthUser: "{{ log_search_user }}"
   isDefault: true
   jsonData: {maxLines: 1000}
+# The UIDs of the role's own data sources (templates/prometheus-datasource.yml.j2, above).
+_grafana_own_datasources: [prometheus, "{{ _grafana_logs_datasource.uid }}"]
+# The key every Grafana ships with (conf/defaults.ini), which an installed grafana.ini
+# without one runs on.
+_grafana_published_key: SW2YcwTIb9zpOOhoPsMm
 _grafana_logs_dashboard: "{{ lookup('ansible.builtin.file', role_path ~ '/../../src/dashboards/log-search.json') | from_json }}"
 _grafana_mounts: >-
   {{ [{'src': grafana_config_dir, 'dst': '/etc/grafana', 'readonly': true},
       {'src': grafana_data_dir, 'dst': '/var/lib/grafana'}]
      + ([{'src': _grafana_logs_plugin_unpacked, 'dst': '/var/lib/grafana/plugins/' ~ _grafana_logs_plugin, 'readonly': true}]
         if _grafana_logs_enabled | bool else []) }}
+# A question for each data source of the role's, the organisation it is in and where it
+# answers by itself.
+_grafana_datasource_questions: >-
+  {{ [{'uid': 'prometheus', 'org': 1,
+       'url': (thanos_query_url_format if deepops_components.thanos | default('absent') == 'present' else prometheus_url_format)
+              | format('localhost') ~ '/-/ready',
+       'query': {'expr': 'vector(1)', 'instant': true}}]
+     + ([{'uid': _grafana_logs_datasource.uid, 'org': _grafana_logs_org_id, 'url': _grafana_logs_datasource.url ~ '/health',
+          'query': {'expr': '*', 'queryType': 'instant', 'maxLines': 1}}]
+        if _grafana_logs_enabled | bool and _grafana_logs_org_id | int > 0 else []) }}
