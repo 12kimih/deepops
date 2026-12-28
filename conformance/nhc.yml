@@ -9,7 +9,7 @@ upstreams:
     roles: [nhc]
     release_notes: https://github.com/mej/nhc/releases
     documents:
-      - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md, title: "README (Slurm integration, configuration)", read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md, title: "README (whole, 2026-12-28)", read: 2026-12-28}
       - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/nhc, title: nhc script 1.5.1 (directory logic), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/ChangeLog, title: ChangeLog, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/mej/nhc/1.4.3/nhc, title: nhc script 1.4.3 (directory logic), read: 2026-12-06}
@@ -39,6 +39,16 @@ upstreams:
         text: '"check_hw_ib rate [device]" determines "whether or not an active IB link is present with the specified data rate (in Gb/sec)" (README, Built-in Checks). 1.5.1 reads each port of /sys/class/infiniband as "<device>:<port>" with the first word of its rate file, requires state ACTIVE and phys_state LinkUp, and fails without /sys/class/infiniband_mad/abi_version (ib_umad, which rdma-core loads). deepops writes one line per port once found up, at the best rate it had, in that form.'
         source: https://raw.githubusercontent.com/mej/nhc/1.5.1/scripts/lbnl_hw.nhc
         code: [roles/nhc/templates/nhc.conf.j2, roles/facts/files/infiniband.fact]
+        verdict: conforms
+      - id: df-local
+        text: 'DF_FLAGS and DFI_FLAGS: "Adding the -l flag is strongly recommended if only checking local filesystems", as "the /usr/bin/df command ... may HANG in cases of NFS failure". The space checks are of local directories, so df gets -l; not where a site names one on a network filesystem, which -l would leave without figures and the check without a word.'
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
+        code: [roles/nhc/templates/nhc.conf.j2#DF_FLAGS]
+        verdict: conforms
+      - id: detached-mode
+        text: 'DETACHED_MODE runs the checks in the background and answers with the last run''s result: "any hangs or long-running commands which occur in the checks will not cause the resource manager daemon ... to block", but "it won''t get acted upon until the next execution". Off, as upstream''s default: slurmd bounds the program itself (HealthCheckTimeout), and nhc_timeout ends a run before that.'
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
+        code: [roles/nhc/templates/sysconfig_nhc.j2#TIMEOUT]
         verdict: conforms
     assumptions:
       - id: debian-directories-1-4

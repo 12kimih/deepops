@@ -268,6 +268,17 @@ class NhcConf(unittest.TestCase):
         same = conf("debian.yml", "Debian", nhc_check_free_paths=["/", "/srv/a", "/srv/b"])
         self.assertEqual(same.count("check_fs_free"), 1)
 
+    def test_df_asks_no_server_unless_a_checked_path_is_on_one(self):
+        """df reads every mount without -l and hangs on one whose server is gone; with it a
+        path on a network filesystem has no figures, and NHC would pass it by."""
+        for fstype, local in (("xfs", True), ("nfs4", False), ("gpfs", False)):
+            points = {"/": {"fstype": "ext4"}, "/srv": {"fstype": fstype}}
+            with self.subTest(fstype), mock.patch.dict(FACTS, mount_points=points):
+                text = conf("debian.yml", "Debian", nhc_check_free_paths=["/", "/srv/a"])
+                self.assertEqual("export DF_FLAGS=-Tkal DFI_FLAGS=-Tial\n" in text, local)
+                if local:
+                    self.assertLess(text.index("DF_FLAGS"), text.index("check_fs_free"))
+
 
 class SharedMounts(unittest.TestCase):
     def test_each_mount_goes_through_the_check_that_tolerates_its_removal(self):

@@ -334,7 +334,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
 | nginx | nginx packages | `1.30` | 6 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements |  |
-| nhc | LBNL Node Health Check | `1.5.1` | 5 requirements |  |
+| nhc | LBNL Node Health Check | `1.5.1` | 7 requirements |  |
 | nis_client | ypbind-mt | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | nis_server | ypserv | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements |  |
