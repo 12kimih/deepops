@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import load, render  # noqa: E402
-from cluster_bot import app, data, remote, requests, rounds  # noqa: E402
+from cluster_bot import app, commands, data, remote, requests, rounds  # noqa: E402
 from cluster_tools import state  # noqa: E402
 from cluster_tools import prom, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
@@ -456,6 +456,23 @@ class Units(unittest.TestCase):
         self.assertEqual(set(self.site("_cluster_bot_rounds_off")),
                          {"shared-data", "disk-increases", "docs-notices"} | own)  # fmt: skip
         self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_people=True)))
+
+    def test_the_manifest_offers_what_the_config_does(self):
+        """_cluster_bot_offers is of the config's own parts, as features() reads them."""
+        whole, offers = self.VARS["_cluster_bot_cfg"], self.VARS["_cluster_bot_offers"]
+        some = {"_cluster_bot_data_hosts": ["n1"], "_cluster_bot_increase_hosts": ["n1"], "cluster_bot_github_repo": "a/b",
+                "_cluster_bot_addresses": {"n1": "a"}, "_cluster_bot_projects": {"root": "/s"}}  # fmt: skip
+        none = {"_cluster_bot_ban_hosts": [], "_cluster_bot_addresses": {}, "cluster_bot_github_repo": "",
+                "_cluster_bot_projects": {"root": "/s"}}  # fmt: skip
+        for values in (some, none):
+            of = lambda vars_, part, key: render(  # noqa: E731
+                vars_[part][key] if key else vars_[part], {**self.VARS, **SITE, **self.SITE, **values})  # fmt: skip
+            keys = {"github": "repo", "projects": None, "bans": "hosts", "data": "host", "increase": "host"}
+            self.assertEqual(set(keys), set(offers))
+            made = [{part: ({key: of(v, part, key)} if key else of(v, part, None)) for part, key in keys.items()}
+                    for v in (whole, offers)]  # fmt: skip
+            self.assertEqual(*(commands.features(m) for m in made))
+            self.assertEqual(bool(commands.features(made[1])), values is some)
 
     def test_peoples_side_alone_is_left_out_where_the_bot_serves_nobody(self):
         found = {"ansible_facts": {"os_family": "RedHat"}, "_cluster_bot_round_items": [],

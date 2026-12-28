@@ -126,6 +126,14 @@ _cluster_bot_projects:
           scratch_kept: "{{ scratch_space_projects_kept | bool }}"}
   gid_min: "{{ shared_projects_gid_min | int }}"
   seen: "{{ _cluster_bot_docs.projects_seen }}"
+# The parts of the config that say which requests the cluster takes (cluster_bot.commands
+# features), for the app's manifest: without the roster, so a roster run leaves the app be.
+_cluster_bot_offers:
+  github: {repo: "{{ cluster_bot_github_repo }}"}
+  projects: "{{ _cluster_bot_data_hosts | length > 0 }}"
+  bans: {hosts: "{{ _cluster_bot_ban_hosts }}"}
+  data: {host: "{{ _cluster_bot_data_hosts[:1] | join }}"}
+  increase: {host: "{{ _cluster_bot_increase_hosts[:1] | join }}"}
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
   app_token_file: "{{ _cluster_bot_tokens.app }}"
