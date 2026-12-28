@@ -1087,7 +1087,7 @@ def increase_round(host, cfg, now):
 def serve(host, cfg, original, now):
     """The answer to the bot's request ORIGINAL; what it changed is in the kernel after it."""
     if not cfg.get("increase"):
-        raise Error("this host gives no increases (disk_quota_increase)")
+        raise Error("this host gives no increases (cluster_quota_increase)")
     said = quota_increase.serve(cfg["increase"], original, now, partial(space, host, cfg, now))
     for _, action in due_steps(host, with_increases(cfg, now), now):
         action()

@@ -2,7 +2,6 @@
 
 mod amount;
 pub mod bot_serve;
-pub mod disk_increase;
 pub mod disk_quota;
 mod fault;
 mod handles;
@@ -12,6 +11,7 @@ pub mod move_to_owners;
 mod names;
 mod people_renumber;
 pub mod private_dirs;
+pub mod quota_increase;
 pub mod scratch_space;
 pub mod shared_data;
 pub mod shared_data_adopt;

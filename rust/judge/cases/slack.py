@@ -998,7 +998,7 @@ def cases():
 
 FEWER = (47, 46, "a message is found by its mark alone, never by its title")
 BREAKS = [
-    ("slack", "if self.tells or not reaches_person(method, params):", "if self.tells or method != \"conversations.open\":"),
+    ("slack", "            or not reaches_person(method, params)\n", "            or method != \"conversations.open\"\n"),
     ("slack", "tells=False, ledger=None,", "tells=True, ledger=None,"),
     ("slack", "return method not in REACHES_NOBODY", 'return method == "conversations.open" or method.startswith(("chat.", "views."))'),
     ("slack", 'CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")', 'CHANNEL = re.compile(r"#.+|[CGD][A-Z0-9]+")'),

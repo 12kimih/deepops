@@ -27,8 +27,8 @@ use crate::fault::Error;
 /// The site's rule.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rule {
-    /// Bytes added to a limit.
-    pub amount: i64,
+    /// Times a person's own limit, as an administrator's exception is written.
+    pub factor: f64,
     /// How many people hold an increase at once.
     pub places: usize,
     /// Nobody is asked to give theirs back before so many days.
@@ -65,7 +65,7 @@ const SETTINGS: &[(&str, Kind)] = &[
     ("rule", Kind::Table),
 ];
 const RULE: &[(&str, Kind)] = &[
-    ("amount", Kind::Whole),
+    ("factor", Kind::Number),
     ("places", Kind::Whole),
     ("guaranteed_days", Kind::Whole),
     ("max_days", Kind::Whole),
@@ -95,7 +95,7 @@ impl Settings {
         }
         let whole = |key| table.get(key).as_int().unwrap_or(0);
         let rule = Rule {
-            amount: whole("amount"),
+            factor: table.get("factor").as_float().unwrap_or(0.0),
             places: usize::try_from(whole("places")).unwrap_or(0),
             guaranteed_days: whole("guaranteed_days"),
             max_days: whole("max_days"),
@@ -106,9 +106,9 @@ impl Settings {
         let days = 0 < rule.notice_days
             && rule.notice_days < rule.guaranteed_days
             && rule.guaranteed_days < rule.max_days;
-        if !(0.0 < rule.fill && rule.fill <= 1.0 && rule.amount > 0 && rule.places > 0 && days) {
+        if !(0.0 < rule.fill && rule.fill <= 1.0 && rule.factor > 1.0 && rule.places > 0 && days) {
             return Err(Error::Refused(format!(
-                "{place}: increase: needs 0 < fill <= 1 and notice_days < guaranteed_days < max_days"
+                "{place}: increase: needs factor > 1, 0 < fill <= 1 and notice_days < guaranteed_days < max_days"
             )));
         }
         Ok(Settings {
@@ -146,11 +146,11 @@ fn checked(part: &Map, keys: &[(&str, Kind)], place: &str) -> Result<(), Error> 
 }
 
 /// Changes the document of the settings under its lock and runs a round. `disk` reads what the
-/// file system has, once the document is held.
+/// file system has, once the document is held and before `act` changes it.
 pub(crate) fn change<T>(
     settings: &Settings,
     now: f64,
-    act: impl FnOnce(&mut Document) -> Result<(), Error>,
+    act: impl FnOnce(&mut Document, &Disk) -> Result<(), Error>,
     disk: impl FnOnce() -> Result<Disk, Error>,
     say: impl FnOnce(&Document, &Disk) -> T,
 ) -> Result<T, Error> {
@@ -165,8 +165,8 @@ pub(crate) fn change<T>(
         if let Json::Map(kept) = kept {
             *map = kept;
         }
-        act(&mut document)?;
         let disk = disk()?;
+        act(&mut document, &disk)?;
         document.advance(now, &settings.rule, &disk);
         document.write(map);
         Ok(say(&document, &disk))
@@ -191,8 +191,8 @@ pub(crate) fn serve(
 ) -> Result<Json, Error> {
     let words = bot_serve::request(original, ARITY)?;
     let second = number::truncate(now);
-    let act = |document: &mut Document| match words.as_slice() {
-        [ask, user, reason] if ask == "ask" => document.ask(user, reason, second, &settings.rule),
+    let act = |document: &mut Document, disk: &Disk| match words.as_slice() {
+        [ask, user, reason] if ask == "ask" => document.ask(user, reason, second, disk),
         [back, user] if back == "back" => document.give_back(user, second),
         [told, ids @ ..] if told == "told" => {
             let ids = ids.iter().map(|id| {

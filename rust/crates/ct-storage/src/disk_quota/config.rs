@@ -8,9 +8,9 @@ use ct_text::json::Map;
 use ct_text::{Json, number};
 use indexmap::IndexMap;
 
-use crate::disk_increase::{Held, Settings};
 use crate::fault::Error;
 use crate::names;
+use crate::quota_increase::{Held, Settings};
 
 const KEYS: Keys<'_> = Keys {
     needed: &[

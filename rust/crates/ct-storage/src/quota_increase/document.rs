@@ -64,6 +64,7 @@ impl Happened {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Record {
     user: String,
+    /// The bytes it adds to its person's own limit, known once it starts.
     amount: i64,
     reason: String,
     asked: i64,
@@ -325,8 +326,12 @@ impl Document {
         user: &str,
         reason: &str,
         now: i64,
-        rule: &Rule,
+        disk: &Disk,
     ) -> Result<(), Error> {
+        if disk.own_limit(user) == 0 {
+            // A share of none is none.
+            return Err(Error::Refused("no limit".to_owned()));
+        }
         let own = |record: &&Record| record.user == user && record.ended == 0;
         if self.increases.iter().find(own).is_some() {
             return Err(Error::Refused("one already".to_owned()));
@@ -336,7 +341,7 @@ impl Document {
         }
         self.increases.push(Record {
             user: user.to_owned(),
-            amount: rule.amount,
+            amount: 0,
             reason: words(reason).join(" "),
             asked: now,
             started: 0,
@@ -379,8 +384,8 @@ impl Document {
     /// One round; its new events are the document's.
     pub fn advance(&mut self, now: f64, rule: &Rule, disk: &Disk) {
         let second = number::truncate(now);
-        let left =
-            self.places(|record| record.ended == 0 && !disk.limits.contains_key(&record.user));
+        // They left, or have no limit any more.
+        let left = self.places(|record| record.ended == 0 && disk.own_limit(&record.user) == 0);
         for place in left.into_iter().rev() {
             self.end_now(place, Why::Left, second);
         }
@@ -438,7 +443,7 @@ impl Document {
             let fits = |document: &Self, others: &mut dyn Iterator<Item = &usize>| {
                 let grow = |place: &usize| {
                     let record = document.increases.get(*place);
-                    record.map_or(0, |record| disk.may_grow(record))
+                    record.map_or(0, |record| disk.may_grow(record, rule))
                 };
                 let others = others.map(grow);
                 number::float(total([disk.used, grow(&place)].into_iter().chain(others))) <= room
@@ -448,6 +453,7 @@ impl Document {
                 && number::float(disk.used) < room
             {
                 if let Some(record) = self.increases.get_mut(place) {
+                    record.amount = disk.adds(record, rule);
                     record.started = second;
                 }
                 self.event(Happened::Started, place, second);
@@ -479,7 +485,7 @@ impl Document {
     /// first), and what nobody was told yet, each with the person's own limit.
     pub(super) fn listing(&self, now: f64, rule: &Rule, disk: &Disk) -> Json {
         let row = |record: &Record, more: Vec<(&'static str, Json)>| {
-            let limit = disk.limits.get(&record.user).copied().unwrap_or(0);
+            let limit = disk.own_limit(&record.user);
             let limit = [("limit", limit.into())];
             let row = shared(record).into_iter().chain(more).chain(limit);
             Json::Map(row.collect())
@@ -512,18 +518,34 @@ impl Document {
 }
 
 impl Disk {
-    fn of(map: &BTreeMap<String, i64>, record: &Record) -> i64 {
-        map.get(&record.user).copied().unwrap_or(0)
+    /// A person's own limit in bytes, 0 for none.
+    fn own_limit(&self, user: &str) -> i64 {
+        self.limits.get(user).copied().unwrap_or(0)
+    }
+
+    /// What a person has beyond their own limit, or under it.
+    fn beyond(&self, record: &Record) -> i64 {
+        let used = self.people.get(&record.user).copied().unwrap_or(0);
+        used - self.own_limit(&record.user)
+    }
+
+    /// What an increase adds to its person's own limit: what it was given, or would be now.
+    fn adds(&self, record: &Record, rule: &Rule) -> i64 {
+        if record.started == 0 {
+            number::truncate(number::float(self.own_limit(&record.user)) * (rule.factor - 1.0))
+        } else {
+            record.amount
+        }
     }
 
     /// What a person may still write with the increase: what they use already is counted once.
-    fn may_grow(&self, record: &Record) -> i64 {
-        let own = Disk::of(&self.limits, record) - Disk::of(&self.people, record);
-        own.saturating_add(record.amount).max(0)
+    fn may_grow(&self, record: &Record, rule: &Rule) -> i64 {
+        let more = self.adds(record, rule);
+        more.saturating_sub(self.beyond(record)).max(0)
     }
 
     /// What a person must delete once the increase has ended.
     fn over(&self, record: &Record) -> i64 {
-        (Disk::of(&self.people, record) - Disk::of(&self.limits, record)).max(0)
+        self.beyond(record).max(0)
     }
 }

@@ -33,9 +33,9 @@ use ct_sys::{files, output, time};
 use ct_text::json::{Style, dumps};
 
 use crate::bot_serve::asked;
-use crate::disk_increase::{self, Disk, Document};
 use crate::fault::Error;
 use crate::names;
+use crate::quota_increase::{self, Disk, Document};
 use commands::{Step, space};
 use config::Config;
 
@@ -151,11 +151,11 @@ fn serve(config: &Config) -> Result<u8, Error> {
     let now = time::now();
     let Some(settings) = &config.increase else {
         return Err(Error::Refused(
-            "this host gives no increases (disk_quota_increase)".to_owned(),
+            "this host gives no increases (cluster_quota_increase)".to_owned(),
         ));
     };
     let has = || disk(config, &settings.filesystem, now);
-    let answer = disk_increase::serve(settings, asked().as_deref(), now, has)?;
+    let answer = quota_increase::serve(settings, asked().as_deref(), now, has)?;
     let raised = with_increases(config.clone(), now)?;
     for step in steps::due(&raised, now)? {
         step.action.take()?;
@@ -174,7 +174,7 @@ fn metrics(config: &Config) -> Result<u8, Error> {
     if let Some(settings) = &config.increase {
         let now = time::now();
         let has = || disk(config, &settings.filesystem, now);
-        let round = disk_increase::change(settings, now, |_| Ok(()), has, |_, _| ());
+        let round = quota_increase::change(settings, now, |_, _| Ok(()), has, |_, _| ());
         if let Err(error) = round {
             if ends_all(&error) {
                 return Err(error);

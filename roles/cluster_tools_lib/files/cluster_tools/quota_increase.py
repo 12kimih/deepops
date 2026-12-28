@@ -10,7 +10,7 @@
 cluster_tools.disk_quota does the rounds, sets the limits and serves the bot's requests
 (ARITY); this module holds the rule alone and touches no filesystem.
 
-RULE is the site's (roles/disk_quota disk_quota_increase): factor (times a person's own
+RULE is the site's (roles/deploy_defaults cluster_quota_increase): factor (times a person's own
 limit, as an administrator's exception is written: cluster_tools.disk_quota), places (how
 many people hold one at once), guaranteed_days (nobody is asked to give it back before),
 max_days, notice_days (an increase ends so many days after its person is told) and fill

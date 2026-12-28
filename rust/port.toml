@@ -35,8 +35,8 @@ wave = 1
 crates = "ct-storage"
 why = "root programs on trees people write in: handles instead of paths (openat2) are the gain"
 modules = [
-  "bot_serve", "disk_increase", "disk_quota", "home_links", "logins", "move_to_owners", "people_renumber",
-  "private_dirs", "scratch_space", "shared_data", "shared_data_adopt", "storage_scale",
+  "bot_serve", "disk_quota", "home_links", "logins", "move_to_owners", "people_renumber",
+  "private_dirs", "quota_increase", "scratch_space", "shared_data", "shared_data_adopt", "storage_scale",
 ]
 
 [packages.hosts]
@@ -121,7 +121,6 @@ modules = [
   "dates",
   "dcgm_diag",
   "deepops_marks",
-  "disk_increase",
   "disk_quota",
   "disk_report",
   "disk_usage",
@@ -191,6 +190,7 @@ modules = [
   "prom",
   "prometheus",
   "qos",
+  "quota_increase",
   "raid_metrics",
   "raid_policy",
   "record_archive",

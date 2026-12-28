@@ -164,7 +164,7 @@ people out, change its purpose or ask to close it. Each is a pull request on the
 and closing for an administrator, the rest opens at once. After a deploy everyone whose
 role changed is told. See [shared-space.md](shared-space.md#in-slack-the-cluster-bot).
 
-Temporary larger disk limits (`/<cluster> increase`): a request with its reason, given by
+Temporary larger disk limits (`/<cluster> quota`): a request with its reason, given by
 rule alone (docs/deepops/disk-quota.md, "Temporary increases people ask for"); the same
 subcommand gives one back. The reasons are public: the bot keeps one list of who has one
 and who waits in the status channel, each change a line in its thread, and tells each

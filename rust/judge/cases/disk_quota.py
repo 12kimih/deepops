@@ -115,19 +115,21 @@ def run(name, action, settings, *, mounts=MOUNTS, says=None, passwd=PASSWD, host
 LIMITS = {"alice": {"block_hard": "40T"}, "bob": {"block_hard": "500G", "inode_hard": "2m"}}
 PROJECT = {"filesystem": HOME, "id": 101, "block_hard": "16T", "owners": ["alice", "bob"]}
 RULE = {
-    "amount": 10 * 1024**4,
+    "factor": 1.25,
     "places": 2,
     "guaranteed_days": 30,
     "max_days": 90,
     "notice_days": 3,
     "fill": 0.9,
 }
-INCREASE = {"filesystem": HOME, "state": "{dir}/state/increases.json", "rule": RULE}
+TIB_BYTES = 1024**4
+INCREASE = {"filesystem": HOME, "state": "{dir}/state/quota-increases.json", "rule": RULE}
 ACTIONS = ("apply", "remove", "metrics")
 
 
 def record(user, asked=1, started=0, ends=0, why="", ended=0, **more):
-    return {"user": user, "amount": RULE["amount"], "reason": "a dataset", "asked": NOW - asked * DAY,
+    """An increase as it is kept: what it adds is known once it has started."""
+    return {"user": user, "amount": 10 * TIB_BYTES if started else 0, "reason": "a dataset", "asked": NOW - asked * DAY,
             "started": started and NOW - started * DAY, "ends": ends, "why": why, "ended": ended, **more}  # fmt: skip
 
 
@@ -229,8 +231,8 @@ def configs():
             run(f"increase config {number}", "metrics", {**good, "increase": {**INCREASE, **change}})
         )
     for number, change in enumerate((
-        {"fill": 0}, {"fill": 1.5}, {"fill": 1}, {"fill": True}, {"fill": "0.8"}, {"amount": 0}, {"amount": 1.5}, {"places": 0}, {"places": -1},
-        {"notice_days": 0}, {"notice_days": 30}, {"guaranteed_days": 90}, {"max_days": 30}, {"more": 1}, {"amount": None},
+        {"fill": 0}, {"fill": 1.5}, {"fill": 1}, {"fill": True}, {"fill": "0.8"}, {"factor": 1}, {"factor": 1.0}, {"factor": 0.5}, {"factor": -2}, {"factor": 2}, {"factor": 1.0000001}, {"factor": True}, {"factor": "1.5"}, {"amount": 5}, {"places": 0}, {"places": -1},
+        {"notice_days": 0}, {"notice_days": 30}, {"guaranteed_days": 90}, {"max_days": 30}, {"more": 1}, {"factor": None}, {"factor": 1, "fill": 0},
     )):  # fmt: skip
         found.append(
             run(
@@ -694,6 +696,93 @@ def failures():
     return found
 
 
+def shares():
+    """What the rule's factor adds to each limit, rounded where a figure of it is: bytes in the
+    document, KiB and files in the kernel, and the file system's own block on Storage Scale."""
+    found, asks = [], {"SSH_ORIGINAL_COMMAND": "ask bob x"}
+    limits = ("7", "1K", "3K", "999999K", "1025M", "3G", "10T", "7T", "2.5T")
+    for number, (size, factor) in enumerate(
+        (s, f) for s in limits for f in (1.0001, 1.1, 1.5, 4 / 3, 2, 3.7)
+    ):
+        limit = {"block_hard": size, **({"inode_hard": 500001} if number % 3 == 0 else {})}
+        for mount in (HOME, FAST, DATA):
+            rule = {**INCREASE, "filesystem": mount, "rule": {**RULE, "factor": factor}}
+            settings = config(
+                filesystems={mount: {"alice": {"block_hard": "40T"}, "bob": limit}}, increase=rule
+            )
+            says = answers(attrs=mmlsfs(block=(262144, 16777216)[number % 2]))
+            found.append(run(f"{factor} times {size} on {mount[6:]}", "serve", settings, says=says, env=asks))
+    raised = {"block_hard": "10T", "exception": {"factor": 1.3, "from": NOW - 5, "until": NOW + 5}}
+    settings = config(filesystems={HOME: {"bob": raised}}, increase=INCREASE)
+    found.append(run("a share of a limit an administrator raised", "serve", settings, env=asks))
+    return found
+
+
+def without_limit():
+    """People with no limit of their own there: none to raise."""
+    found = []
+    limited = {"alice": {"block_hard": "40T"}, "bob": {"block_hard": 0}, "carol": {"inode_hard": 7}}
+    settings = config(filesystems={HOME: limited}, increase=INCREASE)
+    documents = {
+        "nobody": document(), "one who had one": document(record("bob", 5, 4), seq=1), "one who waited": document(record("bob", 5), record("alice", 4)),
+        "one whose end was told": document(record("carol", 50, 40, NOW + DAY, "max"), record("alice", 40, 35)), "one long back": document(record("bob", 50, 40, NOW - 9 * DAY, "max", NOW - 9 * DAY)),
+    }  # fmt: skip
+    for name, text in documents.items():
+        kept = {"state/quota-increases.json": text}
+        found.append(run(f"no limit, {name}: a round", "metrics", settings, files=kept))
+        found.append(run(f"no limit, {name}: applied", "apply", settings, files=kept))
+        for request in ("ask bob x", "ask bob ''", "ask carol x", "ask dave x", "back bob", "list"):
+            env = {"SSH_ORIGINAL_COMMAND": request}
+            found.append(run(f"no limit, {name}: {request}", "serve", settings, files=kept, env=env))
+    fails = lambda directory: [line for line in host(directory) if "space" not in line] + ["space\t5"]  # noqa: E731
+    for request in ("ask bob x", "back dave", "told x"):
+        env = {"SSH_ORIGINAL_COMMAND": request}
+        found.append(run(f"the space cannot be read: {request}", "serve", settings, host=fails, env=env))
+    return found
+
+
+def restarted():
+    """An increase that runs, read back by the next run: what it was given stays as it was, by
+    whatever rule and limit there are since."""
+    found = []
+    given = record("bob", 5, 4, amount=3 * TIB_BYTES + 1023)
+    documents = {
+        "running": document(given, seq=1), "its end told": document({**given, "ends": NOW + 60, "why": "handover"}, seq=2), "its end come": document({**given, "ends": NOW, "why": "handover"}, seq=2),
+        "running, one waits": document(given, record("alice", 3, told=NOW - DAY), seq=2), "both run": document(given, record("alice", 3, 2, amount=0), record("carol", 1), seq=2),
+        "one waits with an amount": document(record("bob", 5, amount=TIB_BYTES), seq=1),
+    }  # fmt: skip
+    for name, text in documents.items():
+        for factor, size in ((1.25, "10T"), (3, "10T"), (1.25, "4T"), (1.01, "500G")):
+            limited = {"alice": {"block_hard": "40T"}, "bob": {"block_hard": size}, "carol": {"block_hard": "8T"}}  # fmt: skip
+            rule = {**INCREASE, "rule": {**RULE, "factor": factor}}
+            settings = config(filesystems={HOME: limited}, increase=rule)
+            kept = {"state/quota-increases.json": text}
+            for action, request in (("metrics", None), ("apply", None), ("serve", "list"), ("serve", "ask bob x"), ("serve", "back bob")):  # fmt: skip
+                more = {"env": {"SSH_ORIGINAL_COMMAND": request}} if request else {}
+                found.append(run(f"{name}, now {factor} times {size}: {request or action}", action, settings, files=kept, **more))  # fmt: skip
+    # What the one that runs may still write is what it was given, not what it would be given now.
+    limited = {"bob": {"block_hard": "2T"}, "carol": {"block_hard": "10T"}}
+    settings = config(filesystems={HOME: limited}, increase=INCREASE)
+    kept = {"state/quota-increases.json": document(record("bob", 5, 4), record("carol", 3), seq=1)}
+    for free in range(18, 44, 2):
+
+        def room(directory, free=free):
+            return [line for line in host(directory) if "space" not in line] + [
+                f"?space\t4096\t26843545600\t{free * TIB_BYTES // 4096}\t0"
+            ]
+
+        found.append(
+            run(
+                f"one waits for room beside one that runs, {free}T free",
+                "metrics",
+                settings,
+                files=kept,
+                host=room,
+            )
+        )
+    return found
+
+
 def increases():
     """The temporary increases: the bot's requests, and the rounds of the metrics run."""
     found = []
@@ -737,7 +826,7 @@ def increases():
         "ask ghost why",
     )
     for name, text in documents.items():
-        kept = {} if text is None else {"state/increases.json": text}
+        kept = {} if text is None else {"state/quota-increases.json": text}
         for full, (size, free) in spaces.items():
 
             def room(directory, size=size, free=free):
@@ -768,7 +857,7 @@ def increases():
                 )
             )
     own_words([case for case in found if " a list" in case.name], "disk-quota")
-    kept = {"state/increases.json": documents["events"]}
+    kept = {"state/quota-increases.json": documents["events"]}
     for number, request in enumerate((None, "", "nope", "list x", "ask alice", "ask alice a b", "ask alice ''", "ask alice ' \t '", "ask bob ' a  b\n학습 '", "ask 이수민 x", "ask '' x", "back", "told", "told x",
                                       "told 3 3", "told 99", "told -1 ' 4 ' 1_0", "told " + " ".join(map(str, range(100))), "told " + " ".join(map(str, range(101))), "ask bob 'open", "LIST", "list;id", "told ٣")):  # fmt: skip
         found.append(
@@ -780,10 +869,11 @@ def increases():
                 env={"SSH_ORIGINAL_COMMAND": request},
             )
         )
-    late = held_by_another("state/increases.json.lock", 1000)
+    found += [*shares(), *without_limit(), *restarted()]
+    late = held_by_another("state/quota-increases.json.lock", 1000)
     late["env"]["SSH_ORIGINAL_COMMAND"] = "ask bob x"
     found.append(run("another has the increases for good: serve", "serve", settings, files=kept, **late))
-    late = held_by_another("state/increases.json.lock", 100)
+    late = held_by_another("state/quota-increases.json.lock", 100)
     found.append(run("another has the increases for good: metrics", "metrics", settings, files=kept, **late))
     space_fails = lambda directory: [line for line in host(directory) if "space" not in line] + ["space\t5"]  # noqa: E731
     found.append(run("the space cannot be read: metrics", "metrics", settings, files=kept, host=space_fails))
@@ -824,7 +914,7 @@ def increases():
             settings,
             host=lambda directory: [
                 "?at\twrite\t.*.tmp\t1\terrno\t28",
-                "?at\twrite\t.increases.json-*\t1\terrno\t28",
+                "?at\twrite\t.quota-increases.json-*\t1\terrno\t28",
                 *host(directory),
             ],
         )
@@ -1047,7 +1137,8 @@ def made_up():
             projects=trees, unreported=r.sample(mounted, r.randint(0, 1)), warn_fraction=r.choice((0.9, 0.85, 0.5)), inodes_per_tib=r.choice((0, 3000000, 5000000)),
         )  # fmt: skip
         if HOME in mounted and r.random() < 0.5:
-            settings["increase"] = INCREASE
+            rule = {**RULE, "factor": r.choice((1.25, 1.5, 2, 1.1))}
+            settings["increase"] = {**INCREASE, "rule": rule}
         records = [
             record(
                 name,
@@ -1067,7 +1158,7 @@ def made_up():
                 action,
                 settings,
                 says=says,
-                files={"state/increases.json": document(*records, seq=r.randint(0, 9))},
+                files={"state/quota-increases.json": document(*records, seq=r.randint(0, 9))},
                 check=action != "metrics" and r.random() < 0.3,
             )
         )
@@ -1109,15 +1200,27 @@ BREAKS = [
     ("disk_quota", "if own and own != mount:", "if False:"),
     ("disk_quota", 'if "user" not in enforced.split(";"):', 'if "user" not in enforced and enforced != "none":'),
     ("disk_quota", "(st.f_blocks - st.f_bfree)", "(st.f_blocks - st.f_bavail)"),
-    ("disk_increase", "if len(now_running) < rule[\"places\"] and", "if"),
-    ("disk_increase", "now - r[\"started\"] >= rule[\"guaranteed_days\"] * DAY", "now - r[\"started\"] > rule[\"guaranteed_days\"] * DAY"),
-    ("disk_increase", "(-days_held(doc, r[\"user\"], now), r[\"started\"], r[\"user\"])", "(r[\"started\"], r[\"user\"])"),
-    ("disk_increase", "if not r[\"ends\"] or now < r[\"ends\"]}", "}"),
-    ("disk_increase", "(rule[\"max_days\"] - rule[\"notice_days\"]) * DAY", "rule[\"max_days\"] * DAY"),
-    ("disk_increase", "now - doc[\"reclaimed\"] >= DAY", "now - doc[\"reclaimed\"] > DAY"),
-    ("disk_increase", "if any(r[\"user\"] == user and not r[\"ended\"] for r in doc[\"increases\"]):", "if False:"),
-    ("disk_increase", "r[\"ended\"] > now - YEAR]", "r[\"ended\"] > now]"),
-    ("disk_increase", "if givers and fits([x for x in staying if x is not givers[0]]):", "if givers:"),
+    ("quota_increase", "rule[\"factor\"] > 1 and", "rule[\"factor\"] >= 1 and"),
+    ("quota_increase", "    if not disk[\"limits\"].get(user):", "    if user not in disk[\"limits\"]:"),
+    ("quota_increase", "not disk[\"limits\"].get(r[\"user\"]):", "r[\"user\"] not in disk[\"limits\"]:"),
+    ("quota_increase", "        raise Refused(NO_LIMIT)\n    if any(", "        raise Refused(\"none\")\n    if any("),
+    ("quota_increase", "int(own * (rule[\"factor\"] - 1))", "int(own * rule[\"factor\"])"),
+    ("quota_increase", "int(own * (rule[\"factor\"] - 1))", "round(own * (rule[\"factor\"] - 1))"),
+    ("quota_increase", "int(own * (rule[\"factor\"] - 1))", "int(own * rule[\"factor\"]) - own"),
+    ("quota_increase", "return record[\"amount\"] if record[\"started\"] else", "return"),
+    ("quota_increase", "return record[\"amount\"] if record[\"started\"] else", "return record[\"amount\"] or"),
+    ("quota_increase", "r.update(amount=_adds(r, disk, rule), started=int(now))", "r.update(started=int(now))"),
+    ("quota_increase", "+ _adds(record, disk, rule) -", "+ record[\"amount\"] -"),
+    ("disk_quota", "count * more // block", "int(count * (more / block))"),
+    ("quota_increase", "if len(now_running) < rule[\"places\"] and", "if"),
+    ("quota_increase", "now - r[\"started\"] >= rule[\"guaranteed_days\"] * DAY", "now - r[\"started\"] > rule[\"guaranteed_days\"] * DAY"),
+    ("quota_increase", "(-days_held(doc, r[\"user\"], now), r[\"started\"], r[\"user\"])", "(r[\"started\"], r[\"user\"])"),
+    ("quota_increase", "if not r[\"ends\"] or now < r[\"ends\"]}", "}"),
+    ("quota_increase", "(rule[\"max_days\"] - rule[\"notice_days\"]) * DAY", "rule[\"max_days\"] * DAY"),
+    ("quota_increase", "now - doc[\"reclaimed\"] >= DAY", "now - doc[\"reclaimed\"] > DAY"),
+    ("quota_increase", "if any(r[\"user\"] == user and not r[\"ended\"] for r in doc[\"increases\"]):", "if False:"),
+    ("quota_increase", "r[\"ended\"] > now - YEAR]", "r[\"ended\"] > now]"),
+    ("quota_increase", "if givers and fits([x for x in staying if x is not givers[0]]):", "if givers:"),
     ("storage_scale", 'if rec.get("quotaType") != "USR":\n            continue', "pass"),
     ("cleanup", "budget[0] -= 1", "budget[0] -= 2"),
 ]  # fmt: skip
