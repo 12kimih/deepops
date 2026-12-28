@@ -9,6 +9,7 @@
 #                             scripts/push.sh, for a tree that passed the full check with
 #                             another commit of the config
 #   scripts/check.sh --missing-tools   the packages of the tools it needs that are missing
+#   scripts/check.sh --help   these lines
 #
 # The checks are independent, so they run in parallel (CHECK_JOBS at a time, default
 # this run's share of the CPUs it may use: cluster_tools.cpus.usable(), which a login
@@ -25,6 +26,14 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Before anything runs: an argument it did not know once started the whole check.
+usage() { sed -n '2,/^#$/s/^# \{0,1\}//p' scripts/check.sh; }
+case "$#:${1:-}" in
+    0:|1:--fast|1:--config|1:--missing-tools) ;;
+    1:-h|1:--help) usage; exit 0 ;;
+    *) echo "check.sh: unknown arguments: $*" >&2; usage >&2; exit 2 ;;
+esac
 
 # The commands the full check runs from outside .venv, as <command>:<Debian/Ubuntu
 # package>:<RHEL-family package>, the provisioning machine being one of either

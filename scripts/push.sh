@@ -4,6 +4,7 @@
 #   scripts/push.sh --check    the rebase and the check alone: what it proves the push of the
 #                              same tree does not run again (scripts/deepops/land.py: in a
 #                              batch job, where the CPUs are)
+#   scripts/push.sh --help     these lines
 #   (DEEPOPS_CONFIG_DIR: the site config checkout, checked at its origin's main; by
 #   default the checkout's config/, else the clone's; none: check without a site config)
 #
@@ -28,10 +29,12 @@
 set -euo pipefail
 
 check_only=""
-case "${1:-}" in
-    "") ;;
-    --check) check_only=1 ;;
-    *) echo "push.sh: unknown argument ${1}; see its head" >&2; exit 2 ;;
+usage() { sed -n '2,/^#$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+case "$#:${1:-}" in
+    0:) ;;
+    1:--check) check_only=1 ;;
+    1:-h|1:--help) usage; exit 0 ;;
+    *) echo "push.sh: unknown arguments: $*" >&2; usage >&2; exit 2 ;;
 esac
 cd "$(git rev-parse --show-toplevel)"
 remote=origin
