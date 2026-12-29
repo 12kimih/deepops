@@ -1,8 +1,6 @@
 ---
 # FS-Cache for NFS: the kernel's cachefiles module and its daemon, built from source with one
 # check mended (roles/nfs_cache). Off by default (nfs_cache_mounts).
-parked:
-  reason: "off by default (nfs_cache_mounts)"
 upstreams:
   - name: cachefilesd
     pin: roles/nfs_cache/defaults/main.yml#nfs_cache_version
