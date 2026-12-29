@@ -210,7 +210,7 @@ _slurm_cpu_partitions: >-
      | slurm_cpu_partitions(_slurm_partitions_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                             [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                             policy=slurm_submit_policy, gpu_first=slurm_gpu_jobs_first | bool) }}
-_slurm_partitions: "{{ [_slurm_partitions_sized, _slurm_cpu_partitions.values() | list] | flatten(levels=2) }}"
+_slurm_partitions: "{{ _slurm_partitions_sized | slurm_partitions_joined(_slurm_cpu_partitions) }}"
 # {partition: its twins} of those the slurm.conf the policy goes with has.
 _slurm_cpu_twins: >-
   {%- set out = {} -%}

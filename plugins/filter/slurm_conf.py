@@ -322,13 +322,19 @@ def _one_default_memory(settings, layers, cluster):
             settings.pop(key, None)
 
 
-def slurm_memory_per_cpu(partition, records):
+def _job_memory(record):
+    """The MiB a node RECORD (keys in lower case) gives jobs: RealMemory less MemSpecLimit."""
+    return int(record["realmemory"]) - int(record.get("memspeclimit") or 0)
+
+
+def slurm_memory_per_cpu(partition, records, held=None):
     """The DefMemPerCPU of PARTITION (its settings) that gives a full node's usable CPUs
     no more than the memory Slurm gives jobs there, on every node it lists (RECORDS,
-    slurm_node_records): the least over them of RealMemory less MemSpecLimit per CPU, down
+    slurm_node_records): the least over them of its jobs' memory (_job_memory) per CPU, down
     to a multiple of MEMORY_STEP MiB, the node's CPUs less the threads of the cores it keeps for the system
     (_system_cores; "usable allocated CPU", slurm.conf(5)). So the reserve is set once
-    (MemSpecLimit) and the memory a job gets by default follows it. Refused for a node no
+    (MemSpecLimit) and the memory a job gets by default follows it. HELD {node: CPUs}: the
+    CPUs jobs can hold there where that is less (slurm_cpu_partitions). Refused for a node no
     record is of, or one that leaves jobs nothing."""
     name = partition.get("PartitionName")
     by_name = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
@@ -340,8 +346,8 @@ def slurm_memory_per_cpu(partition, records):
                 f"slurm.conf: partition {name}: DefMemPerCPU {AUTO}, but {node} is no node of slurm.conf"
             )
         threads = int(record.get("threadspercore") or 1)
-        cpus = int(record["cpus"]) - _system_cores(record) * threads
-        memory = int(record["realmemory"]) - int(record.get("memspeclimit") or 0)
+        cpus = (held or {}).get(node) or int(record["cpus"]) - _system_cores(record) * threads
+        memory = _job_memory(record)
         if cpus <= 0 or memory < cpus * MEMORY_STEP:
             raise Error(f"slurm.conf: partition {name}: {node} leaves jobs {cpus} CPUs and {memory} MiB")
         shares.append(memory // cpus // MEMORY_STEP * MEMORY_STEP)
@@ -563,7 +569,9 @@ def slurm_node_settings(
     (cluster_tools_system_cores, system_cores); without SYSTEM (a
     caller that reads other keys) it stays auto, and where nothing says the cores, or the
     site names the CPUs themselves (CpuSpecList), there is none. RestrictedCoresPerGPU: auto
-    is slurm_restricted_cores' to work out, from the partitions. COMPLETE (a record slurmctld is to read) refuses one
+    is slurm_restricted_cores' to work out, from the partitions. Weight: auto is the node's
+    GPUs (slurm.conf(5)'s own 1 without any), so the nodes that can never hold the largest jobs
+    fill first and those alike in size stand alike. COMPLETE (a record slurmctld is to read) refuses one
     with neither measured nor declared CPUs and RealMemory: Slurm would take the node
     for one CPU and one MiB."""
     if _measured(host, local):
@@ -587,6 +595,10 @@ def slurm_node_settings(
         out["CoreSpecCount"] = system_cores(cores, **system) if cores else 0
         if not out["CoreSpecCount"]:
             del out["CoreSpecCount"]
+    if _auto(out.get("Weight")):
+        out["Weight"] = _gpu_count(out.get("Gres"))
+        if out["Weight"] <= 1:
+            del out["Weight"]
     return slurm_nodes_complete([out])[0] if complete else out
 
 
@@ -779,7 +791,18 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
     node, so the nodes that leave the same share a twin and each other kind has its own: a CPU
     job never holds a core a GPU's job needs, and gets every other, on every node. The other
     settings are the partition's own (its billing weights, times, QoS), but what is a GPU's or
-    the default's. The names (cluster_tools.slurm twin_name, the twin that leaves the least
+    the default's.
+
+    Unlike nodes may so stand in one partition, and those of one GPU type should: a job that
+    may preempt does so in the first partition of its list that lets it, before it looks for a
+    free GPU in the next (Slurm tries one after another; inside one it takes a free GPU first).
+    DefMemPerCPU: auto is then no share of a node's every CPU, or the node with the most cores
+    would lower every job's memory: it is the most with which each node holds its GPUs' jobs
+    and as many CPUs beside them as the node that leaves the fewest. A node with more leaves
+    its CPU jobs those whose memory the GPUs' jobs do not need. Both the partition and its
+    twins get that number (slurm_partitions_joined), so memory is shared by one rule.
+
+    The names (cluster_tools.slurm twin_name, the twin that leaves the least
     first) are for Slurm alone: every tool reads them as the partition's. GPU_FIRST
     (slurm_gpu_jobs_first): they stand one PriorityTier below, so no CPU job that waits holds
     back a GPU job.
@@ -791,6 +814,10 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
     partition whose nodes set it, or that sets a MaxCPUsPerNode itself, keeps its way and
     has no twin; so does one that also holds nodes without GPUs, where the limit would be
     theirs too, or a node whose shape no record gives.
+
+    A partition the site closes (State: DRAIN) keeps its twins, closed with it, though the
+    policy names it no more: Slurm ends every job of a partition that goes, so one is replaced
+    by closing it, and taken out once its jobs have ended.
 
     Refused, where gpu_jobs_use_defaults gives a GPU job those cores: GPUs that bring more
     cores than a node has, and ones that leave none where CPU jobs may run."""
@@ -816,7 +843,7 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
                 f"slurm.conf: partition {name}: names ending in {TWIN}, or it and a number, are the CPU jobs' twins'; rename it"
             )
         per_gpu = own.get("DefCPUPerGPU", (cluster or {}).get("DefCPUPerGPU"))
-        if name not in gpu or per_gpu in (None, ""):
+        if (name not in gpu and not _closed(own)) or per_gpu in (None, ""):
             continue
         members = {n: nodes.get(n) for n in _partition_members(own, list(nodes))}
         left = {
@@ -841,9 +868,10 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
                 f"slurm.conf: partition {name}: PriorityTier 0 leaves none below it (slurm_gpu_jobs_first)"
             )
         gone = {"partitionname", "nodes", "default", "defcpupergpu", "defmempergpu"}
+        room, memory = _cpu_room(partition, layers, cluster, records, members, left, int(per_gpu))
         alike = {}
-        for node, cores in left.items():
-            alike.setdefault(cores * int(members[node].get("threadspercore") or 1), []).append(node)
+        for node, cpus in room.items():
+            alike.setdefault(cpus, []).append(node)
         out[name] = [
             {
                 **{k: v for k, v in partition.items() if str(k).lower() not in gone},
@@ -851,12 +879,53 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
                 "Nodes": own["Nodes"] if len(alike) == 1 else ",".join(on),
                 "DefCpuPerGPU": None,  # a shared layer's too
                 "DefMemPerGPU": None,
+                **({"DefMemPerCPU": memory} if memory else {}),
                 **({"PriorityTier": tier - 1} if gpu_first else {}),
                 "MaxCPUsPerNode": cpus,
             }
             for place, (cpus, on) in enumerate(sorted(alike.items()), 1)
         ]
     return out
+
+
+def _closed(partition):
+    """Whether PARTITION (its settings) takes no new job (slurm.conf(5) State)."""
+    return str(partition.get("State") or "UP").upper() in ("DRAIN", "DOWN", "INACTIVE")
+
+
+def _cpu_room(partition, layers, cluster, records, members, left, per_gpu):
+    """({node: the CPUs its CPU jobs may hold}, the DefMemPerCPU in MiB, None where the site's
+    settings or no memory of a node decide it) of a GPU PARTITION over LAYERS and CLUSTER
+    whose GPUs bring PER_GPU CPUs each: the threads of the cores LEFT, whole cores, no more
+    than the memory left beside the GPUs' jobs is enough for (slurm_cpu_partitions). MEMBERS:
+    {node: its record, keys in lower case}, RECORDS slurm_node_records."""
+    threads = {n: int(r.get("threadspercore") or 1) for n, r in members.items()}
+    room = {n: cores * threads[n] for n, cores in left.items()}
+    own = slurm_partition_settings([*layers, partition], cluster=cluster or {})
+    if not _auto(own.get("DefMemPerCPU")) or any("realmemory" not in r for r in members.values()):
+        return room, None
+    # What the GPUs' jobs hold, in CPUs: the cores LEFT leaves, whole.
+    gpus = {
+        n: (_node_cores(r) - _system_cores(r) - left[n]) * threads[n]
+        for n, r in members.items()
+    }  # fmt: skip
+    memory = slurm_memory_per_cpu(own, records, {n: gpus[n] + min(room.values()) for n in members})
+    for node, record in members.items():
+        beside = _job_memory(record) // memory - gpus[node]
+        room[node] = min(room[node], beside // threads[node] * threads[node])
+    return room, memory
+
+
+def slurm_partitions_joined(partitions, twins):
+    """PARTITIONS and, after them, their TWINS ({partition: the twins' settings},
+    slurm_cpu_partitions), each partition with the DefMemPerCPU its twins were given."""
+    memory = {name: own[0].get("DefMemPerCPU") for name, own in twins.items() if own}
+    out = []
+    for partition in partitions or []:
+        given = memory.get(str(partition.get("PartitionName")))
+        own = {k: v for k, v in partition.items() if not given or str(k).lower() != "defmempercpu"}
+        out.append({**own, **({"DefMemPerCPU": given} if given else {})})
+    return [*out, *(twin for own in twins.values() for twin in own)]
 
 
 def slurm_partition_weights(records, partitions, layers=()):
@@ -1733,6 +1802,7 @@ def _conf_sizes(conf):
             "PartitionName": p["partitionname"],
             "Nodes": p.get("nodes", ""),
             **numbers(p, (*defaults, "MaxCPUsPerNode")),
+            **({"State": p["state"]} if p.get("state") else {}),
         }
         for p in partitions
     ]
@@ -1743,8 +1813,9 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
     """Lines saying what a GPU brings a job on each kind of node of each partition of
     slurm.conf text CONF and what is left for CPU jobs, for a deploy to show: a node whose
     GPUs could have more by the rule (_rule_cores by CPU_JOBS_PERCENT) says so, where a
-    smaller node of its partition, or the site's own number, decides."""
-    _, numbers, records, lines, core_cpus = _conf_sizes(conf)
+    smaller node of its partition, or the site's own number, decides. Where jobs preempt, a
+    GPU type whose nodes stand in several partitions is named too (_split_types)."""
+    cluster, numbers, records, lines, core_cpus = _conf_sizes(conf)
     nodes = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
     given = slurm_partition_gpu_defaults(records, lines, [{}], numbers, core_cpus=core_cpus)
     out = {}
@@ -1764,7 +1835,35 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
                 + (f" (by the rule a GPU could have {rule} here)" if rule > cores else "")
             )
             out.setdefault((name, text), []).append(node)
-    return [f"{name}: {', '.join(on)}: {text}" for (name, text), on in out.items()]
+    return [
+        *(f"{name}: {', '.join(on)}: {text}" for (name, text), on in out.items()),
+        *_split_types(
+            cluster, nodes, [line for line in lines if line["PartitionName"] in given and not _closed(line)]
+        ),
+    ]
+
+
+def _split_types(cluster, nodes, lines):
+    """What to know of each GPU type of NODES ({node: its record, keys in lower case}) whose
+    nodes the GPU partitions LINES divide among them, where CLUSTER's jobs preempt
+    (PreemptType): Slurm tries a job's partitions one after another and preempts in the first
+    that lets it, so jobs are thrown out beside free GPUs of the next. Partitions over the
+    same nodes (a debug one beside the ordinary one) divide nothing."""
+    if str(cluster.get("preempttype") or "").lower() in ("", "preempt/none"):
+        return []
+    types = {}
+    for line in lines:
+        for node in _partition_members(line, list(nodes)):
+            gres = nodes.get(node, {}).get("gres") or ""
+            for kind in re.findall(r"gpu:([^:,()]+):\d", gres if isinstance(gres, str) else ",".join(gres)):
+                types.setdefault(kind, {}).setdefault(line["PartitionName"], set()).add(node)
+    return [
+        f"GPU type {kind} is divided over the partitions {', '.join(parts)}: a job offered to several"
+        " preempts in the first although the next has free GPUs. Give the type one partition"
+        " (docs/slurm-cluster/slurm-conf.md, One partition a GPU type)"
+        for kind, parts in types.items()
+        if any(not a & b for a in parts.values() for b in parts.values())
+    ]
 
 
 def slurm_conf_policy(conf):
@@ -1996,6 +2095,7 @@ class FilterModule:
             "slurm_partition_cores": slurm_partition_cores,
             "slurm_cpu_partitions": slurm_cpu_partitions,
             "slurm_partition_weights": slurm_partition_weights,
+            "slurm_partitions_joined": slurm_partitions_joined,
             "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,

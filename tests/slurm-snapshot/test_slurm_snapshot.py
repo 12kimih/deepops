@@ -660,7 +660,9 @@ class Config(unittest.TestCase):
         # deepops' cgroup defaults the live file does not have: null keeps Slurm's.
         self.assertEqual(g["slurm_cgroup_conf"], {"CgroupPlugin": None, "SignalChildrenProcesses": None})
         self.assertEqual(
-            g["slurm_node_policy"], {"State": "UNKNOWN", "CoreSpecCount": None}, "none there, so not auto"
+            g["slurm_node_policy"],
+            {"State": "UNKNOWN", "CoreSpecCount": None, "Weight": None},
+            "none there, so not auto",
         )
         # deepops' DefaultTime and sizes are not on the fixture's lines: null keeps them out.
         self.assertEqual(

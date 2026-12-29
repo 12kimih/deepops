@@ -122,6 +122,43 @@ class TheTwin(unittest.TestCase):
         self.assertEqual([(t["PartitionName"], t["Nodes"], t["MaxCPUsPerNode"]) for t in got],
                          [("shared.cpu", "s2", 4), ("shared.cpu2", "s1,s3", 12), ("shared.cpu3", "s4", 82)])  # fmt: skip
 
+    def test_unlike_nodes_share_memory_by_the_tightest(self):
+        """2026-12-30: nodes of one GPU type stood in partitions of their own, since a node of
+        more cores lowered every job's memory in a common one, and jobs were preempted in the
+        first beside free GPUs of the second."""
+        variables = server(cores=96, per_gpu=10)
+        few = {**variables["hostvars"]["s1"]["slurm_node_conf"], "RealMemory": 515072, "MemSpecLimit": 49152}
+        nodes = {
+            "s1": few,
+            "s2": {**few, "CPUs": 288, "CoresPerSocket": 72},
+            "s3": {**few, "Gres": "gpu:a40:1"},
+        }
+        records = sc.slurm_node_records(
+            {n: {"slurm_node_conf": r} for n, r in nodes.items()}, list(nodes), complete=False
+        )
+        policy = {**render("{{ slurm_submit_policy }}", variables), "cpu_partitions": "one", "gpu_partitions": {"a40": "one"}}  # fmt: skip
+        part = {"PartitionName": "one", "Nodes": "s[1-3]", "DefCpuPerGPU": 20}
+        layers = [variables["slurm_partition_conf_defaults"]]
+        twins = sc.slurm_cpu_partitions(records, [part], layers, policy=policy)
+        self.assertEqual([(t["Nodes"], t["MaxCPUsPerNode"], t["DefMemPerCPU"]) for t in twins["one"]],
+                         [("s1,s2", 24, 2528), ("s3", 164, 2528)])  # fmt: skip
+        joined = sc.slurm_partitions_joined([part], twins)
+        self.assertEqual([p["DefMemPerCPU"] for p in joined], [2528] * 3)
+        for node, gpus, room in (("s1", 8, 24), ("s2", 8, 24), ("s3", 1, 164)):
+            self.assertLessEqual((gpus * 20 + room) * 2528, 515072 - 49152, node)
+        # Memory the site says itself stays, and the rooms are the cores'.
+        own = sc.slurm_cpu_partitions(records, [{**part, "DefMemPerCPU": 1000}], layers, policy=policy)["one"]
+        self.assertEqual([t["MaxCPUsPerNode"] for t in own], [24, 120, 164])
+        self.assertEqual({t["DefMemPerCPU"] for t in own}, {1000})
+
+    def test_a_partition_being_replaced_keeps_its_twins_closed(self):
+        """Slurm ends every job of a partition that goes, a twin's too."""
+        variables = server()
+        old = {**variables["slurm_partitions"][0], "PartitionName": "old", "State": "DRAIN", "Default": None}
+        got = partitions({**variables, "slurm_partitions": [*variables["slurm_partitions"], old]})
+        self.assertEqual({n: p.get("State") for n, p in got.items()},
+                         {"batch": None, "old": "DRAIN", "batch.cpu": None, "old.cpu": "DRAIN"})  # fmt: skip
+
     def test_a_partition_comes_as_early_as_its_first_node(self):
         records = [{"NodeName": "s1", "Weight": 30}, {"NodeName": "s2", "Weight": 10}, {"NodeName": "s3"}]
         parts = [{"PartitionName": "a", "Nodes": "s[1-2]"}, {"PartitionName": "b", "Nodes": "s1"}, {"PartitionName": "c", "Nodes": "s3"}]  # fmt: skip

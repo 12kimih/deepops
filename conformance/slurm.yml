@@ -530,6 +530,12 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_cpu_partitions, roles/slurm/vars/main.yml#_slurm_cpu_partitions, roles/slurm/templates/etc/slurm/job_submit.lua.j2#settle_twins, roles/cluster_tools_lib/files/cluster_tools/slurm.py#_one_pool]
         verdict: conforms
+      - id: one-partition-a-gpu-type
+        kind: other
+        text: 'A job of several partitions stands in the queue once for each, and schedule() lets it preempt in the first: "Only preempt jobs when all possible nodes are being considered for use, otherwise we would preempt jobs to use the lowest weight nodes" holds for the nodes of one partition (node_scheduler.c _pick_best_nodes; job_test.c _run_now tries without preemption first). With one low job on a node of partition A and 24 GPUs free in B, a job that may preempt, offered to A,B, requeued the low one; offered to one partition of both, it took a free GPU (measured, 26.11.1, 2026-12-30).'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/node_scheduler.c
+        code: [plugins/filter/slurm_conf.py#_split_types, plugins/filter/slurm_conf.py#_cpu_room]
+        verdict: conforms
       - id: node-fill-order
         text: 'Weight is "The priority of the node for scheduling purposes. All things being equal, jobs will be allocated the nodes with the lowest weight which satisfies their requirements", inside one partition; a job of several partitions is tried in the order of its list (job_scheduler.c). scontrol(1) update node Weight "allows dynamic changes to weight associated with nodes, which will be used for the subsequent node allocation decisions", lost at a normal restart of slurmctld or a reconfigure. Among equal weights the best fit of eval_nodes.c compares the CPUs left after eval_nodes_select_cores cut them to the job''s, so a GPU job takes the first node by index (measured, 26.11.1, 2026-12-29).'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5

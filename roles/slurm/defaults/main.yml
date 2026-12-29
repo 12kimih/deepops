@@ -363,8 +363,11 @@ slurm_conf: {}
 # by the share of cluster_tools_system_cores (roles/deploy_defaults), of the node's own
 # cores. RestrictedCoresPerGPU, on a node a site gives it: auto is the cores its partition
 # gives a GPU, so the number is in one place (docs/slurm-cluster/slurm-conf.md, Sizes).
+# Weight: auto, the node's GPUs: Slurm fills the lowest first, so nodes too small for the
+# largest jobs come before those that can hold them, and nodes of one size stand alike.
 slurm_node_policy_defaults:
   CoreSpecCount: auto
+  Weight: auto
 # The partitions, each a mapping of partition keys with its PartitionName, every one over
 # what every partition shares: slurm_partition_conf_defaults (deepops') under the site's
 # slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key

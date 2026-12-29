@@ -65,6 +65,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_node_policy: {NodeAddr: "{{ ansible_host }}", MemSpecLimit: 32768}  # example
 #slurm_cpu_jobs_cores_percent: 7
 #slurm_partition_conf: {MaxTime: 30-00:00:00}  # example
+# One partition for each GPU type, its unlike nodes together: a job offered to several
+# partitions preempts in the first although the next has free GPUs.
 #slurm_partitions: [{PartitionName: gpu, Nodes: "gpu[01-04]", Default: true}]  # example
 # Who waits for whom where GPU and CPU jobs share nodes, each with its price
 # (docs/slurm-cluster/slurm-conf.md): false, a waiting CPU job may hold back GPU jobs;
@@ -322,8 +324,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 
 # The fullest GPU node gets the next job (roles/node_fill): every node_fill_interval the
 # first controller adds each node's free GPUs to its Weight, so whole nodes stay free for
-# large jobs. The Weight given in slurm_node_policy still orders the kinds of nodes. Turn it
-# off on a cluster of one node.
+# large jobs. Weight itself (auto: the node's GPUs, so smaller nodes come first) still orders
+# the kinds of nodes; slurm_node_policy gives another. Turn it off on a cluster of one node.
 #slurm_enable_node_fill: true
 #node_fill_interval: 15s
 

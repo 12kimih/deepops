@@ -428,7 +428,7 @@ class Role(unittest.TestCase):
         )
         self.assertIn(
             "NodeName=node01 Boards=1 CoreSpecCount=2 CoresPerSocket=8 CPUs=16 Gres=gpu:2 RealMemory=2048 SocketsPerBoard=1"
-            " ThreadsPerCore=2",
+            " ThreadsPerCore=2 Weight=2",
             conf,
         )
         self.assertIn(

@@ -197,6 +197,27 @@ class WhatASiteSays(unittest.TestCase):
                                    r" left \(by the rule a GPU could have 6 here\)$")  # fmt: skip
         self.assertRegex(lines[1], r"^batch: n2: 28 cores, 2 .* 2 cores left$")
 
+    def test_the_fewest_gpus_fill_first(self):
+        nodes = {"n1": node(56, 2, 8), "n2": node(56, 2, 6), "n3": node(56, 2, 1), "n4": node(56, 2),
+                 "n5": node(56, 2, 8, Weight=3)}  # fmt: skip
+        got = written(nodes)[0]
+        self.assertEqual({n: f.get("weight") for n, f in got.items()},
+                         {"n1": "8", "n2": "6", "n3": None, "n4": None, "n5": "3"})  # fmt: skip
+
+    def test_a_gpu_type_divided_over_partitions_is_said(self):
+        """2026-12-30: 1080 jobs of a month were preempted while the type's other partition had
+        room for the one that took their place."""
+        nodes = {"n1": node(56, 2, Gres="gpu:a:8"), "n2": node(56, 2, Gres="gpu:a:6")}
+        divided = [{"PartitionName": "a-1", "Nodes": "n1"}, {"PartitionName": "a-2", "Nodes": "n2"}]
+        one = [{"PartitionName": "a", "Nodes": "n[1-2]"}, {"PartitionName": "debug", "Nodes": "n1"}]
+        on, off = {"PreemptType": "preempt/qos"}, {"PreemptType": None}
+
+        def said(parts, own):
+            return [x for x in sc.slurm_sizes_shown(conf(nodes, parts, slurm_conf=own), 7) if "divided" in x]
+
+        self.assertRegex(said(divided, on)[0], "^GPU type a is divided over the partitions a-1, a-2:")
+        self.assertEqual((said(one, on), said(divided, off)), ([], []))
+
     def test_a_gpu_without_a_core_is_refused_with_what_to_change(self):
         nodes = {"n1": node(8, 1, Gres="gpu:slice:16")}
         with self.assertRaisesRegex(
