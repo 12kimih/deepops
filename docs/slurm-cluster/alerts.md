@@ -2574,6 +2574,18 @@ Evidence: Virtual drive, Cache, CacheVault present, BBU present.
 
 Why: What a declaration never excuses: a virtual drive that writes back (AWB, or a controller told to keep WB with a bad battery) with nothing to keep the cache. A power cut loses writes the filesystem was told are on disk.
 
+### RaidDriveCacheUnprotected
+
+**Disks may lose data in a power cut.** The disks of RAID drive {vd} of {host} cache writes without a battery (severity `warning`, after `1h`)
+
+Effect: A power cut would lose writes that programs think are saved, and can damage the filesystem.
+
+To do: Set `disk_cache: off` for the drive in `raid_policy_vds` and run playbooks/generic/raid-policy.yml. Writes are slower until a CacheVault module is installed.
+
+Evidence: Virtual drive, CacheVault present.
+
+Why: The drives' own caches are volatile and no CacheVault keeps them. The controller reports a virtual drive that writes through as uncached, so the kernel asks for no flush: a power cut drops writes the filesystem's journal counted on, and it comes back damaged. Drives with power-loss protection of their own are set to "default".
+
 ### RaidCacheProtectionUndeclared
 
 **RAID battery not recorded.** The RAID controller {controller} of {host} has a cache battery but is recorded as having none (severity `warning`, after `1h`)

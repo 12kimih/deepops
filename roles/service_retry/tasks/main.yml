@@ -12,3 +12,4 @@
 
       [Service]
       {{ deepops_service_retry_service }}
+      RestartPreventExitStatus=

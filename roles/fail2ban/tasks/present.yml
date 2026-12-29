@@ -72,6 +72,12 @@
             type: obsolete_conffiles
             packages: "{{ fail2ban_packages }}"
 
+- name: Start fail2ban again for as long as it fails
+  ansible.builtin.include_role:
+    name: service_retry
+  vars:
+    service_retry_unit: fail2ban.service
+
 - name: Install the nftables ban action's fix
   ansible.builtin.copy:
     src: nftables.local

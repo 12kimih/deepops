@@ -5,11 +5,13 @@
       - crash_restart_panic_seconds | int >= 0
       - crash_restart_panic_seconds | string is match('^[0-9]+$')
       - crash_restart_watchdog | string is match('^(off|[0-9]+(s|min|h))$')
+      - crash_restart_fsck_repair in ['preen', 'yes', 'no']
     fail_msg: >-
       crash_restart_panic_seconds is a number of seconds, 0 for no restart (not
       {{ crash_restart_panic_seconds }}); crash_restart_watchdog a systemd time span with its
       unit, as 5min, or "off" (quoted: a bare off is false in YAML; not
-      {{ crash_restart_watchdog }}).
+      {{ crash_restart_watchdog }}); crash_restart_fsck_repair preen, "yes" or "no" (quoted: a
+      bare yes is true in YAML; not {{ crash_restart_fsck_repair }}).
     quiet: true
   tags: [crash_restart]
 
@@ -23,6 +25,20 @@
     host_baseline_sysctls:
       kernel.panic: "{{ crash_restart_panic_seconds }}"
     host_baseline_sysctl_file: "{{ crash_restart_sysctl_file }}"
+  tags: [crash_restart]
+
+# No reboot is asked for: it matters at a boot, and is on the kernel's line by then. A
+# container has no boot loader.
+- name: Repair a damaged filesystem at boot, with nobody at the console
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: kernel_args
+    apply:
+      tags: [crash_restart]
+  vars:
+    host_baseline_kernel_args_owner: crash-restart
+    host_baseline_kernel_args: "{{ [] if crash_restart_fsck_repair == 'preen' else ['fsck.repair=' ~ crash_restart_fsck_repair] }}"
+  when: not deepops_containerized | bool or deepops_image_build | bool
   tags: [crash_restart]
 
 # The chipset's watchdog is there on most servers (/dev/watchdog0: iTCO_wdt, loaded by its

@@ -178,6 +178,29 @@ groups:
           #   rows('BBU present', 'raid_bbu_present{host=%q, controller=%q}', '{value:yes}', by=('host', 'controller'))
           evidence: "Virtual drive: {{ with printf `raid_vd_info{host=%q, controller=%q, vd=%q}` $labels.host $labels.controller $labels.vd | query }}{{ range $i, $s := sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.device }} {{ $s.Labels.type }} set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Cache: {{ with printf `raid_controller_cache_bytes{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
+      # The drives' own caches are volatile and no CacheVault keeps them. The controller
+      # reports a virtual drive that writes through as uncached, so the kernel asks for no
+      # flush: a power cut drops writes the filesystem's journal counted on, and it comes
+      # back damaged. Drives with power-loss protection of their own are set to "default".
+      - alert: RaidDriveCacheUnprotected
+        expr: raid_vd_drives_cache_writes == 1
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          title: "Disks may lose data in a power cut"
+          summary: "The disks of RAID drive {{ $labels.vd }} of {{ $labels.host }} cache writes without a battery"
+          description: >-
+            A power cut would lose writes that programs think are saved, and can
+            damage the filesystem.
+          action: >-
+            Set `disk_cache: off` for the drive in `raid_policy_vds` and run
+            playbooks/generic/raid-policy.yml. Writes are slower until a CacheVault
+            module is installed.
+          # evidence: rows('Virtual drive', 'raid_vd_info{host=%q, controller=%q, vd=%q}', '{device} {type} {state}, writes {write}', by=('host', 'controller', 'vd'));
+          #   rows('CacheVault present', 'raid_cachevault_present{host=%q, controller=%q}', '{value:yes}', by=('host', 'controller'))
+          evidence: "Virtual drive: {{ with printf `raid_vd_info{host=%q, controller=%q, vd=%q}` $labels.host $labels.controller $labels.vd | query }}{{ range $i, $s := sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"write\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # The other way round: declared to have none, and a module is there. The
       # declaration follows the hardware, or the day the module fails nothing says so.
       - alert: RaidCacheProtectionUndeclared

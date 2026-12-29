@@ -260,7 +260,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
-| crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
+| crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 6 requirements |  |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 14 requirements |  |

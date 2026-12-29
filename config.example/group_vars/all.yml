@@ -186,9 +186,12 @@
 
 # A host whose kernel panics or whose system freezes starts again by itself
 # (roles/crash_restart, docs/deepops/crash-restart.md): seconds after a panic (0: never),
-# and how long the system may be silent before the hardware watchdog resets it ("off").
+# and how long the system may be silent before the hardware watchdog resets it ("off");
+# whether a filesystem check at boot repairs what it finds ("yes") or stops the boot for a
+# person at what is not safe to repair unasked ("preen").
 #crash_restart_panic_seconds: 10
 #crash_restart_watchdog: 5min
+#crash_restart_fsck_repair: "yes"
 
 ################################################################################
 # SOFTWARE                                                                     #

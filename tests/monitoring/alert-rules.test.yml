@@ -5498,6 +5498,11 @@ tests:
         values: '1x180'
       - series: 'raid_vd_write_through{host="n", instance="n:9100", controller="0", vd="0"}'
         values: '1x180'
+      # Its drives cache writes themselves; the other's are set not to.
+      - series: 'raid_vd_drives_cache_writes{host="w", instance="w:9100", controller="0", vd="0"}'
+        values: '1x180'
+      - series: 'raid_vd_drives_cache_writes{host="n", instance="n:9100", controller="0", vd="0"}'
+        values: '0x180'
     alert_rule_test:
       - eval_time: 61m
         alertname: RaidCacheUnprotected
@@ -5520,6 +5525,17 @@ tests:
               description: "A power cut would lose writes that programs think are saved, and can damage the filesystem."
               action: "Run `storcli64 /c0/v0 set wrcache=wb` on the host. Writes are slower until a CacheVault module is installed."
               evidence: "Virtual drive: /dev/sda RAID6 set WriteBack, writes AWB. Cache: no data. CacheVault present: no data. BBU present: no data."
+              dashboard: "d/storage-io?"
+      - eval_time: 61m
+        alertname: RaidDriveCacheUnprotected
+        exp_alerts:
+          - exp_labels: {severity: warning, host: w, instance: "w:9100", controller: "0", vd: "0"}
+            exp_annotations:
+              title: "Disks may lose data in a power cut"
+              summary: "The disks of RAID drive 0 of w cache writes without a battery"
+              description: "A power cut would lose writes that programs think are saved, and can damage the filesystem."
+              action: "Set `disk_cache: off` for the drive in `raid_policy_vds` and run playbooks/generic/raid-policy.yml. Writes are slower until a CacheVault module is installed."
+              evidence: "Virtual drive: /dev/sda RAID6 Optl, writes AWB. CacheVault present: no data."
               dashboard: "d/storage-io?"
       - eval_time: 61m
         alertname: RaidCacheProtectionUndeclared

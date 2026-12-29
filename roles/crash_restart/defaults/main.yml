@@ -14,3 +14,10 @@ crash_restart_panic_seconds: 10
 # often). Long enough that a host slow under load or a short storage stall is never taken
 # for a dead one. "off": no watchdog.
 crash_restart_watchdog: 5min
+# What a filesystem check at boot does with damage (systemd's fsck.repair= kernel
+# argument, systemd-fsck@.service(8)): "yes" repairs whatever it finds. systemd's own
+# default, "preen", repairs only what is safe without a question and leaves anything else
+# to a person: the boot stops in emergency mode, with no network, until someone comes to
+# the console. A power cut can leave such damage (docs/deepops/crash-restart.md). What
+# loses its name in a repair is kept in the filesystem's lost+found. "no": never repair.
+crash_restart_fsck_repair: "yes"

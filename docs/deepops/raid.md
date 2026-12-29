@@ -171,9 +171,15 @@ held, and with it the filesystem's consistency. The tool refuses it.
 `disk_cache` is the drives' own volatile write cache, which neither the CacheVault nor
 the controller protects. Broadcom leaves it to the drive (`default`); a drive with no
 power-loss protection loses what it holds at a power cut, with the controller already
-told the write was done. Off is the safe choice where the controller writes back (the
-controller cache then does what the drives' would); with a write-through drive and no
-controller cache, off costs a parity array much of its write speed. A setting left out
+told the write was done. A write-through virtual drive is not safe from it: the controller
+reports it as uncached (`cat /sys/block/sdX/queue/write_cache` says `write through`), so the
+kernel asks for no flush, and the filesystem's journal rests on writes that may never have
+reached the platters. One such cut left an ext4 filesystem of 204 TiB with a block bitmap
+older than its journal said; it went read-only 17 seconds after it was mounted, and its check
+took 87 minutes. Off is the safe choice on every array of drives without power-loss
+protection. It costs a parity array without a controller cache much of its write speed: a
+CacheVault gives that back. `RaidDriveCacheUnprotected` tells where the caches are on.
+A setting left out
 is left as the drive has it.
 
 The fix for `RaidCacheUnprotected` is the controller's CacheVault module (supercapacitor

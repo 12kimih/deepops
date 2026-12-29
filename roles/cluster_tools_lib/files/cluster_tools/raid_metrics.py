@@ -59,6 +59,9 @@ storcli's JSON output (`J`), and writes:
   raid_vd_info{controller,vd,dg,type,state,read,write,io,configured_write,device}  1
   raid_vd_optimal{controller,vd}                         1 when Optl
   raid_vd_write_through{controller,vd}                   1 when its cache writes through
+  raid_vd_drives_cache_writes{controller,vd}             1 when set to use its drives' own
+                                                         write cache, 0 when set not to,
+                                                         left out when left to the drives
   raid_pd_info{controller,slot,drive,dg,state,media,model}  1 (drive: storcli's /cN/eE/sS)
   raid_pd_failed{controller,slot}                        1 when Offln, UBad or Failed
   raid_pd_rebuilding{controller,slot}                    1 when Rbld
@@ -121,6 +124,8 @@ RATES = (("prrate", "patrol_read"), ("ccrate", "consistency_check"), ("bgirate",
 # "VD Operation Status" row per VD: tests/raid-metrics).
 VD_OPERATIONS = (("cc", "consistency_check"), ("bgi", "background_init"))
 # The PD states that mean a drive is out of the array (storcli's legend).
+# storcli's Disk Cache Policy, the drives' own write cache; "Disk's Default" says nothing.
+DRIVE_CACHE = {"Enabled": 1, "Disabled": 0}
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}
 
 
@@ -162,24 +167,26 @@ def controller_metrics(values, cid, data):
 
 def vd_metrics(values, cid, data, configured):
     """Each VD's series from the VD LIST of `/cN show all` DATA; CONFIGURED is
-    {vd: (configured write policy, OS device)} from `/cN/vall show all`."""
+    {vd: (configured write policy, OS device, Disk Cache Policy)} from `/cN/vall show all`."""
     c = str(cid)
     for vd in data.get("VD LIST") or []:
         dg, _, num = str(vd.get("DG/VD", "")).partition("/")
         read, write, io = cache_policy(vd.get("Cache"))
-        wanted, device = configured.get(num, ("", ""))
+        wanted, device, drives = configured.get(num, ("", "", ""))
         values[prom.key("raid_vd_info", controller=c, vd=num, dg=dg, type=vd.get("TYPE", ""),
                         state=vd.get("State", ""), read=read, write=write, io=io,
                         configured_write=wanted, device=device)] = 1  # fmt: skip
         values[prom.key("raid_vd_optimal", controller=c, vd=num)] = int(vd.get("State") == "Optl")
         if write:
             values[prom.key("raid_vd_write_through", controller=c, vd=num)] = int(write == "WT")
+        if drives in DRIVE_CACHE:
+            values[prom.key("raid_vd_drives_cache_writes", controller=c, vd=num)] = DRIVE_CACHE[drives]
 
 
 def configured_policies(data):
-    """{vd: (configured write policy, OS device)} of `/cN/vall show all` DATA
-    (cluster_tools.storcli.vd_properties)."""
-    return {vd: (p["write"], p["device"]) for vd, p in vd_properties(data).items()}
+    """{vd: (configured write policy, OS device, Disk Cache Policy)} of `/cN/vall show all`
+    DATA (cluster_tools.storcli.vd_properties)."""
+    return {vd: (p["write"], p["device"], p["disk_cache"]) for vd, p in vd_properties(data).items()}
 
 
 def pd_metrics(values, cid, data, details):

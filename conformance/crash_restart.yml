@@ -21,7 +21,13 @@ upstreams:
       - {url: https://raw.githubusercontent.com/systemd/systemd/v259/src/core/main.c, title: "systemd 259 src/core/main.c, MANAGER_RELOAD (the same calls)", read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/systemd/systemd/v259/src/shared/module-util.c, title: "systemd 259 src/shared/module-util.c (the same flag)", read: 2026-12-26}
       - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Linux kernel 7.0: crash dumps enabled by default on servers)", read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-fsck@.service.html, title: "systemd-fsck@.service(8), systemd 255", read: 2026-12-29}
     requirements:
+      - id: fsck-repair
+        text: 'fsck.repair=: "One of preen, yes, or no. Controls the mode of operation. The default is preen, and will automatically repair problems that can be safely fixed. yes will answer yes to all questions by fsck and no will answer no to all questions."'
+        source: https://www.freedesktop.org/software/systemd/man/255/systemd-fsck@.service.html
+        code: ["roles/crash_restart/tasks/main.yml#Repair a damaged filesystem at boot, with nobody at the console", roles/crash_restart/defaults/main.yml#crash_restart_fsck_repair]
+        verdict: conforms
       - id: panic-timeout
         text: 'kernel.panic: "if zero, the kernel will loop forever"; "if positive, the kernel will reboot after the corresponding number of seconds".'
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/kernel.rst
