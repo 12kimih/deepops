@@ -220,7 +220,10 @@ A changed `DefCpuPerGPU` reaches the jobs that start after it, where Slurm sizes
 GPU job of the submit policy's `gpu_jobs_use_defaults` on nodes of one thread a core. On
 nodes of two the policy works a job's CPUs out when it is submitted, so one already queued,
 or requeued later, keeps the old share: give a waiting one the new by hand (`scontrol update
-job=<id> numcpus=<n> cpuspertask=<n> mincpusnode=<n>`). A running job's cannot be changed.
+job=<id> numcpus=<n> cpuspertask=<n> mincpusnode=<n> minmemorycpu=<MB> cpuspertres=`, the
+last one empty). Its memory counts too: a CPU's share of the time of one thread a core is
+twice today's, and four such GPUs fill a node. The alert `SlurmJobSizeOffEarlier` names the
+jobs. A running job's cannot be changed.
 
 Every partition's `DefMemPerCPU` is `auto` (`slurm_partition_conf_defaults`), worked out at each deploy from the partition's nodes: the memory
 Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs
