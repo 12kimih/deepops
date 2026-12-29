@@ -27,6 +27,7 @@ upstreams:
       - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-creating_and_managing_nftables_tables_chains_and_rules, title: "RHEL 10: Create and manage nftables tables, chains, and rules", refused: 2026-12-28}
       - {url: "man:tc-cake(8)", title: "tc-cake(8), iproute2 6.19.0 (Ubuntu 26.04) and iproute-tc 7.0.0 (Rocky Linux 10.3)", read: 2026-12-26}
       - {url: "https://docs.docker.com/engine/network/firewall-nftables/", title: "Docker with nftables (experimental; not the backend here)", read: 2026-12-28}
+      - {url: https://docs.kernel.org/networking/ip-sysctl.html, title: "IP Sysctl (Linux 6.18): arp_ignore, arp_announce, arp_filter, send_redirects, shared_media, rp_filter", read: 2026-12-29}
     requirements:
       - id: atomic-replace
         text: nft -f swaps in the whole file in one step; the table may have to exist first; flush table does not flush sets. Each ruleset creates, deletes and defines its table in one file, so its sets are replaced too.
@@ -108,6 +109,11 @@ upstreams:
         source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
         code: ["roles/nat_gateway/tasks/present.yml#Forward between the host's interfaces"]
         verdict: conforms
+      - id: arp-strict
+        text: 'arp_ignore 1: "reply only if the target IP address is local address configured on the incoming interface"; arp_announce 2: "Always use the best local address for this target"; of both "The max value from conf/{all,interface}" counts, so all is enough. send_redirects is on "if at least one of conf/{all,interface}/send_redirects is set to TRUE", so every interface is set as well.'
+        source: https://docs.kernel.org/networking/ip-sysctl.html
+        code: [roles/ingress_policy/vars/main.yml#_ingress_policy_arp_sysctls, roles/ingress_policy/vars/main.yml#_ingress_policy_redirect_keys]
+        verdict: conforms
     assumptions:
       - id: skuid
         kind: other
@@ -134,7 +140,7 @@ upstreams:
       - {command: "a user's TCP connection to an outside host on port 443 (connects)", needs: [atomic-replace, check-first, own-table]}
     own_settings:
       nat_gateway_fair_share: "deepops' switch for sharing the line by host (CAKE, cake); no nftables capability"
-      ingress_policy_arp_strict: "deepops' hardening choice of three kernel sysctls (arp_ignore, arp_announce, send_redirects); ip-sysctl not read for this record"
+      ingress_policy_arp_strict: "deepops' hardening choice of three kernel sysctls (arp-strict); no nftables capability"
       ingress_policy_neighbour_metrics: "deepops' own metrics (cluster_tools.neighbour_metrics)"
       egress_policy_dns_local_only: deepops' own policy, users send DNS only to the host's resolver (roles/dns_resolver); no nftables capability.
       egress_policy_allow_ping: deepops' own policy, users may ping outside hosts; no nftables capability.

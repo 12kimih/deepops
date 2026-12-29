@@ -284,7 +284,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | docker | Docker Engine | `29.10.0` | 18 requirements |  |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | 4 requirements |  |
-| egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 16 requirements |  |
+| egress_policy | nftables | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 17 requirements |  |
 | enroot | enroot | `4.2.1` | 22 requirements |  |
 | fail2ban | fail2ban | `1.1.1` | 13 requirements |  |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
