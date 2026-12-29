@@ -12,8 +12,9 @@ virtual machine (`slurm_enable_disk_metrics`, `server_enable_disk_metrics`,
 and the alerts are Prometheus's.
 
 `cluster_tools.disk_metrics` lists each series. What a disk does not report is left out, never
-guessed. The drives behind a hardware RAID controller are asked through the controller
-([Hardware RAID controller](raid.md)).
+guessed. The drives behind a hardware RAID controller are asked through the controller where
+that is watched ([Hardware RAID controller](raid.md)), and with `smartctl` where it is not: an
+alert then names one as `bus/0 -d megaraid,3`, which is how `smartctl` takes it.
 
 ## Alerts (roles/prometheus rules disk-metrics.yml)
 

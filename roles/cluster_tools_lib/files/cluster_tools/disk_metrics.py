@@ -1,6 +1,6 @@
 """disk_metrics: what each disk says of its own health, as node_exporter metrics.
 
-    disk-metrics TEXTFILE
+    disk-metrics TEXTFILE [--raid]
 
 A disk judges itself (SMART) and counts its errors and wear, and nothing read either: an
 SSD had written seven times what it is made for and said so (NVMe critical warning
@@ -27,8 +27,10 @@ smartctl's JSON output and writes:
   disk_health_last_success_timestamp_seconds
 
 What a disk does not report is left out, never guessed. A volume of a hardware RAID
-controller has no SMART of its own and is left out; so are the drives behind one, which
-smartctl lists as megaraid: cluster_tools.raid_metrics asks the controller of them. A hard
+controller has no SMART of its own and is left out. The drives behind the controller, which
+smartctl lists as megaraid, are asked with --raid: where cluster_tools.raid_metrics does not
+ask the controller of them, nobody else would, and one that is in no volume has not even a
+device in Linux. Their `device` is what smartctl takes: "bus/0 -d megaraid,3". A hard
 disk that is spun down is left asleep, and keeps what it said last only as long as it is
 awake to say it.
 
@@ -104,36 +106,29 @@ def endurance(answer):
 
 def of_disk(device, answer):
     """{prom key: value} of the disk DEVICE by smartctl's ANSWER of it; {} for one without SMART."""
-
-    def key(name, **labels):
-        return prom.key(f"disk_health_{name}", device=device, **labels)
-
     status = answer.get("smart_status") or {}
     if "passed" not in status:
         return {}
-    out = {
-        key("read"): 1,
-        key("passed"): int(status["passed"]),
-        key("info", serial=answer.get("serial_number") or "", model=answer.get("model_name") or "",
-            protocol=(answer.get("device") or {}).get("protocol") or ""): 1,
-    }  # fmt: skip
-    out.update(
-        (key(name), value)
-        for name, value in of_nvme(answer.get("nvme_smart_health_information_log") or {}).items()
-    )
+    told = {"read": 1, "passed": int(status["passed"])}
+    told.update(of_nvme(answer.get("nvme_smart_health_information_log") or {}))
     if "nvme" in status:  # which names the warnings only where there is one
-        out[key("read_only")] = int(bool(status["nvme"].get("media_read_only")))
+        told["read_only"] = int(bool(status["nvme"].get("media_read_only")))
     used = endurance(answer)
     if used is not None:
-        out[key("wear_ratio")] = used
+        told["wear_ratio"] = used
+    out = {prom.key(f"disk_health_{name}", device=device): value for name, value in told.items()}
+    serial, model = (answer.get(field) or "" for field in ("serial_number", "model_name"))
+    protocol = (answer.get("device") or {}).get("protocol") or ""
+    out[prom.key("disk_health_info", device=device, serial=serial, model=model, protocol=protocol)] = 1
     for row in (answer.get("ata_smart_attributes") or {}).get("table") or []:
         if row.get("id") in SECTORS:
-            out[key("bad_sectors", state=SECTORS[row["id"]])] = row["raw"]["value"]
+            state = SECTORS[row["id"]]
+            out[prom.key("disk_health_bad_sectors", device=device, state=state)] = row["raw"]["value"]
     return out
 
 
-def collect(now=None, run=proc.run):
-    """{prom key: value} of every disk of this host."""
+def collect(now=None, run=proc.run, raid=False):
+    """{prom key: value} of every disk of this host, those behind a RAID controller with RAID."""
     now = int(time.time() if now is None else now)
     done = {prom.key("disk_health_last_success_timestamp_seconds"): now}
     if virtual():
@@ -143,12 +138,13 @@ def collect(now=None, run=proc.run):
         raise CannotRun(f"{SMARTCTL} --scan gave no list of disks")
     values = done
     for entry in scan.get("devices") or []:
-        if "megaraid" in entry["type"]:
+        behind = ["-d", entry["type"]] if "megaraid" in entry["type"] else []
+        if behind and not raid:
             continue
-        device = entry["name"].removeprefix("/dev/")
+        device = " ".join([entry["name"].removeprefix("/dev/"), *behind])
         # Not the type the scan guessed by the name alone: it takes a SATA disk behind a SAS
         # controller for a SCSI one, whose SMART it then does not find.
-        answer = ask("-i", "-H", "-A", "-l", "ssd", "-n", "standby", entry["name"], run=run)
+        answer = ask("-i", "-H", "-A", "-l", "ssd", "-n", "standby", *behind, entry["name"], run=run)
         if "device" not in answer:
             values[prom.key("disk_health_read", device=device)] = 0
         values.update(of_disk(device, answer))
@@ -157,10 +153,11 @@ def collect(now=None, run=proc.run):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 1 or argv[0].startswith("-"):
-        print("usage: disk-metrics TEXTFILE", file=sys.stderr)
+    raid = argv[1:] == ["--raid"]
+    if not argv or argv[0].startswith("-") or (argv[1:] and not raid):
+        print("usage: disk-metrics TEXTFILE [--raid]", file=sys.stderr)
         return CANNOT_RUN
-    return run_main("disk-metrics", lambda: write_atomic(argv[0], prom.render(collect())))
+    return run_main("disk-metrics", lambda: write_atomic(argv[0], prom.render(collect(raid=raid))))
 
 
 if __name__ == "__main__":

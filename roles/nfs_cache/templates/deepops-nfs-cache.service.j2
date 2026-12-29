@@ -8,6 +8,7 @@ Wants=remote-fs-pre.target
 RequiresMountsFor={{ nfs_cache_dir }}
 
 [Service]
+Slice={{ deepops_services_slice }}
 # It goes into the background once the kernel has taken the cache.
 Type=forking
 PIDFile=/run/deepops-nfs-cache.pid

@@ -31,6 +31,8 @@ FREE = {
 
 # Label names that carry an identifier, a number or a word of a fixed set.
 PLAIN = {
+    "protocol": "how a disk is spoken to: ATA, NVMe or SCSI",
+    "serial": "a disk's serial number, which names the one to replace",
     "client": "a host the log server files lines of: its connection's name, or its address",
     "traced": "yes or no",
     "account": "a Slurm account",

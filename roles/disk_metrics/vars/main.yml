@@ -1,6 +1,8 @@
 ---
 _disk_metrics_command: /usr/local/libexec/disk-metrics
 _disk_metrics_textfile: "{{ node_exporter_prom_dir }}/disk-metrics.prom"
+# The drives behind a RAID controller too, where roles/raid_metrics does not watch them.
+_disk_metrics_raid: "{{ '' if (deepops_components | default({})).raid_metrics | default('absent') == 'present' else ' --raid' }}"
 # What this component installs, for its record (roles/component_record): the timer and its
 # service before their files. smartctl stays: it is software_disk_tools'.
 disk_metrics_items:

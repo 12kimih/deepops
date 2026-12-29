@@ -47,7 +47,7 @@ HOST = {"/dev/nvme0": WORN, "/dev/sdc": SATA, "/dev/sdb": DISK, "/dev/sda": VOLU
 
 def smartctl(disks, scan=None):
     """A run() that answers as smartctl on a host of DISKS ({device: its answer, or an exception})."""
-    devices = [{"name": d, "type": "nvme" if "nvme" in d else "scsi"} for d in disks]
+    devices = [{"name": d, "type": "nvme" if "nvme" in d else "scsi"} for d in disks if "bus" not in d]
     devices.append({"name": "/dev/bus/0", "type": "megaraid,3"})
 
     def run(argv, **kwargs):
@@ -102,6 +102,14 @@ class DiskMetrics(unittest.TestCase):
             "last_success_timestamp_seconds": 7,
         })  # fmt: skip
 
+    def test_the_drives_behind_a_controller_are_asked_where_nobody_else_does(self):
+        run = smartctl({"/dev/bus/0": SATA, "/dev/sda": VOLUME})
+        asked = []
+        got = dm.collect(now=7, run=lambda argv, **kw: asked.append(argv) or run(argv, **kw), raid=True)
+        self.assertEqual(got[prom.key("disk_health_passed", device="bus/0 -d megaraid,3")], 1)
+        self.assertIn(["-d", "megaraid,3", "/dev/bus/0"], [a[-3:] for a in asked])
+        self.assertNotIn(prom.key("disk_health_read", device="sda"), got, "a volume is no unread disk")
+
     def test_a_disk_that_does_not_answer_hides_no_other(self):
         for answer in (
             subprocess.TimeoutExpired("smartctl", 60),
@@ -133,12 +141,14 @@ class DiskMetrics(unittest.TestCase):
     def test_the_command_writes_the_textfile_or_says_how(self):
         with (
             tempfile.TemporaryDirectory() as d,
-            unittest.mock.patch.object(dm, "collect", lambda: {prom.key("x"): 1}),
+            unittest.mock.patch.object(dm, "collect", lambda raid: {prom.key("x"): int(raid)}),
         ):
             self.assertEqual(dm.main([f"{d}/a.prom"]), 0)
+            self.assertEqual(Path(d, "a.prom").read_text(), "x{} 0\n")
+            self.assertEqual(dm.main([f"{d}/a.prom", "--raid"]), 0)
             self.assertEqual(Path(d, "a.prom").read_text(), "x{} 1\n")
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            self.assertEqual((dm.main([]), dm.main(["-h"])), (2, 2))
+            self.assertEqual((dm.main([]), dm.main(["-h"]), dm.main(["f", "x"])), (2, 2, 2))
         self.assertIn("usage: disk-metrics TEXTFILE", said.getvalue())
 
 
