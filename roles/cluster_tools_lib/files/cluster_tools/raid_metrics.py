@@ -124,11 +124,11 @@ RATES = (("prrate", "patrol_read"), ("ccrate", "consistency_check"), ("bgirate",
 # The per-VD operations: `/cN/vall show WORD` and the operation label (each answers a
 # "VD Operation Status" row per VD: tests/raid-metrics).
 VD_OPERATIONS = (("cc", "consistency_check"), ("bgi", "background_init"))
-# The PD states that mean a drive is out of the array (storcli's legend).
 # storcli's Disk Cache Policy, the drives' own write cache. "Disk's Default" leaves each drive
 # as it ships: a hard disk with its cache on (smartctl -g wcache), an SSD perhaps with
 # power-loss protection.
 DRIVE_CACHE = {"Enabled": 1, "Disabled": 0}
+# The PD states that mean a drive is out of the array (storcli's legend).
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}
 
 

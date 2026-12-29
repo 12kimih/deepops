@@ -124,6 +124,32 @@ def cases():
     }  # fmt: skip
     for name, edit in edits.items():
         add(name, edited(edit))
+    for policy in ("Enabled", "Disabled", "Disk's Default", "", None, "enabled", 1):
+        for media, group in (
+            ("HDD", 1),
+            ("HDD", "1"),
+            ("SSD", 1),
+            ("HDD", 0),
+            ("HDD", None),
+            ("HDD", "-"),
+            (None, 1),
+        ):
+            disks = [
+                {"EID:Slt": ":3", "State": "Onln", "DG": group, "Med": media},
+                {"EID:Slt": ":4", "Med": "HDD"},
+            ]
+            volumes = [{"DG/VD": "1/7", "State": "Optl", "Cache": "RWTD"}, {"State": "Optl"}, {"DG/VD": None}]
+            data = {"VD LIST": volumes, "PD LIST": disks}
+            seven = ok(
+                {
+                    "VD7 Properties": {"Disk Cache Policy": policy},
+                    "VD Properties": {"Disk Cache Policy": policy},
+                }
+            )
+            add(
+                f"disk cache {policy!r} of {media} in group {group!r}",
+                {**WHOLE, "/call show all": ok(data), "/c0/vall show all": seven},
+            )
     for cache in (
         "RWBD",
         "RAWBC",
@@ -304,7 +330,7 @@ def made_up(r):
             details[f"{drive} - Detailed Information"] = {f"{drive} State": {
                 "Media Error Count": r.randint(0, 9), "Other Error Count": some(0, "3"), "S.M.A.R.T alert flagged by drive": some("Yes", "No")}}  # fmt: skip
         parts = {
-            "vall show all": ok({f"VD{v['DG/VD'].split('/')[1]} Properties": {"Write Cache(initial setting)": some("WriteBack", "WriteThrough"), "OS Drive Name": "/dev/sdx"} for v in volumes}),
+            "vall show all": ok({f"VD{v['DG/VD'].split('/')[1]} Properties": {"Write Cache(initial setting)": some("WriteBack", "WriteThrough"), "OS Drive Name": "/dev/sdx", **some({}, {"Disk Cache Policy": some("Enabled", "Disabled", "Disk's Default", "")})} for v in volumes}),
             "eall/sall show all": ok(details), "sall show all": some(ok(details), failed("none")), "cv show all": some(ok({}), failed("absent"), "no"), "bbu show all": some(ok({}), failed("absent"), "no"),
             "vall show cc": some(OPERATIONS, ok({})), "vall show bgi": some(OPERATIONS, "x"),
         }  # fmt: skip
@@ -328,6 +354,8 @@ def made_up(r):
 
 
 BREAKS = [
+    ("raid_metrics", 'if pd.get("Med") == "HDD"', "if True"),
+    ("raid_metrics", "1 if drives and dg in spinning", "1 if dg in spinning"),
     ("raid_metrics", 'int(state == "Optimal")', 'int(state != "Failed")'),
     ("raid_metrics", 'FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}', 'FAILED = {"Offln", "UBad", "Failed"}'),
     ("raid_metrics", "if any(present.values()) or len(present) == 2:", "if True:"),

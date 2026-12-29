@@ -1,6 +1,6 @@
 //! The series of the virtual and the physical drives.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ct_text::text::{all_digits, partition, strip};
 use ct_text::{Json, number};
@@ -21,6 +21,7 @@ pub(super) fn virtual_drives(
     data: &Json,
     configured: &IndexMap<String, Properties>,
 ) {
+    let spinning = spinning_groups(data);
     for drive in data.get("VD LIST").items() {
         let place = field(drive, "DG/VD");
         let (group, number) = partition(&place, "/");
@@ -48,6 +49,30 @@ pub(super) fn virtual_drives(
         if !cache.write.is_empty() {
             values.put("raid_vd_write_through", &own, cache.write == "WT");
         }
+        if let Some(caches) = drives_cache(&set.disk_cache, spinning.contains(group)) {
+            values.put("raid_vd_drives_cache_writes", &own, caches);
+        }
+    }
+}
+
+/// The drive groups that have a hard disk.
+fn spinning_groups(data: &Json) -> HashSet<String> {
+    let disks = data.get("PD LIST").items().iter();
+    disks
+        .filter(|disk| disk.get("Med").as_str() == Some("HDD"))
+        .map(|disk| said(disk.get("DG")))
+        .collect()
+}
+
+/// Whether the drives of an array write into their own volatile cache, by storcli's Disk Cache
+/// Policy. "Disk's Default" leaves each drive as it ships: a hard disk with its cache on, an SSD
+/// perhaps with power-loss protection, of which nothing is said.
+fn drives_cache(policy: &str, spinning: bool) -> Option<bool> {
+    match policy {
+        "Enabled" => Some(true),
+        "Disabled" => Some(false),
+        "" => None,
+        _ => spinning.then_some(true),
     }
 }
 

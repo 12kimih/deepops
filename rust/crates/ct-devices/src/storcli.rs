@@ -183,7 +183,10 @@ pub(crate) fn drive_properties(data: Option<&Json>) -> IndexMap<String, Properti
                     number.to_owned(),
                     Properties {
                         write: field(properties, "Write Cache(initial setting)"),
-                        disk_cache: field(properties, "Disk Cache Policy"),
+                        disk_cache: match properties.get("Disk Cache Policy") {
+                            Json::Null => String::new(),
+                            policy => said(policy),
+                        },
                         device: field(properties, "OS Drive Name"),
                     },
                 )
