@@ -170,6 +170,31 @@ The slow run with 8 did not repeat; others were using the server. `rsize` and `w
 and 1 MiB give the same (16 connections, two runs each: reads of 950 to 1000 MiB/s, writes of 530 to
 650, 107,000 to 114,000 random reads/s, but for one run each where others filled the link). Making files stays at 440 to 560 a second with any number: it waits for the server's commits.
 
+### A read cache on the node (FS-Cache)
+
+The kernel can keep what a node read over NFS on its own NVMe (`cachefilesd`, mount option
+`fsc`). Not deployed by any role; measured on one node (Ubuntu 6.8.0-163, NFS 4.2 with
+`nconnect=16` over 10 GbE, a server of hard disks), 16 GB in 4 files and 20,000 files of
+100 KB, the node's own page cache dropped before each pass:
+
+| Read | from the server's disks | from the server's memory | from the node's cache |
+|---|---|---|---|
+| 4 files at once | 1036 MB/s | 1030 MB/s | 1705 MB/s |
+| 1 file | 519 MB/s | 964 MB/s | 1680 MB/s |
+| random | 122 MB/s | 1171 MB/s | 1750 MB/s |
+| small files | 1374 a second | 9770 a second | 13138 a second |
+
+The first pass, which fills the cache, was as fast as without it; the later ones took nothing
+from the server. The checksums were right, and a file changed on the server was read new. It
+is as fast as a copy in the job's `/tmp`, with nothing for the job to do, and lasts past the
+job. Not measured: a cache that has to drop files, and weeks of use; for kernels of the 6.12
+line hangs are reported ([Red Hat 2331382](https://bugzilla.redhat.com/show_bug.cgi?id=2331382)),
+so try it on one node first.
+
+Two mounts of one export with the same options ask for the same cache: the second gets none.
+It still shows `fsc` in `/proc/mounts`, and only the kernel's log says `NFS: Cache volume key
+already in use`. `/proc/fs/fscache/stats` (`IO: rd= wr=`) tells whether a cache is used.
+
 ### The GPU's power limit
 
 One GPU of *A* serving a 4B model, two runs each: 14.57 requests/s at 450 W, 13.95 at 400 (-4 %),
