@@ -70,6 +70,24 @@ def aspm_choice_write(real_open):
 
 
 class Config(unittest.TestCase):
+    def test_a_named_setting_covers_the_state_of_that_name_alone(self):
+        """state3 is C6 on one processor and C3, which the kernel keeps off, on another."""
+        with tempfile.TemporaryDirectory() as d:
+            tree = Tree(d)
+            idle = "devices/system/cpu/cpu0/cpuidle"
+            for state, name in (("state0", "POLL"), ("state3", "C3"), ("state4", "C6")):
+                tree.write(f"{idle}/{state}/name", name)
+                tree.write(f"{idle}/{state}/disable", "1")
+            tree.write(f"{idle}/state5/disable", "1")  # no name beside it
+            path = "devices/system/cpu/cpu*/cpuidle/state*/disable"
+            tree.cfg["settings"] = [{"path": path, "value": "0", "named": ["C6", "C6P"]}]
+            self.assertEqual(policy.run(tree.cfg, True, io.StringIO()), [(path, 1, 1, 0)])
+            held = {
+                state: tree.read(f"{idle}/{state}/disable")
+                for state in ("state0", "state3", "state4", "state5")
+            }
+            self.assertEqual(held, {"state0": "1", "state3": "1", "state4": "0", "state5": "1"})
+
     def check(self, settings):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "c.json")

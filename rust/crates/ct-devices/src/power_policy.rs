@@ -115,6 +115,9 @@ struct Gpu {
 struct Setting {
     path: String,
     value: String,
+    /// Only the files beside a `name` that holds one of these: an idle state's number is
+    /// another state on another processor.
+    named: Option<Vec<String>>,
 }
 
 impl Config {
@@ -156,8 +159,11 @@ impl Config {
         let listed = config.get("settings").map(Json::items).unwrap_or_default();
         for (number, setting) in listed.iter().enumerate() {
             let wrong = |what: &str| wrong(&format!("settings[{number}]: {what}"));
-            if !exactly(setting, ["path", "value"]) {
-                return Err(wrong("needs exactly path and value"));
+            let known = |key: &str| ["path", "value", "named"].contains(&key);
+            if !setting.as_map().is_some_and(|map| {
+                map.contains_key("path") && map.contains_key("value") && map.keys().all(known)
+            }) {
+                return Err(wrong("needs path and value, and may have named"));
             }
             let (path, value) = (setting.get("path").text(), setting.get("value").text());
             if path.is_empty() || value.is_empty() {
@@ -166,9 +172,26 @@ impl Config {
             if path.starts_with('/') || path.split('/').any(|part| part == "..") {
                 return Err(wrong("path is relative to sys_root, without .."));
             }
+            let named = if setting
+                .as_map()
+                .is_some_and(|map| map.contains_key("named"))
+            {
+                let name = |name: &Json| {
+                    name.as_str()
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned)
+                };
+                let names: Option<Vec<String>> =
+                    setting.get("named").items().iter().map(name).collect();
+                let names = names.filter(|names| !names.is_empty());
+                Some(names.ok_or_else(|| wrong("named is a list of names"))?)
+            } else {
+                None
+            };
             settings.push(Setting {
                 path: path.to_owned(),
                 value: value.to_owned(),
+                named,
             });
         }
         let text = |key| {
@@ -217,10 +240,21 @@ fn held(path: &str) -> io::Result<String> {
 }
 
 impl Setting {
+    /// Whether the setting covers this file of its pattern.
+    fn covers(&self, path: &str) -> bool {
+        self.named.as_ref().is_none_or(|names| {
+            let name = Path::new(path).with_file_name("name");
+            held(&name.to_string_lossy()).is_ok_and(|name| names.contains(&name))
+        })
+    }
+
     fn row(&self, sys_root: &str, action: Action) -> Result<Row, Failure> {
         let mut row = Row::new(&self.path);
         let want = &self.value;
         for path in paths(&below(sys_root, &self.path))? {
+            if !self.covers(&path) {
+                continue;
+            }
             row.files += 1;
             let have = match held(&path) {
                 Ok(have) => have,

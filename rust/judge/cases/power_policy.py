@@ -86,13 +86,25 @@ def cases():
     ):
         plain(f"arguments {args}", args, config(**CONFIG))
     bad = [{"path": "/sys/x", "value": "a"}, {"path": "../etc/x", "value": "a"}, {"path": "a/../b", "value": "a"}, {"path": "x..y", "value": "a"}, {"path": "x", "value": ""}, {"path": "", "value": "x"}, {"path": "x"}, {"path": "x", "value": "a", "extra": 1}, {"path": 1, "value": "a"},
-           {"path": "x", "value": True}, "x", None, [], {}]  # fmt: skip
+           {"path": "x", "value": True}, *({"path": "x", "value": "a", "named": n} for n in ([], None, "C6", [""], [1], ["C6", None], {})), {"path": "x", "named": ["C6"]}, "x", None, [], {}]  # fmt: skip
     broken_configs(plain, ("check", "config.json"), CONFIG, {
         **{f"a setting of {b!r}": {"settings": [SETTINGS[0], b]} for b in bad}, **{f"gpu of {g!r}": {"gpu": g} for g in ({}, [], None, "x", {"nvidia_smi": "x"}, {**GPU, "more": "x"}, {**GPU, "power_cap_file": 1})},
     })  # fmt: skip
     both("some off")
     both("all held", {**{path: "performance\n" for path in CPUS}, f"sys/{ASPM}": "default [performance]\n"})
     both("nothing there", base={})
+    idle = "devices/system/cpu/cpu*/cpuidle/state*/disable"
+    states = {f"sys/devices/system/cpu/cpu{c}/cpuidle/state{n}/{file}": text + "\n" for c in (0, 1)
+              for n, name, off in ((0, "POLL", "0"), (3, "C3", "1"), (4, "C6", "1"), (5, "C6P", "0"))
+              for file, text in (("name", name), ("disable", off))}  # fmt: skip
+    states["sys/devices/system/cpu/cpu0/cpuidle/state9/disable"] = "1\n"  # no name beside it
+    for names in (["C6", "C6P"], ["C3"], ["c6"], ["C6P"]):
+        both(
+            f"states named {names}",
+            states,
+            {"settings": [{"path": idle, "value": "0", "named": names}]},
+            base={},
+        )
     both("no settings", keys={"settings": []})
     both("a root that ends in a slash", keys={"sys_root": "sys/"})
     both("a root that is not there", keys={"sys_root": "none"})
@@ -350,5 +362,6 @@ BREAKS = [
     ("power_policy", "return int(any(row[2] or row[3] for row in rows_of(cfg, False, out)))", "return int(any(row[2] for row in rows_of(cfg, False, out)))"),
     ("power_policy", 'if row["persistence_mode"] != "Enabled":', 'if row["persistence_mode"] == "Off":'),
     ("power_policy", '[["-i", index, "-rgc"], ["-i", index, "-rmc"]]', '[["-i", index, "-rmc"], ["-i", index, "-rgc"]]'),
+    ("power_policy", 'not in setting["named"]', 'in setting["named"]'),
     ("power_policy", '".." in setting["path"].split("/")', '".." in setting["path"]'),
 ]  # fmt: skip

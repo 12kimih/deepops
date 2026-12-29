@@ -23,6 +23,14 @@ power_policy_settings:
   - {path: devices/system/cpu/cpu*/cpufreq/energy_performance_preference, value: performance}
   - {path: devices/system/cpu/intel_pstate/no_turbo, value: "0"}
   - {path: devices/system/cpu/cpufreq/boost, value: "1"}
+  # The idle state C6 open (C6P where a processor has both): the turbo of the busy cores is
+  # the power the sleeping ones leave. Where the firmware does not offer it (Dell's
+  # Performance profile, any "low latency" setup) the kernel starts with it off, and the busy
+  # cores of a Xeon 8480+ stay at 3.0 GHz instead of 3.8 (docs/deepops/node-tuning.md).
+  # Fujitsu's guide for that processor: without C6 "the highest possible Turbo Mode frequency
+  # can no longer be achieved", however few cores work; NVIDIA's DGX H200 ships with it on.
+  # By its name: state3 is C6 there and C3 on an older one, which the kernel keeps off.
+  - {path: devices/system/cpu/cpu*/cpuidle/state*/disable, value: "0", named: [C6, C6P]}
   # PCIe links (GPUs, NICs, NVMe) are not a setting here: the program reads each link's
   # own ASPM state and turns it off, through the kernel or in the link's register
   # (pcie/aspm). The kernel's policy file is not their state, and where the firmware

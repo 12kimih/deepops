@@ -4,7 +4,8 @@
     power-policy check CONFIG.json   list the settings found off; set nothing
 
 A compute host wants every device at speed, all the time: the CPU governor, its
-hardware hint (EPP), turbo, the PCIe and SATA link power states, and every GPU. Each
+hardware hint (EPP), turbo and the idle states it lives on, the PCIe and SATA link power
+states, and every GPU. Each
 sysfs setting is a file glob and the value it must hold; a file the host does not have
 (no SATA host, another CPU frequency driver) is no setting there.
 
@@ -37,7 +38,8 @@ why, and the metrics carry it to the alert (what the firmware owns is no deploy'
 fix). A check exits 1 when something is off, refused or not.
 
 CONFIG: sys_root (the sysfs root, /sys), textfile, settings: [{path (a glob under
-sys_root), value}]; optional gpu: {nvidia_smi (the command), power_cap_file}, no GPU
+sys_root), value, optionally named: only where the file `name` beside it holds one of these,
+as an idle state's number is another state on another processor}]; optional gpu: {nvidia_smi (the command), power_cap_file}, no GPU
 settings without it. Python 3.9 or newer, standard library only.
 """
 
@@ -75,13 +77,28 @@ def load_config(path):
         raise config.ConfigError(f"{path}: gpu needs exactly nvidia_smi and power_cap_file, strings")
     for i, setting in enumerate(cfg["settings"]):
         where = f"{path}: settings[{i}]"
-        if not isinstance(setting, dict) or set(setting) != {"path", "value"}:
-            raise config.ConfigError(f"{where}: needs exactly path and value")
+        if not isinstance(setting, dict) or set(setting) - {"named"} != {"path", "value"}:
+            raise config.ConfigError(f"{where}: needs path and value, and may have named")
         if not all(isinstance(setting[k], str) and setting[k] for k in ("path", "value")):
             raise config.ConfigError(f"{where}: path and value are non-empty strings")
         if setting["path"].startswith("/") or ".." in setting["path"].split("/"):
             raise config.ConfigError(f"{where}: path is relative to sys_root, without ..")
+        names = setting.get("named", ["-"])
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+            raise config.ConfigError(f"{where}: named is a list of names")
     return cfg
+
+
+def files_of(sys_root, setting):
+    """The files SETTING covers: its path's, with `named` those beside a `name` that is one of these."""
+    for path in matching(os.path.join(sys_root, setting["path"])):
+        if "named" in setting:
+            try:
+                if held(os.path.join(os.path.dirname(path), "name")) not in setting["named"]:
+                    continue
+            except OSError:
+                continue
+        yield path
 
 
 def held(path):
@@ -97,7 +114,7 @@ def run(cfg, fix, out=sys.stdout):
     rows = []
     for setting in cfg["settings"]:
         want, files, off, refused = setting["value"], 0, 0, 0
-        for path in matching(os.path.join(cfg["sys_root"], setting["path"])):
+        for path in files_of(cfg["sys_root"], setting):
             files += 1
             try:
                 have = held(path)

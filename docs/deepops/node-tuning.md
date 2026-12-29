@@ -1,11 +1,13 @@
 # Node tuning: what makes GPU nodes faster, measured
 
-Firmware, kernel and environment settings of PCIe GPU servers (no NVLink), each with what it
-did when changed alone, and where this repository sets it. Measured with
+Firmware, kernel and environment settings of GPU servers, each with what it did when changed,
+and where this repository sets it. The tables are of PCIe GPUs without NVLink; a server with
+NVLink and InfiniBand answers otherwise and has [its own section](#a-server-with-nvlink-and-infiniband).
+Measured with
 [`scripts/benchmark/node`](../../scripts/benchmark/node/README.md) on two-socket Intel servers
 with eight PCIe 5 GPUs, two behind each PCIe switch, four a socket: *A* 5th-generation Xeon,
 2 x 48 cores, *B* Xeon 6 with P-cores, 2 x 72 cores. Another machine may answer otherwise:
-measure it before relying on a row, above all one with NVLink or InfiniBand.
+measure it before relying on a row.
 
 ## What matters
 
@@ -195,6 +197,96 @@ Within 2 %, on the same programs; leave them at their defaults.
 | `init_on_alloc=0` | *A* loads images 6 % faster, *B* 8 % slower, one run each; serving and training the same |
 | `mitigations=off` | *B*: loading images, training and starting GPU work the same |
 | `ethtool -C ... rx-usecs`, `ethtool -G ... rx` | 0, 10, 62 and adaptive; rings of 512 and 4096: the same NFS figures on an Intel X710 |
+
+## A server with NVLink and InfiniBand
+
+*C*: two sockets of 4th-generation Xeon (Platinum 8480+, 2 x 56 cores), eight H100 SXM joined by
+NVLink, 200 Gb/s InfiniBand adapters behind the GPUs' PCIe switches. One GPU was left out of every
+figure, so the runs are over one, four and seven. Medians; the number of runs is given.
+
+### Idle state C6 open
+
+The turbo of a few busy cores is the power the sleeping ones leave, and only C6 leaves it.
+Where the firmware's performance profile does not offer C6, the kernel starts with it off, and a
+busy core stays at the clock of all cores: 3.0 GHz instead of 3.8. `roles/power_policy` opens it
+on the running host, without a visit to the firmware or a reboot; opened in the firmware it
+measured the same.
+
+| Work | C6 off (4 runs) | C6 on (6 runs) | |
+|---|---|---|---|
+| Training a model of small kernels on 4 GPUs, steps/s | 19.7 | 24.0 | +22 % |
+| The same on 7 GPUs | 18.0 | 21.2 | +18 % |
+| A loop in Python, million turns/s | 17.3 | 22.0 | +28 % |
+| Hashing on 1 core, GB/s | 0.63 | 0.80 | +27 % |
+| Hashing on 48 cores | 30.4 | 36.8 | +21 % |
+| Hashing on 96 cores | 58.9 | 58.4 | the same |
+| Starting a kernel on a GPU, us | 9.97 | 9.18 | 8 % sooner |
+| The same after 1 ms of nothing, slowest 1 % | 15.4 | 15.7 | the same |
+| Serving a 4B model, short requests, requests/s | 406 | 411 | +1.4 % (3 jobs each) |
+| Serving a 120B model over 4 GPUs, first start in a job | 47.4 | 49.4 | +4 % (3 jobs each) |
+| The same once it is warm | 53 to 63 | 56 to 63 | no difference to be seen |
+| A model of 1B parameters trained, an 8B model served by one GPU | | | the same |
+
+On a server of 3rd-generation Xeon without GPUs (2 x 28 cores) it is worth 3 % up to 8 busy cores
+and nothing with all of them.
+
+Work that waits for the GPU gains nothing, work that waits for the processor gains most. It is no
+gain on *A* and *B*, whose firmware offers C6 already. NVIDIA found
+[about 4 %](https://developer.nvidia.com/blog/nvidia-exemplar-cloud-lessons-for-unlocking-full-performance-on-ai-infrastructure/) of a training run the same way.
+
+### Compare a server that is warm
+
+The first start of a model in a job compiles its kernels (Triton, `torch.compile`): 12 s that
+count as throughput in a short benchmark, 47 requests/s where the warm server gives 63. Later
+runs fall into two speeds for the same reason: in eight, the five at 62.7 compiled nothing
+new, the three at 56 to 60 had met batches of a new shape (49 to 105 new files in the cache),
+with the GPUs at their highest clock in both. Drop the first run of each job, and do not
+read a difference of 10 % into single runs.
+
+### ACS and the IOMMU between a GPU and an adapter
+
+GPU memory sent by the adapter behind the same switch, Gb/s one way and both ways at once:
+
+| | ACS off | ACS on |
+|---|---|---|
+| IOMMU off | 197 and 394 (5 runs) | 169 and 256 (1) |
+| `iommu=pt` | 198 and 394 (3) | 169 and 246 (2) |
+| Translating | 169 and 254 (2) | 169 and 255 (1) |
+
+Translating also costs 19 % of a local NVMe drive's 4 KiB random reads. Serving, training and
+all-reduce inside the server go by NVLink and were the same within 1 % in all six. Where the
+IOMMU has to be on, `iommu=pt` with ACS cleared is the way.
+
+### NCCL by the adapters alone
+
+Four GPUs, each beside an adapter of 200 Gb/s, NVLink and shared memory switched off, as between
+hosts: 15.9 GB/s of all-reduce at 1 GiB, of the 16.7 four such links allow. Three runs each:
+
+| Setting | 1 MiB | 1 GiB |
+|---|---|---|
+| `NCCL_NET_GDR_LEVEL=LOC` (no GPUDirect) | 76 % slower | 52 % slower |
+| `NCCL_NET_GDR_READ=0` | 26 % slower | the same |
+| `NCCL_MIN_NCHANNELS=8` (2 runs) | 8 to 10 % faster | 3 % faster |
+| `NCCL_MIN_NCHANNELS=32`, alone or with the set Azure names for its servers (2 runs) | 60 % slower and more | the same, +2 % |
+| `NCCL_IB_QPS_PER_CONNECTION=4` | the same | 3 % slower |
+| Relaxed ordering, `NCCL_BUFFSIZE`, `NCCL_P2P_NET_CHUNKSIZE` | the same | the same |
+
+Prove a gain between two hosts before setting it.
+
+### What made no difference, or a worse one
+
+| Setting | Runs | Effect |
+|---|---|---|
+| Adaptive page policy, AtoS on, dead line and LLC prefetch off, ADDDC and patrol scrub off, together | 1 | Memory 2 to 3 % slower, all GPUs to the host 8 % slower |
+| Uncore RAPL and CPU physical address limit off, AVX licence granted ahead, I/O sensitive profile, together | 1 | All cores busy 8 % slower |
+| ADDDC and patrol scrub off | 1 | The same |
+| LLC prefetch off | 1 | Memory latency 2 to 3 % longer, the rest the same |
+| VT-d off in the firmware | 1 | The same. It turns x2APIC off as well, which does not come back with it: compare every attribute with a dump taken before |
+| Sub-NUMA clustering, 2 | 1 | Memory bandwidth 15 % lower, host and GPU both ways 28 % lower; Slurm refuses the node |
+| Sub-NUMA clustering, 4 | 1 | Memory bandwidth 13 % lower, GPU to host 28 %, both ways 62 % |
+| `kernel.numa_balancing=0`, transparent huge pages `madvise` | 2 each | The same |
+| Idle state C1E off, GPU clock locked at its highest | 1 | Serving the same |
+| Serving bound to the GPUs' socket, or to the other one | 2 | The same |
 
 ## A choice, not a gain: Hyper-Threading
 
