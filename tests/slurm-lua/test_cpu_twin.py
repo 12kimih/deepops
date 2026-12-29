@@ -146,10 +146,29 @@ class TheTwin(unittest.TestCase):
         self.assertEqual([p["DefMemPerCPU"] for p in joined], [2528] * 3)
         for node, gpus, room in (("s1", 8, 24), ("s2", 8, 24), ("s3", 1, 164)):
             self.assertLessEqual((gpus * 20 + room) * 2528, 515072 - 49152, node)
-        # Memory the site says itself stays, and the rooms are the cores'.
+        # Memory the site says itself stays; where it is enough, the rooms are the cores'.
         own = sc.slurm_cpu_partitions(records, [{**part, "DefMemPerCPU": 1000}], layers, policy=policy)["one"]
         self.assertEqual([t["MaxCPUsPerNode"] for t in own], [24, 120, 164])
         self.assertEqual({t["DefMemPerCPU"] for t in own}, {1000})
+
+    def test_a_sites_own_memory_leaves_the_gpus_theirs(self):
+        # 8 cores and 48 GiB a GPU on nodes of 503 GiB, 48 of them the system's: what 455 GiB
+        # hold beside the GPUs' jobs, not the cores left, is the CPU jobs' limit.
+        node = {"RealMemory": 515072, "MemSpecLimit": 49152}
+        for cores, gpus, limit in ((96, 8, 22), (144, 8, 22), (80, 6, 54), (96, 1, 134)):
+            for site in ({"partition": {"DefMemPerCPU": 3072}},
+                         {"slurm_partition_conf": {"DefMemPerCPU": 3072}}):  # fmt: skip
+                with self.subTest(cores=cores, gpus=gpus, site=site):
+                    got = partitions(server(cores=cores, gpus=gpus, per_gpu=8, node=node, **site))
+                    self.assertEqual(got["batch.cpu"]["MaxCPUsPerNode"], limit)
+                    self.assertEqual({p["DefMemPerCPU"] for p in got.values()}, {3072})
+                    self.assertLessEqual((gpus * 16 + limit) * 3072, 515072 - 49152)
+        with self.assertRaisesRegex(sc.Error, "gives the jobs of s1's GPUs 524288 MiB of its 465920"):
+            sc.slurm_cpu_partitions(
+                [{"NodeName": "s1", **server(cores=96, node=node)["hostvars"]["s1"]["slurm_node_conf"]}],
+                [{"PartitionName": "batch", "Nodes": "s1", "DefCpuPerGPU": 16, "DefMemPerCPU": 4096}],
+                policy=server()["slurm_job_submit_policy"],
+            )
 
     def test_a_partition_being_replaced_keeps_its_twins_closed(self):
         """Slurm ends every job of a partition that goes, a twin's too."""

@@ -897,23 +897,39 @@ def _cpu_room(partition, layers, cluster, records, members, left, per_gpu):
     """({node: the CPUs its CPU jobs may hold}, the DefMemPerCPU in MiB, None where the site's
     settings or no memory of a node decide it) of a GPU PARTITION over LAYERS and CLUSTER
     whose GPUs bring PER_GPU CPUs each: the threads of the cores LEFT, whole cores, no more
-    than the memory left beside the GPUs' jobs is enough for (slurm_cpu_partitions). MEMBERS:
-    {node: its record, keys in lower case}, RECORDS slurm_node_records."""
+    than the memory left beside the GPUs' jobs is enough for (slurm_cpu_partitions), by a
+    DefMemPerCPU of the site's own too: CPU jobs that start first would else hold the memory
+    of GPUs then left idle. MEMBERS: {node: its record, keys in lower case}, RECORDS
+    slurm_node_records."""
     threads = {n: int(r.get("threadspercore") or 1) for n, r in members.items()}
     room = {n: cores * threads[n] for n, cores in left.items()}
     own = slurm_partition_settings([*layers, partition], cluster=cluster or {})
-    if not _auto(own.get("DefMemPerCPU")) or any("realmemory" not in r for r in members.values()):
+    given = own.get("DefMemPerCPU")
+    if given is None and own.get("DefMemPerGPU") is None and own.get("DefMemPerNode") is None:
+        given = (cluster or {}).get("DefMemPerCPU")
+    if not _auto(given) and not str(given or "").isdigit():
+        return room, None
+    if str(given) == "0" or any("realmemory" not in r for r in members.values()):
         return room, None
     # What the GPUs' jobs hold, in CPUs: the cores LEFT leaves, whole.
     gpus = {
         n: (_node_cores(r) - _system_cores(r) - left[n]) * threads[n]
         for n, r in members.items()
     }  # fmt: skip
-    memory = slurm_memory_per_cpu(own, records, {n: gpus[n] + min(room.values()) for n in members})
+    if _auto(given):
+        memory = slurm_memory_per_cpu(own, records, {n: gpus[n] + min(room.values()) for n in members})
+    else:
+        memory = int(given)
     for node, record in members.items():
         beside = _job_memory(record) // memory - gpus[node]
         room[node] = min(room[node], beside // threads[node] * threads[node])
-    return room, memory
+        if room[node] <= 0:
+            raise Error(
+                f"slurm.conf: partition {partition.get('PartitionName')}: DefMemPerCPU {memory} gives the jobs of"
+                f" {node}'s GPUs {gpus[node] * memory} MiB of its {_job_memory(record)} and leaves none for the CPU"
+                " jobs gpu_nodes_shared lets in: lower it or DefCpuPerGPU, or set gpu_nodes_gpu_only"
+            )
+    return room, memory if _auto(given) else None
 
 
 def slurm_partitions_joined(partitions, twins):

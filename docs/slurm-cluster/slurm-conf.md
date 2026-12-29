@@ -240,6 +240,13 @@ node that leaves the fewest. Otherwise the node with the most cores, which nobod
 would lower every job's memory. A node of more cores or fewer GPUs then gives its CPU jobs as
 many as the memory left beside its GPUs' jobs is enough for.
 
+A number of the site's own in place of `auto` bounds them the same way. Slurm never gives out
+more memory than a node has, but CPU jobs that start first would hold what the GPUs' jobs
+need, and leave GPUs idle. A number with which the GPUs' jobs alone take a node's memory is
+refused. So round numbers can be chosen for every node at once: with 8 cores of two threads a
+GPU and 3072 MiB a CPU each GPU brings 48 GiB, and on nodes of 455 GiB for jobs the CPU jobs
+beside 8 GPUs get 22 CPUs and 66 GiB, whether the node has 96 cores or 144.
+
 ### One partition a GPU type
 
 Put every node of a GPU type in one partition, whatever its cores, its memory and its number
