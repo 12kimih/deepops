@@ -85,7 +85,7 @@ measures.
 | host_drift, units_kept, package_copies, tls_expiry, pin_watch, bmc_reachability, journald, user_path_check | timers | packages, units, certificates, BMCs | textfile | low |
 | io_usage, fs_usage, nfsd_usage | a timer, two daemons over bpftrace | cgroups, bpftrace's output | textfile | low |
 | io_fairness, login_reserve, service_budget, power_policy, raid_policy | the deploy, timers | cgroups, systemd, storcli | cgroup and device settings | middle |
-| raid_metrics, dcgm_diag, gres_topology | a timer, administrators, the deploy | storcli, dcgmi, /sys | textfile, stdout | low |
+| raid_metrics, disk_metrics, dcgm_diag, gres_topology | a timer, administrators, the deploy | storcli, smartctl, dcgmi, /sys | textfile, stdout | low |
 | maintenance_window, rolling_updates | a timer, administrators | Slurm, systemd, logins | reservations, drains, reboots, Slack | high |
 | node_recovery, gpu_diag_idle | timers | scontrol, ipmitool, ping, srun | node states, power cycles, reservations | high |
 | node_fill | a timer | slurm.conf, scontrol | the nodes' Weight | middle: the order in which nodes fill |

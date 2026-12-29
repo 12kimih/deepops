@@ -1,0 +1,13 @@
+---
+# disk_metrics -- what each disk says of its own health (SMART) as node_exporter metrics,
+# read with smartctl every disk_metrics_interval (cluster_tools.disk_metrics): its own
+# verdict, how much of its rated life an SSD has used, its reserve, its errors. The rules
+# disk-metrics.yml of roles/prometheus alert on them, before the disk fails. The drives of
+# a hardware RAID controller are roles/raid_metrics'. docs/deepops/disk-health.md.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+disk_metrics_state: present
+
+# How often the disks are asked: each answers in a moment, and no data is read.
+disk_metrics_interval: 15min

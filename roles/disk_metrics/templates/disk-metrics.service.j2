@@ -1,0 +1,14 @@
+# Managed by roles/disk_metrics.
+[Unit]
+Description=Write what each disk says of its own health as node_exporter metrics
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+TimeoutStartSec=10min
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _disk_metrics_command }} {{ _disk_metrics_textfile }}
+# Several times an hour: systemd's own start and finish lines are left out of the journal.
+SyslogLevel=notice
+LogLevelMax=notice

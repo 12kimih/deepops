@@ -360,6 +360,72 @@ Evidence: Removed in the last hour.
 
 Why: A container of a person's the node stopped and removed (cluster_tools.host_evidence; its volumes stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
+## disk-metrics.yml
+
+### DiskFailing
+
+**Disk about to fail.** The disk {device} of {host} says that it is failing (severity `critical`)
+
+Effect: Its data may be lost. A server that starts from it will stop.
+
+To do: Copy what is only on it and replace it ({model}, serial {serial}). `smartctl -a /dev/{device}` on the host shows why.
+
+Evidence: Its own verdict, Rated life used, Reserve left, Read errors, Bad sectors, Written.
+
+Why: A disk that says it fails, its reserve used up or no writes taken. One whose only complaint is its age is DiskWornOut: it still holds what it is given.
+
+### DiskWornOut
+
+**SSD worn out.** The SSD {device} of {host} has used {value} of its rated life (severity `warning`)
+
+Effect: It may lose data or stop without another warning.
+
+To do: Order a new one and replace it at the next maintenance ({model}, serial {serial}).
+
+Evidence: Its own verdict, Rated life used, Reserve left, Read errors, Bad sectors, Written.
+
+Why: Rated life is what the maker answers for, not a date of death: time to order one.
+
+### DiskErrors
+
+**Disk has errors.** The disk {device} of {host} could not read some of its data (severity `warning`)
+
+Effect: It will probably fail.
+
+To do: Replace it at the next maintenance ({model}, serial {serial}). `smartctl -a /dev/{device}` on the host shows the counts.
+
+Evidence: Its own verdict, Rated life used, Reserve left, Read errors, Bad sectors, Written.
+
+### DiskNotAnswering
+
+**Disk does not answer.** The disk {device} of {host} does not say how it is (severity `warning`, after `1h`)
+
+Effect: It may be failing.
+
+To do: `smartctl -a /dev/{device}` and `dmesg -T | grep {device}` on the host show why.
+
+Evidence: Services, Host up for.
+
+### DiskMetricsStale
+
+**Disks not checked.** The disks of {host} have not been checked for an hour (severity `warning`)
+
+Effect: A failing disk would go unseen.
+
+To do: On the host, `journalctl -u disk-metrics` says why and `systemctl list-timers disk-metrics.timer` whether it is due.
+
+Evidence: Services, Host up for.
+
+### DiskMetricsNeverReported
+
+**Disks never checked.** The disks of {host} have never been checked (severity `warning`, after `1h`)
+
+Effect: A failing disk would go unseen.
+
+To do: `journalctl -u disk-metrics` on the host says why.
+
+Evidence: Services, Host up for.
+
 ## disk-quota.yml
 
 ### DiskQuotaMetricsStale

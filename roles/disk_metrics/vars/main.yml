@@ -1,0 +1,12 @@
+---
+_disk_metrics_command: /usr/local/libexec/disk-metrics
+_disk_metrics_textfile: "{{ node_exporter_prom_dir }}/disk-metrics.prom"
+# What this component installs, for its record (roles/component_record): the timer and its
+# service before their files. smartctl stays: it is software_disk_tools'.
+disk_metrics_items:
+  - unit:disk-metrics.timer
+  - unit:disk-metrics.service
+  - file:/etc/systemd/system/disk-metrics.timer
+  - file:/etc/systemd/system/disk-metrics.service
+  - "file:{{ _disk_metrics_command }}"
+  - "file:{{ _disk_metrics_textfile }}"

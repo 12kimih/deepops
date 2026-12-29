@@ -592,6 +592,14 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_home_links }}", group: slurm-cluster}
       - {switch: "{{ server_enable_home_links }}", group: server-cluster}
+  # Each disk's own health from smartctl, where the site has that installed
+  # (software_disk_tools; a virtual machine has neither it nor a disk of its own, which the
+  # program knows).
+  disk_metrics:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_disk_metrics | bool and 'smartmontools' in software_disk_tools }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_disk_metrics | bool and 'smartmontools' in software_disk_tools }}", group: server-cluster}
   # A hardware RAID controller's health from storcli, where the switch is on (host_vars:
   # only a host with such a controller has it).
   raid_metrics:

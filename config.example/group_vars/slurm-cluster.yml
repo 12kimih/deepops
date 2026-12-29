@@ -475,6 +475,10 @@ slurm_ha_state_save_location: "/sw/slurm"
 # What programs fill in homes on the system disk kept on the data disk, as links
 # (roles/home_links; home_links_root, as in server-cluster.yml): local homes only
 #slurm_enable_home_links: false
+# What each disk says of its own health: an SSD worn out, a disk about to fail
+# (roles/disk_metrics, docs/deepops/disk-health.md).
+#slurm_enable_disk_metrics: true
+#disk_metrics_interval: 15min
 # A hardware RAID controller's health (roles/raid_metrics): turn it on in the host_vars of
 # a host with a Broadcom MegaRAID controller and storcli (software_vendor_packages)
 #slurm_enable_raid_metrics: false

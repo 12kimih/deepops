@@ -150,6 +150,7 @@ SOURCES = {
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "user_path_check": r"deepops_user_paths?_\w+",  # what people run, proven (roles/user_path_check)
     "cluster_tools_side": r"cluster_tools_(rust\w*|run_seconds|shadow_\w+)",  # which programs run in Rust (roles/cluster_tools_lib)
+    "disk_metrics": r"disk_health_\w+",  # each disk's own SMART (roles/disk_metrics)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
     "package_mirror": r"package_mirror_\w+",  # the package mirror's nightly fetch (roles/package_mirror)
     # Each BMC's answer on a BMC network leg (roles/prometheus-ipmi-exporter, cluster_tools.bmc_reachability).

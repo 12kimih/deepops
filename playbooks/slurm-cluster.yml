@@ -542,6 +542,13 @@
   tags:
     - home-links
 
+- name: Report each disk's own health
+  import_playbook: generic/disk-metrics.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - disk-metrics
+
 - name: Report the hardware RAID controller's health
   import_playbook: generic/raid-metrics.yml
   vars:
@@ -892,6 +899,13 @@
     deepops_phase: remove
   tags:
     - home-links
+
+- name: Remove the disk metrics where they are no longer wanted
+  import_playbook: generic/disk-metrics.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - disk-metrics
 
 - name: Remove the RAID metrics where they are no longer wanted
   import_playbook: generic/raid-metrics.yml

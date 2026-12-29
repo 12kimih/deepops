@@ -88,6 +88,7 @@ DASHBOARDS = {
     "people.yml": "person('login')",
     "power-policy.yml": "hosts()",
     "power.yml": "hosts()",
+    "disk-metrics.yml": "storage()",
     "raid-metrics.yml": "storage()",
     "rolling-updates.yml": "hosts('node')",
     "scratch-space.yml": "storage()",
@@ -421,6 +422,20 @@ def raid_drives():
     ))  # fmt: skip
 
 
+def disk_health():
+    """What the alert's disk says of itself, and how much it has been given to write."""
+    disk = "{host=%q, device=%q}"
+    by = ("host", "device")
+    return " ".join((
+        rows("Its own verdict", f"disk_health_passed{disk} == 0", "failing", by=by, none="sound"),
+        rows("Rated life used", f"disk_health_wear_ratio{disk}", "{value:percent}", by=by, none="not reported"),
+        rows("Reserve left", f"disk_health_spare_ratio{disk}", "{value:percent}", by=by, none="not reported"),
+        rows("Read errors", f"disk_health_media_errors{disk}", "{value}", by=by, none="not reported"),
+        rows("Bad sectors", f"disk_health_bad_sectors{disk} > 0", "{state} {value}", by=by, none="none"),
+        rows("Written", f"disk_health_written_bytes{disk}", "{value:bytes}", by=by, none="not reported"),
+    ))  # fmt: skip
+
+
 def bmc_sensors():
     """The BMC sensors of the host that are not ok."""
     return rows("Sensors not ok", "host_sensor:bmc_state{host=%q} > 0", "{name}", by="host", none="none")
@@ -483,7 +498,7 @@ FRAGMENTS = {f.__name__: f for f in (
     fact, rows, items_on, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
     gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
     shared_free, shared_growth, shared_inodes, shared_hosts, shared_users, shared_inode_users,
-    raid_drives, bmc_sensors, pending_updates, io_load, io_services, journal_wait,
+    disk_health, raid_drives, bmc_sensors, pending_updates, io_load, io_services, journal_wait,
 )}  # fmt: skip
 
 

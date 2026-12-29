@@ -1,0 +1,9 @@
+---
+dependencies:
+  - role: platforms
+  - role: cluster_tools_lib  # cluster_tools.disk_metrics
+  # deepops_paths, through cluster_tools_lib: deepops_services_slice, node_exporter_prom_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: disk_metrics

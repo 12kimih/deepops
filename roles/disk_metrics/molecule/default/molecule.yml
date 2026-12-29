@@ -1,0 +1,4 @@
+---
+# Installed on a host whose disks cannot be asked: the timer is on.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

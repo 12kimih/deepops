@@ -1,0 +1,16 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: disk-metrics.timer
+      register: disk_metrics_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - disk_metrics_test_timer.status.UnitFileState == 'enabled'
+          - disk_metrics_test_timer.status.ActiveState == 'active'

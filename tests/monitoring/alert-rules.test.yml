@@ -5636,6 +5636,119 @@ tests:
               evidence: "Media errors: 4. New in 24h: 4. Other errors: no data. Predicted failures: no data. SMART alert: no data. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none."
               dashboard: "d/storage-io?"
 
+  - name: A disk past its rated life, one that fails and one with errors
+    interval: 1m
+    input_series:
+      # sys: worn out, which is all it complains of; data: its reserve is used up;
+      # old: a hard disk with sectors it cannot read; new: sound; mute: it does not answer.
+      - series: 'disk_health_info{host="m", instance="m:9100", device="sys", model="SSD 2TB", serial="S1", protocol="NVMe"}'
+        values: '1x100'
+      - series: 'disk_health_passed{host="m", instance="m:9100", device="sys"}'
+        values: '0x100'
+      - series: 'disk_health_wear_ratio{host="m", instance="m:9100", device="sys"}'
+        values: '1.52x100'
+      - series: 'disk_health_written_bytes{host="m", instance="m:9100", device="sys"}'
+        values: '1125899906842624x100'
+      - series: 'disk_health_info{host="m", instance="m:9100", device="data", model="SSD 4TB", serial="S2", protocol="NVMe"}'
+        values: '1x100'
+      - series: 'disk_health_passed{host="m", instance="m:9100", device="data"}'
+        values: '0x100'
+      - series: 'disk_health_wear_ratio{host="m", instance="m:9100", device="data"}'
+        values: '0.4x100'
+      - series: 'disk_health_spare_ratio{host="m", instance="m:9100", device="data"}'
+        values: '0.05x100'
+      - series: 'disk_health_spare_minimum_ratio{host="m", instance="m:9100", device="data"}'
+        values: '0.1x100'
+      - series: 'disk_health_info{host="m", instance="m:9100", device="old", model="HDD 18TB", serial="S3", protocol="ATA"}'
+        values: '1x100'
+      - series: 'disk_health_passed{host="m", instance="m:9100", device="old"}'
+        values: '1x100'
+      - series: 'disk_health_bad_sectors{host="m", instance="m:9100", device="old", state="pending"}'
+        values: '2x100'
+      - series: 'disk_health_bad_sectors{host="m", instance="m:9100", device="old", state="reallocated"}'
+        values: '8x100'
+      - series: 'disk_health_info{host="m", instance="m:9100", device="new", model="SSD 4TB", serial="S4", protocol="NVMe"}'
+        values: '1x100'
+      - series: 'disk_health_passed{host="m", instance="m:9100", device="new"}'
+        values: '1x100'
+      - series: 'disk_health_wear_ratio{host="m", instance="m:9100", device="new"}'
+        values: '0.03x100'
+      - series: 'disk_health_media_errors{host="m", instance="m:9100", device="new"}'
+        values: '6x100'
+      - series: 'disk_health_read{host="m", instance="m:9100", device="mute"}'
+        values: '0x100'
+      - series: 'disk_health_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x100'
+      - series: 'node_systemd_unit_state{host="n", instance="n:9100", name="disk-metrics.service", state="failed"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: DiskFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", device: data, model: SSD 4TB, serial: S2}
+            exp_annotations:
+              title: "Disk about to fail"
+              summary: "The disk data of m says that it is failing"
+              description: "Its data may be lost. A server that starts from it will stop."
+              action: "Copy what is only on it and replace it (SSD 4TB, serial S2). `smartctl -a /dev/data` on the host shows why."
+              evidence: "Its own verdict: failing. Rated life used: 40%. Reserve left: 5%. Read errors: not reported. Bad sectors: none. Written: not reported."
+              dashboard: "d/storage-io?"
+      - eval_time: 90m
+        alertname: DiskWornOut
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", device: sys, model: SSD 2TB, serial: S1}
+            exp_annotations:
+              title: "SSD worn out"
+              summary: "The SSD sys of m has used 152% of its rated life"
+              description: "It may lose data or stop without another warning."
+              action: "Order a new one and replace it at the next maintenance (SSD 2TB, serial S1)."
+              evidence: "Its own verdict: failing. Rated life used: 152%. Reserve left: not reported. Read errors: not reported. Bad sectors: none. Written: 1PiB."
+              dashboard: "d/storage-io?"
+      - eval_time: 90m
+        alertname: DiskErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", device: old, model: HDD 18TB, serial: S3}
+            exp_annotations:
+              title: "Disk has errors"
+              summary: "The disk old of m could not read some of its data"
+              description: "It will probably fail."
+              action: "Replace it at the next maintenance (HDD 18TB, serial S3). `smartctl -a /dev/old` on the host shows the counts."
+              evidence: "Its own verdict: sound. Rated life used: not reported. Reserve left: not reported. Read errors: not reported. Bad sectors: pending 2, reallocated 8. Written: not reported."
+              dashboard: "d/storage-io?"
+      - eval_time: 90m
+        alertname: DiskNotAnswering
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", device: mute}
+            exp_annotations:
+              title: "Disk does not answer"
+              summary: "The disk mute of m does not say how it is"
+              description: "It may be failing."
+              action: "`smartctl -a /dev/mute` and `dmesg -T | grep mute` on the host show why."
+              evidence: "Services: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
+      - eval_time: 90m
+        alertname: DiskMetricsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              title: "Disks not checked"
+              summary: "The disks of m have not been checked for an hour"
+              description: "A failing disk would go unseen."
+              action: "On the host, `journalctl -u disk-metrics` says why and `systemctl list-timers disk-metrics.timer` whether it is due."
+              evidence: "Last success 1h 30m 0s ago. Services: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
+      - eval_time: 90m
+        alertname: DiskMetricsNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              title: "Disks never checked"
+              summary: "The disks of n have never been checked"
+              description: "A failing disk would go unseen."
+              action: "`journalctl -u disk-metrics` on the host says why."
+              evidence: "Services: disk-metrics.service failed. Host up for: no data."
+              dashboard: "d/storage-io?"
+
   - name: RAID metrics stop, a protected cache writes through, the controller runs hot
     interval: 1m
     input_series:

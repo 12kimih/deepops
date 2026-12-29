@@ -1,0 +1,18 @@
+---
+# What each disk says of its own health as node_exporter metrics (roles/disk_metrics), on
+# the hosts that have smartctl (software_disk_tools): all but virtual machines.
+#
+# Present where slurm_enable_disk_metrics is on, removed where it is off
+# (deepops_components); -e disk_metrics_state=absent removes it from the hosts run on.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  tags: ['disk-metrics']
+  roles:
+    - role: deploy_defaults  # slurm_enable_disk_metrics
+    - role: disk_metrics
+      disk_metrics_state: "{{ deepops_components.disk_metrics | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

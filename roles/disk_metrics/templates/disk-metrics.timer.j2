@@ -1,0 +1,11 @@
+# Managed by roles/disk_metrics.
+[Unit]
+Description=Ask each disk of its own health every {{ disk_metrics_interval }}
+
+[Timer]
+OnActiveSec=10s
+OnBootSec=2min
+OnUnitActiveSec={{ disk_metrics_interval }}
+
+[Install]
+WantedBy=timers.target

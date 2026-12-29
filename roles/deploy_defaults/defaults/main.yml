@@ -242,6 +242,8 @@ slurm_enable_user_path_check: true
 # What programs fill in people's homes (.cache, .local) on each host's data disk, as links
 # (roles/home_links; home_links_root): for homes on the host's own system disk.
 slurm_enable_home_links: false
+# What each disk says of its own health, as metrics and alerts (roles/disk_metrics)
+slurm_enable_disk_metrics: true
 # A hardware RAID controller's health as metrics and alerts (roles/raid_metrics); on the
 # hosts with a Broadcom MegaRAID controller and storcli installed (set it in host_vars)
 slurm_enable_raid_metrics: false
@@ -569,6 +571,7 @@ server_enable_web_gateway: false
 server_enable_host_drift: true
 server_enable_user_path_check: true
 server_enable_home_links: false
+server_enable_disk_metrics: true
 server_enable_raid_metrics: false
 server_enable_raid_policy: false
 server_enable_cluster_tools: true

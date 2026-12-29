@@ -56,6 +56,7 @@ why = "many small exporters and appliers with one shape each: probes that run fo
 modules = [
   "bmc_reachability", "cpus", "dcgm_diag", "fs_usage", "gres_topology", "io_fairness", "io_usage", "journald",
   "log_search", "host_reserve", "login_reserve", "metrics", "nfsd_usage", "pin_watch", "power_policy", "raid_metrics", "raid_policy",
+  "disk_metrics",
   "service_budget", "storcli", "tls_expiry", "tmpfiles_age", "user_path_check",
 ]
 
@@ -172,7 +173,6 @@ modules = [
   "move_to_owners",
   "neighbour_metrics",
   "nfsd_usage",
-  "node_fill",
   "node_recovery",
   "notices",
   "order",

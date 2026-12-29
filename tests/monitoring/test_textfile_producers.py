@@ -30,6 +30,7 @@ RUNS = ("hourly", "weekly", "monthly", "disk", "io", "fs", "ssh", "alerts", "bil
 # {textfile: its alert that it never came}: the unit is in that alert's expression.
 OWN = {
     "container-storage-gc": "ContainerStorageCleanupNeverReported",
+    "disk-metrics": "DiskMetricsNeverReported",
     "disk-quota": "DiskQuotaMetricsNeverReported",
     "egress-policy": "EgressPolicyMetricsNeverReported",
     "energy-ledger": "EnergyLedgerNeverReported",
