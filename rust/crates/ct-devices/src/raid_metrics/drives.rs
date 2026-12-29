@@ -1,6 +1,6 @@
 //! The series of the virtual and the physical drives.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ct_text::text::{all_digits, partition, strip};
 use ct_text::{Json, number};
@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 
 use super::rows;
 use crate::said::{field, said};
-use crate::storcli::{Cache, Properties};
+use crate::storcli::{Cache, Properties, spinning_groups};
 use crate::values::Values;
 
 /// The states of a drive out of its array (storcli's legend).
@@ -53,15 +53,6 @@ pub(super) fn virtual_drives(
             values.put("raid_vd_drives_cache_writes", &own, caches);
         }
     }
-}
-
-/// The drive groups that have a hard disk.
-fn spinning_groups(data: &Json) -> HashSet<String> {
-    let disks = data.get("PD LIST").items().iter();
-    disks
-        .filter(|disk| disk.get("Med").as_str() == Some("HDD"))
-        .map(|disk| said(disk.get("DG")))
-        .collect()
 }
 
 /// Whether the drives of an array write into their own volatile cache, by storcli's Disk Cache

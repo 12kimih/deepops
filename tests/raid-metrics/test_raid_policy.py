@@ -102,6 +102,16 @@ class Run(unittest.TestCase):
         self.assertEqual(out.splitlines(), ["/c0/v239 (/dev/sdb) disk_cache: on, wanted off"])
         self.assertEqual(status, rp.AT_RISK)
 
+    def test_the_drives_cache_said_for_every_drive_is_the_hard_disks(self):
+        """2026-12-29: a controller refused to turn an SSD's off ("SSD Physical drive is present"),
+        so a policy of one word for every drive could never be held on a host with both."""
+        path, _ = fake_storcli.storcli(self, fake_storcli.answers(**{"/c0/vall show all": write_back()}))
+        cfg, _ = self.config(path, vd={"disk_cache": "off"})
+        self.assertEqual(self.run_tool(rp.check, cfg)[1].splitlines(),
+                         ["/c0/v239 (/dev/sdb) disk_cache: on, wanted off"])  # fmt: skip
+        cfg, _ = self.config(path, vd={"disk_cache": "off"}, vds={"238": {"disk_cache": "on"}})
+        self.assertEqual(len(self.run_tool(rp.check, cfg)[1].splitlines()), 2, "an SSD's own is held")
+
     def test_a_policy_naming_no_drive_or_one_twice_is_refused(self):
         path, _ = fake_storcli.storcli(self, ANSWERS)
         cfg, _ = self.config(path, vds={"/dev/sdz": {"write": "WT"}})

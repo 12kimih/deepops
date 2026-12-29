@@ -18,13 +18,15 @@ raid_policy_state: present
 #               cache held.
 #   read        RA (read ahead) or NoRA
 #   io          direct or cached
-#   disk_cache  on, off or default: the drives' own write cache, which nothing
-#               protects (docs/deepops/raid.md)
+#   disk_cache  on, off or default: the drives' own write cache, which nothing protects
+#               at a power cut (docs/deepops/raid.md). Here it is said of hard disks: of an
+#               SSD's virtual drive only in raid_policy_vds, as a controller refuses it off
 raid_policy_vd:
   write: WB
+  disk_cache: "off"
 
 # One drive's own settings over raid_policy_vd, by its number or its OS device:
-# {"/dev/sdb": {disk_cache: off}}. A name no drive has stops the deploy.
+# {"/dev/sdb": {disk_cache: default}}. A name no drive has stops the deploy.
 raid_policy_vds: {}
 
 # The controller's two background checks, each left as the controller has it while {}

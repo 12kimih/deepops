@@ -156,9 +156,9 @@ raid_policy_vd:            # every virtual drive; a setting left out is left as 
   write: WB                # WB or WT; AWB is refused
   # read: RA               # RA or NoRA
   # io: direct             # direct or cached
-  # disk_cache: off        # on, off or default
+  disk_cache: "off"        # on, off or default; here it is said of hard disks only
 raid_policy_vds:           # one drive's own, by number or OS device
-  /dev/sdb: {disk_cache: off}
+  /dev/sdb: {disk_cache: default}
 ```
 
 `write` is the policy the drive is set to; the controller follows it only while the
@@ -176,10 +176,19 @@ controller reports it as uncached (`cat /sys/block/sdX/queue/write_cache` says `
 through`), so the kernel asks for no flush, and the filesystem's journal rests on writes
 that may never have reached the platters. One such cut left an ext4 filesystem of 204 TiB
 with a block bitmap older than its journal said; it went read-only 17 seconds after it was
-mounted, and its check took 87 minutes. Off is the safe choice on every array of drives
-without power-loss protection. It costs a parity array without a controller cache much of
-its write speed: a CacheVault gives that back. `RaidDriveCacheUnprotected` tells where the
-caches are on. A setting left out is left as the drive has it.
+mounted, and its check took 87 minutes. So off is the default on every virtual drive of hard
+disks. Measured on three parity arrays without a CacheVault (2026-12): direct writes of
+1 MiB go at about half the speed (54 to 27 MB/s), ordinary ones, which the page cache
+gathers, as fast as before (260 to 350 MB/s either way), a small write with its fsync
+between a third faster and, on a busy array, nearly twice as slow. A CacheVault gives the direct
+writes back. `RaidDriveCacheUnprotected` tells where the caches are on.
+
+The `disk_cache` of `raid_policy_vd` is not said of an SSD's virtual drive: nothing tells
+whether the SSD has power-loss protection (its data sheet does), and a controller may refuse
+the setting (SMC3108: `SSD Physical drive is present`), so the policy could never be held
+there. `raid_policy_vds` names such a drive where its controller takes it. An SSD without
+power-loss protection behind a RAID controller stays at risk: give the system disk one that
+has it, or attach it directly, where the kernel asks it for its flushes.
 
 The fix for `RaidCacheUnprotected` is the controller's CacheVault module (supercapacitor
 and flash), installed while the host is off; the WB drives then write back on their own.

@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 
 use super::config::{Config, Settings};
 use crate::said::field;
-use crate::storcli::{Cache, Properties, Storcli, at, drive_properties};
+use crate::storcli::{Cache, Properties, Storcli, at, drive_properties, spinning_groups};
 
 /// A setting of a virtual drive's cache policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,6 +64,8 @@ pub(super) struct Drive {
     pub(super) controller: String,
     number: String,
     device: String,
+    /// Of hard disks.
+    spinning: bool,
     write: &'static str,
     read: &'static str,
     io: &'static str,
@@ -118,14 +120,16 @@ pub(super) fn all(storcli: &Storcli) -> Result<Vec<Drive>, Failure> {
             }
             properties.extend(drive_properties(part.data.as_ref()));
         }
+        let spinning = spinning_groups(&data);
         for drive in data.get("VD LIST").items() {
             let place = field(drive, "DG/VD");
-            let (_, number) = partition(&place, "/");
+            let (group, number) = partition(&place, "/");
             let set = properties.get(number).cloned().unwrap_or_default();
             let cache = Cache::of(drive.get("Cache"));
             found.push(Drive {
                 controller: id.clone(),
                 number: number.to_owned(),
+                spinning: spinning.contains(group),
                 // Its properties word a drive that always writes back as an ordinary one.
                 write: if cache.write == "AWB" {
                     "AWB"
@@ -219,6 +223,9 @@ pub(super) fn wanted(config: &Config, drives: &[Drive]) -> Result<Vec<Off>, Fail
             )));
         }
         let mut settings = config.every.clone();
+        if !drive.spinning {
+            settings.shift_remove(&Setting::DiskCache);
+        }
         for (name, own) in named {
             unmatched.remove(name);
             settings.extend(own.iter().map(|(setting, value)| (*setting, value.clone())));

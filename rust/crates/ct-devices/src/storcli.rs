@@ -5,6 +5,7 @@
 //! the cache is protected. A drive set to write back always shows as an ordinary one there: only
 //! the Cache column says it.
 
+use std::collections::HashSet;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::DirBuilderExt as _;
@@ -169,6 +170,17 @@ pub(crate) struct Properties {
     pub(crate) disk_cache: String,
     /// The operating system's name of it.
     pub(crate) device: String,
+}
+
+/// The drive groups with a hard disk, of a `/cN show all`. A hard disk ships with its own write
+/// cache on, which a power cut empties; of an SSD's nothing is said: it may have power-loss
+/// protection, and the controller refuses to turn it off ("SSD Physical drive is present").
+pub(crate) fn spinning_groups(data: &Json) -> HashSet<String> {
+    let disks = data.get("PD LIST").items().iter();
+    disks
+        .filter(|disk| disk.get("Med").as_str() == Some("HDD"))
+        .map(|disk| said(disk.get("DG")))
+        .collect()
 }
 
 /// The properties of each virtual drive, by its number, of a `/cN/vall show all`.

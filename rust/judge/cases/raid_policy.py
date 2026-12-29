@@ -134,6 +134,9 @@ def cases():
         "consistency_check": {**ON["consistency_check"], "delay_hours": 99},
     }
     broken_configs(plain, ("check", "config.json"), CONFIG, checks, written=("storcli",))
+    for action in ("check", "apply"):
+        add("the hard disks' own cache off", action, {"vd": {"write": "WB", "disk_cache": "off"}})
+        add("an SSD's named", action, {"vd": {"disk_cache": "off"}, "vds": {"238": {"disk_cache": "on"}}})
     for action in ("check", "apply", "one-check", "release", "released"):
         own = {"one_at_a_time": True}
         add("no storcli", action, {"storcli": "/nonexistent/storcli64", **own})

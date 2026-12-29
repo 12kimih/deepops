@@ -86,6 +86,14 @@ def cache_policy(text):
     )
 
 
+def spinning_groups(data):
+    """The drive groups ("0", as the PD LIST names them) with a hard disk, of `/cN show all`
+    DATA. A hard disk ships with its own write cache on, which a power cut empties; of an
+    SSD's nothing is said: it may have power-loss protection, and the controller refuses to
+    turn it off ("SSD Physical drive is present", SMC3108)."""
+    return {str(pd.get("DG")) for pd in (data or {}).get("PD LIST") or [] if pd.get("Med") == "HDD"}
+
+
 def vd_properties(data):
     """{vd: {"write", "disk_cache", "device"}} of `/cN/vall show all` DATA ("VD239
     Properties": {"Write Cache(initial setting)": "WriteBack", "Disk Cache Policy":

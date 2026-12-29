@@ -100,7 +100,7 @@ from . import config, prom
 from .cli import run_main
 from .exits import CANNOT_RUN, NoAnswer
 from .files import read_state, write_atomic
-from .storcli import ask, cache_policy, optional, vd_properties
+from .storcli import ask, cache_policy, optional, spinning_groups, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "textfile": str}
 NUMBER = (int, float)
@@ -172,7 +172,7 @@ def vd_metrics(values, cid, data, configured):
     """Each VD's series from the VD LIST of `/cN show all` DATA; CONFIGURED is
     {vd: (configured write policy, OS device, Disk Cache Policy)} from `/cN/vall show all`."""
     c = str(cid)
-    spinning = {str(pd.get("DG")) for pd in data.get("PD LIST") or [] if pd.get("Med") == "HDD"}
+    spinning = spinning_groups(data)
     for vd in data.get("VD LIST") or []:
         dg, _, num = str(vd.get("DG/VD", "")).partition("/")
         read, write, io = cache_policy(vd.get("Cache"))

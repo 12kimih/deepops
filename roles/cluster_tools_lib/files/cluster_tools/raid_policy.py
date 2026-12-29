@@ -17,7 +17,9 @@ set write-back with storcli). CONFIG declares it instead (roles/raid_policy):
                           no CacheVault or BBU, and a power cut loses what the cache held
               read        RA or NoRA (rdcache)
               io          direct or cached (iopolicy)
-              disk_cache  on, off or default: the drives' own cache (pdcache)
+              disk_cache  on, off or default: the drives' own cache (pdcache). Said for
+                          every virtual drive it holds for those of hard disks: a
+                          controller refuses to turn an SSD's off (storcli.spinning_groups)
             a setting left out is left as the drive has it
   vds       {VD number or OS device ("239", "/dev/sdb"): settings}, over vd for that one
 
@@ -69,7 +71,7 @@ from datetime import datetime
 from . import config
 from .cli import run_main
 from .exits import AT_RISK, CANNOT_RUN, CannotRun, NoAnswer
-from .storcli import ask, cache_policy, vd_properties
+from .storcli import ask, cache_policy, spinning_groups, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "vd": dict}
 CONFIG_OPTIONAL = {
@@ -206,7 +208,8 @@ def load_config(path):
 
 
 def drives(storcli):
-    """[{"controller", "vd", "device", "has": {setting: value}}] of every virtual drive."""
+    """[{"controller", "vd", "device", "spinning", "has": {setting: value}}] of every virtual
+    drive; spinning: of hard disks."""
     out = []
     shown = ask(storcli, "/call", "show", "all")
     if not shown:
@@ -219,8 +222,9 @@ def drives(storcli):
             if vdata is None:
                 raise NoAnswer(f"storcli /c{cid}/vall show all: {verror}")
             props.update(vd_properties(vdata))
+        spinning = spinning_groups(data)
         for vd in data.get("VD LIST") or []:
-            num = str(vd.get("DG/VD", "")).partition("/")[2]
+            group, _, num = str(vd.get("DG/VD", "")).partition("/")
             read, writes, io = cache_policy(vd.get("Cache"))
             p = props.get(num, {})
             has = {
@@ -230,7 +234,8 @@ def drives(storcli):
                 "io": io,
                 "disk_cache": _DISK.get(_words(p.get("disk_cache", "")), ""),
             }
-            out.append({"controller": str(cid), "vd": num, "device": p.get("device", ""), "has": has})
+            out.append({"controller": str(cid), "vd": num, "device": p.get("device", ""),
+                        "spinning": group in spinning, "has": has})  # fmt: skip
     return out
 
 
@@ -244,7 +249,8 @@ def wanted(cfg, found):
                 f"vds names /c{d['controller']}/v{d['vd']} twice ({' and '.join(names)}): keep one"
             )
         matched.update(names)
-        settings = {**cfg["vd"], **(cfg["vds"][names[0]] if names else {})}
+        every = {k: v for k, v in cfg["vd"].items() if k != "disk_cache" or d["spinning"]}
+        settings = {**every, **(cfg["vds"][names[0]] if names else {})}
         for name, value in settings.items():
             if d["has"].get(name) != value:
                 out.append((d, name, d["has"].get(name) or "unknown", value))
