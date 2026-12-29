@@ -1817,9 +1817,29 @@ def _held(d, release, only=()):
     return next((why for word, why in HELD_KINDS if re.search(word, key)), None)
 
 
+def _stay(diffs, release, only=()):
+    """{number of a difference of DIFFS: why it stays} (_held), and of those that count on
+    another which stays: DefCpuPerGPU counts CPUs, but whole cores for a job under
+    CR_ONE_TASK_PER_CORE, so one taken without the other doubles a GPU's share or halves it."""
+    out = {i: why for i, d in enumerate(diffs) if (why := _held(d, release, only))}
+
+    def one_task(value):
+        return "cr_one_task_per_core" in str(value or "").lower()
+
+    if any(
+        diffs[i]["key"].lower() == "selecttypeparameters"
+        and one_task(diffs[i]["old"]) != one_task(diffs[i]["new"])
+        for i in out
+    ):
+        for i, d in enumerate(diffs):
+            if d["key"].lower() == "defcpupergpu":
+                out.setdefault(i, "counted by SelectTypeParameters' CR_ONE_TASK_PER_CORE, which stays")
+    return out
+
+
 def slurm_conf_carry(running, wanted, conf, release, only=()):
     """The text RUNNING, the file a daemon of Slurm RELEASE runs on, with each setting that
-    the rendered text WANTED has otherwise and that is safe to change there (_held; ONLY
+    the rendered text WANTED has otherwise and that is safe to change there (_stay; ONLY
     names some of them), and every other byte as it was. For a site that holds Slurm back
     (roles/slurm/tasks/settings.yml), where the file the role writes is a newer release's.
     Refused where a setting is written in a way this does not edit: over several lines,
@@ -1837,8 +1857,10 @@ def slurm_conf_carry(running, wanted, conf, release, only=()):
         return code + (f" {mark}{comment}" if mark and not code.endswith(" ") else mark + comment)
 
     taken = []
-    for d in slurm_conf_diff(running, wanted, conf):
-        if d.get("same") or _held(d, release, only):
+    diffs = slurm_conf_diff(running, wanted, conf)
+    stay = _stay(diffs, release, only)
+    for i, d in enumerate(diffs):
+        if d.get("same") or i in stay:
             continue
         name = None if d["where"] == conf else d["where"].split(" ", 1)[1]
         lead = d["key"] if name is None else f"PartitionName\\s*=\\s*{re.escape(name)}"
@@ -1862,9 +1884,11 @@ def slurm_conf_carry(running, wanted, conf, release, only=()):
 def slurm_conf_kept(held, wanted, conf, release, only=()):
     """What the rendered text WANTED has otherwise than HELD, the file of slurm_conf_carry,
     as lines, each with why it stays."""
+    diffs = slurm_conf_diff(held, wanted, conf)
+    stay = _stay(diffs, release, only)
     return [
-        f"{slurm_conf_difference_line(d)} ({_held(d, release, only) or 'not taken'})"
-        for d in slurm_conf_diff(held, wanted, conf)
+        f"{slurm_conf_difference_line(d)} ({stay.get(i, 'not taken')})"
+        for i, d in enumerate(diffs)
         if not d.get("same")
     ]
 

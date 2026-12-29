@@ -77,6 +77,23 @@ class Carry(unittest.TestCase):
             "(not asked for", "".join(sc.slurm_conf_kept(got, WANTED, "slurm.conf", OLD, ["Licenses"]))
         )
 
+    def test_a_gpus_cpus_stay_with_the_flag_that_says_how_they_count(self):
+        """12 whole cores under CR_ONE_TASK_PER_CORE are 24 CPUs without it: the number alone,
+        with the flag kept back, gave each GPU 24 cores (a preview, 2026-12-29)."""
+        flag = "SelectTypeParameters=CR_Core_Memory,CR_ONE_TASK_PER_CORE\n"
+        running = flag + "PartitionName=gpu Nodes=n2 DefCpuPerGPU=12 AllowQos=short\n"
+        wanted = (
+            "SelectTypeParameters=CR_Core_Memory\nPartitionName=gpu Nodes=n2 DefCpuPerGPU=24 AllowQos=low\n"
+        )
+        got = sc.slurm_conf_carry(running, wanted, "slurm.conf", OLD)
+        self.assertEqual(got, running.replace("AllowQos=short", "AllowQos=low"))
+        kept = "\n".join(sc.slurm_conf_kept(got, wanted, "slurm.conf", OLD))
+        self.assertIn("12 -> 24 (counted by SelectTypeParameters' CR_ONE_TASK_PER_CORE, which stays)", kept)
+        # The flag the same on both sides, or no matter of it: the number goes in.
+        for same in (flag + wanted.split("\n", 1)[1], wanted):
+            before = running if same.startswith(flag) else running.replace(",CR_ONE_TASK_PER_CORE", "")
+            self.assertRegex(sc.slurm_conf_carry(before, same, "slurm.conf", OLD), "(?i)DefCpuPerGPU=24")
+
     def test_a_release_whose_settings_are_not_known_is_refused(self):
         with self.assertRaisesRegex(sc.Error, "not known"):
             sc.slurm_conf_carry(RUNNING, WANTED, "slurm.conf", "23.11.4")
