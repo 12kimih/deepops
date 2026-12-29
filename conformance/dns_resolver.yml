@@ -166,9 +166,9 @@ upstreams:
     assumptions:
       - id: no-reload-keep-cache
         kind: other
-        text: unbound 1.16.2 has no reload_keep_cache ("unknown command"); a changed configuration restarts it. 1.26.3, which Rocky Linux 9.9 and 10.3 ship, has it.
+        text: unbound 1.16.2 has no reload_keep_cache ("unknown command"); the unit's reload falls back to the packages' own, which empties the cache. 1.26.3, which Rocky Linux 9.9 and 10.3 ship, has it.
         source: "observed: unbound-control on unbound-1.16.2-21.el9, 2026-12-13"
-        code: ["roles/dns_resolver/tasks/present.yml#Restart unbound"]
+        code: ["roles/dns_resolver/tasks/present.yml#Have a reload of unbound keep its cache"]
     commands:
       - {command: "getent hosts ngrok.com (exit 2, not found)", needs: [no-local-root]}
       - {command: "getent hosts www.kernel.org (an address)", needs: [anchor-exit, root-key-2024]}

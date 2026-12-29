@@ -114,6 +114,8 @@
 # A running unbound takes a changed configuration without a gap in answering:
 # unbound-control(8) reload_keep_cache "Reload the server but try to keep the RRset and
 # message cache if (re)configuration allows for it", where the packages' reload empties it.
+# One older than the command (1.16.2, Rocky Linux 9.7) refuses it as unknown and takes the
+# packages' reload: its cache goes, its answers do not stop, as a restart's would.
 # As the unit's reload, so systemd knows when unbound last read its files.
 - name: Have a reload of unbound keep its cache
   systemd_dropin:
@@ -122,7 +124,7 @@
       # Managed by DeepOps (roles/dns_resolver).
       [Service]
       ExecReload=
-      ExecReload=+/usr/sbin/unbound-control reload_keep_cache
+      ExecReload=+/bin/sh -c '/usr/sbin/unbound-control reload_keep_cache || exec /usr/sbin/unbound-control reload'
 
 - name: Run unbound
   systemd_unit:
