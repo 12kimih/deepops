@@ -106,6 +106,20 @@ def addresses_in_networks(addresses, networks):
     return [a for a in addresses or [] if ip_in_networks(a, networks)]
 
 
+def time_source_names(sources):
+    """The host names in chrony.conf source lines ("pool NAME iburst"), sorted; a source
+    given by its address has none."""
+    names = set()
+    for line in sources or []:
+        words = str(line).split()
+        if len(words) > 1 and words[0] in ("pool", "server", "peer"):
+            try:
+                ipaddress.ip_address(words[1])
+            except ValueError:
+                names.add(words[1].lower().rstrip("."))
+    return sorted(names)
+
+
 def networks_netmask(networks):
     return [
         f"{net.netmask} {net.network_address}"
@@ -400,6 +414,7 @@ class FilterModule:
             "networks_invalid": networks_invalid,
             "networks_of_version": networks_of_version,
             "networks_netmask": networks_netmask,
+            "time_source_names": time_source_names,
             "cluster_addresses": cluster_addresses,
             "cluster_address_lists": cluster_address_lists,
             "inventory_cluster_addresses": inventory_cluster_addresses,

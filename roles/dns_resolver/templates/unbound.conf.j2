@@ -9,6 +9,13 @@ server:
 {% if not dns_resolver_dnssec %}
     module-config: "iterator"
 {% endif %}
+{% for name in chrony_upstream | time_source_names %}
+{% if loop.first %}
+    # A signature is valid between two dates: a host whose clock was lost with its power
+    # finds none that is, and must find the time servers all the same.
+{% endif %}
+    domain-insecure: "{{ name }}."
+{% endfor %}
 {% for domain in (dns_resolver_blocked_domains + dns_resolver_blocked_domains_site) | map('lower') | unique | sort %}
     local-zone: "{{ domain }}." {{ dns_resolver_block_action }}
 {% if dns_resolver_block_action == 'redirect' %}

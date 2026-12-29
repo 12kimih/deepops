@@ -104,7 +104,7 @@ upstreams:
       - id: authentication
         text: '"Enable authentication to prevent chronyd from accepting modified, fake, or redirected packets", by a key for each client or NTS, and limit what a false source can do (minsources, maxchange, maxdrift).'
         source: https://gitlab.com/chrony/chrony/-/raw/4.8/doc/faq.adoc
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+        code: [roles/network_defaults/defaults/main.yml#chrony_upstream]
         verdict: deviates
         reason: 'The default sources are pool.ntp.org''s, which offer no NTS; a site with servers that do writes nts in chrony_upstream. Inside the cluster the clients ask its own servers over its own network. The clock is stepped in the first three updates alone, and four sources are asked, so one that lies is outvoted.'
     assumptions:
@@ -177,7 +177,7 @@ upstreams:
       - id: four-sources
         text: 'The Rocky Linux guide, after RFC 8633: "Operators who are concerned with maintaining accurate time SHOULD use at least four independent, diverse sources of time"; "pool 2.rocky.pool.ntp.org iburst maxsources 4". The default chrony_upstream is three pools of up to two sources each.'
         source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+        code: [roles/network_defaults/defaults/main.yml#chrony_upstream]
         verdict: conforms
       - id: four-sources-clients
         text: 'The same guide: "For enterprise environments with internal NTP servers, specify at least four individual servers". A host taking time from the cluster lists the chrony_serve_hosts, as many as the site names.'
@@ -233,7 +233,7 @@ upstreams:
       - id: el-authentication
         text: '"Enable authentication to prevent chronyd from accepting modified, fake, or redirected packets", by a key for each client or NTS, and limit what a false source can do (minsources, maxchange, maxdrift).'
         source: https://gitlab.com/chrony/chrony/-/raw/4.8/doc/faq.adoc
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+        code: [roles/network_defaults/defaults/main.yml#chrony_upstream]
         verdict: deviates
         reason: 'The default sources are pool.ntp.org''s, which offer no NTS; a site with servers that do writes nts in chrony_upstream. Inside the cluster the clients ask its own servers over its own network. The clock is stepped in the first three updates alone, and four sources are asked, so one that lies is outvoted.'
     assumptions:
@@ -266,7 +266,7 @@ upstreams:
         kind: other
         text: 'No source of chrony_upstream smears leap seconds: "Clients of leap smearing servers must not use this directive" (leapsectz, and leapseclist, its equivalent).'
         source: https://chrony-project.org/doc/4.8/chrony.conf.html
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+        code: [roles/network_defaults/defaults/main.yml#chrony_upstream]
       - id: rtcsync
         kind: other
         text: With rtcsync "the RTC copy is performed by the kernel every 11 minutes".

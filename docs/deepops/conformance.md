@@ -277,7 +277,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | MetalLB chart | `0.16.2` | 6 requirements |  |
 | deploy_defaults | kube-prometheus-stack chart | `92.14.0` | 4 requirements |  |
 | disk_quota | quota tools (quota) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements |  |
-| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
+| dns_resolver | unbound | `ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
 | dns_resolver | systemd-resolved | `ubuntu-24.04, ubuntu-26.04` | 5 requirements |  |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9, rocky-10` | 2 requirements |  |

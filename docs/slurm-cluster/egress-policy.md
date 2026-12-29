@@ -83,6 +83,10 @@ key of 2024 since 2026-10-11, so the role brings it up to date first; without th
 name fails. `-e dns_resolver_state=absent` takes the drop-in away: the host's own
 servers answer again.
 
+Every name is validated by DNSSEC but the time servers' (`chrony_upstream`,
+`domain-insecure`): a signature is valid between two dates, so a host that lost its clock with
+its power finds no name at all, and without its time servers it would never get the time back.
+
 unbound blocks `dns_resolver_blocked_domains` and every name below them:
 the control endpoints and public URLs of tunnel and expose services (ngrok,
 trycloudflare and cfargotunnel, VS Code dev tunnels, localtunnel, localhost.run,

@@ -54,6 +54,11 @@ upstreams:
         code: [roles/dns_resolver/defaults/main.yml#dns_resolver_dnssec, roles/network_defaults/defaults/main.yml#dns_resolver_upstreams]
         expect: {dns_resolver_dnssec: true}
         verdict: conforms
+      - id: time-servers-insecure
+        text: 'domain-insecure "Sets domain name to be insecure, DNSSEC chain of trust is ignored towards the domain name": the time servers'' names, whose zone (pool.ntp.org) is unsigned, so that a host with a wrong clock, for which every signature is out of its dates, still finds them.'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: [roles/dns_resolver/templates/unbound.conf.j2#domain-insecure, roles/network_defaults/defaults/main.yml#chrony_upstream]
+        verdict: conforms
       - id: upgrade-restart
         text: unbound's postinst restarts unbound on every upgrade, so an unattended security update interrupts lookups on the host for the time of a restart, at a time nobody announced.
         source: "observed: the postinst of unbound 1.19.2-1ubuntu3.12 (Ubuntu 24.04) and 1.24.2-1ubuntu2.4 (26.04, the same, 2026-12-26)"

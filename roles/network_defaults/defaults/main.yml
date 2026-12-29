@@ -74,6 +74,15 @@ egress_policy_mode: reject
 # forwards every query to them, and a container with a network of its own is given them.
 # Empty: unbound resolves from the root servers itself, which needs outbound DNS to anywhere.
 dns_resolver_upstreams: []
+# Where time comes from, as chrony.conf(5) source lines (pool, server or peer, with
+# their options). A pool name resolves to several servers, each used as a source. None
+# may smear leap seconds: every host reads the leap seconds from the time zone database
+# (roles/deepops_chrony), which chrony.conf(5) forbids to their clients.
+# The resolver answers their names without DNSSEC (roles/dns_resolver).
+chrony_upstream:
+  - pool 0.pool.ntp.org iburst maxsources 2
+  - pool 1.pool.ntp.org iburst maxsources 2
+  - pool 2.pool.ntp.org iburst maxsources 2
 # What the resolver answers for a tunnel service while the egress policy runs on the host:
 # an address no host has (TEST-NET-1, RFC 5737), which the policy rejects before any other
 # rule. A refused name alone tells nobody who asked it; a connection to this address has a

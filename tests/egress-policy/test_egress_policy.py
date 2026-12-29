@@ -787,6 +787,27 @@ class Resolver(unittest.TestCase):
         self.assertIn("forward-addr: 192.0.2.53\n    forward-addr: 2001:db8::53", text)
         self.assertNotIn("module-config", text)
 
+    def test_the_time_servers_are_found_with_a_wrong_clock(self):
+        """A host whose clock had gone back two months with its firmware's settings answered
+        no name (every DNSSEC signature was from its future), so its chrony never found a
+        time server and the clock stayed wrong."""
+        text = render(
+            RESOLVER,
+            "unbound.conf.j2",
+            chrony_upstream=[
+                "pool Time.example.org iburst",
+                "server 192.0.2.7 iburst",
+                "server 2001:db8::7",
+                "peer time2.example.org",
+            ],
+        )
+        self.assertEqual(
+            re.findall(r'(?m)^    domain-insecure: "(\S+)"$', text),
+            ["time.example.org.", "time2.example.org."],
+        )
+        self.assertNotIn("domain-insecure", render(RESOLVER, "unbound.conf.j2", chrony_upstream=[]))
+        self.assertIn('domain-insecure: "0.pool.ntp.org."', render(RESOLVER, "unbound.conf.j2"))
+
     def test_the_block_follows_the_egress_mode(self):
         """Audit blocks nothing for a week. While the egress policy audits,
         a blocked name resolves and is logged (inform); otherwise it is NXDOMAIN."""

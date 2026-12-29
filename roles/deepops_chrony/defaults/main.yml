@@ -9,14 +9,7 @@ chrony_state: present
 chrony_service_state: started
 chrony_service_enabled: true
 
-# Where time comes from, as chrony.conf(5) source lines (pool, server or peer, with
-# their options). A pool name resolves to several servers, each used as a source. None
-# may smear leap seconds: every host reads the leap seconds from the time zone database
-# (vars/main.yml chrony_platform_config), which chrony.conf(5) forbids to their clients.
-chrony_upstream:
-  - pool 0.pool.ntp.org iburst maxsources 2
-  - pool 1.pool.ntp.org iburst maxsources 2
-  - pool 2.pool.ntp.org iburst maxsources 2
+# Where time comes from: chrony_upstream, roles/network_defaults.
 
 # Inventory hosts that take time from chrony_upstream and serve it to the rest: every
 # other host then takes its time from them only (their cluster_address), so the
