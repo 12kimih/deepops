@@ -2996,7 +2996,7 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 Effect: They get less than their share, or take it from others.
 
-To do: Compare the sizes in /etc/slurm/job_submit.lua (DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU, CORE_CPUS) with `scontrol show partition`. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has.
+To do: Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU in `scontrol show partition`: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has.
 
 Evidence: Share of the default.
 

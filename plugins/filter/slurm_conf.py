@@ -479,6 +479,13 @@ def _measured(host, local=None):
     return bool((local.get("topology") or {}).get("cpu_topology")) and bool(local.get("memory"))
 
 
+def slurm_whole_cores(parameters):
+    """Whether jobs are given whole cores by slurm.conf's SelectTypeParameters (a list or
+    text): CR_Core, CR_Socket and their _Memory forms."""
+    flags = _value(parameters or "").upper().split(",")
+    return any(f.strip() in {"CR_CORE", "CR_CORE_MEMORY", "CR_SOCKET", "CR_SOCKET_MEMORY"} for f in flags)
+
+
 def slurm_threads_per_core(hostvars, nodes, local=None):
     """The most threads per core any of NODES has (their records as slurm_node_settings
     gives them: measured, under slurm_node_policy and slurm_node_conf), 1 where none says.
@@ -608,9 +615,9 @@ def _gpu_count(gres):
 
 
 def _partition_core_cpus(partition, records, core_cpus):
-    """The CPUs a task gets for each core it takes on PARTITION's nodes (its settings), and
+    """The CPUs of a core of PARTITION's nodes (its settings), and
     whether they differ in it: the threads per core of its own nodes (RECORDS), where CORE_CPUS
-    (_slurm_core_cpus, the most of any node of the cluster) says tasks take whole cores at
+    (_slurm_core_cpus, the most of any node of the cluster) says jobs take whole cores at
     all, else 1. One thread a core is one CPU a core whatever another partition's nodes
     have. A record that gives CPUs and no threads has one a core (slurm.conf(5)); a node
     nothing is known of is taken for CORE_CPUS."""
@@ -642,12 +649,17 @@ def _partition_memory(partition, layers, cluster, records):
     return tuple(int(x) if x not in (None, "") else None for x in (per_cpu, per_gpu))
 
 
+def _task_per_core(cluster):
+    """Whether every task takes a core of its own (CR_ONE_TASK_PER_CORE) by CLUSTER,
+    slurm.conf's own settings."""
+    return "CR_ONE_TASK_PER_CORE" in _value((cluster or {}).get("SelectTypeParameters") or "").upper()
+
+
 def _core_counted(record, cluster):
     """The CPUs Slurm counts a core of the node RECORD (keys in lower case) as in a
-    DefCpuPerGPU: one where every task takes whole cores (CR_ONE_TASK_PER_CORE of CLUSTER's,
-    slurm.conf's own settings), else the core's threads."""
-    flags = _value((cluster or {}).get("SelectTypeParameters") or "").upper()
-    return 1 if "CR_ONE_TASK_PER_CORE" in flags else int(record.get("threadspercore") or 1)
+    DefCpuPerGPU: the core's threads, but one where every task takes a core of its own
+    (_task_per_core of CLUSTER)."""
+    return 1 if _task_per_core(cluster) else int(record.get("threadspercore") or 1)
 
 
 def _cores_left(record, per_gpu, counted=1):
@@ -674,25 +686,36 @@ def _rule_cores(record, cpu_jobs_percent):
 
 
 def slurm_sized_partitions(partitions, records, layers=(), cluster=None, *, cpu_jobs_percent):
-    """PARTITIONS (slurm_partitions) with each DefCpuPerGPU: auto, their own or of the shared
-    LAYERS, worked out: the cores the rule gives a GPU (_rule_cores by CPU_JOBS_PERCENT,
-    slurm_cpu_jobs_cores_percent), the least over the partition's nodes that have GPUs, as
-    Slurm counts them there (_core_counted). A number a site gives stays as it is; one it
-    gives for the whole cluster (CLUSTER, slurm.conf's own settings) goes over the auto of
-    the first layer, the defaults. A partition none of whose nodes has GPUs gets none, nor
+    """PARTITIONS (slurm_partitions) with each one's DefCpuPerGPU as slurm.conf is to say it:
+    the cores a GPU brings, as Slurm counts them on the partition's nodes that have GPUs
+    (_core_counted), the least over them. The settings count cores, so they stay as they are
+    whatever a core's threads: a number, the partition's own, of the shared LAYERS or for the
+    whole cluster (CLUSTER, slurm.conf's own settings; over the auto of the first layer, the
+    defaults), or auto, the cores the rule gives (_rule_cores by CPU_JOBS_PERCENT,
+    slurm_cpu_jobs_cores_percent). A partition none of whose nodes has GPUs gets none, nor
     does one with a node RECORDS (slurm_node_records) do not say the cores of: slurm.conf is
     refused without them. Refused where a GPU would get no core."""
     nodes = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
     out = []
     for partition in partitions or []:
         own = slurm_settings([*layers, partition], "slurm.conf", "partition")
-        if not _auto(own.get("DefCPUPerGPU")):
-            out.append(partition)
-            continue
+        members = {n: nodes.get(n) for n in _partition_members(own, list(nodes))}
         said = slurm_settings([*list(layers)[1:], partition], "slurm.conf", "partition").get("DefCPUPerGPU")
-        least = None
-        if said is not None or (cluster or {}).get("DefCPUPerGPU") in (None, ""):
-            members = {n: nodes.get(n) for n in _partition_members(own, list(nodes))}
+        number = own.get("DefCPUPerGPU")
+        if (_auto(number) and said is None) or number in (None, ""):
+            number = (cluster or {}).get("DefCPUPerGPU") or number
+        if not _auto(number):
+            counted = [_core_counted(r, cluster) for r in members.values() if r and _gpu_count(r.get("gres"))]
+            if not counted:  # no GPU known of: a number of its own is left as it is
+                out.append(
+                    {**partition, "DefCpuPerGPU": None} if _auto(own.get("DefCPUPerGPU")) else partition
+                )
+                continue
+            if number in (None, ""):
+                out.append(partition)
+                continue
+            least = int(number) * min(counted)
+        else:
             sizes_ = {n: _rule_cores(r, cpu_jobs_percent) for n, r in members.items() if r}
             for node, cores in sizes_.items():
                 if cores is not None and cores < 1:
@@ -721,8 +744,8 @@ def slurm_sized_partitions(partitions, records, layers=(), cluster=None, *, cpu_
 def slurm_restricted_cores(records, partitions, layers=(), cluster=None, *, cpu_jobs_percent):
     """RECORDS (slurm_node_records) with each node's RestrictedCoresPerGPU: auto worked out:
     the cores a GPU job gets there for each GPU, the most over PARTITIONS (as
-    slurm_sized_partitions gives them) that hold it, so a site writes the number once, or not
-    at all. A node in no partition with a DefCpuPerGPU gets the rule's own (_rule_cores), one
+    slurm_sized_partitions gives them, in CPUs) that hold it, so a site writes the number once,
+    or not at all. A node in no partition with a DefCpuPerGPU gets the rule's own (_rule_cores), one
     without GPUs none."""
     names = [str(r["NodeName"]) for r in records]
     given = {}
@@ -835,8 +858,8 @@ def slurm_partition_cores(records, partitions, layers=(), cluster=None, *, core_
     threads per core, at most the partition's MaxCPUsPerNode; slurmctld refuses a larger
     request ("Requested node configuration is not available"); cpu_jobs_cpus, those of all its
     nodes, past which a job waits for ever (PartitionCpuLimit). restricted: whether any of
-    its nodes keeps cores for its GPUs. core_cpus: the CPUs a task gets for each core it
-    takes there (_partition_core_cpus of CORE_CPUS). cpu_memory: its DefMemPerCPU in MiB, 0
+    its nodes keeps cores for its GPUs. core_cpus: the CPUs of a core
+    there (_partition_core_cpus of CORE_CPUS). cpu_memory: its DefMemPerCPU in MiB, 0
     unknown (_partition_memory). RECORDS the nodes' (slurm_node_records), PARTITIONS
     (slurm_partitions) over LAYERS and CLUSTER, slurm.conf's own settings."""
     usable, restricted = {}, {}
@@ -874,14 +897,11 @@ def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None, *
     CPUs per GPU: cpus, its DefCpuPerGPU (its own over the shared LAYERS, else CLUSTER's,
     slurm.conf's own settings); memory, what Slurm gives each of a job's GPUs there by
     default, in MiB: its DefMemPerGPU, else its DefMemPerCPU for each CPU the GPU brings
-    (_partition_memory), 0 where it cannot be known; core_cpus, the CPUs of each of those
-    DefCpuPerGPU there, which Slurm counts in cores where every task takes whole ones, while
-    DefMemPerCPU is per CPU; mixed, whether that differs among its nodes, so that no one
-    size is right there. CORE_CPUS (_slurm_core_cpus): the most of any node of the cluster.
-    Without it a GPU of 12 cores of two threads got half its memory (2026-12), so a caller
-    has to say it; taken for every partition's, it gave a GPU on nodes of one thread a core
-    twice its CPUs and memory. The submit policy sizes a GPU job by these (job_submit.lua
-    DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU)."""
+    (_partition_memory), 0 where it cannot be known: DefCpuPerGPU counts CPUs, but cores
+    where every task takes one of its own (_task_per_core of CLUSTER), while DefMemPerCPU is
+    per CPU; core_cpus, the CPUs of a core there; mixed, whether that differs among its
+    nodes, so that no one number is right there. CORE_CPUS (_slurm_core_cpus): the most of
+    any node of the cluster."""
     cluster = cluster or {}
     out = {}
     for partition in partitions or []:
@@ -893,7 +913,9 @@ def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None, *
         per_cpu, per_gpu = _partition_memory(partition, layers, cluster, records)
         out[str(own["PartitionName"])] = {
             "cpus": int(cpus),
-            "memory": per_gpu if per_gpu is not None else int(cpus) * core * (per_cpu or 0),
+            "memory": per_gpu
+            if per_gpu is not None
+            else int(cpus) * (core if _task_per_core(cluster) else 1) * (per_cpu or 0),
             "core_cpus": core,
             "mixed": mixed,
         }
@@ -1659,7 +1681,7 @@ def slurm_conf_cluster(conf):
 
 def _conf_sizes(conf):
     """(its settings, the sizes among them, the nodes' records, the partitions' sizes, the CPUs
-    of a core a task takes) of slurm.conf text CONF."""
+    of a core jobs are given whole) of slurm.conf text CONF."""
     parsed = slurm_conf_parse(conf, "slurm.conf")
     cluster = {k: v[-1] for k, v in parsed["global"].items()}
     shared, nodes, partitions = {"node": {}, "partition": {}}, {}, []
@@ -1672,8 +1694,10 @@ def _conf_sizes(conf):
         else:
             partitions.append({**shared[part], **fields})
     records = list(nodes.values())
-    whole = "cr_one_task_per_core" in cluster.get("selecttypeparameters", "").lower()
-    core_cpus = max([int(r.get("threadspercore") or 1) for r in records] or [1]) if whole else 1
+    how = cluster.get("selecttypeparameters", "")
+    core_cpus = (
+        max([int(r.get("threadspercore") or 1) for r in records] or [1]) if slurm_whole_cores(how) else 1
+    )
     defaults = ("DefCPUPerGPU", *DEFAULT_MEMORY)
 
     def numbers(record, keys=defaults):
@@ -1687,7 +1711,7 @@ def _conf_sizes(conf):
         }
         for p in partitions
     ]
-    return cluster, numbers(cluster), records, lines, core_cpus
+    return cluster, {**numbers(cluster), "SelectTypeParameters": how}, records, lines, core_cpus
 
 
 def slurm_sizes_shown(conf, cpu_jobs_percent):
@@ -1695,8 +1719,7 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
     slurm.conf text CONF and what is left for CPU jobs, for a deploy to show: a node whose
     GPUs could have more by the rule (_rule_cores by CPU_JOBS_PERCENT) says so, where a
     smaller node of its partition, or the site's own number, decides."""
-    cluster, numbers, records, lines, core_cpus = _conf_sizes(conf)
-    whole = {"SelectTypeParameters": cluster.get("selecttypeparameters", "")}
+    _, numbers, records, lines, core_cpus = _conf_sizes(conf)
     nodes = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
     given = slurm_partition_gpu_defaults(records, lines, [{}], numbers, core_cpus=core_cpus)
     out = {}
@@ -1707,7 +1730,7 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
             rule = _rule_cores(record, cpu_jobs_percent)
             if rule is None:
                 continue
-            cores = math.ceil(given[name]["cpus"] / _core_counted(record, whole))
+            cores = math.ceil(given[name]["cpus"] / _core_counted(record, numbers))
             gpus, memory = _gpu_count(record.get("gres")), given[name]["memory"]
             text = (
                 f"{_node_cores(record)} cores, {_system_cores(record)} of them the system's; {gpus} GPUs of"
@@ -1722,7 +1745,8 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
 def slurm_conf_policy(conf):
     """What slurm.conf text CONF, the one slurmctld runs on, gives the submit policy
     (roles/slurm job_submit.lua): {partitions: their names, licenses: the names it
-    declares, core_cpus, gpu_defaults, partition_cores}, the last three as the role works
+    declares, task_per_core: whether every task takes a core of its own, core_cpus,
+    gpu_defaults, partition_cores}, the last three as the role works
     them out of its settings for the slurm.conf it writes (_slurm_core_cpus,
     slurm_partition_gpu_defaults, slurm_partition_cores). For a policy put in place alone
     (roles/slurm/tasks/jobs.yml): slurmctld goes on with the slurm.conf it has, which may
@@ -1734,6 +1758,7 @@ def slurm_conf_policy(conf):
         "licenses": [
             re.split("[:=]", one.strip())[0] for one in cluster.get("licenses", "").split(",") if one.strip()
         ],
+        "task_per_core": _task_per_core(numbers),
         "core_cpus": core_cpus,
         "gpu_defaults": slurm_partition_gpu_defaults(
             records,
@@ -1918,6 +1943,7 @@ class FilterModule:
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,
+            "slurm_whole_cores": slurm_whole_cores,
             "slurm_partition_cores": slurm_partition_cores,
             "slurm_cpu_partitions": slurm_cpu_partitions,
             "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,

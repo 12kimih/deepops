@@ -38,6 +38,8 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
             "_slurm_gpu_defaults": {},
+            "_slurm_core_cpus": 1,
+            "_slurm_task_per_core": False,
             "_slurm_partitions_sized": PARTITIONS
             if variables is None
             else variables.get("slurm_partitions", PARTITIONS),
@@ -139,36 +141,26 @@ class PolicyPartitions(unittest.TestCase):
         code, out = check(gpu_partitions={"a100": ["a100", "h100"], "h100": ["h100", "h100-long"]})
         self.assertEqual(code, 0, out)
 
-    def test_a_types_partitions_bring_the_same_where_a_job_is_sized_once(self):
-        def shares(core, long, **policy):
-            return check(
-                variables={
-                    "_slurm_gpu_defaults": {
-                        p: {**d, "core_cpus": core, "mixed": False}
-                        for p, d in {
-                            "a100": {"cpus": 4, "memory": 1},
-                            "h100": {"cpus": 8, "memory": 2},
-                            **long,
-                        }.items()
-                    },
-                },
-                **{"gpu_jobs_use_defaults": True, **policy},
-            )
+    def test_a_types_partitions_may_bring_its_gpus_different_shares(self):
+        one = {"memory": 2, "core_cpus": 2, "mixed": False}
+        given = {"a100": {"cpus": 8, **one}, "h100": {"cpus": 20, **one}, "h100-long": {"cpus": 32, **one}}
+        code, out = check(
+            variables={"_slurm_gpu_defaults": given, "_slurm_core_cpus": 2}, gpu_jobs_use_defaults=True
+        )
+        self.assertEqual(code, 0, out)
 
-        same, other = {"h100-long": {"cpus": 8, "memory": 2}}, {"h100-long": {"cpus": 10, "memory": 2}}
-        for core, long, policy in (
-            (2, same, {}),
-            (1, other, {}),  # Slurm gives each partition's own
-            (2, other, {"gpu_jobs_use_defaults": False}),
-            (2, other, {"named_partitions": ["h100-long"]}),  # no job is offered both
-        ):
-            with self.subTest(core=core, long=long, policy=policy):
-                code, out = shares(core, long, **policy)
-                self.assertEqual(code, 0, out)
-        for long in (other, {"h100-long": {"cpus": 8, "memory": 3}}):
-            code, out = shares(2, long)
-            self.assertNotEqual(code, 0, out)
-            self.assertRegex(out, r"different CPUs or memory.*named_partitions: h100\.")
+    def test_a_core_for_each_task_is_refused_where_slurm_sizes_the_gpu_jobs(self):
+        for flag, core, use, good in ((True, 2, True, False), (True, 1, True, True), (True, 2, False, True)):
+            with self.subTest(flag=flag, core=core, use=use):
+                one = {"cpus": 8, "memory": 2, "core_cpus": core, "mixed": False}
+                code, out = check(
+                    variables={"_slurm_gpu_defaults": {p: one for p in ("a100", "h100", "h100-long")},
+                               "_slurm_core_cpus": core, "_slurm_task_per_core": flag},
+                    gpu_jobs_use_defaults=use,
+                )  # fmt: skip
+                self.assertEqual(code == 0, good, out)
+                if not good:
+                    self.assertIn("without CR_ONE_TASK_PER_CORE", out)
 
     def test_a_gpu_partition_says_what_a_gpu_brings(self):
         """2026-12-26: a GPU partition added without a DefCpuPerGPU gave a job of any number of

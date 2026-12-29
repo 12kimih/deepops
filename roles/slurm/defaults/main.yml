@@ -332,12 +332,11 @@ slurm_conf_defaults:
   # comment, and the cluster tools read --json. Its list replaces the default, so all that
   # is needed is named: yaml for namespace.yaml and its like, url-encoded for slurmrestd.
   SerializerPlugins: [json, yaml, url-encoded, json-patch]
-  # Cores and memory are what a job holds; a job's tasks are laid out block by block, so
-  # they stay on its GPUs' socket. Where a node runs more than one thread a core, each
-  # task takes a whole core (CR_ONE_TASK_PER_CORE: no effect at one thread a core).
-  SelectTypeParameters: >-
-    {{ ['CR_Core_Memory', 'CR_CORE_DEFAULT_DIST_BLOCK']
-       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(_slurm_nodes, slurm_nodes_local | default({})) | int > 1 else []) }}
+  # Whole cores and memory are what a job holds; a job's tasks are laid out block by block,
+  # so they stay on its GPUs' socket. No CR_ONE_TASK_PER_CORE: the submit policy asks for
+  # each task's CPUs in whole cores, and with it Slurm gives a GPU job other CPUs than its
+  # partition's DefCpuPerGPU says (job_submit.lua [2c], [2g]).
+  SelectTypeParameters: [CR_Core_Memory, CR_CORE_DEFAULT_DIST_BLOCK]
   # The nodes fetch slurm.conf and the files beside it (cgroup.conf, ...) from slurmctld
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html
@@ -386,7 +385,8 @@ slurm_node_policy_defaults:
 # cores less the system's (CoreSpecCount) and less slurm_cpu_jobs_cores_percent of those, in
 # equal parts to its GPUs, rounded down, the least over the partition's nodes that have any
 # (slurm_sized_partitions); a partition without GPUs gets none. A site's number, there or in
-# slurm_conf, takes its place, and null leaves it out: a GPU job then gets one core.
+# slurm_conf, takes its place, and null leaves it out: a GPU job then gets one core. The
+# number counts cores; slurm.conf, whose DefCpuPerGPU counts CPUs, gets their threads.
 slurm_partition_conf_defaults:
   DefaultTime: "12:00:00"
   MaxTime: 7-00:00:00

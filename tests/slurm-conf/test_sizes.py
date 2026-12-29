@@ -83,7 +83,7 @@ class TheRule(unittest.TestCase):
                     {"n1": node(cores, threads, gpus)}, slurm_job_submit_policy=SHARED, slurm_job_submit_plugins="lua"
                 )  # fmt: skip
                 self.assertEqual(nodes["n1"]["corespeccount"], str(system))
-                self.assertEqual(parts["batch"]["defcpupergpu"], str(gpu))
+                self.assertEqual(parts["batch"]["defcpupergpu"], str(gpu * threads))
                 self.assertEqual(parts["batch.cpu"]["maxcpuspernode"], str(left * threads))
                 self.assertEqual(system + gpu * gpus + left, cores)
                 self.assertNotIn("restrictedcorespergpu", nodes["n1"])
@@ -100,7 +100,7 @@ class TheRule(unittest.TestCase):
             with self.subTest(cores=cores):
                 policy = {"slurm_node_policy": {"CoreSpecCount": own}} if own else {}
                 nodes, parts = written({"n1": {**node(cores, threads, gpus), **policy}})
-                self.assertEqual(parts["batch"]["defcpupergpu"], str(gpu))
+                self.assertEqual(parts["batch"]["defcpupergpu"], str(gpu * threads))
                 self.assertEqual(nodes["n1"]["corespeccount"], str(own or {56: 4, 64: 4, 112: 8}[cores]))
 
     def test_the_docs_say_the_same(self):
@@ -125,13 +125,20 @@ class TheRule(unittest.TestCase):
                     int(render("{{ _cluster_tools_reserve_cpus }}", login)), reserve.get("cpus", 8)
                 )
 
-    def test_slurm_counts_a_gpus_cpus_where_a_task_may_take_one_thread(self):
-        """Without CR_ONE_TASK_PER_CORE, DefCpuPerGPU is in CPUs: the same cores, twice the number."""
-        site = {"slurm_conf": {"SelectTypeParameters": "CR_Core_Memory"}, "slurm_job_submit_policy": SHARED,
-                "slurm_job_submit_plugins": "lua"}  # fmt: skip
-        _, parts = written({"n1": node(56, 2, 8)}, **site)
-        self.assertEqual((parts["batch"]["defcpupergpu"], parts["batch.cpu"]["maxcpuspernode"]), ("12", "8"))
-        self.assertIn("8 GPUs of 6 cores", sc.slurm_sizes_shown(conf({"n1": node(56, 2, 8)}, **site), 7)[0])
+    def test_the_settings_count_cores_and_slurm_conf_their_threads(self):
+        """A site's number stays as it is when Hyper-Threading is turned on, but where every task
+        takes a core of its own, as Slurm then counts DefCpuPerGPU in cores."""
+        gpu = {"PartitionName": "batch", "Nodes": "ALL", "DefCpuPerGPU": 5}
+        flag = {"slurm_conf": {"SelectTypeParameters": "CR_Core_Memory,CR_ONE_TASK_PER_CORE"}}
+        for threads, site, want, left in ((1, {}, "5", "12"), (2, {}, "10", "24"), (2, flag, "5", "24")):
+            with self.subTest(threads=threads, site=site):
+                off = {"slurm_job_submit_policy": SHARED, "slurm_job_submit_plugins": "lua", **site}
+                nodes = {"n1": node(56, threads, 8)}
+                _, parts = written(nodes, [gpu], **off)
+                self.assertEqual(
+                    (parts["batch"]["defcpupergpu"], parts["batch.cpu"]["maxcpuspernode"]), (want, left)
+                )
+                self.assertIn("8 GPUs of 5 cores", sc.slurm_sizes_shown(conf(nodes, [gpu], **off), 7)[0])
 
     def test_the_share(self):
         got = {n: sc.system_cores(n, 14, 2) for n in (1, 3, 4, 24, 28, 41, 42, 56, 64, 80, 96, 112, 144)}
@@ -152,7 +159,7 @@ class WhatASiteSays(unittest.TestCase):
             ({"partitions": [{**gpu, "DefCpuPerGPU": 8}]}, "8"),
             ({"partitions": [gpu], "slurm_partition_conf": {"defcpupergpu": 7}}, "7"),
             ({"partitions": [{**gpu, "DefCpuPerGPU": None}]}, None),
-            ({"partitions": [gpu], "slurm_conf": {"DefCpuPerGPU": 5}}, None),
+            ({"partitions": [gpu], "slurm_conf": {"DefCpuPerGPU": 5}}, "5"),
             ({"partitions": [{**gpu, "DefCpuPerGPU": "auto"}], "slurm_conf": {"DefCpuPerGPU": 5}}, "11"),
             ({"partitions": [gpu], "slurm_cpu_jobs_cores_percent": 20}, "10"),
         ):
@@ -177,13 +184,13 @@ class WhatASiteSays(unittest.TestCase):
             {"n1": node(56, 2, 8), "n2": node(56, 2)},
             [{"PartitionName": "gpu", "Nodes": "n1"}, {"PartitionName": "cpu", "Nodes": "n2"}],
         )
-        self.assertEqual([parts[p].get("defcpupergpu") for p in ("gpu", "cpu")], ["6", None])
+        self.assertEqual([parts[p].get("defcpupergpu") for p in ("gpu", "cpu")], ["12", None])
         _, parts = written({"n1": node(56, 2, 8)}, slurm_manage_gpus=False)
         self.assertNotIn("defcpupergpu", parts["batch"])
 
     def test_the_least_of_a_partitions_nodes_and_what_it_leaves(self):
         nodes = {"n1": node(56, 2, 8), "n2": node(28, 2, 8), "n3": node(56, 2)}
-        self.assertEqual(written(nodes)[1]["batch"]["defcpupergpu"], "3")
+        self.assertEqual(written(nodes)[1]["batch"]["defcpupergpu"], "6")
         lines = sc.slurm_sizes_shown(conf(nodes), 7)
         self.assertEqual(len(lines), 2, lines)
         self.assertRegex(lines[0], r"^batch: n1: 56 cores, 4 of them the system's; 8 GPUs of 3 cores and .* GiB each; 28 cores"

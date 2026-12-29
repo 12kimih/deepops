@@ -168,8 +168,8 @@ its core dump step for an account that reads everybody's journal: a member of wh
 systemd-journal); `job-gpu` builds a CUDA program
 with the default module here, then runs one job with the fewest GPUs the policy takes on a
 node, whose steps must each see the GPUs the job holds (`SLURM_GPUS_ON_NODE`) and whose
-CPUs and memory must be the partition's defaults for them (`DefCpuPerGPU` each, in whole
-cores where `CR_ONE_TASK_PER_CORE` gives each task whole cores). A job is cancelled on a
+CPUs and memory must be the partition's defaults for them (`DefCpuPerGPU` each, which
+Slurm counts in cores where a site sets `CR_ONE_TASK_PER_CORE`). A job is cancelled on a
 timeout or an interrupt; its work directory is a `mktemp` directory under the user's
 scratch directory, removed at the end.
 

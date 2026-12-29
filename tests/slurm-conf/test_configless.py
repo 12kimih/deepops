@@ -103,11 +103,11 @@ class SlurmConf(unittest.TestCase):
         last = max(i for i, line in enumerate(lines) if line.startswith("PartitionName="))
         self.assertGreater(lines.index("Include urgent.conf"), last)
 
-    def test_one_task_a_core_only_where_a_core_runs_more_threads(self):
-        """CR_ONE_TASK_PER_CORE only changes nodes with more than one
-        thread a core (slurm.conf(5)); it follows the nodes rather than being kept or dropped."""
+    def test_jobs_take_whole_cores_and_nothing_counts_a_task_as_one(self):
+        """With CR_ONE_TASK_PER_CORE Slurm gives a GPU job other CPUs than its partition says
+        where a core holds two; the submit policy gives each task its cores."""
         smt = settings(rendered("slurm_conf_template"))["SelectTypeParameters"].split(",")
-        self.assertEqual(smt, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK", "CR_ONE_TASK_PER_CORE"])
+        self.assertEqual(smt, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK"])
         one = {"node01": {**FACTS, "slurm_node_conf": {"ThreadsPerCore": 1, "CPUs": 4}}}
         plain = settings(rendered("slurm_conf_template", hostvars=one))["SelectTypeParameters"].split(",")
         self.assertEqual(plain, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK"])

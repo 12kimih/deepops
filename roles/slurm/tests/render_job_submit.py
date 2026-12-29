@@ -33,6 +33,7 @@ def render(policy):
         job_submit_holds_file="",
         # What the role works out of slurm.conf: no nodes, no partitions.
         _slurm_core_cpus=1,
+        _slurm_task_per_core=False,
         _slurm_gpu_defaults={},
         _slurm_partition_cores={},
         _slurm_cpu_twins={},

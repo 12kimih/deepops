@@ -4,7 +4,7 @@
 # its own only for a -c, which it reads from the batch script's environment
 # (SLURM_CPUS_PER_TASK; srun(1) INPUT ENVIRONMENT VARIABLES). So the batch step, which this
 # runs in before the script, works it out: the job's CPUs on the node, shared by its tasks
-# there. The submit policy asks for it with CLUSTER_RANK_CPUS=1; with 0 (the job's -c is
+# there in whole cores, so no two ranks share one. The submit policy asks for it with CLUSTER_RANK_CPUS=1; with 0 (the job's -c is
 # known, or its srun may lay out any tasks) only what sbatch wrote of sizes the policy
 # dropped goes, each an option of srun's too: with both a -c and --cpus-per-gpu it refuses
 # to start. The name is taken out here, so no srun step and no job submitted from this one
@@ -26,5 +26,12 @@ if [ -n "$kept" ]; then echo "export SLURM_TRES_PER_TASK=$kept"; else echo 'unse
 # "4(x2)" or "4,3": the batch script runs on the first node.
 tasks=${SLURM_TASKS_PER_NODE%%[!0-9]*}
 if [ "$CLUSTER_RANK_CPUS" = 1 ] && [ "${tasks:-0}" -gt 0 ] && [ "${SLURM_CPUS_ON_NODE:-0}" -ge "$tasks" ]; then
-    echo "export SLURM_CPUS_PER_TASK=$((SLURM_CPUS_ON_NODE / tasks))"
+    share=$((SLURM_CPUS_ON_NODE / tasks))
+{% if _slurm_core_cpus | int > 1 %}
+    # A node of one thread a core beside those of {{ _slurm_core_cpus | int }} has no whole cores to keep to.
+    core={{ _slurm_core_cpus | int }}
+    read -r smt 2>/dev/null </sys/devices/system/cpu/smt/active || smt=0
+    if [ "$smt" = 1 ] && [ "$share" -gt "$core" ]; then share=$((share / core * core)); fi
+{% endif %}
+    echo "export SLURM_CPUS_PER_TASK=$share"
 fi

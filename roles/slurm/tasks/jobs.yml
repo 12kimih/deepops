@@ -151,6 +151,7 @@
   vars:
     _slurm_conf_partitions: "{{ slurm_jobs_conf.partitions }}"
     _slurm_conf_licenses: "{{ slurm_jobs_conf.licenses }}"
+    _slurm_task_per_core: "{{ slurm_jobs_conf.task_per_core }}"
     _slurm_core_cpus: "{{ slurm_jobs_conf.core_cpus }}"
     _slurm_gpu_defaults: "{{ slurm_jobs_conf.gpu_defaults }}"
     _slurm_partition_cores: "{{ slurm_jobs_conf.partition_cores }}"

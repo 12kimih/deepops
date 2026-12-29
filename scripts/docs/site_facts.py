@@ -1517,7 +1517,7 @@ def cpu_jobs_on_gpu_nodes(config):
         layers = [partition_layer(s)]
         threads = _slurm_conf.slurm_threads_per_core(here, list(here))
         # The sizes left at auto, as roles/slurm _slurm_partitions_sized and _slurm_node_records.
-        conf = {"SelectTypeParameters": "CR_ONE_TASK_PER_CORE" if threads > 1 else ""}
+        conf = {"SelectTypeParameters": s["slurm_conf_defaults"]["SelectTypeParameters"], **s["slurm_conf"]}
         share = {"cpu_jobs_percent": s["slurm_cpu_jobs_cores_percent"]}
         parts = _slurm_conf.slurm_sized_partitions(parts, records, layers, conf, **share)
         records = _slurm_conf.slurm_restricted_cores(records, parts, layers, conf, **share)

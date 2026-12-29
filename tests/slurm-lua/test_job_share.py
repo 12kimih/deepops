@@ -4,8 +4,9 @@ then allocates.
 
 A GPU type may have several partitions that bring its GPUs different CPUs and memory, and a
 job is offered to them all: each has to give its own share, whatever tasks the job names.
-Where a core holds one CPU Slurm does that itself for a job that sets none, and the task
-prolog gives each srun rank its part; where it holds two the policy sizes the job.
+Slurm does that itself for a job that sets none, and the task prolog gives each srun rank its
+part. Until 2026-12-29 the policy sized the job where a core holds two CPUs, so a type's
+partitions had to bring the same there, and a site gave its partitions one number for it.
 
 Each part had its tests and the join had none. In 2026-12 it failed twice, each time only
 where a core has two threads: DefCpuPerGPU, which counts cores there, was taken for CPUs
@@ -83,18 +84,16 @@ MEMORY = {"--mem": {"min_mem_per_node": 1000}, "--mem-per-cpu": {"min_mem_per_cp
 NODES = ["n1", "n2", "n3", "n4", "c1"]
 
 
-def site(threads, per_gpu, memory, whole_cores=True, other=None):
-    """A GPU partition and one of CPUs, on nodes of THREADS a core; PER_GPU: DefCpuPerGPU.
+def site(threads, per_gpu, memory, other=None):
+    """A GPU partition and one of CPUs, on nodes of THREADS a core; PER_GPU: DefCpuPerGPU, cores.
     OTHER: (DefCpuPerGPU, DefMemPerCPU) of a second partition of the same GPU type."""
     node = {"CPUs": 112 * threads, "Boards": 1, "SocketsPerBoard": 2, "CoresPerSocket": 56, "ThreadsPerCore": threads,
             "RealMemory": 2063360, "CoreSpecCount": 8, "MemSpecLimit": 131072, "Gres": "gpu:h100:8"}  # fmt: skip
-    flags = ["CR_Core_Memory"] + (["CR_ONE_TASK_PER_CORE"] if whole_cores else [])
     return {
         **DEFAULTS,
         "groups": {"all": NODES, "slurm-master": ["n1"], "slurm-node": NODES},
         "hostvars": {n: {"slurm_node_conf": node if n != "c1" else {k: v for k, v in node.items() if k != "Gres"}}
                      for n in NODES},
-        "slurm_conf": {"SelectTypeParameters": ",".join(flags)},
         "slurm_partitions": [
             {"PartitionName": "gpu", "Nodes": "n[1-2]", "DefCpuPerGPU": per_gpu, "DefMemPerCPU": memory},
             *([{"PartitionName": "gpu2", "Nodes": "n[3-4]", "DefCpuPerGPU": other[0], "DefMemPerCPU": other[1]}]
@@ -120,7 +119,6 @@ def server(per_gpu, gpus):
         **DEFAULTS,
         "groups": {"all": ["s1"], "slurm-master": ["s1"], "slurm-node": ["s1"]},
         "hostvars": {"s1": {"slurm_node_conf": node}},
-        "slurm_conf": {"SelectTypeParameters": "CR_Core_Memory,CR_ONE_TASK_PER_CORE"},
         "slurm_partitions": [{"PartitionName": "batch", "Nodes": "s1", "Default": True, "DefCpuPerGPU": per_gpu}],
         "slurm_job_submit_policy": {
             "cpu_partitions": "batch",
@@ -170,21 +168,17 @@ class Share(unittest.TestCase):
         return json.loads(done.stdout)
 
     def allocated(self, got, nodes, tasks, threads, per_gpu, memory):
-        """(CPUs, MiB) a GPU as Slurm gives them in a partition of PER_GPU (DefCpuPerGPU) and
-        MEMORY (DefMemPerCPU): --cpus-per-task for each task, and only a job without one
-        DefCpuPerGPU, in whole cores while it names no tasks; nothing else asked for."""
-        gpus = GPUS * nodes
-        if got["cpus_per_task"] not in (None, NO_VAL16):
-            cpus = (tasks or nodes) * -(-got["cpus_per_task"] // threads) * threads
-        else:
-            # What takes DefCpuPerGPU's place, or raises the job's CPUs for good.
-            self.assertIn(got["per_gpu"], (None, NO_VAL16))
-            self.assertIn(got["cpus_per_gpu"], (None, ""))
-            self.assertNotIn("gpu", got["per_task"] or "")
-            cpus = gpus * per_gpu * (threads if got["on_node"] is None and tasks is None else 1)
-        return cpus / gpus, cpus * (got["mem_per_cpu"] or memory) / gpus
+        """(CPUs, MiB) a GPU as Slurm gives them in a partition of PER_GPU cores of THREADS
+        (DefCpuPerGPU in CPUs) and MEMORY (DefMemPerCPU) to a job that asks for neither,
+        nor for anything that takes DefCpuPerGPU's place or raises its CPUs for good."""
+        self.assertIn(got["cpus_per_task"], (None, NO_VAL16))
+        self.assertIn(got["mem_per_cpu"], (None,))
+        self.assertIn(got["per_gpu"], (None, NO_VAL16))
+        self.assertIn(got["cpus_per_gpu"], (None, ""))
+        self.assertNotIn("gpu", got["per_task"] or "")
+        return per_gpu * threads, per_gpu * threads * memory
 
-    def ranks(self, got, cpus, tasks):
+    def ranks(self, got, cpus, tasks, threads=1):
         """SLURM_CPUS_PER_TASK, which srun reads as -c, once the task prolog ran in the batch
         step of a job of TASKS a node that was given CPUS there."""
         env = {"SLURM_CPUS_ON_NODE": cpus, "SLURM_TASKS_PER_NODE": f"{tasks}(x2)", "SLURM_CPUS_PER_GPU": 2,
@@ -194,7 +188,7 @@ class Share(unittest.TestCase):
                   if got["env_cpus"] else {})}  # fmt: skip  # slurmd's: the job's, 1 when unset
         with tempfile.TemporaryDirectory() as tmp:
             part = Path(tmp, "part")
-            part.write_text(render(PROLOG, DEFAULTS))
+            part.write_text(render(PROLOG, {**DEFAULTS, "_slurm_core_cpus": threads}))
             done = subprocess.run([*SHELL, str(part)], env={k: str(v) for k, v in env.items()} | {"PATH": os.environ["PATH"]},
                                   capture_output=True, text=True, check=True)  # fmt: skip
         self.assertEqual(done.stderr, "")
@@ -213,11 +207,12 @@ class Share(unittest.TestCase):
     def test_the_same_gpus_bring_the_same_cpus_and_memory_however_asked(self):
         """In whichever partition of its type the job starts, that partition's."""
         for threads, shares in (
-            (2, ((12, 9280), (12, 9280))),
+            (2, ((10, 2528), (13, 1664))),
+            (2, ((10, 2528), (8, 3040))),
             (1, ((10, 5056), (8, 6112))),
             (1, ((13, 5504), (10, 5248))),
         ):
-            variables = site(threads, *shares[0], whole_cores=threads > 1, other=shares[1])
+            variables = site(threads, *shares[0], other=shares[1])
             for shape, (desc, nodes, tasks) in SHAPES.items():
                 got = self.submit(variables, desc)
                 for per_gpu, memory in shares:
@@ -229,18 +224,18 @@ class Share(unittest.TestCase):
                         self.assertEqual(self.allocated(got, nodes, tasks, threads, per_gpu, memory), want)
 
     def test_each_rank_gets_its_share_of_the_partition_the_job_runs_in(self):
-        for threads, per_gpus in ((2, (12, 12)), (1, (10, 8)), (1, (13, 10))):
-            variables = site(threads, per_gpus[0], 5056, whole_cores=threads > 1, other=(per_gpus[1], 5056))
+        for threads, per_gpus in ((2, (10, 13)), (1, (10, 8)), (1, (13, 10))):
+            variables = site(threads, per_gpus[0], 5056, other=(per_gpus[1], 5056))
             for shape, (desc, nodes, tasks) in SHAPES.items():
                 got = self.submit(variables, desc)
                 on_node = (tasks or nodes) // nodes
                 for per_gpu in per_gpus:
                     with self.subTest(threads=threads, shape=shape, per_gpu=per_gpu):
                         cpus = GPUS * per_gpu * threads
-                        if threads == 1 and "tres_per_node" in desc:
+                        if "tres_per_node" in desc:
                             self.assertEqual(got["on_node"], on_node)
-                        rank = self.ranks(got, cpus, on_node)
-                        told = "SLURM_CPUS_PER_TASK" in desc.get("environment", {}) or (threads > 1 and tasks)
+                        rank = self.ranks(got, cpus, on_node, threads)
+                        told = "SLURM_CPUS_PER_TASK" in desc.get("environment", {})
                         # None: a srun in the job may lay out any tasks.
                         self.assertEqual(rank, cpus // on_node if on_node > 1 or told else 0)
 
@@ -284,33 +279,25 @@ class Share(unittest.TestCase):
             ((10, 5056), False, {"cpus_per_task": 4, **part, "partition": "gpu,gpu2"}, "gpu"),
             ((10, 5056), False, {"cpus_per_task": 4, "partition": "gpu,gpu2"}, "gpu,gpu2"),
         ):
-            variables = site(1, 8, 6112, whole_cores=False, other=other)
+            variables = site(1, 8, 6112, other=other)
             variables["slurm_job_submit_policy"]["force_gpu_partition"] = force
             with self.subTest(other=other, force=force, desc=desc):
                 got = self.submit(variables, desc)
                 self.assertEqual((got["rc"], got["partition"]), (0, want))
 
-    def test_overcommit_leaves_no_gpu_job_a_part_of_its_share(self):
-        """2026-12-26, measured on 26.05.6 and 26.11.1: -O -n 4 with four GPUs got the CPUs and the
-        memory of one. The CPUs sbatch fills in are all the policy sees of it."""
+    def test_overcommit_is_a_layout_as_any(self):
+        """Its CPUs are its GPUs', whatever sbatch fills in for the tasks (measured, 26.11.1)."""
         gres = {"tres_per_node": "gres/gpu:4"}
         for threads in (1, 2):
-            variables = site(threads, 12, 9280, whole_cores=threads > 1)
-            for shape, desc, over in (
-                ("-n 4 -O", {**gres, "num_tasks": 4, "min_cpus": 1}, True),
-                ("-N 2 -n 8 -O", {**gres, "num_tasks": 8, "min_nodes": 2, "max_nodes": 2, "min_cpus": 2}, True),
-                ("--ntasks-per-node=4 -O", {**gres, "ntasks_per_node": 4, "min_cpus": 1}, True),
-                ("-O", {**gres, "min_cpus": 1}, False),
-                ("-n 1 -O", {**gres, "num_tasks": 1, "min_cpus": 1}, False),
-                ("-n 4", {**gres, "num_tasks": 4, "min_cpus": 4}, False),
-                ("--ntasks-per-gpu=1", {**gres, "ntasks_per_tres": 1, "num_tasks": 4, "min_cpus": 1}, False),
-                ("-n 4 -c 2", {**gres, "num_tasks": 4, "cpus_per_task": 2, "min_cpus": 8}, False),
-                ("-N 2 --ntasks-per-node=4", {**gres, "ntasks_per_node": 4, "min_nodes": 2, "max_nodes": 2, "min_cpus": 8}, False),
-                ("-N 1-2 --ntasks-per-node=4", {**gres, "ntasks_per_node": 4, "min_nodes": 1, "max_nodes": 2, "min_cpus": 1}, False),
-            ):  # fmt: skip
-                with self.subTest(threads=threads, shape=shape):
-                    # One CPU a core: Slurm sizes the job itself, right with -O too.
-                    self.assertEqual(self.submit(variables, desc)["rc"] != 0, over and threads > 1)
+            variables = site(threads, 12, 9280)
+            for desc, nodes, tasks in (
+                ({**gres, "num_tasks": 4, "min_cpus": 1}, 1, 4),
+                ({**gres, "num_tasks": 8, "min_nodes": 2, "max_nodes": 2, "min_cpus": 2}, 2, 8),
+            ):
+                with self.subTest(threads=threads, desc=desc):
+                    got = self.submit(variables, desc)
+                    self.assertEqual(got["rc"], 0)
+                    self.allocated(got, nodes, tasks, threads, 12, 9280)
 
     def test_a_cpu_jobs_memory_is_its_cpus_whatever_threads_it_uses(self):
         """2026-12-26: Slurm gives DefMemPerCPU for each thread a task uses, so a job of one thread
@@ -318,7 +305,7 @@ class Share(unittest.TestCase):
         for threads in (1, 2):
             variables = site(threads, 12, 9280, other=(12, 6000))
             for used, part, memory in (
-                (None, "cpu", None), (1, "cpu", 4320), (2, "cpu", 4320), (1, "gpu", 9280), (1, "gpu,cpu", "refused")
+                (None, "cpu", None), (1, "cpu", 4320), (2, "cpu", 4320), (1, "gpu", 9280), (1, "gpu,cpu", 9280)
             ):  # fmt: skip
                 got = self.submit(
                     variables,
@@ -327,24 +314,20 @@ class Share(unittest.TestCase):
                 with self.subTest(threads=threads, used=used, partition=part):
                     if threads == 1 or used in (None, 2):
                         self.assertEqual((got["rc"], got["mem_per_cpu"]), (0, None))
-                    elif memory == "refused":
-                        self.assertNotEqual(got["rc"], 0)
                     else:
                         self.assertEqual((got["rc"], got["mem_per_cpu"]), (0, memory * threads // used))
+                        # One number for every partition it is offered: those of the first's.
+                        self.assertEqual(got["partition"], part.split(",")[0])
 
-    def test_partitions_named_together_bring_the_same_where_a_job_is_sized_once(self):
-        for threads, second, good in (
-            (2, (12, 9280), True),
-            (2, (12, 9000), False),
-            (2, (10, 9280), False),
-            (1, (10, 5056), True),
-        ):
-            variables = site(threads, 12, 9280, other=second)
+    def test_partitions_named_together_each_give_their_own(self):
+        for threads in (1, 2):
+            variables = site(threads, 12, 9280, other=(10, 5056))
             got = self.submit(variables, {"tres_per_node": "gres/gpu:4", "partition": "gpu,gpu2"})
-            self.assertEqual(got["rc"] == 0, good, (threads, second))
+            self.assertEqual((got["rc"], got["partition"]), (0, "gpu,gpu2"))
+            self.allocated(got, 1, None, threads, 12, 9280)
 
     def test_tasks_that_do_not_divide_the_cpus_share_them_evenly(self):
-        got = self.submit(site(1, 10, 5056, whole_cores=False, other=(8, 6112)),
+        got = self.submit(site(1, 10, 5056, other=(8, 6112)),
                           {"tres_per_node": "gres/gpu:4", "num_tasks": 3})  # fmt: skip
         self.assertEqual([self.ranks(got, cpus, 3) for cpus in (40, 32)], [13, 10])
 
@@ -398,12 +381,14 @@ class Share(unittest.TestCase):
                     self.assertNotEqual(self.submit(variables, {**desc, **field})["rc"], 0)
 
     def test_what_the_policy_is_given_is_what_slurm_gives(self):
-        """Memory per GPU over its CPUs is the partition's DefMemPerCPU, by either road."""
+        """Memory per GPU over its CPUs is the partition's DefMemPerCPU."""
         for threads in (1, 2):
             variables = site(threads, 12, 9280)
             share = render("{{ _slurm_gpu_defaults }}", variables)["gpu"]
             core = int(render("{{ _slurm_core_cpus }}", variables))
-            self.assertEqual((core, share["memory"] / (share["cpus"] * core)), (threads, 9280))
+            self.assertEqual(
+                (core, share["cpus"], share["memory"] / share["cpus"]), (threads, 12 * threads, 9280)
+            )
 
 
 if __name__ == "__main__":

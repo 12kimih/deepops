@@ -432,7 +432,7 @@ class Role(unittest.TestCase):
             conf,
         )
         self.assertIn(
-            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefCPUPerGPU=2 DefMemPerCPU=160 MaxTime=7-00:00:00"
+            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefCPUPerGPU=4 DefMemPerCPU=160 MaxTime=7-00:00:00"
             " Nodes=ALL",
             conf,
         )

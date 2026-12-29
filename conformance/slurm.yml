@@ -486,12 +486,12 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#UnkillableStepProgram, roles/slurm/templates/etc/slurm/shared/bin/unkillable-step.sh, roles/slurm/templates/etc/slurm/epilog.d/15-all-unkillable-step]
         verdict: conforms
       - id: whole-core-tasks
-        text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
+        text: 'SelectTypeParameters CR_Core_Memory: "Cores and memory are consumable resources. On nodes with hyper-threads, each thread is counted as a CPU to satisfy a job''s resource requirement, but multiple jobs are not allocated threads on the same core." Two tasks of one job may share a core, so the submit policy asks for each CPU-only task''s CPUs in whole cores, and a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus, roles/slurm/vars/main.yml#_slurm_core_cpus]
         verdict: conforms
       - id: def-cpu-per-gpu
-        text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; Slurm applies it, with the memory default, anew for each partition it tries the job in (job_test.c _set_gpu_defaults), so where a core holds one CPU the submit policy sets neither for a GPU job, whatever tasks it names, and each partition of a type gives its own. It says the job''s GPUs and tasks per node, as --ntasks-per-gpu takes the place of DefCpuPerGPU (gres_select_filter.c) and --gpus-per-task raises the job''s CPUs per task to a partition''s for good (gres_select_util.c _foreach_gres_job_set_defs, MAX).'
+        text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; Slurm applies it, with the memory default, anew for each partition it tries the job in (job_test.c _set_gpu_defaults), so the submit policy sets neither for a GPU job, whatever tasks it names, and each partition of a type gives its own. It says the job''s GPUs and tasks per node, as --ntasks-per-gpu takes the place of DefCpuPerGPU (gres_select_filter.c) and --gpus-per-task raises the job''s CPUs per task to a partition''s for good (gres_select_util.c _foreach_gres_job_set_defs, MAX).'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#lay_out_tasks]
         verdict: conforms
@@ -499,16 +499,6 @@ upstreams:
         text: 'TaskProlog runs "prior to initiation of each task", the batch script''s among them, and "export NAME=value" on its output "Will set environment variables for the task being spawned"; srun reads SLURM_CPUS_PER_TASK "Same as -c, --cpus-per-task" (srun.1 INPUT ENVIRONMENT VARIABLES). So the batch step of a GPU job is given its tasks'' share of the CPUs it was allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/task-prolog.d/40-rank-cpus, roles/slurm/templates/etc/slurm/job_submit.lua.j2#tell_prolog]
-        verdict: conforms
-      - id: def-mem-with-set-cpus
-        text: 'DefMemPerCPU is the "Default real memory size available per usable allocated CPU", so a GPU job whose --cpus-per-task the submit policy sets (where a core holds several CPUs) would get that partition''s DefMemPerCPU times those CPUs; the policy sets the memory per CPU with them (job_desc.min_mem_per_cpu, settable from job_submit.lua: job_submit_lua.c "min_mem_per_cpu"), so a task''s CPUs hold its GPUs'' default memory there (DefMemPerGPU, else DefMemPerCPU for each CPU of its DefCpuPerGPU, which counts cores under CR_ONE_TASK_PER_CORE). One number for every partition the job is offered to, so the role refuses partitions of a type that differ. Per CPU rather than --mem-per-gpu, as slurmd writes the job''s memory per CPU into a batch job''s environment (env.c env_array_for_batch_job, SLURM_MEM_PER_CPU) and each srun in it asks for that.'
-        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#def_mem_per_gpu, plugins/filter/slurm_conf.py#slurm_partition_gpu_defaults, roles/slurm/tasks/job_submit.yml#Check the submit policy against the partitions]
-        verdict: conforms
-      - id: overcommit-one-task-a-node
-        text: 'With --overcommit slurmctld counts one task a node for the job''s CPUs, whatever tasks it names (job_test.c, "specifications with -O/--overcommit option"), so a GPU job the submit policy sizes by its tasks got one task''s share: measured on 26.05.6 and 26.11.1, 24 CPUs of 96 for four tasks. job_submit.lua is given no overcommit field; the command fills min_cpus with the node count then, else with at least the tasks (slurm_opt.c slurm_opt_create_job_desc), which the policy refuses by.'
-        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/common/slurm_opt.c
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_overcommit]
         verdict: conforms
       - id: het-default-memory
         text: 'A part of a heterogeneous job offered several partitions holds, when it starts, the DefMemPerCPU of the last one it was tried in, while its CPUs per GPU are those of the one it runs in (measured, 26.05.6 and 26.11.1); the submit policy offers it one partition where they differ.'
@@ -523,7 +513,7 @@ upstreams:
       - id: job-submit-environment
         text: A job_submit.lua plugin may read and set job_desc.environment of a batch job (job_submit_plugins.html; job_submit_lua.c _set_job_env_field); an srun or salloc request has none.
         source: https://slurm.schedmd.com/job_submit_plugins.html
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks]
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#lay_out_tasks]
         verdict: conforms
       - id: cpu-job-node-cores
         text: 'A node''s CoreSpecCount (or CPUSpecList) cores are kept for the system and RestrictedCoresPerGPU cores per GPU for GPU jobs (slurm.conf.5); a job without GPUs asking for more CPUs on one node than the rest is refused, "Requested node configuration is not available", which the submit policy says with the limit instead.'
@@ -531,7 +521,7 @@ upstreams:
         code: [plugins/filter/slurm_conf.py#slurm_partition_cores, roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_cpu_job_fits, roles/slurm/vars/main.yml#_slurm_partition_cores]
         verdict: conforms
       - id: sizes-by-rule
-        text: 'CoreSpecCount is the "Number of cores reserved for system use"; with CpuSpecList on the same node "an error is generated". DefCpuPerGPU is the "Default count of CPUs allocated per allocated GPU", in whole cores with CR_ONE_TASK_PER_CORE (whole-core-tasks); RestrictedCoresPerGPU the "Number of cores per GPU restricted for only GPU use". Slurm knows no share of a node for any of them, so the role works the numbers out of the node.'
+        text: 'CoreSpecCount is the "Number of cores reserved for system use"; with CpuSpecList on the same node "an error is generated". DefCpuPerGPU is the "Default count of CPUs allocated per allocated GPU", so the cores a site says times their threads; RestrictedCoresPerGPU the "Number of cores per GPU restricted for only GPU use". Slurm knows no share of a node for any of them, so the role works the numbers out of the node.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_sized_partitions, plugins/filter/slurm_conf.py#slurm_restricted_cores, plugins/filter/slurm_conf.py#def system_cores]
         verdict: conforms
@@ -708,17 +698,22 @@ upstreams:
         kind: other
         text: 'With CR_ONE_TASK_PER_CORE on nodes of two threads a core, a 4-GPU job naming no tasks was allocated DefCpuPerGPU (12) x 4 GPUs x 2 = 96 CPUs and that much memory; the same job naming tasks (-n 1, -n 2, --ntasks-per-node=4, --gpus-per-task=1 -n 4) 48, half; with --ntasks-per-gpu=1 4 (cons_tres gres_select_filter.c reads ntasks_per_gres x cpus_per_task before the default); with --cpus-per-task=24 and 4 tasks 96, and srun given SLURM_CPUS_PER_TASK=24 bound each rank to its own 24 CPUs. A CPU-only task of -n 1 asked 1 CPU and was allocated 2.'
         source: "observed: sbatch in a maintenance reservation, sacct AllocTRES, Slurm 26.05.6, 2026-12-15"
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus]
+        code: [roles/slurm/tasks/job_submit.yml#_per_task, plugins/filter/slurm_conf.py#def _task_per_core]
       - id: def-cpu-per-gpu-partitions
         kind: other
         text: 'One GPU type on two partitions (DefCpuPerGPU 8 and 10, DefMemPerCPU 6112 and 5056), one CPU a core, no submit policy, the job offered to both and started in the second: 40 CPUs and 40 x 5056 MiB for 4 GPUs with no tasks named, -n 1, -n 4, --ntasks-per-node=1 and =4; 4 CPUs with --ntasks-per-gpu=1; --gpus-per-task=1 -n 4 waited beside free nodes with 10 CPUs a task. Under the policy every form of tests/slurm-lua/test_job_share.py held the share of the partition it started in, and each srun rank its own CPUs of it.'
         source: "observed: Slurm 26.05.6 and 26.11.1 built from the release tarballs, slurmd --enable-multiple-slurmd on fake nodes in a container, task/affinity, 2026-12-26"
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#lay_out_tasks, roles/slurm/templates/etc/slurm/task-prolog.d/40-rank-cpus]
+      - id: def-cpu-per-gpu-two-threads
+        kind: other
+        text: 'Two threads a core and SelectTypeParameters CR_Core_Memory,CR_CORE_DEFAULT_DIST_BLOCK, two GPU types on two partitions each (DefCpuPerGPU 20 and 16, 20 and 32; DefMemPerCPU 2528 and 3040, 2528 and 1664), the submit policy in place and each job offered both of its type: 1, 2 and 4 GPUs with no tasks named, -n 1, 2 and 4, -O, --ntasks-per-node=4, --ntasks-per-gpu=1, --gpus-per-task=1, --gpus=N, -c and --cpus-per-gpu held exactly the share of the partition they started in, first or second (4 GPUs: 80 CPUs and 197.5G, 64 and 190G, 128 and 208G). With CR_ONE_TASK_PER_CORE the forms that name tasks held half. A changed SelectTypeParameters, slurmctld and slurmd restarted, kept running and waiting jobs.'
+        source: "observed: Slurm 26.11.1 built from the release tarball, slurmd on fake nodes in containers, scontrol show job AllocTRES, 2026-12-29"
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#lay_out_tasks, plugins/filter/slurm_conf.py#slurm_sized_partitions]
       - id: one-task-per-core-memory
         kind: other
-        text: 'With CR_ONE_TASK_PER_CORE and two threads a core, a job of memory per CPU and one CPU a task has its memory tested as if each CPU were a core (job_test.c _can_job_run_on_node, "CPUs represents cores"): with DefCpuPerGPU counted in CPUs, a 4-GPU job wanting 64 CPUs of 13920 MiB on a node of 1200000 was refused, "43 CPUs on n3", and one of 2 nodes and 4 GPUs each naming no tasks held 64 CPUs on one and 96 on the other. So GPU jobs there cannot be left to the partition''s DefMemPerCPU; with DefMemPerGPU instead they held their share exactly.'
+        text: 'With CR_ONE_TASK_PER_CORE and two threads a core, a job of memory per CPU and one CPU a task has its memory tested as if each CPU were a core (job_test.c _can_job_run_on_node, "CPUs represents cores"): with DefCpuPerGPU counted in CPUs, a 4-GPU job wanting 64 CPUs of 13920 MiB on a node of 1200000 was refused, "43 CPUs on n3", and one of 2 nodes and 4 GPUs each naming no tasks held 64 CPUs on one and 96 on the other. So the role sets no CR_ONE_TASK_PER_CORE, and refuses it beside gpu_jobs_use_defaults on such nodes.'
         source: "observed: Slurm 26.05.6 and 26.11.1 as in def-cpu-per-gpu-partitions, DebugFlags=SelectType, 2026-12-26"
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks]
+        code: [roles/slurm/tasks/job_submit.yml#_per_task, roles/slurm/defaults/main.yml#SelectTypeParameters]
       - id: batch-step-id
         kind: other
         text: 'Slurm 26.05 sets SLURM_STEP_ID and SLURM_STEPID in the batch step to -5 (src/common/env.c setup_env prints a step id other than NO_VAL with %d, its SLURM_BATCH_SCRIPT; 25.05 printed only one >= 0); sbatch.1 lists neither for the batch script. SchedMD''s commit 017c7c59dbd7 ("Do not set SLURM_STEP_ID in setup_env() for special steps") sets none there again and is in 26.11.1, not in 26.05.6: drop task-prolog.d/40-batch-step-id when the job scripts serve no 26.05 any more (_slurm_jobs_oldest). Open MPI 4.1 (orte/mca/schizo/slurm/schizo_slurm.c, v4.1.5) takes SLURM_STEP_ID beside SLURM_NODELIST for a direct srun launch, so a program run from the batch script waited for srun''s PMIx server and aborted ("OPAL ERROR: Unreachable in file pmix3x_client.c"); without SLURM_STEP_ID it runs as a singleton (observed: osu_hello, openmpi4 4.1.5, 2026-12-15).'

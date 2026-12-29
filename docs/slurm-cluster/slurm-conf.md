@@ -198,9 +198,10 @@ What no GPU brings, the 7% and what the rounding leaves, is for the jobs that as
 | 112 | 8 | 8 | 12 | 8 |
 | 144 | 8 | 10 | 15 | 14 |
 
-These are cores, whatever their threads: where a task may take one thread of a core (a site's
-`SelectTypeParameters` without `CR_ONE_TASK_PER_CORE`), Slurm counts `DefCpuPerGPU` in CPUs
-and the number written is the cores' threads.
+A `DefCpuPerGPU` in the settings counts cores, whatever their threads, and a site's own number
+too: turning Hyper-Threading on changes none of them. Slurm counts CPUs, so the number written
+to `slurm.conf` is the cores' threads (10 cores of two threads: 20), but where a site sets
+`CR_ONE_TASK_PER_CORE`, with which Slurm counts cores.
 
 - A partition of unlike nodes gets the least of those that have GPUs; the larger ones then
   leave more to CPU jobs. A deploy that changes the config prints each node's cores, GPUs,
@@ -216,14 +217,9 @@ and the number written is the cores' threads.
   cores beside free GPUs until they end. A CPU job already waiting that asks for more than is
   now left stays waiting (`PartitionCpuLimit`): its owner cancels it, or lowers its CPUs.
 
-A changed `DefCpuPerGPU` reaches the jobs that start after it, where Slurm sizes them: every
-GPU job of the submit policy's `gpu_jobs_use_defaults` on nodes of one thread a core. On
-nodes of two the policy works a job's CPUs out when it is submitted, so one already queued,
-or requeued later, keeps the old share: give a waiting one the new by hand (`scontrol update
-job=<id> numcpus=<n> cpuspertask=<n> mincpusnode=<n> minmemorycpu=<MB> cpuspertres=`, the
-last one empty). Its memory counts too: a CPU's share of the time of one thread a core is
-twice today's, and four such GPUs fill a node. The alert `SlurmJobSizeOffEarlier` names the
-jobs. A running job's cannot be changed.
+A changed `DefCpuPerGPU` or `DefMemPerCPU` reaches the jobs that start after it, those already
+queued too: Slurm sizes every GPU job of the submit policy's `gpu_jobs_use_defaults` when it
+starts. A running job's cannot be changed.
 
 Every partition's `DefMemPerCPU` is `auto` (`slurm_partition_conf_defaults`), worked out at each deploy from the partition's nodes: the memory
 Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs

@@ -159,19 +159,21 @@ _slurm_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_cluster_h
 # The hosts slurmctld runs on, in failover order: every slurm-master of the cluster
 # with slurm_enable_ha, else the first.
 _slurm_controllers: "{{ _slurm_masters if slurm_enable_ha else _slurm_masters[:1] }}"
-# The CPUs a task gets for each core it takes. Where every task takes whole cores
-# (CR_ONE_TASK_PER_CORE) that is the nodes' threads per core (the most of any node), else
-# 1: a task asking for 1 CPU of a two-thread core is allocated 2, and a job of 256 such
-# tasks 512 CPUs, which a QoS limit of 256 CPUs does not refuse at submission and never
-# starts. Slurm 26.05 there also counts a job's --cpus-per-gpu, and DefCpuPerGPU while the
-# job names no task count, in cores of that many CPUs, while --cpus-per-task counts CPUs
-# (conformance/slurm.yml whole-core-tasks). The submit policy reads it (job_submit.lua
-# CORE_CPUS): it asks for each task's CPUs in whole cores, so the request is the
-# allocation.
+# Whether every task takes a core of its own (CR_ONE_TASK_PER_CORE), which the submit
+# policy's sizing of GPU jobs cannot be had with where a core holds several CPUs
+# (tasks/job_submit.yml).
+_slurm_task_per_core: >-
+  {{ ([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('') | string
+     is search('CR_ONE_TASK_PER_CORE', ignorecase=true) }}
+# The CPUs of a core, which jobs are given whole: the nodes' threads per core (the most of
+# any node), 1 where jobs are given single CPUs. The submit policy reads it (job_submit.lua
+# CORE_CPUS): it asks for each task's CPUs in whole cores, so no two tasks share one, and
+# the request is the allocation: a QoS limit of 256 CPUs would accept a job of 255 tasks of
+# one CPU each and never start it (conformance/slurm.yml whole-core-tasks).
 _slurm_core_cpus: >-
   {{ (hostvars | slurm_threads_per_core(_slurm_nodes, slurm_nodes_local | default({})))
-     if (([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('') | string)
-        is search('CR_ONE_TASK_PER_CORE', ignorecase=true) else 1 }}
+     if ([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('')
+        | slurm_whole_cores else 1 }}
 # What each node that people also log in to (a standalone server that schedules its own
 # GPUs) keeps for its system from its jobs: what it keeps from its logins
 # (cluster_tools_system_reserve, roles/deploy_defaults).
@@ -227,10 +229,8 @@ _slurm_partition_cores: >-
                              core_cpus=_slurm_core_cpus | int) }}
 # Each partition's defaults for a job's GPUs, as slurm.conf gives them: its CPUs per GPU
 # (DefCpuPerGPU) and memory per GPU (slurm_partition_gpu_defaults); a partition with no
-# DefCpuPerGPU, its own or slurm.conf's, is left out. The submit policy sizes a GPU job
-# that names its tasks by them (job_submit.lua DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU) where a
-# core holds several CPUs (_slurm_core_cpus), as Slurm then counts DefCpuPerGPU in CPUs,
-# not cores; elsewhere Slurm gives every GPU job its partition's itself.
+# DefCpuPerGPU, its own or slurm.conf's, is left out. Slurm gives every GPU job its
+# partition's itself; the role checks the submit policy against them (tasks/job_submit.yml).
 _slurm_gpu_defaults: >-
   {{ _slurm_node_records
      | slurm_partition_gpu_defaults(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],

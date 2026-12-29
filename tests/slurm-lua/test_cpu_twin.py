@@ -32,12 +32,10 @@ def server(cores=56, system=4, gpus=8, per_gpu=6, threads=2, node=None, partitio
     record = {"CPUs": cores * threads, "Boards": 1, "SocketsPerBoard": 2, "CoresPerSocket": cores // 2,
               "ThreadsPerCore": threads, "RealMemory": 488704, "MemSpecLimit": 32768, "CoreSpecCount": system,
               "Gres": f"gpu:a40:{gpus}", **(node or {})}  # fmt: skip
-    whole = ",CR_ONE_TASK_PER_CORE" if threads > 1 else ""
     return {
         **share.DEFAULTS,
         "groups": {"all": ["s1"], "slurm-master": ["s1"], "slurm-node": ["s1"]},
         "hostvars": {"s1": {"slurm_node_conf": record}},
-        "slurm_conf": {"SelectTypeParameters": "CR_Core_Memory" + whole},
         "slurm_partitions": [{"PartitionName": "batch", "Nodes": "s1", "Default": True, "DefCpuPerGPU": per_gpu,
                               **(partition or {})}],
         "slurm_job_submit_policy": {"cpu_partitions": "batch", "gpu_partitions": {"a40": ["batch"]},

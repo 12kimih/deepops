@@ -390,13 +390,19 @@ class Cluster(unittest.TestCase):
         self.assertEqual(got["node"], {"cpus": 16, "memory": 0, **one}, "per node: unknown per GPU")
         self.assertEqual(got["unknown"], {"cpus": 4, "memory": 0, **one}, "no record of its node")
         self.assertNotIn("cpu", got, "no DefCpuPerGPU")
-        # DefCpuPerGPU in cores of two CPUs each: memory for every CPU, DefMemPerGPU as it is.
+        # Two threads a core: DefCpuPerGPU counts CPUs, but cores with CR_ONE_TASK_PER_CORE:
+        # memory for every CPU, DefMemPerGPU as it is.
         two = {n: {"slurm_node_conf": {**h["slurm_node_conf"], "CoresPerSocket": h["slurm_node_conf"]["CPUs"] // 4,
                                        "ThreadsPerCore": 2, "CoreSpecCount": 2}} for n, h in hosts.items()}  # fmt: skip
         whole = sc.slurm_partition_gpu_defaults(
             sc.slurm_node_records(two, list(two), complete=False), partitions, shared, {}, core_cpus=2
         )
-        self.assertEqual(whole["a"], {"cpus": 10, "memory": 20 * a, "core_cpus": 2, "mixed": False})
+        self.assertEqual(whole["a"], {"cpus": 10, "memory": 10 * a, "core_cpus": 2, "mixed": False})
+        cores = sc.slurm_partition_gpu_defaults(
+            sc.slurm_node_records(two, list(two), complete=False), partitions, shared,
+            {"SelectTypeParameters": "CR_Core_Memory,CR_ONE_TASK_PER_CORE"}, core_cpus=2,
+        )  # fmt: skip
+        self.assertEqual(cores["a"]["memory"], 20 * a)
         self.assertEqual(whole["own"], {**got["own"], "core_cpus": 2})
         cluster = sc.slurm_partition_gpu_defaults(
             records,
@@ -433,15 +439,15 @@ class Cluster(unittest.TestCase):
         got = sc.slurm_partition_gpu_defaults(records, partitions, core_cpus=2)
         self.assertEqual(
             {p: (d["core_cpus"], d["memory"], d["mixed"]) for p, d in got.items()},
-            {"two": (2, 20000, False), "one": (1, 10000, False), "unsaid": (1, 10000, False),
-             "both": (2, 20000, True), "elsewhere": (2, 20000, False)},
+            {"two": (2, 10000, False), "one": (1, 10000, False), "unsaid": (1, 10000, False),
+             "both": (2, 10000, True), "elsewhere": (2, 10000, False)},
         )  # fmt: skip
         cores = sc.slurm_partition_cores(records, partitions, core_cpus=2)
         self.assertEqual(
             {p: c["core_cpus"] for p, c in cores.items()}, {"two": 2, "one": 1, "unsaid": 1, "both": 2}
         )
         self.assertEqual({c["cpu_memory"] for c in cores.values()}, {1000})
-        # Where no task takes whole cores, a core is one CPU everywhere.
+        # Where jobs are given single CPUs, a core is one CPU everywhere.
         got = sc.slurm_partition_gpu_defaults(records, partitions, core_cpus=1)
         self.assertEqual({(d["core_cpus"], d["mixed"]) for d in got.values()}, {(1, False)})
 

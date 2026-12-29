@@ -303,10 +303,10 @@ half the threads and none bound to a core, MKL ran PyTorch's matrix products at 
 Neither count wins, so the count of CPUs stays.
 
 Turning it on, the nodes drained and empty: the firmware; then in the site's config the nodes'
-`ThreadsPerCore`, `CPUs` and `RealMemory` (`slurmd -C` prints them), and the same `DefCpuPerGPU`
-and memory a CPU for every partition of a GPU type; `slurm.yml`, accepting the changes it
-refuses; `nhc.yml`, as the health check holds a node to its CPU count; and the GPU jobs
-already waiting ([their CPUs](../slurm-cluster/slurm-conf.md#sizes)).
+`ThreadsPerCore`, `CPUs` and `RealMemory` (`slurmd -C` prints them); `slurm.yml`, accepting
+the changes it refuses; and `nhc.yml`, as the health check holds a node to its CPU count. The
+cores a GPU brings stay as they are set, for each partition its own, and the memory a CPU
+halves with `DefMemPerCPU: auto` ([sizes](../slurm-cluster/slurm-conf.md#sizes)).
 
 ## Memory
 
