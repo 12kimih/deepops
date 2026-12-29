@@ -233,6 +233,32 @@ or `DefMemPerNode` the site sets, for a partition, in `slurm_partition_conf` or 
 whole cluster in `slurm_conf`, takes its place: `slurm.conf(5)` makes the three mutually
 exclusive, and one layer setting two is refused.
 
+### Which node a job fills first
+
+A job of one GPU should take the last free GPU of a node in use, not open an empty node that
+a job of eight could have had. Slurm decides it when the job starts, by two orders:
+
+1. **The partitions, in the order the submit policy lists them** (`gpu_partitions` of a type,
+   `cpu_partitions`). A job offered to several partitions is tried in the first, and only
+   where nothing there is free in the next.
+2. **Within a partition, `Weight`** (`slurm_node_conf`), the lowest first. A weight is never
+   compared with one of another partition, so the node to fill first is of no use in a
+   partition listed last. Measured on 26.11.1: five jobs of one GPU offered to `a1,a2` all
+   went to `a1`, whose node had the higher weight; offered to `a2,a1`, to `a2`.
+
+Give each node of a partition a weight of its own. Among equal ones Slurm has no preference
+for the fuller node: of 924 starts of one GPU on pairs of equal nodes, 416 took the emptier.
+List first, and weigh lowest, the nodes that can never hold the largest job (fewer GPUs than
+the others). A node whose GPUs or cores differ from the rest belongs in a partition of its
+own, which also gives CPU jobs the cores it has left (below): in a shared one they get the
+least any of its nodes leaves.
+
+Replaying three weeks of one cluster's jobs, the empty eight-GPU nodes at a time were 0.2 of
+3 without weights, 0.6 with both orders right and 0.64 with a scheduler that always picks the
+fullest node that fits; of 4 of the other type 0.24, 0.70 and 0.81. So the static order
+gives most of what is to be had. `job_submit.lua` cannot do better: it sees a job when it is
+submitted, not the nodes as they are when it starts.
+
 ### CPU jobs on GPU nodes
 
 For each GPU partition of a submit policy that lets CPU-only jobs in (`gpu_nodes_shared`,
