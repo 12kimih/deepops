@@ -1,0 +1,21 @@
+---
+_nfs_cache_unit: deepops-nfs-cache.service
+_nfs_cache_config: /etc/deepops-nfs-cache.conf
+_nfs_cache_prefix: /usr/local
+_nfs_cache_program: "{{ _nfs_cache_prefix }}/sbin/cachefilesd"
+_nfs_cache_record: "{{ _nfs_cache_program }}.built-from"
+_nfs_cache_deps:
+  Debian: [gcc, make, libc6-dev]
+  RedHat: [gcc, make, glibc-devel]
+# decant_cull_table() looks for the two values it marks used-up entries with, 0x6b and the
+# line's number, and 0x6e in every byte, by four bits both share. A sound address has those
+# four bits too, once in 16. Here it looks for the values themselves.
+nfs_cache_mend: >-
+  s/if (((long)cullready\[loop\] & 0xf0000000) == 0x60000000)/if (((unsigned
+  long)cullready[loop] \& ~0xffffffUL) == 0x6b000000UL || cullready[loop] == (void *)0x6e6e6e6e6e6e6e6eUL)/
+# What this component installs, for its record (roles/component_record): the build's own
+# files go with its manifest (roles/source_build).
+nfs_cache_items:
+  - "unit:{{ _nfs_cache_unit }}"
+  - "file:/etc/systemd/system/{{ _nfs_cache_unit }}"
+  - "file:{{ _nfs_cache_config }}"

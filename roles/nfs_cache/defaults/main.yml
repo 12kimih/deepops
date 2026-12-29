@@ -1,0 +1,30 @@
+---
+# nfs_cache -- what this host read over NFS, kept on its own disk for the next read
+# (FS-Cache: the kernel's cachefiles module and the daemon cachefilesd). The mounts of
+# nfs_cache_mounts get the mount option fsc (roles/nfs_client) at their next mounting,
+# never under their users. Off by default: every read the cache does not hold is written
+# to the disk, which wears a consumer SSD (docs/slurm-cluster/slurm-nfs.md, A read cache on
+# the node).
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+nfs_cache_state: present
+
+# Where the cache is, on a local filesystem with room (ext4 or XFS). Nothing in it is kept
+# for its own sake: it may be removed whenever the daemon is stopped.
+nfs_cache_dir: /var/cache/fscache
+
+# How much of that filesystem stays free, in percent (cachefilesd.conf(5)): below `cull` the
+# least used goes until `run` is free again, below `stop` nothing more is taken in. A share
+# of the filesystem and no size of the cache's own: it gives way to whatever else needs the
+# room. Keep `stop` above what the node health check wants free (nhc_min_free).
+nfs_cache_free_percent: {run: 20, cull: 17, stop: 15}
+
+# Built from source: 0.10.10, the newest and what the distributions ship, stops by a check of
+# its own that takes a sound address for a poisoned one, up to once in 16 starts on a 64-bit
+# host (nfs_cache_mend). The kernel then lets the cache go, and nothing is lost but its use.
+# upstream: manual http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/
+nfs_cache_version: 0.10.10
+nfs_cache_src_url: "http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_{{ nfs_cache_version }}.orig.tar.bz2"
+nfs_cache_checksums:
+  "0.10.10": "sha256:0d0309851efabd02b7c849f73535b8ad3f831570e83e4f65e42354da18e11a02"

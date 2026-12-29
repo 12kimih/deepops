@@ -32,6 +32,10 @@ slurm_enable_nginx_docker_cache: false
 slurm_cluster_install_nvidia_driver: true
 slurm_enable_nfs_server: true
 slurm_enable_nfs_client_nodes: true
+# The mountpoints of nfs_mounts whose reads a host keeps on its own disk (roles/nfs_cache),
+# such as [/home]; [] on none. Per host (host_vars): it takes a disk made for much writing
+# (docs/slurm-cluster/slurm-nfs.md, A read cache on the node).
+nfs_cache_mounts: []
 # Accounts (docs/deepops/accounts.md). Which directory each host reads accounts from:
 # nis (roles/nis_client), ldap (roles/sssd_client) or none. A host moving from NIS to
 # LDAP sets ldap in its host_vars first (a canary); the client it leaves stays until

@@ -398,6 +398,11 @@ deepops_component_registry:
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_nfs_client_nodes }}", group: slurm-nfs-client}
+  # A read cache for those mounts on the host's own disk, where the site names one.
+  nfs_cache:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_nfs_client_nodes | bool and nfs_cache_mounts | length > 0 }}", group: slurm-nfs-client}
   # The NVIDIA driver on GPU hosts (DGX OS keeps its own): on Slurm hosts with the
   # switch, on Kubernetes hosts unless the GPU Operator brings it. Removing it breaks
   # every GPU job and needs a reboot, so only deepops_component_removals does.

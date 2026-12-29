@@ -134,6 +134,14 @@
   vars:
     deepops_phase: install
 
+# Before the mounts: each looks for the cache once, when it is made.
+- name: Keep what is read over NFS on the local disk
+  import_playbook: generic/nfs-cache.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - nfs-cache
+
 - name: Set up NFS filesystem | Install nfs-client
   import_playbook: generic/nfs-client.yml
   vars:
@@ -1160,6 +1168,13 @@
   import_playbook: generic/storage-scale-client.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the NFS read cache where it is no longer wanted
+  import_playbook: generic/nfs-cache.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - nfs-cache
 
 # Only where the site lists nfs_client in deepops_component_removals (removal: explicit).
 - name: Remove the NFS mounts where they are listed for removal

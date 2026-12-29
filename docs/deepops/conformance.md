@@ -333,6 +333,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netapp-trident | Trident on each operating system | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | netplan | netplan.io | `ubuntu-24.04, ubuntu-26.04` | 12 requirements |  |
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 20 requirements |  |
+| nfs_cache | cachefilesd | `0.10.10` | 4 requirements |  |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 5 requirements |  |
 | nfsd_usage | bpftrace | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
 | nginx | nginx packages | `1.30` | 6 requirements |  |

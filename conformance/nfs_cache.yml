@@ -1,0 +1,36 @@
+---
+# FS-Cache for NFS: the kernel's cachefiles module and its daemon, built from source with one
+# check mended (roles/nfs_cache). Off by default (nfs_cache_mounts).
+parked:
+  reason: "off by default (nfs_cache_mounts)"
+upstreams:
+  - name: cachefilesd
+    pin: roles/nfs_cache/defaults/main.yml#nfs_cache_version
+    scheme: semver
+    version: "0.10.10"
+    roles: [nfs_cache]
+    release_notes: http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/
+    documents:
+      - {url: "http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_0.10.10.orig.tar.bz2", title: "cachefilesd 0.10.10: cachefilesd.c, Makefile, README, cachefilesd.conf.5, cachefilesd.service", read: 2026-12-30}
+    requirements:
+      - id: limits
+        text: 'brun, bcull and bstop are percent of the blocks free, with "0 <= bstop < bcull < brun < 100" (README): culling starts below bcull and ends at brun, and below bstop nothing more is put into the cache "until culling has raised things above" the limits.'
+        source: http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_0.10.10.orig.tar.bz2
+        code: [roles/nfs_cache/defaults/main.yml#nfs_cache_free_percent, roles/nfs_cache/tasks/present.yml#Refuse limits the daemon refuses]
+        verdict: conforms
+      - id: module
+        text: The daemon talks to the module through /dev/cachefiles; its own unit loads the module first (cachefilesd.service, ExecStartPre modprobe).
+        source: http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_0.10.10.orig.tar.bz2
+        code: [roles/nfs_cache/templates/deepops-nfs-cache.service.j2#modprobe]
+        verdict: conforms
+      - id: background-after-bind
+        text: Without -n the daemon forks after "Bound cache", so a unit of Type=forking is started once the cache is there, and the mounts ordered after it find it.
+        source: http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_0.10.10.orig.tar.bz2
+        code: [roles/nfs_cache/templates/deepops-nfs-cache.service.j2#Type=forking]
+        verdict: conforms
+      - id: poison-check
+        kind: other
+        text: 'decant_cull_table() ends with "if (((long)cullready[loop] & 0xf0000000) == 0x60000000) abort()", meant for the values it marks used entries with (0x6b000000 | __LINE__, and 0x6e in every byte). A sound 64-bit address has those four bits once in 16: a core dump showed 306 sound entries, and on a full cache the program as published ended by itself at 3 of 60 starts, the mended one at none (measured, 2026-12-30).'
+        source: http://archive.ubuntu.com/ubuntu/pool/universe/c/cachefilesd/cachefilesd_0.10.10.orig.tar.bz2
+        code: [roles/nfs_cache/vars/main.yml#nfs_cache_mend]
+        verdict: conforms

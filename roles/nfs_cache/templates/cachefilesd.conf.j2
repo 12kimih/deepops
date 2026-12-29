@@ -1,0 +1,6 @@
+# Managed by roles/nfs_cache. cachefilesd.conf(5); percent of the filesystem kept free.
+dir {{ nfs_cache_dir }}
+tag deepops
+{% for limit in ['run', 'cull', 'stop'] %}
+b{{ limit }} {{ nfs_cache_free_percent[limit] }}%
+{% endfor %}

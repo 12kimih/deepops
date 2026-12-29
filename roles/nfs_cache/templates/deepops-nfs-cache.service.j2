@@ -1,0 +1,20 @@
+# Managed by roles/nfs_cache.
+[Unit]
+Description=Keep what is read over NFS on the local disk (FS-Cache)
+Documentation=man:cachefilesd(8)
+# A mount looks for the cache once, when it is made.
+Before=remote-fs-pre.target
+Wants=remote-fs-pre.target
+RequiresMountsFor={{ nfs_cache_dir }}
+
+[Service]
+# It goes into the background once the kernel has taken the cache.
+Type=forking
+PIDFile=/run/deepops-nfs-cache.pid
+ExecStartPre=/sbin/modprobe -q cachefiles
+ExecStart={{ _nfs_cache_program }} -f {{ _nfs_cache_config }} -p /run/deepops-nfs-cache.pid
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

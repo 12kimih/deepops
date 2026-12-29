@@ -644,6 +644,11 @@ nfs_exports:
 # timedated down with it.
 # See docs/slurm-cluster/slurm-nfs.md and `man 5 nfs`.
 #nfs_mount_options: rw,hard,vers=4.2,nconnect=16,rsize=1048576,wsize=1048576,proto=tcp,timeo=600,retrans=2,_netdev,nofail
+# The mounts whose reads a host keeps on its own disk for the next one (roles/nfs_cache),
+# from its next reboot: in the host_vars of hosts whose disk is made for much writing
+# (docs/slurm-cluster/slurm-nfs.md, A read cache on the node).
+#nfs_cache_mounts: [/home]  # example
+#nfs_cache_free_percent: {run: 20, cull: 17, stop: 15}
 nfs_mounts:
   - mountpoint: /home
     server: '{{ groups | primary("slurm-master") }}'

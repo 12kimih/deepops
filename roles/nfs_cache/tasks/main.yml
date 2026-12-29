@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: nfs_cache_state in ['present', 'absent', 'kept']
+    fail_msg: "nfs_cache_state must be present, absent or kept, not {{ nfs_cache_state }}."
+    quiet: true
+
+- name: "Make nfs_cache {{ nfs_cache_state }}"
+  ansible.builtin.include_tasks: "{{ nfs_cache_state }}.yml"
+  when: nfs_cache_state != 'kept'

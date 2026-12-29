@@ -1,0 +1,8 @@
+---
+dependencies:
+  - role: platforms
+  - role: deepops_paths  # source_build_root, source_build_manifests
+
+galaxy_info:
+  namespace: deepops
+  role_name: nfs_cache

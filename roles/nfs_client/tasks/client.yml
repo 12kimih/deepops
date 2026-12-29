@@ -38,7 +38,10 @@
     apply:
       tags: [nfs]
   vars:
-    nfs_client_opts: "{{ nfs_client_mount.options | default(nfs_mount_options) }}"
+    # A mount whose reads this host keeps (roles/nfs_cache) asks for it by fsc.
+    nfs_client_opts: >-
+      {{ nfs_client_mount.options | default(nfs_mount_options)
+         ~ (',fsc' if nfs_client_mount.mountpoint in nfs_cache_mounts | default([]) else '') }}
     maintenance_mount:
       path: "{{ nfs_client_mount.mountpoint }}"
       src: "{{ nfs_client_mount.server }}:{{ nfs_client_mount.path }}"

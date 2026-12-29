@@ -1,0 +1,28 @@
+---
+# The daemon first, with its record: the kernel lets the cache go when it ends, and a mount
+# with fsc reads from its server.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nfs_cache
+    component_record_action: absent
+    component_record_items: "{{ nfs_cache_items }}"
+
+# Resolved here: source_build evaluates its arguments in its own scope.
+- name: Describe the build to remove
+  ansible.builtin.set_fact:
+    nfs_cache_build_absent: {name: cachefilesd, record: "{{ _nfs_cache_record }}"}
+
+- name: Remove what the build installed
+  ansible.builtin.include_role:
+    name: source_build
+    tasks_from: absent
+  vars:
+    source_build: "{{ nfs_cache_build_absent }}"
+
+# Copies of what the servers hold, and nothing else.
+- name: Remove the cache
+  ansible.builtin.file:
+    path: "{{ nfs_cache_dir }}"
+    state: absent

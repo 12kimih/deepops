@@ -52,6 +52,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | netapp-trident | `trident_version` | `26.10.2` |  |
 | netapp-trident | `trident_helm_chart_version` | `100.2610.2` |  |
 | nfs-client-provisioner | `k8s_nfs_client_chart_version` | `4.0.18` |  |
+| nfs_cache | `nfs_cache_version` | `0.10.10` |  |
 | nginx | `nginx_branch` | `1.30` |  |
 | nginx-docker-registry-cache | `nginx_docker_cache_image` | `rpardini/docker-registry-proxy:0.8.0@sha256:fe958e7a4b7e` |  |
 | nhc | `nhc_version` | `1.5.1` |  |

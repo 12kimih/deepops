@@ -173,7 +173,8 @@ and 1 MiB give the same (16 connections, two runs each: reads of 950 to 1000 MiB
 ### A read cache on the node (FS-Cache)
 
 The kernel can keep what a node read over NFS on its own NVMe (`cachefilesd`, mount option
-`fsc`). Not deployed by any role; reads alone, on one node (Ubuntu 6.8.0-163, NFS 4.2 with
+`fsc`), which `roles/nfs_cache` sets up where a site names a mount ([Slurm
+NFS](../slurm-cluster/slurm-nfs.md#a-read-cache-on-the-node)). Reads alone, on one node (Ubuntu 6.8.0-163, NFS 4.2 with
 `nconnect=16` over 10 GbE, a server of hard disks), 16 GB in 4 files and 20,000 files of
 100 KB, the node's own page cache dropped before each pass:
 
@@ -206,13 +207,25 @@ at most 4 MB from the server. The first job, which fills the cache, was between 
 the server's memory and as slow as from its disks. Checkpoints are written to the server either
 way, as fast as before.
 
+Inside one job it helps from the second epoch on, where the data is larger than the job's
+memory. 16 GB in random 1 MiB reads by 8 threads, a job of 10 GB of memory, the server holding it
+all in its own:
+
+| Epoch | without a cache | with one | with one too small for the data (8 GB) |
+|---|---|---|---|
+| first, which fills it | 1170 MB/s | 1101 MB/s | 1153 MB/s |
+| second | 1752 MB/s, 10.7 GB from the server | 2664 MB/s, nothing from the server | 3222 MB/s, 4.5 GB from the server |
+| third | 1751 MB/s, 10.7 GB | 2662 MB/s, nothing | 2591 MB/s, 7 GB |
+
+A cache that is full slows nothing: it stops taking in and drops what was used least.
+
 `cachefilesd` 0.10.10, the newest, aborts by a check of its own (`decant_cull_table`): it takes a
 table entry for overwritten memory where bits 28 to 31 of its address are 6, which a sound heap
 address is after about one start in 16 (seen in a core dump: all 306 entries sound, and
 all in that range). The kernel then withdraws the cache: the jobs went on and read from
-the server, and nothing but the speed told. With its addresses fixed (`setarch -R`) the same job
-ran through. A role for it has to mend that and watch that the cache is there. Not measured: a
-cache that has to drop files, and weeks of use; for kernels of the 6.12 line hangs are reported
+the server, and nothing but the speed told. The role builds it with that check mended: of 60
+starts on a full cache none ended by itself, where the program as published did three times
+in 60. Not measured: weeks of use; for kernels of the 6.12 line hangs are reported
 ([Red Hat 2331382](https://bugzilla.redhat.com/show_bug.cgi?id=2331382)), so try it on one node
 first.
 

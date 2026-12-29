@@ -228,6 +228,37 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
      fabric; graduate to a parallel filesystem (BeeGFS/Lustre/WekaFS) only if GPUs are
      provably starved.
 
+## A read cache on the node
+
+A node can keep what it read over NFS on its own disk, so the next job, or the next epoch
+of a job whose data is larger than its memory, reads it from there (FS-Cache, `roles/nfs_cache`;
+[what it gains](../deepops/node-tuning.md#a-read-cache-on-the-node-fs-cache)). It is off by
+default. Name the mounts in the `host_vars` of each host that is to have it:
+
+```yaml
+nfs_cache_mounts: [/home]
+```
+
+- **When it starts.** The mounts get the option `fsc`, which counts when a mount is made. A
+  deploy never mounts `/home` anew under its users, so the cache is used from the host's next
+  reboot on (or a drained remount).
+- **Who keeps it right.** Nobody has to empty it, not even at the end of a job: the next
+  job is who gains. The client asks the server as it does without a cache whether a file has
+  changed, and reads a changed one anew. Writes go to the server at once.
+- **How much room it takes.** It has no size of its own. It takes what is free on the
+  filesystem of `nfs_cache_dir` until 15 % is left (`nfs_cache_free_percent`), drops what
+  was used least from 17 % on until 20 % is free, and gives way as other files need the
+  room. The jobs' `/tmp` ([job environment](job-environment.md)) is a file of its full size
+  already, so neither takes from the other.
+- **What it costs.** Everything the cache does not hold is written to the disk as it is
+  read. Compare what a node reads from the servers in a day
+  (`increase(node_mountstats_nfs_total_read_bytes_total[1d])`) with what its disk is made for (TBW),
+  and watch the disk ([Disk health](../deepops/disk-health.md)). A consumer SSD on a node that reads 2 TB
+  a day would be worn out in two years.
+- **Whether it works.** `/proc/fs/fscache/stats` counts what was read from it and written to it
+  (`IO: rd= wr=`). When the daemon ends, the kernel lets the cache go and reads from the
+  server: nothing fails, and the alert of a failed unit names `deepops-nfs-cache.service`.
+
 ## Programs run on the server itself
 
 A server of Linux 6.6 or newer lends a client that opens a file for reading and writing

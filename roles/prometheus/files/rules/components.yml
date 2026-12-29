@@ -222,6 +222,9 @@ groups:
         labels: {component: nfs, playbook: playbooks/generic/nfs-server.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: nfs_cache, playbook: playbooks/generic/nfs-cache.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: nfs_client, playbook: playbooks/generic/nfs-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

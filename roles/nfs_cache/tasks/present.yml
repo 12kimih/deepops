@@ -1,0 +1,100 @@
+---
+- name: Refuse limits the daemon refuses
+  ansible.builtin.assert:
+    that:
+      - nfs_cache_free_percent.stop | int < nfs_cache_free_percent.cull | int
+      - nfs_cache_free_percent.cull | int < nfs_cache_free_percent.run | int
+      - nfs_cache_free_percent.run | int < 100
+    fail_msg: "nfs_cache_free_percent needs stop < cull < run < 100, not {{ nfs_cache_free_percent }}."
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nfs_cache
+    component_record_action: begin
+    component_record_items: "{{ nfs_cache_items }}"
+
+- name: Install what builds the daemon
+  repo_package:
+    name: "{{ _nfs_cache_deps[ansible_facts.os_family] }}"
+    state: present
+
+# Resolved here, in this role's scope: source_build evaluates its arguments in its own.
+# DESTDIR is source_build's; the program alone goes under the prefix, the settings are ours.
+- name: Describe the daemon's build
+  ansible.builtin.set_fact:
+    nfs_cache_build:
+      name: cachefilesd
+      version: "{{ nfs_cache_version }}"
+      url: "{{ nfs_cache_src_url }}"
+      checksum: "{{ nfs_cache_checksums[nfs_cache_version] | default('') }}"
+      steps:
+        - [sed, -i, "{{ nfs_cache_mend }}", cachefilesd.c]
+        - [grep, -q, 0x6e6e6e6e6e6e6e6eUL, cachefilesd.c]
+        - [make, cachefilesd]
+      install:
+        - make
+        - install
+        - "SBINDIR={{ _nfs_cache_prefix }}/sbin"
+        - "MANDIR={{ _nfs_cache_prefix }}/share/man"
+        - "ETCDIR={{ _nfs_cache_prefix }}/share/doc/cachefilesd"
+      record: "{{ _nfs_cache_record }}"
+      key: "cachefilesd {{ nfs_cache_version }}: {{ nfs_cache_mend }}"
+      installed: ["{{ _nfs_cache_program }}"]
+
+- name: Decide whether the daemon builds
+  ansible.builtin.include_role:
+    name: source_build
+    tasks_from: check
+  vars:
+    source_build: "{{ nfs_cache_build }}"
+
+- name: Build and install the daemon
+  ansible.builtin.include_role:
+    name: source_build
+    tasks_from: build
+  vars:
+    source_build: "{{ nfs_cache_build }}"
+
+- name: Create the cache's directory
+  ansible.builtin.file:
+    path: "{{ nfs_cache_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the settings and the service
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: cachefilesd.conf.j2, dest: "{{ _nfs_cache_config }}"}
+    - {src: deepops-nfs-cache.service.j2, dest: "/etc/systemd/system/{{ _nfs_cache_unit }}"}
+  loop_control:
+    label: "{{ item.dest }}"
+  register: nfs_cache_files
+
+# A restart lets the cache go and takes it up again as it is on disk; a read under way goes
+# to the server.
+- name: Run the daemon
+  systemd_unit:
+    name: "{{ _nfs_cache_unit }}"
+    enabled: true
+    state: current
+    written: "{{ nfs_cache_files is changed or source_build_built | bool }}"
+    daemon_reload: due
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nfs_cache
+    component_record_action: present
+    component_record_items: "{{ nfs_cache_items }}"
+    component_record_version: "{{ nfs_cache_version }}"
