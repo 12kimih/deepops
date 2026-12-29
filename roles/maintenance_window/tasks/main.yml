@@ -155,6 +155,8 @@
   when: not ansible_check_mode or maintenance_window_installed.stat.exists
   tags: [people]
 
+# A window whose end has passed is left alone: Slurm took its reservation away at its end
+# and refuses to make one in the past, and one that was extended by hand still stands.
 - name: Set the maintenance reservation
   slurm_reservation:
     name: "{{ maintenance_window_name }}"
@@ -168,7 +170,10 @@
     _reserve: >-
       {{ _maintenance_window_start | length > 0 and (maintenance_window_needs.stdout | from_json).jobs == 'all'
          and _maintenance_window_cfg.mode == 'enforce' }}
-  when: not ansible_check_mode or maintenance_window_needs is not skipped
+    _over: "{{ _maintenance_window_end | length > 0 and _maintenance_window_end <= ('%Y-%m-%dT%H:%M' | strftime) }}"
+  when:
+    - not ansible_check_mode or maintenance_window_needs is not skipped
+    - not _over
   tags: [people]
 
 - name: Install the window's service and timer
