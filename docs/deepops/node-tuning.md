@@ -12,7 +12,7 @@ measure it before relying on a row, above all one with NVLink or InfiniBand.
 | Setting | Effect measured | Set by |
 |---|---|---|
 | PCIe ACS **off** on every bridge | With it on, all-reduce over 2, 4, 8 GPUs falls from 39, 26, 25 GB/s to 5.4, 7.0, 7.2 (*A*); serving a model over 8 GPUs from 9.9 to 3.0 requests/s; training on 2 GPUs from 5.9 to 1.1 steps/s | firmware (ACS Control: Disabled) **and** `roles/pcie_acs` |
-| IOMMU translation **off**: `intel_iommu=off` | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | the kernel command line |
+| IOMMU translation **off**: `intel_iommu=off` (Ubuntu's kernel turns it on by itself, `CONFIG_INTEL_IOMMU_DEFAULT_ON`; Red Hat's 9 does not) | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | the kernel command line |
 | `NCCL_P2P_LEVEL=PHB` with `NCCL_MIN_CTAS=8` in jobs | Training on 4 GPUs 20 to 50 % faster, on 8 GPUs 9 to 36 %; serving over 4 GPUs 14 to 33 %, over 8 GPUs 4 to 33 % ([table](#nccl-between-two-switches-of-one-socket)) | the site's `user_environment` |
 | `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in jobs | A data loader over JPEG files: 9800 to 13400 images/s (*A*), 4600 to 11300 (*B*) | `roles/user_environment_defaults` |
 | Direct I/O on the loop device below a job's `/tmp` | First read 0.94 to 1.79 GB/s, 4 KiB random reads 4100 to 16200 a second | `roles/job_scratch` |
@@ -29,10 +29,11 @@ best brought back to that first):
 | Sub-NUMA clustering (SNC) | Auto | **Disabled** | [below](#one-numa-node-a-socket-snc-off) |
 | Latency Optimized Mode (Xeon 6) | Disabled | **Enabled** | the row above |
 | Hyper-Threading | Enabled | Enabled | [a choice](#a-choice-not-a-gain-hyper-threading) |
-| Resizable BAR | Disabled | Disabled | A data centre GPU shows its whole memory in BAR1 either way (`nvidia-smi -q -d MEMORY`) |
+| Resizable BAR | Disabled | Disabled | A data centre GPU shows its whole memory in BAR1 either way (`nvidia-smi -q -d MEMORY`); on and off, training on 4 and 8 GPUs and serving over 8 within 1 % (Hyper-Threading changed with it). Turn it on for a card whose BAR1 is 256 MiB and can grow |
 | ACS Control, ASPM | Disabled | Disabled | [ACS](#acs-and-the-iommu); a sleeping link wakes late |
 | VT-d | Enabled | Enabled | off in the kernel instead, for its interrupt remapping |
-| C6, C1E, Turbo | Auto or enabled | the same | Idle cores asleep leave busy ones more turbo |
+| C6, C1E | Auto or enabled | the same | Idle cores asleep leave busy ones more turbo |
+| Turbo | Enabled | Enabled | A job's cores held at the base clock (2.3 of 4.0 GHz, *A*): starting GPU work 7.2 to 11.1 us, a data loader 2160 to 1350 images/s, a small model served 1 % slower |
 | Patrol scrub, ADDDC | Enabled | Enabled | Memory errors are found and mended |
 | Restore on AC Power Loss | Last State | Last State | The server comes back by itself after a power cut |
 
@@ -164,7 +165,9 @@ files from 16 threads):
 | 8 | 38,000 (streams slower too) and 103,000 | 13,300 to 14,300 | 706 MB/s, then the link's rate |
 | 16 | 111,000 to 113,000 | 11,700 to 14,200 | the link's rate |
 
-The slow run with 8 did not repeat; others were using the server. Making files stays at 440 to 560 a second with any number: it waits for the server's commits.
+The slow run with 8 did not repeat; others were using the server. `rsize` and `wsize` of 64 KiB, 256 KiB
+and 1 MiB give the same (16 connections, two runs each: reads of 950 to 1000 MiB/s, writes of 530 to
+650, 107,000 to 114,000 random reads/s, but for one run each where others filled the link). Making files stays at 440 to 560 a second with any number: it waits for the server's commits.
 
 ### The GPU's power limit
 
@@ -214,5 +217,19 @@ already waiting ([their CPUs](../slurm-cluster/slurm-conf.md#sizes)).
 
 ## Memory
 
-A socket reaches its memory bandwidth only with a DIMM in every channel. A server with 4 of 8
-or 12 channels filled has half or a third of it, and no setting brings it back.
+A socket reaches its memory bandwidth only with a DIMM in every channel: with 4 of 8 filled
+[half of it](https://lenovopress.lenovo.com/lp2000-balanced-memory-configurations-4th-5th-gen-2s-intel-processors),
+and no setting brings the rest back. What that costs GPU work is less than it sounds. *A* has
+4 of 8 channels of DDR5-4800 filled, *B* 4 of 12 of DDR5-6400, a third more bandwidth:
+
+| | *A* | *B* | Bound by |
+|---|---|---|---|
+| Host memory to all eight GPUs at once | 222 GB/s | 222 GB/s | four switch uplinks, 55.5 GB/s each |
+| All eight GPUs to host memory at once | 196 to 217 GB/s | 229 GB/s | on *A* partly the memory |
+| Both ways at once, eight GPUs | 127 GB/s | 159 GB/s | the memory |
+| Memory bandwidth of the cores | 239 to 246 GB/s | 322 GB/s | the memory |
+
+So more DIMMs speed up what copies both ways at once or works in host memory (offloading, large
+data loaders), not a model that sits in the GPUs. Count the capacity too: NVIDIA's
+[reference design for servers of this kind](https://docs.nvidia.com/enterprise-reference-architectures/rtx-pro-ai-factory/latest/components.html)
+asks for 128 GB a GPU and a DIMM in every channel.
