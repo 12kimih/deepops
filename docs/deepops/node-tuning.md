@@ -13,11 +13,31 @@ measure it before relying on a row, above all one with NVLink or InfiniBand.
 |---|---|---|
 | PCIe ACS **off** on every bridge | With it on, all-reduce over 2, 4, 8 GPUs falls from 39, 26, 25 GB/s to 5.4, 7.0, 7.2 (*A*); serving a model over 8 GPUs from 9.9 to 3.0 requests/s; training on 2 GPUs from 5.9 to 1.1 steps/s | firmware (ACS Control: Disabled) **and** `roles/pcie_acs` |
 | IOMMU translation **off**: `intel_iommu=off` | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | the kernel command line |
-| `NCCL_P2P_LEVEL=PHB` in jobs | Training on 4 GPUs 3.26 to 4.80 steps/s (*A*), 3.86 to 4.81 (*B*), on 8 2.76 to 3.53 and 2.68 to 2.98; a model served over 8 GPUs 9.45 to 11.31 requests/s and 8.70 to 9.46 | the site's `user_environment` |
-| `NCCL_MIN_CTAS=8` beside it | *B* over 8 GPUs: training 2.98 to 3.65 steps/s, serving 9.46 to 11.55 requests/s; over 4, 4.81 to 4.91. *A*: over 8 GPUs 1 % slower | the same, on such servers alone |
+| `NCCL_P2P_LEVEL=PHB` with `NCCL_MIN_CTAS=8` in jobs | Training on 4 GPUs 20 to 50 % faster, on 8 GPUs 9 to 36 %; serving over 4 GPUs 14 to 33 %, over 8 GPUs 4 to 33 % ([table](#nccl-between-two-switches-of-one-socket)) | the site's `user_environment` |
 | `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in jobs | A data loader over JPEG files: 9800 to 13400 images/s (*A*), 4600 to 11300 (*B*) | `roles/user_environment_defaults` |
 | Direct I/O on the loop device below a job's `/tmp` | First read 0.94 to 1.79 GB/s, 4 KiB random reads 4100 to 16200 a second | `roles/job_scratch` |
 | Latency Optimized Mode **on** (Xeon 6 only) | A GPU starts 18 % sooner, 35 % sooner after an idle gap; one stream served 3.6 % faster; 20 to 30 W more at idle | firmware |
+
+### The firmware: the maker's defaults but for two settings
+
+Everything not named here was measured without gain (below) or never argued for, and stays as
+shipped (F3, "Optimized Defaults", on two Supermicro boards; a server that was tuned by hand is
+best brought back to that first):
+
+| Setting | Default | Keep | Why |
+|---|---|---|---|
+| Sub-NUMA clustering (SNC) | Auto | **Disabled** | [below](#one-numa-node-a-socket-snc-off) |
+| Latency Optimized Mode (Xeon 6) | Disabled | **Enabled** | the row above |
+| Hyper-Threading | Enabled | Enabled | [a choice](#a-choice-not-a-gain-hyper-threading) |
+| Resizable BAR | Disabled | Disabled | A data centre GPU shows its whole memory in BAR1 either way (`nvidia-smi -q -d MEMORY`) |
+| ACS Control, ASPM | Disabled | Disabled | [ACS](#acs-and-the-iommu); a sleeping link wakes late |
+| VT-d | Enabled | Enabled | off in the kernel instead, for its interrupt remapping |
+| C6, C1E, Turbo | Auto or enabled | the same | Idle cores asleep leave busy ones more turbo |
+| Patrol scrub, ADDDC | Enabled | Enabled | Memory errors are found and mended |
+| Restore on AC Power Loss | Last State | Last State | The server comes back by itself after a power cut |
+
+A setting changed and put back may have moved another: compare every value with a dump from
+before, not the one changed.
 
 ### ACS and the IOMMU
 
@@ -37,6 +57,31 @@ the others:
 Leave VT-d itself **enabled** in the firmware: above 255 logical CPUs the kernel needs its
 interrupt remapping, which works with `intel_iommu=off`.
 
+### One NUMA node a socket (SNC off)
+
+Sub-NUMA clustering (SNC) splits a socket's cores, cache and memory channels into clusters.
+Memory of its own cluster is a little nearer to a core, and every GPU still hangs on one
+cluster: on server *A* all four GPUs of a socket on the first, with half of the channels. The
+same programs on two servers *A*, Hyper-Threading on, twice each:
+
+| | SNC off | two clusters |
+|---|---|---|
+| Serving a 14B model over 8 GPUs | 11.27 requests/s | 9.6 (-15 %) |
+| ... over the 4 GPUs of a socket; a 0.6B model on each GPU | 12.0; 245 | the same |
+| Training a 1B model on 8 GPUs | 3.53 steps/s | 2.82 (-20 %) |
+| All-reduce, 1 GiB, 8 GPUs | 31.2 GB/s | 22.5 (-28 %) |
+| ... over 4 GPUs | 41.5 GB/s | the same |
+| Host memory to all GPUs at once | 222 GB/s | 150 (-32 %) |
+| All GPUs to host memory at once | 210 GB/s | 126 (-40 %) |
+| Both ways at once | 127 GB/s | 63 (-50 %) |
+| Memory bandwidth of the cores | 239 GB/s | 245 (+2 %) |
+| Memory latency | 144 ns | 144 ns |
+
+Slurm refuses such a node besides: its GPUs' cores no longer match the sockets. Pin it to
+**Disabled**: a board's default is `Auto`, which leaves the choice to the processor, and some
+Xeon 6 choose clusters. Server *B* showed one node a socket even with SNC enabled, probably
+because 4 of 12 channels are filled; look again after memory was added.
+
 ### NCCL between two switches of one socket
 
 NCCL uses peer-to-peer copies up to `PXB`, GPUs behind the same switches, and host memory for
@@ -48,7 +93,30 @@ the pairs of one socket and keeps host memory across sockets. `SYS` allows those
 slower over 8 GPUs on *A* (23 GB/s): a ring crosses the socket link in both directions.
 `NCCL_MIN_CTAS` ([the least number of channels](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html),
 `NCCL_MIN_NCHANNELS` before 2.17) helps where NCCL opens too few by itself: over 8 GPUs of *B*
-all-reduce goes from 26 to 32 GB/s with 4 or 8, and no further with 12 or 16.
+all-reduce goes from 26 to 32 GB/s with 4 or 8, and no further with 12 or 16. *A4* is server
+*A* with eight PCIe 4 GPUs. Each figure twice, the two runs within 1 %:
+
+| | default | `PHB` | `PHB`, 8 channels | `SYS`, 8 channels |
+|---|---|---|---|---|
+| *A*, training on 4 GPUs, steps/s | 3.26 | 4.79 | 4.90 | 4.90 |
+| *A*, on 8 | 2.76 | 3.52 | 3.47 | 2.69 |
+| *A*, serving over 4, requests/s | 9.13 | 12.02 | 12.14 | 12.14 |
+| *A*, over 8 | 9.48 | 11.27 | 11.14 | 9.07 |
+| *A*, training on 4, two on each socket | 3.26 | 3.26 | 3.27 | 2.93 |
+| *A4*, training on 4 | 2.14 | 2.56 | 2.58 | 2.58 |
+| *A4*, on 8 | 1.95 | 1.97 | 2.12 | 2.15 |
+| *A4*, serving over 4 | 5.78 | 6.65 | 6.59 | 6.59 |
+| *A4*, over 8 | 6.31 | 6.46 | 6.54 | 6.80 |
+| *A4*, training on 4, two on each socket | 1.87 | 1.87 | 1.89 | 1.99 |
+| *B*, training on 4 | 3.86 | 4.80 | 4.91 | 4.91 |
+| *B*, on 8 | 2.68 | 2.98 | 3.65 | 3.37 |
+| *B*, serving over 4 | 10.33 | 12.10 | 12.20 | 12.20 |
+| *B*, over 8 | 8.72 | 9.46 | 11.56 | 11.16 |
+
+`PHB` with 8 channels is the best or within 2 % of it on *A* and *B*, and on *A4* over the GPUs
+of one socket. Across the sockets of *A4* `SYS` is 4 to 9 % faster, as the link between them
+keeps up with PCIe 4; with PCIe 5 it does not, and `SYS` costs up to 23 %. So one setting serves
+all, and gives away little where the GPUs are older.
 Google Cloud names `PHB` for its machines of
 [2 and 4 GPUs of this kind](https://docs.cloud.google.com/compute/docs/accelerator-optimized-machines).
 
@@ -62,6 +130,7 @@ BENCH_NCCL="X=default;NCCL_P2P_LEVEL=PHB;NCCL_P2P_LEVEL=SYS" sbatch ... bench.sb
 ```yaml
 user_environment:
   NCCL_P2P_LEVEL: {job: PHB}
+  NCCL_MIN_CTAS: {job: "8"}
 ```
 
 ### Small files over NFS
@@ -117,7 +186,6 @@ Within 2 %, on the same programs; leave them at their defaults.
 | KTI prefetch and Stale AtoS on, LLC dead line allocation off | *A*, together: a data loader 2.5 % slower; *B*, with XPT prefetch and the workload profile "HPC" |
 | Hardware P-states, native mode | *A* |
 | LLC prefetch, adaptive page policy, relaxed ordering | *A*, all together |
-| Sub-NUMA clustering | Memory latency 143 and 142 ns; Slurm refuses the node (its GPUs' cores no longer match the sockets) |
 | Transparent huge pages `always`, huge `/dev/shm` | Nothing, and `always` takes the malloc gain above away |
 | `NCCL_BUFFSIZE` | 16 MiB |
 | NFS read-ahead | 128 KiB to 15 MiB on a 10 GbE link the reads already fill |
@@ -131,6 +199,18 @@ Two threads a core against one, all cores busy: decompression +35 %, hashing +30
 +15 %, tokenizing +12 %, JSON -2 %, pure Python -8 %, a JPEG data loader -7 to -19 %; serving
 the same. Vendors disagree for the same reason. With it on, give jobs whole cores
 (`roles/slurm` does so by itself on nodes with two threads a core).
+
+A job's computing threads (`OMP_NUM_THREADS` and its like) are then as many as its CPUs, two a
+core. Four jobs of 10 cores beside each other on server *A*, against one thread a core: matrix
+products in NumPy 13 % slower and convolutions in PyTorch 20 %, the rest within 5 %; but with
+half the threads and none bound to a core, MKL ran PyTorch's matrix products at half the speed.
+Neither count wins, so the count of CPUs stays.
+
+Turning it on, the nodes drained and empty: the firmware; then in the site's config the nodes'
+`ThreadsPerCore`, `CPUs` and `RealMemory` (`slurmd -C` prints them), and the same `DefCpuPerGPU`
+and memory a CPU for every partition of a GPU type; `slurm.yml`, accepting the changes it
+refuses; `nhc.yml`, as the health check holds a node to its CPU count; and the GPU jobs
+already waiting ([their CPUs](../slurm-cluster/slurm-conf.md#sizes)).
 
 ## Memory
 
