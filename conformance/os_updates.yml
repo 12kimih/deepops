@@ -16,6 +16,7 @@ upstreams:
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
       - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
+      - {url: https://github.com/systemd/systemd/blob/v255/src/core/manager.c, title: "systemd 255, manager.c (manager_run_generators, manager_execute_generators), with exec-util.c and process-util.c", read: 2026-12-29}
       - {url: https://documentation.ubuntu.com/server/how-to/software/automatic-updates/, title: "Automatic updates (Ubuntu Server, 2026; Allowed-Origins and Package-Blacklist as before)", read: 2026-12-26}
       - {url: https://manpages.ubuntu.com/manpages/resolute/man8/unattended-upgrade.8.html, title: "unattended-upgrade(8), 2.12ubuntu9 (Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://github.com/mvo5/unattended-upgrades/blob/2.12/README.md, title: "unattended-upgrades' README, 2.12, whole", read: 2026-12-28}
@@ -95,6 +96,11 @@ upstreams:
         text: 'A daemon-reexec from an unattended upgrade can leave systemd hung: on two nodes PID 1 sat frozen for four weeks after one, and every systemctl call timed out. No upstream page says so; libc6''s postinst runs systemctl daemon-reexec on every upgrade, so it is held with systemd and dbus.'
         source: 'observed: two nodes after an unattended upgrade, Ubuntu 24.04, 2026-11-19; /var/lib/dpkg/info/libc6:amd64.postinst'
         code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+        verdict: conforms
+      - id: reexec-over-hung-mounts
+        text: 'A re-executed systemd runs its generators in a mount namespace of their own, after binding "/" and every mount under it read-only (bind_remount_recursive), within DEFAULT_TIMEOUT_USEC (90 s, an alarm); a child that ends is a failed start of the manager, and PID 1 freezes. A network mount whose server is away hangs there: seven nodes froze 90 s after libc6''s postinst while one NFS server of theirs was off (2026-12-29). So no dpkg run starts while a network mount does not answer, by apt.conf(5) DPkg::Pre-Invoke: "should any fail APT will abort".'
+        source: https://github.com/systemd/systemd/blob/v255/src/core/manager.c
+        code: [roles/os_updates/templates/deepops-mounts-answer.j2, "roles/os_updates/tasks/upgrade_command.yml#Let no dpkg run start while a network mount hangs", "roles/maintenance/tasks/upgrade.yml#Make sure every network mount answers (RHEL family)", tests/os-updates/test_mounts_answer.py]
         verdict: conforms
     assumptions:
       - id: libc6-postinst

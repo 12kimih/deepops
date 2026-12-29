@@ -28,13 +28,22 @@ def values(family):
     }
 
 
-def asked(family, *args, rc=0):
-    """The package manager's command lines, and the program's exit status."""
+def asked(family, *args, rc=0, mounts=0):
+    """The package manager's command lines, and the program's exit status. MOUNTS: what the
+    question whether every network mount answers exits with."""
     with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "log").touch()
+        Path(tmp, "mounts-answer").write_text(f"#!/bin/sh\nexit {mounts}\n")
+        Path(tmp, "mounts-answer").chmod(0o755)
         for tool in ("apt-get", "dpkg", "dnf"):
             Path(tmp, tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{tmp}/log"\nexit {rc}\n')
             Path(tmp, tool).chmod(0o755)
-        Path(tmp, "upgrade").write_text(render(TEMPLATE.read_text(), values(family)) + "\n")
+        Path(tmp, "upgrade").write_text(
+            render(
+                TEMPLATE.read_text(), {**values(family), "_os_updates_mounts_command": f"{tmp}/mounts-answer"}
+            )
+            + "\n"
+        )
         done = subprocess.run(["sh", f"{tmp}/upgrade", *args], timeout=bounds.CHILD, capture_output=True, check=False,
                               env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})  # fmt: skip
         return Path(tmp, "log").read_text().splitlines(), done.returncode
@@ -62,6 +71,10 @@ class Upgrade(unittest.TestCase):
         self.assertIn(" -o Dpkg::Options::=--force-confold ", lines[3])
         lines, _ = asked("Debian", "--refreshed")
         self.assertFalse([x for x in lines if x.endswith(" update")])
+
+    def test_no_package_changes_while_a_network_mount_hangs(self):
+        """Not even an interrupted run's rest: its scripts restart systemd as well."""
+        self.assertEqual([asked(family, mounts=1) for family in ("Debian", "RedHat")], [([], 1)] * 2)
 
     def test_a_failed_upgrade_is_the_program_s_failure(self):
         """deepops-reboot does not reboot after one."""

@@ -25,6 +25,7 @@ bounded() (
 )
 {% if ansible_facts.os_family == 'Debian' %}
 export DEBIAN_FRONTEND=noninteractive
+{{ _os_updates_mounts_command }}
 # An interrupted dpkg refuses every later change (roles/maintenance apt_health).
 dpkg {{ deepops_dpkg_conffile_option }} --configure -a
 [ "${1:-}" = --refreshed ] || apt-get -q -o DPkg::Lock::Timeout=600 update
@@ -33,6 +34,7 @@ bounded {{ deepops_package_download_limit }} \
     -o Dpkg::Options::={{ deepops_dpkg_conffile_option }} \
     dist-upgrade
 {% else %}
+{{ _os_updates_mounts_command }}
 if [ "${1:-}" = --refreshed ]; then set --; else set -- --refresh; fi
 bounded {{ deepops_package_download_limit }} dnf -y --comment={{ deepops_package_mark }}=deepops-upgrade "$@" upgrade
 {% endif %}

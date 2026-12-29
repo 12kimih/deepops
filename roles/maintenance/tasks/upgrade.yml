@@ -85,6 +85,19 @@
     - name: Back up and stop the stateful databases the upgrade changes (RHEL family)
       ansible.builtin.include_tasks: stateful_before.yml
 
+    # A package that restarts systemd freezes it where a network mount hangs (roles/os_updates
+    # deepops-mounts-answer); on Ubuntu apt asks this itself.
+    - name: Install the check that every network mount answers (RHEL family)
+      ansible.builtin.include_role:
+        name: os_updates
+        tasks_from: upgrade_command
+        public: true
+
+    - name: Make sure every network mount answers (RHEL family)
+      ansible.builtin.command:
+        argv: ["{{ _os_updates_mounts_command }}"]
+      changed_when: false
+
     # Within deepops_package_download_limit, then installed from the cache alone: past the
     # limit the host is as it was.
     - name: Download the upgrade (RHEL family)

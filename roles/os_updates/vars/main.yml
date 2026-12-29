@@ -14,7 +14,9 @@ os_updates_image_timers:
   RedHat: [dnf-makecache.timer]
   Debian: [apt-daily.timer, apt-daily-upgrade.timer]
 # The one full upgrade (roles/os_updates templates/deepops-upgrade.j2) and Slurm's
-# RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2).
+# RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2);
+# and the question every package run asks first (templates/deepops-mounts-answer.j2).
+_os_updates_mounts_command: /usr/local/libexec/deepops-mounts-answer
 _os_updates_upgrade_command: /usr/local/libexec/deepops-upgrade
 _os_updates_reboot_command: "{{ os_updates_reboot_program }}"
 # The RHEL family's unattended upgrade of the roles' own repositories, and the drop-in that
@@ -32,7 +34,8 @@ os_updates_items: >-
   {{ ((['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
        'edit:/etc/apt/apt.conf.d/20auto-upgrades', 'file:/etc/needrestart/conf.d/50-deepops.conf',
-       'file:/etc/apt/apt.conf.d/55deepops-package-copies', 'file:/etc/systemd/system/package-copies.service'])
+       'file:/etc/apt/apt.conf.d/55deepops-package-copies', 'file:/etc/systemd/system/package-copies.service',
+       'file:/etc/apt/apt.conf.d/50deepops-mounts-answer'])
      if ansible_facts.os_family == 'Debian'
      else (['edit:/etc/dnf/automatic.conf', 'file:' ~ _os_updates_vendor_dropin] if os_updates_policy == 'security' else [])
           + ['file:' ~ _os_updates_vendor_command]
@@ -42,7 +45,7 @@ os_updates_items: >-
                    'file:/etc/systemd/system/package-copies.service'])
           + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
              if os_updates_rocky_minor | length > 0 else []))
-     + ['file:' ~ _os_updates_upgrade_command, 'file:' ~ _os_updates_reboot_command, 'file:' ~ os_updates_metrics_command]
+     + ['file:' ~ _os_updates_mounts_command, 'file:' ~ _os_updates_upgrade_command, 'file:' ~ _os_updates_reboot_command, 'file:' ~ os_updates_metrics_command]
      + (_os_updates_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list) }}
 # The exporter's units (tasks/metrics.yml): on a host that boots an image, the component
 # record's alone.

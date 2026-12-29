@@ -10,6 +10,29 @@
     state: directory
   loop: ["{{ _os_updates_upgrade_command | dirname }}", "{{ _os_updates_reboot_command | dirname }}"]
 
+- name: Install the check that every network mount answers
+  ansible.builtin.template:
+    src: deepops-mounts-answer.j2
+    dest: "{{ _os_updates_mounts_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+# apt runs it before each dpkg run, whoever started it, and stops where it fails
+# (apt.conf(5) DPkg::Pre-Invoke). dnf has no such hook: deepops-upgrade and the maintenance
+# upgrade ask it themselves.
+- name: Let no dpkg run start while a network mount hangs
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/50deepops-mounts-answer
+    content: |
+      // Managed by DeepOps (roles/os_updates).
+      DPkg::Pre-Invoke { "if [ -x {{ _os_updates_mounts_command }} ]; then {{ _os_updates_mounts_command }}; fi"; };
+    owner: root
+    group: root
+    mode: "0644"
+    validate: apt-config -c %s dump
+  when: ansible_facts.os_family == "Debian"
+
 - name: Install the full upgrade command
   ansible.builtin.template:
     src: deepops-upgrade.j2

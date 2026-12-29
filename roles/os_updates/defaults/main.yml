@@ -56,3 +56,9 @@ os_updates_restart_services: false
 # (Docker was held on some nodes only, so their versions drifted). Pin a version
 # through the owning role instead. Debian family.
 os_updates_allowed_holds: []
+
+# The network filesystems a package run waits for (deepops-mounts-answer; names as
+# findmnt --types takes them), and the seconds each mount has to answer in. Where one does
+# not, no package is changed: a package that re-executes systemd would leave it frozen.
+os_updates_network_filesystems: [nfs, nfs4, cifs, smb3, ceph, lustre, gpfs, glusterfs, 9p]
+os_updates_mount_answer_seconds: 30

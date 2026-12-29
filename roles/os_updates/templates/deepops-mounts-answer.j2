@@ -1,0 +1,26 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Every network mount of the host answers: 0. One does not within {{ os_updates_mount_answer_seconds }} seconds: named, and 1.
+#
+# Asked before a package run changes anything (apt's DPkg::Pre-Invoke, deepops-upgrade).
+# glibc's and systemd's package scripts re-execute PID 1, which runs its generators again
+# over the host's mounts. Where a file server is away they hang, systemd ends them after 90
+# seconds and freezes ("Freezing execution."): no unit starts or stops until a reboot, and
+# the reboot has to be forced.
+set -u
+away=$(
+    # findmnt reads the kernel's table and asks no server. A mount that hangs is waited for
+    # in the kernel, where SIGKILL alone ends the wait.
+    findmnt --list --noheadings --output TARGET --types {{ os_updates_network_filesystems | join(',') }} | sort -u | {
+        while IFS= read -r mount; do
+            timeout --signal=KILL {{ os_updates_mount_answer_seconds }} stat --file-system -- "$mount" >/dev/null 2>&1 </dev/null ||
+                echo "$mount" &
+        done
+        wait
+    }
+)
+[ -z "$away" ] && exit 0
+echo "Not started: a file server does not answer for these mounts, and a package that restarts systemd would freeze it until a reboot:" >&2
+echo "$away" | sort | sed 's/^/  /' >&2
+echo "Bring the server back, or take the mount away (umount --lazy --force MOUNT), and run it again." >&2
+exit 1
