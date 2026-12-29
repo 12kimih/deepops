@@ -173,7 +173,7 @@ and 1 MiB give the same (16 connections, two runs each: reads of 950 to 1000 MiB
 ### A read cache on the node (FS-Cache)
 
 The kernel can keep what a node read over NFS on its own NVMe (`cachefilesd`, mount option
-`fsc`). Not deployed by any role; measured on one node (Ubuntu 6.8.0-163, NFS 4.2 with
+`fsc`). Not deployed by any role; reads alone, on one node (Ubuntu 6.8.0-163, NFS 4.2 with
 `nconnect=16` over 10 GbE, a server of hard disks), 16 GB in 4 files and 20,000 files of
 100 KB, the node's own page cache dropped before each pass:
 
@@ -187,9 +187,34 @@ The kernel can keep what a node read over NFS on its own NVMe (`cachefilesd`, mo
 The first pass, which fills the cache, was as fast as without it; the later ones took nothing
 from the server. The checksums were right, and a file changed on the server was read new. It
 is as fast as a copy in the job's `/tmp`, with nothing for the job to do, and lasts past the
-job. Not measured: a cache that has to drop files, and weeks of use; for kernels of the 6.12
-line hangs are reported ([Red Hat 2331382](https://bugzilla.redhat.com/show_bug.cgi?id=2331382)),
-so try it on one node first.
+job.
+
+Jobs of one GPU, on three servers, from the server's disks without a cache and then the second
+job on the node with one (one run each): ResNet-50 trained from 24,000 JPEG files, windows
+drawn at random from a 6 GB file of tokens, a 29 GB model loaded onto the GPU.
+
+| Work | *A*, 96 GB GPU | *A*, 48 GB GPU | *B*, 96 GB GPU |
+|---|---|---|---|
+| Images a second | 674 to 1893 | 612 to 978 | 701 to 1935 |
+| Token batches a second | 1349 to 4395 | 940 to 2789 | 897 to 4390 |
+| Loading the model, MB/s | 450 to 903 | 320 to 972 | 469 to 2115 |
+| The GPU waits for images | 29 % to 7 % | 35 % to 4 % | 25 % to 7 % |
+
+With the files in the server's memory the images came at 951, 953 and 1007 a second: small files
+wait for the network's round trips, which only a cache on the node saves. The second job read
+at most 4 MB from the server. The first job, which fills the cache, was between as fast as from
+the server's memory and as slow as from its disks. Checkpoints are written to the server either
+way, as fast as before.
+
+`cachefilesd` 0.10.10, the newest, aborts by a check of its own (`decant_cull_table`): it takes a
+table entry for overwritten memory where bits 28 to 31 of its address are 6, which a sound heap
+address is after about one start in 16 (seen in a core dump: all 306 entries sound, and
+all in that range). The kernel then withdraws the cache: the jobs went on and read from
+the server, and nothing but the speed told. With its addresses fixed (`setarch -R`) the same job
+ran through. A role for it has to mend that and watch that the cache is there. Not measured: a
+cache that has to drop files, and weeks of use; for kernels of the 6.12 line hangs are reported
+([Red Hat 2331382](https://bugzilla.redhat.com/show_bug.cgi?id=2331382)), so try it on one node
+first.
 
 Two mounts of one export with the same options ask for the same cache: the second gets none.
 It still shows `fsc` in `/proc/mounts`, and only the kernel's log says `NFS: Cache volume key
