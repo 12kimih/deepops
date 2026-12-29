@@ -14,8 +14,8 @@ measure it before relying on a row.
 | Setting | Effect measured | Set by |
 |---|---|---|
 | PCIe ACS **off** on every bridge | With it on, all-reduce over 2, 4, 8 GPUs falls from 39, 26, 25 GB/s to 5.4, 7.0, 7.2 (*A*); serving a model over 8 GPUs from 9.9 to 3.0 requests/s; training on 2 GPUs from 5.9 to 1.1 steps/s | firmware (ACS Control: Disabled) **and** `roles/pcie_acs` |
-| IOMMU translation **off**: `intel_iommu=off` (Ubuntu's kernel turns it on by itself, `CONFIG_INTEL_IOMMU_DEFAULT_ON`; Red Hat's 9 does not) | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | the kernel command line |
-| `NCCL_P2P_LEVEL=PHB` with `NCCL_MIN_CTAS=8` in jobs | Training on 4 GPUs 20 to 50 % faster, on 8 GPUs 9 to 36 %; serving over 4 GPUs 14 to 33 %, over 8 GPUs 4 to 33 % ([table](#nccl-between-two-switches-of-one-socket)) | the site's `user_environment` |
+| IOMMU translation **off**: `intel_iommu=off` (Ubuntu's kernel turns it on by itself, `CONFIG_INTEL_IOMMU_DEFAULT_ON`; Red Hat's 9 does not) | Translating: as slow as ACS on. `iommu=pt` with ACS cleared after boot: copies between GPUs and training equal to `off` within 1 %, a model served over 8 GPUs 4 % (*A*) and 6 % (*B*) slower | `roles/pcie_acs` (`pcie_acs_iommu`), on the kernel command line |
+| `NCCL_P2P_LEVEL=PHB` with `NCCL_MIN_CTAS=8` in jobs | Training on 4 GPUs 20 to 50 % faster, on 8 GPUs 9 to 36 %; serving over 4 GPUs 14 to 33 %, over 8 GPUs 4 to 33 % ([table](#nccl-between-two-switches-of-one-socket)) | the channels `roles/user_environment_defaults`; `PHB` the site's `user_environment`, where GPUs reach each other by PCIe alone |
 | `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in jobs | A data loader over JPEG files: 9800 to 13400 images/s (*A*), 4600 to 11300 (*B*) | `roles/user_environment_defaults` |
 | Direct I/O on the loop device below a job's `/tmp` | First read 0.94 to 1.79 GB/s, 4 KiB random reads 4100 to 16200 a second | `roles/job_scratch` |
 | Latency Optimized Mode **on** (Xeon 6 only) | A GPU starts 18 % sooner, 35 % sooner after an idle gap; one stream served 3.6 % faster; 20 to 30 W more at idle | firmware |
@@ -132,8 +132,7 @@ BENCH_NCCL="X=default;NCCL_P2P_LEVEL=PHB;NCCL_P2P_LEVEL=SYS" sbatch ... bench.sb
 
 ```yaml
 user_environment:
-  NCCL_P2P_LEVEL: {job: PHB}
-  NCCL_MIN_CTAS: {job: "8"}
+  NCCL_P2P_LEVEL: {job: PHB}   # NCCL_MIN_CTAS 8 is there already, for every cluster
 ```
 
 ### Small files over NFS
@@ -266,12 +265,14 @@ hosts: 15.9 GB/s of all-reduce at 1 GiB, of the 16.7 four such links allow. Thre
 |---|---|---|
 | `NCCL_NET_GDR_LEVEL=LOC` (no GPUDirect) | 76 % slower | 52 % slower |
 | `NCCL_NET_GDR_READ=0` | 26 % slower | the same |
-| `NCCL_MIN_NCHANNELS=8` (2 runs) | 8 to 10 % faster | 3 % faster |
-| `NCCL_MIN_NCHANNELS=32`, alone or with the set Azure names for its servers (2 runs) | 60 % slower and more | the same, +2 % |
+| `NCCL_MIN_CTAS=8` (2 runs; 4 gives the same) | 8 to 10 % faster | 3 % faster |
+| `NCCL_MIN_CTAS=32`, alone or with the set Azure names for its servers (2 runs) | 60 % slower and more | the same, +2 % |
 | `NCCL_IB_QPS_PER_CONNECTION=4` | the same | 3 % slower |
 | Relaxed ordering, `NCCL_BUFFSIZE`, `NCCL_P2P_NET_CHUNKSIZE` | the same | the same |
 
-Prove a gain between two hosts before setting it.
+NCCL opens two channels here by itself. At least eight are the default of
+`roles/user_environment_defaults`, for every cluster. Two hosts, with a switch between them,
+are still to be measured.
 
 ### What made no difference, or a worse one
 

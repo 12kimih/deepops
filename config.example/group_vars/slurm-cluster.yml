@@ -833,7 +833,7 @@ hpcsdk_install_in_path: false
 #slurm_disable_pcie_acs: true
 # The IOMMU beside it, as NCCL's guide pairs them: off, pt (pass-through) or "" (leave
 # the kernel command line alone); a reboot applies it.
-#pcie_acs_iommu: ""
+#pcie_acs_iommu: "off"
 
 # GPU ECC (roles/nvidia_ecc): by-memory (on with HBM, off with GDDR, where it reserves
 # about a sixteenth of the memory), "enabled" or "disabled" on every GPU of the nodes, ""

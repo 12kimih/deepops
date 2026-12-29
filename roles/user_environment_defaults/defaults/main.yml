@@ -40,6 +40,13 @@ user_environment_defaults:
   # program (transparent_hugepage/enabled: always) gave nothing and took this gain away
   # (glibc asks only while the kernel is at madvise, Ubuntu's default).
   GLIBC_TUNABLES: {job: glibc.malloc.hugetlb=1}
+  # At least eight channels (CTAs) for NCCL, which opens two over InfiniBand and as few
+  # between PCIe GPUs, where that is too few: measured, an all-reduce over 200 Gb/s
+  # adapters is 3 % faster at 1 GiB and 8 to 10 % at 1 MiB, and over eight PCIe GPUs of two
+  # Xeon 6 it goes from 26 to 32 GB/s; no kind of server lost more than 2 %
+  # (docs/deepops/node-tuning.md). 32, which some guides name, cost 60 % at 1 MiB. NCCL
+  # older than 2.17 knows another name and ignores this one.
+  NCCL_MIN_CTAS: {job: "8"}
   # srun's --gres-flags=allow-task-sharing: "Allow tasks access to each GPU within the
   # job's allocation that is on the same node as the task. This is useful when using
   # --gpu-bind or --tres-bind=gres/gpu to bind GPUs to specific tasks, but GPU
