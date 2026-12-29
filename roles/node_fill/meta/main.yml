@@ -1,0 +1,10 @@
+---
+dependencies:
+  - role: platforms
+  - role: cluster_tools_lib
+  # slurm_paths, through cluster_tools_lib: slurm_username
+  # deepops_paths, through cluster_tools_lib: deepops_services_slice
+
+galaxy_info:
+  namespace: deepops
+  role_name: node_fill

@@ -495,14 +495,21 @@ class NeverRuns(unittest.TestCase):
         def number(n):
             return {"set": True, "infinite": False, "number": n}
 
-        parts = [{"name": n, "nodes": {"total": 2}, "maximums": {"cpu_jobs_per_node": most} if most else {}}
-                 for n, most in (("small", 8), ("big", 28), ("free", 0))]  # fmt: skip
+        def twins(name, *limits):  # as _one_pool keeps them, of two nodes each
+            return [{"partition": slurm.twin_name(name, i), "nodes": "", "total": 2, "per_node": most}
+                    for i, most in enumerate(limits, 1)]  # fmt: skip
+
+        parts = [{"name": n, "nodes": {"total": 2 * len(most)}, "maximums": {"cpu_jobs": twins(n, *most)}}
+                 for n, most in (("small", (8,)), ("big", (28,)), ("free", ()), ("mixed", (4, 28)))]  # fmt: skip
         for partition, reason, tres, tasks, a_task, want in (
             ("small", "PartitionCpuLimit", "cpu=12,mem=1G", 1, 12, True),
             ("small", "PartitionConfig", "cpu=12,mem=1G", 1, 12, True),
             ("small", "Resources", "cpu=12,mem=1G", 1, 12, False),
             ("small,big", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
             ("small,free", "PartitionConfig", "cpu=12,mem=1G", 1, 12, False),
+            ("mixed", "PartitionConfig", "cpu=28,mem=1G", 1, 28, False),
+            ("mixed", "PartitionConfig", "cpu=29,mem=1G", 1, 29, True),
+            ("mixed", "PartitionCpuLimit", "cpu=60,mem=1G", 60, 1, True),
             ("small", "PartitionCpuLimit", "cpu=16,mem=1G", 16, 1, False),
             ("small", "PartitionCpuLimit", "cpu=17,mem=1G", 17, 1, True),
             ("small", "PartitionCpuLimit", "cpu=18,mem=1G", 2, 9, True),

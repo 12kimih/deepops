@@ -9,6 +9,7 @@ use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks};
 use ct_slurm::order::{Held, JobPlace, SiteOrder, qos_tier, qos_tiers, waiting};
+use ct_slurm::placing::cpu_twins;
 use ct_slurm::read::num;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::{JobState, NodeState, reason_family};
@@ -224,16 +225,10 @@ fn count_cpu_only(nodes: &mut [Node], jobs: &[Job]) {
 /// Takes what a partition leaves its jobs without GPUs on a node (its twin's `MaxCPUsPerNode`) for
 /// their room there.
 fn limit_cpu_only(nodes: &mut [Node], partitions: &Reply) {
-    for partition in partitions.records() {
-        let Some(limit) = partition.dig(&["maximums", "cpu_jobs_per_node"]).as_int() else {
-            continue;
-        };
-        let name = partition.get("name").text();
-        for node in nodes
-            .iter_mut()
-            .filter(|node| node.partitions.iter().any(|own| own == name))
-        {
-            node.cpu_room = node.cpu_room.min(limit);
+    for twin in partitions.records().iter().flat_map(cpu_twins) {
+        let on: BTreeSet<String> = hostnames(twin.nodes).into_iter().collect();
+        for node in nodes.iter_mut().filter(|node| on.contains(&node.name)) {
+            node.cpu_room = node.cpu_room.min(twin.per_node);
         }
     }
 }

@@ -490,11 +490,12 @@ class Run(unittest.TestCase):
         "nodes": [{"name": n} for n in ("n1", "n2", "n3")],
         "reservations": [{"name": "diag-n1", "node_list": "n1", "start_time": value(1), "end_time": value(0),
                           "flags": ["MAINT", "SPEC_NODES"]}],
-        # As the tools read them: gpu's CPU jobs have a twin of 12 CPUs (slurm._one_pool).
-        "partitions": [{"name": n, "qos": {"allowed": q}, "maximums": {"cpu_jobs_per_node": most} if most else {},
-                        "nodes": {"total": 2}}
-                       for n, q, most in (("cpu", "", 0), ("gpu", "ALL", 12), ("big", "low,normal", 0),
-                                          ("other", "high", 0), ("guests", "", 0))],
+        # As the tools read them: gpu's CPU jobs have twins, of 8 CPUs and 12 (slurm._one_pool).
+        "partitions": [{"name": n, "qos": {"allowed": q}, "nodes": {"total": 2},
+                        "maximums": {"cpu_jobs": [{"partition": t, "nodes": "", "total": 1, "per_node": most}
+                                                  for t, most in twins]}}
+                       for n, q, twins in (("cpu", "", ()), ("gpu", "ALL", (("gpu.cpu", 8), ("gpu.cpu2", 12))),
+                                           ("big", "low,normal", ()), ("other", "high", ()), ("guests", "", ()))],
     }  # fmt: skip
     POLICY = {"cpu_partitions": "cpu,gpu,other,guests", "gpu_partitions": {"a10": ["gpu", "big"]},
               "partition_access": {"guests": {"lee": ""}}, "named_partitions": []}  # fmt: skip
@@ -572,7 +573,7 @@ class Run(unittest.TestCase):
         for what, job, offers in (
             # Its twin, the CPU partition that takes its QoS, and last the GPU partition itself.
             ("a CPU job", cpu, ["cpu", "gpu"]),
-            ("one its twin would hold", {"tres_req_str": "cpu=12,mem=80G,node=1"}, ["gpu.cpu,cpu", "gpu"]),
+            ("one its twin would hold", {"tres_req_str": "cpu=12,mem=80G,node=1"}, ["gpu.cpu2,cpu", "gpu"]),
             ("a GPU job", gpu, ["gpu,big"]),
             ("one that was requeued since", {**cpu, "submit_time": value(int(NOW)), "restart_cnt": value(1)},
              ["cpu", "gpu"]),

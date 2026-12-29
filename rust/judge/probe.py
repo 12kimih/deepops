@@ -883,13 +883,33 @@ class MadeUp:
 
     def twins(self):
         """A reply over partitions with twins and names that only look like one."""
-        r, names = self.r, ("a", "a.cpu", "b", "b.cpu", "c.cpu", "a.cpu.cpu", ".cpu", "a.cpux", "cpu", "")
+        r, names = (
+            self.r,
+            (
+                "a",
+                "a.cpu",
+                "a.cpu2",
+                "b",
+                "b.cpu",
+                "c.cpu",
+                "a.cpu.cpu",
+                ".cpu",
+                "a.cpux",
+                "a.cpu٣",
+                "cpu",
+                "",
+            ),
+        )
         kind = r.choice(("partitions", "nodes", "jobs", "accounting"))
         listed = [r.choice(names) for _ in range(r.randint(0, 6))]
         most = lambda: r.choice((None, {}, *({"cpus_per_node": n, "time": 5} for n in (None, 7, {"set": True, "infinite": False, "number": 40}, {"set": False, "infinite": True, "number": 0}))))  # noqa: E731  # fmt: skip
         some = lambda: [r.choice(names) for _ in range(r.randint(0, 4))]  # noqa: E731
         own = {
-            "partitions": lambda name: {"name": name, "maximums": most()},
+            "partitions": lambda name: {
+                "name": name,
+                "maximums": most(),
+                "nodes": r.choice((None, {}, {"configured": "n[1-2]", "total": 2})),
+            },
             "nodes": lambda name: {"name": name, "partitions": r.choice((None, some(), some(), some()))},
             "jobs": lambda name: {"partition": r.choice((None, ",".join(some()), name))},
             "accounting": lambda name: {"partition": r.choice((None, ",".join(some()), name))},
@@ -928,7 +948,26 @@ class MadeUp:
             {
                 "name": name,
                 "nodes": r.choice((None, {}, {"total": 0}, {"total": 1}, {"total": 2})),
-                "maximums": r.choice((None, {}, *({"cpu_jobs_per_node": n} for n in (None, 8, 28, 0)))),
+                "maximums": r.choice(
+                    (
+                        None,
+                        {},
+                        *(
+                            {
+                                "cpu_jobs": [
+                                    {
+                                        "partition": f"{name}.cpu{i or ''}",
+                                        "nodes": "",
+                                        "total": r.choice((0, 1, 2)),
+                                        "per_node": n,
+                                    }
+                                    for i, n in enumerate(some)
+                                ]
+                            }
+                            for some in ((), (None,), (8,), (28,), (0,), (8, 28), (28, None, 9))
+                        ),
+                    )
+                ),
                 "qos": r.choice(
                     (None, {}, *({"allowed": q} for q in ("ALL", "", "high", "high, low", "low")))
                 ),
@@ -1253,7 +1292,7 @@ class MadeUp:
             "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), self.sizing(), r.random() < 0.9, r.random() < 0.9],
             "job_unrunnable": lambda: [self.placed(), self.limits()], "elsewhere": lambda: [self.placed(), self.limits(), self.policy()],
             "of_before": lambda: [{k: v for k, v in (("submit_time", self.figure(5, 1000, 0)), ("restart_cnt", self.figure(0, 1))) if r.random() < 0.8}, r.choice((0, 5, 5.5, 1000.25))],
-            "own_partition": lambda: [r.choice((None, ",".join(r.choice(("a", "a.cpu", "b.cpu", ".cpu", "", "a.cpu.cpu", "가.cpu", "b.CPU")) for _ in range(r.randint(0, 5)))))], "one_pool": self.twins,
+            "own_partition": lambda: [r.choice((None, ",".join(r.choice(("a", "a.cpu", "a.cpu2", "b.cpu", ".cpu", "", "a.cpu.cpu", "가.cpu", "가.cpu٣", "b.CPU")) for _ in range(r.randint(0, 5)))))], "one_pool": self.twins,
             "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
             "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
             "mount_at": self.on_mounts,

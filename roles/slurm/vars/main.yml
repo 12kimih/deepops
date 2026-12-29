@@ -201,7 +201,7 @@ _slurm_node_records: >-
                               [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                               cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}
 # The partitions slurm.conf gets: the site's, and for each GPU partition CPU-only jobs use
-# too its twin for them ({partition: the twin's settings}, plugins/filter/slurm_conf.py
+# too its twins for them ({partition: the twins' settings}, plugins/filter/slurm_conf.py
 # slurm_cpu_partitions), whose MaxCPUsPerNode is what the GPUs' jobs leave of a node: worked
 # out of DefCpuPerGPU and the nodes, so a site says once how many cores a GPU brings. The
 # submit policy sends those jobs there (job_submit.lua CPU_TWIN).
@@ -210,14 +210,20 @@ _slurm_cpu_partitions: >-
      | slurm_cpu_partitions(_slurm_partitions_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                             [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                             policy=slurm_submit_policy, gpu_first=slurm_gpu_jobs_first | bool) }}
-_slurm_partitions: "{{ [_slurm_partitions_sized, _slurm_cpu_partitions.values() | list] | flatten(levels=1) }}"
-# {partition: its twin} of those the slurm.conf the policy goes with has.
+_slurm_partitions: "{{ [_slurm_partitions_sized, _slurm_cpu_partitions.values() | list] | flatten(levels=2) }}"
+# {partition: its twins} of those the slurm.conf the policy goes with has.
 _slurm_cpu_twins: >-
   {%- set out = {} -%}
-  {%- for name, twin in _slurm_cpu_partitions.items() if twin.PartitionName in _slurm_conf_partitions -%}
-  {%- set _ = out.update({name: twin.PartitionName}) -%}
+  {%- for name, twins in _slurm_cpu_partitions.items() -%}
+  {%- set known = twins | map(attribute='PartitionName') | select('in', _slurm_conf_partitions) | list -%}
+  {%- if known -%}{%- set _ = out.update({name: known}) -%}{%- endif -%}
   {%- endfor -%}
   {{ out }}
+# {partition: the least Weight of its nodes}, the twins' too: the order a job offered to
+# several tries them in (job_submit.lua PARTITION_WEIGHT).
+_slurm_partition_weights: >-
+  {{ _slurm_node_records
+     | slurm_partition_weights(_slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf]) }}
 # Each partition's cores as slurm.conf gives its nodes (plugins/filter/slurm_conf.py
 # slurm_partition_cores): the most CPUs a job without GPUs gets on one node, and whether
 # its nodes keep cores for their GPUs. The submit policy refuses with the reason what

@@ -243,10 +243,11 @@ controller has the policy (`roles/slurm/tasks/job_scripts.yml`).
 
 Where CPU-only jobs may run on GPU nodes too (`gpu_nodes_shared`), they get the cores the GPUs leave, and no other: the
 cores of a node less the system's and `DefCpuPerGPU` for each GPU. The role works that out
-and writes a second partition over the same nodes for those jobs, `<partition>.cpu`, whose
-`MaxCPUsPerNode` it is; every other setting is the partition's own. Nobody has to know it:
-the policy sends each job to the one it belongs in, whichever it names, and `sq`, `usage`,
-the metrics and the reports show the one partition; only Slurm's own commands tell the two
+and writes further partitions over the same nodes for those jobs, `<partition>.cpu` (and
+`.cpu2` and so on, one for the nodes that leave the same), whose
+`MaxCPUsPerNode` it is; every other setting is the partition's own. Nobody has to know them:
+the policy sends each job to those it belongs in, whichever it names, and `sq`, `usage`,
+the metrics and the reports show the one partition; only Slurm's own commands tell them
 apart. Settings by which the GPUs leave no core, or ask for more than a node has, are
 refused. How a site has it otherwise, and how to go back:
 [slurm-conf.md](slurm-conf.md#cpu-jobs-on-gpu-nodes).

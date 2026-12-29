@@ -11,7 +11,6 @@ use indexmap::{IndexMap, IndexSet};
 
 use crate::read::{Reply, num};
 use crate::states::{JobState, OVER_CPU_LIMIT, UNRUNNABLE};
-use crate::tables::TWIN;
 use crate::tres::Tres;
 
 /// A number that is not nought, else 1: Python's `num(value) or 1`.
@@ -19,25 +18,49 @@ fn at_least_one(value: Option<i64>) -> i64 {
     value.filter(|&n| n != 0).unwrap_or(1)
 }
 
-/// The CPUs a partition leaves its jobs without GPUs on each node; None where it limits none.
-fn cpu_only_limit(partition: &Json) -> Option<i64> {
-    num(partition.dig(&["maximums", "cpu_jobs_per_node"]))
+/// A twin of a partition: what it lets jobs without GPUs hold on each of its nodes.
+#[derive(Debug, Clone, Copy)]
+pub struct CpuTwin<'p> {
+    name: &'p str,
+    pub nodes: &'p str,
+    total: i64,
+    pub per_node: i64,
 }
 
-/// Whether a job without GPUs asks for more CPUs than a partition lets such jobs hold: a task on
-/// one node, or all of them on all its nodes.
-fn is_over(job: &Json, partition: &Json) -> bool {
-    let Some(limit) = cpu_only_limit(partition) else {
-        return false;
-    };
+/// The twins of a partition that limit what jobs without GPUs hold on a node.
+pub fn cpu_twins(partition: &Json) -> Vec<CpuTwin<'_>> {
+    let twins = partition.dig(&["maximums", "cpu_jobs"]).items().iter();
+    let limits = twins.filter_map(|twin| {
+        Some(CpuTwin {
+            name: twin.get("partition").text(),
+            nodes: twin.get("nodes").text(),
+            total: at_least_one(twin.get("total").as_int()),
+            per_node: num(twin.get("per_node"))?,
+        })
+    });
+    limits.collect()
+}
+
+/// The names of those that can hold a job without GPUs: a task on one node, and all of them on all
+/// its nodes.
+fn twins_for<'p>(job: &Json, partition: &'p Json) -> Vec<&'p str> {
     let cpus = Tres::parse(job.get("tres_req_str").text()).count("cpu");
     let on_one = if at_least_one(num(job.get("tasks"))) <= 1 {
         cpus
     } else {
         at_least_one(num(job.get("cpus_per_task")))
     };
-    let nodes = at_least_one(partition.dig(&["nodes", "total"]).as_int());
-    on_one > limit || cpus > limit.saturating_mul(nodes)
+    let twins = cpu_twins(partition).into_iter();
+    twins
+        .filter(|twin| on_one <= twin.per_node && cpus <= twin.per_node.saturating_mul(twin.total))
+        .map(|twin| twin.name)
+        .collect()
+}
+
+/// Whether a job without GPUs asks for more CPUs than a partition lets such jobs hold on any of
+/// its nodes.
+fn is_over(job: &Json, partition: &Json) -> bool {
+    !cpu_twins(partition).is_empty() && twins_for(job, partition).is_empty()
 }
 
 fn by_name(partitions: &[Json]) -> IndexMap<&str, &Json> {
@@ -126,8 +149,8 @@ fn sent<'p>(policy: &'p Json, tres: &Tres) -> Vec<&'p str> {
 
 /// Where else a job that its partitions can never run may be offered, in turn, each a list as
 /// scontrol takes it: its own partitions and those the submit policy sends such a job to, that
-/// take its `QoS`. A CPU-only job goes to the twin of a partition that has one where its limit
-/// holds it, and last to such partitions themselves, whose nodes have more than that.
+/// take its `QoS`. A CPU-only job goes to the twins of a partition that has any whose limit holds
+/// it, and last to such partitions themselves, whose nodes have more than that.
 pub fn elsewhere(job: &Json, partitions: &[Json], policy: &Json) -> Vec<String> {
     let by_name = by_name(partitions);
     let tres = Tres::parse(job.get("tres_req_str").text());
@@ -159,18 +182,17 @@ pub fn elsewhere(job: &Json, partitions: &[Json], policy: &Json) -> Vec<String> 
     let limited = |name: &&str| {
         by_name
             .get(name)
-            .is_some_and(|its| cpu_only_limit(its).is_some())
+            .is_some_and(|its| !cpu_twins(its).is_empty())
     };
-    let holds = |name: &&&str| !by_name.get(**name).is_some_and(|its| is_over(job, its));
-    let first = to.iter().filter(holds).map(|name| {
-        let twin = if limited(name) { TWIN } else { "" };
-        format!("{name}{twin}")
+    let first = to.iter().flat_map(|name| match by_name.get(name) {
+        Some(its) if limited(name) => twins_for(job, its),
+        _ => vec![*name],
     });
     let last: Vec<String> = to
         .iter()
         .filter(|name| limited(name))
         .map(|&name| name.to_owned())
         .collect();
-    let first = joined(first.collect()).filter(|_| is_new || !last.is_empty());
+    let first = joined(first.map(str::to_owned).collect()).filter(|_| is_new || !last.is_empty());
     first.into_iter().chain(joined(last)).collect()
 }

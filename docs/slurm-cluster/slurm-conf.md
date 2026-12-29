@@ -236,27 +236,34 @@ exclusive, and one layer setting two is refused.
 ### Which node a job fills first
 
 A job of one GPU should take the last free GPU of a node in use, not open an empty node that
-a job of eight could have had. Slurm decides it when the job starts, by two orders:
+a job of eight could have had. One setting says the order, each node's `Weight`
+(`slurm_node_conf`, `slurm_node_policy`), the lowest first: give the nodes to fill first the
+lowest, such as those with fewer GPUs, which can never hold the largest job, and nodes that
+are alike the same.
 
-1. **The partitions, in the order the submit policy lists them** (`gpu_partitions` of a type,
-   `cpu_partitions`). A job offered to several partitions is tried in the first, and only
-   where nothing there is free in the next.
-2. **Within a partition, `Weight`** (`slurm_node_conf`), the lowest first. A weight is never
-   compared with one of another partition, so the node to fill first is of no use in a
-   partition listed last. Measured on 26.11.1: five jobs of one GPU offered to `a1,a2` all
-   went to `a1`, whose node had the higher weight; offered to `a2,a1`, to `a2`.
+- **Inside a partition** Slurm goes by `Weight` itself.
+- **Between partitions** it does not: a job offered to several is tried in the order of its
+  list. The submit policy therefore lists them by the least `Weight` of their nodes, those of
+  one weight as `gpu_partitions` and `cpu_partitions` name them.
+- **Among nodes of one weight** Slurm takes the first by name that holds the job. It has a best
+  fit by free CPUs, but a GPU job's view of each node is first cut to the CPUs the job needs,
+  so all look alike (26.11.1, `eval_nodes.c`; seen in its log with
+  `DebugFlags=SelectType`). `roles/node_fill` (`slurm_enable_node_fill`, on by default,
+  of no use with one node) makes up for it: every 15 seconds the first controller sets each node's
+  live `Weight` to the site's, spread, plus its free GPUs, which `scontrol(1)` allows for the
+  allocations that follow. The fullest node that holds a job then comes first, and no node
+  passes one the site gave a lower weight.
 
-Give each node of a partition a weight of its own. Among equal ones Slurm has no preference
-for the fuller node: of 924 starts of one GPU on pairs of equal nodes, 416 took the emptier.
-List first, and weigh lowest, the nodes that can never hold the largest job (fewer GPUs than
-the others). A node whose GPUs or cores differ from the rest belongs in a partition of its
-own, which also gives CPU jobs the cores it has left (below): in a shared one they get the
-least any of its nodes leaves.
+So `scontrol show node` shows another `Weight` than `slurm.conf`: the site's times the most
+GPUs of any node plus one, plus the free GPUs (20 on nodes of eight GPUs, three of them free:
+183). A restart of slurmctld or `scontrol reconfigure` puts `slurm.conf`'s back until the next
+look; without the program the last ones stay. `sudo node-fill --dry-run` on the controller
+says what it would set.
 
-Replaying three weeks of one cluster's jobs, the empty eight-GPU nodes at a time were 0.2 of
-3 without weights, 0.6 with both orders right and 0.64 with a scheduler that always picks the
-fullest node that fits; of 4 of the other type 0.24, 0.70 and 0.81. So the static order
-gives most of what is to be had. `job_submit.lua` cannot do better: it sees a job when it is
+Replaying three weeks of one cluster's jobs, their times varied twenty times, over 30 and 33
+GPUs of two types: four GPUs were free but no four of one node 10.3 and 11.6 % of the time in
+a fixed order of the nodes, 7.9 and 7.8 % with the live weights, and 7.6 and 8.0 % with an
+exact best fit at every start. `job_submit.lua` cannot do this: it sees a job when it is
 submitted, not the nodes as they are when it starts.
 
 ### CPU jobs on GPU nodes
@@ -265,8 +272,12 @@ For each GPU partition of a submit policy that lets CPU-only jobs in (`gpu_nodes
 with `gpu_jobs_use_defaults`), whether it sends them there or they name it, the role adds
 `<partition>.cpu` over the same nodes: `MaxCPUsPerNode` is the threads of the cores a node
 has left once every GPU is held (its cores less the system's and `DefCpuPerGPU` for each
-GPU, the least of its nodes), the rest the partition's own settings. A site names neither the
-partition nor the number: it follows `DefCpuPerGPU` and the nodes at each deploy. A deploy is
+GPU), the rest the partition's own settings. Slurm has that limit for a partition, not for a
+node, so where a partition's nodes leave different numbers each kind gets its own,
+`<partition>.cpu` those that leave the least, then `<partition>.cpu2` and so on: every node
+gives CPU jobs exactly what its own GPUs leave, and nobody has to split the partition people
+see. A job is offered those that can hold it. A site names neither the
+partitions nor the numbers: they follow `DefCpuPerGPU` and the nodes at each deploy. A deploy is
 refused where nothing is left for CPU jobs or the GPUs ask for more cores than a node has;
 where no CPU job is to run there, set `gpu_nodes_gpu_only`.
 

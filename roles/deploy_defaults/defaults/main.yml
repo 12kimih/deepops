@@ -97,6 +97,10 @@ slurm_backup_destinations: []
 # DCGM diagnostics on the GPU nodes between their jobs, from the first controller
 # (roles/gpu_diag_idle); a node failing twice is drained. Needs DCGM on the nodes.
 slurm_enable_gpu_diag_idle: true
+# The fullest GPU node gets the next job, from the first controller (roles/node_fill), so
+# whole nodes stay free for large jobs. Of no use on a cluster of one node, and left out
+# where the site holds Slurm back (deepops_deploy_holds).
+slurm_enable_node_fill: true
 # A node whose operating system is gone, power-cycled through its BMC from the first
 # controller (roles/node_recovery): Slurm has had it NOT_RESPONDING a while, it answers
 # neither a ping nor SSH, its BMC says its power is on, and no plan or person holds it.

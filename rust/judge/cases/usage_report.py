@@ -786,14 +786,13 @@ def killed(run, rule, **more):
 def left_behind(fired, on, bad, hog):
     """A job that could run until the cluster changed: moved, or told of."""
     whole = json.loads(usage_bill.slurm()["slurm/scontrol.partitions"])["partitions"][0]
-    maximums = {**whole["maximums"], "cpu_jobs_per_node": idle.value(None)} if "cpu_jobs_per_node" in whole["maximums"] else dict(whole["maximums"])  # fmt: skip
 
     def partition(name, allowed="", most=None):
-        limit = {} if most is None else {"cpu_jobs_per_node": idle.value(most)}
-        return {**whole, "name": name, "qos": {**whole["qos"], "allowed": allowed}, "maximums": {**maximums, **limit},
+        limit = {} if most is None else {"cpus_per_node": idle.value(most)}
+        return {**whole, "name": name, "qos": {**whole["qos"], "allowed": allowed}, "maximums": {**whole["maximums"], **limit},
                 "nodes": {**whole["nodes"], "total": 2}}  # fmt: skip
 
-    parts = [partition("cpu"), partition("gpu", "ALL", 12), partition("big", "low,normal"), partition("other", "high"), partition("guests")]  # fmt: skip
+    parts = [partition("cpu"), partition("gpu", "ALL"), partition("gpu.cpu", "ALL", 4), partition("gpu.cpu2", "ALL", 12), partition("big", "low,normal"), partition("other", "high"), partition("guests")]  # fmt: skip
     policy = {"cpu_partitions": "cpu,gpu,other,guests", "gpu_partitions": {"a10": ["gpu", "big"]},
               "partition_access": {"guests": {"lee": ""}}, "named_partitions": []}  # fmt: skip
     cpu = {**bad, "qos": "normal", "partition": "gpu", "tres_req_str": "cpu=20,mem=80G,node=1,billing=20", "restart_cnt": idle.value(0)}  # fmt: skip

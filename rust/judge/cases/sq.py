@@ -14,7 +14,7 @@ import stub
 from common import FIXTURES
 from judge import NOW, Case
 
-from cluster_tools import gpu_live
+from cluster_tools import gpu_live, slurm
 
 REPLIES = Path(__file__).resolve().parents[1] / "replies"
 SIGTERM, SIGINT = 15, 2
@@ -177,6 +177,11 @@ def twin_cluster():
             most = {**by_name[name]["maximums"], "cpus_per_node": limit}
             twin = {**by_name[name], "name": f"{name}.cpu", "maximums": None if limit is None else most}
             data["partitions"].append(twin)
+            on = slurm.hostnames((twin["nodes"] or {}).get("configured") or "")
+            if limit == value(20) and len(on) > 1:  # its last node leaves other jobs more
+                twin["nodes"] = {**twin["nodes"], "configured": ",".join(on[:-1]), "total": len(on) - 1}
+                data["partitions"].append({**twin, "name": f"{name}.cpu2", "nodes": {**twin["nodes"], "configured": on[-1], "total": 1},
+                                           "maximums": {**most, "cpus_per_node": value(24)}})  # fmt: skip
         data["partitions"].append({**by_name["a10-2"], "name": "alone.cpu"})
 
     def nodes(data):
@@ -756,10 +761,10 @@ BREAKS = [
     ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
     ("sq", 'j["partitions"].sort(key=lambda p: rank.get(p, len(rank)))', "pass"),
     # Each part of how a partition's twin stands under its name.
-    ("sq", 'n["cpu_room"] = min(n["cpu_room"], limit)', 'n["cpu_room"] = limit'),
-    ("sq", 'if p["name"] in n["partitions"]:', "if True:"),
+    ("sq", 'by_name[host]["cpu_room"] = min(by_name[host]["cpu_room"], limit)', 'by_name[host]["cpu_room"] = limit'),
+    ("slurm", 'for node in hostnames(twin["nodes"]):', 'for node in hostnames(twin["nodes"])[:1]:'),
     ("slurm", 'list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))', 'n["partitions"]'),
-    ("slurm", '"cpu_jobs_per_node": limit}', '"cpu_jobs_per_node": None}'),
+    ("slurm", '"cpu_jobs": [*(most.get("cpu_jobs") or []), limit]}', '"cpu_jobs": [limit]}'),
     # Each part of what places a job in the list.
     ("sq", "return rank.get(partition, len(rank))", "return rank.get(partition, 0)"),
     ("order", "return min(map(place, partitions)", "return max(map(place, partitions)"),

@@ -314,7 +314,7 @@ def over_the_cpus(add):
         blank = dict.fromkeys(slurm.FIELDS["partitions"], "")
         return {**blank, "name": name, "nodes": {"total": total}, "maximums": {} if most is None else {"cpus_per_node": value(most)}, **more}  # fmt: skip
 
-    parts = [partition("small"), partition("small.cpu", 8), partition("big"), partition("big.cpu", 28), partition("free"), partition("alone.cpu", 1)]  # fmt: skip
+    parts = [partition("small"), partition("small.cpu", 8), partition("big"), partition("big.cpu", 4), partition("big.cpu2", 28), partition("free"), partition("alone.cpu", 1)]  # fmt: skip
     asks = [("small", "cpu=12", 1, 12), ("small", "cpu=8", 1, 8), ("small,big", "cpu=12", 1, 12), ("small,big", "cpu=29", 1, 29), ("small,free", "cpu=12", 1, 12), ("small", "cpu=16", 16, 1), ("small", "cpu=17", 17, 1), ("small", "cpu=18", 2, 9),
             ("small", "cpu=12,gres/gpu=1", 1, 12), ("gone", "cpu=12", 1, 12), ("small.cpu", "cpu=12", 1, 12), ("", "cpu=12", 1, 12), ("alone.cpu", "cpu=12", 1, 12), ("small", "cpu=12", 1, 1)]  # fmt: skip
     for reason in ("PartitionCpuLimit", "PartitionConfig", "Resources"):

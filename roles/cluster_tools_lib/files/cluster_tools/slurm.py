@@ -337,32 +337,50 @@ def shared(kind):
     raise Failed(head.decode(errors="replace").partition(" ")[2] or f"{path}: no answer")
 
 
-# --- One partition by two names ---------------------------------------------------
-# A GPU partition CPU-only jobs may use too has a twin over the same nodes for those jobs
-# alone, whose MaxCPUsPerNode is what the GPUs' jobs leave (plugins/filter/slurm_conf.py
-# slurm_cpu_partitions, which names it by this suffix and lets no site use it). Slurm needs
-# the two; people know one, and so does every tool: parse() reads the twin as its partition.
+# --- One partition by several names -----------------------------------------------
+# A GPU partition CPU-only jobs may use too has twins over the same nodes for those jobs
+# alone, one for its nodes whose GPUs' jobs leave the same CPUs, which is its MaxCPUsPerNode
+# (plugins/filter/slurm_conf.py slurm_cpu_partitions, which names them by this suffix, a
+# number after it from the second on, and lets no site use it). Slurm needs them all; people
+# know one, and so does every tool: parse() reads a twin as its partition.
 TWIN = ".cpu"
+
+
+def twin_name(name, place):
+    """The name of partition NAME's twin at PLACE, from 1."""
+    return f"{name}{TWIN}{place if place > 1 else ''}"
+
+
+def twin_of(name):
+    """The partition NAME is a twin of by its name; None for no twin's name."""
+    own, suffix, number = (name or "").rpartition(TWIN)
+    return own if suffix and (not number or (number.isascii() and number.isdigit())) else None
 
 
 def own_partition(name):
     """The partition people know of a partition or its twin; of a comma-separated list, each once."""
-    names = (n[: -len(TWIN)] if n.endswith(TWIN) else n for n in (name or "").split(","))
+    names = (n if (own := twin_of(n)) is None else own for n in (name or "").split(","))
     return ",".join(dict.fromkeys(names))
 
 
 def _one_pool(kind, data):
     """DATA's records with each twin under its partition's name: a job's partitions, a
-    node's, and of the partitions the twin itself left out, its limit kept in its partition's
-    maximums as cpu_jobs_per_node."""
+    node's, and of the partitions the twins themselves left out, each kept in its partition's
+    maximums as one of cpu_jobs: its name, its nodes and the CPUs it lets jobs have on each."""
     records = data[QUERIES[kind][1]]
     if kind == "partitions":
         by_name = {p["name"]: p for p in records}
-        twins = [p for p in records if p["name"].endswith(TWIN) and own_partition(p["name"]) in by_name]
+        twins = [p for p in records if twin_of(p["name"]) in by_name]
         for twin in twins:
-            limit = num((twin["maximums"] or {}).get("cpus_per_node"))
-            of = by_name[own_partition(twin["name"])]
-            of["maximums"] = {**(of["maximums"] or {}), "cpu_jobs_per_node": limit}
+            of, nodes = by_name[twin_of(twin["name"])], twin["nodes"] or {}
+            limit = {
+                "partition": twin["name"],
+                "nodes": nodes.get("configured") or "",
+                "total": nodes.get("total") or 0,
+                "per_node": num((twin["maximums"] or {}).get("cpus_per_node")),
+            }
+            most = of["maximums"] or {}
+            of["maximums"] = {**most, "cpu_jobs": [*(most.get("cpu_jobs") or []), limit]}
         data["partitions"] = [p for p in records if p not in twins]
     elif kind == "nodes":
         for n in records:
@@ -371,6 +389,23 @@ def _one_pool(kind, data):
         for j in records:
             j["partition"] = own_partition(j["partition"])
     return data
+
+
+def cpu_twins(partition):
+    """The twins of PARTITION, a record of that query, that limit what jobs without GPUs hold
+    on a node (_one_pool)."""
+    return [t for t in (partition.get("maximums") or {}).get("cpu_jobs") or [] if t["per_node"] is not None]
+
+
+def cpu_jobs_limits(partitions):
+    """{node: the CPUs jobs without GPUs may hold there} of the nodes one of PARTITIONS, the
+    records of that query, limits: the least where several do."""
+    out = {}
+    for partition in partitions:
+        for twin in cpu_twins(partition):
+            for node in hostnames(twin["nodes"]):
+                out[node] = min(out.get(node, twin["per_node"]), twin["per_node"])
+    return out
 
 
 def parse(kind, text, cluster=""):
@@ -588,16 +623,22 @@ def job_waiting(job):
     return tasks, tasks * int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
 
 
-def cpus_over(job, partition):
-    """Whether JOB, one without GPUs, asks for more CPUs than PARTITION, a record of that query,
-    lets such jobs hold: a task on one node, or all of them on all its nodes. False where
-    it limits none (_one_pool)."""
-    limit = num((partition.get("maximums") or {}).get("cpu_jobs_per_node"))
-    if limit is None:
-        return False
+def twins_for(job, partition):
+    """The names of the twins of PARTITION (cpu_twins) that can hold JOB, one without GPUs: a
+    task on one node, and all of them on all its nodes."""
     cpus = int(tres_str(job.get("tres_req_str")).get("cpu") or 0)
     on_one = cpus if (num(job.get("tasks")) or 1) <= 1 else num(job.get("cpus_per_task")) or 1
-    return on_one > limit or cpus > limit * ((partition.get("nodes") or {}).get("total") or 1)
+    return [
+        t["partition"]
+        for t in cpu_twins(partition)
+        if on_one <= t["per_node"] and cpus <= t["per_node"] * (t["total"] or 1)
+    ]
+
+
+def cpus_over(job, partition):
+    """Whether JOB, one without GPUs, asks for more CPUs than PARTITION, a record of that query,
+    lets such jobs hold on any of its nodes. False where it limits none."""
+    return bool(cpu_twins(partition)) and not twins_for(job, partition)
 
 
 def over_cpu_limit(job, partitions):
@@ -780,7 +821,7 @@ def elsewhere(job, partitions, policy):
     """Where else JOB (a record), which Slurm judged its partitions can never run, may be
     offered, in turn, each a list as scontrol takes it: its own partitions and those the
     submit POLICY (site.info's submit_policy) sends such a job to, that take its QoS. A
-    CPU-only job goes to the twin of a partition that has one (_one_pool) where its limit holds
+    CPU-only job goes to the twins of a partition that has any (_one_pool) whose limit holds
     it, and last to such partitions themselves, whose nodes have more than that. PARTITIONS:
     the partitions query's records."""
     by_name = {p["name"]: p for p in partitions}
@@ -802,8 +843,8 @@ def elsewhere(job, partitions, policy):
     ]
     if tres.get("gres/gpu"):
         return [",".join(to)] if set(to) - set(own) else []
-    limited = [n for n in to if num((by_name[n].get("maximums") or {}).get("cpu_jobs_per_node")) is not None]
-    first = [n + TWIN if n in limited else n for n in to if not cpus_over(job, by_name[n])]
+    limited = [n for n in to if cpu_twins(by_name[n])]
+    first = [t for n in to for t in (twins_for(job, by_name[n]) if n in limited else [n])]
     return [",".join(t) for t in (first if limited or set(to) - set(own) else [], limited) if t]
 
 

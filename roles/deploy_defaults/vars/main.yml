@@ -274,6 +274,12 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: cluster}
+  # The Weight of each GPU node kept by its free GPUs, from the first controller: it steers
+  # where jobs go, so not where the site holds Slurm back.
+  node_fill:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_node_fill and 'slurm' not in deepops_deploy_holds }}", group: slurm-master, first: cluster}
   # A node whose operating system is gone, power-cycled through its BMC from the first
   # controller. Each node's record of its cycles stays.
   node_recovery:

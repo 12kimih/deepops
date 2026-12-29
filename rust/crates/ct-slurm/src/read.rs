@@ -20,7 +20,7 @@ use ct_sys::exits::{Failure, numbered, reason};
 use ct_sys::proc::{self, Call};
 use ct_sys::{output, signals};
 use ct_text::json::{self, Records};
-use ct_text::text::{lines, repr, strip};
+use ct_text::text::{all_digits, lines, repr, strip};
 use ct_text::{Json, number};
 use indexmap::IndexSet;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
@@ -388,23 +388,45 @@ impl<'s> Once<'s> {
 
 /// The partition people know of a partition or of its twin; of several, each once.
 ///
-/// A GPU partition CPU-only jobs may use too has a twin over the same nodes for those jobs alone,
-/// whose `MaxCPUsPerNode` is what the GPUs' jobs leave. Slurm needs the two; people know one.
+/// A GPU partition CPU-only jobs may use too has twins over the same nodes for those jobs alone,
+/// one for its nodes whose GPUs' jobs leave the same CPUs, which is its `MaxCPUsPerNode`. Slurm
+/// needs them all; people know one.
 pub fn own_partition(names: &str) -> String {
-    let own = names.split(',').map(own_name);
+    let own = names.split(',').map(|name| twin_of(name).unwrap_or(name));
     own.collect::<IndexSet<_>>()
         .into_iter()
         .collect::<Vec<_>>()
         .join(",")
 }
 
-fn own_name(name: &str) -> &str {
-    name.strip_suffix(TWIN).unwrap_or(name)
+/// The partition this is a twin of by its name: [`TWIN`] after it, and a number from the second on.
+fn twin_of(name: &str) -> Option<&str> {
+    let (own, number) = name.rsplit_once(TWIN)?;
+    (number.is_empty() || all_digits(number)).then_some(own)
+}
+
+/// What a twin lets jobs without GPUs hold, as its partition's `cpu_jobs` keep it.
+fn cpu_jobs_of(twin: &Json) -> Json {
+    let total = twin.dig(&["nodes", "total"]);
+    let total = if total.truthy() {
+        total.clone()
+    } else {
+        0.into()
+    };
+    json::object([
+        ("partition", twin.get("name").clone()),
+        ("nodes", twin.dig(&["nodes", "configured"]).text().into()),
+        ("total", total),
+        (
+            "per_node",
+            num(twin.dig(&["maximums", "cpus_per_node"])).into(),
+        ),
+    ])
 }
 
 /// Puts each twin's records under its partition's name: a job's partitions and a node's. Of the
-/// partitions the twin itself is left out, its limit kept in its partition's maximums as
-/// `cpu_jobs_per_node`.
+/// partitions the twins themselves are left out, each kept in its partition's maximums as one of
+/// `cpu_jobs`.
 fn one_pool(kind: Kind, records: &mut Vec<Json>) {
     match kind {
         Kind::Partitions => {
@@ -416,14 +438,11 @@ fn one_pool(kind: Kind, records: &mut Vec<Json>) {
                 .iter()
                 .enumerate()
                 .filter_map(|(place, twin)| {
-                    let own = twin.get("name").text().strip_suffix(TWIN)?;
-                    Some((place, named(own)?))
+                    Some((place, named(twin_of(twin.get("name").text())?)?))
                 })
                 .collect();
             for &(place, own) in &twins {
-                let limit = records
-                    .get(place)
-                    .map(|twin| num(twin.dig(&["maximums", "cpus_per_node"])));
+                let limit = records.get(place).map(cpu_jobs_of);
                 let maximums = records.get_mut(own).and_then(|own| match own {
                     Json::Map(own) => own.get_mut("maximums"),
                     _ => None,
@@ -432,9 +451,9 @@ fn one_pool(kind: Kind, records: &mut Vec<Json>) {
                     if !matches!(maximums, Json::Map(_)) {
                         *maximums = json::object([]);
                     }
-                    if let Json::Map(maximums) = maximums {
-                        maximums.insert("cpu_jobs_per_node", limit.into());
-                    }
+                    let mut limits = maximums.get("cpu_jobs").items().to_vec();
+                    limits.push(limit);
+                    put(maximums, "cpu_jobs", Json::List(limits));
                 }
             }
             let mut place = 0..;
@@ -608,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_twin_stands_under_its_partitions_name() {
-        assert_eq!(own_partition("a,a.cpu,b.cpu,a.cpux"), "a,b,a.cpux");
+        assert_eq!(own_partition("a,a.cpu,b.cpu2,a.cpu12,a.cpux"), "a,b,a.cpux");
         assert_eq!(own_partition(""), "");
     }
 

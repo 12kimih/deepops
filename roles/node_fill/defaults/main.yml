@@ -1,0 +1,16 @@
+---
+# node_fill -- the fullest GPU node first, from the first controller (cluster_tools.node_fill,
+# which says why Slurm does not by itself): a timer keeps each node's Weight at slurm.conf's,
+# spread, plus its free GPUs, so jobs fill a node that is in use before they open another and
+# whole nodes stay free for larger ones. The Weight a site gives (slurm_node_policy,
+# slurm_node_conf) still orders the kinds of nodes.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+node_fill_state: present
+
+# How long after one look the next one starts (systemd time span). Jobs that start between
+# two go by the last one's order.
+node_fill_interval: 15s
+
+node_fill_command: /usr/local/sbin/node-fill

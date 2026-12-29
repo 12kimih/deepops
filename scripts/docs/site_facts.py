@@ -1523,15 +1523,15 @@ def cpu_jobs_on_gpu_nodes(config):
         records = _slurm_conf.slurm_restricted_cores(records, parts, layers, conf, **share)
         twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, conf, policy=policy)
         cores = _slurm_conf.slurm_partition_cores(
-            records, [*parts, *twins.values()], layers, core_cpus=threads
+            records, [*parts, *(t for own in twins.values() for t in own)], layers, core_cpus=threads
         )
         for name in {str(p["PartitionName"]) for p in parts} & _named(policy["gpu_partitions"]):
-            twin = twins.get(name)
-            found = cores.get(str(twin["PartitionName"]) if twin else name)
-            if found is None and policy["gpu_jobs_use_defaults"]:
-                return None
-            if found and (twin or found["restricted"]):
-                out.add(found["cpu_job_cpus"])
+            its = twins.get(name)
+            for found in [cores.get(str(t["PartitionName"])) for t in its] if its else [cores.get(name)]:
+                if found is None and policy["gpu_jobs_use_defaults"]:
+                    return None
+                if found and (its or found["restricted"]):
+                    out.add(found["cpu_job_cpus"])
     return sorted(out)
 
 

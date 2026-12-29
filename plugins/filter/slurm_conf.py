@@ -103,7 +103,7 @@ _accounting_spec = _module_util("slurm_accounting_spec")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools import pools  # noqa: E402
-from cluster_tools.slurm import TWIN, expand_ranges, hostnames  # noqa: E402
+from cluster_tools.slurm import TWIN, expand_ranges, hostnames, twin_name, twin_of  # noqa: E402
 
 try:
     from ansible.errors import AnsibleFilterError as Error
@@ -771,15 +771,17 @@ def slurm_restricted_cores(records, partitions, layers=(), cluster=None, *, cpu_
 
 
 def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy, gpu_first=False):
-    """{partition: its twin's settings}: for each GPU partition CPU-only jobs may use too (of
+    """{partition: its twins' settings}: for each GPU partition CPU-only jobs may use too (of
     gpu_partitions of POLICY, slurm_submit_policy, where it has gpu_nodes_shared: sent there
-    by cpu_partitions or naming it), a second one over the same nodes for those jobs alone,
-    whose MaxCPUsPerNode is what a node's GPUs leave once every one of them is held: its
-    cores less the system's and DefCpuPerGPU for each GPU, the least of its nodes. So a CPU job never holds a core a GPU's job needs, and gets
-    every other. Its other settings are the partition's own (its billing weights, times, QoS),
-    but what is a GPU's or the default's. Its name, the partition's with cluster_tools.slurm's
-    TWIN after it, is for Slurm alone: every tool reads it as the partition's. GPU_FIRST
-    (slurm_gpu_jobs_first): it stands one PriorityTier below, so no CPU job that waits holds
+    by cpu_partitions or naming it), others over the same nodes for those jobs alone, whose
+    MaxCPUsPerNode is what a node's GPUs leave once every one of them is held: its cores less
+    the system's and DefCpuPerGPU for each GPU. Slurm has that limit for a partition, not for a
+    node, so the nodes that leave the same share a twin and each other kind has its own: a CPU
+    job never holds a core a GPU's job needs, and gets every other, on every node. The other
+    settings are the partition's own (its billing weights, times, QoS), but what is a GPU's or
+    the default's. The names (cluster_tools.slurm twin_name, the twin that leaves the least
+    first) are for Slurm alone: every tool reads them as the partition's. GPU_FIRST
+    (slurm_gpu_jobs_first): they stand one PriorityTier below, so no CPU job that waits holds
     back a GPU job.
 
     RestrictedCoresPerGPU names the cores instead of counting them, and lost some: a GPU job
@@ -809,9 +811,9 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
     for partition in partitions or []:
         own = slurm_settings([*layers, partition], "slurm.conf", "partition")
         name = str(own["PartitionName"])
-        if name.endswith(TWIN):
+        if twin_of(name) is not None:
             raise Error(
-                f"slurm.conf: partition {name}: names ending in {TWIN} are the CPU jobs' twins'; rename it"
+                f"slurm.conf: partition {name}: names ending in {TWIN}, or it and a number, are the CPU jobs' twins'; rename it"
             )
         per_gpu = own.get("DefCPUPerGPU", (cluster or {}).get("DefCPUPerGPU"))
         if name not in gpu or per_gpu in (None, ""):
@@ -838,15 +840,38 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
             raise Error(
                 f"slurm.conf: partition {name}: PriorityTier 0 leaves none below it (slurm_gpu_jobs_first)"
             )
-        gone = {"partitionname", "default", "defcpupergpu", "defmempergpu"}
-        out[name] = {
-            **{k: v for k, v in partition.items() if str(k).lower() not in gone},
-            "PartitionName": name + TWIN,
-            "DefCpuPerGPU": None,  # a shared layer's too
-            "DefMemPerGPU": None,
-            **({"PriorityTier": tier - 1} if gpu_first else {}),
-            "MaxCPUsPerNode": min(c * int(members[n].get("threadspercore") or 1) for n, c in left.items()),
-        }
+        gone = {"partitionname", "nodes", "default", "defcpupergpu", "defmempergpu"}
+        alike = {}
+        for node, cores in left.items():
+            alike.setdefault(cores * int(members[node].get("threadspercore") or 1), []).append(node)
+        out[name] = [
+            {
+                **{k: v for k, v in partition.items() if str(k).lower() not in gone},
+                "PartitionName": twin_name(name, place),
+                "Nodes": own["Nodes"] if len(alike) == 1 else ",".join(on),
+                "DefCpuPerGPU": None,  # a shared layer's too
+                "DefMemPerGPU": None,
+                **({"PriorityTier": tier - 1} if gpu_first else {}),
+                "MaxCPUsPerNode": cpus,
+            }
+            for place, (cpus, on) in enumerate(sorted(alike.items()), 1)
+        ]
+    return out
+
+
+def slurm_partition_weights(records, partitions, layers=()):
+    """{partition: the least Weight of its nodes} (slurm.conf(5): 1 where unset): the order in
+    which a job offered to several of PARTITIONS tries them, so that one number a node says
+    which fills first, inside a partition, where Slurm goes by it, and among them, where it
+    goes by the job's list. RECORDS: slurm_node_records."""
+    weights = {
+        str(r["NodeName"]): int({k.lower(): v for k, v in r.items()}.get("weight") or 1) for r in records
+    }
+    out = {}
+    for partition in partitions or []:
+        own = slurm_settings([*layers, partition], "slurm.conf", "partition")
+        members = [weights[n] for n in _partition_members(own, list(weights)) if n in weights]
+        out[str(own["PartitionName"])] = min(members, default=1)
     return out
 
 
@@ -1970,6 +1995,7 @@ class FilterModule:
             "slurm_whole_cores": slurm_whole_cores,
             "slurm_partition_cores": slurm_partition_cores,
             "slurm_cpu_partitions": slurm_cpu_partitions,
+            "slurm_partition_weights": slurm_partition_weights,
             "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,

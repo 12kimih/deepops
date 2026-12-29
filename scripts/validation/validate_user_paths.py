@@ -3045,20 +3045,17 @@ def read_cluster(ctx):
     where one limits them."""
     try:
         nodes, ctx.jobs = slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
-        limits = {
-            p["name"]: p["maximums"].get("cpu_jobs_per_node") for p in slurm.load("partitions")["partitions"]
-        }
+        limits = slurm.cpu_jobs_limits(slurm.load("partitions")["partitions"])
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
     for n in nodes:
-        most = [limits[p] for p in n.get("partitions") or () if limits.get(p) is not None]
-        if most:
+        if n["name"] in limits:
             held = sum(
                 slurm.job_node_cpus(j).get(n["name"], 0)
                 for j in running_on(ctx.jobs, n["name"])
                 if not slurm.tres_str(j["tres_alloc_str"]).get("gres/gpu")
             )
-            n["cpu_jobs_room"] = min(most) - held
+            n["cpu_jobs_room"] = limits[n["name"]] - held
     return nodes, ctx.jobs
 
 

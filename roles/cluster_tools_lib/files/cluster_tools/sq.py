@@ -576,13 +576,10 @@ def build(
         for host, cpus in on.items():
             if host in by_name:
                 by_name[host]["cpu_only_used"] += cpus
-    # Where a partition limits what its CPU-only jobs hold on a node (its twin's
-    # MaxCPUsPerNode, slurm._one_pool), that is their room there.
-    for p in parts_data["partitions"]:
-        limit = (p.get("maximums") or {}).get("cpu_jobs_per_node")
-        for n in nodes if limit is not None else ():
-            if p["name"] in n["partitions"]:
-                n["cpu_room"] = min(n["cpu_room"], limit)
+    # Where a partition limits what CPU-only jobs hold on a node, that is their room there.
+    for host, limit in slurm.cpu_jobs_limits(parts_data["partitions"]).items():
+        if host in by_name:
+            by_name[host]["cpu_room"] = min(by_name[host]["cpu_room"], limit)
 
     # Partitions: slurm.conf order, then any seen only on a node. One hidden (Hidden=YES)
     # or closed to the reader's groups (AllowGroups) is read for its jobs, which hold

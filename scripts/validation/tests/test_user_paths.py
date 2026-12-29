@@ -652,14 +652,16 @@ class NodeChoice(unittest.TestCase):
         replies = {
             "nodes": {"nodes": [dict(n) for n in NODES]},
             "jobs_detail": {"jobs": [mine, gpus]},
-            "partitions": {"partitions": [{"name": part, "maximums": {"cpu_jobs_per_node": 10}}, {"name": "x", "maximums": {}}]},
+            "partitions": {"partitions": [{"name": part, "maximums": {"cpu_jobs": [
+                {"partition": "a", "nodes": "node4", "total": 1, "per_node": 10},
+                {"partition": "b", "nodes": "elsewhere", "total": 1, "per_node": 2}]}}, {"name": "x", "maximums": {}}]},
         }  # fmt: skip
         with mock.patch.object(vup.slurm, "load", side_effect=lambda kind: replies[kind]):
             nodes, _ = vup.read_cluster(mock.Mock())
         node4 = next(n for n in nodes if n["name"] == "node4")
         self.assertEqual(node4["cpu_jobs_room"], 6)
         self.assertEqual(vup.node_free(node4, [])[0], 6)
-        self.assertFalse([n["name"] for n in nodes if "cpu_jobs_room" in n and part not in n["partitions"]])
+        self.assertEqual([n["name"] for n in nodes if "cpu_jobs_room" in n], ["node4"])
 
     def test_without_may_preempt_a_full_type_is_skipped(self):
         with self.assertRaisesRegex(vup.Skip, "no node with idle resources"):

@@ -289,7 +289,8 @@ class TieredClusterTests(unittest.TestCase):
         blank = dict.fromkeys(sq_tool.slurm.FIELDS["partitions"], {})
         up = {"state": ["UP"]}
         raw = {"partitions": [{**blank, "name": "cpu", "partition": up}, {**blank, "name": "gpu", "partition": up},
-                              {**blank, "name": "gpu.cpu", "partition": up, "maximums": {"cpus_per_node": _v(10)}}]}  # fmt: skip
+                              {**blank, "name": "gpu.cpu", "partition": up, "nodes": {"configured": "g[1-2]"},
+                               "maximums": {"cpus_per_node": _v(10)}}]}  # fmt: skip
         parts = sq_tool.slurm.parse("partitions", json.dumps(raw))
         node = _node("g1", ["gpu", "gpu.cpu"], 32, gpus=4, alloc=4 + 12, gpu_used=2)
         node["partitions"] = [sq_tool.slurm.own_partition(p) for p in node["partitions"]][:1]

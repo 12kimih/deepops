@@ -1,5 +1,5 @@
-"""A GPU partition CPU-only jobs may use too gets a twin for them, whose MaxCPUsPerNode is
-what the GPUs' jobs leave (plugins/filter/slurm_conf.py slurm_cpu_partitions): from a site's
+"""A GPU partition CPU-only jobs may use too gets twins for them, whose MaxCPUsPerNode is
+what the GPUs' jobs leave of a node (plugins/filter/slurm_conf.py slurm_cpu_partitions): from a site's
 settings, which say only how many cores a GPU brings, through slurm.conf and the submit
 policy to the partition a job goes to, and back to the one name people see.
 
@@ -107,18 +107,25 @@ class TheTwin(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "PriorityTier 0 leaves none"):
             order(partition={"PriorityTier": 0})
 
-    def test_the_least_of_a_partitions_nodes(self):
+    def test_every_node_gives_exactly_what_its_own_gpus_leave(self):
+        """2026-12-29: one twin with the least of its nodes held a node of one GPU, with 82
+        cores to spare, to the 12 of the nodes of eight it shared a partition with."""
         variables = server(threads=1, cores=96, per_gpu=10)
-        small = {**variables["hostvars"]["s1"]["slurm_node_conf"], "CPUs": 88, "CoresPerSocket": 44}
+        full = variables["hostvars"]["s1"]["slurm_node_conf"]
+        nodes = {"s1": full, "s2": {**full, "CPUs": 88, "CoresPerSocket": 44}, "s3": full, "s4": {**full, "Gres": "gpu:a40:1"}}  # fmt: skip
         records = sc.slurm_node_records(
-            {**variables["hostvars"], "s2": {"slurm_node_conf": small}}, ["s1", "s2"], complete=False
+            {n: {"slurm_node_conf": r} for n, r in nodes.items()}, list(nodes), complete=False
         )
-        policy = render("{{ slurm_submit_policy }}", variables)
-        part = {"PartitionName": "shared", "Nodes": "s[1-2]", "DefCpuPerGPU": 10}
-        policy = {**policy, "cpu_partitions": "shared", "gpu_partitions": {"a40": "shared"}}
-        self.assertEqual(
-            sc.slurm_cpu_partitions(records, [part], policy=policy)["shared"]["MaxCPUsPerNode"], 4
-        )
+        policy = {**render("{{ slurm_submit_policy }}", variables), "cpu_partitions": "shared", "gpu_partitions": {"a40": "shared"}}  # fmt: skip
+        part = {"PartitionName": "shared", "Nodes": "s[1-4]", "DefCpuPerGPU": 10}
+        got = sc.slurm_cpu_partitions(records, [part], policy=policy)["shared"]
+        self.assertEqual([(t["PartitionName"], t["Nodes"], t["MaxCPUsPerNode"]) for t in got],
+                         [("shared.cpu", "s2", 4), ("shared.cpu2", "s1,s3", 12), ("shared.cpu3", "s4", 82)])  # fmt: skip
+
+    def test_a_partition_comes_as_early_as_its_first_node(self):
+        records = [{"NodeName": "s1", "Weight": 30}, {"NodeName": "s2", "Weight": 10}, {"NodeName": "s3"}]
+        parts = [{"PartitionName": "a", "Nodes": "s[1-2]"}, {"PartitionName": "b", "Nodes": "s1"}, {"PartitionName": "c", "Nodes": "s3"}]  # fmt: skip
+        self.assertEqual(sc.slurm_partition_weights(records, parts), {"a": 10, "b": 30, "c": 1})
 
     def test_a_site_that_says_otherwise_has_none(self):
         for what in (
@@ -137,6 +144,7 @@ class TheTwin(unittest.TestCase):
             ({"cores": 28, "per_gpu": 3}, "leaves no core for the CPU jobs"),
             ({"cores": 28, "per_gpu": 4}, "asks for 8 more cores than it has beside the system's"),
             ({"partition": {"PartitionName": "x.cpu"}}, "rename it"),
+            ({"partition": {"PartitionName": "x.cpu2"}}, "rename it"),
         ):
             with self.subTest(what=what), self.assertRaisesRegex(Exception, why):
                 partitions(server(**what))
@@ -221,11 +229,58 @@ class TheirWay(unittest.TestCase):
                 self.assertEqual(got["rc"] == 0, goes == "batch", "its limit with it")
 
 
+@unittest.skipUnless(share.LUA, "no Lua here (scripts/check.sh asks for it)")
+class SeveralTwins(unittest.TestCase):
+    """Two partitions of one GPU type, "batch" of nodes that leave 12 CPUs and one that leaves
+    82, and "far": the lists of a job, in the order of the nodes' Weight."""
+
+    def submit(self, desc, weights=None, part_list=("batch.cpu", "batch.cpu2", "far.cpu")):
+        cores = lambda one, total: {"cpu_job_cpus": one, "cpu_jobs_cpus": total, "restricted": False, "core_cpus": 1, "cpu_memory": 100}  # noqa: E731  # fmt: skip
+        variables = {
+            **server(threads=1, policy={"cpu_partitions": "far,batch", "gpu_partitions": {"a40": ["far", "batch"]}}),
+            "_slurm_cpu_twins": {"batch": ["batch.cpu", "batch.cpu2"], "far": ["far.cpu"]},
+            "_slurm_partition_weights": weights or {},
+            "_slurm_partition_cores": {"batch": cores(92, 276), "far": cores(92, 184), "batch.cpu": cores(12, 24),
+                                       "batch.cpu2": cores(82, 82), "far.cpu": cores(28, 56)},
+        }  # fmt: skip
+        known = "".join(f'parts["{name}"] = {{state_up = 3}}\n' for name in part_list)
+        driver = share.DRIVER.replace("local rc = slurm_job_submit(", known + "local rc = slurm_job_submit(")
+        with mock.patch.object(share, "DRIVER", driver):
+            got = share.Share.submit(self, variables, desc, True)
+        return got["partition"] if got["rc"] == 0 else None
+
+    WEIGHTS = {"batch": 10, "batch.cpu2": 10, "far": 20, "far.cpu": 20, "batch.cpu": 40}
+
+    def test_a_cpu_job_is_offered_every_twin_that_holds_it(self):
+        for desc, goes in (
+            ({"cpus_per_task": 4}, "far.cpu,batch.cpu,batch.cpu2"),
+            ({"cpus_per_task": 28}, "far.cpu,batch.cpu2"),
+            ({"cpus_per_task": 82}, "batch.cpu2"),
+            ({"cpus_per_task": 83}, None),
+            ({"num_tasks": 40}, "far.cpu,batch.cpu2"),
+            ({"num_tasks": 3, "cpus_per_task": 28}, None),  # 84 CPUs, which no twin has together
+            ({"num_tasks": 2, "cpus_per_task": 28, "partition": "batch"}, "batch.cpu2"),
+        ):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.submit(desc), goes)
+        self.assertEqual(
+            self.submit({"cpus_per_task": 4}, part_list=("batch.cpu2", "far.cpu")), "far.cpu,batch.cpu2"
+        )
+
+    def test_the_lowest_weight_comes_first_whatever_the_partition(self):
+        gpu = {"tres_per_node": "gres/gpu:a40:1"}
+        self.assertEqual(self.submit({"cpus_per_task": 4}, self.WEIGHTS), "batch.cpu2,far.cpu,batch.cpu")
+        self.assertEqual(self.submit(gpu, self.WEIGHTS), "batch,far")
+        self.assertEqual(self.submit(gpu), "far,batch", "one weight: as the policy lists them")
+
+
 class OneName(unittest.TestCase):
     PARTS = [
         {"name": "shared", "partition": {}, "nodes": {}, "qos": {}, "maximums": {"cpus_per_node": {"set": False}}},
-        {"name": "shared.cpu", "partition": {}, "nodes": {}, "qos": {},
+        {"name": "shared.cpu", "partition": {}, "nodes": {"configured": "s[1-2]", "total": 2}, "qos": {},
          "maximums": {"cpus_per_node": {"set": True, "infinite": False, "number": 12}}},
+        {"name": "shared.cpu2", "partition": {}, "nodes": {"configured": "s3", "total": 1}, "qos": {},
+         "maximums": {"cpus_per_node": {"set": True, "infinite": False, "number": 82}}},
         {"name": "lone.cpu", "partition": {}, "nodes": {}, "qos": {}, "maximums": {}},
     ]  # fmt: skip
 
@@ -237,10 +292,13 @@ class OneName(unittest.TestCase):
     def test_every_tool_reads_the_twin_as_its_partition(self):
         parts = self.parsed("partitions", self.PARTS)
         self.assertEqual([p["name"] for p in parts], ["shared", "lone.cpu"])
-        self.assertEqual(parts[0]["maximums"]["cpu_jobs_per_node"], 12)
+        self.assertEqual(slurm.cpu_jobs_limits(parts), {"s1": 12, "s2": 12, "s3": 82})
+        self.assertEqual([t["partition"] for t in slurm.cpu_twins(parts[0])], ["shared.cpu", "shared.cpu2"])
         for kind in ("jobs", "jobs_detail", "accounting", "usage"):
             for name, own in (
                 ("shared.cpu", "shared"),
+                ("shared.cpu2,shared.cpu12", "shared"),
+                ("shared.cpux", "shared.cpux"),
                 ("a,shared,shared.cpu", "a,shared"),
                 ("cpu", "cpu"),
                 ("", ""),
@@ -251,7 +309,7 @@ class OneName(unittest.TestCase):
 
     def test_the_messages_of_the_policy_never_name_it(self):
         text = render(share.TEMPLATE, server())
-        self.assertIn('{ ["batch"] = "batch.cpu" }', text)
+        self.assertIn('["batch"] = { "batch.cpu" }', text)
         said = re.findall(r"log_user\((.*?)\)\n", text, re.S)
         self.assertGreater(len(said), 30)
         self.assertFalse([s for s in said if "TWIN" in s])

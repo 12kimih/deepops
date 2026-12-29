@@ -221,7 +221,7 @@ class PolicyPartitions(unittest.TestCase):
     def test_a_qos_that_plans_nothing_ahead_is_for_nodes_that_keep_their_gpus_cores(self):
         kept = {"restricted": True}
         more = {
-            "_slurm_cpu_twins": {"h100-long": "h100-long.cpu"},
+            "_slurm_cpu_twins": {"h100-long": ["h100-long.cpu"]},
             "_slurm_partition_cores": {"a100": kept, "h100": kept, "h100-long": {"restricted": False}},
             "slurm_accounting_file": "x.yml",
             "slurm_accounting_declared": {"qos": {"side": {"flags": ["NoReserve"]}, "low": {}}},

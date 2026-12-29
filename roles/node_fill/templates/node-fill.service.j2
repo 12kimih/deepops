@@ -1,0 +1,21 @@
+# Managed by roles/node_fill.
+[Unit]
+Description=Fill the fullest GPU node first
+After=slurmctld.service
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ node_fill_command }}
+TimeoutStartSec=60
+# Slurm's own account, which may set a node's Weight, and nothing else of the host.
+User={{ slurm_username }}
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# Every few seconds: systemd's own start and finish lines are left out of the journal.
+SyslogLevel=notice
+LogLevelMax=notice
