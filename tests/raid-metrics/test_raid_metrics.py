@@ -46,10 +46,15 @@ class Collect(unittest.TestCase):
     def test_whether_the_drives_own_caches_hold_writes(self):
         """A write-through array whose drives cached writes lost some at a power cut and its
         filesystem came back damaged (2026-12-29), with nothing to say so before."""
-        for policy, value in (("Enabled", 1), ("Disabled", 0), ("Disk's Default", None)):
+        for policy, media, value in (
+            ("Enabled", "SSD", 1), ("Disabled", "HDD", 0),
+            ("Disk's Default", "HDD", 1), ("Disk's Default", "SSD", None),
+        ):  # fmt: skip
             answers = json.loads(json.dumps(ANSWERS))
             data = answers["/c0/vall show all"]["Controllers"][0]["Response Data"]
             data["VD239 Properties"]["Disk Cache Policy"] = policy
+            for pd in answers["/call show all"]["Controllers"][0]["Response Data"]["PD LIST"]:
+                pd["Med"] = media
             v = rm.collect(self.storcli(answers), now=1)
             self.assertEqual(
                 v.get(prom.key("raid_vd_drives_cache_writes", controller="0", vd="239")), value, policy
