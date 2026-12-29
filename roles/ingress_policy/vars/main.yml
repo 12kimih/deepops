@@ -13,12 +13,17 @@ _ingress_policy_tcp_open: "{{ ingress_policy_tcp_ports + ([sshd_door_port | int]
 # node image has none, and its chroot would show the build server's.
 _ingress_policy_lockout_check: "{{ ingress_policy_lockout_check | bool and not deepops_image_build | bool }}"
 
-# The prefixes of this host's own interfaces, from its facts read in this run (MAC
-# binding reads every host's, tasks/mac_check.yml; else those the run gathered): MAC
-# binding binds only the cluster addresses inside them. A host behind a router arrives
-# with the router's MAC, so binding its address would drop it (plugins/filter/networks.py).
-_ingress_policy_on_link: >-
-  {{ (peer_read_output | default({}))[inventory_hostname] | default(ansible_facts | default({})) | host_networks }}
+# The facts of the hosts these rules are for: this host's, read in this run (MAC binding reads
+# every host's, tasks/mac_check.yml; else those the run gathered). A node image's are the
+# nodes' that boot it: its own facts show the interfaces of the server it is built on.
+_ingress_policy_hosts_facts: >-
+  {{ (deepops_image_nodes | list if deepops_image_build | bool else [inventory_hostname])
+     | select('in', peer_read_output | default({})) | map('extract', peer_read_output | default({})) | list
+     | default([ansible_facts | default({})], true) }}
+# The prefixes of their interfaces: MAC binding binds only the cluster addresses inside them.
+# A host behind a router arrives with the router's MAC, so binding its address would drop it
+# (plugins/filter/networks.py).
+_ingress_policy_on_link: "{{ _ingress_policy_hosts_facts | map('host_networks') | sum(start=[]) | unique | list }}"
 # The address-MAC pairs this host binds (ingress_policy_mac_binding).
 _ingress_policy_bound: "{{ hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks, _ingress_policy_on_link) }}"
 # This host's bridges: a container that asks for a published port by the host's address comes
@@ -40,9 +45,7 @@ _ingress_policy_people_slice: user.slice
 # the default it was created with, so each PCI interface is named (udev applies its keys
 # again when it appears, systemd's 99-systemd.rules); later ones (bridges, VLANs, bonds)
 # take conf/default. `_reset` is what the kernel starts with.
-_ingress_policy_interfaces: >-
-  {{ (ansible_facts | default({})).interfaces | default([]) | reject('search', '[./]') | select('in', ansible_facts)
-     | map('extract', ansible_facts) | selectattr('pciid', 'defined') | map(attribute='device') | sort }}
+_ingress_policy_interfaces: "{{ _ingress_policy_hosts_facts | map('pci_interfaces') | sum(start=[]) | unique | sort }}"
 _ingress_policy_redirect_keys: >-
   {{ _ingress_policy_interfaces | map('regex_replace', '^', 'net.ipv4.conf.')
      | map('regex_replace', '$', '.send_redirects') | list }}

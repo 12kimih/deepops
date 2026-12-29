@@ -69,7 +69,7 @@ MAC_PLAY = f"""
 - hosts: all
   gather_facts: false
   module_defaults: {{ansible.builtin.setup: &own {{fact_path: /nonexistent}}, read_facts: *own}}  # not this host's own
-  roles: [network_defaults]
+  roles: [network_defaults, deepops_paths]
   vars_files: [{ROOT}/roles/ingress_policy/vars/main.yml]
   tasks:
     - ansible.builtin.include_tasks: {ROOT}/roles/ingress_policy/tasks/read_hosts.yml

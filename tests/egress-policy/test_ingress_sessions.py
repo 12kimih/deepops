@@ -5,6 +5,7 @@ controller arrives over loopback and proves nothing), and the refusal of a host 
 opens only some of sshd's ports. Act, converged and refuse cases."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,47 @@ def tasks(names):
     present = yaml.safe_load((ROOT / "roles/ingress_policy/tasks/present.yml").read_text())
     found = {t["name"]: t for t in present if t.get("name") in names}
     return [found[name] for name in names]
+
+
+class WhoseLinks(unittest.TestCase):
+    def test_an_image_takes_the_links_of_its_nodes_not_the_build_servers(self):
+        """The rules of a login image followed the interfaces of the server it was built on, and
+        its build stopped when that server's network facts were missing once (2026-12-29)."""
+
+        def facts(card, address):
+            return {"interfaces": ["lo", card, f"{card}.7"], "lo": {"device": "lo"},
+                    card: {"device": card, "pciid": "0000:01:00.0",
+                           "ipv4": {"address": address, "netmask": "255.255.255.0"}}}  # fmt: skip
+
+        read = {
+            "n1": facts("eno1", "10.0.1.1"),
+            "n2": facts("eno1", "10.0.1.2"),
+            "other": facts("ens9", "10.0.9.1"),
+        }
+        image = {"deepops_image_build": True, "deepops_image_nodes": {"n1": {}, "n2": {}}}
+        cases = {
+            "an image": ({**image, "peer_read_output": read}, ["10.0.1.0/24"], ["eno1"]),
+            "one of its nodes down": ({**image, "peer_read_output": {"n2": read["n2"]}}, ["10.0.1.0/24"], ["eno1"]),
+            "an image whose nodes none read": (image, ["10.0.5.0/24"], ["build0"]),
+            "a host": ({"deepops_image_build": False, "peer_read_output": {**read, "localhost": read["other"]}},
+                       ["10.0.9.0/24"], ["ens9"]),
+            "a host that read no other": ({"deepops_image_build": False}, ["10.0.5.0/24"], ["build0"]),
+        }  # fmt: skip
+        shown = "{{ {'links': _ingress_policy_on_link, 'cards': _ingress_policy_interfaces} | to_json }}"
+        tasks_ = [{"ansible.builtin.set_fact": {**facts("build0", "10.0.5.1"), "cacheable": True}}]
+        for name, (given, _, _) in cases.items():
+            tasks_.append({"ansible.builtin.debug": {"msg": f"SAID {name}= {shown}"}, "vars": given})
+        play = [{"hosts": "localhost", "connection": "local", "gather_facts": False, "tasks": tasks_,
+                 "vars_files": [str(ROOT / "roles/ingress_policy/vars/main.yml")]}]  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "play.yml").write_text(yaml.safe_dump(play))
+            done = subprocess.run(["ansible-playbook", "-i", "localhost,", str(Path(tmp, "play.yml"))], cwd=ROOT,
+                                  capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+                                  env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="json"))  # fmt: skip
+        said = dict(re.findall(r"SAID ([^=]*)= (\{.*?\})\"", done.stdout.replace('\\"', "'")))
+        for name, (_, links, cards) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(json.loads(said[name].replace("'", '"')), {"links": links, "cards": cards})
 
 
 class Guards(unittest.TestCase):

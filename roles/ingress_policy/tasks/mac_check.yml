@@ -26,7 +26,9 @@
     that: _ingress_policy_on_link | length > 0
     fail_msg: >-
       ingress_policy_mac_binding binds the addresses on {{ inventory_hostname }}'s own
-      links, and its facts show no interface with an address: gather its network facts.
+      links (an image's: its nodes'), and the facts show no interface with an address, of
+      {{ _ingress_policy_hosts_facts | map(attribute='interfaces', default=[]) | sum(start=[]) | unique | join(', ')
+         | default('none at all', true) }}: gather the network facts.
     quiet: true
 
 - name: Say which bindings were not checked

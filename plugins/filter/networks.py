@@ -260,6 +260,15 @@ def host_networks(facts):
     return [str(net) for net in sorted(found, key=lambda net: (net.version, net))]
 
 
+def pci_interfaces(facts):
+    """The network cards in FACTS (a host's own ansible_facts), by name, sorted: the interfaces on
+    the PCI bus, no VLAN, bridge or alias."""
+    facts = facts if hasattr(facts, "get") else {}
+    names = [str(name) for name in facts.get("interfaces") or [] if not re.search(r"[./]", str(name))]
+    cards = [facts.get(name) or facts.get(name.replace("-", "_")) or {} for name in names]
+    return sorted(card["device"] for card in cards if "pciid" in card and card.get("device"))
+
+
 PUBLISHED = re.compile(r"(\S+):(\d+)(?:-(\d+))?->\S+/(tcp|udp)")
 
 
@@ -423,6 +432,7 @@ class FilterModule:
             "host_bridges": host_bridges,
             "published_ports_closed": published_ports_closed,
             "host_networks": host_networks,
+            "pci_interfaces": pci_interfaces,
             "cluster_mac_problems": cluster_mac_problems,
             "ip_in_networks": ip_in_networks,
             "addresses_in_networks": addresses_in_networks,
