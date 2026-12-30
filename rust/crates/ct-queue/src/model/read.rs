@@ -8,7 +8,7 @@ use ct_slurm::Reply;
 use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks, waiting_cpus};
-use ct_slurm::order::{Held, JobPlace, SiteOrder, qos_tier, qos_tiers, waiting};
+use ct_slurm::order::{JobPlace, Listed, SiteOrder, qos_tier, qos_tiers};
 use ct_slurm::placing::cpu_twins;
 use ct_slurm::read::num;
 use ct_slurm::sizes::memory_mib;
@@ -382,16 +382,13 @@ fn read_gpus(nodes: &[Node], jobs: &[Job], me: &str, live: Option<&Gpus>) -> Vec
 /// every list has a pool's jobs.
 fn place(jobs: &mut [Job], pools: &Pools, order: &SiteOrder) {
     jobs.sort_by_cached_key(|job| -> JobPlace<usize> {
-        let pool = pools.place(&job.partitions);
-        if job.hosts.is_empty() {
-            return waiting(pool, job.priority, job.id);
-        }
-        let held = Held {
+        let listed = Listed {
             hosts: &job.hosts,
-            gpus: &job.held_gpus,
             qos: &job.qos,
+            user: &job.user,
+            id: &job.id.to_string(),
         };
-        order.job(pool, held, &job.id.to_string())
+        order.job(pools.place(&job.partitions), listed)
     });
 }
 

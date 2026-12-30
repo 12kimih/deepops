@@ -209,9 +209,6 @@ slurm_accounting_file: ""
 # nodes. The QoS go by priority alone, the lowest first, those of one priority as
 # slurm_accounting_file lists them.
 slurm_pool_order: gpus
-# How the jobs on one node stand: qos, by their QoS' priority, the lowest first; or gpus, by
-# the first of the GPUs each holds there, then by its QoS.
-slurm_job_order: qos
 # The cluster's GPU types in that order, as its nodes' settings name them (slurm_gres,
 # slurm_node_conf Gres): derived, published to the commands and to Prometheus.
 slurm_gpu_types_shown: >-

@@ -122,6 +122,7 @@ pub fn jobs(
             }
         }
     }
+    holding.sort_by(|one, other| one.place.cmp(&other.place));
     (holding, queued)
 }
 

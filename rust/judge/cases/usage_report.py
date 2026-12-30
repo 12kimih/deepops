@@ -127,7 +127,7 @@ def hourly(add):
     several = [idle.job(100, nodes="n9", gres=("gpu:h100:1(IDX:1)",)), idle.job(2, nodes="n9"), idle.job(3, nodes="n2", gres=("gpu:h100:2(IDX:0-1)",), partition="cpu,gpu"),
                idle.job(4, qos="low"), idle.job(1, qos="low", gres=("gpu:h100:1(IDX:1)",), partition="big"), idle.job(5, "bob", nodes="n2", partition="big")]  # fmt: skip
     many = idle.series_of({k: idle.gpu() for k in held})
-    for name, facts in {"no order of its own": {}, "pools in its order": {"pools": ["big", "gpu", "cpu"]}, "jobs by their GPUs": {"job_order": "gpus", "hosts": ["n9", "n2"]}}.items():  # fmt: skip
+    for name, facts in {"no order of its own": {}, "pools in its order": {"pools": ["big", "gpu", "cpu"]}, "nodes in its order": {"hosts": ["n9", "n2"]}}.items():  # fmt: skip
         for args in ((), ("--dry-run",)):
             add(f"hourly: one person leaves several GPUs idle, {name} {args}", args, series=many, slurm={"jobs": several}, site=facts)  # fmt: skip
     marked = {"job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel gpu-idle"}

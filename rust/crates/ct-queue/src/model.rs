@@ -349,7 +349,7 @@ pub(crate) struct Model {
     pub(crate) nodes: Vec<Node>,
     /// The hosts the reader's jobs are on.
     pub(crate) mine: BTreeSet<String>,
-    /// As the resource table goes: by pool, then by node and GPU or by priority.
+    /// As the resource table goes: by pool, in it as every list has a pool's jobs.
     pub(crate) jobs: Vec<Job>,
     pub(crate) users: Vec<User>,
     pub(crate) gpu_types: Vec<String>,

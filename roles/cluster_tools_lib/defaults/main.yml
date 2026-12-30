@@ -88,7 +88,6 @@ cluster_tools_lib_derived_info:
   gpu_order: "{{ slurm_gpu_types_shown }}"
   # The names partitions had before, each with the one it has now (cluster_tools.slurm).
   partitions_renamed: "{{ slurm_partitions_renamed | slurm_partitions_renamed(slurm_partitions_in_order) }}"
-  job_order: "{{ slurm_job_order }}"
   command_defaults: >-
     {{ {'sq': {'pool_order': slurm_pool_order}} | combine(cluster_tools_command_defaults, recursive=true) }}
   service_uids: "{{ system_account_uids }}"  # cluster_tools.accounts: services, never people

@@ -1,16 +1,12 @@
 //! The one sort key of each kind of thing the cluster's lists name. Everything ascends: what
 //! stands first in one list stands first in every other, whatever prints it.
 
-use std::cmp::Reverse;
-
 use ct_site::facts::{Place, place};
 use ct_site::{Site, config, rules};
 use ct_text::Json;
 use ct_text::text::{Part, natural};
 
-use crate::gres;
 use crate::hosts::hostnames;
-use crate::read::num;
 use crate::states::JobState;
 
 use crate::states::OUTSIDE_SLURM;
@@ -120,8 +116,17 @@ pub struct QosPlace {
 }
 
 /// By the site's order; one it does not name (another cluster's, a removed one, a tier) follows the
-/// last of its tier's there, else stands by its tier's word.
+/// last of its tier's there, else stands by its tier's word. A waiting job may name several
+/// ("high,low"): it waits with the priority of the highest, and stands right after that one.
 pub fn qos_place(name: &str, order: &[String]) -> QosPlace {
+    let several = name.contains(',').then(|| name.split(','));
+    let highest = several.and_then(|each| each.map(|one| qos_place(one, order)).max());
+    if let Some(place) = highest {
+        return QosPlace {
+            name: natural(name),
+            ..place
+        };
+    }
     let word = first_word(name);
     let tier = QOS_ORDER
         .iter()
@@ -147,38 +152,25 @@ pub fn qos_place(name: &str, order: &[String]) -> QosPlace {
     }
 }
 
-/// Where a job stands among all jobs: by its pool, in it those that hold nodes before those that
-/// wait.
+/// Where a job stands among all jobs: by its pool, the first of its nodes, its `QoS`, its user, its
+/// number. One that waits has no node yet and stands after its pool's others.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JobPlace<P> {
     pool: P,
-    standing: Standing,
+    waits: bool,
+    node: Place,
+    qos: QosPlace,
+    user: String,
+    id: Vec<Part>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Standing {
-    /// By the first of its nodes, then by its place there, those alike by their numbers.
-    Holds(Place, OnNode, Vec<Part>),
-    /// By its priority, as the others by their `QoS`. Of one priority Slurm starts the lowest
-    /// number first, so that one comes last: further down is always sooner.
-    Waits(i64, Reverse<i64>),
-}
-
-/// The site's choice between the two is one for every job.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum OnNode {
-    /// By its `QoS`, then by the first of its GPUs there; without one last.
-    ByQos(QosPlace, i64),
-    /// The other way round.
-    ByGpu(i64, QosPlace),
-}
-
-/// What a job holds.
+/// What of a job a list has it by, after its pool. Without a node it waits.
 #[derive(Debug, Clone, Copy)]
-pub struct Held<'a> {
+pub struct Listed<'a> {
     pub hosts: &'a [String],
-    pub gpus: &'a [gres::Held],
     pub qos: &'a str,
+    pub user: &'a str,
+    pub id: &'a str,
 }
 
 /// The site's own lists, worked out once at the deploy: its facts' and the rules file's. A name
@@ -190,8 +182,6 @@ pub struct SiteOrder {
     gpus: GpuOrder,
     qos: Vec<String>,
     accounts: Vec<String>,
-    /// Whether the jobs of a node go by their GPUs there first.
-    jobs_by_gpu: bool,
 }
 
 fn listed(value: &Json) -> Vec<String> {
@@ -214,7 +204,6 @@ impl SiteOrder {
             gpus: GpuOrder::of(site.get("gpu_order")),
             qos: listed(rules.get("qos_order")),
             accounts: listed(rules.get("account_order")),
-            jobs_by_gpu: site.get("job_order").text() == "gpus",
             site: site.clone(),
         }
     }
@@ -257,25 +246,16 @@ impl SiteOrder {
         &self.pools
     }
 
-    /// A job on nodes in this pool.
-    pub fn job<P>(&self, pool: P, held: Held<'_>, id: &str) -> JobPlace<P> {
-        let hosts = held
-            .hosts
-            .iter()
-            .map(|host| (self.host(host), host.as_str()));
-        let first = hosts.min_by(|(one, _), (other, _)| one.cmp(other));
-        let (node, name) = first.unwrap_or_else(|| (self.host(""), ""));
-        let there = held.gpus.iter().filter(|gpu| gpu.host == name);
-        let gpu = there.map(|gpu| gpu.index).min().unwrap_or(i64::MAX);
-        let qos = self.qos(held.qos);
-        let on_node = if self.jobs_by_gpu {
-            OnNode::ByGpu(gpu, qos)
-        } else {
-            OnNode::ByQos(qos, gpu)
-        };
+    /// A job in this pool.
+    pub fn job<P>(&self, pool: P, job: Listed<'_>) -> JobPlace<P> {
+        let nodes = job.hosts.iter().map(|host| self.host(host));
         JobPlace {
             pool,
-            standing: Standing::Holds(node, on_node, natural(id)),
+            waits: job.hosts.is_empty(),
+            node: nodes.min().unwrap_or_else(|| self.host("")),
+            qos: self.qos(job.qos),
+            user: job.user.to_owned(),
+            id: natural(job.id),
         }
     }
 
@@ -285,28 +265,22 @@ impl SiteOrder {
         places.min().unwrap_or_else(|| self.pool(""))
     }
 
-    /// Either, of a job as Slurm's JSON gives it.
+    /// The same, of a job as Slurm's JSON gives it.
     pub fn record(&self, job: &Json) -> JobPlace<Place> {
         let partitions = job.get("partition").text().split(',');
         let pool = self.first_pool(partitions.filter(|name| !name.is_empty()));
-        let id = job.get("job_id");
-        if !JobState::of(job.get("job_state")).holds() {
-            let priority = num(job.get("priority")).unwrap_or(0);
-            return waiting(pool, priority, num(id).unwrap_or(0));
-        }
-        let held = Held {
-            hosts: &hostnames(job.get("nodes").text()),
-            gpus: &gres::of_job(job),
-            qos: job.get("qos").text(),
+        let holds = JobState::of(job.get("job_state")).holds();
+        let hosts = if holds {
+            hostnames(job.get("nodes").text())
+        } else {
+            Vec::new()
         };
-        self.job(pool, held, &id.repr())
-    }
-}
-
-/// A job that waits in this pool.
-pub fn waiting<P>(pool: P, priority: i64, id: i64) -> JobPlace<P> {
-    JobPlace {
-        pool,
-        standing: Standing::Waits(priority, Reverse(id)),
+        let listed = Listed {
+            hosts: &hosts,
+            qos: job.get("qos").text(),
+            user: job.get("user_name").text(),
+            id: &job.get("job_id").repr(),
+        };
+        self.job(pool, listed)
     }
 }

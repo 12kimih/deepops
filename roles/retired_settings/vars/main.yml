@@ -340,6 +340,7 @@ retired_settings:
   node_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   node_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   slurm_qos_renamed: nothing; a QoS is renamed by Slurm's own commands (docs/slurm-cluster/accounting.md, Renaming a QoS)
+  slurm_job_order: nothing; every list has the jobs by partition, node, QoS, user and job ID (docs/slurm-cluster/slurm-monitor.md)
   slurm_qos_order: nothing; every list has the QoS by priority, the lowest first, those of one priority as slurm_accounting_file lists them
   # The Slurm exporter's.
   slurm_exporter_build_dir: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more

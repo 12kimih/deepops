@@ -244,7 +244,7 @@ def placed(c):
     rules = json.dumps({"qos_order": ["low", "high"]})
     env = {"CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json"}
     steps = [GO, (-2 * DAY, None), (-DAY, None), (0, None), (60, None), (LONG, None)]
-    for name, site in {"by QoS": facts, "by GPU": {**facts, "job_order": "gpus"}, "of no list": {}}.items():
+    for name, site in {"of its lists": facts, "of no list": {}}.items():
         files = {"site.json": json.dumps(site), "rules.json": rules}
         for what, works in {"a move": [move()], "by hand": [HAND]}.items():
             for mode in ("enforce", "report"):

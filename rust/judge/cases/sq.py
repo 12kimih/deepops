@@ -627,16 +627,9 @@ def site_cases(add, several, recorded):
         site("GPU types in the site's own order", args, kinds)
     chosen = {"hosts": ["gpu8", "gpu6", "gpu1"], "pools": ["debug", "a30-2", "a10-1"]}
     ranks = {"qos_order": ["high_t2", "low", "high_t1"], "account_order": ["t2", "acct5", "t1"]}
-    for jobs in ("qos", "gpus"):
-        for args in ((), ("--json",), ("-P",), ("-u", "user1")):
-            site(f"jobs of a node by {jobs}", args, {**chosen, "job_order": jobs})
-            site(
-                f"jobs of a node by {jobs}, placed",
-                args,
-                {**chosen, "job_order": jobs},
-                replies=placed_cluster(),
-                rules={"prometheus_url": "", **ranks},
-            )
+    for args in ((), ("--json",), ("-P",), ("-u", "user1")):
+        site("jobs of a node", args, chosen)
+        site("jobs of a node, placed", args, chosen, replies=placed_cluster(), rules={"prometheus_url": "", **ranks})  # fmt: skip
     # Partitions the site renamed or merged, beside twins of theirs, and a name none has now.
     merged = {"partitions_renamed": {"a10-1": "a10-2", "a30-2": "a30-1", "debug": "gone", "x": "a10-2"}}
     for args in ((), ("--json",), ("-a",), ("-P",), ("-p", "a10-2"), ("-p", "a10-1"), ("-N",)):
@@ -801,16 +794,12 @@ BREAKS = [
     # Each part of what places a job in the list.
     ("sq", "return rank.get(partition, len(rank))", "return rank.get(partition, 0)"),
     ("order", "return min(map(place, partitions)", "return max(map(place, partitions)"),
-    ("order", "return (first_pool(partitions, place), 1,", "return (first_pool(partitions, place), -1,"),
-    ("order", "1, (priority, -id))", "1, (-priority, -id))"),
-    ("order", "1, (priority, -id))", "1, (priority, id))"),
+    ("order", "place), not hosts, host(first)", "place), bool(hosts), host(first)"),
+    ("order", "host(first), _qos(qos), user,", "host(first), user,"),
+    ("order", "_qos(qos), user, natural(id))", "_qos(qos), natural(id))"),
     ("order", "first = min(hosts, key=host, default=\"\")", "first = max(hosts, key=host, default=\"\")"),
-    ("order", "0, host(first), on_node,", "0, on_node,"),
-    ("order", "for h, index in gpus if h == first)", "for h, index in gpus)"),
-    ("order", "default=float(\"inf\"))", "default=-1)"),
-    ("order", "on_node, natural(id))", "on_node)"),
-    ("order", 'if site.info().get("job_order") == "gpus":', "if False:"),
-    ("order", "on_node = (_qos(qos), gpu)", "on_node = (gpu,)"),
+    ("order", "not hosts, host(first), _qos", "not hosts, _qos"),
+    ("order", "user, natural(id))", "user)"),
     ("sq", "sorted(families[name], key=each.index)", "families[name]"),
     ("sq", "sorted(accounts, key=order.account)", "sorted(accounts)"),
     ("sq", "if not sort and not group:", "if not sort:"),

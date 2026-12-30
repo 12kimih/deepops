@@ -20,7 +20,7 @@ KINDS = {"host", "node", "partition", "pool", "qos", "account", "team", "server"
 # What makes a key the shared one: its name anywhere in the sort's key, or the names of a list
 # already in the site's order.
 SHARED = {"host", "gpu_type", "account", "qos", "record", "first_pool", "host_key", "gpu_order", "gpu_rank",
-          "qos_order", "order_key", "place_key", "in_order", "_of_host", "index", "shown", "waiting", "purge_key"}  # fmt: skip
+          "qos_order", "order_key", "place_key", "in_order", "_of_host", "index", "shown", "purge_key"}  # fmt: skip
 TEXTFILE = "a metrics file: Prometheus keeps no order"
 RECORD = "a record compared or kept, not a list anybody reads"
 ALLOWED = {

@@ -934,8 +934,7 @@ everything ascending. `cluster_tools.order` holds the one key of each kind:
 | GPU types | by generation, the oldest first, or by the first node that has one, as the partitions |
 | QoS | by priority, the lowest first; those of one priority as `slurm_accounting_file` lists them |
 | Accounts, teams | as `slurm_accounting_file` lists them, never the alphabet |
-| Jobs on nodes | by partition, by node, then by QoS (`slurm_job_order: qos`) or by the first GPU held there (`gpus`) |
-| Waiting jobs | by partition, then by priority, the lowest first as the QoS are, of one priority the newest first: the last of a partition starts next |
+| Jobs | by partition, then by node, QoS, user and job ID, a job on several nodes by the first of them; those that wait, which have no node yet, after them in the same order. What starts next: `sq --start`, or by priority `sq --sort=-prio` |
 
 A name the site does not list comes after those it does. A ranking (people by GPU-hours or
 bytes, folders by size) has the largest first, and a list of what happened the newest.

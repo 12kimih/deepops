@@ -869,30 +869,27 @@ class PoolTests(unittest.TestCase):
             list(sq_tool._ordered(pools, members, by_name, "nodes", set())), ["cpu", "fast", "half", "new"]
         )
 
-    def test_jobs_go_by_pool_node_and_gpu(self):
+    def test_jobs_go_by_pool_node_qos_user_and_id(self):
         """2026-12-26: the list went by priority, so the jobs of one node stood far apart."""
 
-        def job(id, partition, hosts=(), gpus=(), priority=0, qos="low"):
-            return {"id": id, "partitions": partition.split(","), "hosts": list(hosts), "priority": priority,
-                    "qos": qos, "gpu_slots": [(hosts[0], g) for g in gpus]}  # fmt: skip
+        def job(id, partition, hosts=(), user="kim", qos="low"):
+            return {
+                "id": id,
+                "partitions": partition.split(","),
+                "hosts": list(hosts),
+                "user": user,
+                "qos": qos,
+            }
 
         families = {"cpu": ["cpu"], "fast": ["fast-1", "fast-2"], "new": ["new"]}
         jobs = [
-            job(1, "new", ["n28"], [4]), job(2, "new", ["n28"], [0]), job(3, "fast-2", ["n10"], [0]),
-            job(4, "fast-1", ["n9"], [2]), job(5, "cpu", ["n2"]), job(6, "cpu", ["n1"]), job(7, "gone", ["n1"]),
-            job(8, "cpu", priority=5), job(9, "new,fast-1", priority=1), job(10, "fast-1", priority=9),
-            job(11, "fast-1", priority=9),
+            job(1, "new", ["n28"], qos="high"), job(2, "new", ["n28"], "lee"), job(3, "fast-2", ["n10"]),
+            job(4, "fast-1", ["n9"]), job(5, "cpu", ["n2"]), job(6, "cpu", ["n1"]), job(7, "gone", ["n1"]),
+            job(12, "new", ["n28"], "ann"), job(100, "new", ["n28"], "ann"),
+            job(8, "cpu"), job(9, "new,fast-1", user="lee"), job(10, "fast-1", user="lee"), job(11, "fast-1"),
         ]  # fmt: skip
         placed = [j["id"] for j in sq_tool._placed(jobs, families)]
-        self.assertEqual([i for i in placed if i < 8], [6, 5, 4, 3, 2, 1, 7], "n9 before n10, GPU 0 before 4")
-        # On one node by QoS, the lowest priority first, or by GPU where the site says so.
-        jobs = [job(1, "new", ["n28"], [0], qos="high"), job(2, "new", ["n28"], [4], qos="low")]
-        self.assertEqual([j["id"] for j in sq_tool._placed(jobs, families)], [2, 1])
-        with mock.patch.object(site, "info", lambda path=None: {"job_order": "gpus"}):
-            self.assertEqual([j["id"] for j in sq_tool._placed(jobs, families)], [1, 2])
-        self.assertEqual(
-            [i for i in placed if i > 7], [8, 9, 11, 10], "in the first pool of each, the last starts next"
-        )
+        self.assertEqual(placed, [6, 5, 8, 4, 3, 11, 9, 10, 12, 100, 2, 1, 7])
 
     def test_the_table_follows_the_order_asked_for(self):
         # The site counts gpu6 first: of the newer type, so the two orders differ.

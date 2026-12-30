@@ -113,7 +113,7 @@ class Order(unittest.TestCase):
         template = ae.expand("rows('Jobs', 'j', '{user} job {job_id} on {partition} {host}')")
         self.assertEqual(
             re.findall(r'sortByLabel "(\w+)"', template),
-            ["partition_place", "partition", "host_place", "host", "job_id", "user"],
+            ["partition_place", "partition", "host_place", "host", "user", "job_id"],
         )
 
     def test_every_placed_label_has_its_rule(self):

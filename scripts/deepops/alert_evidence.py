@@ -155,8 +155,9 @@ def fact(text):
 # list-order.yml) as the label LABEL_place, which they are sorted by; a name the site does not
 # list comes last. Prometheus sorts by a label's text alone.
 PLACED = ("host", "node", "peer", "partition", "gpu_type", "qos", "account")
-# What a row names a job with: a job stands where it runs, so these come before its ID.
-WHERE_JOBS_RUN = ("partition", "host", "node", "qos")
+# What a row names a job with: these come before its ID, as every list has jobs
+# (cluster_tools.order.job).
+JOBS_BY = ("partition", "host", "node", "qos", "user")
 
 
 def _place(label):
@@ -181,10 +182,10 @@ def _sorted(items, keys):
 
 
 def _keys(row):
-    """The labels ROW names, in its order, a job's after where it runs."""
+    """The labels ROW names, in its order, a job's ID after what a job goes by."""
     keys = list(dict.fromkeys(name for name, _ in FIELD.findall(row) if name != "value"))
     if "job_id" in keys:
-        first = [k for k in WHERE_JOBS_RUN if k in keys]
+        first = [k for k in JOBS_BY if k in keys]
         keys = first + ["job_id"] + [k for k in keys if k not in (*first, "job_id")]
     return keys
 

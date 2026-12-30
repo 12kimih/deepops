@@ -417,9 +417,6 @@ slurm_ha_state_save_location: "/sw/slurm"
 # first (the submit policy's cpu_partitions too, whatever nodes they are over):
 # gpus (the oldest generation first), or nodes (by the first node of each).
 #slurm_pool_order: gpus
-# How the jobs on one node stand: qos (by priority, the lowest first), or gpus (by the first
-# of the GPUs each holds there, then by QoS).
-#slurm_job_order: qos
 #slurm_accounting_users: "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"  # example
 
 # --- Keeping server-specific settings out of git -----------------------------

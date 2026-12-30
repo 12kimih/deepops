@@ -93,8 +93,11 @@ def qos_order(name, order=()):
     site has them (the rules file's qos_order), comes first; one it does not name (another
     cluster's, a removed one, a tier) follows the last of its tier's there, else stands by its
     tier's word: low, medium, high, urgent, one no word tells. Then the use outside Slurm, one
-    without a name last."""
+    without a name last. A waiting job may name several ("high,low"): it waits with the priority
+    of the highest, and stands right after that one."""
     name = name or ""
+    if "," in name:
+        return (*max(qos_order(one, order) for one in name.split(","))[:-1], site.natural(name))
     word = name.split("_", 1)[0]
     tier = QOS_ORDER.index(word) if word in QOS_ORDER else len(QOS_ORDER)
     order = list(order)

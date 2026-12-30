@@ -164,41 +164,48 @@ class Walk(unittest.TestCase):
         self.assertEqual(listed, running)
 
     def jobs(self, made, jobs, pools):
-        """The running ones by pool, as the table below them, in it by node."""
-        running = [j for j in jobs if j["state"] == "R"]
-        self.assertGreater(len(running), 4)
-        places = [(pools.index(j["partition"]), made.order["host"].index(j["nodes"])) for j in running]
-        self.assertEqual(places, sorted(places))
+        """Those that wait, then those that run: each by pool, as the table below them, in it by
+        node, QoS, user and job ID."""
+        for state, least in (("PD", 2), ("R", 5)):
+            listed = [j for j in jobs if j["state"] == state]
+            self.assertGreaterEqual(len(listed), least)
+            places = [
+                (min(pools.index(p) for p in j["partition"].split(",") if p in pools),
+                 made.order["host"].index(j["nodes"]) if state == "R" else 0,
+                 made.order["qos"].index(j["qos"]), j["user"], j["id"]) for j in listed
+            ]  # fmt: skip
+            self.assertEqual(places, sorted(places))
 
     @each_site
     def test_the_jobs_of_one_node(self, made):
         """Slurm's own records, by order.record: what the messages, the bot and a window list."""
 
-        def record(id, partition, nodes, qos, gpu=0, state="RUNNING", priority=1):
-            gpus = [f"gpu:a10:1(IDX:{gpu})"] if state == "RUNNING" else []
+        def record(id, partition, nodes, qos, user="kim", state="RUNNING", priority=1):
             return {"job_id": id, "partition": partition, "nodes": nodes, "qos": qos, "job_state": [state],
-                    "gres_detail": gpus, "priority": {"set": True, "infinite": False, "number": priority}}  # fmt: skip
+                    "user_name": user, "priority": {"set": True, "infinite": False, "number": priority}}  # fmt: skip
 
         jobs = [
-            record(1, "a10-1", "gpu8", "low"), record(2, "a10-2", "gpu1", "high_t1", gpu=0),
-            record(3, "a10-2", "gpu1", "low", gpu=3), record(4, "a10-2", "gpu1", "high_t4", gpu=2),
+            record(1, "a10-1", "gpu8", "low"), record(2, "a10-2", "gpu1", "high_t1"),
+            record(3, "a10-2", "gpu1", "low"), record(4, "a10-2", "gpu1", "high_t4"),
             record(5, "a10-2", "", "low", state="PENDING", priority=5),
             record(6, "a10-2", "", "high_t1", state="PENDING", priority=9), record(7, "cpu", "login1", "normal"),
             record(8, "a30-2", "gpu7", "low"), record(9, "a10-2,a30-2", "", "low", state="PENDING", priority=2),
+            # Of one QoS by user, of one user by number, whatever Slurm starts first.
+            record(12, "a10-2", "gpu1", "low", "ann"), record(10, "a10-2", "gpu1", "low", "lee"),
+            record(11, "a10-2", "", "low", "ann", state="PENDING"),
+            record(100, "a10-2", "", "low", state="PENDING", priority=99),
+            # One that names two waits with the higher one's priority: right after its jobs.
+            record(13, "a10-2", "", "high_t1,low", "ann", state="PENDING"),
         ]  # fmt: skip
+        low, waits = [12, 3, 10], [11, 5, 9, 100, 6, 13]  # those that wait after those on a node
         want = {
-            # On gpu1 by QoS: low, then the teams in their order; those that wait after them,
-            # the last of a partition to start next.
-            "nodes": [7, 3, 2, 4, 9, 5, 6, 1, 8],
-            # On gpu1 by GPU.
-            "generations": [7, 1, 2, 4, 3, 9, 5, 6, 8],
-            "teams": [7, 3, 4, 2, 9, 5, 6, 1, 8],
+            "nodes": [7, *low, 2, 4, *waits, 1, 8],
+            "generations": [7, 1, *low, 2, 4, *waits, 8],
+            "teams": [7, *low, 4, 2, *waits, 1, 8],
         }
         self.assertEqual([j["job_id"] for j in sorted(jobs, key=order.record)], want[made.name])
-        ids = maintenance_window.affected_ids(
-            [{**j, "user_name": "kim"} for j in jobs], maintenance_window.ALL
-        )
-        self.assertEqual([int(i) for i in ids], [i for i in want[made.name] if i not in (5, 6, 9)])
+        ids = maintenance_window.affected_ids(jobs, maintenance_window.ALL)
+        self.assertEqual([int(i) for i in ids], [i for i in want[made.name] if i not in waits])
 
     @each_site
     def test_qos(self, made):

@@ -261,7 +261,7 @@ def parse_jobs(data, now):
             submit = num(job.get("submit_time"))
             if submit:
                 entry["wait"] = max(entry["wait"], now - submit)
-    return running, dict(pending)
+    return sorted(running, key=lambda j: j["order"]), dict(pending)
 
 
 def parse_nodes(data):

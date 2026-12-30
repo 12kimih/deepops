@@ -125,8 +125,8 @@ COMMAND = Command(
         Opt("-d", "--detail", negate=True, default=False, brief=True, section="Sections",
             help="full node states and reasons, and who is behind each pending reason"),
         Opt("--group", negate=True, default=True, section="Sections",
-            help="pending jobs above running ones, each by pool; then by node and QoS, or the pending "
-            "by priority, the last of a pool to start next (--no-group: job ID order)"),
+            help="pending jobs above running ones, each by pool, node, QoS, user and job ID "
+            "(--no-group: by job ID alone)"),
         Opt("--start", brief=True, section="Sections",
             help="only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), "
             "the first to start first"),
@@ -413,17 +413,15 @@ def _ordered(families, members, by_name, by, without):
 
 def _placed(jobs, families):
     """JOBS as the resource table under the list goes: by pool (FAMILIES, in their order), in
-    it as every list has a pool's jobs (order.job, order.waiting). A job of no pool shown
-    comes last, one offered to several pools stands at the first."""
+    it as every list has a pool's jobs (order.job). A job of no pool shown comes last, one
+    offered to several pools stands at the first."""
     rank = {p: i for i, parts in enumerate(families.values()) for p in parts}
 
     def place(partition):
         return rank.get(partition, len(rank))
 
     def key(job):
-        if not job["hosts"]:
-            return order.waiting(job["partitions"], job["priority"], job["id"], place)
-        return order.job(job["partitions"], job["hosts"], job["gpu_slots"], job["qos"], job["id"], place)
+        return order.job(job["partitions"], job["hosts"], job["qos"], job["user"], job["id"], place)
 
     return sorted(jobs, key=key)
 

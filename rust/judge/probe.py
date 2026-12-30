@@ -570,13 +570,12 @@ class MadeUp:
         for _ in range(r.randint(0, 12)):
             on = r.sample(nodes, r.choice((1, 1, 2)))
             first = r.randint(0, 7)
-            jobs.append({"job_id": r.choice((r.randint(1, 30), r.randint(1, 10**6))), "partition": ",".join(r.sample(pools, r.choice((0, 1, 1, 2)))), "qos": r.choice(qos),
+            jobs.append({"job_id": r.choice((r.randint(1, 30), r.randint(1, 10**6))), "partition": ",".join(r.sample(pools, r.choice((0, 1, 1, 2)))), "qos": r.choice((*qos, ",".join(r.sample(list(qos), 2)))), "user_name": r.choice(("ann", "bob", "")),
                          "job_state": [r.choice(("RUNNING", "PENDING", "SUSPENDED", "COMPLETED"))], "priority": self.num(0, 1, 100, 4000), "nodes": ",".join(on),
                          "gres_detail": r.choice(([], [f"gpu:a:1(IDX:{first})" for _ in on], [f"gpu:a:2(IDX:{first}-{first + 1})" for _ in on]))})  # fmt: skip
         facts = {
             "hosts": r.sample(nodes, r.randint(0, 4)),
             "pools": r.sample(pools, r.randint(0, 5)),
-            "job_order": r.choice(("qos", "gpus", "")),
         }
         return [jobs, facts, {"qos_order": r.sample(list(qos), r.randint(0, len(qos)))}]
 
