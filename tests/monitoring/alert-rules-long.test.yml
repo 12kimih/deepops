@@ -1200,7 +1200,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of web_gateway on ctl expires in 29d 0h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 30d. Not after: 1970-02-10 00:00."
       # 13 days left: the 14d stage, warning (the 30d stage gone)
       - eval_time: 27d
@@ -1211,7 +1211,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of web_gateway on ctl expires in 13d 0h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 14d. Not after: 1970-02-10 00:00."
       # 6 days left: the 7d stage, critical
       - eval_time: 34d
@@ -1222,7 +1222,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of web_gateway on ctl expires in 6d 0h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 7d. Not after: 1970-02-10 00:00."
       # 10 hours left: the 1d stage, critical
       - eval_time: 39d14h
@@ -1233,7 +1233,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of web_gateway on ctl expires in 10h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 1d. Not after: 1970-02-10 00:00."
       # lapsed: no longer expiring, expired
       - eval_time: 41d
@@ -1247,7 +1247,7 @@ tests:
               title: "Certificate expired"
               summary: "The certificate of web_gateway on ctl has expired"
               description: "People and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
               evidence: "Stage expired. Not after: 1970-02-10 00:00."
 
   # Let's Encrypt's certificate for an address: 160 hours. nginx renews it at half of them,
@@ -1285,7 +1285,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of stuck on ctl expires in 1d 14h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 7d. Not after: 1970-01-07 16:00."
       - eval_time: 150h
         alertname: TlsCertificateExpiring
@@ -1295,7 +1295,7 @@ tests:
               title: "Certificate expires soon"
               summary: "The certificate of stuck on ctl expires in 10h 0m 0s"
               description: "Once it has expired, people and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
               evidence: "Stage 1d. Not after: 1970-01-07 16:00."
       - eval_time: 170h
         alertname: TlsCertificateExpired
@@ -1305,7 +1305,7 @@ tests:
               title: "Certificate expired"
               summary: "The certificate of stuck on ctl has expired"
               description: "People and programs cannot connect to the service."
-              action: "Renew it in the site's vault and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
+              action: "Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
               evidence: "Stage expired. Not after: 1970-01-07 16:00."
 
   - name: a configured backup destination that never succeeds pages 36 hours after it was configured

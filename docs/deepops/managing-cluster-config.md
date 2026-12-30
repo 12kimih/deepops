@@ -106,6 +106,16 @@ sudo sed -n 's/^StoragePass=//p' /etc/slurm/slurmdbd.conf \
   | uv run scripts/deepops/vault_set.py slurm_db_password --stdin
 ```
 
+A renewed certificate goes into every config that has it at once, from the files the issuer
+sent, before the old one ends. The script finds the certificate the key belongs to, orders
+its issuers behind it, refuses a pair a server could not use, and never shows the key:
+
+```bash
+uv run scripts/deepops/vault_certificate.py issued.pem issued.key \
+  --into config/files/tls/fullchain.pem config/files/tls/privkey.pem \
+  --into ../other-cluster/config/files/tls/fullchain.pem ../other-cluster/config/files/tls/privkey.pem
+```
+
 Read a value back with `uv run scripts/deepops/vault_show.py slurm_db_password`
 (`--host <node>` checks that host's host_vars first). `ansible -m debug` cannot do it:
 it prints vaulted values as `$REDACTED$` since ansible-core 2.19.

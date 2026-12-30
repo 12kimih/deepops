@@ -178,7 +178,9 @@ name or the host's public IP address, and the certificate comes one of two ways
 (`web_gateway_tls`):
 
 - `files`: a certificate and its key under the inventory (`web_gateway_tls_cert_src`,
-  `web_gateway_tls_key_src`, the key vaulted), such as an organization's wildcard one;
+  `web_gateway_tls_key_src`, the key vaulted), such as an organization's wildcard one; a
+  renewed one goes in with
+  [`vault_certificate.py`](../deepops/managing-cluster-config.md#4-secrets-via-ansible-vault-encrypted-values-grep-able-names);
 - `acme`: nginx asks Let's Encrypt for one and renews it by itself (its ACME module). An IP
   address needs no name: Let's Encrypt issues it on its six-day `shortlived` profile, which
   the role asks for. Let's Encrypt checks the host from the internet, on port 80

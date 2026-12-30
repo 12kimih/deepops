@@ -19,9 +19,10 @@ groups:
             {{ $value | humanizeDuration }}
           description: "Once it has expired, people and programs cannot connect to the service."
           action: >-
-            Renew it in the site's vault and deploy the role that installs it. One
-            that renews itself should have done so by now: `journalctl -u nginx` on
-            the host says why not.
+            Put the renewed one into the site's config with
+            `scripts/deepops/vault_certificate.py` and deploy the role that installs
+            it. One that renews itself should have done so by now: `journalctl -u
+            nginx` on the host says why not.
           # evidence: fact('Stage {stage}');
           #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
           evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
@@ -35,8 +36,9 @@ groups:
           summary: "The certificate of {{ $labels.service }} on {{ $labels.host }} has expired"
           description: "People and programs cannot connect to the service."
           action: >-
-            Renew it in the site's vault and deploy the role that installs it. For one
-            that renews itself, `journalctl -u nginx` on the host says why it did not.
+            Put the renewed one into the site's config with
+            `scripts/deepops/vault_certificate.py` and deploy the role that installs
+            it. For one that renews itself, `journalctl -u nginx` on the host says why it did not.
           # evidence: fact('Stage {stage}');
           #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
           evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."

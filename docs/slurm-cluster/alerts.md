@@ -3338,7 +3338,7 @@ Evidence: Written by, Host up for.
 
 Effect: Once it has expired, people and programs cannot connect to the service.
 
-To do: Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not.
+To do: Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not.
 
 Evidence: Not after.
 
@@ -3350,7 +3350,7 @@ Why: Once per stage (rules/deadlines.yml: 30d info, 14d warning, 7d and 1d criti
 
 Effect: People and programs cannot connect to the service.
 
-To do: Renew it in the site's vault and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not.
+To do: Put the renewed one into the site's config with `scripts/deepops/vault_certificate.py` and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not.
 
 Evidence: Not after.
 

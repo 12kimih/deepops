@@ -78,16 +78,26 @@ def sets(path, name):
     return re.search(rf"^{re.escape(name)}\s*:", text, re.M) is not None
 
 
-def encrypt(name, value, password_file=None):
-    """NAME: !vault ... for VALUE, with PASSWORD_FILE or this checkout's own (ansible.cfg)."""
+def _ansible_vault(args, value, password_file=None):
+    """What ansible-vault ARGS makes of VALUE (bytes) on its standard input."""
     vault = shutil.which("ansible-vault", path=str(Path(sys.executable).parent)) or "ansible-vault"
     # in place of ansible.cfg's file, not beside it (two would be two vault IDs)
     env = dict(os.environ, ANSIBLE_VAULT_PASSWORD_FILE=str(password_file)) if password_file else None
-    done = subprocess.run([vault, "encrypt_string", "--stdin-name", name], input=value.encode(), cwd=ROOT,
-                          env=env, capture_output=True)  # fmt: skip
+    done = subprocess.run([vault, *args], input=value, cwd=ROOT, env=env, capture_output=True)
     if done.returncode != 0:
         sys.exit(done.stderr.decode(errors="replace").strip())
-    return done.stdout.decode().rstrip("\n") + "\n"
+    return done.stdout
+
+
+def encrypt(name, value, password_file=None):
+    """NAME: !vault ... for VALUE, with PASSWORD_FILE or this checkout's own (ansible.cfg)."""
+    text = _ansible_vault(["encrypt_string", "--stdin-name", name], value.encode(), password_file)
+    return text.decode().rstrip("\n") + "\n"
+
+
+def vault(content, password_file=None):
+    """A whole file's CONTENT (bytes) vaulted, with PASSWORD_FILE as encrypt() takes it."""
+    return _ansible_vault(["encrypt", "--output", "-"], content, password_file).rstrip(b"\n") + b"\n"
 
 
 def main(argv):
