@@ -220,11 +220,11 @@ terms:
       - 노드에 돌리
       - \)에 먼저 실행
     why: A command runs on (에서) a node; 에 reads as running it into the node.
-  - use: 팀 QoS, 기본 QoS
+  - use: "`high`, `low` 같은 QoS 이름 (팀마다 QoS가 따로 있으면 팀 QoS, 기본 QoS)"
     not:
       - 높은 우선순위 QoS
       - 낮은 QoS
-    why: The two QoS kinds are 팀 QoS and 기본 QoS on every page.
+    why: A tier goes by its own name, the same for every team; a site with a QoS for each team says 팀 QoS and 기본 QoS.
   - use: 첫 비밀번호
     not:
       - 처음 비밀번호

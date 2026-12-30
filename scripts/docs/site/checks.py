@@ -278,7 +278,7 @@ def environment_by_hand(root, data):
 # stand-in for it (a dashboard's address, a scratch path) goes stale.
 READER = {
     "JOBID", "JOBID1", "JOBID2", "GPU 타입", "팀 QoS", "아이디", "개수", "장수", "초", "값", "경로", "이름",
-    "모듈 이름", "버전", "이미지", "태그", "모델", ".sqsh 경로", "명령", "노드 이름", "시작 날짜", "주소",
+    "프로젝트 이름", "모듈 이름", "버전", "이미지", "태그", "모델", ".sqsh 경로", "명령", "노드 이름", "시작 날짜", "주소",
     "레지스트리", "레지스트리 주소", "사용자명", "토큰", "Docker Hub 사용자명", "Docker Hub 액세스 토큰",
     "NGC API 키", "폴더",
 }  # fmt: skip
