@@ -22,7 +22,6 @@ Slurm's own.
 # config/group_vars/slurm-cluster.yml
 slurm_conf:
   PriorityDecayHalfLife: 3-0
-  PriorityWeightFairshare: 1000
   SlurmctldParameters: [enable_configless, rl_enable]
   PropagateResourceLimitsExcept: null     # Slurm's default: propagate all
 slurm_cgroup_conf:

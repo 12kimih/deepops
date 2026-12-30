@@ -331,6 +331,14 @@ slurm_conf_defaults:
   LaunchParameters: [use_interactive_step]
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
+  # One scale of priority on every cluster: the QoS's own priority as it stands (the tier,
+  # steps of 10000 in the accounting file) and fair share from 0 to 1000 within it. Nothing
+  # else counts: equal jobs go by submission (docs/slurm-cluster/accounting.md, Priority).
+  # A job's use is the larger of its CPUs and its GPUs by the partition's
+  # TRESBillingWeights, not their sum, so a GPU costs the same on every node.
+  PriorityFlags: [NO_NORMAL_QOS, NO_NORMAL_ASSOC, MAX_TRES]
+  PriorityWeightFairshare: 1000
+  PriorityWeightQOS: 1
   PropagateResourceLimitsExcept: MEMLOCK
   # Slurm brings two plugins that write JSON and says nothing sure of which is used where
   # none is named; they differ in the numbers and in the characters of a job's name or

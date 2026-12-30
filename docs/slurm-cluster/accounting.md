@@ -10,7 +10,7 @@ commands first. A converged database plans no command.
 ```yaml
 qos:
   high:
-    priority: 10000
+    priority: 30000
     preempt: [low]
     grp_tres: {gres/gpu: 8}           # in all, for the QoS
     max_tres_per_job: {gres/gpu: 4}
@@ -160,6 +160,39 @@ Besides `parent` (root by default) and `members`:
 | `organization` | `Organization` | text | left as it is |
 <!-- END GENERATED: accounting-fields:account -->
 
+## Priority
+
+One scale for every cluster, from deepops' `slurm.conf` defaults (`PriorityFlags`,
+`PriorityWeightQOS`, `PriorityWeightFairshare`); a site states it again only to differ:
+
+    priority = the QoS's priority + fair share (0 to 1000) - the job's --nice
+
+| QoS | `priority` | A job there has |
+| --- | --- | --- |
+| `low` | 10000 | 10000 to 11000 |
+| `medium` | 20000 | 20000 to 21000 |
+| `high`, or a team's own | 30000 | 30000 to 31000 |
+| `urgent`, the administrators' | 50000 | 50000 to 51000 |
+
+- **The QoS priorities are the accounting file's.** Steps of 10000 leave room for a tier
+  between two, and `require_qos_tiers` fails a run in which one could reach the next. No tier
+  is 0: Slurm keeps a job that waits at 1 or more, so there `--nice` would soon do nothing.
+- **Fair share** is a rank, not an amount: who used the least lately has 1000, the next a step
+  less. Use counts half after `PriorityDecayHalfLife` (Slurm's 7 days).
+- **Waiting adds nothing** (`PriorityWeightAge`, Slurm's 0). Its points mean another number of
+  ranks on each cluster, more the more people it has. Equal jobs go in the order they came.
+- **Administrators first**: their account stands beside the lab's under `root` with
+  `fairshare: 1000`, the lab's with `fairshare: 1`. Fair Tree compares the two accounts first,
+  so the administrators' jobs lead their tier until they use a thousand times as much.
+  The accounts below the lab's keep `fairshare: parent`, so its people compete one by one.
+- **What a job uses** is the larger of its CPUs and its GPUs, each times the partition's
+  `TRESBillingWeights` (`MAX_TRES`), not their sum. A GPU's weight at least the CPUs a GPU
+  brings on any node makes a GPU cost the same everywhere, and leaves a job without GPUs to pay
+  for its CPUs.
+
+Slurm looks at the priority last. Before it come a QoS that may preempt the other job's, a
+reservation, and the partition's `PriorityTier`. `sprio -l` shows each waiting job's parts.
+
 ## The QoS of a job that names none
 
 Such a job takes its association's `default_qos`, which accounts and members inherit down
@@ -186,7 +219,7 @@ each administrator:
 
 ```yaml
 qos:
-  urgent: {priority: 40000, preempt: all, max_wall: 1-00:00:00}
+  urgent: {priority: 50000, preempt: all, max_wall: 1-00:00:00}
 accounts:
   admin: {qos: [low], default_qos: low}
 ```

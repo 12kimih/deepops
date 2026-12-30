@@ -548,6 +548,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/node_scheduler.c
         code: [roles/slurm/files/patches/preemptgrace.patch#free_time, scripts/deepops/slurm_rehearsal.py#def waited, roles/deploy_defaults/defaults/main.yml#slurm_patches]
         verdict: conforms
+      - id: one-priority-scale
+        text: 'NO_NORMAL_QOS and NO_NORMAL_ASSOC: "If set, the QOS Priority" (Association Priority) "will not be normalized and used as is"; the weight of every factor is 0 unless set, the age factor''s too. MAX_TRES: the weighted TRES (TRESBillingWeights) is the "MAX of individual TRESs (those tied to a specific node, e.g., cpus, mem, gres)" plus the "SUM of all global TRESs". A priority under 1 becomes 1, 0 being that of a held job (priority_multifactor.c), so a tier of 0 would leave --nice nothing to take away. Waiting jobs of equal priority go by job ID (job_scheduler.c sort_job_queue2), after preemption, reservation and PriorityTier.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#PriorityFlags, config.example/files/slurm/accounting.yml#priority]
+        verdict: conforms
       - id: node-fill-order
         text: 'Weight is "The priority of the node for scheduling purposes. All things being equal, jobs will be allocated the nodes with the lowest weight which satisfies their requirements", inside one partition; a job of several partitions is tried in the order of its list (job_scheduler.c). scontrol(1) update node Weight "allows dynamic changes to weight associated with nodes, which will be used for the subsequent node allocation decisions", lost at a normal restart of slurmctld or a reconfigure. Among equal weights the best fit of eval_nodes.c compares the CPUs left after eval_nodes_select_cores cut them to the job''s, so a GPU job takes the first node by index (measured, 26.11.1, 2026-12-29).'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5

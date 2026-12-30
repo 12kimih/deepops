@@ -14,7 +14,6 @@ group_vars:
     UnkillableStepTimeout: 180
     SlurmctldParameters: [enable_configless, rl_enable]
     PriorityType: priority/multifactor
-    PriorityWeightFairshare: 1000
     AccountingStorageEnforce: [associations, limits, qos]
   # DefaultTime and DefMemPerCPU null: the site file has neither, as the snapshot of it writes.
   slurm_partition_conf: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00, DefaultTime: null, DefMemPerCPU: null}
