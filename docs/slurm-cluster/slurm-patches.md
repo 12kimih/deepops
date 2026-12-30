@@ -87,11 +87,18 @@ On a cluster that runs, in two deploys:
    ones kept closed until their jobs have ended
    ([the steps](slurm-conf.md#one-partition-a-gpu-type)).
 
-Rehearsed with the role's own packages, `slurm.conf` and submit policy on ten emulated hosts
-(2026-12-30): the eighteen jobs that ran, batch, array, two-node and interactive, kept their
-nodes and start times over both steps and the way back, started new steps afterwards and ended
-well; the waiting ones started in the new partitions. Of 23 jobs submitted with room somewhere
-among nodes three quarters full, none preempted another and each took the fullest node.
+Rehearse it before the first deploy, with the packages the role built and those that run
+(`slurm_repo_dir` keeps both; one build in each directory), on any host with Docker:
+
+```bash
+uv run scripts/deepops/slurm_rehearsal.py <new packages> --from <the ones that run>
+```
+
+It runs the role's `slurm.conf` and submit policy on ten containers: jobs of every kind go over
+both steps and the way back, and more are placed on nodes filled at random. On 26.11.1
+(2026-12-30) every running job kept its node and start time, started new steps afterwards and
+ended well, and of 23 jobs with room somewhere none preempted another and each took the fullest
+node.
 
 ## Without it again
 
@@ -109,4 +116,4 @@ build, before any package is published or a host touched. Then, before the pin m
 2. Read the release's changes to the functions it touches (its head names them), and leave the patch out
    once Slurm does the same itself.
 3. `scripts/deepops/slurm_parameters.py` reads the keys of the release and of each patch from the source.
-4. Build and rehearse as above, then deploy ([slurm-upgrade.md](slurm-upgrade.md)).
+4. Build, rehearse (`slurm_rehearsal.py`), then deploy ([slurm-upgrade.md](slurm-upgrade.md)).

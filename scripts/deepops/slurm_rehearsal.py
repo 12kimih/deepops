@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Slurm's packages tried on a cluster of containers before they reach one of machines.
+
+    scripts/deepops/slurm_rehearsal.py NEW_DEBS [--from OLD_DEBS] [--seconds 60] [--platform NAME] [--keep]
+
+NEW_DEBS and OLD_DEBS are directories with the role's own .deb files of one build each
+(slurm_repo_dir keeps them). A controller and nine nodes of unlike size and made-up GPUs, on a
+network of their own without a way out, run the slurm.conf and the submit policy roles/slurm
+renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
+
+1. With --from: jobs of every kind start on OLD_DEBS, Slurm is replaced under them, the partitions
+   change to one a GPU type, and OLD_DEBS come back. No running job may change, and each must end
+   well and start its steps throughout.
+2. Nodes filled at random, then one more job: with room somewhere it may preempt nobody and must
+   go to the node of the lowest Weight with the fewest free GPUs; without, it must preempt.
+
+Prints a line for each finding, exits 1 on any that is not as it must be. The host needs Docker;
+the image is the role's own build image (slurm_build_images) with the packages installed.
+"""
+
+import argparse
+import concurrent.futures
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tests" / part) for part in ("lib", "slurm-conf", "slurm-lua")]
+import test_job_share as policies  # noqa: E402
+from ansible_yaml import load  # noqa: E402
+from test_render import facts, lines, rendered, sc, variables  # noqa: E402
+
+NAME = "slurm-rehearsal"
+# (cores of a socket, GPUs, their type, cores a GPU) of nodes with two sockets of two threads.
+SHAPES = {f"n{i}": (48, 8, "a" if i % 2 else "b", 10) for i in range(1, 6)} | {
+    "n6": (72, 8, "b", 16), "n7": (72, 8, "b", 16), "n8": (40, 6, "a", 8), "n9": (48, 1, "b", 10),
+}  # fmt: skip
+HOSTS = ["ctl", *SHAPES]
+APART = {"a-1": ("n[1,3,5]", 10), "a-2": ("n8", 8), "b-1": ("n[2,4,9]", 10), "b-2": ("n[6-7]", 16)}
+ONE = {"a": "n[1,3,5,8]", "b": "n[2,4,6,7,9]"}
+PACKAGES = ("", "-client", "-slurmctld", "-slurmd", "-slurmdbd")
+HEAD = """ClusterName=rehearsal
+SlurmctldHost=ctl
+AuthType=auth/slurm
+CredType=auth/slurm
+AuthInfo=use_client_ids
+SlurmUser=root
+SlurmdUser=root
+StateSaveLocation=/var/spool/slurmctld
+SlurmdSpoolDir=/var/spool/slurmd
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd.log
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+MpiDefault=none
+ReturnToService=2
+GresTypes=gpu
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core_Memory,CR_CORE_DEFAULT_DIST_BLOCK
+SlurmdParameters=config_overrides
+JobSubmitPlugins=lua
+AccountingStorageType=accounting_storage/slurmdbd
+AccountingStorageHost=ctl
+AccountingStorageEnforce=associations,limits,qos
+AccountingStorageTRES=gres/gpu,gres/gpu:a,gres/gpu:b
+PriorityType=priority/multifactor
+PriorityWeightQOS=1
+PreemptType=preempt/qos
+PreemptMode=REQUEUE
+SchedulerParameters=bf_interval=3,sched_interval=3,bf_window=10080,bf_resolution=600,bf_continue
+"""
+DATABASE = """set -e
+mkdir -p /run/mysqld; chown mysql /run/mysqld
+(mariadbd-safe --skip-networking >/dev/null 2>&1 &)
+for i in $(seq 60); do mariadb -e 'select 1' >/dev/null 2>&1 && break; sleep 0.5; done
+slurmdbd; for i in $(seq 30); do sacctmgr -n show cluster >/dev/null 2>&1 && break; sleep 0.5; done
+sacctmgr -i add cluster rehearsal
+sacctmgr -i add qos low Priority=0; sacctmgr -i add qos high Priority=10000 Preempt=low
+sacctmgr -i add account a cluster=rehearsal
+for u in root u1; do
+  sacctmgr -i add user $u account=a cluster=rehearsal; sacctmgr -i modify user $u set qos=low,high defaultqos=low
+done
+"""
+# A job that starts a step every three seconds and says at its end how many failed. One may, while
+# its node's slurmd is replaced: auth/slurm asks that one for a token.
+STEPS = (
+    "f=0; e=$(($(date +%s)+SECONDS_)); while [ $(date +%s) -lt $e ]; do srun -n1 true || f=$((f+1)); sleep 3; done; "
+    "echo ended $f"
+)
+KINDS = (
+    ("high", "--gres=gpu:a:2"), ("high", "--gres=gpu:a:4"), ("high", "--gres=gpu:b:1"), ("low", "--gres=gpu:b:8"),
+    ("high", "-N2 --gres=gpu:a:1"), ("low", "-c 8"), ("high", "-c 16"), ("low", "--gres=gpu:b:1 --array=0-7%2"),
+    ("high", "--gres=gpu:a:1 --array=0-5"),
+)  # fmt: skip
+
+
+def run(*argv, check=True, **kw):
+    done = subprocess.run(argv, capture_output=True, text=True, **kw)
+    if check and done.returncode:
+        sys.exit(f"{' '.join(map(str, argv))[:200]}: {(done.stderr or done.stdout).strip()[-600:]}")
+    return done.stdout
+
+
+def on(host, script, check=True):
+    return run("docker", "exec", f"{NAME}-{host}", "bash", "-c", script, check=check)
+
+
+def everywhere(script, hosts=HOSTS):
+    with concurrent.futures.ThreadPoolExecutor(len(hosts)) as pool:
+        list(pool.map(lambda host: on(host, script), hosts))
+
+
+# --- What Slurm reads ---------------------------------------------------------------
+
+
+def configuration(patches, one):
+    """(slurm.conf, job_submit.lua) of the role for a cluster whose packages carry PATCHES: ONE
+    partition a GPU type beside the closed ones, or a partition for each kind of node."""
+    installed = {
+        "slurm_installed_version": policies.DEFAULTS["slurm_version"],
+        "slurm_installed_patches": patches,
+    }
+    each = "nodedefaults" in patches and one
+    hosts = {
+        name: {
+            "ansible_facts": facts(cpus=cores * 4, sockets=2, cores=cores, threads=2, mb=515572, gpus=gpus),
+            "slurm_gres": [{"Name": "gpu", "Type": of, "Count": gpus}],
+            "slurm_node_conf": {"DefCpuPerGPU": per_gpu} if each else {},
+            **installed,
+        }
+        for name, (cores, gpus, of, per_gpu) in SHAPES.items()
+    }
+    apart = [{"PartitionName": n, "Nodes": on_, "DefCpuPerGPU": c} for n, (on_, c) in APART.items()]
+    policy = {
+        "default_gpu_type": "a", "force_gpu_partition": True, "gpu_jobs_use_defaults": True, "gpu_nodes_shared": True,
+        "cpu_jobs_use_default_memory": True, "cpu_partitions": ",".join(APART),
+        "gpu_partitions": {of: [n for n in APART if n.startswith(of)] for of in ONE},
+    }  # fmt: skip
+    node_policy = {"CoreSpecCount": 4, "MemSpecLimit": 49152}
+    partitions = apart
+    if one:
+        partitions = [{"PartitionName": n, "Nodes": on_} for n, on_ in ONE.items()]
+        partitions += [{"PartitionName": "cpu", "Nodes": "n[1-9]", "PriorityTier": 0}]
+        partitions += [{**p, "State": "DRAIN"} for p in apart]
+        policy |= {
+            "cpu_partitions": "cpu",
+            "force_cpu_partition": True,
+            "gpu_partitions": {of: [of] for of in ONE},
+        }
+    else:
+        node_policy |= {"DefCpuPerGPU": None, "DefMemPerCPU": None}
+    v = variables({"slurm_cluster_hosts": ["ctl01", *hosts], "slurm_patches": patches, "slurm_node_policy": node_policy,
+                   "slurm_partitions": partitions, "slurm_job_submit_policy": policy}, hosts=hosts)  # fmt: skip
+    v["hostvars"]["ctl01"] = {
+        **{k: x for k, x in v.items() if k != "hostvars"},
+        "ansible_facts": facts(),
+        **installed,
+    }
+    v["slurm_nodes_release"] = dict.fromkeys(hosts, installed["slurm_installed_version"])
+    records = [x for x in lines(rendered("slurm.conf", v)) if x.startswith(("NodeName", "PartitionName"))]
+    names = [x.split()[0].partition("=")[2] for x in records if x.startswith("PartitionName")]
+    values = {**policies.DEFAULTS, **v, "job_submit_holds_max_age": 1800, "job_submit_holds_file": "",
+              "_slurm_conf_partitions": names}  # fmt: skip
+    return HEAD + "\n".join(records) + "\n", policies.render(policies.TEMPLATE, values)
+
+
+def gres_conf():
+    out = ["AutoDetect=off"]
+    for name, (cores, gpus, of, _) in SHAPES.items():
+        half = max(gpus // 2, 1)
+        for first, last, core in ((0, half - 1, 0), (half, gpus - 1, cores)):
+            if last >= first:
+                out.append(
+                    f"NodeName={name} Name=gpu Type={of} File=/g/g[{first}-{last}] Cores={core}-{core + cores - 1}"
+                )
+    return "\n".join(out) + "\n"
+
+
+# --- The cluster --------------------------------------------------------------------
+
+
+def image(debs, top, platform):
+    """An image of the role's build image for PLATFORM with the packages of DEBS and what the controller needs."""
+    context = top / "image"
+    (context / "debs").mkdir(parents=True)
+    for package in PACKAGES:
+        for file in debs.glob(f"slurm-smd{package}_*.deb"):
+            shutil.copy(file, context / "debs")
+    base = load("roles/slurm/defaults/main.yml")["slurm_build_images"][platform]
+    (context / "Dockerfile").write_text(
+        f"FROM {base}\nENV DEBIAN_FRONTEND=noninteractive\nCOPY debs /debs\n"
+        "RUN apt-get -qq update && apt-get -qq install -y --no-install-recommends /debs/*.deb mariadb-server >/dev/null\n"
+        "RUN useradd -m u1; mkdir -p /etc/slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/slurm /g /out;"
+        " chmod 1777 /out; touch /g/g0 /g/g1 /g/g2 /g/g3 /g/g4 /g/g5 /g/g6 /g/g7\n"
+    )
+    run("docker", "build", "-q", "-t", f"{NAME}:1", str(context))
+
+
+def start(top, new):
+    run("docker", "network", "create", "--internal", NAME)
+    for host in HOSTS:
+        run("docker", "run", "-d", "--rm", "--init", "--name", f"{NAME}-{host}", "--hostname", host, "--network", NAME,
+            "--network-alias", host, "--cpus", "1.5", "--memory", "2g", "-v", f"{top / 'conf'}:/conf:ro",
+            "-v", f"{new}:/new:ro", f"{NAME}:1", "sleep", "2h")  # fmt: skip
+    everywhere(
+        "cp /conf/{gres.conf,cgroup.conf,slurmdbd.conf,slurm.key} /etc/slurm/; chmod 600 /etc/slurm/slurm{.key,dbd.conf}"
+    )
+
+
+def configure(step, tell=True):
+    everywhere(f"cp /conf/{step}.conf /etc/slurm/slurm.conf; cp /conf/{step}.lua /etc/slurm/job_submit.lua")
+    if tell:
+        on("ctl", "scontrol reconfigure")
+
+
+def replace(debs):
+    """The packages of DEBS on every host, its daemons down meanwhile, the controller first."""
+    files = " ".join(f"{debs}/slurm-smd{package}_*.deb" for package in PACKAGES)
+    stop = "pkill -x '{0}'; while pgrep -x '{0}' >/dev/null; do sleep .1; done; dpkg -i --force-downgrade {1} >/dev/null 2>&1"
+    on("ctl", stop.format("slurmctld|slurmdbd", files) + "; slurmdbd; sleep 1; slurmctld")
+    everywhere(stop.format("slurmd", files) + "; slurmd", list(SHAPES))
+    settle()
+
+
+def settle(seconds=20):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        states = on("ctl", "sinfo -h -N -o '%N %T'", check=False).split("\n")
+        up = {x.split()[0] for x in states if x and re.match(r"(idle|mixed|allocated)[-+]?$", x.split()[1])}
+        if up == set(SHAPES):
+            return
+        time.sleep(0.5)
+    sys.exit(f"not every node came up: {states}")
+
+
+def jobs(form="%i|%q|%T|%P|%N|%S|%b"):
+    return [x.split("|") for x in on("ctl", f"squeue -h -o '{form}'").split("\n") if x]
+
+
+def submit(qos, options, script="sleep 600"):
+    text = f"sbatch --parsable -t 60 -q {qos} {options} -o /out/%j.out --wrap '{script}'"
+    return run("docker", "exec", "-u", "u1", "-w", "/out", f"{NAME}-ctl", "bash", "-c", text).strip()
+
+
+def clear():
+    on("ctl", "scancel -u u1")
+    while jobs():
+        time.sleep(0.2)
+
+
+# --- What is tried ------------------------------------------------------------------
+
+
+class Findings:
+    def __init__(self):
+        self.bad = 0
+
+    def __call__(self, right, text):
+        self.bad += not right
+        print(f"{'ok  ' if right else 'FAIL'} {text}", flush=True)
+
+
+def running():
+    return {j[0]: tuple(j[1:6]) for j in jobs() if j[2] == "RUNNING"}
+
+
+def replaced(say, old_step, new_step, back_step):
+    """Jobs of every kind over the change of packages, that of the partitions and the way back."""
+    for qos, options in KINDS:
+        submit(qos, options, STEPS.replace("SECONDS_", "75"))
+    time.sleep(6)
+    before = running()
+    for text, change in (
+        ("the new packages, slurm.conf as it was", lambda: replace("/new")),
+        ("one partition a GPU type", lambda: configure(new_step)),
+        ("the partitions as they were", lambda: configure(back_step)),
+        ("the old packages", lambda: replace("/debs")),
+    ):
+        change()
+        time.sleep(3)
+        now = running()
+        other = [j for j, was in before.items() if now.get(j) != was]
+        say(
+            before and not other,
+            f"{text}: {len(before)} jobs run on" + (f", not {', '.join(other)}" if other else ""),
+        )
+    end = time.monotonic() + 90
+    while set(before) & set(running()) and time.monotonic() < end:
+        time.sleep(2)
+    ended = []
+    for host in SHAPES:
+        ended += re.findall(r"^ended (\d+)$", on(host, "cat /out/*.out 2>/dev/null; true"), re.MULTILINE)
+    say(len(ended) >= len(before) and max(map(int, ended)) <= 4, f"{len(ended)} jobs ended well, steps refused meanwhile: {max(map(int, ended or [99]))} at most")  # fmt: skip
+    clear()
+
+
+def placed(say, seconds, seed=1):
+    """One more job on nodes filled at random, again and again for SECONDS."""
+    draw, end = random.Random(seed), time.monotonic() + seconds
+    weight = {n: int(x) for n, x in (y.split() for y in on("ctl", "sinfo -h -N -o '%N %w'").split("\n") if y)}
+    room = needless = elsewhere = none = waits = 0
+    while time.monotonic() < end:
+        clear()
+        of, wanted = draw.choice("ab"), 0
+        for node, (_, gpus, kind, _) in SHAPES.items():
+            left = max(gpus - draw.choice((0, 0, 0, 1, 2, 4)), 0) if kind == of else 0
+            while left:
+                size = max(k for k in (1, 2, 4) if k <= min(left, draw.choice((1, 2, 4))))
+                submit(draw.choice(("low", "low", "high")), f"--gres=gpu:{of}:{size} -w {node}")
+                left, wanted = left - size, wanted + 1
+        until = time.monotonic() + 10
+        while time.monotonic() < until and len(running()) < wanted:
+            time.sleep(0.2)
+        free = {n: gpus for n, (_, gpus, kind, _) in SHAPES.items() if kind == of}
+        for job in jobs():
+            if job[2] == "RUNNING":
+                free[job[4]] -= int(job[6].rpartition(":")[2])
+        low = {j[0] for j in jobs() if j[1:3] == ["low", "RUNNING"]}
+        size = draw.choice((1, 2, 4))
+        one = submit("high", f"--gres=gpu:{of}:{size}")
+        until = time.monotonic() + 8
+        while time.monotonic() < until and one not in running():
+            time.sleep(0.1)
+        now = running()
+        node = now[one][3] if one in now else ""
+        fits = {n: (weight[n], f) for n, f in free.items() if f >= size}
+        if fits:
+            room += 1
+            needless += bool(low - set(now))
+            elsewhere += fits.get(node) != min(fits.values())
+        elif low:
+            none, waits = none + 1, waits + (not node)
+    clear()
+    say(room and not needless, f"{room} jobs with room somewhere: {needless} preempted another")
+    say(room and not elsewhere, f"{room} jobs with room somewhere: {elsewhere} not on the fullest node")
+    say(not waits, f"{none} jobs without room: {waits} left waiting beside jobs they may preempt")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("new", type=Path, metavar="NEW_DEBS")
+    parser.add_argument("--from", dest="old", type=Path, metavar="OLD_DEBS")
+    parser.add_argument("--seconds", type=int, default=60, help="how long to place jobs (60)")
+    parser.add_argument(
+        "--platform", default="ubuntu-24.04", help="what the packages were built for (ubuntu-24.04)"
+    )
+    parser.add_argument("--keep", action="store_true", help="leave the containers running")
+    args = parser.parse_args()
+    found = {d: [f.name for f in d.glob("slurm-smd_*.deb")] for d in (args.new, args.old) if d}
+    if any(len(files) != 1 for files in found.values()):
+        sys.exit(f"one build in each directory, please: {found}")
+    patches = {d: sc.slurm_built_patches([files[0].replace("_", " ")]) for d, files in found.items()}
+    new, old = patches[args.new], patches.get(args.old, [])
+    say = Findings()
+    with tempfile.TemporaryDirectory(prefix=f"{NAME}-", dir="/var/tmp") as tmp:
+        top = Path(tmp)
+        (top / "conf").mkdir()
+        steps = {"apart": (new, False), "one": (new, True)} | ({"old": (old, False)} if args.old else {})
+        for step, (of, one) in steps.items():
+            conf, lua = configuration(of, one)
+            (top / "conf" / f"{step}.conf").write_text(conf)
+            (top / "conf" / f"{step}.lua").write_text(lua)
+        (top / "conf/gres.conf").write_text(gres_conf())
+        (top / "conf/cgroup.conf").write_text("CgroupPlugin=disabled\n")
+        (top / "conf/slurm.key").write_bytes(random.SystemRandom().randbytes(1024))
+        (top / "conf/slurmdbd.conf").write_text(
+            "AuthType=auth/slurm\nAuthInfo=use_client_ids\nDbdHost=ctl\nSlurmUser=root\nStorageType=accounting_storage/mysql\n"
+            "StorageUser=root\nStorageHost=localhost\nStorageLoc=acct\nPidFile=/run/slurm/dbd.pid\nLogFile=/var/log/slurm/slurmdbd.log\n"
+        )
+        try:
+            image(args.old or args.new, top, args.platform)
+            start(top, args.new.resolve())
+            configure("old" if args.old else "one", tell=False)
+            on("ctl", DATABASE + "slurmctld")
+            everywhere("slurmd", list(SHAPES))
+            settle()
+            if args.old:
+                replaced(say, "old", "one", "old")
+                replace("/new")
+                configure("one")
+                settle()
+            placed(say, args.seconds)
+        finally:
+            if not args.keep:
+                for host in HOSTS:
+                    run("docker", "rm", "-f", f"{NAME}-{host}", check=False)
+                run("docker", "network", "rm", NAME, check=False)
+                run("docker", "image", "rm", "-f", f"{NAME}:1", check=False)
+    return 1 if say.bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
