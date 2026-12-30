@@ -57,15 +57,16 @@ disk_quota_filesystems: {"/": {}}
 # {filesystem: {factor, from, until, reason}}, plugins/filter/people.py): the largest
 # factor of their limit, the most days from from to until, the most people holding one on
 # the same day on the cluster, and the most of one team (their own Slurm accounts beyond
-# the roster's member_accounts) on the same day. A deploy refuses a roster past them, as
+# the roster's member_accounts and project_accounts) on the same day. A deploy refuses a roster past them, as
 # `scripts/deepops/people.py check` does with the site's caps. The limit grows on from and
 # is back on until with no deploy (the metrics run); an exception past its until is
 # reported (DiskQuotaExceptionExpired) for its entry to go from the roster.
 disk_quota_exception_bounds: {factor: 1.5, days: 60, people: 5, per_team: 1}
 
-# The Slurm accounts every member holds (the roster's member_accounts), which make no
-# team for the per_team cap. A site with a roster sets it from the roster it loads:
-# "{{ people_roster.member_accounts | default({}) }}".
+# The Slurm accounts that make no team for the per_team cap: those every member holds (the
+# roster's member_accounts) and the projects' (project_accounts). A site with either sets it
+# from the roster it loads: "{{ people_roster.member_accounts | default({}) }}", or the list
+# "{{ people_roster.project_accounts | default([]) }}".
 disk_quota_member_accounts: {}
 
 # The accounts the roster lists that are not people (a service's, a vendor's), whose limits

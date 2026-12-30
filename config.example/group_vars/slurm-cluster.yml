@@ -514,7 +514,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # the most of one team (their own Slurm accounts) on any day. people.py check and the
 # deploy refuse a roster past them.
 #disk_quota_exception_bounds: {factor: 1.5, days: 60, people: 5, per_team: 1}
-# The accounts every member holds, which make no team for per_team (the roster's member_accounts)
+# The accounts that make no team for per_team (the roster's member_accounts, project_accounts)
 #disk_quota_member_accounts: "{{ people_roster.member_accounts | default({}) }}"  # example
 # Roster accounts that are not people (a service's, a vendor's): their limits stay as the
 # filesystem holds them, never set nor lifted; those holding a role listed are left so too

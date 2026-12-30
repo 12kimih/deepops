@@ -59,6 +59,10 @@ member_keys: [slack]
 # Only these roles may be in several Slurm accounts: each association has its own fair
 # share, so a second account would double a person's.
 several_accounts: [admin]
+# Accounts of projects (files/slurm/accounting.yml, docs/slurm-cluster/accounting.md, Teams
+# and tiers), which anyone may be in beside their own: a project stands as one more person,
+# so it gives its members no second share. Their default_account stays their team's.
+#project_accounts: [project-c]
 # Accounts every member holds, under their own (their options for one win): where the
 # submit policy charges each job by the kind of node it runs on
 # (slurm_job_submit_policy.accounts), so no one chooses. Then a member's own accounts

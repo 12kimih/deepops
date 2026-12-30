@@ -678,6 +678,7 @@ def site_cases(add, several, recorded):
     for args in ((), ("--json",), ("-P",), ("-u", "user1")):
         site("jobs of a node", args, chosen)
         site("jobs of a node, placed", args, chosen, replies=placed_cluster(), rules={"prometheus_url": "", **ranks})  # fmt: skip
+        site("teams in the site's own order", args, {}, replies=team_cluster(), rules={"prometheus_url": "", "account_order": ["t2", "acct4", "t1"]})  # fmt: skip
     # Partitions the site renamed or merged, beside twins of theirs, and a name none has now.
     merged = {"partitions_renamed": {"a10-1": "a10-2", "a30-2": "a30-1", "debug": "gone", "x": "a10-2"}}
     for args in ((), ("--json",), ("-a",), ("-P",), ("-p", "a10-2"), ("-p", "a10-1"), ("-N",)):

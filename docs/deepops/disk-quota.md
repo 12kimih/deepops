@@ -107,9 +107,9 @@ person is refused; one for another host's filesystem is that host's.
 them: `factor` the largest factor (1.5), `days` the most days from `from` to `until`
 (60), `people` the most people holding one on any day on the cluster (5), `per_team`
 the most of one team on any day (1). A person's team is their own Slurm accounts in the
-roster (`accounts`) beyond the roster's `member_accounts`, which every member holds; a
-person with none is held by the cluster-wide cap alone. The caps count days, never
-today, so a roster that passed stays valid. `scripts/deepops/people.py check` holds the
+roster (`accounts`) beyond the roster's `member_accounts`, which every member holds, and
+`project_accounts`, which are a project's; a person with none is held by the cluster-wide
+cap alone. The caps count days, never today, so a roster that passed stays valid. `scripts/deepops/people.py check` holds the
 roster to the config's bounds, and a deploy of the role refuses a roster past them.
 The one validation is `quota_exception_problems` in `plugins/filter/people.py`; the
 edits of the roster go through it.

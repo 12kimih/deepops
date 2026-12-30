@@ -76,7 +76,8 @@ accounts:
   be right for one alone, so such a GPU job is refused.
 - **A project** that shares nothing with its members' teams is an account of its own with its own
   `fairshare`: it stands beside the people of the lab as one of them, its use lowers its own
-  place and not its members'. With `qos: [high]` it brings them no second share of `low`.
+  place and not its members'. With `qos: [high]` it brings them no second share of `low`. The
+  roster names such accounts in `project_accounts`, so its people may be in one beside their own.
 - **`sq`, `qos` and `usage` show each team's quota** and what its jobs hold of it, and `sq` the team of
   each person and job. A team has one colour in all of them, by its place in this file, for the first
   eight teams; the name always stands in it.
