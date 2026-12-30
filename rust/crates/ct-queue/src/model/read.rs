@@ -382,16 +382,16 @@ fn read_gpus(nodes: &[Node], jobs: &[Job], me: &str, live: Option<&Gpus>) -> Vec
 /// every list has a pool's jobs.
 fn place(jobs: &mut [Job], pools: &Pools, order: &SiteOrder) {
     jobs.sort_by_cached_key(|job| -> JobPlace<usize> {
-        let (pool, id) = (pools.place(&job.partitions), job.id.to_string());
+        let pool = pools.place(&job.partitions);
         if job.hosts.is_empty() {
-            return waiting(pool, job.priority, &id);
+            return waiting(pool, job.priority, job.id);
         }
         let held = Held {
             hosts: &job.hosts,
             gpus: &job.held_gpus,
             qos: &job.qos,
         };
-        order.job(pool, held, &id)
+        order.job(pool, held, &job.id.to_string())
     });
 }
 

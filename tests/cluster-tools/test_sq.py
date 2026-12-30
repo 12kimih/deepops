@@ -891,7 +891,7 @@ class PoolTests(unittest.TestCase):
         with mock.patch.object(site, "info", lambda path=None: {"job_order": "gpus"}):
             self.assertEqual([j["id"] for j in sq_tool._placed(jobs, families)], [1, 2])
         self.assertEqual(
-            [i for i in placed if i > 7], [8, 10, 11, 9], "by priority in the first pool of each"
+            [i for i in placed if i > 7], [8, 9, 11, 10], "in the first pool of each, the last starts next"
         )
 
     def test_the_table_follows_the_order_asked_for(self):

@@ -148,20 +148,20 @@ pub fn qos_place(name: &str, order: &[String]) -> QosPlace {
 }
 
 /// Where a job stands among all jobs: by its pool, in it those that hold nodes before those that
-/// wait, those alike by their numbers.
+/// wait.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JobPlace<P> {
     pool: P,
     standing: Standing,
-    id: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Standing {
-    /// By the first of its nodes, then by its place there.
-    Holds(Place, OnNode),
-    /// A queue is read for what starts next: here alone the highest comes first.
-    Waits(Reverse<i64>),
+    /// By the first of its nodes, then by its place there, those alike by their numbers.
+    Holds(Place, OnNode, Vec<Part>),
+    /// By its priority, as the others by their `QoS`. Of one priority Slurm starts the lowest
+    /// number first, so that one comes last: further down is always sooner.
+    Waits(i64, Reverse<i64>),
 }
 
 /// The site's choice between the two is one for every job.
@@ -275,8 +275,7 @@ impl SiteOrder {
         };
         JobPlace {
             pool,
-            standing: Standing::Holds(node, on_node),
-            id: natural(id),
+            standing: Standing::Holds(node, on_node, natural(id)),
         }
     }
 
@@ -290,24 +289,24 @@ impl SiteOrder {
     pub fn record(&self, job: &Json) -> JobPlace<Place> {
         let partitions = job.get("partition").text().split(',');
         let pool = self.first_pool(partitions.filter(|name| !name.is_empty()));
-        let id = job.get("job_id").repr();
+        let id = job.get("job_id");
         if !JobState::of(job.get("job_state")).holds() {
-            return waiting(pool, num(job.get("priority")).unwrap_or(0), &id);
+            let priority = num(job.get("priority")).unwrap_or(0);
+            return waiting(pool, priority, num(id).unwrap_or(0));
         }
         let held = Held {
             hosts: &hostnames(job.get("nodes").text()),
             gpus: &gres::of_job(job),
             qos: job.get("qos").text(),
         };
-        self.job(pool, held, &id)
+        self.job(pool, held, &id.repr())
     }
 }
 
 /// A job that waits in this pool.
-pub fn waiting<P>(pool: P, priority: i64, id: &str) -> JobPlace<P> {
+pub fn waiting<P>(pool: P, priority: i64, id: i64) -> JobPlace<P> {
     JobPlace {
         pool,
-        standing: Standing::Waits(Reverse(priority)),
-        id: natural(id),
+        standing: Standing::Waits(priority, Reverse(id)),
     }
 }

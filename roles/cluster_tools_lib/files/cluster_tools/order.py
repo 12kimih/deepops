@@ -9,8 +9,9 @@ ascends: what stands first in one list stands first in every other, whatever pri
     qos(name)          a QoS: by priority, the lowest first, a team's before the next one's
     job(...)           a job on nodes: its pool, its first node, then on that node by its QoS,
                        or first by its GPU there
-    waiting(...)       a job that waits: its pool, then the one Slurm starts first; in one list
-                       with those on nodes it comes after its pool's
+    waiting(...)       a job that waits: its pool, then its priority, the lowest first as its QoS
+                       is: the last of a pool starts next; in one list with those on nodes it
+                       comes after its pool's
     site_qos(), site_pools()   what the site has of them: a list of the past shows a QoS or
                        a partition gone since as vocab.PAST
     record(job)        either, of a job as Slurm's JSON gives it
@@ -95,10 +96,10 @@ def job(partitions, hosts, gpus=(), qos="", id="", place=pool):
     return (first_pool(partitions, place), 0, host(first), on_node, natural(id))
 
 
-def waiting(partitions, priority, id="", place=pool):
-    """A job that waits. The one place that says which comes first in a pool: a queue is read
-    for what starts next, so here alone the highest PRIORITY comes first."""
-    return (first_pool(partitions, place), 1, (-priority,), natural(id))
+def waiting(partitions, priority, id=0, place=pool):
+    """A job that waits: by PRIORITY upwards, as those on a node by their QoS. Of one priority
+    Slurm starts the lowest ID first, so that one comes last: further down is always sooner."""
+    return (first_pool(partitions, place), 1, (priority, -id))
 
 
 def record(j):

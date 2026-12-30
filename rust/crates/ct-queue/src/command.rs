@@ -134,7 +134,7 @@ fn sections() -> Vec<Opt> {
         Opt::switch(&["-W", "--why"], false, "why jobs wait: reason families, then Slurm's codes and its words for each").brief(),
         Opt::switch(&["--resources"], true, "the CPU / memory / GPU table"),
         Opt::switch(&["-d", "--detail"], false, "full node states and reasons, and who is behind each pending reason").brief(),
-        Opt::switch(&["--group"], true, "pending jobs above running ones, each by pool; then by node and QoS, or the pending by priority (--no-group: job ID order)"),
+        Opt::switch(&["--group"], true, "pending jobs above running ones, each by pool; then by node and QoS, or the pending by priority, the last of a pool to start next (--no-group: job ID order)"),
         Opt::new(
             &["--start"],
             "only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), the first to start first",

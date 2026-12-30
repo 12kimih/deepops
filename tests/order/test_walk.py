@@ -187,11 +187,12 @@ class Walk(unittest.TestCase):
             record(8, "a30-2", "gpu7", "low"), record(9, "a10-2,a30-2", "", "low", state="PENDING", priority=2),
         ]  # fmt: skip
         want = {
-            # On gpu1 by QoS: low, then the teams in their order; those that wait after them.
-            "nodes": [7, 3, 2, 4, 6, 5, 9, 1, 8],
+            # On gpu1 by QoS: low, then the teams in their order; those that wait after them,
+            # the last of a partition to start next.
+            "nodes": [7, 3, 2, 4, 9, 5, 6, 1, 8],
             # On gpu1 by GPU.
-            "generations": [7, 1, 2, 4, 3, 6, 5, 9, 8],
-            "teams": [7, 3, 4, 2, 6, 5, 9, 1, 8],
+            "generations": [7, 1, 2, 4, 3, 9, 5, 6, 8],
+            "teams": [7, 3, 4, 2, 9, 5, 6, 1, 8],
         }
         self.assertEqual([j["job_id"] for j in sorted(jobs, key=order.record)], want[made.name])
         ids = maintenance_window.affected_ids(

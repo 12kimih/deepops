@@ -126,7 +126,7 @@ COMMAND = Command(
             help="full node states and reasons, and who is behind each pending reason"),
         Opt("--group", negate=True, default=True, section="Sections",
             help="pending jobs above running ones, each by pool; then by node and QoS, or the pending "
-            "by priority (--no-group: job ID order)"),
+            "by priority, the last of a pool to start next (--no-group: job ID order)"),
         Opt("--start", brief=True, section="Sections",
             help="only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), "
             "the first to start first"),
