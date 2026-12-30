@@ -7,7 +7,8 @@
 # cluster: slurm-upgrade.yml (docs/slurm-cluster/slurm-upgrade.md)
 #slurm_version: 26.11.1
 # Changes to Slurm's source to build in (docs/slurm-cluster/slurm-patches.md): nodedefaults gives
-# each node its own DefCpuPerGPU and DefMemPerCPU, so one partition holds a GPU type's unlike nodes.
+# each node its own DefCpuPerGPU and DefMemPerCPU, so one partition holds a GPU type's unlike nodes;
+# preemptgrace lets a waiting job preempt no further job while the first is in its grace time.
 #slurm_patches: []
 #slurm_manage_gpus: true
 # ClusterName. Renaming a running cluster is its own playbook (slurm-cluster-rename.yml).

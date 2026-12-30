@@ -18,7 +18,7 @@ PINNED = SLURM["slurm_version"]
 ONE = ["nodedefaults"]
 # What each patch's number in slurm_patch_revisions stands for: a changed file is a new number,
 # or hosts keep the packages built before it.
-BUILT = {"nodedefaults": (1, "2071110ce8cc19ca")}
+BUILT = {"nodedefaults": (1, "2071110ce8cc19ca"), "preemptgrace": (1, "1db9b12da3849779")}
 
 # (threads, cores of a socket, GPUs, type) of a cluster whose nodes of one type differ.
 NODES = {
@@ -96,8 +96,20 @@ class Files(unittest.TestCase):
 
 class Packages(unittest.TestCase):
     def test_their_version_says_what_they_were_built_with(self):
-        for patches, deb, rpm in (([], "", ""), (ONE, "+nodedefaults1", ".nodedefaults1")):
-            v = {**SLURM, "slurm_patches": patches, "slurm_patch_revisions": {"nodedefaults": 1}}
+        for patches, deb, rpm in (
+            ([], "", ""),
+            (ONE, "+nodedefaults1", ".nodedefaults1"),
+            (
+                ["nodedefaults", "preemptgrace"],
+                "+nodedefaults1+preemptgrace2",
+                ".nodedefaults1.preemptgrace2",
+            ),
+        ):
+            v = {
+                **SLURM,
+                "slurm_patches": patches,
+                "slurm_patch_revisions": {"nodedefaults": 1, "preemptgrace": 2},
+            }
             version, release = render("{{ slurm_deb_version }}", v), render("{{ slurm_rpm_release }}", v)
             with self.subTest(patches=patches):
                 self.assertTrue(version.endswith(f"+deepops{SLURM['slurm_deb_packaging']}{deb}"), version)

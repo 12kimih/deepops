@@ -14,6 +14,8 @@ renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
 2. Nodes filled at random, then one more job: with room somewhere it may preempt nobody and must
    go to the node of the lowest Weight with the fewest free GPUs; without, it must preempt, and
    no more jobs than it needs.
+3. A full cluster whose jobs have a grace time longer than KillWait: each of a few jobs may
+   preempt one, also while that one still runs.
 
 Prints a line for each finding, exits 1 on any that is not as it must be. The host needs Docker;
 the image is the role's own build image (slurm_build_images) with the packages installed.
@@ -60,6 +62,7 @@ ProctrackType=proctrack/linuxproc
 TaskPlugin=task/none
 MpiDefault=none
 ReturnToService=2
+KillWait=10
 GresTypes=gpu
 SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory,CR_CORE_DEFAULT_DIST_BLOCK
@@ -346,6 +349,33 @@ def placed(say, seconds, seed=1):
     say(not waits, f"{none} jobs without room: {waits} left waiting beside jobs they may preempt")
 
 
+def waited(say, grace=40, wanted=4):
+    """WANTED jobs on a cluster full of jobs with GRACE seconds to end in, each of one GPU."""
+    on("ctl", f"sacctmgr -i modify qos low set gracetime={grace}")
+    full = 0
+    for _, gpus, of, _ in SHAPES.values():
+        full += gpus
+        submit("low", f"--gres=gpu:{of}:1 --array=1-{gpus}")
+    until = time.monotonic() + 30
+    while time.monotonic() < until and len(running()) < full:
+        time.sleep(0.5)
+    low = set(running())
+    high = {submit("high", f"--gres=gpu:{of}:1") for of in "ab" * (wanted // 2)}
+    until = time.monotonic() + 4 * grace
+    while time.monotonic() < until and not high <= set(running()):
+        time.sleep(1)
+    started = high & set(running())
+    time.sleep(grace + 32)  # one told to go meanwhile is gone by then (PERIODIC_TIMEOUT)
+    gone = len(low - set(running()))
+    say(
+        len(low) == full and started == high,
+        f"{len(started)} of {wanted} jobs started once a grace time was over",
+    )
+    say(gone <= wanted, f"{gone} jobs preempted for {wanted}, with a grace time of {grace} s")
+    clear()
+    on("ctl", "sacctmgr -i modify qos low set gracetime=0")
+
+
 def main():
     parser = cli.parser(__doc__)
     parser.add_argument("new", type=Path, metavar="NEW_DEBS")
@@ -390,6 +420,7 @@ def main():
                 configure("one")
                 settle()
             placed(say, args.seconds)
+            waited(say)
         finally:
             if not args.keep:
                 for host in HOSTS:

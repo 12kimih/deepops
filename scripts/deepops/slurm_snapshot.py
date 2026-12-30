@@ -1395,7 +1395,7 @@ class Draft:
             patched = {
                 k.lower()
                 for keys in self.conf.PARAMETERS["patches"].values()
-                for k in keys["slurm.conf"]["node"]
+                for k in keys.get("slurm.conf", {}).get("node", ())
             }
             unset = {
                 k: None

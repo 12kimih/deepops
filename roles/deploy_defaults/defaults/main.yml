@@ -105,6 +105,7 @@ slurm_enable_gpu_diag_idle: true
 # whose head says what each does; none is Slurm as SchedMD releases it.
 #   nodedefaults  DefCpuPerGPU and DefMemPerCPU for each node, so every node of a GPU type
 #                 stands in one partition whatever its cores, and the fullest GPU node first
+#   preemptgrace  a waiting job preempts no further job while the first is in its grace time
 # docs/slurm-cluster/slurm-patches.md
 slurm_patches: []
 # The fullest GPU node gets the next job, from the first controller (roles/node_fill), so

@@ -8,6 +8,7 @@ what a setting can do stays a setting.
 | Patch | What it adds |
 |---|---|
 | `nodedefaults` | `DefCpuPerGPU` and `DefMemPerCPU` for each node, and the fullest GPU node first |
+| `preemptgrace` | A waiting job preempts no further job while the first is in its grace time |
 
 ## nodedefaults
 
@@ -66,7 +67,27 @@ holding back a GPU job ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).
 The patch counts CPUs, so `SelectTypeParameters` may not hold `CR_ONE_TASK_PER_CORE` on nodes of
 two threads a core; the deploy refuses the two together.
 
-## Turning it on
+## preemptgrace
+
+A job that preempts another waits until that one has gone, and Slurm preempts no more for it
+meanwhile: for `KillWait` plus `MessageTimeout` from the moment it chose. The grace time
+(`GraceTime`) of the preempted job is not in that sum, and its end is only looked for every
+30 seconds. Where the grace time is about as long as `KillWait` (as a QoS without a `grace_time`
+of its own has it, [accounting.md](accounting.md)), the waiting job is tried again before its room is
+free, finds none and preempts another job, whose place it then does not take.
+
+With the patch the time starts once the jobs it preempted are out of their grace time. It has no
+setting and no key in `slurm.conf`; slurmctld alone uses it. Turn it on wherever QoS or partitions
+preempt with a grace time:
+
+```yaml
+slurm_patches: [nodedefaults, preemptgrace]
+```
+
+On a full cluster with a grace time of 40 seconds and `KillWait` 10 (26.11.1, 2026-12-30), four jobs of
+one GPU preempted six without it.
+
+## Turning nodedefaults on
 
 Every daemon and command of a Slurm without the patch stops at a key it does not know. The
 role therefore writes a patch's keys only once the packages of every host carry it; until then `slurm.conf`
@@ -100,9 +121,9 @@ both steps and the way back, and more are placed on nodes filled at random. On 2
 ended well, and of 23 jobs with room somewhere none preempted another and each took the fullest
 node.
 
-## Without it again
+## Without them again
 
-The keys go first. Deploy with both numbers `null` as above and every partition of unlike nodes
+`preemptgrace` just leaves `slurm_patches`. For `nodedefaults` the keys go first. Deploy with both numbers `null` as above and every partition of unlike nodes
 divided again, then take the patch out of `slurm_patches` and deploy. The role refuses the
 second while the running `slurm.conf` still has a key of the patch.
 

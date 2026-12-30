@@ -40,6 +40,7 @@ slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # packages built with it carry in their version: raise it with any change to the patch's file.
 slurm_patch_revisions:
   nodedefaults: 1
+  preemptgrace: 1
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
 # The most major releases one upgrade may cross: Slurm's compatibility window
