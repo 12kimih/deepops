@@ -855,6 +855,30 @@ class PoolTests(unittest.TestCase):
         model["has_gres"] = False
         self.assertIn("cpu-n", names(cpu_nodes=False), "a cluster without GPUs lists its nodes")
 
+    def test_a_pool_over_smaller_ones_lists_none_of_their_nodes_again(self):
+        def names(pools):
+            def pool(name, on):
+                nodes = [{"kind": "node", "name": n, "partitions": [name]} for n in on]
+                part = {"kind": "part", "name": name, "gres_total": 8}
+                return {"name": name, "parts": [name], "row": None, "part_rows": [part], "nodes": {name: nodes},
+                        "family_nodes": nodes}  # fmt: skip
+
+            model = {"node_filter": sq_tool.Filters(), "has_gres": True,
+                     "pools": {"cluster": {"kind": "cluster", "name": None}, "families": [pool(*p) for p in pools.items()]}}  # fmt: skip
+            glyphs = dict.fromkeys(("end", "tee", "gap", "pipe"), "")
+            rows = [
+                r["name"] for _, r in filter(None, sq_tool.resource_rows(model, "grouped", False, glyphs))
+            ]
+            return " ".join(rows[1:])
+
+        types = {"a": ["n1", "n2"], "b": ["n3"]}
+        self.assertEqual(names({**types, "cpu": ["n1", "n2", "n3"]}), "a n1 n2 b n3 cpu")
+        self.assertEqual(names({"cpu": ["n1", "n2", "n3"], **types}), "cpu a n1 n2 b n3")
+        more = ["n1", "n2", "n3", "n4"]  # one of its own: all of them, as nobody else shows it
+        self.assertEqual(names({**types, "cpu": more}), "a n1 n2 b n3 cpu n1 n2 n3 n4")
+        self.assertEqual(names({"cpu": ["n1", "n2", "n3"]}), "cpu n1 n2 n3", "the only one -p left")
+        self.assertEqual(names({"a": ["n1", "n2"], "c": ["n2", "n3"]}), "a n1 n2 c n2 n3")
+
 
 class TitleTests(unittest.TestCase):
     def test_the_title_is_the_site_facts_not_the_environment(self):

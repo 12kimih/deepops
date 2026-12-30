@@ -1,5 +1,7 @@
 //! What each pool and node has, holds and has left.
 
+use std::collections::BTreeSet;
+
 use ct_term::grid::{Cell, Column, Frame, Grid, Group};
 use ct_term::palette::Role;
 use ct_term::theme::{Piece, Style, Theme, piece};
@@ -69,7 +71,13 @@ fn lines<'a>(theme: &Theme, model: &'a Model, nodes: &'a [Row], asked: Asked) ->
             lines.push(Some((format!("{trunk}{branch}"), row)));
         }
     };
-    for family in &model.pools.families {
+    let on: Vec<BTreeSet<&str>> = model
+        .pools
+        .families
+        .iter()
+        .map(|family| family.nodes.iter().map(|row| row.name.as_str()).collect())
+        .collect();
+    for (family, own) in model.pools.families.iter().zip(&on) {
         let Some((first, first_nodes)) = family.partitions.first() else {
             continue;
         };
@@ -82,7 +90,14 @@ fn lines<'a>(theme: &Theme, model: &'a Model, nodes: &'a [Row], asked: Asked) ->
         }
         lines.push(None);
         let pool = family.row.as_ref().unwrap_or(first);
-        let with_nodes = grouped && (asked.cpu_nodes || !model.has_gres || pool.total.gres > 0);
+        // One whose nodes all stand in smaller pools, as one for jobs without GPUs over those of
+        // each GPU type, names none of them again.
+        let smaller = on
+            .iter()
+            .filter(|o| o.len() < own.len() && o.is_subset(own));
+        let with_nodes = grouped
+            && (asked.cpu_nodes || !model.has_gres || pool.total.gres > 0)
+            && smaller.flatten().copied().collect::<BTreeSet<_>>() != *own;
         lines.push(plain(pool));
         if family.row.is_none() {
             // A pool of one partition is that partition.

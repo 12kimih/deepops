@@ -206,7 +206,9 @@ pub fn command() -> Command {
         "Defaults: $SQ_OPTIONS is read as if typed before the arguments (export SQ_OPTIONS=\"--no-users -W\"),\n\
          so the command line always has the last word. --json ignores it."
             .into(),
-        "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.".into(),
+        "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.\n\
+         One whose nodes all stand in smaller pools shows its totals alone; -p with its name lists them."
+            .into(),
         "A CPU is what Slurm counts as one: a hardware thread where a core has several. A pending\n\
          job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or the\n\
          partition's DefCpuPerGPU). FREE counts the GPUs a new job can still get, and the CPUs\n\

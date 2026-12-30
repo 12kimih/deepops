@@ -164,7 +164,8 @@ COMMAND = Command(
     notes=[
         "Defaults: $SQ_OPTIONS is read as if typed before the arguments (export SQ_OPTIONS=\"--no-users -W\"),\n"
         "so the command line always has the last word. --json ignores it.",
-        "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.",
+        "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.\n"
+        "One whose nodes all stand in smaller pools shows its totals alone; -p with its name lists them.",
         "A CPU is what Slurm counts as one: a hardware thread where a core has several. A pending\n"
         "job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or the\n"
         "partition's DefCpuPerGPU). FREE counts the GPUs a new job can still get, and the CPUs\n"
@@ -804,7 +805,8 @@ def _public(j):
 def resource_rows(model, view, split, glyphs, cpu_nodes=True):
     """The resource table's rows for a view, as (prefix, row) pairs; None is a rule.
     GLYPHS draw the tree: end, tee, gap and pipe. Without CPU_NODES a pool without GPUs
-    shows its totals alone, where the cluster has GPUs."""
+    shows its totals alone, where the cluster has GPUs, and so does always one whose nodes all
+    stand in smaller pools of the table: one for jobs without GPUs over those of each GPU type."""
     sel, pools, G = model["node_filter"], model["pools"], glyphs
     rows = [("", pools["cluster"])]
 
@@ -817,7 +819,8 @@ def resource_rows(model, view, split, glyphs, cpu_nodes=True):
         rows.append(None)
         rows += [("", r) for r in model["nodes"] if sel.node(r)]
         return rows
-    for fam in pools["families"]:
+    on = [{r["name"] for r in fam["family_nodes"]} for fam in pools["families"]]
+    for fam, own in zip(pools["families"], on):
         if not fam["parts"]:
             continue
         if view != "partitions" and sel.nodes and not any(sel.node(r) for r in fam["family_nodes"]):
@@ -825,6 +828,7 @@ def resource_rows(model, view, split, glyphs, cpu_nodes=True):
         rows.append(None)
         pool = fam["row"] or fam["part_rows"][0]
         with_nodes = view != "partitions" and (cpu_nodes or not model["has_gres"] or pool["gres_total"] > 0)
+        with_nodes = with_nodes and own != set().union(*(other for other in on if other < own))
         if fam["row"] is None:  # a pool of one partition is that partition
             rows.append(("", fam["part_rows"][0]))
             if with_nodes:
