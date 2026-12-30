@@ -18,7 +18,6 @@ Prints a line for each finding, exits 1 on any that is not as it must be. The ho
 the image is the role's own build image (slurm_build_images) with the packages installed.
 """
 
-import argparse
 import concurrent.futures
 import random
 import re
@@ -31,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tests" / part) for part in ("lib", "slurm-conf", "slurm-lua")]
+import cli  # noqa: E402
 import test_job_share as policies  # noqa: E402
 from ansible_yaml import load  # noqa: E402
 from test_render import facts, lines, rendered, sc, variables  # noqa: E402
@@ -342,9 +342,7 @@ def placed(say, seconds, seed=1):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = cli.parser(__doc__)
     parser.add_argument("new", type=Path, metavar="NEW_DEBS")
     parser.add_argument("--from", dest="old", type=Path, metavar="OLD_DEBS")
     parser.add_argument("--seconds", type=int, default=60, help="how long to place jobs (60)")
