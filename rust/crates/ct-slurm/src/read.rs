@@ -20,7 +20,7 @@ use ct_sys::exits::{Failure, numbered, reason};
 use ct_sys::proc::{self, Call};
 use ct_sys::{output, signals};
 use ct_text::json::{self, Records};
-use ct_text::text::{all_digits, lines, repr, strip};
+use ct_text::text::{lines, repr, strip};
 use ct_text::{Json, number};
 use indexmap::IndexSet;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
@@ -399,10 +399,12 @@ pub fn own_partition(names: &str) -> String {
         .join(",")
 }
 
-/// The partition this is a twin of by its name: [`TWIN`] after it, and a number from the second on.
+/// The partition this is a twin of by its name: [`TWIN`] after it, and a number from the second on,
+/// in ASCII digits as the role writes it.
 fn twin_of(name: &str) -> Option<&str> {
     let (own, number) = name.rsplit_once(TWIN)?;
-    (number.is_empty() || all_digits(number)).then_some(own)
+    let numbered = number.bytes().all(|digit| digit.is_ascii_digit());
+    numbered.then_some(own)
 }
 
 /// What a twin lets jobs without GPUs hold, as its partition's `cpu_jobs` keep it.
