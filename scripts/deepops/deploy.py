@@ -919,6 +919,33 @@ def planned_again(args, call=subprocess.run):
     return made
 
 
+# Where cluster_tools_lib_rust_builds has the judged binaries (roles/cluster_tools_lib).
+RUST_BUILDS = Path.home() / ".cache/deepops/cluster-tools-rust"
+TOOLS_PLAYBOOK = "playbooks/slurm-cluster/cluster-tools.yml"
+
+
+def rust_missing(runs, builds=RUST_BUILDS, release=None):
+    """The line that tells of a release of the cluster's programs whose Rust nobody judged, where
+    RUNS bring one and this account keeps such binaries; None else. The hosts then run its Python,
+    those switched to the Rust too (rust/SWITCH.md): right, but nobody's intention. A push from
+    another clone starts no judging here."""
+    if not Path(builds).is_dir() or TOOLS_PLAYBOOK not in {playbook for playbook, *_ in runs}:
+        return None
+    if release is None:
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "rust/tools/release_build.py"), "python"],
+                              capture_output=True, text=True, errors="replace", cwd=ROOT)  # fmt: skip
+        release = done.stdout.strip()
+        if done.returncode or not release:
+            return None
+    if Path(builds, release, "judged.json").is_file():
+        return None
+    return (
+        f"no Rust was judged against this release of the cluster's programs ({release}): the hosts run its "
+        f"Python, also where the Rust runs now, until the deploy after `rust/tools/release_build.py deliver "
+        f"{builds}` (a batch job, rust/SWITCH.md)"
+    )
+
+
 def times(took):
     """The lines of TOOK ([(playbook, seconds)]), the slowest first."""
     rows = sorted(took, key=lambda t: -t[1])
@@ -1003,6 +1030,8 @@ def main(argv):
         print(
             f"not ported to their platform yet, so left out on {hosts}: {components} (docs/deepops/platforms.md)"
         )
+    if line := rust_missing(runs):
+        print(line)
     if not runs:
         print("nothing is behind")
     if args.list or not runs:

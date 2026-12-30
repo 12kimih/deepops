@@ -716,6 +716,25 @@ class Names(unittest.TestCase):
                 deploy.limited("n3", Path(tmp))
 
 
+class RustMissing(unittest.TestCase):
+    def test_a_release_nobody_judged_is_told_before_it_goes_out(self):
+        """A release that came from another clone's push had no judged Rust, and the programs that
+        ran it went back to the Python unsaid (2026-12-30)."""
+        tools = [(deploy.TOOLS_PLAYBOOK, ["h1"], ["cluster_tools_lib"])]
+        with tempfile.TemporaryDirectory() as d:
+            builds = Path(d, "builds")
+            self.assertIsNone(deploy.rust_missing(tools, builds, "r1"), "a site that keeps no such binaries")
+            builds.mkdir()
+            self.assertIn("(r1)", deploy.rust_missing(tools, builds, "r1"))
+            self.assertIsNone(deploy.rust_missing([("playbooks/x.yml", ["h1"], ["x"])], builds, "r1"))
+            Path(builds, "r1").mkdir()
+            Path(builds, "r1", "judged.json").write_text("{}")
+            self.assertIsNone(deploy.rust_missing(tools, builds, "r1"))
+            self.assertRegex(
+                deploy.rust_missing(tools, builds), r"\([0-9a-f]{16}\)", "this checkout's own release"
+            )
+
+
 class Unsynced(unittest.TestCase):
     def test_a_change_pushed_and_not_synced_is_said(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -354,7 +354,7 @@ def made_up(r):
 
 
 BREAKS = [
-    ("raid_metrics", 'if pd.get("Med") == "HDD"', "if True"),
+    ("storcli", 'if pd.get("Med") == "HDD"', "if True"),
     ("raid_metrics", "1 if drives and dg in spinning", "1 if dg in spinning"),
     ("raid_metrics", 'int(state == "Optimal")', 'int(state != "Failed")'),
     ("raid_metrics", 'FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}', 'FAILED = {"Offln", "UBad", "Failed"}'),
