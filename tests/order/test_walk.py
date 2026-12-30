@@ -48,6 +48,7 @@ LIB = ROOT / "roles/cluster_tools_lib/files/cluster_tools"
 # What prints one of these kinds and is not walked here, each with why.
 ELSEWHERE = {
     "order.py": "the keys themselves (test_keys)",
+    "quota.py": "the teams and their GPUs: tests/cluster-tools/test_quota.py, by sq and qos",
     "io_load.py": "a ranking by bytes; the hosts break ties alone",
     "pools.py": "the partitions' own order (tests/cluster-tools-lib/test_pools.py)",
     "rules.py": "its rows of accounts and QoS: tests/cluster-tools/test_usage.py OrderTests; of disks: disk_report",

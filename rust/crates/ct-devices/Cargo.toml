@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 ct-cli.workspace = true
 ct-prom.workspace = true
+ct-queue.workspace = true
 ct-site.workspace = true
 ct-slurm.workspace = true
 ct-state.workspace = true

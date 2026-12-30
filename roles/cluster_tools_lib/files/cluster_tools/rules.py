@@ -19,7 +19,7 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
-io, login, login_tmp, ssh, queued, qos_licenses, cpu_job_license, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
+io, login, login_tmp, ssh, queued, qos_licenses, cpu_job_license, job_rules, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 qos_order is the site's QoS as every list has them (cluster_tools.order: by priority, the
 lowest first), account_order its Slurm accounts, as its accounting file lists them;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
@@ -72,6 +72,7 @@ CONFIG_OPTIONAL = {
     "login_tmp": dict,
     "qos_licenses": dict,
     "cpu_job_license": str,
+    "job_rules": dict,
     "ssh": dict,
     "person_alerts": list,
     "ends_dir": str,
@@ -947,8 +948,13 @@ def running(user, cfg, jobs_data, load):
     for limit in qos.person_limits(user, jobs_data, load, cfg):
         figure = _mebibytes if limit["what"] == qos.WHAT["mem"] else _pieces
         used, cap = figure(limit["used"]), figure(limit["limit"])
-        if limit["everyone"] is not None:  # a QoS's own quota: all its jobs share it
-            cap = tr("QoS 전체 {limit}, 사용 중 {all}").format(limit=cap, all=figure(limit["everyone"]))
+        if limit["everyone"] is not None:  # a quota all the QoS's jobs, or the team's, share
+            whole = (
+                tr("팀 전체 {limit}, 사용 중 {all}")
+                if limit["team"]
+                else tr("QoS 전체 {limit}, 사용 중 {all}")
+            )
+            cap = whole.format(limit=cap, all=figure(limit["everyone"]))
         full = (limit["used"] if limit["everyone"] is None else limit["everyone"]) >= limit["limit"]
         parts.append(Part(f"{limit['where']} {tr(limit['what'])}", used, cap, "ok",
                           tr("한도 도달: 다음 잡 대기") if full else ""))  # fmt: skip

@@ -33,7 +33,12 @@ pub fn running(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
         let cap = figure(limit.limit);
         // A quota of a QoS's own: all its jobs share it.
         let cap = limit.everyone.map_or(cap.clone(), |everyone| {
-            say(language, "QoS 전체 {limit}, 사용 중 {all}")
+            let whole = if limit.team.is_empty() {
+                "QoS 전체 {limit}, 사용 중 {all}"
+            } else {
+                "팀 전체 {limit}, 사용 중 {all}"
+            };
+            say(language, whole)
                 .replace("{limit}", &cap)
                 .replace("{all}", &figure(everyone))
         });

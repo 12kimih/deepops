@@ -12,6 +12,9 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
                                        GPUs they ask for (slurm.job_waiting)
   slurm_accounting_undeclared{kind,name}   1 for a QoS, account or cluster of the accounting
                                        database that the site's files do not declare
+  slurm_user_teams{user,teams}         1 for each person of a team (cluster_tools.quota),
+                                       every team of theirs in one label, for an alert or a
+                                       status message that names them
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
   slurm_gpu_nvml_order{node}           1 when Slurm's GPU indexes there are NVML's (nvml_order)
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
@@ -46,7 +49,7 @@ import re
 import sys
 import time
 
-from . import gres_topology, site, slurm, vocab
+from . import gres_topology, quota, site, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic
@@ -269,13 +272,32 @@ def undeclared(declared, run=slurm.run):
     return "\n".join(lines) + "\n"
 
 
+def user_teams(load=slurm.load):
+    """slurm_user_teams{user,teams}: whose GPU quota each person's jobs count against. Nothing
+    on a cluster without teams, or where the database does not answer (an alert of its own)."""
+    try:
+        assoc = load("associations")
+        teams = quota.Teams(assoc, load("qos"), None)
+    except (slurm.Error, slurm.SchemaError):
+        return ""
+    people = sorted({a["user"] for a in assoc["associations"] if a.get("user") and teams.of(a["user"])})
+    if not people:
+        return ""
+    lines = [
+        "# HELP slurm_user_teams 1 for each person whose jobs count against a team's GPU quota.",
+        "# TYPE slurm_user_teams gauge",
+        *(series("slurm_user_teams", {"user": u, "teams": ", ".join(teams.of(u))}, 1) for u in people),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def measured(max_age):
     """The whole file, from what Slurm says now."""
     jobs, nodes = slurm.load("jobs_detail"), slurm.load("nodes")
     over = any(job.get("state_reason") in vocab.OVER_CPU_LIMIT for job in jobs["jobs"])
     limits = slurm.load("partitions")["partitions"] if over else ()
     text = textfile(jobs, nodes, max_age=max_age, gres_conf=read_gres_conf(), partitions=limits)
-    text += undeclared(site.info().get("accounting"))
+    text += undeclared(site.info().get("accounting")) + user_teams()
     policy = site.info().get("submit_policy") or {}
     if not (policy.get("gpu_jobs_use_defaults") or policy.get("cpu_jobs_use_default_memory")):
         return text  # people size their jobs themselves

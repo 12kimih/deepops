@@ -22,12 +22,13 @@ use ct_text::json::{Style, dumps};
 pub use limits::{JOBS, Limit, MEMORY, person_limits};
 use model::{Asks, Model, Replies};
 
-const NOTES: [&str; 4] = [
+const NOTES: [&str; 5] = [
     "\
 A QoS decides three things about a job: where it sits in the queue (Priority), what
-it may push aside to start (Preempt), and how much of the cluster the whole QoS may
-hold at once (GrpTRES, a limit on the SUM of every running job using it, not per
-user). The last is why a job can wait on QOSGrpGRES while the cluster looks idle.",
+it may push aside to start (Preempt), and how many GPUs may be held on it at once,
+by a team (Teams) or by the whole QoS (GrpTRES): a limit on the SUM of their running
+jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpGRES
+while the cluster looks idle.",
     "\
 PARTITIONS appears where a partition takes only some QoS (AllowQos), GPU columns for
 every GPU type some QoS limits, and EXEMPT and GRACE only once a QoS sets them.",
@@ -46,6 +47,10 @@ Reading the table:
   EXEMPT is how long a job runs before it may be preempted; GRACE how long a
   preempted job has, after its signal, to stop before Slurm stops it.
   A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
+    "\
+Teams, where an account is a team: the GPUs of each type its running jobs hold on that
+QoS against its quota, your own team marked. Jobs on a QoS that has no row there count
+against none. A job pending on AssocGrpLicense is waiting for its team's quota.",
     "\
 Under the table: each QoS's limits per person, a CPU being a hardware thread (cores
 are counted where a core has several), and the caps on your jobs in each account jobs

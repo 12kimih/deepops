@@ -13,8 +13,10 @@ use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_prom::textfile::line;
+use ct_queue::quota::Teams;
 use ct_site::Site;
 use ct_slurm::jobs::{self, Cores, Defaults, Judged, Select};
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_slurm::states::{JobState, NodeState, node_reason};
 use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf, placing};
@@ -108,6 +110,7 @@ fn measured(max_age: i64) -> Result<String, Failure> {
     file.of_cluster(&jobs, &nodes, &limits, max_age, ordered);
     let site = Site::load();
     file.undeclared(&slurm, site.get("accounting"));
+    file.user_teams(&slurm, &site);
     let policy = site.get("submit_policy");
     let judged = Judged {
         gpu_jobs: policy.get("gpu_jobs_use_defaults").truthy(),
@@ -269,6 +272,32 @@ impl Textfile {
         );
         for labels in &found {
             self.series(NAME, labels, "1");
+        }
+    }
+
+    /// Whose GPU quota each person's jobs count against. None on a cluster without teams, or where
+    /// the database does not answer (an alert of its own).
+    fn user_teams(&mut self, slurm: &Slurm, site: &Site) {
+        const NAME: &str = "slurm_user_teams";
+        let Ok(associations) = slurm.load(Kind::Associations) else {
+            return;
+        };
+        let Ok(qos) = slurm.load(Kind::Qos) else {
+            return;
+        };
+        let order = SiteOrder::of(site);
+        let teams = Teams::of(Some(&associations), Some(&qos), None, &order);
+        let people = teams.people();
+        if people.is_empty() {
+            return;
+        }
+        self.family(
+            NAME,
+            "1 for each person whose jobs count against a team's GPU quota.",
+        );
+        for (user, teams) in people {
+            let labels = [("user", user.to_owned()), ("teams", teams.join(", "))];
+            self.series(NAME, &labels, "1");
         }
     }
 

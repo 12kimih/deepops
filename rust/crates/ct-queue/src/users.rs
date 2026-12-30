@@ -4,14 +4,13 @@ use std::collections::BTreeSet;
 
 use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid, Group};
-use ct_term::measure::width;
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Style, Theme, piece};
 
 use crate::draw::{framed, plural, type_label};
 use crate::model::{Model, User, count};
-use crate::quota::{ANY, Quota};
-use crate::resources::{BAR, BAR_MIN, gib};
+use crate::quota::badges;
+use crate::resources::gib;
 
 const TOTAL: Style = Style::Bold(Role::Sub);
 
@@ -77,7 +76,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteO
     let with_teams = with_teams && model.qos_read && !kinds.is_empty();
 
     let mut columns = vec![Column::left("USER").capped(16)];
-    columns.extend(with_teams.then(|| Column::left("TEAM").capped(16)));
+    columns.extend(with_teams.then(|| Column::left("TEAM")));
     columns.extend(["RUN", "PEND", "NODES", "CPU", "MEMORY"].map(Column::right));
     columns.extend(
         model
@@ -119,12 +118,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteO
         };
         let mut cells: Vec<Cell> = vec![vec![(user.name.clone(), name)]];
         if with_teams {
-            let teams = user.teams.join(",");
-            cells.push(vec![if teams.is_empty() {
-                piece(NONE, Role::Faint)
-            } else {
-                piece(teams, Role::Sub)
-            }]);
+            cells.push(badges(theme, &model.teams.names, &user.teams));
         }
         cells.extend([
             figure(user.running, Role::Ok),
@@ -202,93 +196,4 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteO
         tally.push(piece("QoS unread: all shown as low", Role::Warn));
     }
     grid.render("Users", &tally) + "\n"
-}
-
-/// Per team, its high `QoS` quota of each GPU type and how much of it its jobs hold now, then the
-/// totals. None when `QoS` was not read or no `QoS` is a team's.
-pub(crate) fn show_teams(theme: &Theme, model: &Model) -> Option<String> {
-    let columns: Vec<&String> = model
-        .teams
-        .first()?
-        .quotas
-        .iter()
-        .map(|(column, _)| column)
-        .collect();
-    let of_column = |place: usize| {
-        model
-            .teams
-            .iter()
-            .filter_map(move |team| team.quotas.get(place))
-            .map(|(_, quota)| *quota)
-    };
-    let total = |place: usize| {
-        let limits: Vec<i64> = of_column(place).filter_map(|quota| quota.limit).collect();
-        Quota {
-            used: Some(of_column(place).filter_map(|quota| quota.used).sum()),
-            limit: (!limits.is_empty()).then(|| limits.iter().sum()),
-        }
-    };
-    let totals: Vec<Quota> = (0..columns.len()).map(total).collect();
-    let figures: Vec<usize> = totals
-        .iter()
-        .enumerate()
-        .map(|(place, total)| {
-            of_column(place)
-                .chain([*total])
-                .map(|quota| width(&quota.figure()))
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    let table = |bar: usize| {
-        let heads = columns
-            .iter()
-            .map(|column| Column::left(type_label(if *column == ANY { "" } else { column })));
-        let mut grid = Grid::new(
-            theme,
-            ["TEAM", "QOS"]
-                .map(Column::left)
-                .into_iter()
-                .chain(heads)
-                .collect(),
-        );
-        for team in &model.teams {
-            let quotas = team
-                .quotas
-                .iter()
-                .zip(&figures)
-                .map(|((_, quota), &figure)| quota.cell(theme, bar, figure));
-            grid.row(
-                [
-                    vec![piece(&team.team, Role::Text)],
-                    vec![piece(&team.qos, Role::Sub)],
-                ]
-                .into_iter()
-                .chain(quotas)
-                .collect(),
-            );
-        }
-        grid.rule();
-        let quotas = totals
-            .iter()
-            .zip(&figures)
-            .map(|(quota, &figure)| quota.cell(theme, bar, figure));
-        grid.row(
-            [
-                vec![("total".to_owned(), TOTAL)],
-                vec![(String::new(), TOTAL)],
-            ]
-            .into_iter()
-            .chain(quotas)
-            .collect(),
-        );
-        grid
-    };
-    let mut bar = BAR;
-    let mut grid = table(bar);
-    while grid.total() > theme.cols && bar >= BAR_MIN {
-        bar = if bar > BAR_MIN { bar - 1 } else { 0 };
-        grid = table(bar);
-    }
-    Some(grid.render("Teams", &[piece("high QoS quota in use", Role::Sub)]) + "\n")
 }

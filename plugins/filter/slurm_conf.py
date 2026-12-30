@@ -1765,6 +1765,38 @@ def slurm_accounting_default_qos(spec):
     return _accounting_spec.default_qos(spec or {}) or ""
 
 
+def slurm_licenses(spec, site=""):
+    """slurm.conf's Licenses, ["name:count"]: SITE's (its text, or a list) and those a
+    slurm_accounting SPEC's own limits count by (slurm_accounting_spec licenses)."""
+    given = site.split(",") if isinstance(site, str) else list(site or [])
+    given = [one.strip() for one in given if one and one.strip()]
+    names = {re.split("[:=]", one)[0] for one in given}
+    own = [n for n in _accounting_spec.licenses(spec or {}) if n not in names]
+    return given + [f"{n}:{_accounting_spec.LICENSES_IN_ALL}" for n in own]
+
+
+def slurm_job_rules(spec):
+    """{QoS: {kind of job: {max_wall, max_cpus_per_user}}} of a slurm_accounting SPEC."""
+    return _accounting_spec.job_rules(spec or {})
+
+
+def slurm_counted_gpus(spec):
+    """{QoS: {GPU type: the license each such GPU brings a job}} of a slurm_accounting SPEC."""
+    return _accounting_spec.counted_gpus(spec or {})
+
+
+def slurm_gpu_quotas(spec):
+    """{account: {QoS: {GPU type: [GPUs at once, the account whose limit it is]}}} of every
+    account of a slurm_accounting SPEC that a limit of qos_gpus holds."""
+    held = _accounting_spec.quotas_held_to(spec or {})
+    return {a: {q: {t: list(v) for t, v in ts.items()} for q, ts in qs.items()} for a, qs in held.items()}
+
+
+def slurm_cpu_license(spec):
+    """The license a job without GPUs carries for each CPU, "" where SPEC limits none."""
+    return _accounting_spec.CPU_LICENSE if _accounting_spec.counts_cpus(spec or {}) else ""
+
+
 def slurm_accounting_roots_qos(spec):
     """The QoS of a slurm_accounting SPEC that its root account lists and no other does: an
     administrators' emergency tier, which each of them holds by name."""
@@ -2297,6 +2329,11 @@ class FilterModule:
             "slurm_conf_qos": slurm_conf_qos,
             "slurm_accounting_default_qos": slurm_accounting_default_qos,
             "slurm_accounting_roots_qos": slurm_accounting_roots_qos,
+            "slurm_licenses": slurm_licenses,
+            "slurm_job_rules": slurm_job_rules,
+            "slurm_counted_gpus": slurm_counted_gpus,
+            "slurm_cpu_license": slurm_cpu_license,
+            "slurm_gpu_quotas": slurm_gpu_quotas,
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,

@@ -4,7 +4,9 @@
 //! naming what the list holds, with no count, no unit and nothing in parentheses; how many is what
 //! the list shows. What breaks it is refused ([`BadLabel`]).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use ct_site::Site;
 use ct_site::rules::Rule;
@@ -17,7 +19,9 @@ use ct_text::text::repr;
 use indexmap::IndexMap;
 
 use crate::slack::text::table;
-use crate::tables::{COLUMNS, DAY_LOGS, LANGUAGE, SEVERITY, STATUS, STATUS_MESSAGES, TITLES};
+use crate::tables::{
+    COLUMNS, DAY_LOGS, LANGUAGE, PEOPLE, SEVERITY, STATUS, STATUS_MESSAGES, TITLES,
+};
 use crate::{emoji, rich};
 
 /// Slack takes ten fields a section.
@@ -160,7 +164,24 @@ impl<'a> Column<'a> {
     }
 }
 
-/// The table of a status message, its figures set right.
+static TEAMS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+
+/// The teams of each person, for every message this process draws from here on; none on a cluster
+/// without teams. A process says it once, before its first message.
+pub fn set_teams(teams: BTreeMap<String, String>) {
+    TEAMS.get_or_init(|| teams);
+}
+
+/// A person as every status message names one: with their team, where they have one.
+pub fn person(login: &str) -> Cow<'_, str> {
+    match TEAMS.get().and_then(|teams| teams.get(login)) {
+        Some(team) if !team.is_empty() => format!("{login} ({team})").into(),
+        _ => login.into(),
+    }
+}
+
+/// The table of a status message, its figures set right and each person in it named with their
+/// team ([`person`]).
 pub fn grid(columns: &[Column<'_>], rows: &[Vec<String>]) -> String {
     let headers: Vec<(&str, bool)> = columns.iter().map(|column| column.header()).collect();
     let right = headers.iter().enumerate();
@@ -169,7 +190,21 @@ pub fn grid(columns: &[Column<'_>], rows: &[Vec<String>]) -> String {
         .map(|(at, _)| at)
         .collect();
     let names: Vec<&str> = headers.iter().map(|(name, _)| *name).collect();
-    table(&names, rows, &right)
+    let people = |at: usize| {
+        let column = columns.get(at);
+        column.is_some_and(|column| matches!(column, Column::Of(key) if PEOPLE.contains(key)))
+    };
+    let cell = |(at, cell): (usize, &String)| {
+        if people(at) {
+            person(cell).into_owned()
+        } else {
+            cell.clone()
+        }
+    };
+    let rows = rows
+        .iter()
+        .map(|row| row.iter().enumerate().map(cell).collect());
+    table(&names, &rows.collect::<Vec<_>>(), &right)
 }
 
 /// The label, where it follows the rule of titles.

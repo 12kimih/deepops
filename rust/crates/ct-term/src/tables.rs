@@ -28,6 +28,21 @@ pub const COLOURS: &[(Role, [u32; 4])] = &[
     (Role::Done, [0x94e2d5, 0x8bd5ca, 0x81c8be, 0x179299]),
 ];
 
+/// The colour of a team by its place among the cluster's, in each of the flavours.
+pub const TEAMS: &[[u32; 4]] = &[
+    [0x89b4fa, 0x8aadf4, 0x8caaee, 0x1e66f5],
+    [0xfab387, 0xf5a97f, 0xef9f76, 0xfe640b],
+    [0xa6e3a1, 0xa6da95, 0xa6d189, 0x40a02b],
+    [0xf5c2e7, 0xf5bde6, 0xf4b8e4, 0xea76cb],
+    [0xf9e2af, 0xeed49f, 0xe5c890, 0xdf8e1d],
+    [0xcba6f7, 0xc6a0f6, 0xca9ee6, 0x8839ef],
+    [0x94e2d5, 0x8bd5ca, 0x81c8be, 0x179299],
+    [0xf5e0dc, 0xf4dbd6, 0xf2d5cf, 0xdc8a78],
+];
+
+/// The text on a cell filled with a team's colour.
+pub const INK: u32 = 0x11111b;
+
 /// What a key does in the live view, by the bytes a terminal sends for it.
 pub const KEYS: &[(&[u8], &str)] = &[
     (&[0x1b, 0x5b, 0x41], "up"),

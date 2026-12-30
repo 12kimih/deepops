@@ -507,6 +507,8 @@ class Blocks(unittest.TestCase):
         tiers = [{"name": "low", "own": False}, {"name": "high", "own": False}]
         self.assertEqual(blocks.sessions_rule(dict(off, qos=tiers)), "")
         self.assertIn("팀 QoS", blocks.sessions_rule(dict(off, qos=[*tiers, {"name": "t", "own": True}])))
+        tiers[1]["sessions"] = True
+        self.assertIn("`--qos=high` 옵션을 지정하세요", blocks.sessions_rule(dict(on, qos=tiers)))
 
     def test_the_running_limits_are_said_only_where_something_limits(self):
         """2026-12-22: a cluster without one told its people each QoS had its limits."""

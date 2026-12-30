@@ -25,6 +25,64 @@ accounts:
     members: [alice, {user: bob, max_jobs: 2}]
 ```
 
+## Teams and tiers
+
+An account is a team and a QoS is a tier, the same for every team: `sbatch --qos=high` means one
+thing to everyone, and a new team is one account, not another QoS that every partition, every
+preemption list and every script must learn. Two limits this needs are not settings of Slurm's,
+so they are keys of this file:
+
+```yaml
+qos:
+  low:                                 # what a job naming none runs on (root's default_qos)
+    priority: 10000
+    flags: [DenyOnLimit]
+    jobs: {cpu: {max_wall: 30-00:00:00}, gpu: {max_wall: 1-00:00:00}}
+  medium:                              # jobs without GPUs alone
+    priority: 20000
+    preempt: [low]
+    flags: [DenyOnLimit]
+    jobs: {cpu: {max_wall: 7-00:00:00, max_cpus_per_user: 256}}
+  high:
+    priority: 30000
+    preempt: [low, medium]
+    flags: [DenyOnLimit]
+    jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 128}, gpu: {max_wall: 7-00:00:00}}
+accounts:
+  lab: {fairshare: 1, qos: [low, medium, high], default_qos: low}
+  team-a: {parent: lab, qos_gpus: {high: {a100: 8, h100: 4}}}
+  team-b: {parent: lab, qos_gpus: {high: {a100: 4}}}
+  project: {parent: lab, fairshare: 1, qos: [high], default_qos: high, qos_gpus: {high: {h100: 2}}}
+```
+
+- **`jobs`** says which kinds of job a tier takes, `cpu` (without GPUs) and `gpu`, and what holds
+  each: `max_wall`, and for `cpu` the CPUs one person's jobs hold at once (`max_cpus_per_user`).
+  A kind left out is refused there. Slurm's `MaxWall` is one for both kinds: it gets the longest,
+  and the submit policy holds each kind to its own, at submission and in an update. A QoS
+  without `jobs` takes both, held by the settings below alone.
+- **`qos_gpus`** says how many GPUs of each type the account's jobs of that tier hold at once, its
+  sub-accounts' included. A type it does not name has no limit; `0` is none. `GrpTRES` on
+  `gres/gpu` would count every job of the account, so preemptible `low` jobs would use up what
+  `high` is to guarantee (`acct_policy.c` `_adjust_limit_usage`).
+- **Both are counted by licenses** that nobody handles: the submit policy gives each GPU of such a
+  job one `<qos>_<type>`, and each CPU of a job without GPUs one `cpu`, whatever the user asked
+  for. The role declares them (`Licenses`, a million of each, so they never run out), tracks
+  them (`AccountingStorageTRES`) and sets the limits (`GrpTRES=license/high_a100=8`,
+  `MaxTRESPerUser=license/cpu=128`). `scontrol show assoc_mgr account=team-a flags=assoc` shows
+  what is held.
+- **A job over its team's limit waits** (`AssocGrpLicense`) until one of the team's ends, and
+  stops no `low` job meanwhile. One that asks for more than the whole limit is refused at once,
+  with the limit and whose it is. With several QoS to try (`--qos=high,low`) the licenses could
+  be right for one alone, so such a GPU job is refused.
+- **A project** that shares nothing with its members' teams is an account of its own with its own
+  `fairshare`: it stands beside the people of the lab as one of them, its use lowers its own
+  place and not its members'. With `qos: [high]` it brings them no second share of `low`.
+- **`sq`, `qos` and `usage` show each team's quota** and what its jobs hold of it, and `sq` the team of
+  each person and job. A team has one colour in all of them, by its place in this file, for the first
+  eight teams; the name always stands in it.
+- **A job that runs keeps its license**, so a limit changed later counts it. One submitted before
+  the key was there has none and counts nowhere until it ends.
+
 A person's own association settings are those of their roster entry,
 `accounts: {team-a: {max_jobs: 2}}`, checked by `people.py check` with the same table.
 Accounts every member holds alike, such as one per kind of node that the submit policy
@@ -171,7 +229,7 @@ One scale for every cluster, from deepops' `slurm.conf` defaults (`PriorityFlags
 | --- | --- | --- |
 | `low` | 10000 | 10000 to 11000 |
 | `medium` | 20000 | 20000 to 21000 |
-| `high`, or a team's own | 30000 | 30000 to 31000 |
+| `high` | 30000 | 30000 to 31000 |
 | `urgent`, the administrators' | 50000 | 50000 to 51000 |
 
 - **The QoS priorities are the accounting file's.** Steps of 10000 leave room for a tier
@@ -300,14 +358,18 @@ registered. The jobs it ran stay: `sacct -M old-name`.
 ### Renaming a QoS
 
 Slurm changes the QoS of a waiting job and never of a running one, so an old name stays until
-its last job has ended:
+its last job has ended. `slurm_job_submit_policy.renamed_qos` (`{high_a: {qos: high}}`, with
+`account:` where the new one is another account's) keeps the scripts that name the old one
+running meanwhile and tells their owners the new name. A QoS a team had to itself becomes the tier
+in the same way ([Teams and tiers](#teams-and-tiers)):
 
 1. Declare the new QoS beside the old one in the accounting file, the accounts and the
    partitions' `AllowQos`; every QoS that preempts the new one preempts the old one as well.
    Name the new one alone in `slurm_job_submit_policy`, and deploy.
 2. Move the waiting jobs, as root: `scontrol update jobid=<id> qos=<new>`, with
-   `licenses=cpu:<CPUs>` where the submit policy puts one on CPU-only jobs
-   (`cpu_job_license`) and the job has none. An array is named with its tasks alone,
+   the licenses the submit policy would give it where the job has none: `licenses=cpu:<CPUs>`
+   on a CPU-only job (`cpu_job_license`), `licenses=high_a100:<GPUs>` where its team's GPUs are
+   counted (`qos_gpus`). An array is named with its tasks alone,
    `366724_[86-92]`: `scontrol` refuses the `%9` that `squeue` writes after them. A job
    that is preempted or requeued later comes back on the old name and is moved the same way.
 3. When `squeue` shows no job on the old name (`squeue --qos=<old> -t all`), take it out of

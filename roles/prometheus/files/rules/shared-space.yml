@@ -133,7 +133,7 @@ groups:
             the site writes it, declare it in shared_space_data_declared.
           # evidence: rows('Unlisted', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="none"}', '{part} {value:bytes}', by=('host', 'filesystem', 'project'));
           #   rows('Held by people who left', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="left"}', '{part} {value:bytes} ({user})', by=('host', 'filesystem', 'project'), none='none')
-          evidence: "Unlisted: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"none\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Held by people who left: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"left\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B ({{ $s.Labels.user }}){{ end }}{{ else }}none{{ end }}."
+          evidence: "Unlisted: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"none\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Held by people who left: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"left\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B ({{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }}){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/storage-io?"
       # An adopted entry's verify (cluster_tools.shared_data verify) found files that are
       # not what was published; its unit is collected at once, failed or not, so the
@@ -154,7 +154,7 @@ groups:
             /etc/cluster-tools/shared-data.json serve`. `journalctl -u
             'shared-data-*'` there shows the check.
           # evidence: fact("{part}: {value:count} files differ, requested by {user}")
-          evidence: "{{ $labels.part }}: {{ printf \"%.0f\" $value }} files differ, requested by {{ $labels.user }}."
+          evidence: "{{ $labels.part }}: {{ printf \"%.0f\" $value }} files differ, requested by {{ $labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }} ({{ .Labels.teams }}){{ end }}."
           dashboard: "d/storage-io?"
       # An adopted entry whose verify never finished (killed, a reboot, its unit's 7 day
       # limit): nothing has read its files against what was published.
@@ -171,7 +171,7 @@ groups:
             Start its service again (docs/slurm-cluster/shared-space.md), or remove
             the entry.
           # evidence: fact("{part}: adopted {value:duration} ago, requested by {user}")
-          evidence: "{{ $labels.part }}: adopted {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}."
+          evidence: "{{ $labels.part }}: adopted {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }} ({{ .Labels.teams }}){{ end }}."
           dashboard: "d/storage-io?"
       # An entry nobody used for shared_space_data_stale_days, by the cleanup's own clock
       # (the bot's last listing, cluster_tools.shared_data used_file): the data is kept
@@ -194,7 +194,7 @@ groups:
             /etc/cluster-tools/shared-data.json serve`. A new request brings the same
             files back.
           # evidence: fact("{part}: last used {value:duration} ago, requested by {user}")
-          evidence: "{{ $labels.part }}: last used {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}."
+          evidence: "{{ $labels.part }}: last used {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }} ({{ .Labels.teams }}){{ end }}."
           dashboard: "d/storage-io?"
       # A collaboration folder nothing removes from (the shared space's; the scratch
       # space's with scratch_space_projects_kept) unused past its filesystem's stale

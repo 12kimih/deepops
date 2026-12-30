@@ -17,8 +17,7 @@ import time
 from fnmatch import fnmatchcase
 
 from . import gpu_live
-from . import qos as quota
-from . import dates, order, render, site, slurm, vocab
+from . import dates, order, quota, render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
 from .live import Live
@@ -118,7 +117,7 @@ COMMAND = Command(
         Opt("-U", "--users", negate=True, fallback=True, section="Sections",
             help="who holds what (each GPU type under a high QoS and a low one), each user's share of the GPUs"),
         Opt("--teams", negate=True, fallback=True, section="Sections",
-            help="with USERS, each user's team and each team's high QoS quota in use"),
+            help="each job's and user's team, and with USERS each team's quota of GPUs in use"),
         Opt("-W", "--why", negate=True, default=False, brief=True, section="Sections",
             help="why jobs wait: reason families, then Slurm's codes and its words for each"),
         Opt("--resources", negate=True, default=True, section="Sections", help="the CPU / memory / GPU table"),
@@ -445,64 +444,6 @@ def _pool_name(names):
     return ",".join(labels)
 
 
-def _user_teams(assoc_data, classes):
-    """{user: [account, ...]}: each person's own accounts inside a team, a team being an
-    account below the root that grants a team's QoS its parent does not (its sub-accounts
-    are in it). The person's, not a job's: a job under another account (an admin one)
-    still shows the team the QoS belongs to. Read from the associations the roster makes."""
-    if not assoc_data:
-        return {}
-    rows = assoc_data.get("associations") or []
-    parent, grants = {}, {}
-    for a in rows:
-        if not a.get("user"):
-            parent[a["account"]] = a.get("parent_account") or ""
-            grants[a["account"]] = set(a.get("qos") or [])
-
-    def in_team(account, seen=()):
-        if not account or account in seen or not parent.get(account):
-            return False
-        own = grants.get(account, set()) - grants.get(parent.get(account, ""), set())
-        return any((classes.get(q) or {}).get("team") for q in own) or in_team(
-            parent.get(account), (*seen, account)
-        )
-
-    out = {}
-    for a in rows:
-        if a.get("user") and in_team(a["account"]):
-            out.setdefault(a["user"], set()).add(a["account"])
-    return {u: sorted(accounts, key=order.account) for u, accounts in out.items()}
-
-
-def _team_quotas(assoc_data, classes, jobs_data):
-    """[{"team", "qos", "gpu": {column: {"used", "limit"}}}, ...] and the GPU columns: per
-    team's QoS, the account below the root that grants it (its parent does not), its quota
-    and what its jobs hold now, counted as the qos command counts (qos.gpu_used), so the
-    two show the same figures. Every row has every column; a limit of None is none set."""
-    high = [name for name, c in classes.items() if c["team"]]
-    if not high or not assoc_data:
-        return [], []
-    parent, grants = {}, {}
-    for a in assoc_data.get("associations") or []:
-        if not a.get("user"):
-            parent[a["account"]] = a.get("parent_account") or ""
-            grants[a["account"]] = set(a.get("qos") or [])
-    team_of = {}
-    for account, own in grants.items():
-        if not parent.get(account):
-            continue
-        for q in own - grants.get(parent.get(account, ""), set()):
-            team_of.setdefault(q, account)
-    used = quota.gpu_used(jobs_data)
-    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=order.gpu_type)
-    rows = [
-        {"team": team_of.get(q, ""), "qos": q,
-         "gpu": {k: {"used": used.get((q, k), 0), "limit": classes[q]["limits"].get(k)} for k in columns}}
-        for q in high if q in team_of
-    ]  # fmt: skip
-    return sorted(rows, key=lambda r: (order.qos(r["qos"]), order.account(r["team"]))), columns
-
-
 def _gpu_split(held):
     """{user: {tier: {type: n}}}: the GPUs each holds by type, under each tier of QoS
     (vocab.QOS_TIERS), a QoS whose name says none under its own name ("" for GPUs held
@@ -646,11 +587,12 @@ def build(
     user_nodes = len({h for u in user_rows for h in u["nodes"]})
     classes = quota.classes(qos_data)
     split = _gpu_split([j for j in chosen if j["holds"]])
-    teams = _user_teams(assoc_data, classes)
-    team_quotas, quota_columns = _team_quotas(assoc_data, classes, jobs_data)
+    of_teams = quota.Teams(assoc_data, qos_data, jobs_data)
+    for j in jobs:
+        j["team"] = of_teams.of_account(j["account"])
     for u in user_rows:
         u["nodes"] = len(u["nodes"])
-        u["teams"] = teams.get(u["user"], [])
+        u["teams"] = of_teams.of(u["user"])
         u["gpus"] = split.get(u["user"]) or {tier: {} for tier in vocab.QOS_TIERS}
     gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=order.gpu_type)
 
@@ -790,7 +732,7 @@ def build(
         "cluster": cluster, "gres": key, "has_gres": has_gres, "gpus": gpus,
         "gres_pinned": bool(gres), "jobs": [_public(j) for j in _placed(chosen, families)],
         "users": user_rows, "user_nodes": user_nodes, "gpu_types": gpu_types,
-        "qos_read": bool(classes), "teams": team_quotas, "quota_columns": quota_columns,
+        "qos_read": bool(classes), "teams": of_teams.rows, "quota_columns": of_teams.columns, "team_names": of_teams.names,
         "why": [{"family": k[0], "code": k[1], "partition": k[2], "user": k[3], **v} for k, v in why.items()],
         "why_details": details, "pools": pool_tree,
         "nodes": [node_row(n, "") for n in nodes], "node_filter": sel,
@@ -909,11 +851,14 @@ def _sorted(jobs, group, sort):
     return sorted(jobs, key=lambda j: vocab.job_rank(j["state"])) if group else jobs
 
 
-def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sort=None, tasks=False):
+def show_jobs(
+    t, model, group=True, detail=False, scope="mine", start=False, sort=None, tasks=False, with_teams=True
+):
     """The job list. SCOPE mine shows your own jobs unless a job filter chose others;
     the sections below it summarise everyone's. START: the waiting jobs alone, by when
     Slurm expects them to start; SORT: the columns the list goes by (_sort_keys); TASKS:
-    a waiting array's tasks each on a line."""
+    a waiting array's tasks each on a line; WITH_TEAMS: each job's team, where the
+    cluster has teams."""
     jobs = model["jobs"]
     me, dot = model["mine"], t.g["dot"]
     only_mine = scope == "mine" and not model["node_filter"].narrows()
@@ -931,7 +876,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
     # flex (only free text narrows, lower first; 0 never), soft width, short header.
     columns = [
         ("JOBID", "r", 20, 5, 0, 0, 8, ""), ("NAME", "l", 20, 10, 0, 1, 14, ""),
-        ("USER", "l", 12, 6, 0, 3, 7, ""), ("ST", "l", 4, 4, 0, 0, 4, ""),
+        ("USER", "l", 12, 6, 0, 3, 7, ""), ("TEAM", "l", 10, 4, 0, 0, 10, ""), ("ST", "l", 4, 4, 0, 0, 4, ""),
         ("PARTITION", "l", 12, 4, 0, 0, 12, ""), ("QOS", "l", 10, 4, 0, 0, 10, ""),
         ("N", "r", 3, 1, 1, 0, 3, ""), ("CPU", "r", 5, 3, 0, 0, 5, ""), ("GRES", "l", 14, 4, 0, 0, 14, ""),
         ("NODE(REASON)", "l", 22, 8, 0, 2, 16, "NODE"),
@@ -959,7 +904,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
             else (render.duration(j["limit_minutes"] * 60) if j["limit_minutes"] else dot)
         )
         cells = [
-            j["label"], j["name"], j["user"], f"{ascii_mark if t.ascii else mark} {j['state']}",
+            j["label"], j["name"], j["user"], j["team"] or dot, f"{ascii_mark if t.ascii else mark} {j['state']}",
             j["partition"] or dot, j["qos"] or dot, str(j["node_count"]),
             str(j["cpus"]) if j["cpus"] == j["cpus_most"] else f"{j['cpus']}-{j['cpus_most']}", j["gres"] or dot, where,
             (dates.minute(j["expected_start"]) if j["expected_start"] else dot) if start
@@ -972,6 +917,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
 
     w = [max([width(h)] + [width(r[1][c]) for r in rows]) for c, h in enumerate(heads)]
     show = [x == 0 for x in want]
+    show[heads.index("TEAM")] = with_teams and bool(model["team_names"])
     # Room permitting, add the optional columns at natural width, cheapest first, and stop
     # at the first that does not fit: a wider window only ever adds columns.
     for rank in sorted({x for x in want if x}):
@@ -1015,6 +961,8 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
                 style = "faint"  # a placeholder is the absence of a value
             elif h == "ST":
                 style = role
+            elif h == "TEAM":
+                style = t.team(model["team_names"].index(j["team"]))
             elif h == "NAME":
                 style = t.c[base] + t.bold if own else base
             elif h == "USER":
@@ -1042,10 +990,6 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
     return g.render("Jobs", tally) + "\n"
 
 
-def _type_label(kind):
-    return kind.upper() if kind else "ANY"
-
-
 def _gpu_kinds(model):
     """The GPU types USERS gives a column each: the cluster's, then "" for GPUs held
     without a type, when some are."""
@@ -1055,7 +999,7 @@ def _gpu_kinds(model):
     return kinds
 
 
-def show_users(t, model, teams=True):
+def show_users(t, model, with_teams=True):
     """Per user: who (user, team), their jobs by state, then what they hold in Slurm's
     TRES order (nodes, CPUs, memory, GPUs, and each GPU type by the tier of the QoS it is
     held under), the share bar last."""
@@ -1085,9 +1029,10 @@ def show_users(t, model, teams=True):
     held_sides = {side for u in users for side, kinds_held in u["gpus"].items() if kinds_held}
     sides = sorted({"high", "low"} | held_sides, key=order.qos)
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
-    if teams and model["qos_read"] and kinds:
-        cols.append(("TEAM", "l", 16, lambda u: (",".join(u["teams"]) or "-", "sub" if u["teams"] else "faint"),
-                     lambda: ("", s)))  # fmt: skip
+    if with_teams and model["qos_read"] and kinds:
+        cols.append(
+            ("TEAM", "l", 0, lambda u: quota.badges(t, model["team_names"], u["teams"]), lambda: ("", s))
+        )
     cols += [
         (
             "RUN",
@@ -1112,7 +1057,7 @@ def show_users(t, model, teams=True):
                      lambda: (str(sum(u["gres"] for u in users)), s)))  # fmt: skip
     groups = []
     for k in kinds:
-        groups.append((_type_label(k), len(cols), len(cols) + len(sides) - 1))
+        groups.append((render.gpu_label(k), len(cols), len(cols) + len(sides) - 1))
         for side in sides:
             cols.append((side.upper(), "r", 0, lambda u, k=k, side=side: count(held(u, k, side)),
                          lambda k=k, side=side: (str(sum(held(u, k, side) for u in users)), s)))  # fmt: skip
@@ -1133,42 +1078,6 @@ def show_users(t, model, teams=True):
     if kinds and not model["qos_read"]:
         tally.append(("QoS unread: all shown as low", "warn"))
     return g.render("Users", tally) + "\n"
-
-
-def show_teams(t, model):
-    """Per team, its high QoS quota of each GPU type and how much of it its jobs hold now,
-    with the qos command's figures and quota cells (qos.quota_cell), then the totals.
-    Nothing when QoS was not read or no QoS is a team's."""
-    rows, columns = model["teams"], model["quota_columns"]
-    if not rows:
-        return ""
-    s = t.c["sub"] + t.bold
-
-    totals = {}
-    for k in columns:
-        limits = [r["gpu"][k]["limit"] for r in rows if r["gpu"][k]["limit"] is not None]
-        totals[k] = (sum(r["gpu"][k]["used"] for r in rows), sum(limits) if limits else None)
-    figures = {k: max(width(quota.quota_figure(t, *totals[k])),
-                      *(width(quota.quota_figure(t, r["gpu"][k]["used"], r["gpu"][k]["limit"])) for r in rows))
-               for k in columns}  # fmt: skip
-
-    def table(bar):
-        g = Grid(t, ["TEAM", "QOS", *[_type_label("" if k == quota.ANY else k) for k in columns]],
-                 align=["l", "l", *["l"] * len(columns)])  # fmt: skip
-        for r in rows:
-            g.row([(r["team"], "text"), (r["qos"], "sub")]
-                  + [quota.quota_cell(t, r["gpu"][k]["used"], r["gpu"][k]["limit"], bar, figures[k])
-                     for k in columns])  # fmt: skip
-        g.rule()
-        g.row([("total", s), ("", s)] + [quota.quota_cell(t, *totals[k], bar, figures[k]) for k in columns])
-        return g
-
-    bar = BAR
-    g = table(bar)
-    while g.total() > t.cols and bar >= BAR_MIN:
-        bar = bar - 1 if bar > BAR_MIN else 0
-        g = table(bar)
-    return g.render("Teams", [("high QoS quota in use", "sub")]) + "\n"
 
 
 def show_why(t, model, detail=False):
@@ -1478,12 +1387,15 @@ def show(t, model, args):
     parts = []
     if args.queue != "none":
         parts.append(
-            show_jobs(t, model, args.group, args.detail, args.queue, args.start, args.sort, args.array)
+            show_jobs(
+                t, model, args.group, args.detail, args.queue, args.start, args.sort, args.array, args.teams
+            )
         )
     if args.users:
         parts.append(show_users(t, model, args.teams))
         if args.teams:
-            parts.append(show_teams(t, model))
+            mine = {name for u in model["users"] if u["user"] == model["mine"] for name in u["teams"]}
+            parts.append(quota.show(t, model["team_names"], model["teams"], model["quota_columns"], mine))
     if args.why:
         parts.append(show_why(t, model, args.detail))
     if args.resources:
@@ -1531,18 +1443,15 @@ def _accounting(kind, watching, ttl=QOS_TTL, cluster=""):
 
 def snapshot(args, cluster=""):
     """One consistent read: three controller calls; slurm.conf, read once a watch, for the
-    CPUs pending jobs will get; the QoS for the USERS view, and the associations for its
-    teams. CLUSTER: another cluster of the accounting database (slurm.load's), its live
+    CPUs pending jobs will get; the QoS for the USERS view and the teams, and the
+    associations for the teams. CLUSTER: another cluster of the accounting database (slurm.load's), its live
     GPU figures from the monitoring stack that watches it (prometheus_of)."""
     nodes, parts, jobs = (slurm.load(k, cluster=cluster) for k in ("nodes", "partitions", "jobs"))
     watching = bool(args.interval)
-    wanted = args.users or args.json
+    with_teams = args.json or (args.teams and (args.users or args.queue != "none"))
+    wanted = args.users or with_teams
     qos = _accounting("qos", watching) if wanted else None
-    assoc = (
-        _accounting("associations", watching, cluster=cluster)
-        if (args.teams and args.users or args.json) and qos
-        else None
-    )
+    assoc = _accounting("associations", watching, cluster=cluster) if with_teams and qos else None
     config = _accounting("config", watching, CONFIG_TTL, cluster)
     me = cli.me()
     sel = Filters(me if args.me else "", args.user, args.partition, args.nodelist, args.states, args.jobs,

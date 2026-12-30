@@ -137,6 +137,7 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("터널 서비스 접속 {state}", "tunnel service connection {state}"),
     ("터널 프로그램", "Tunnel programs"),
     ("터널 프로그램 {name} {state}", "tunnel program {name} {state}"),
+    ("팀 전체 {limit}, 사용 중 {all}", "{limit} for the whole team, {all} in use"),
     ("파일 {count}", "{count} files"),
     ("프로세스", "processes"),
     ("프로세스 {n:,}개", "{n:,} processes"),

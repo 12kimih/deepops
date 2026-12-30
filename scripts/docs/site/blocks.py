@@ -363,7 +363,8 @@ def _qos_how(q, longest):
         return said
     if q["gpu_default"]:
         return "GPU 파티션에서 `--qos`를 지정하지 않은 잡"
-    return f"`--qos={q['name']}` 옵션을 지정한 잡" + (" (승인받은 사용자만)" if q["own"] else "")
+    job = {("cpu",): "CPU 잡", ("gpu",): "GPU 잡"}.get(tuple(q.get("kinds") or ()), "잡")
+    return f"`--qos={q['name']}` 옵션을 지정한 {job}" + (" (승인받은 사용자만)" if q["own"] else "")
 
 
 def _longest(times):
@@ -1244,9 +1245,16 @@ def shared_data(data):
 
 
 def sessions_rule(data):
-    """Which QoS a GPU session (srun, salloc) names: a team's, refused without one where
-    submit checks it (policy.interactive_team_qos); nothing where no QoS is a team's
-    (site.json qos: none a person's own association grants)."""
+    """Which QoS a GPU session (srun, salloc) names: where submit checks it
+    (policy.interactive_team_qos) one of those that take a session and that everyone of an
+    account has (site.json qos sessions, own), else a team's; nothing where no QoS is a team's
+    (none a person's own association grants)."""
+    named = [f"`--qos={q['name']}`" for q in data.get("qos") or [] if q.get("sessions") and not q.get("own")]
+    if data["policy"]["interactive_team_qos"] and named:
+        return (
+            "`srun`이나 `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "
+            f"{' 또는 '.join(named)} 옵션을 지정하세요.\n"
+        )
     if data.get("qos") is not None and not any(q.get("own") for q in data["qos"]):
         return ""
     if data["policy"]["interactive_team_qos"]:

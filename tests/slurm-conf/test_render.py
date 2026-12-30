@@ -469,6 +469,30 @@ class Role(unittest.TestCase):
         self.assertIn("Licenses=high:64,db:2", conf)
         self.assertIn("AccountingStorageTRES=gres/gpu,gres/gpu:x,license/high,license/db", conf)
 
+    def test_the_accounting_files_own_limits_bring_their_licenses(self):
+        """One the site has too stays the site's, once."""
+        spec = {
+            "qos": {"high": {"jobs": {"cpu": {"max_cpus_per_user": 128}, "gpu": {}}}},
+            "accounts": {"a": {"qos_gpus": {"high": {"x": 8}}}},
+        }
+        for site, listed in (
+            ("", "cpu:1000000,high_x:1000000"),
+            ("db:2, cpu:9", "db:2,cpu:9,high_x:1000000"),
+        ):
+            conf = lines(
+                rendered(
+                    "slurm.conf",
+                    variables(
+                        {"slurm_conf": {"Licenses": site}, "slurm_accounting_declared": spec},
+                        hosts={"a": {"slurm_gres": [{"Name": "gpu", "Type": "x", "File": "/dev/nvidia0"}]}},
+                    ),
+                )
+            )
+            self.assertIn(f"Licenses={listed}", conf)
+            tracked = next(x for x in conf if x.startswith("AccountingStorageTRES="))
+            for name in (one.split(":")[0] for one in listed.split(",")):
+                self.assertEqual(tracked.count(f"license/{name}"), 1)
+
     def test_no_gpus_and_no_licenses_track_nothing_more(self):
         conf = lines(rendered("slurm.conf", variables({"slurm_manage_gpus": False})))
         self.assertFalse([x for x in conf if x.startswith("AccountingStorageTRES=")])

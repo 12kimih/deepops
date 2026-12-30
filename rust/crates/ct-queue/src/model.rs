@@ -16,7 +16,7 @@ use indexmap::IndexMap;
 
 use crate::filters::Filters;
 use crate::pools::{self, Pools};
-use crate::quota::Team;
+use crate::quota::{Row, Teams};
 
 mod read;
 
@@ -143,6 +143,8 @@ pub(crate) struct Job {
     pub(crate) name: String,
     pub(crate) user: String,
     pub(crate) account: String,
+    /// The team its account is of, "" for none.
+    pub(crate) team: String,
     /// Sorted: "a,b" and "b,a" are one set, to group and to read.
     pub(crate) partitions: Vec<String>,
     pub(crate) qos: String,
@@ -220,6 +222,7 @@ impl Job {
             ("reason_detail", self.reason_detail.as_str().into()),
             ("tasks", self.tasks.into()),
             ("task_spec", self.task_spec.as_str().into()),
+            ("team", self.team.as_str().into()),
         ])
     }
 }
@@ -354,7 +357,7 @@ pub(crate) struct Model {
     pub(crate) users: Vec<User>,
     pub(crate) gpu_types: Vec<String>,
     pub(crate) qos_read: bool,
-    pub(crate) teams: Vec<Team>,
+    pub(crate) teams: Teams,
     pub(crate) waiting: Vec<Waiting>,
     /// Slurm's own words for a reason, by its code.
     pub(crate) reason_details: IndexMap<String, String>,
@@ -414,7 +417,7 @@ impl Model {
                 ("gpu_types", self.gpu_types.clone().into()),
                 (
                     "teams",
-                    list(self.teams.iter().map(Team::to_json).collect()),
+                    list(self.teams.rows.iter().map(Row::to_json).collect()),
                 ),
                 (
                     "pending",

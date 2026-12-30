@@ -19,7 +19,7 @@ modules = [
 wave = 1
 crates = "ct-queue"
 why = "the pilot: read-only, run by everyone all day, start-up time felt at each use"
-modules = ["sq"]
+modules = ["quota", "sq"]
 
 [packages.notify]
 wave = 1
@@ -91,7 +91,7 @@ modules = [
 # part the earlier package needs goes to the crate named.
 [splits]
 "rules" = "the table of rules, its words, the rules file and job_account: ct-site (cards, slack, disk_report, qos and sq read them); the judgements: ct-usage"
-"qos" = "the classes, quotas and quota cells sq draws: ct-queue; the command, person_limits: ct-usage"
+"quota" = "all of it, which sq draws, qos and usage judge by and metrics names people by: ct-queue"
 "usage_report" = "what finds the idle GPU jobs (parse_jobs, collect_gpus, analyze and the words of the limit): ct-usage; the reports and the cancel: ct-reports"
 "disk_report" = "host_of, all rolling_updates, io_report and person_alerts take of it: ct-prom"
 "gres_topology" = "the reading of gres.conf (gres_conf, node_records, files, autodetect_type), all host_evidence takes of it: ct-slurm"
@@ -191,6 +191,7 @@ modules = [
   "prom",
   "prometheus",
   "qos",
+  "quota",
   "quota_increase",
   "raid_metrics",
   "raid_policy",

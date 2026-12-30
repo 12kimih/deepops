@@ -1,6 +1,6 @@
 //! The table of the `QoS`, and the lines under it on what a person may hold and run.
 
-use ct_queue::quota::ANY;
+use ct_queue::quota::{self, ANY};
 use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid};
 use ct_term::measure::{Clock, duration, width};
@@ -127,6 +127,15 @@ pub(super) fn show(theme: &Theme, model: &Model, only_mine: bool) -> String {
         ));
     }
     let mut out = vec![grid.render("QoS", &tally), String::new()];
+    let teams: Vec<_> = model.teams.rows.iter().collect();
+    let (names, columns) = (&model.teams.names, &model.teams.columns);
+    out.extend(quota::show(
+        theme,
+        names,
+        &teams,
+        columns,
+        &model.teams_mine,
+    ));
     out.extend(facts(model).iter().map(|line| theme.note(line, 2, 4)));
     if let Some(error) = &model.usage_error {
         let said = format!("live usage unavailable: {error}");

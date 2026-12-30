@@ -60,7 +60,7 @@ Effect: A {service} session on {tty} from {rhost} by {how}, opened {value}.
 
 To do: Ask the administrators whether one of them used it. If nobody did, treat it as a break-in: `last {user}` on the host lists its sessions.
 
-Evidence: Last-resort sessions in the last day.
+Evidence: Last-resort sessions in the last day, Team.
 
 ### BreakGlassHookStale
 
@@ -344,7 +344,7 @@ Effect: They use the node past Slurm's limits, beside the jobs. This is forbidde
 
 To do: List them with `docker ps --filter label!=deepops.unit` on the host and remove them. The work belongs in a job (docs/container/podman.md).
 
-Evidence: Containers outside Slurm on the host, Over a minute old, Their jobs on the node.
+Evidence: Containers outside Slurm on the host, Over a minute old, Their jobs on the node, Team.
 
 Why: A running container without deepops' label (roles/container_service sets it), made more than a minute ago: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a node people reach only through jobs (host_evidence_jobs_only), which removes a person's within the minute (cluster_remove_containers, ContainerRemoved); where people log in (a login node, a standalone server running its own Slurm) containers are allowed, and one on a GPU in no job is the GPU rule's. One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools.docker_containers.owner; none when no bind mount names a person's home) sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the administrators are told.
 
@@ -356,7 +356,7 @@ Effect: Containers outside Slurm are forbidden there. Its volumes were kept.
 
 To do: Nothing. {user} was told by DM.
 
-Evidence: Removed in the last hour.
+Evidence: Removed in the last hour, Team.
 
 Why: A container of a person's the node stopped and removed (cluster_tools.host_evidence; its volumes stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
@@ -458,7 +458,7 @@ Effect: Nothing is refused yet. Only the limit stops writes.
 
 To do: Nothing at once. {user} frees space, or gets a larger `disk_quota` in people.yml. `quota -s {user}` on the host shows their usage.
 
-Evidence: Used, Levels, Limit in force from, Files.
+Evidence: Used, Levels, Limit in force from, Files, Team.
 
 Why: The person's own state: named on the daily disk card and in their `usage storage` (no DM at a warn level); the alert stays for the dashboards and never reaches Slack (class user, roles/alertmanager).
 
@@ -482,7 +482,7 @@ Effect: Their usual limit holds again.
 
 To do: Remove the entry from people.yml (`disk_quota_exceptions` of {user}) and run playbooks/generic/disk-quota.yml. `scripts/deepops/people.py check` lists all that ended.
 
-Evidence: Ended, Factor, Used.
+Evidence: Ended, Factor, Used, Team.
 
 Why: A person's temporary larger limit past its until (people.yml disk_quota_exceptions): the metrics run gave the limit back that day, and the roster still names the exception, so the next one granted counts it against the caps (disk_quota_exception_bounds) until an administrator removes it.
 
@@ -494,7 +494,7 @@ Effect: Their limit and any hold on their jobs go by the wrong figure.
 
 To do: Have the filesystem counted again (docs/deepops/disk-quota.md, "Accounting drift").
 
-Evidence: Walk minus kernel, Files, Kernel now.
+Evidence: Walk minus kernel, Files, Kernel now, Team.
 
 Why: The weekly walk's count of a limited person against the kernel's accounting before and after it (cluster_tools.disk_quota scan): a gap past what changes during the walk explain is counts gone wrong, which a quotacheck on a live filesystem can leave for good, and which hard limits and submit holds act on. Measured against the limit: a constant gap far below it moves nobody nearer to being stopped.
 
@@ -530,7 +530,7 @@ Effect: It can open the cluster to the outside. Tunnels are forbidden, and this 
 
 To do: Find it with `pgrep -u {user} -a` on the host, end it and talk to {user}. `journalctl -u egress-policy-metrics` says why the rule did not end it.
 
-Evidence: Processes, The same user elsewhere, Their jobs on the node.
+Evidence: Processes, The same user elsewhere, Their jobs on the node, Team.
 
 Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Forbidden, so the host ends it in the run that finds it (cluster_end_tunnels, EgressTunnelEnded); one that still runs minutes later is on a host where the rule only reports, or would not end: the administrators are told, the person sees it in `usage` (user_rule: the rule of cluster_tools.rules it is of; a DM goes only of what was done, cluster_tools.person_alerts told). Each alert that names a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
 
@@ -542,7 +542,7 @@ Effect: Tunnels are forbidden, as they can open the cluster to the outside.
 
 To do: Nothing. {user} was told by DM. If it keeps coming back, `crontab -u {user} -l` on the host shows what may start it.
 
-Evidence: Ended within an hour.
+Evidence: Ended within an hour, Team.
 
 Why: A tunnel program the host ended (cluster_tools.forbidden). The person is told by DM and the administrators read it in the notices' record (class user): nothing is left for them to do. It stands minutes, so the run that tells people (every 5) sees it.
 
@@ -554,7 +554,7 @@ Effect: The tunnel does not work. Tunnels are forbidden, and {user} was told by 
 
 To do: If it goes on, find what starts it on the host with `pgrep -u {user} -a` and `crontab -u {user} -l`.
 
-Evidence: Tries refused, Refused on.
+Evidence: Tries refused, Refused on, Team.
 
 Why: A try the policy stopped: the resolver sends a tunnel service's name to an address the table rejects and counts per uid (egress_policy_sinkhole). The program dies at once, so the processes above never show it (2026-12-13: a script had tried every minute for ten days). One that stays up is the alert above's alone: one fact, told once.
 
@@ -566,7 +566,7 @@ Effect: Anybody outside can connect to it, at {address}.
 
 To do: On the host, `systemctl status ingress-policy` says why the firewall lets it through. Ask {user} to stop the program until it does not.
 
-Evidence: Exposed listeners of the user.
+Evidence: Exposed listeners of the user, Team.
 
 Why: The ingress policy keeps a person's sockets (user.slice) to the cluster's hosts and every other socket to its open ports, so this fires only where it is off or not loaded, or for a user's process outside user.slice (a job) on an open port: a fault for the administrators, no rule for the person.
 
@@ -590,7 +590,7 @@ Effect: {user} opens connections to one outside address faster than allowed. Con
 
 To do: Nothing. {user} was told by DM.
 
-Evidence: Attempts refused, Destinations in 10m, Refused on.
+Evidence: Attempts refused, Destinations in 10m, Refused on, Team.
 
 Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressConnectionsRejected above. The node's limit (connection_node) is everyone's together and names no one.
 
@@ -970,7 +970,7 @@ Effect: They hold memory of the login node (kind {kind}). The rule only reports 
 
 To do: `journalctl -u host-evidence -g login-leftovers` on the host lists each with its reason.
 
-Evidence: Processes, This kind here, Other kinds here.
+Evidence: Processes, This kind here, Other kinds here, Team.
 
 Why: Processes past a kind's threshold that are still there: the kind is on report (the mode label), or the end failed (`journalctl -u host-evidence` on the host says why). The person sees it in `usage` and gets no DM (a DM only of what was done, cluster_tools.person_alerts told); the record of each is the unit's journal.
 
@@ -982,7 +982,7 @@ Effect: It held memory of the login node (kind {kind}).
 
 To do: Nothing. {user} was told by DM where the cluster tells people. `journalctl -u host-evidence -g login-leftovers` on the host lists each.
 
-Evidence: Ended within an hour.
+Evidence: Ended within an hour, Team.
 
 Why: A tree the rule ended: its person is told by DM where anyone is told, and the administrators read it in the notices' record (class user).
 
@@ -994,7 +994,7 @@ Effect: Everybody's commands can slow down. The rule only reports here and ends 
 
 To do: Ask {user} to stop it. `journalctl -u host-evidence -g login-load` on the host names the process.
 
-Evidence: Programs, Others of theirs here.
+Evidence: Programs, Others of theirs here, Team.
 
 Why: A program that loads the scheduler or the shared storage from a login node (cluster_tools.login_load), still there past its threshold: on report, or not ended.
 
@@ -1006,7 +1006,7 @@ Effect: It could slow down everybody's commands.
 
 To do: Nothing. {user} was told by DM where the cluster tells people.
 
-Evidence: Ended within an hour.
+Evidence: Ended within an hour, Team.
 
 ### LoginProcessStuck
 
@@ -1222,7 +1222,7 @@ Effect: Work in that login may be lost. The limit is each person's own, or that 
 
 To do: Nothing. {user} was told by DM. `journalctl -k --grep oom` on the host names the process.
 
-Evidence: Their limit, Limit of all logins, Their logins hold.
+Evidence: Their limit, Limit of all logins, Their logins hold, Team.
 
 Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or everyone's reached theirs together (user.slice's MemoryMax, the host's memory less cluster_tools_system_reserve; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
@@ -1532,7 +1532,7 @@ Effect: The I/O rule leaves their jobs alone, since they share nodes with other 
 
 To do: `usage io --user {user}` shows their part and where it comes from. Ask them if the storage is slow.
 
-Evidence: Proven share, Their jobs not proven, the NFS bytes the split charges them, What those jobs fetched from storage, Other people's jobs on those nodes.
+Evidence: Proven share, Their jobs not proven, the NFS bytes the split charges them, What those jobs fetched from storage, Other people's jobs on those nodes, Team.
 
 Why: A person holds a measured disk by the estimate, but not on what is proven: a part of their share is their jobs' split of nodes they shared with other people, which their own fetches from storage do not bear out (job:io_split:proven). They are named as usual; no job of theirs is cancelled on that part (cluster_tools.io_report.targets), so the administrators look at whose the load is.
 
@@ -2024,7 +2024,7 @@ Effect: They take the node's CPU and memory from the jobs. This is forbidden the
 
 To do: As root on the host, `ps -u {user} -o pid,lstart,args` lists them and `journalctl -u host-evidence` says why they were not ended.
 
-Evidence: Processes, Outside jobs here, On other hosts, Jobs holding its GPUs.
+Evidence: Processes, Outside jobs here, On other hosts, Jobs holding its GPUs, Team.
 
 Why: A person's process outside every Slurm job on a host where people run only inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence counts them each minute by their cgroup): the fact itself, whatever door started it (a crontab, an at job, a user manager, a container, a daemon that left its job's cgroup, a path not known yet). The administrators (node_user_policy_jobs_only_users) and system accounts are not counted. The node ends each once it has run a minute (cluster_end_processes_outside_jobs, ProcessOutsideJobEnded below), so one counted for minutes is where the rule only reports, or would not end. The person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the notices' record has it for the administrators.
 
@@ -2036,7 +2036,7 @@ Effect: On compute nodes people's programs run only inside jobs.
 
 To do: Nothing. {user} was told by DM.
 
-Evidence: Ended within an hour.
+Evidence: Ended within an hour, Team.
 
 Why: A process of a person in no job the node ended (cluster_tools.forbidden): its person is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
@@ -3006,7 +3006,7 @@ Effect: It slows the next job on that GPU. This is forbidden there, and it was n
 
 To do: `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows the process and `journalctl -u host-evidence` why it was not ended.
 
-Evidence: GPU memory, Their processes on GPUs in no job, Held by.
+Evidence: GPU memory, Their processes on GPUs in no job, Held by, Team.
 
 Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. A computing node ends it once it has run a minute (cluster_end_gpu_processes, GpuProcessEnded); one that still runs after minutes is where the rule only reports, or would not end. The person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told), the notices' record has it; the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. A system account's are not a person's (a diagnostic, a burn-in: owner="system"). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs are used outside jobs (gpu_outside_mode off) the processes are listed for the usage reports, and are no rule's.
 
@@ -3018,7 +3018,7 @@ Effect: GPUs are used only through jobs.
 
 To do: Nothing. {user} was told by DM.
 
-Evidence: Ended within an hour.
+Evidence: Ended within an hour, Team.
 
 Why: A GPU process in no job the node ended (cluster_tools.forbidden): its person is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
@@ -3136,7 +3136,7 @@ Effect: The rule for idle GPUs does not cancel it, so others wait for the GPU.
 
 To do: See what runs with `scontrol show job {job_id}` and, as root, `srun --overlap --jobid={job_id} ps -ef`. Ask {user} before cancelling it: it may be a program that uses the GPU now and then.
 
-Evidence: Utilisation, hour mean, Cores, least used first, Least GPU memory traffic, GPUs held, Power per GPU.
+Evidence: Utilisation, hour mean, Cores, least used first, Least GPU memory traffic, GPUs held, Power per GPU, Team.
 
 Why: A job the idle cancel keeps though a GPU it holds does not compute: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use: one touch of a GPU every two hours keeps the job, however little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on any one GPU the job holds, for hours (as the cancel judges any one; a faulty GPU aside, host_gpu:fault:bool). A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
 
@@ -3232,7 +3232,7 @@ Effect: They opened too many new connections in a short time. It ends by itself 
 
 To do: Nothing. If {user} asks, tell them to reuse one connection (ControlMaster). To lift it at once, run `sudo /usr/local/libexec/ssh-rate /etc/cluster-tools/ssh-rate.json lift {user}` on the host.
 
-Evidence: New sessions in the window, Warned at, Refused at, Window.
+Evidence: New sessions in the window, Warned at, Refused at, Window, Team.
 
 Why: A refusal is never silent: sshd shows a key login only "Connection closed", so the person is told by DM (usage_report --ssh, when it starts) and the notices' log keeps it for the administrators. Both alerts here are people's own states: dashboards only, never Slack (class user, roles/alertmanager).
 
@@ -3244,7 +3244,7 @@ Effect: Past the limit, new ones are refused for a while.
 
 To do: Nothing.
 
-Evidence: New sessions in the window, Warned at, Refused at, Window.
+Evidence: New sessions in the window, Warned at, Refused at, Window, Team.
 
 ### SshRateMetricsStale
 

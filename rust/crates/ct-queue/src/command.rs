@@ -130,7 +130,7 @@ fn sections() -> Vec<Opt> {
             "who holds what (each GPU type under a high QoS and a low one), each user's share of the GPUs",
         )
         .fallback(true),
-        Opt::switch(&["--teams"], true, "with USERS, each user's team and each team's high QoS quota in use").fallback(true),
+        Opt::switch(&["--teams"], true, "each job's and user's team, and with USERS each team's quota of GPUs in use").fallback(true),
         Opt::switch(&["-W", "--why"], false, "why jobs wait: reason families, then Slurm's codes and its words for each").brief(),
         Opt::switch(&["--resources"], true, "the CPU / memory / GPU table"),
         Opt::switch(&["-d", "--detail"], false, "full node states and reasons, and who is behind each pending reason").brief(),
@@ -272,6 +272,7 @@ impl Request {
             start: args.on("start"),
             sort: args.text("sort").and_then(sort).unwrap_or_default(),
             tasks: args.on("array"),
+            teams: args.on("teams"),
         };
         let layout = match args.text("view") {
             Some("partitions") => Layout::Partitions,

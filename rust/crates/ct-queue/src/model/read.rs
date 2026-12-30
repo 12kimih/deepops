@@ -22,7 +22,7 @@ use super::{
     Amount, Asked, Gpu, Job, Live, Model, Node, Snapshot, Types, Use, User, View, Waiting, count,
 };
 use crate::pools::{self, Pools};
-use crate::quota;
+use crate::quota::{self, Teams};
 
 fn nonzero(n: Option<i64>) -> Option<i64> {
     n.filter(|&n| n != 0)
@@ -163,6 +163,7 @@ fn read_job(
         name: text("name"),
         user: text("user_name"),
         account: text("account"),
+        team: String::new(),
         partitions,
         qos: text("qos"),
         active: state.active(),
@@ -411,10 +412,18 @@ impl Model {
             let nodes = snapshot.nodes.records();
             read_job(record, &gres, view.now, &threads, select, view.order, nodes)
         };
-        let gpus_used = quota::gpu_used(&snapshot.jobs);
+        let teams = Teams::of(
+            snapshot.associations.as_deref(),
+            snapshot.qos.as_deref(),
+            Some(snapshot.jobs.records()),
+            view.order,
+        );
         // The largest reply by far: each record goes as soon as it is read.
         let records = snapshot.jobs.into_records();
-        let jobs: Vec<Job> = records.map(|record| read(&record)).collect();
+        let mut jobs: Vec<Job> = records.map(|record| read(&record)).collect();
+        for job in &mut jobs {
+            teams.of_account(&job.account).clone_into(&mut job.team);
+        }
         count_cpu_only(&mut nodes, &jobs);
         limit_cpu_only(&mut nodes, &snapshot.partitions);
         nodes.iter_mut().for_each(Node::count_free);
@@ -454,13 +463,8 @@ impl Model {
         chosen.retain(|job| view.filters.takes_job(job));
         let mut users = read_users(&chosen);
         let classes = quota::classes(snapshot.qos.as_deref());
-        let mut teams = Vec::new();
-        if let Some(associations) = &snapshot.associations {
-            let accounts = quota::teams_of_people(associations, &classes, view.order);
-            for user in &mut users {
-                user.teams = accounts.get(&user.name).cloned().unwrap_or_default();
-            }
-            teams = quota::of_teams(associations, &classes, &gpus_used, view.order);
+        for user in &mut users {
+            user.teams = teams.of_person(&user.name);
         }
         let types: BTreeSet<&String> = nodes
             .iter()

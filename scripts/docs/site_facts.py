@@ -102,7 +102,9 @@ Facts:
             blocks.py partitions:table)
   qos       the QoS people's jobs run on (the accounting file's, in slurm_qos_shown, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
-            partitions, tier (1 the lowest priority), preempt, times (the longest --time by
+            partitions, kinds (the kinds of job it takes, "cpu" without GPUs and "gpu", where the
+            accounting file says them; None: any), sessions (a GPU session of srun or salloc
+            may name it: interactive_gpu_qos), tier (1 the lowest priority), preempt, times (the longest --time by
             partition: [{partitions, seconds (None: no limit)}], those of one figure together),
             max_cpus_per_person, own (granted to people one by one, on no account),
             shares_license ([] or the QoS whose jobs count against one license with it),
@@ -300,6 +302,8 @@ PUBLIC = {
         "max_cpus_per_person",
         "own",
         "shares_license",
+        "kinds",
+        "sessions",
         "running_per_person",
         "by_time",
         "gpu_default",
@@ -1624,6 +1628,11 @@ def qos_table(config, parts, policy):
             if str(key).startswith("license/"):
                 caps[str(key)[len("license/") :]] = int(n)
     limit = {p["name"]: p["max_time_seconds"] for p in parts}
+    rules = accounting.job_rules(spec)
+    without = pools.without_gpus(policy)
+    sessions = [
+        re.compile(p.replace("%", "\\")) for p in _names_of(policy["interactive_gpu_qos"])
+    ]  # Lua's own
     with_gpus = {p["name"] for p in parts if p["gpus"]}
     out = []
     for name in shown:
@@ -1634,13 +1643,22 @@ def qos_table(config, parts, policy):
         # A limit on the license of a job's CPUs (cpu_job_license) is one on CPUs.
         most = q.get("max_tres_per_user") or {}
         cpus = most.get("cpu", most.get(f"license/{policy.get('cpu_job_license')}"))
+        kinds = rules.get(name)
+        if kinds is not None and cpus is None:
+            cpus = (kinds.get(accounting.CPU) or {}).get("max_cpus_per_user")
+        # A partition that names no QoS takes every one: said where the kinds of job tell them apart.
+        takes = [p["name"] for p in parts if name in p["qos"] or (kinds and not p["qos"])]
+        on, walls = cluster_qos.of_kinds(takes, kinds, without)
         out.append({
             "name": name,
-            "partitions": allowed.get(name, []),
+            "partitions": on,
+            "kinds": None if kinds is None else sorted(kinds),
+            "sessions": any(pattern.search(name) for pattern in sessions),
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
             "preempt": sorted((n for n in _names_of(accounting.preempts(every, name)) if n in shown), key=shown.index),
-            "times": cluster_qos.times(allowed.get(name, []), limit, wall, "partitiontimelimit" in flags),
-            "shared": name in limits and not with_gpus.isdisjoint(allowed.get(name, [])),
+            "times": cluster_qos.times(on, limit, wall, "partitiontimelimit" in flags, walls),
+            "shared": len(kinds) > 1 if kinds is not None
+            else name in limits and not with_gpus.isdisjoint(allowed.get(name, [])),
             "cpus_of_cpu_jobs": cpus is not None and "cpu" not in most,
             "max_cpus_per_person": int(cpus) if cpus is not None else None,
             "own": name not in listed,

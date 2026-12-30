@@ -685,7 +685,7 @@ def kinds_part(rows):
     people = defaultdict(list)
     for r in summed(rows, HOURS_BY):
         if round(r["held"], 1) > 0:
-            people[r["gpu_type"], r["qos"]].append(f"{r['user']} {hours_cell(r['held'])}")
+            people[r["gpu_type"], r["qos"]].append(f"{cards.person(r['user'])} {hours_cell(r['held'])}")
     body, last = [], None
     for r in kinds(rows):
         if round(r["held"], 1) <= 0:
@@ -956,7 +956,7 @@ def io_said(user, share):
     """What the hourly line says of a disk whose I/O was heavy: USER's share of it, or how
     busy the disk was when nobody was past the share."""
     return (
-        f"{tr(IO_SHARE)} {user} {io_report.percent(share)}"
+        f"{tr(IO_SHARE)} {cards.person(user)} {io_report.percent(share)}"
         if user
         else f"disk busy {io_report.percent(share)}"
     )
@@ -1391,6 +1391,16 @@ def load_state(path):
     }
 
 
+def teams(cfg):
+    """{login: their teams} from Slurm's metrics, which name them after each person in the
+    messages (cards.person); {} where nothing answers: a message goes without them."""
+    try:
+        found = Prometheus(cfg["prometheus_url"]).query("max by (user, teams) (slurm_user_teams)")
+    except (Error, RuntimeError, OSError, ValueError):
+        return {}
+    return {r["metric"].get("user", ""): r["metric"].get("teams", "") for r in found}
+
+
 def report_once():
     ap = argparse.ArgumentParser(prog=SENDER, description=__doc__.splitlines()[0])
     ap.add_argument("--config", default=CONFIG)
@@ -1452,6 +1462,7 @@ def report_once():
             "this cluster tells no one (notify_medium none): --to previews in a channel, not to a person"
         )
     posts = bool(cfg["channel"])
+    cards.set_teams(teams(cfg))
     if stands_by(cfg, args):
         # Another host posts the site's messages now; this one still acts on its own jobs.
         for name in ("weekly", "monthly", "disk", "morning"):

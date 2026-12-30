@@ -345,6 +345,41 @@ class Slurm(unittest.TestCase):
         )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 
+    def test_a_tier_says_each_kind_of_job_it_takes_and_how_long(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n')
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nPreemptType=preempt/qos\nNodeName=n1 CPUs=4 Gres=gpu:a:1\n"
+                "PartitionName=a Nodes=n1 MaxTime=7-0\nPartitionName=cpu Nodes=n1 MaxTime=30-0\n"
+            )
+            (config / "files/accounting.yml").write_text(
+                "qos:\n"
+                "  low: {priority: 100, jobs: {cpu: {max_wall: 30-00:00:00}, gpu: {max_wall: 1-00:00:00}}}\n"
+                "  medium: {priority: 200, jobs: {cpu: {max_wall: 7-00:00:00, max_cpus_per_user: 8}}}\n"
+                "  high: {priority: 300, jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 4}, gpu: {}}}\n"
+                "accounts:\n  team: {qos: [low, medium, high]}\n"
+            )
+            policy = {
+                "cpu_partitions": "cpu",
+                "gpu_partitions": {"a": ["a"]},
+                "interactive_gpu_qos": "^high$",
+            }
+            table = sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})
+        day = 86400
+        got = {
+            q["name"]: (q["kinds"], {p: t["seconds"] for t in q["times"] for p in t["partitions"]}, q["max_cpus_per_person"], q["shared"], q["sessions"])
+            for q in table
+        }  # fmt: skip
+        self.assertEqual(
+            got,
+            {
+                "low": (["cpu", "gpu"], {"a": day, "cpu": 30 * day}, None, True, False),
+                "medium": (["cpu"], {"cpu": 7 * day}, 8, False, False),
+                "high": (["cpu", "gpu"], {"a": 7 * day, "cpu": day}, 4, True, True),
+            },
+        )
+
     def test_a_qos_the_administrators_alone_hold_is_on_no_page(self):
         """An emergency tier: every partition takes it and no one who reads a page can use it."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -202,7 +202,7 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
  /*
   * _can_job_run_on_node - Given the job requirements, determine which
   *                       resources from the given node (if any) can be
-@@ -761,17 +821,44 @@ static avail_res_t *_can_job_run_on_node(job_record_t *job_ptr,
+@@ -761,17 +821,59 @@ static avail_res_t *_can_job_run_on_node(job_record_t *job_ptr,
  		node_ptr->sched_weight =
  			(node_ptr->sched_weight & 0xffffffffffffff00) |
  			(0xff - near_gpu_cnt);
@@ -224,17 +224,32 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
 +	 * are counted, not named as RestrictedCoresPerGPU does: a job whose
 +	 * GPUs hang on two sockets fills one of them with other cores, and
 +	 * the restricted ones of its GPUs then stay idle. A node that
-+	 * restricts cores keeps to that.
++	 * restricts cores keeps to that. They come off what is free on the
++	 * node (max_cpus, in threads): avail_cpus is already cut to whole tasks
++	 * and to the tasks a node may have, so less of it is not less free.
 +	 */
 +	if (node_ptr->def_cpu_per_gpu && !node_ptr->res_cores_per_gpu &&
 +	    !create_args.need_gpu) {
 +		uint32_t kept = _free_gpus(create_args.node_gres_list,
 +					   test_only) *
 +			node_ptr->def_cpu_per_gpu;
++		uint32_t left = (avail_res->max_cpus > kept) ?
++			(avail_res->max_cpus - kept) : 0;
 +
-+		cpus = (cpus > kept) ? (cpus - kept) : 0;
-+		if (cpu_alloc_size > 1)
-+			cpus -= cpus % cpu_alloc_size;
++		/* As the job counts CPUs: one a core without hyperthreads */
++		left = (left / node_ptr->tpc) *
++			job_mgr_determine_cpus_per_core(job_ptr->details,
++							node_i);
++		if (left < cpus) {
++			cpus = left;
++			if (cpu_alloc_size > 1)
++				cpus -= cpus % cpu_alloc_size;
++			if (job_ptr->details->cpus_per_task > 1)
++				cpus -= cpus % job_ptr->details->cpus_per_task;
++			if (cpus < MAX(min_cpus_per_node,
++				       job_ptr->details->pn_min_cpus))
++				cpus = 0;
++		}
 +	}
 +
  	if (cr_type & SELECT_MEMORY) {
@@ -248,7 +263,7 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
  		if (job_ptr->details->pn_min_memory & MEM_PER_CPU) {
  			/* memory is per-CPU */
  			if (!(job_ptr->bit_flags & BF_WHOLE_NODE_TEST) &&
-@@ -1248,7 +1335,12 @@ static int _verify_node_state(part_res_record_t *cr_part_ptr,
+@@ -1248,7 +1350,12 @@ static int _verify_node_state(part_res_record_t *cr_part_ptr,
  		job_ptr->details->pn_min_memory = 0;
  	} else if (job_ptr->details->pn_min_memory & MEM_PER_CPU) {
  		uint16_t min_cpus;
@@ -262,7 +277,7 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
  		min_cpus = MAX(job_ptr->details->ntasks_per_node,
  			       job_ptr->details->pn_min_cpus);
  		min_cpus = MAX(min_cpus, job_ptr->details->cpus_per_task);
-@@ -1549,6 +1641,8 @@ static int _job_test(job_record_t *job_ptr, bitstr_t *node_bitmap,
+@@ -1549,6 +1656,8 @@ static int _job_test(job_record_t *job_ptr, bitstr_t *node_bitmap,
  	if (details_ptr->mc_ptr && details_ptr->mc_ptr->sockets_per_node)
  		sockets_per_node = details_ptr->mc_ptr->sockets_per_node;
  	_set_gpu_defaults(job_ptr);
@@ -271,7 +286,7 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
  	if (!job_ptr->gres_list_req_accum)
  		job_ptr->gres_list_req_accum =
  			gres_select_util_create_list_req_accum(
-@@ -2463,8 +2557,11 @@ alloc_job:
+@@ -2463,8 +2572,11 @@ alloc_job:
  				uint16_t cpu_count =
  					job_resources_get_node_cpu_cnt(
  						job_res, j, i);
@@ -285,7 +300,7 @@ diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_t
  			} else if (save_mem) {		/* Memory per node */
  				needed_mem = save_mem;
  			} else {		/* Allocate all node memory */
-@@ -2513,6 +2610,9 @@ alloc_job:
+@@ -2513,6 +2625,9 @@ alloc_job:
  			job_res->memory_allocated[j] = needed_mem;
  			j++;
  		}

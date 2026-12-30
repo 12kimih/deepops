@@ -9,6 +9,7 @@ mod would;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ct_notify::cards::person;
 use ct_site::enforcement::Mode;
 use ct_slurm::states::IO_SHARE;
 use ct_sys::exits::Failure;
@@ -37,8 +38,9 @@ fn said(user: &str, share: f64) -> String {
         return format!("disk busy {}", percent(share));
     }
     format!(
-        "{} {user} {}",
+        "{} {} {}",
         say(Language::English, IO_SHARE),
+        person(user),
         percent(share)
     )
 }

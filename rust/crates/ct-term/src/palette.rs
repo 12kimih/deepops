@@ -3,7 +3,7 @@
 //! Hue is spent only on meaning (a state, a load, what is yours). How important a plain value
 //! is goes by brightness, on the ladder text, sub, muted, faint.
 
-use crate::tables::{COLOURS, DEFAULT_FLAVOUR, FLAVOURS};
+use crate::tables::{COLOURS, DEFAULT_FLAVOUR, FLAVOURS, TEAMS};
 
 /// What a colour says. A style is one of these, never a colour by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,5 +73,11 @@ impl Flavour {
         row.and_then(|(_, colours)| colours.get(self.0))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// The colour of a team by its place among the cluster's; a team past the last has none
+    /// rather than another's.
+    pub(crate) fn team(self, place: usize) -> Option<u32> {
+        TEAMS.get(place)?.get(self.0).copied()
     }
 }

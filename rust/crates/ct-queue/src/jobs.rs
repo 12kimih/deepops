@@ -105,6 +105,8 @@ pub(crate) struct List {
     pub(crate) sort: Vec<Sort>,
     /// Each waiting task of an array on a line of its own.
     pub(crate) tasks: bool,
+    /// Each job's team, where the cluster has teams.
+    pub(crate) teams: bool,
 }
 
 /// A line of the list: a job, or one waiting task of its array.
@@ -216,12 +218,13 @@ const fn wide(
 
 /// The one column order, as in every table: who, state, where, resources in Slurm's TRES order,
 /// then time and priority. A clipped job ID says nothing true, so it never narrows.
-fn columns(start: bool) -> [Wide; 13] {
+fn columns(start: bool) -> [Wide; 14] {
     use Align::{Left, Right};
     [
         wide("JOBID", Right, 20, 5, 0, 0, 8),
         wide("NAME", Left, 20, 10, 0, 1, 14),
         wide("USER", Left, 12, 6, 0, 3, 7),
+        wide("TEAM", Left, 10, 4, 0, 0, 10),
         wide("ST", Left, 4, 4, 0, 0, 4),
         wide("PARTITION", Left, 12, 4, 0, 0, 12),
         wide("QOS", Left, 10, 4, 0, 0, 10),
@@ -242,7 +245,7 @@ fn columns(start: bool) -> [Wide; 13] {
     ]
 }
 
-fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String; 13] {
+fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String; 14] {
     let or_none = |text: &str| {
         if text.is_empty() {
             NONE.to_owned()
@@ -274,6 +277,7 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
         task.map_or_else(|| job.label.clone(), |id| job.task_label(id)),
         job.name.clone(),
         job.user.clone(),
+        or_none(&job.team),
         format!("{} {}", if theme.ascii { ascii } else { mark }, job.state),
         or_none(&job.partition()),
         or_none(&job.qos),
@@ -296,7 +300,7 @@ type Drawn<'a> = (&'a Job, Vec<String>);
 
 /// The columns shown and their widths. A wider window only ever adds columns, and no column
 /// shown is taken away: room comes from the free-text ones, down to a comfortable width first.
-fn fit(theme: &Theme, columns: &[Wide], rows: &[Drawn<'_>]) -> Vec<(usize, usize)> {
+fn fit(theme: &Theme, columns: &[Wide], rows: &[Drawn<'_>], teams: bool) -> Vec<(usize, usize)> {
     let mut widths: Vec<usize> = columns.iter().map(|column| width(column.header)).collect();
     for (_, cells) in rows {
         for (widest, cell) in widths.iter_mut().zip(cells) {
@@ -307,7 +311,10 @@ fn fit(theme: &Theme, columns: &[Wide], rows: &[Drawn<'_>]) -> Vec<(usize, usize
         .iter()
         .copied()
         .enumerate()
-        .filter(|&(c, _)| columns.get(c).is_some_and(|column| column.turn == 0))
+        .filter(|&(c, _)| {
+            let always = |column: &Wide| column.turn == 0 && (teams || column.header != "TEAM");
+            columns.get(c).is_some_and(always)
+        })
         .collect();
     let total =
         |shown: &[(usize, usize)]| 2 + shown.iter().map(|(_, cols)| cols + 1).sum::<usize>();
@@ -385,6 +392,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
     }
 
     let columns = columns(list.start);
+    let names = &model.teams.names;
     let mut rows: Vec<Drawn<'_>> = Vec::with_capacity(lines.len());
     for line in lines {
         let cells = cells(theme, &line, list);
@@ -393,7 +401,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
         let cells = cells.collect();
         rows.push((line.job, cells));
     }
-    let shown = fit(theme, &columns, &rows);
+    let shown = fit(theme, &columns, &rows, list.teams && !names.is_empty());
     let head = |&(c, cols): &(usize, usize)| {
         let column = columns.get(c)?;
         let header = if width(column.header) > cols && !column.short.is_empty() {
@@ -436,7 +444,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
             let (cell, column) = (cells.get(c)?, columns.get(c)?);
             Some(vec![(
                 cell.clone(),
-                cell_style(job, column.header, cell, own),
+                cell_style(job, column.header, cell, own, names),
             )])
         });
         grid.framed_row(styled.collect(), framed(theme, own));
@@ -448,12 +456,16 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
 }
 
 /// One tone a row from two facts: whose job it is, and whether it has started.
-fn cell_style(job: &Job, header: &str, cell: &str, own: bool) -> Style {
+fn cell_style(job: &Job, header: &str, cell: &str, own: bool, teams: &[String]) -> Style {
     let step = usize::from(!own) + usize::from(job.pending());
     let (base, dim) = (Theme::tone(step), Theme::tone(step + 1));
     let role = match header {
         _ if cell == NONE => Role::Faint,
         "ST" => state_style(&job.state).0,
+        "TEAM" => {
+            let place = teams.iter().position(|name| *name == job.team);
+            return Style::Team(place.unwrap_or(usize::MAX));
+        }
         "NAME" if own => return Style::Bold(base),
         "USER" if own => Role::Own,
         "NODE(REASON)" if job.pending() => family_role(reason_family(&job.reason)),

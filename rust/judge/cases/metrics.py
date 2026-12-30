@@ -18,6 +18,7 @@ from cases.sq import (
     edited,
     made_up,
     scene,
+    team_cluster,
     value,
 )
 from cluster_tools import slurm
@@ -83,7 +84,16 @@ def cases():
     out = []
 
     def add(
-        name, replies, args=("gpu.prom",), env=None, site=None, etc=None, ages=(100, 100), bare=False, **kw
+        name,
+        replies,
+        args=("gpu.prom",),
+        env=None,
+        site=None,
+        etc=None,
+        ages=(100, 100),
+        bare=False,
+        programs=None,
+        **kw,
     ):
         """REPLIES: files, or a directory of recorded ones; ETC the files of /etc/slurm, written
         AGES seconds ago (slurm.conf, job_submit.lua)."""
@@ -104,7 +114,7 @@ def cases():
         spec = {
             "mounts": {"/etc": "etc", "/run": "run"},
             "dirs": ["etc/slurm", "run"],
-            "programs": {} if bare else {"scontrol": SCONTROL, "sacctmgr": SACCTMGR},
+            "programs": {} if bare else programs or {"scontrol": SCONTROL, "sacctmgr": SACCTMGR},
         }
         out.append(
             Case(
@@ -164,6 +174,7 @@ def cases():
     )
     add("a gres.conf that is a directory", busy, etc={"gres.conf/x": ""})
     add("another clock", busy, env={"JUDGE_NOW": str(NOW + 99999)})
+    teams(add)
     undeclared(add, busy)
     return out
 
@@ -502,7 +513,20 @@ def undeclared(add, busy):
             )
 
 
+def teams(add):
+    """Whose GPU quota each person's jobs count against."""
+    names = "".join(f'case "$*" in *"--json show {k}"*) [ -e "$FIXTURES/{f}.json" ] || exit 1; exec cat "$FIXTURES/{f}.json";; esac\n' for k, f in (("assoc", "assoc"), ("qos", "qos")))  # fmt: skip
+    of_teams = {"scontrol": SCONTROL, "sacctmgr": names + SACCTMGR}
+    for seed in range(6):
+        add(f"people of teams {seed}", team_cluster(seed), programs=of_teams)
+    for name, file in (("associations", "assoc"), ("QoS", "qos")):
+        files = {f"slurm/{f.name}": f.read_bytes() for f in team_cluster().glob("*.json") if f.stem != file}
+        add(f"people of teams, no {name}", files, programs=of_teams)
+
+
 BREAKS = [
+    ("metrics", 'if a.get("user") and teams.of(a["user"])}', 'if a.get("user")}'),
+    ("metrics", '"teams": ", ".join(teams.of(u))', '"teams": ",".join(teams.of(u))'),
     ("slurm", "        if not holds:\n            cpus, memory = waiting_size(job, core, config)\n", ""),
     ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, mem_mib(tres.get(\"mem\"))"),
     ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0)"),

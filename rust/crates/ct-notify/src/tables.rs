@@ -104,6 +104,9 @@ pub const COLUMNS: &[(&str, (&str, bool))] = &[
     ("idle", ("Idle", true)),
 ];
 
+/// The columns whose cells are people.
+pub const PEOPLE: &[&str] = &["user", "owner"];
+
 use crate::notices::Kind;
 
 /// What each kind of notice is of.

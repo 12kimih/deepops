@@ -1,6 +1,6 @@
 {% raw %}-- job_submit.lua -- Slurm submit-time site policy (partition routing by GPU type, GPU-type
 -- stamping on every GPU request, default-only sizing of GPU jobs, interactive GPU
--- sessions on a team QoS). Rendered by roles/slurm from slurm_submit_policy: the
+-- sessions on a QoS of their own). Rendered by roles/slurm from slurm_submit_policy: the
 -- [1] block is the site's settings, the rest is the same for every cluster. Edit the
 -- setting, never this file on a host. It runs inside slurmctld holding locks -- keep it
 -- pure string parsing, no I/O. The one exception is [2d]: a small local file of
@@ -86,7 +86,7 @@
 --   INTERACTIVE_GPU_QOS    Lua patterns, one of which an interactive GPU job's QoS must
 --                          match: a session started with srun or salloc (no batch
 --                          script) holds its GPUs while someone sits at a shell, so it
---                          runs only on such a QoS (a team's own, "^high_", or the
+--                          runs only on such a QoS ("^high$", or the
 --                          administrators', "^urgent$"), which it must name with
 --                          --qos. {} = no such rule.
 --   INTERACTIVE_JOBS       false -- no interactive job at all (srun or salloc outside a
@@ -170,6 +170,26 @@
 --                          (MaxTRESPerUser=license/cpu=256) is then one on the CPUs of
 --                          CPU-only jobs, where the QoS is GPU jobs' too and a limit on cpu
 --                          would count theirs. "" = none.
+--   QOS_JOBS               what kinds of job a QoS takes, the longest of each in minutes, and
+--                          the CPUs one person's CPU-only jobs hold there at once (nil = no
+--                          limit): {high = {cpu = {minutes = 1440, cpus = 128}, gpu = {}}}. A
+--                          kind not named may not run on it. Slurm's own MaxWall is one for
+--                          both kinds; the CPUs it holds to by CPU_JOB_LICENSE, and here a job
+--                          that would never start is told why. A QoS not listed takes both.
+--                          Set by the role from the accounting file (qos.<name>.jobs).
+--   GPU_LICENSES           the license each GPU of a job of a QoS brings with it, by its type:
+--                          {high = {a100 = "high_a100"}}. An account's limit on it
+--                          (GrpTRES=license/high_a100=8) then counts the GPUs its jobs of
+--                          that QoS hold and no others: one on gres/gpu would count those of
+--                          its preemptible jobs too. Set by the role from the accounting
+--                          file (accounts.<name>.qos_gpus).
+--   ACCOUNT_GPUS           those limits, by the account a job runs on: {alice_lab = {high =
+--                          {a100 = {8, "lab"}}}}, the GPUs and the account whose limit it is
+--                          (one over it, or itself), to say why a job is larger than it all.
+--   RENAMED_QOS            QoS that go by another name now, so that a script naming the old one
+--                          still runs: {high_a = {qos = "high"}}, or with the account that
+--                          holds what the old one did: {project = {qos = "high", account =
+--                          "project"}}. The job says so. {} = none.
 --   GPUS_PER_NODE_BY_QOS   a QoS's own GPU counts per node, over those of its partition:
 --                          {lab = {1, 2, 4, 8}}. {} = none.
 --   SUBMIT_HOLDS_FILE      the submission holds (roles/submit_holds writes it): people
@@ -242,6 +262,26 @@ local QOS_LICENSES          = {
 {% endfor %}
 }
 local CPU_JOB_LICENSE       = {{ lua_str(p.cpu_job_license) }}
+local ACCOUNT_GPUS          = {
+{% for account, tiers in _slurm_gpu_quotas | dictsort %}
+    [{{ lua_str(account) }}] = { {% for qos, types in tiers | dictsort %}[{{ lua_str(qos) }}] = { {% for gtype, most in types | dictsort %}[{{ lua_str(gtype) }}] = { {{ most[0] }}, {{ lua_str(most[1]) }} }, {% endfor %}}, {% endfor %}},
+{% endfor %}
+}
+local RENAMED_QOS           = {
+{% for old, to in p.renamed_qos | dictsort %}
+    [{{ lua_str(old) }}] = { qos = {{ lua_str(to.qos) }}{% if to.account is defined %}, account = {{ lua_str(to.account) }}{% endif %} },
+{% endfor %}
+}
+local QOS_JOBS              = {
+{% for qos, kinds in _slurm_job_rules | dictsort %}
+    [{{ lua_str(qos) }}] = { {% for kind, limits in kinds.items() %}{{ kind }} = { {% if limits.max_wall is not none %}minutes = {{ limits.max_wall }}, {% endif %}{% if limits.max_cpus_per_user is not none %}cpus = {{ limits.max_cpus_per_user }}, {% endif %}}{{ ", " if not loop.last }}{% endfor %} },
+{% endfor %}
+}
+local GPU_LICENSES          = {
+{% for qos, types in _slurm_counted_gpus | dictsort %}
+    [{{ lua_str(qos) }}] = { {% for gtype, license in types | dictsort %}[{{ lua_str(gtype) }}] = {{ lua_str(license) }}{{ ", " if not loop.last }}{% endfor %} },
+{% endfor %}
+}
 local GPUS_PER_NODE_BY_QOS  = {
 {% for qos, counts in p.gpus_per_node_by_qos | dictsort %}
     [{{ lua_str(qos) }}] = { {{ counts | map('int') | join(', ') }} },
@@ -309,6 +349,9 @@ for _, account in ipairs(ACCOUNTS_KEPT) do KEPT_ACCOUNT[account] = true end
 for name in string.gmatch(CPU_PARTITIONS, "[^,]+") do CPU_PARTITION[name] = true end
 local LICENSED = {}
 for _, license in pairs(QOS_LICENSES) do LICENSED[license] = true end
+for _, types in pairs(GPU_LICENSES) do
+    for _, license in pairs(types) do LICENSED[license] = true end
+end
 if CPU_JOB_LICENSE ~= "" then LICENSED[CPU_JOB_LICENSE] = true end
 
 -- Whether QOS, as named with --qos, is one an interactive GPU session may run on.
@@ -319,9 +362,18 @@ local function interactive_qos(qos)
     return false
 end
 
+-- How a user names a QoS an interactive GPU session runs on: the one there is, or a choice.
+local function name_interactive_qos()
+    local names = {}
+    for _, qos in ipairs(QOS_TOLD) do
+        if interactive_qos(qos) then names[#names + 1] = qos end
+    end
+    if #names == 1 then return "--qos=" .. names[1] end
+    return "--qos=<" .. (#names > 0 and table.concat(names, "|") or "QoS") .. "> (the qos command lists yours)"
+end
+
 local function reject_interactive()
-    slurm.log_user("Interactive GPU jobs (srun, salloc) do not run on the default QoS: " ..
-                   "add --qos=<team QoS> (the qos command lists yours).")
+    slurm.log_user("Interactive GPU jobs (srun, salloc) do not run on this QoS: add %s.", name_interactive_qos())
     return slurm.ERROR
 end
 
@@ -1551,10 +1603,10 @@ local function cpus_held(job_desc, partition)
     return cpus
 end
 
--- LICENSES with the licenses the job carries (QOS_LICENSES of QOS for one with GPUs, and
--- CPUS of CPU_JOB_LICENSE) and none of the others: every token of a license the policy hands
--- out is the policy's alone.
-local function with_licenses(licenses, qos, gpu, cpus)
+-- LICENSES with the licenses the job carries (QOS_LICENSES of QOS for one with GPUs, one of
+-- GPU_LICENSES for each of its GPUS of type GTYPE, and CPUS of CPU_JOB_LICENSE) and none of
+-- the others: every token of a license the policy hands out is the policy's alone.
+local function with_licenses(licenses, qos, gpu, cpus, gtype, gpus)
     local out = {}
     for token in string.gmatch(licenses or "", "[^,]+") do
         local name = string.match(token, "^([^:@]+)")
@@ -1562,6 +1614,8 @@ local function with_licenses(licenses, qos, gpu, cpus)
     end
     local license = gpu and qos ~= nil and QOS_LICENSES[qos] or nil
     if license ~= nil then out[#out + 1] = license .. ":1" end
+    local each = gpu and qos ~= nil and (GPU_LICENSES[qos] or {})[gtype or ""] or nil
+    if each ~= nil and (gpus or 0) > 0 then out[#out + 1] = string.format("%s:%d", each, gpus) end
     if cpus ~= nil then out[#out + 1] = string.format("%s:%d", CPU_JOB_LICENSE, cpus) end
     return table.concat(out, ",")
 end
@@ -1653,6 +1707,102 @@ local function check_qos(job_desc, partition, kind, admin, parts)
         return slurm.ERROR
     end
     return slurm.SUCCESS
+end
+
+-- The QoS a job names, as the accounting has it now: in lower case (Slurm takes --qos=HIGH
+-- for high, and every rule here goes by the name), and a renamed one by its new name
+-- (RENAMED_QOS), each of several once.
+local function settle_qos_name(job_desc)
+    if not is_nonempty(job_desc.qos) then return end
+    local names, seen = {}, {}
+    for one in string.gmatch(string.lower(job_desc.qos), "[^,]+") do
+        local now = RENAMED_QOS[one]
+        if now ~= nil then
+            local account = now.account ~= nil and " on account '" .. now.account .. "'" or ""
+            note("QoS '%s' is called '%s'%s now; name that one in your script (--qos=%s%s).", one, now.qos,
+                 account, now.qos, now.account ~= nil and " --account=" .. now.account or "")
+            if now.account ~= nil then job_desc.account = now.account end
+            one = now.qos
+        end
+        if not seen[one] then names[#names + 1], seen[one] = one, true end
+    end
+    job_desc.qos = table.concat(names, ",")
+end
+
+-- MINUTES as Slurm writes a time (D-HH:MM:SS).
+local function time_said(limit)
+    return string.format("%d-%02d:%02d:00", limit // 1440, limit % 1440 // 60, limit % 60)
+end
+
+-- Whether a job of KIND may run on QOS (one, or several to try, "high,low"; nil or "" for
+-- none known) for LIMIT minutes (nil or NO_VAL: none given): QOS_JOBS.
+local function check_kind(qos, kind, limit)
+    local of = kind == "gpu" and "GPU jobs" or "CPU-only jobs"
+    for one in string.gmatch(qos or "", "[^,]+") do
+        local takes = QOS_JOBS[one]
+        if takes ~= nil and takes[kind] == nil then
+            slurm.log_user("QoS '%s' is not for %s (the qos command lists what each takes). Name " ..
+                           "another with --qos and submit again.", one, of)
+            return slurm.ERROR
+        end
+        local most = takes ~= nil and takes[kind].minutes or nil
+        if most ~= nil and limit ~= nil and limit ~= slurm.NO_VAL and limit > most then
+            slurm.log_user("QoS '%s' runs %s for at most %s; this one asks for %s. Ask for less " ..
+                           "with --time, or name a QoS that runs them longer.", one, of, time_said(most),
+                           limit >= slurm.INFINITE and "no limit" or time_said(limit))
+            return slurm.ERROR
+        end
+    end
+    return slurm.SUCCESS
+end
+
+-- Whether one person, or one account, may ever hold what a job on QOS asks for: CPUS of a
+-- CPU-only job (QOS_JOBS), GPUS of type GTYPE of a job on ACCOUNT (ACCOUNT_GPUS). Slurm holds
+-- them to it all the same, a larger job waiting without end or refused by a bare reason.
+local function check_ever_fits(qos, account, cpus, gtype, gpus)
+    local cpu = (QOS_JOBS[qos or ""] or {}).cpu
+    if cpus ~= nil and cpu ~= nil and cpu.cpus ~= nil and cpus > cpu.cpus then
+        slurm.log_user("One person's CPU-only jobs hold at most %d CPUs at once on QoS '%s'; this one " ..
+                       "asks for %d. Ask for fewer, or name a QoS that takes more.", cpu.cpus, qos, cpus)
+        return slurm.ERROR
+    end
+    local most = ((ACCOUNT_GPUS[account or ""] or {})[qos or ""] or {})[gtype or ""]
+    if most ~= nil and gpus ~= nil and gpus > most[1] then
+        slurm.log_user("Account '%s' holds at most %d %s GPUs at once on QoS '%s'; this job asks for %d, " ..
+                       "so it would never start. Ask for fewer, or name another QoS.",
+                       most[2], most[1], gtype, qos, gpus)
+        return slurm.ERROR
+    end
+    return slurm.SUCCESS
+end
+
+-- A job of several QoS to try ("high,low") runs on the first that has room, and its licenses
+-- stay what they were when it was submitted: on a QoS whose GPUs an account is held to
+-- (GPU_LICENSES), beside another, they would be wrong on one of the two.
+local function check_counted_alone(qos)
+    if not string.find(qos or "", ",", 1, true) then return slurm.SUCCESS end
+    for one in string.gmatch(qos, "[^,]+") do
+        if GPU_LICENSES[one] ~= nil then
+            slurm.log_user("A GPU job names QoS '%s' alone, not in a list (%s): its GPUs count for " ..
+                           "your account's limit there. Choose one and submit again.", one, qos)
+            return slurm.ERROR
+        end
+    end
+    return slurm.SUCCESS
+end
+
+-- The GPUs a job holds in all, for GPU_LICENSES: per node (gpus_per_node) on the nodes it is
+-- then held to, since a range of them would leave the number open. nil and why where that is
+-- not to be told.
+local function gpus_held(job_desc, req)
+    if req.per.tres_per_job ~= nil and req.per.tres_per_node == nil and req.per.tres_per_socket == nil then
+        return req.per.tres_per_job
+    end
+    local each, why = gpus_per_node(job_desc, req)
+    if each == nil then return nil, why or "the number of its GPUs is open until it starts." end
+    local nodes = gpu_nodes(job_desc)
+    job_desc.max_nodes = nodes
+    return each * nodes
 end
 
 -- A GPU job naming partitions none of which holds GPUs (all of CPU_PARTITIONS).
@@ -1749,7 +1899,7 @@ end
 -- in no account of ACCOUNTS), its QoS (by time in a CPU partition, qos_on_gpu_nodes in
 -- a GPU one) and the license of its QoS. After every check, so a refused job is shown as
 -- submitted.
-local function settle_job(job_desc, partition, kind, admin)
+local function settle_job(job_desc, partition, kind, admin, req)
     if not admin and not KEPT_ACCOUNT[job_desc.account or ""] then
         -- Set only where the nodes have one: slurmctld takes no nil for a field, and a hook
         -- that writes one ends there, the job refused.
@@ -1765,6 +1915,16 @@ local function settle_job(job_desc, partition, kind, admin)
             job_desc.qos = qos_on_gpu_nodes(kind)
         end
     end
+    -- The QoS slurmctld would give it after this, said now: what it holds a job to, and the
+    -- licenses that count it, go by it.
+    if not is_nonempty(job_desc.qos) and (next(QOS_JOBS) ~= nil or next(GPU_LICENSES) ~= nil) then
+        local default = job_desc.default_qos
+        if is_nonempty(default) then job_desc.qos = default end
+    end
+    if not admin then
+        local rc = check_kind(job_desc.qos, kind, job_desc.time_limit)
+        if rc ~= slurm.SUCCESS then return rc end
+    end
     if next(LICENSED) ~= nil then
         local cpus = nil
         if kind == "cpu" and counts_cpus(partition) then
@@ -1775,7 +1935,24 @@ local function settle_job(job_desc, partition, kind, admin)
                 return slurm.ERROR
             end
         end
-        local licenses = with_licenses(job_desc.licenses, job_desc.qos, kind == "gpu", cpus)
+        local gtype, gpus, why = nil, nil, nil
+        if kind == "gpu" then
+            local rc = check_counted_alone(job_desc.qos)
+            if rc ~= slurm.SUCCESS then return rc end
+            if GPU_LICENSES[job_desc.qos or ""] ~= nil then
+                gtype, gpus, why = req.gtype, gpus_held(job_desc, req)
+                if gpus == nil then
+                    slurm.log_user("QoS '%s' counts a job's GPUs for your account's limit: %s", job_desc.qos, why)
+                    return slurm.ERROR
+                end
+            end
+        end
+        if not admin then
+            local account = is_nonempty(job_desc.account) and job_desc.account or job_desc.default_account
+            local rc = check_ever_fits(job_desc.qos, account, cpus, gtype, gpus)
+            if rc ~= slurm.SUCCESS then return rc end
+        end
+        local licenses = with_licenses(job_desc.licenses, job_desc.qos, kind == "gpu", cpus, gtype, gpus)
         if licenses ~= (job_desc.licenses or "") then job_desc.licenses = licenses end
     end
     return slurm.SUCCESS
@@ -1798,6 +1975,7 @@ local function job_submit(job_desc, part_list, submit_uid)
     -- the routing, the sizing by the partition defaults and the QoS still apply: a
     -- partition's AllowQos holds root too (part_policy_valid_qos).
     local admin = submit_uid == 0
+    settle_qos_name(job_desc)
     if not admin then
         if not INTERACTIVE_JOBS and is_interactive(job_desc) then
             slurm.log_user("Interactive jobs (srun or salloc outside a batch job) do not run on this " ..
@@ -1878,8 +2056,8 @@ local function job_submit(job_desc, part_list, submit_uid)
             local offset = job_desc.het_job_offset
             if offset ~= nil and offset ~= slurm.NO_VAL and offset > 0 then
                 slurm.log_user("GPUs in a later component of a heterogeneous job do not run " ..
-                               "on the default QoS, batch or not: add --qos=<team QoS> to " ..
-                               "that component (the qos command lists yours).")
+                               "on this QoS, batch or not: add %s to that component.",
+                               name_interactive_qos())
                 return slurm.ERROR
             end
             return reject_interactive()
@@ -1981,7 +2159,16 @@ local function job_submit(job_desc, part_list, submit_uid)
     if routed ~= nil then note("%s", routed) end
     if is_nonempty(target) then job_desc.partition = target end
     if not admin then pin_gpu_shape(job_desc, gpu_request(job_desc), target) end
-    return settle_job(job_desc, target, "gpu", admin)
+    return settle_job(job_desc, target, "gpu", admin, gpu_request(job_desc))
+end
+
+-- The GPUs of type GTYPE the job JOB_REC asks for in all, as slurmctld counts them; nil where
+-- its record does not say.
+local function gpus_on_record(job_rec, gtype)
+    local asked = "," .. (job_rec.tres_fmt_req_str or "")
+    local key = "gres/gpu" .. (gtype ~= nil and ":" .. gtype or "") .. "="
+    local at, last = string.find(asked, "," .. key, 1, true)
+    return at ~= nil and tonumber(string.match(asked, "^%d+", last + 1)) or nil
 end
 
 -- [4] Modify hook (scontrol update). A pending job's GPU request can be rewritten
@@ -2030,6 +2217,7 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     if modify_uid == 0 then
         return slurm.SUCCESS
     end
+    settle_qos_name(job_desc)
     if is_nonempty(job_desc.partition) then job_desc.partition = own_names(job_desc.partition) end
     local rec_partition = job_rec ~= nil and own_names(job_rec.partition) or nil
     settle_twins(part_list)
@@ -2061,6 +2249,15 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
             local own = account_of(partition, (rec.want or rec.problem ~= nil) and "gpu" or "cpu")
             if own ~= nil and own ~= (named or job_rec.account) then job_desc.account = own end
         end
+        local gpu = rec.want or rec.problem ~= nil
+        if waits and (is_nonempty(job_desc.qos) or is_set(job_desc.time_limit, slurm.NO_VAL)) then
+            local limit = is_set(job_desc.time_limit, slurm.NO_VAL) and job_desc.time_limit or job_rec.time_limit
+            local rc = check_kind(is_nonempty(job_desc.qos) and job_desc.qos or job_rec.qos,
+                                  gpu and "gpu" or "cpu", limit)
+            if rc ~= slurm.SUCCESS then return rc end
+            rc = gpu and check_counted_alone(job_desc.qos) or slurm.SUCCESS
+            if rc ~= slurm.SUCCESS then return rc end
+        end
         if waits and next(LICENSED) ~= nil and (is_nonempty(job_desc.qos) or job_desc.licenses ~= nil
                                       or is_nonempty(job_desc.partition)) then
             local qos = is_nonempty(job_desc.qos) and job_desc.qos or job_rec.qos
@@ -2080,7 +2277,21 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
                                "before CPU jobs' CPUs were counted there. Submit it again instead.", job_desc.qos)
                 return slurm.ERROR
             end
-            local licenses = with_licenses(base, qos, rec.want, tonumber(own or nil))
+            local types, gpus = gpu and GPU_LICENSES[qos or ""] or nil, nil
+            if types ~= nil then
+                gpus = gpus_on_record(job_rec, rec.gtype)
+                if gpus == nil then
+                    slurm.log_user("The GPUs of this job cannot be counted for your account's limit on QoS " ..
+                                   "'%s'. Submit it again instead.", qos)
+                    return slurm.ERROR
+                end
+            end
+            if is_nonempty(job_desc.qos) or is_nonempty(job_desc.account) then
+                local account = is_nonempty(job_desc.account) and job_desc.account or job_rec.account
+                local rc = check_ever_fits(qos, account, tonumber(own or nil), rec.gtype, gpus)
+                if rc ~= slurm.SUCCESS then return rc end
+            end
+            local licenses = with_licenses(base, qos, rec.want, tonumber(own or nil), rec.gtype, gpus)
             if job_desc.licenses ~= nil or licenses ~= (job_rec.licenses or "") then
                 job_desc.licenses = licenses
             end

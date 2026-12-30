@@ -237,7 +237,7 @@ impl Reports<'_> {
         for ((user, gpu_type, qos), held, _) in each {
             if is_shown(held) {
                 let named = people.entry((gpu_type, qos)).or_default();
-                named.push(format!("{user} {}", cell(held)));
+                named.push(format!("{} {}", cards::person(user), cell(held)));
             }
         }
         let mut kinds = summed(rows, |row| (row.gpu_type.as_str(), row.qos.as_str()));

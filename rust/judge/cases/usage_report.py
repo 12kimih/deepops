@@ -644,9 +644,16 @@ def periods(add):
         add(f"morning: day {day} after a week", ("--morning",), now=at, state=ends, slurm={"jobs": jobs})
 
 
+TEAMS = {"max by (user, teams) (slurm_user_teams)": [stub.sample("1", user="ann", teams="l, k"), stub.sample("1", user="bob", teams="v"), stub.sample("1", user="eve")]}  # fmt: skip
+
+
 def days(add):
     """The hours of the day message."""
     today = {**NAMED, **held(HOURS, TODAY, NOW), **idle.series_of(ONE)}
+    for args in (("--to", "#admin"), ("--weekly",), ("--monthly",), ("--weekly", "--dry-run")):
+        over = {"--weekly": WEEK, "--monthly": MONTH}.get(args[0], (TODAY, NOW))
+        add(f"each person with their team {args}", args, series={**today, **held(HOURS, *over), **TEAMS}, slurm={"jobs": [idle.job(1)]})  # fmt: skip
+    add("each person's team, which nothing answers", ("--to", "#admin"), series={**today, **{q: (503, "busy") for q in TEAMS}}, slurm={"jobs": [idle.job(1)]})  # fmt: skip
     add("hourly: today's hours", series=today, slurm={"jobs": [idle.job(1)]})
     add("hourly: today's hours, a preview", ("--to", "#admin"), series=today, slurm={"jobs": [idle.job(1)]})
     day = {
@@ -1404,6 +1411,7 @@ def shared(add):
     def went_on(name, slurm, begun, **more):
         run(name, [], state={"io": {"begun": begun}}, slurm=slurm, **more)
 
+    run("the people of teams", rows(), series=TEAMS)
     killed(went_on, "io-heavy")
     marked = {**idle.job(7), "job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel io-heavy"}
     for args in ((), ("--dry-run",), ("--to", "#admin")):
@@ -1815,6 +1823,10 @@ U = "usage_report"
 U = "usage_report"
 FEWER = (194, 192, "no record of before is read: a warning of SSH, the daily run's of the limits")
 BREAKS = [
+    ("cards", "PEOPLE = (\"user\", \"owner\")", "PEOPLE = (\"owner\",)"),
+    ("cards", 'return f"{login} ({team})" if team else login', 'return f"{login} ({team})"'),
+    (U, "f\"{cards.person(r['user'])} {hours_cell(r['held'])}\"", "f\"{r['user']} {hours_cell(r['held'])}\""),
+    (U, "{cards.person(user)} {io_report.percent(share)}", "{user} {io_report.percent(share)}"),
     (U, '(j["user"], "order" not in j, j.get("order", order.natural(j["label"])))', '(j["user"], j["label"])'),
     (U, '"order" not in j, j.get', '"order" in j, j.get'),
     (U, 'key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"]))', 'key=lambda r: (r["gpu_type"], order.qos(r["qos"]))'),

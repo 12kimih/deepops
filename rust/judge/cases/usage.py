@@ -599,6 +599,10 @@ BREAKS = [
     ("submit_holds", 'today > str(e["ends"])', 'today >= str(e["ends"])'),
     ("qos", "group = [n for n in licensed.get(key, []) if n in names]", "group = licensed.get(key, [])"),
     ("qos", "if key == _cpu_key(cfg):", "if False:"),
-    ("qos", 'quota["used"],\n                )', "mine,\n                )"),
+    ("qos", 'shared["used"],\n                )', "mine,\n                )"),
+    ("qos", 'if team["limit"]:', "if True:"),
+    ("qos", 'if shared["limit"]:', 'if shared["limit"] is not None:'),
+    ("qos", 'for kind, team in r["gpu"].items() if r["team"] in model["teams_mine"] else ():', 'for kind, team in r["gpu"].items():'),
+    ("rules", 'if limit["team"]\n', 'if not limit["team"]\n'),
     ("qos", '[j for j in held if j.get("partition") in entry["partitions"]]', "held"),
 ]  # fmt: skip

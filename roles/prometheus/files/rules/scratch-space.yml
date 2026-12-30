@@ -52,7 +52,7 @@ groups:
           action: "Raise scratch_space_purge_max_entries, or find in the disk report who holds so many files."
           # evidence: rows('Entries looked at', 'scratch_space_purge_scanned_files{host=%q}', '{value:si}', by='host');
           #   rows('Most files on the host', 'sort_desc(topk(5, disk_quota_used_inodes{host=%q}))', '{user} {filesystem} {value:si}', by='host', ordered=True)
-          evidence: "Entries looked at: {{ with printf `scratch_space_purge_scanned_files{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files on the host: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q}))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.filesystem }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Entries looked at: {{ with printf `scratch_space_purge_scanned_files{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files on the host: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q}))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }} {{ $s.Labels.filesystem }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The filesystem does not record what the cleanup's clock reads (noatime under the
       # access clock, cluster_tools.cleanup clock_known): it lists and removes nothing.
@@ -111,5 +111,5 @@ groups:
             `journalctl -u slurm-usage-report-disk` on the host of the usage report
             says why they were not told.
           # evidence: rows('Kept', 'scratch_space_purge_untold_files{host=%q} > 0', '{user} {value:count}', by='host')
-          evidence: "Kept: {{ with printf `scratch_space_purge_untold_files{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Kept: {{ with printf `scratch_space_purge_untold_files{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"

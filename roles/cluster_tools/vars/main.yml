@@ -252,6 +252,9 @@ _cluster_tools_usage_cfg:
   qos_licenses: "{{ slurm_submit_policy.qos_licenses if _cluster_tools_job_nodes | length > 0 else {} }}"
   # The license that counts the CPUs of jobs without GPUs: a limit on it is one on CPUs.
   cpu_job_license: "{{ slurm_submit_policy.cpu_job_license if _cluster_tools_job_nodes | length > 0 else '' }}"
+  # What kinds of job each QoS takes and how long each may run (the accounting file's
+  # qos.<name>.jobs), which Slurm itself does not know: the submit policy holds jobs to it.
+  job_rules: "{{ (slurm_accounting_declared | slurm_job_rules) if _cluster_tools_job_nodes | length > 0 else {} }}"
   queued: "{{ {'on': true} if _cluster_tools_usage_active['queued-jobs'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-

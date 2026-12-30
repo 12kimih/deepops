@@ -46,7 +46,10 @@ class Fragments(unittest.TestCase):
             got,
             "Largest: {{ with printf `used{host=%q}` $labels.host | query }}"
             '{{ range $i, $s := sortByLabel "user" . }}{{ if $i }}, {{ end }}'
-            "{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}.",
+            "{{ $s.Labels.user }}"
+            "{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }}"
+            " ({{ .Labels.teams }}){{ end }}"  # a person is named with their team, where they have one
+            " {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}.",
         )
         # The first label of the row is the most significant key (the sorts are stable).
         self.assertIn('sortByLabel "a" (sortByLabel "b" .)', ae.expand("rows('L', 'm', '{a} {b}')"))

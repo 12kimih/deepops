@@ -398,16 +398,6 @@ class TieredClusterTests(unittest.TestCase):
         )
         self.assertEqual(m["jobs"][0]["cpus"], 1)
 
-    def test_the_root_account_is_no_team(self):
-        classes = {"low": {"high": False, "team": False}, "high": {"high": True, "team": False}}
-        assoc = {"associations": [
-            {"account": "root", "parent_account": "", "qos": ["high", "low"]},
-            {"account": "cpu", "parent_account": "root", "qos": ["low"]},
-            {"user": "u1", "account": "cpu", "qos": ["low"]},
-        ]}  # fmt: skip
-        self.assertEqual(sq_tool._user_teams(assoc, classes), {})
-        self.assertEqual(sq_tool._team_quotas(assoc, classes, {"jobs": []}), ([], []))
-
 
 class GpuUserTests(unittest.TestCase):
     """USERS on a typed-GPU cluster: the plain table, then each person's team and, per GPU
@@ -443,21 +433,8 @@ class GpuUserTests(unittest.TestCase):
 
     def test_the_team_is_the_persons_not_the_jobs_account(self):
         u = self.users()
-        self.assertEqual(u["user1"]["teams"], ["acct5"])  # their jobs run under acct1
-        self.assertEqual(u["user2"]["teams"], ["acct4"])  # theirs under acct1 and acct16
-
-    def test_a_team_is_an_account_granting_a_high_qos_its_parent_does_not(self):
-        classes = {"low": {"high": False, "team": False}, "high_a": {"high": True, "team": True}}
-        assoc = {"associations": [
-            {"account": "root", "parent_account": "", "qos": ["low"]},
-            {"account": "admin", "parent_account": "root", "qos": ["low"]},
-            {"account": "a", "parent_account": "root", "qos": ["high_a", "low"]},
-            {"account": "a1", "parent_account": "a", "qos": ["high_a", "low"]},
-            {"user": "lead", "account": "admin", "qos": ["high_a", "low"]},
-            {"user": "lead", "account": "a1", "qos": ["high_a", "low"]},
-            {"user": "staff", "account": "admin", "qos": ["high_a", "low"]},
-        ]}  # fmt: skip
-        self.assertEqual(sq_tool._user_teams(assoc, classes), {"lead": ["a1"]})  # staff: no team, "-"
+        self.assertEqual(u["user1"]["teams"], ["t1"])  # their jobs run under acct1
+        self.assertEqual(u["user2"]["teams"], ["t1"])  # theirs under acct1 and acct16
 
     def test_who_then_jobs_then_tres_order_then_the_share(self):
         text = self.table()
@@ -469,7 +446,7 @@ class GpuUserTests(unittest.TestCase):
         for label, first in (("A10", cols.index(" LOW ")), ("A30", cols.rindex(" LOW "))):
             self.assertLessEqual(group.index(label) - 2, first + 6, label)
             self.assertGreaterEqual(group.index(label), first, label)
-        self.assertRegex(text, r"(?m)^. user1 +acct5 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +- +4 +- +2 ")
+        self.assertRegex(text, r"(?m)^. user1 +t1 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +- +4 +- +2 ")
         self.assertRegex(text, r"(?m)^  total +\d+ +\d+ +\d+ +\d+ +\d+G +17 +0 +4 +0 +13$")
         self.assertNotRegex(text, r"\(H/L\)|hi/lo|HOLDERS")
 
@@ -485,8 +462,8 @@ class GpuUserTests(unittest.TestCase):
     def test_teams_rows_line_up_and_add_up(self):
         text = self.table()
         block = text[text.index("Teams") :]
-        rows = [line for line in block.splitlines() if re.match(r"  (t\d|total) ", line)]
-        self.assertEqual([r.split()[0] for r in rows], ["t1", "t2", "t3", "t4", "t5", "total"])
+        rows = [line for line in block.splitlines() if re.match(r"[ >] (t\d|total) ", line)]
+        self.assertEqual([r[2:].split()[0] for r in rows], ["t1", "t2", "t3", "t4", "t5", "total"])
         # Every quota cell has one shape: its bar starts in the same column on every row.
         starts = {re.search(r"\d+/\d+ [#-]", r).end() - 1 for r in rows}
         self.assertEqual(len(starts), 1, rows)
@@ -514,7 +491,7 @@ class ColumnOrderTests(unittest.TestCase):
 
     def test_jobs(self):
         self.assertEqual(self.header("JOBID", "-a", "--no-users", "--no-resources", "--no-why"),
-                         ["JOBID", "NAME", "USER", "ST", "PARTITION", "QOS", "N", "CPU", "GRES", "NODE(REASON)",
+                         ["JOBID", "NAME", "USER", "TEAM", "ST", "PARTITION", "QOS", "N", "CPU", "GRES", "NODE(REASON)",
                           "TIME", "LIMIT", "PRIO"])  # fmt: skip
 
     def test_resources(self):

@@ -249,9 +249,12 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # of it on each job of that QoS, for a per-person limit that counts several QoS
 # together; on its GPU jobs alone), cpu_job_license (a license each CPU-only job in
 # cpu_partitions carries, one for each CPU it will hold: a QoS's max_tres_per_user
-# {license/cpu: 256} then caps the CPUs of CPU-only jobs, where GPU jobs run on it too), and
+# {license/cpu: 256} then caps the CPUs of CPU-only jobs, where GPU jobs run on it too; where
+# the accounting file says that limit itself, qos.<name>.jobs.cpu.max_cpus_per_user, this
+# follows from it),
 # gpus_per_node_by_qos (a QoS's own counts per node, over its
-# partition's). The site's keys go over the defaults, which route nothing and refuse
+# partition's), and renamed_qos (old name -> {qos: new name, account: where it is one}: a job
+# that names the old one runs on the new one and is told so). The site's keys go over the defaults, which route nothing and refuse
 # nothing, so it names only what differs; every reader takes slurm_submit_policy, the two
 # together.
 slurm_job_submit_policy: {}
@@ -278,8 +281,9 @@ slurm_job_submit_policy_defaults:
   gpu_partition_qos: ""
   gpu_partition_cpu_qos: ""
   qos_licenses: {}
-  cpu_job_license: ""
+  cpu_job_license: "{{ slurm_accounting_declared | slurm_cpu_license }}"
   gpus_per_node_by_qos: {}
+  renamed_qos: {}
 slurm_submit_policy: "{{ slurm_job_submit_policy_defaults | combine(slurm_job_submit_policy, recursive=True) }}"
 
 # How long the accounting database keeps its records, in months, every kind alike (jobs,

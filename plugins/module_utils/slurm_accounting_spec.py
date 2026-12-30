@@ -5,6 +5,11 @@ people roster's member options are checked with it), standard library only.
 
     FIELDS                                    every setting a spec states: its key,
                                               sacctmgr's name and column, its kind
+    job_rules(spec)                           {qos: {kind of job: its longest time}}
+    counted_gpus(spec)                        {qos: {GPU type: the license that counts it}}
+    licenses(spec)                            the licenses the spec's own limits count by
+    gpu_quotas(spec)                          {account: {qos: {GPU type: its GPUs at once}}}
+    quotas_held_to(spec)                      the same for each account under one too
     desired_qos(spec, preempted_grace_time)   {qos: its settings}
     desired_accounts(spec)                    {account: its settings, parent root by default}
     desired_users(spec, accounts, current)    {user: {associations, default_account}}
@@ -383,6 +388,181 @@ def keys(*on):
     return {f.key for f in FIELDS if f.on in on}
 
 
+# --- what Slurm has no setting for: a limit of one kind of job, or of one QoS in an account
+#
+# An account is a team and a QoS is a tier, the same for every team. Two limits then need
+# more than sacctmgr has. A QoS holds jobs with GPUs and jobs without to one MaxWall, and an
+# account's GrpTRES counts its jobs of every QoS, the preemptible ones too (acct_policy.c
+# _adjust_limit_usage). So the spec says them in keys of its own, and here they become what
+# Slurm counts: a license, which the submit policy (job_submit.lua) puts on the jobs meant
+# and on no other, and a limit on it. Nobody else writes such a license or its limit.
+#
+#     qos.<name>.jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 128}, gpu: {...}}
+#         the kinds of job the QoS takes and what holds each; without it, both alike
+#     accounts.<name>.qos_gpus: {high: {<GPU type>: 8}}
+#         the GPUs its jobs of that QoS (its sub-accounts' too) hold at once, by type
+CPU, GPU = "cpu", "gpu"
+JOB_KINDS = (CPU, GPU)
+JOB_KEYS = {CPU: {"max_wall", "max_cpus_per_user"}, GPU: {"max_wall"}}
+CPU_LICENSE = "cpu"  # one for each CPU a job without GPUs holds
+# As many of each as no cluster has: the limits hold jobs back, never the licenses.
+LICENSES_IN_ALL = 1000000
+GPU_TYPE = re.compile(r"[a-z0-9][a-z0-9._-]*", re.IGNORECASE)
+
+
+def gpu_license(qos, gpu_type):
+    """The license each GPU of GPU_TYPE brings a job of QOS, where an account's are counted."""
+    return f"{qos}_{gpu_type}"
+
+
+def _job_limits(qos, q):
+    """{kind: {max_wall: minutes or None, max_cpus_per_user: a count or None}} of the kinds of
+    job the QoS takes, None where it says nothing of kinds."""
+    given = q.get("jobs")
+    if given is None:
+        return None
+    where = f"qos.{qos}.jobs"
+    if not isinstance(given, dict) or not given or set(given) - set(JOB_KINDS):
+        raise ValueError(
+            f"{where}: a mapping of {' and '.join(JOB_KINDS)}, the kinds of job it takes ({DOC})"
+        )
+    out = {}
+    for kind in JOB_KINDS:
+        if kind not in given:
+            continue
+        limits = given[kind] or {}
+        if not isinstance(limits, dict) or set(limits) - JOB_KEYS[kind]:
+            raise ValueError(f"{where}.{kind}: a mapping of {', '.join(sorted(JOB_KEYS[kind]))} ({DOC})")
+        wall, cpus = limits.get("max_wall"), limits.get("max_cpus_per_user")
+        try:
+            out[kind] = {
+                "max_wall": None if wall is None else MINUTES.want(wall),
+                "max_cpus_per_user": None if cpus is None else COUNT.want(cpus),
+            }
+        except ValueError as e:
+            raise ValueError(f"{where}.{kind}: {e}") from None
+    return out
+
+
+def job_rules(spec):
+    """{qos: {kind: {max_wall: its longest job in minutes, max_cpus_per_user}}}, None for no
+    limit, of every QoS that says what kinds of job it takes (jobs): a kind left out may not run
+    on it."""
+    rules = {n: _job_limits(n, q or {}) for n, q in (spec.get("qos") or {}).items()}
+    return {n: r for n, r in rules.items() if r is not None}
+
+
+def _qos_as_slurm_has(name, q):
+    """Q with its `jobs` as Slurm's own settings: the longest time any kind may have, and a
+    limit on the license that counts the CPUs of jobs without GPUs."""
+    kinds = _job_limits(name, q)
+    out = {k: v for k, v in q.items() if k != "jobs"}
+    if kinds is None:
+        return out
+    walls = [k["max_wall"] for k in kinds.values()]
+    if "max_wall" in out:
+        raise ValueError(
+            f"qos.{name}: its longest time is each kind's (jobs) or its own (max_wall), not both"
+        )
+    if None not in walls:
+        out["max_wall"] = fmt_minutes(max(walls))
+    cpus = (kinds.get(CPU) or {}).get("max_cpus_per_user")
+    if cpus is not None:
+        limits, key = dict(out.get("max_tres_per_user") or {}), f"license/{CPU_LICENSE}"
+        if key in limits:
+            raise ValueError(f"qos.{name}.max_tres_per_user: {key} is jobs.cpu.max_cpus_per_user's")
+        out["max_tres_per_user"] = {**limits, key: cpus}
+    return out
+
+
+def gpu_quotas(spec):
+    """{account: {qos: {GPU type: the GPUs its jobs of that QoS hold at once}}} (qos_gpus)."""
+    out, declared = {}, spec.get("qos") or {}
+    for account, a in (spec.get("accounts") or {}).items():
+        given = (a or {}).get("qos_gpus")
+        if given is None:
+            continue
+        where = f"accounts.{account}.qos_gpus"
+        if not isinstance(given, dict):
+            raise ValueError(f"{where}: a mapping of QoS -> {{GPU type: GPUs}} ({DOC})")
+        for qos, types in given.items():
+            if qos not in declared:
+                raise ValueError(f"{where}: {qos} is no QoS the file declares")
+            if GPU not in (_job_limits(qos, declared[qos] or {}) or JOB_KINDS):
+                raise ValueError(f"{where}: {qos} takes no job with GPUs (qos.{qos}.jobs)")
+            if not isinstance(types, dict) or not all(GPU_TYPE.fullmatch(str(t)) for t in types):
+                raise ValueError(f"{where}.{qos}: a mapping of GPU type -> GPUs")
+            for gpu_type, count in types.items():
+                try:
+                    out.setdefault(account, {}).setdefault(qos, {})[str(gpu_type)] = COUNT.want(count)
+                except ValueError as e:
+                    raise ValueError(f"{where}.{qos}.{gpu_type}: {e}") from None
+    return out
+
+
+def quotas_held_to(spec):
+    """{account: {qos: {GPU type: (GPUs at once, the account whose limit it is)}}}: gpu_quotas
+    for the jobs of every account, which its own limits and those of each account over it hold;
+    of two on one type, the smaller."""
+    quotas, accounts, out = gpu_quotas(spec), spec.get("accounts") or {}, {}
+    for account in accounts:
+        holder, passed = account, set()
+        while holder and holder not in passed:
+            passed.add(holder)
+            for qos, types in quotas.get(holder, {}).items():
+                for gpu_type, count in types.items():
+                    mine = out.setdefault(account, {}).setdefault(qos, {})
+                    if gpu_type not in mine or count < mine[gpu_type][0]:
+                        mine[gpu_type] = (count, holder)
+            holder = (accounts.get(holder) or {}).get("parent")
+    return out
+
+
+def counted_gpus(spec):
+    """{qos: {GPU type: the license each such GPU brings a job}} of every QoS whose GPUs an
+    account is held to (qos_gpus)."""
+    out = {}
+    for tiers in gpu_quotas(spec).values():
+        for qos, types in tiers.items():
+            out.setdefault(qos, {}).update({t: gpu_license(qos, t) for t in types})
+    return out
+
+
+def counts_cpus(spec):
+    """Whether a QoS of SPEC holds a person to a number of CPUs of jobs without GPUs."""
+    limits = [_job_limits(n, q or {}) or {} for n, q in (spec.get("qos") or {}).items()]
+    return any((k.get(CPU) or {}).get("max_cpus_per_user") is not None for k in limits)
+
+
+def licenses(spec):
+    """The licenses SPEC's own limits count by, which slurm.conf must declare (Licenses) and
+    slurmctld track (AccountingStorageTRES)."""
+    out = [CPU_LICENSE] if counts_cpus(spec) else []
+    out += [name for types in counted_gpus(spec).values() for name in types.values()]
+    if len(set(out)) != len(out):
+        raise ValueError(f"two limits would count by one license: {', '.join(sorted(out))}")
+    return out
+
+
+def _account_as_slurm_has(name, a, quotas):
+    """A with its `qos_gpus` as limits on the licenses that count those GPUs."""
+    out = {k: v for k, v in a.items() if k != "qos_gpus"}
+    counted = {
+        f"license/{gpu_license(qos, t)}": n
+        for qos, types in quotas.get(name, {}).items()
+        for t, n in types.items()
+    }
+    if not counted:
+        return out
+    limits = dict(out.get("grp_tres") or {})
+    if set(limits) & set(counted):
+        raise ValueError(
+            f"accounts.{name}.grp_tres: {', '.join(sorted(set(limits) & set(counted)))}: qos_gpus says it"
+        )
+    out["grp_tres"] = {**limits, **counted}
+    return out
+
+
 # Keys an entity takes besides its fields: an account's place and members, and in an
 # account's members list, the member's name.
 ACCOUNT_KEYS = keys(ASSOC, ACCOUNT) | {"parent", "members"}
@@ -594,7 +774,10 @@ def desired_qos(spec, preempted_grace_time=None):
     to stop) when it is given."""
     declared = spec.get("qos") or {}
     held = held_qos(spec)
-    declared = {n: {**(q or {}), "preempt": preempts(declared, n, held)} for n, q in declared.items()}
+    declared = {
+        n: {**_qos_as_slurm_has(n, q or {}), "preempt": preempts(declared, n, held)}
+        for n, q in declared.items()
+    }
     preempted = {p for q in declared.values() for p in ((q or {}).get("preempt") or [])}
     out = {}
     for name, q in declared.items():
@@ -619,9 +802,9 @@ def defaults(spec, kind):
 
 def desired_accounts(spec):
     out = {}
-    base = defaults(spec, "account")
+    base, quotas = defaults(spec, "account"), gpu_quotas(spec)
     for name, a in (spec.get("accounts") or {}).items():
-        a = (a or {}) if name == ROOT else {**base, **(a or {})}
+        a = _account_as_slurm_has(name, (a or {}) if name == ROOT else {**base, **(a or {})}, quotas)
         out[name] = {
             "parent": None if name == ROOT else a.get("parent", ROOT),
             **values(fields(ASSOC) + fields(ACCOUNT), a, f"accounts.{name}", ACCOUNT_KEYS),

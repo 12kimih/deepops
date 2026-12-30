@@ -26,6 +26,7 @@ def render(policy):
     template = env.from_string((ROLE / "templates" / "etc" / "slurm" / "job_submit.lua.j2").read_text())
     max_age = yaml.safe_load(DEPLOY_DEFAULTS.read_text())["submit_holds_max_age"]
     defaults = yaml.safe_load(SLURM_PATHS.read_text())["slurm_job_submit_policy_defaults"]
+    defaults["cpu_job_license"] = ""  # worked out of the accounting file: none here
     accounts = {**defaults["accounts"], **policy.get("accounts", {})}
     return template.render(
         slurm_submit_policy={**defaults, **policy, "accounts": accounts},
@@ -40,6 +41,10 @@ def render(policy):
         _slurm_partition_weights={},
         _slurm_names_shown=[],
         _slurm_qos_told=[],
+        # What of the accounting file: none.
+        _slurm_job_rules={},
+        _slurm_counted_gpus={},
+        _slurm_gpu_quotas={},
     )
 
 

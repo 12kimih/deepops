@@ -8,8 +8,9 @@ itself, so a script reads the same figures a person sees.
 import json
 import sys
 
-from . import config, order, pools, rules, slurm, vocab
+from . import config, order, pools, quota, rules, slurm, vocab
 from .cli import Command, Opt, me, opt_all, opt_json, opt_me, opt_user, run_main
+from .quota import ANY, gpu_limits, gpu_type, gpu_used, quota_cell, quota_figure
 from .render import Grid, duration, width
 
 BAR = 6  # quota bar width; shrinks to fit, then goes
@@ -18,9 +19,10 @@ NAME_MAX = 20
 
 NOTES = [
     "A QoS decides three things about a job: where it sits in the queue (Priority), what\n"
-    "it may push aside to start (Preempt), and how much of the cluster the whole QoS may\n"
-    "hold at once (GrpTRES, a limit on the SUM of every running job using it, not per\n"
-    "user). The last is why a job can wait on QOSGrpGRES while the cluster looks idle.",
+    "it may push aside to start (Preempt), and how many GPUs may be held on it at once,\n"
+    "by a team (Teams) or by the whole QoS (GrpTRES): a limit on the SUM of their running\n"
+    "jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpGRES\n"
+    "while the cluster looks idle.",
     "PARTITIONS appears where a partition takes only some QoS (AllowQos), GPU columns for\n"
     "every GPU type some QoS limits, and EXEMPT and GRACE only once a QoS sets them.",
     "Reading the table:\n"
@@ -37,6 +39,9 @@ NOTES = [
     "  EXEMPT is how long a job runs before it may be preempted; GRACE how long a\n"
     "  preempted job has, after its signal, to stop before Slurm stops it.\n"
     "  A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
+    "Teams, where an account is a team: the GPUs of each type its running jobs hold on that\n"
+    "QoS against its quota, your own team marked. Jobs on a QoS that has no row there count\n"
+    "against none. A job pending on AssocGrpLicense is waiting for its team's quota.",
     "Under the table: each QoS's limits per person, a CPU being a hardware thread (cores\n"
     "are counted where a core has several), and the caps on your jobs in each account jobs\n"
     "are charged to: running jobs MaxJobs (a job past it waits on AssocMaxJobsLimit), queued\n"
@@ -65,83 +70,6 @@ COMMAND = Command(
     theme_env="QOS_THEME",
     summary_ko="쓸 수 있는 QoS와 사용자당 한도",
 )
-
-
-ANY = "any"  # the column of a quota on GPUs of every type together
-
-
-def _gpu_type(tres):
-    """The GPU column a TRES name counts in: its type, ANY for plain gres/gpu, None for
-    what is not a GPU."""
-    if tres == "gres/gpu":
-        return ANY
-    return tres[len("gres/gpu:") :] if tres.startswith("gres/gpu:") else None
-
-
-def gpu_limits(qos):
-    """{gpu column: limit} from the QoS's GrpTRES: the one reading of a QoS's GPU quota,
-    for this command and sq's TEAMS."""
-    total = slurm.tres_list(((qos.get("limits") or {}).get("max") or {}).get("tres", {}).get("total"))
-    return {_gpu_type(k): v for k, v in total.items() if _gpu_type(k)}
-
-
-def classes(qos_data):
-    """{QoS: {"priority", "high", "limits", "team"}} from sacctmgr's JSON, or {} without
-    it. A QoS is high when its priority is above the lowest any QoS has (the tier that may
-    preempt); its limits are its GrpTRES GPU quotas (gpu_limits:
-    {gpu column: n}); a team's QoS is a high one with such a quota, the
-    share of the GPUs one team holds. The one reading of high and low, for sq's columns
-    and the GPU status messages'."""
-    if not qos_data:
-        return {}
-    rows = {}
-    for q in qos_data.get("qos") or []:
-        rows[q["name"]] = {"priority": slurm.num(q.get("priority")) or 0, "limits": gpu_limits(q)}
-    floor = min((r["priority"] for r in rows.values()), default=0)
-    for r in rows.values():
-        r["high"] = r["priority"] > floor
-        r["team"] = r["high"] and bool(r["limits"])
-    return rows
-
-
-def gpu_used(jobs_data):
-    """{(QoS, gpu column): GPUs its jobs hold now}: the one count of a quota's live use,
-    for this command and sq's TEAMS."""
-    used = {}
-    for j in (jobs_data or {}).get("jobs", []):
-        if not vocab.job_holds(j.get("job_state")):
-            continue
-        for key, n in slurm.tres_str(j.get("tres_alloc_str")).items():
-            if _gpu_type(key):
-                k = (j.get("qos", ""), _gpu_type(key))
-                used[k] = used.get(k, 0) + int(n)
-    return used
-
-
-def quota_figure(t, used, limit):
-    """A quota as text: USED/LIMIT. A limit of 0 is 0, barred; no limit at all is "-";
-    usage not read is a dot, never 0 (0/8 would read as free)."""
-    return f"{t.g['dot'] if used is None else used}/{'-' if limit is None else limit}"
-
-
-def quota_cell(t, used, limit, bar, figure_width=0):
-    """One quota as a Grid cell, the same shape in every row and every command: its
-    figure (quota_figure), right-aligned to FIGURE_WIDTH so a column's bars line up,
-    then a BAR-column trough filled by the load. Faint unless a limit above 0 gives the
-    load its colour (or GPUs are held past a limit of 0); a limit of 0 or none is an
-    empty trough."""
-    shown = quota_figure(t, used, limit)
-    if used is None or limit is None:
-        style = "faint"
-    elif limit == 0:
-        style = "crit" if used else "faint"  # held past a barred quota (lowered since)
-    else:
-        style = t.load(used, limit)
-    piece = [(" " * max(0, figure_width - width(shown)) + shown, style)]
-    if bar:
-        trough = [(t.g["bar_e"] * bar, "rule")]
-        piece += [(" ", "")] + (t.bar_pieces(used, limit, bar) if limit and used is not None else trough)
-    return piece
 
 
 def _dig(d, *path):
@@ -205,25 +133,35 @@ JOBS = "실행 잡"
 
 
 def person_limits(who, jobs_data, load, cfg):
-    """[{where, what, used, everyone, limit}]: every limit WHO's running jobs are held to,
+    """[{where, what, used, everyone, limit, team}]: every limit WHO's running jobs are held to,
     with what those jobs hold of it now: each QoS's MaxTRESPerUser and MaxJobsPerUser and its
     GPU quota (GrpTRES, shared: everyone, what all its jobs hold; None for a person's own),
+    their team's quota of GPUs on a QoS, shared too (team: its name, "" for the others),
     the partitions' own QoS's and each account's MaxJobs. A license the submit filter puts on
     a QoS's jobs (CFG's qos_licenses) is a count of those QoS's jobs together. LOAD reads
     Slurm (slurm.load), JOBS_DATA its jobs."""
-    model = build(
-        load("qos"), load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
-    )
+    qos_data, assoc_data = load("qos"), load("associations")
+    model = build(qos_data, assoc_data, jobs_data, who, True, True, False, load("partitions"), None, cfg)
     held = [j for j in (jobs_data or {}).get("jobs", [])
             if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
+    my_part = quota.Teams(assoc_data, qos_data, None).held(held)
     licensed = {}
     for name, license_ in (cfg.get("qos_licenses") or {}).items():
         licensed.setdefault(f"license/{license_}", []).append(name)
     names = {r["name"] for r in model["qos"]}
     out = []
 
-    def add(where, what, used, limit, everyone=None):
-        out.append({"where": where, "what": what, "used": used, "everyone": everyone, "limit": limit})
+    def add(where, what, used, limit, everyone=None, team=""):
+        out.append(
+            {
+                "where": where,
+                "what": what,
+                "used": used,
+                "everyone": everyone,
+                "limit": limit,
+                "team": team,
+            }
+        )
 
     def tres(where, limits, jobs):
         for key, limit in _in_order(limits):
@@ -237,21 +175,27 @@ def person_limits(who, jobs_data, load, cfg):
             else:
                 add(where, WHAT.get(key, key.removeprefix("gres/gpu:")), used, limit)
 
+    for r in model["teams"]:
+        for kind, team in r["gpu"].items() if r["team"] in model["teams_mine"] else ():
+            if team["limit"]:  # none of a type at all (0) is no limit to be near
+                what = WHAT["gres/gpu"] if kind == ANY else kind
+                add(f"Team {r['team']} {r['qos']}", what, my_part.get((r["team"], r["qos"], kind), 0),
+                    team["limit"], team["used"], r["team"])  # fmt: skip
     for r in model["qos"]:
         jobs = [j for j in held if j.get("qos") == r["name"]]
         tres(f"QoS {r['name']}", r["per_user"]["tres"], jobs)
         if r["per_user"]["running_jobs"] is not None:
             add(f"QoS {r['name']}", JOBS, len(jobs), r["per_user"]["running_jobs"])
-        for kind, quota in r["gpu"].items():
-            if quota["limit"] is not None:
+        for kind, shared in r["gpu"].items():
+            if shared["limit"]:
                 key = "gres/gpu" if kind == ANY else f"gres/gpu:{kind}"
                 mine = sum(int(slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
                 add(
                     f"QoS {r['name']}",
                     WHAT["gres/gpu"] if kind == ANY else kind,
                     mine,
-                    quota["limit"],
-                    quota["used"],
+                    shared["limit"],
+                    shared["used"],
                 )
     for entry in model["partition_qos"].values():
         tres(
@@ -288,14 +232,34 @@ def _partition_qos(parts_data, show_all=False):
     return allowed, assigned, limits
 
 
-def times(parts, max_time, wall, over=False):
+CPU, GPU = "cpu", "gpu"  # the two kinds of job: without GPUs, with them
+
+
+def of_kinds(parts, rules, without):
+    """(those of PARTS a QoS takes jobs in, {partition: its longest --time there in seconds, None
+    for no limit}) by its RULES for each kind of job ({kind: {"max_wall": minutes}}, the rules
+    file's job_rules), WITHOUT being the partitions of the jobs without GPUs. Every partition
+    and no time where it has no such rules."""
+    if not rules:
+        return list(parts), {}
+    walls = {}
+    for p in parts:
+        rule = rules.get(CPU if p in without else GPU)
+        if rule is not None:
+            walls[p] = rule["max_wall"] * 60 if rule.get("max_wall") else None
+    return list(walls), walls
+
+
+def times(parts, max_time, wall, over=False, walls=None):
     """[{"partitions", "seconds"}]: the longest --time a job on a QoS of MaxWall WALL may ask
     on each of PARTS (MAX_TIME: {partition: MaxTime}, all in seconds), the partitions of one
     figure together, in PARTS' order; None for no limit. The shorter of the two holds, or the
-    QoS's alone where it holds OVER the partition's (PartitionTimeLimit). One entry at least."""
+    QoS's alone where it holds OVER the partition's (PartitionTimeLimit). WALLS (of_kinds): the
+    QoS's own for a partition. One entry at least."""
     found = {}
     for p in parts:
-        limits = [wall] if over else [wall, max_time.get(p)]
+        own = (walls or {}).get(p, wall)
+        limits = [own] if over else [own, max_time.get(p)]
         found.setdefault(min(filter(None, limits), default=None), []).append(p)
     return [{"partitions": on, "seconds": n} for n, on in (found or {wall or None: []}).items()]
 
@@ -320,8 +284,8 @@ def tres_words(tres, threads=1):
             out.append(f"{n} CPU{'s' * (n != 1)}{cores}")
         elif key == "mem":
             out.append(f"{n // 1024}G memory" if n % 1024 == 0 else f"{n}M memory")
-        elif _gpu_type(key):
-            kind = _gpu_type(key)
+        elif gpu_type(key):
+            kind = gpu_type(key)
             out.append(f"{n} {'' if kind == ANY else kind + ' '}GPU{'s' * (n != 1)}")
         elif key == "node":
             out.append(f"{n} node{'s' * (n != 1)}")
@@ -373,8 +337,8 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     allowed, assigned, max_time = _partition_qos(parts_data, show_all)
     shown = pools.partitions(parts_data, nodes_data)
     assigned = {name: sorted(on, key=shown.index) for name, on in assigned.items()}
-    threads = partition_threads(nodes_data)
-    restricted = "*" not in allowed or len(allowed) > 1
+    threads, without = partition_threads(nodes_data), pools.without_gpus()
+    restricted = "*" not in allowed or len(allowed) > 1 or bool(cfg.get("job_rules"))
     partition_qos = {}
     rows, hidden = [], 0
 
@@ -400,6 +364,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         gpu = {t: {"used": used.get((name, t), 0) if usage else None, "limit": lims.get(t)} for t in types}
         wall = (slurm.num(_dig(limits, "max", "wall_clock", "per", "job")) or 0) * 60 or None
         parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=shown.index)
+        parts, walls = of_kinds(parts, (cfg.get("job_rules") or {}).get(name), without)
         over = "PARTITION_TIME_LIMIT" in [str(f).upper() for f in q.get("flags") or []]
         rows.append(
             {
@@ -414,7 +379,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 "mine": name in mine,
                 "gpu": gpu,
                 "max_wall_seconds": wall,
-                "times": times(parts, max_time, wall, over),
+                "times": times(parts, max_time, wall, over, walls),
                 "exempt_seconds": slurm.num((q.get("preempt") or {}).get("exempt_time")) or None,
                 "grace_seconds": slurm.num(limits.get("grace_time")) or None,
                 "per_user": {
@@ -424,11 +389,16 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 },
             }
         )
+    of_teams = quota.Teams(assoc_data, qos_data, jobs_data if usage else None)
     return {
         "user": who,
         "accounts": account_limits(assoc_data, jobs_data if usage else None, who, cfg),
         "default_qos": defaults,
         "gpu_types": types,
+        "team_names": of_teams.names,
+        "team_gpu_types": of_teams.columns,
+        "teams_mine": of_teams.of(who),
+        "teams": [r for r in of_teams.by_account if not mine_only or r["team"] in of_teams.of(who)],
         "usage": usage,
         "hidden": hidden,
         "qos": rows,
@@ -509,6 +479,10 @@ def show(t, model, only_mine=False):
     if model["hidden"]:
         tally.append((f"{model['hidden']} hidden (--all)", "faint"))
     out = [g.render("QoS", tally), ""]
+    if model["teams"]:
+        out.append(
+            quota.show(t, model["team_names"], model["teams"], model["team_gpu_types"], model["teams_mine"])
+        )
     for line in facts(model):
         out.append(t.note([(text, style) for text, style in line], hang=4))
     if model.get("usage_error"):

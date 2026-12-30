@@ -840,6 +840,81 @@ class RunningLimits(unittest.TestCase):
             self.assertTrue(self.limits(**spec), spec)
 
 
+class TiersAndTeams(unittest.TestCase):
+    """An account is a team, a QoS a tier (qos.<name>.jobs, accounts.<name>.qos_gpus): what
+    Slurm has no setting for becomes a license and a limit on it."""
+
+    SPEC = {
+        "qos": {
+            "low": {"jobs": {"cpu": {"max_wall": "30-0"}, "gpu": {"max_wall": "1-0"}}},
+            "medium": {"jobs": {"cpu": {"max_wall": "7-0", "max_cpus_per_user": 256}}},
+            "high": {
+                "jobs": {"cpu": {"max_wall": "1-0", "max_cpus_per_user": 128}, "gpu": {"max_wall": "7-0"}},
+                "max_tres_per_user": {"node": 4},
+            },
+            "urgent": {"max_wall": "9-0"},
+        },
+        "accounts": {
+            "lab": {"qos": ["low", "high"]},
+            "a": {"parent": "lab", "grp_tres": {"node": 9}, "qos_gpus": {"high": {"x": 8, "y": 3}}},
+            "a1": {"parent": "a"},
+            "a2": {"parent": "a", "qos_gpus": {"high": {"x": 2, "y": 5}}},
+            "p": {"parent": "lab", "qos_gpus": {"high": {"x": 0}}},
+        },
+    }
+
+    def but(self, part, name, **keys):
+        """SPEC with KEYS put in one of its QoS or accounts."""
+        return {**self.SPEC, part: {**self.SPEC[part], name: {**self.SPEC[part][name], **keys}}}
+
+    def test_a_tier_lasts_as_long_as_its_longest_kind_and_counts_cpus_by_license(self):
+        qos = spec_utils.desired_qos(self.SPEC)
+        days = {n: q["max_wall"] // 1440 for n, q in qos.items()}
+        self.assertEqual(days, {"low": 30, "medium": 7, "high": 7, "urgent": 9})
+        self.assertEqual(qos["high"]["max_tres_per_user"], {"node": 4, "license/cpu": 128})
+        self.assertEqual(qos["medium"]["max_tres_per_user"], {"license/cpu": 256})
+        self.assertFalse(qos["low"]["max_tres_per_user"])
+
+    def test_a_kind_without_a_longest_time_leaves_the_tier_none(self):
+        spec = self.but("qos", "high", jobs={"cpu": {"max_wall": "1-0"}, "gpu": {}})
+        self.assertIsNone(spec_utils.desired_qos(spec)["high"]["max_wall"])
+
+    def test_a_teams_gpus_are_a_limit_on_the_license_of_that_tier(self):
+        accounts = spec_utils.desired_accounts(self.SPEC)
+        self.assertEqual(accounts["a"]["grp_tres"], {"node": 9, "license/high_x": 8, "license/high_y": 3})
+        self.assertEqual(accounts["p"]["grp_tres"], {"license/high_x": 0})
+        self.assertFalse(accounts["a1"].get("grp_tres"))
+
+    def test_the_licenses_are_those_the_limits_count_by(self):
+        self.assertEqual(spec_utils.licenses(self.SPEC), ["cpu", "high_x", "high_y"])
+        self.assertEqual(spec_utils.licenses(SPEC), [])
+
+    def test_a_job_is_held_to_the_smaller_limit_over_it(self):
+        held = spec_utils.quotas_held_to(self.SPEC)
+        self.assertEqual(held["a1"], {"high": {"x": (8, "a"), "y": (3, "a")}})
+        self.assertEqual(held["a2"], {"high": {"x": (2, "a2"), "y": (3, "a")}})
+        self.assertNotIn("lab", held)
+
+    def test_what_cannot_be_meant_is_refused(self):
+        for part, name, keys, why in (
+            ("qos", "high", {"max_wall": "1-0"}, "not both"),
+            ("qos", "high", {"jobs": {"tpu": {}}}, "cpu and gpu"),
+            ("qos", "high", {"jobs": {}}, "cpu and gpu"),
+            ("qos", "high", {"jobs": {"gpu": {"max_cpus_per_user": 1}}}, "max_wall"),
+            ("qos", "high", {"jobs": {"cpu": {"max_wall": "soon"}}}, "high.jobs.cpu"),
+            ("qos", "high", {"max_tres_per_user": {"license/cpu": 1}}, "max_cpus_per_user"),
+            ("accounts", "a", {"qos_gpus": {"higher": {"x": 1}}}, "no QoS"),
+            ("accounts", "a", {"qos_gpus": {"medium": {"x": 1}}}, "no job with GPUs"),
+            ("accounts", "a", {"qos_gpus": {"high": {"x": -1}}}, "high.x"),
+            ("accounts", "a", {"qos_gpus": {"high": {"x,y": 1}}}, "GPU type"),
+            ("accounts", "a", {"grp_tres": {"license/high_x": 1}}, "qos_gpus says it"),
+        ):
+            with self.subTest(why=why, keys=keys), self.assertRaisesRegex(ValueError, why):
+                spec = self.but(part, name, **keys)
+                spec_utils.desired_qos(spec)
+                spec_utils.desired_accounts(spec)
+
+
 class DefaultAccount(unittest.TestCase):
     def test_it_is_set_in_this_cluster_alone(self):
         """2026-12-08: a new person's was set in every cluster the database holds; one of

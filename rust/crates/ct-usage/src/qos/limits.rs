@@ -1,6 +1,6 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
-use ct_queue::quota::ANY;
+use ct_queue::quota::{ANY, Teams};
 use ct_site::Site;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::Once;
@@ -29,9 +29,12 @@ pub struct Limit {
     pub what: String,
     /// Memory in MiB, anything else counted.
     pub used: i64,
-    /// For a quota all jobs of a `QoS` share, what they hold; None for a person's own.
+    /// For a quota all jobs of a `QoS` or of a team on it share, what they hold; None for a
+    /// person's own.
     pub everyone: Option<i64>,
     pub limit: i64,
+    /// The team whose quota it is, "" for any other limit.
+    pub team: String,
 }
 
 fn what(tres: &str) -> &str {
@@ -82,6 +85,7 @@ impl Found {
             used,
             everyone: None,
             limit,
+            team: String::new(),
         });
     }
 
@@ -102,8 +106,8 @@ impl Found {
     }
 }
 
-/// Every limit the person's running jobs are held to: each `QoS`'s per person and its shared GPU
-/// quota, those of the partitions' own `QoS`, and each account's cap on running jobs.
+/// Every limit the person's running jobs are held to: their team's quota of GPUs, each `QoS`'s
+/// per person and its shared GPU quota, those of the partitions' own `QoS`, and each account's cap on running jobs.
 pub fn person_limits(
     who: &str,
     jobs: &Reply,
@@ -127,10 +131,12 @@ pub fn person_limits(
         rules,
         site,
     };
-    Ok(limits(&Model::build(&replies, &asks), who, jobs, rules))
+    let model = Model::build(&replies, &asks);
+    let teams = Teams::of(Some(&associations), Some(&qos), None, &model.order);
+    Ok(limits(&model, &teams, who, jobs, rules))
 }
 
-fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
+fn limits(model: &Model, teams: &Teams, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
     let holds = |job: &&Json| {
         job.get("user_name").text() == who && JobState::of(job.get("job_state")).holds()
     };
@@ -150,6 +156,24 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
         cpu_key: model.cpu_key.clone(),
     };
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    let part = teams.held(mine.iter().copied());
+    for row in &model.teams.rows {
+        for (kind, quota) in &row.quotas {
+            // None of a type at all is no limit to be near.
+            let Some(limit) = quota.limit.filter(|&limit| limit != 0) else {
+                continue;
+            };
+            let key = ((row.team.clone(), row.qos.clone()), kind.clone());
+            found.limits.push(Limit {
+                place: format!("Team {} {}", row.team, row.qos),
+                what: if kind == ANY { GPUS } else { kind }.to_owned(),
+                used: part.get(&key).copied().unwrap_or(0),
+                everyone: quota.used,
+                limit,
+                team: row.team.clone(),
+            });
+        }
+    }
     for row in &model.rows {
         let place = format!("QoS {}", row.name);
         let jobs = mine.iter().copied();
@@ -161,7 +185,7 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
             found.add(&place, JOBS, count(jobs.len()), limit);
         }
         for (kind, quota) in &row.gpu {
-            let Some(limit) = quota.limit else {
+            let Some(limit) = quota.limit.filter(|&limit| limit != 0) else {
                 continue;
             };
             let key = if kind == ANY {
@@ -175,6 +199,7 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
                 used: jobs.iter().map(|job| held(job, &key)).sum(),
                 everyone: quota.used,
                 limit,
+                team: String::new(),
             });
         }
     }

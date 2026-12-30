@@ -37,6 +37,9 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_partitions": PARTITIONS,
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
+            "slurm_accounting_declared": {},
+            "slurm_accounting_file": "",
+            "_slurm_counted_gpus": {},
             "_slurm_gpu_defaults": {},
             "_slurm_core_cpus": 1,
             "_slurm_task_per_core": False,
@@ -46,7 +49,12 @@ def check(slurm_conf=None, variables=None, **policy):
             "_slurm_cpu_partitions": {},
             **{
                 k: DEFAULTS[k]
-                for k in ("_slurm_partitions", "_slurm_conf_partitions", "_slurm_conf_licenses")
+                for k in (
+                    "_slurm_partitions",
+                    "_slurm_conf_partitions",
+                    "_slurm_conf_licenses",
+                    "_slurm_licenses",
+                )
             },
             **(variables or {}),
         },
@@ -76,6 +84,7 @@ class PolicyDefaults(unittest.TestCase):
             "hostvars": {"n1": {"slurm_node_conf": self.NODE}},
             "slurm_partitions": [{"PartitionName": "a100", "Nodes": "n1"}],
             "slurm_job_submit_policy": policy, "job_submit_holds_file": "", "job_submit_holds_max_age": 1,
+            "slurm_accounting_declared": {},
         })  # fmt: skip
 
     def test_a_policy_of_two_keys_is_the_defaults_with_them(self):

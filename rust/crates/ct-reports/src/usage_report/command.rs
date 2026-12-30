@@ -1,19 +1,24 @@
 //! The command line: which run is asked for, and what a cluster cannot do as asked.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ct_cli::plain::{Arg, Parser};
+use ct_notify::cards::set_teams;
 use ct_notify::notices::Medium;
+use ct_prom::Prometheus;
+use ct_prom::api::At;
 use ct_site::Site;
 use ct_slurm::Slurm;
 use ct_slurm::order::SiteOrder;
 use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, time};
+use ct_text::Json;
 
 use super::config::Config;
 use super::period::day_span;
-use super::{Asked, CONFIG, PROGRAM, Reports, is_member};
+use super::{ANSWER, Asked, CONFIG, PROGRAM, Reports, is_member};
 use crate::{days, words};
 
 /// The runs beside the hourly one, by their options.
@@ -102,6 +107,19 @@ fn past_day(text: &str) -> Result<String, String> {
         return Err(format!("{text} has not ended"));
     }
     Ok(text.to_owned())
+}
+
+/// The teams of each person from Slurm's metrics, which name them after each person in the
+/// messages; none where nothing answers: a message goes without them.
+fn teams(config: &Config) -> BTreeMap<String, String> {
+    const TEAMS: &str = "max by (user, teams) (slurm_user_teams)";
+    let prometheus = Prometheus::new(&config.prometheus, ANSWER, "");
+    let found = prometheus.query(TEAMS, At::Now).unwrap_or_default();
+    let label = |series: &Json, name: &str| series.dig(&["metric", name]).text().to_owned();
+    let named = found
+        .iter()
+        .map(|series| (label(series, "user"), label(series, "teams")));
+    named.collect()
 }
 
 /// Whether another host posts the status messages now: the target of the services one host runs at
@@ -206,6 +224,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
             "this cluster tells no one (notify_medium none): --to previews in a channel, not to a person",
         ));
     }
+    set_teams(teams(&config));
     let site = Site::load();
     let slurm = Slurm::from_env();
     let reports = Reports {

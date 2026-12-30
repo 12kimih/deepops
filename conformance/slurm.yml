@@ -475,6 +475,16 @@ upstreams:
         source: https://slurm.schedmd.com/accounting.html
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#cpus_held, roles/slurm/templates/etc/slurm/job_submit.lua.j2#counts_cpus]
         verdict: conforms
+      - id: account-tier-license
+        text: 'GrpTRES of an account counts every job of it, whatever its QoS (acct_policy.c _adjust_limit_usage), and an association has no limit for one QoS alone, so a limit on the GPUs of one tier counts licenses that the submit policy puts on such jobs, one <qos>_<type> a GPU. A job past it waits (AssocGrpLicense) and preempts nothing meanwhile; one larger than the whole limit is refused by the policy with the limit''s own words. The licenses a job runs with are fixed: scontrol update licenses= on a running job changes neither its AllocTRES nor what the account''s limit counts, and a restart of slurmctld does not either, so a job submitted before the limit counts nowhere until it ends (measured, 26.11.1, 2026-12-30).'
+        source: https://slurm.schedmd.com/resource_limits.html
+        code: [plugins/module_utils/slurm_accounting_spec.py#def gpu_quotas, roles/slurm/templates/etc/slurm/job_submit.lua.j2#counted_gpus, plugins/filter/slurm_conf.py#def slurm_licenses]
+        verdict: conforms
+      - id: tier-kind-of-job
+        text: 'MaxWall and MaxTRESPerUser of a QoS hold every job on it. A time limit for the jobs with GPUs and another for those without, or a QoS for one kind alone, is the submit policy''s to hold, at submission and in an update (job_submit.lua, slurm_job_modify); the QoS''s own MaxWall is the longest of them (measured, 26.11.1, 2026-12-30).'
+        source: https://slurm.schedmd.com/job_submit_plugins.html
+        code: [plugins/module_utils/slurm_accounting_spec.py#def job_rules, roles/slurm/templates/etc/slurm/job_submit.lua.j2#job_rules]
+        verdict: conforms
       - id: held-settings
         text: 'Licenses, AccountingStorageTRES and a partition''s AllowQos are read again by scontrol reconfigure, and slurmctld then registers a new license as a TRES with slurmdbd, so a site that holds Slurm back gets them without another version, as any setting the older release reads that takes effect by a reconfigure (slurm.conf(5): "unless otherwise noted"); DefaultQOS is read when slurmdbd starts, and slurmctld keeps its records for it meanwhile. Tried on 26.05.6 and 26.11.1 with a job running and one waiting: both were there afterwards. A counted TRES the settings lack would leave every later job''s record, so that is refused.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
@@ -538,7 +548,7 @@ upstreams:
         verdict: conforms
       - id: node-defaults-patch
         kind: other
-        text: 'DefCpuPerGPU and DefMemPerCPU are a partition''s or the cluster''s (slurm.conf.5), and a key a daemon or command does not know stops it ("Parsing error at unrecognized key", src/common/parse_config.c). The patch nodedefaults (off unless slurm_patches names it) lets a NodeName line say both: the site''s node_conf, gres_select_filter, job_test and node_scheduler read the node''s figure for the partition''s, a job without GPUs leaves a node''s free GPUs their CPUs, and among nodes of one Weight the fewest free GPUs come first. It changes no RPC, state file or accounting record: a running stepd of the release and the patched slurmd, and the way back, work together (measured, 2026-12-30: eighteen running jobs over both changes). The keys are written once every host''s packages carry the patch.'
+        text: 'DefCpuPerGPU and DefMemPerCPU are a partition''s or the cluster''s (slurm.conf.5), and a key a daemon or command does not know stops it ("Parsing error at unrecognized key", src/common/parse_config.c). The patch nodedefaults (off unless slurm_patches names it) lets a NodeName line say both: the site''s node_conf, gres_select_filter, job_test and node_scheduler read the node''s figure for the partition''s, a job without GPUs leaves a node''s free GPUs their CPUs, and among nodes of one Weight the fewest free GPUs come first. Those CPUs are taken off before the job''s tasks are counted in whole tasks (its second revision: 8 of 22 requests such as -c 48 were placed nowhere under the first, none under the second, 26.11.1, 2026-12-30). It changes no RPC, state file or accounting record: a running stepd of the release and the patched slurmd, and the way back, work together (measured, 2026-12-30: eighteen running jobs over both changes). The keys are written once every host''s packages carry the patch.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/common/node_conf.c
         code: [roles/slurm/files/patches/nodedefaults.patch#def_cpu_per_gpu, roles/slurm/tasks/packages-build-patch.yml#Apply the patches, plugins/filter/slurm_conf.py#def slurm_node_defaults, plugins/filter/slurm_conf.py#def slurm_conf_release, roles/slurm/tasks/version.yml#Refuse to take a patch from a Slurm whose slurm.conf has its keys, roles/deploy_defaults/defaults/main.yml#slurm_patches]
         verdict: conforms

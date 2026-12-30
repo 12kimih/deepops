@@ -122,7 +122,27 @@ def limited(seed):
                 )
             }
 
-    return {"qos": qos, "assoc": assoc, "partitions": partitions}
+    if seed % 4:
+        return {"qos": qos, "assoc": assoc, "partitions": partitions}
+    # Teams that are accounts, on every fourth: what the other seeds gave before stays.
+    teams = sq.team_licences(seed + 1)
+    return {
+        "qos": lambda data: (qos(data), teams["qos"](data)),
+        "assoc": lambda data: (assoc(data), teams["assoc"](data)),
+        "partitions": partitions,
+        "jobs": teams["jobs"],
+    }
+
+
+def of_kinds(seed):
+    """The rules file's job_rules: the kinds of job each QoS takes, and how long each may run."""
+    r = random.Random(f"kinds {seed}")
+    if r.random() < 0.5:
+        return {}
+    walls = lambda: {"max_wall": r.choice((0, 60, 1440, 43200))} if r.random() < 0.8 else {}  # noqa: E731
+    names = ("high", "medium", "low", "normal", "high_a", "high_t1")
+    rules = {n: {k: walls() for k in ("cpu", "gpu") if r.random() < 0.7} for n in names if r.random() < 0.7}
+    return {"job_rules": rules}
 
 
 def ordered(seed):
@@ -132,6 +152,7 @@ def ordered(seed):
     accounts = ["root", "lab", "lab-sub", "other"]
     return {
         **RULES,
+        **of_kinds(seed),
         "qos_order": some(names),
         "account_order": some(accounts),
         "job_accounts": r.choice(([], [], some(accounts))),
@@ -182,6 +203,13 @@ def cases():
         add(f"{name}, as JSON", ("-u", "user14", "--json"), rules=rules)
     add("the site's defaults", (), files={"site.json": json.dumps({"command_defaults": {"qos": {"usage": False, "all": True}}})},
         env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
+    # Teams that are accounts, and QoS that take each kind of job for a time of its own.
+    kinds = {"high": {"cpu": {"max_wall": 1440}, "gpu": {"max_wall": 10080}}, "low": {"cpu": {"max_wall": 43200}, "gpu": {}}, "high_t1": {"gpu": {"max_wall": 60}}}  # fmt: skip
+    plain = {"submit_policy": {"cpu_partitions": "a30-1, a30-2", "gpu_partitions": {"a30": ["a30-2"]}}}
+    for args in ((), ("--json",), ("-m",), ("-m", "--json"), ("-a", "--color", "always"), ("--no-usage",), ("-u", "nobody", "-m")):  # fmt: skip
+        where = {"files": {"site.json": json.dumps(plain)}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}
+        who = () if "-u" in args else ("-u", "user2")
+        add(f"teams by account {' '.join(args)}", (*args, *who), sq.team_cluster(), {**RULES, "job_rules": kinds}, **where)  # fmt: skip
     facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu4", "gpu3", "gpu10"]}
 
     def typed(data):
@@ -268,7 +296,14 @@ BREAKS = [
     ("qos", "if mine_only and name not in mine:", "if mine_only and name not in granted:"),
     ("qos", "if not show_all and name not in granted:", "if name not in granted:"),
     ("qos", "min(filter(None, limits), default=None)", "max(filter(None, limits), default=None)"),
-    ("qos", "[wall] if over else [wall, max_time.get(p)]", "[wall, max_time.get(p)]"),
+    ("qos", "[own] if over else [own, max_time.get(p)]", "[own, max_time.get(p)]"),
+    ("qos", "rules.get(CPU if p in without else GPU)", "rules.get(GPU)"),
+    ("qos", "return list(walls), walls", "return list(parts), walls"),
+    ("qos", "own = (walls or {}).get(p, wall)", "own = (walls or {}).get(p) or wall"),
+    ("qos", 'or bool(cfg.get("job_rules"))', ""),
+    ("qos", 'if not mine_only or r["team"] in of_teams.of(who)]', "]"),
+    ("qos", "for r in of_teams.by_account if", "for r in of_teams.rows if"),
+    ("quota", "None if jobs_data is None else used.get", "used.get"),
     ("qos", "(found or {wall or None: []}).items()", "found.items()"),
     ("qos", '(found or {wall or None: []}).items()', '(found or {None: []}).items()'),
     ("qos", 'model.get("partitions_shown", False) or any(len(r["times"]) > 1 for r in rows)', 'model.get("partitions_shown", False)'),

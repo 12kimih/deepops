@@ -119,6 +119,16 @@ FORMATS = {
     # An ipmi_*_state: ipmi_exporter's 0, 1 and 2.
     "sensor": "{{{{ if eq {x} 0.0 }}}}ok{{{{ else if eq {x} 1.0 }}}}warning{{{{ else }}}}critical{{{{ end }}}}",
 }
+# A person's teams after their name, said only where they have one (metrics.py): an alert that
+# names a person tells the administrators whose share of the GPUs it is about.
+TEAMS = (
+    "{{{{ range printf `max by (teams) (slurm_user_teams{{user=%q}})` {x} | query }}}}"
+    " ({{{{ .Labels.teams }}}}){{{{ end }}}}"
+)
+THEIR_TEAMS = (
+    "{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }}"
+    " Team: {{ .Labels.teams }}.{{ end }}"
+)
 FIELD = re.compile(r"\{(\w+)(?::([\w.]+))?\}")
 
 
@@ -137,7 +147,8 @@ def _text(text, value, label):
         if name != "value":
             if fmt:
                 raise MacroError(f"only {{value}} takes a format: {m.group(0)}")
-            return "{{ " + label(name) + " }}"
+            said = "{{ " + label(name) + " }}"
+            return said + TEAMS.format(x=label(name)) if name == "user" else said
         if fmt not in FORMATS:
             raise MacroError(f"unknown format {fmt!r}; one of {sorted(f for f in FORMATS if f)}")
         return FORMATS[fmt].format(x=value)
@@ -633,9 +644,11 @@ def render(text, name="rules"):
     macro names, else its file's (DASHBOARDS)."""
     lines, out, i = text.split("\n"), [], 0
     file, own = Path(name).name, None  # own: the alert's `# dashboard:` macro, when it has one
+    names = False  # whether what is written above the evidence names a person
     while i < len(lines):
         if re.match(r"^\s*- (alert|record):", lines[i]):
-            own = None
+            own, names = None, False
+        names = names or "$labels.user" in lines[i]
         d = DASHBOARD_MACRO.match(lines[i])
         if d:
             own = (d.group(2),)
@@ -663,6 +676,8 @@ def render(text, name="rules"):
             link = dashboard(own[0] if own else DASHBOARDS[file])
         except MacroError as e:
             raise MacroError(f"{name}:{start + 1}: {e}") from None
+        if names and TEAMS.format(x="$labels.user") not in template:
+            template += THEIR_TEAMS
         out.append(f"{indent}evidence: {json.dumps(template)}")
         if link:
             out.append(f"{indent}dashboard: {json.dumps(link)}")

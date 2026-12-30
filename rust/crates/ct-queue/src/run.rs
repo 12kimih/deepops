@@ -21,7 +21,7 @@ use indexmap::IndexSet;
 
 use crate::command::{Request, command};
 use crate::model::{Live, Model, Snapshot, View};
-use crate::{jobs, reasons, resources, users};
+use crate::{jobs, quota, reasons, resources, users};
 
 /// The longest wait while Slurm fails or does not answer.
 pub(crate) const MAX_BACKOFF: u64 = 60;
@@ -86,12 +86,12 @@ impl Session {
         let jobs = self.slurm.load_of(Kind::Jobs, cluster)?;
         let (json, users, teams) = (self.request.json, self.request.users, self.request.teams);
         // The QoS are the same for every cluster of the database.
-        let qos = if users || json {
+        let wants_teams = json || (teams && (users || self.request.list.is_some()));
+        let qos = if users || wants_teams {
             self.extra(Kind::Qos, "", ACCOUNTING_AGE)
         } else {
             None
         };
-        let wants_teams = json || (teams && users);
         let associations = if wants_teams && qos.is_some() {
             self.extra(Kind::Associations, cluster, ACCOUNTING_AGE)
         } else {
@@ -309,7 +309,10 @@ fn draw(theme: &Theme, model: &Model, request: &Request, order: &SiteOrder) -> S
     if request.users {
         parts.push(users::show(theme, model, request.teams, order));
         parts.extend(if request.teams {
-            users::show_teams(theme, model)
+            let mine = model.users.iter().find(|user| user.name == model.me);
+            let rows: Vec<_> = model.teams.rows.iter().collect();
+            let mine = mine.map(|user| user.teams.as_slice()).unwrap_or_default();
+            quota::show(theme, &model.teams.names, &rows, &model.teams.columns, mine)
         } else {
             None
         });

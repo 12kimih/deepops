@@ -240,6 +240,11 @@ from DCGM's profiling, NVML's utilisation only on a GPU without it, since NVML's
 100% after a job ends with no context left. `SlurmGpuMetricsStale` warns when the file
 stops updating, which also pauses both alerts.
 
+`slurm_user_teams{user,teams}` is 1 for each person whose account, or one above it, holds a quota of
+GPUs (a team, [accounting.md](accounting.md#teams-and-tiers)), with every team of theirs in one
+label. The status messages and an alert that is about a person name the team beside them. A
+team is the account that holds the quota, not the smaller groups below it.
+
 Whose process holds such a GPU comes from `roles/host_evidence`
 (`host_evidence_gpu_process_bytes{device,user,process,owner}`: nvidia-smi's compute processes
 whose cgroup is no job's, by Slurm's device): `GpuBusyWithoutJob` names them in its

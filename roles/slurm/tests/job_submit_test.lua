@@ -667,7 +667,7 @@ do
     with_site(TWO_TYPES)
     t = {gres = "gpu:a100:1"}
     check("R1 srun/salloc without --qos refused", submit(t), slurm.ERROR)
-    check("R1 told to name the team QoS", logged("add %-%-qos=<team QoS>"), true)
+    check("R1 told which to name", logged("add %-%-qos=<QoS>"), true)
     t = {gres = "gpu:a100:1", qos = "low"}
     check("R2 on the default QoS refused", submit(t), slurm.ERROR)
     t = {gres = "gpu:a100:1", qos = "high_t1"}
@@ -681,7 +681,7 @@ do
     local waiting = {partition = "gpu-a100", tres_per_node = "gres/gpu:a100:1", qos = "high_t1"}
     local batch = {partition = "gpu-a100", tres_per_node = "gres/gpu:a100:1", qos = "high_t1", script = "#!/bin/sh\n"}
     check("R8 a waiting session stays off the default QoS", modify({qos = "low"}, waiting), slurm.ERROR)
-    check("R8 told why", logged("do not run on the default QoS"), true)
+    check("R8 told why", logged("do not run on this QoS"), true)
     check("R8 to another allowed one it may move", modify({qos = "urgent"}, waiting), slurm.SUCCESS)
     check("R8 another change of it is no matter of the QoS", modify({}, waiting), slurm.SUCCESS)
     check("R8 a batch job moves as it likes", modify({qos = "low"}, batch), slurm.SUCCESS)
@@ -1639,6 +1639,114 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     with_site(SITE)
     t = {partition = "x4", tres_per_socket = "gres/gpu:h100:2", sockets_per_node = 2}
     check("Z6 elsewhere left to Slurm", submit(t), slurm.SUCCESS)
+    PLUGIN = saved
+end
+
+print("== AA. what the accounting file holds a tier and an account to ==")
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { 1, 2, 4, 8 }")
+    swap("local CPU_JOB_LICENSE%s*=%s*[^\n]*", 'local CPU_JOB_LICENSE = "cpu"')
+    swap("local QOS_JOBS%s*=%s*{.-\n}", "local QOS_JOBS = { " ..
+         '["low"] = { cpu = { minutes = 43200 }, gpu = { minutes = 1440 } }, ' ..
+         '["medium"] = { cpu = { minutes = 10080, cpus = 256 } }, ' ..
+         '["high"] = { cpu = { minutes = 1440, cpus = 128 }, gpu = { minutes = 10080 } } }')
+    swap("local GPU_LICENSES%s*=%s*{.-\n}",
+         'local GPU_LICENSES = { ["high"] = { ["a100"] = "high_a100", ["h100"] = "high_h100" } }')
+    swap("local ACCOUNT_GPUS%s*=%s*{.-\n}",
+         'local ACCOUNT_GPUS = { ["a1"] = { ["high"] = { ["a100"] = { 8, "a" }, ["h100"] = { 0, "a" } } } }')
+    swap("local RENAMED_QOS%s*=%s*{.-\n}",
+         'local RENAMED_QOS = { ["high_a"] = { qos = "high" }, ["proj"] = { qos = "high", account = "p" } }')
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "a100"
+local GPU_TYPE_TO_PARTITION = { ["a100"] = "gpu-a100", ["h100"] = "gpu-h100" }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = true
+local GPU_JOBS_USE_DEFAULTS = false]])
+    local function job(d) d.default_qos = d.default_qos or "low"; d.default_account = "a1"; return d end
+
+    -- 1. The kinds of job a tier takes, and the longest of each.
+    for _, case in ipairs({
+        {"cpu", "high", 1440, true}, {"cpu", "high", 1441, false}, {"cpu", "medium", 10080, true},
+        {"cpu", "medium", 10081, false}, {"cpu", "low", 43200, true}, {"cpu", "low", 43201, false},
+        {"gpu", "high", 10080, true}, {"gpu", "high", 10081, false}, {"gpu", "low", 1440, true},
+        {"gpu", "low", 1441, false}, {"gpu", "medium", 60, false}, {"cpu", "urgent", 99999, true},
+        {"cpu", "high", slurm.INFINITE, false}, {"cpu", "high", slurm.NO_VAL, true}}) do
+        local kind, qos, limit, takes = table.unpack(case)
+        t = job({qos = qos, time_limit = limit, num_tasks = 2, gres = kind == "gpu" and "gpu:a100:2" or nil})
+        check(string.format("AA1 %s on %s for %s", kind, qos, limit), submit(t), takes and slurm.SUCCESS or slurm.ERROR)
+    end
+    submit(job({qos = "high", time_limit = 2880}))
+    check("AA1 told how long", logged("^QoS 'high' runs CPU%-only jobs for at most 1%-00:00:00; this one asks for 2%-00:00:00"), true)
+    submit(job({qos = "medium", gres = "gpu:a100:2"}))
+    check("AA1 told it is not for them", logged("^QoS 'medium' is not for GPU jobs"), true)
+    t = job({time_limit = 2880, gres = "gpu:a100:2"})
+    check("AA1 the account's own tier holds a job naming none", submit(t), slurm.ERROR)
+    check("AA1 root's job is Slurm's to judge", submit_as_root(job({qos = "medium", gres = "gpu:a100:2"})), slurm.SUCCESS)
+
+    -- 2. An account's GPUs are counted on the tier it is held on, and on no other.
+    for _, case in ipairs({
+        {{gres = "gpu:a100:4"}, "high_a100:4"}, {{gres = "gpu:a100:4", min_nodes = 2, max_nodes = 2}, "high_a100:8"},
+        {{gres = "gpu:a100:1", qos = "HIGH"}, "high_a100:1"},
+        {{gres = "gpu:a100:4", licenses = "high_a100:1,matlab:1"}, "matlab:1,high_a100:4"},
+        {{gres = "gpu:a100:4", qos = "low"}, nil}, {{gres = "gpu:a100:4", qos = "low", licenses = "high_h100:8"}, ""}}) do
+        t = job(case[1]); t.qos = t.qos or "high"
+        check("AA2 taken", submit(t), slurm.SUCCESS)
+        check("AA2 counts " .. tostring(case[2]), t.licenses, case[2])
+    end
+    t = job({qos = "high", num_tasks = 4, cpus_per_task = 2})
+    submit(t)
+    check("AA2 a job without GPUs carries its CPUs alone", string.match(t.licenses, "^cpu:%d+$") ~= nil, true)
+    check("AA2 a list of tiers with a counted one", submit(job({qos = "high,low", gres = "gpu:a100:1"})), slurm.ERROR)
+    check("AA2 told why", logged("^A GPU job names QoS 'high' alone"), true)
+
+    -- 3. More than an account or a person ever holds: told so, not left to wait.
+    check("AA3 all of it", submit(job({qos = "high", gres = "gpu:a100:8"})), slurm.SUCCESS)
+    check("AA3 more", submit(job({qos = "high", gres = "gpu:a100:8", min_nodes = 2, max_nodes = 2})), slurm.ERROR)
+    check("AA3 told whose limit", logged("^Account 'a' holds at most 8 a100 GPUs at once on QoS 'high'; this job asks for 16"), true)
+    check("AA3 a type it has none of", submit(job({qos = "high", gres = "gpu:h100:1"})), slurm.ERROR)
+    check("AA3 on low anyone may", submit(job({qos = "low", gres = "gpu:h100:8"})), slurm.SUCCESS)
+    check("AA3 another account's is its own", submit(job({qos = "high", account = "b", gres = "gpu:h100:8"})), slurm.SUCCESS)
+    check("AA3 a person's CPUs", submit(job({qos = "high", num_tasks = 65, cpus_per_task = 2})), slurm.ERROR)
+    check("AA3 told how many", logged("^One person's CPU%-only jobs hold at most 128 CPUs at once on QoS 'high'"), true)
+
+    -- 4. A renamed QoS runs on the new one, on the account that holds what it did.
+    t = job({qos = "high_a", gres = "gpu:a100:2"})
+    check("AA4 an old name", submit(t), slurm.SUCCESS)
+    check("AA4 is the new one", t.qos, "high")
+    check("AA4 counted as it", t.licenses, "high_a100:2")
+    check("AA4 and says so", logged("^Note, no refusal: QoS 'high_a' is called 'high' now"), true)
+    t = job({qos = "proj", gres = "gpu:a100:2"})
+    submit(t)
+    check("AA4 a project's", t.qos .. " " .. t.account, "high p")
+    t = job({qos = "high_a,high", num_tasks = 2})
+    submit(t)
+    check("AA4 each name once", t.qos, "high")
+
+    -- 5. An update is held to the same.
+    local waits = {partition = "gpu-a100", account = "a1", qos = "low", job_state = 0, time_limit = 600,
+                   tres_per_node = "gres/gpu:a100:4", tres_fmt_req_str = "cpu=4,mem=1G,node=2,billing=4,gres/gpu=8,gres/gpu:a100=8"}
+    t = {qos = "high"}
+    check("AA5 a waiting job to the counted tier", modify(t, waits), slurm.SUCCESS)
+    check("AA5 is counted, every node's", t.licenses, "high_a100:8")
+    check("AA5 to one not for its kind", modify({qos = "medium"}, waits), slurm.ERROR)
+    check("AA5 longer than its tier runs", modify({time_limit = 1441}, waits), slurm.ERROR)
+    check("AA5 longer and to one that does", modify({time_limit = 1441, qos = "high"}, waits), slurm.SUCCESS)
+    waits.qos, waits.licenses = "high", "high_a100:8"
+    t = {licenses = ""}
+    modify(t, waits)
+    check("AA5 its count is not the user's to drop", t.licenses, "high_a100:8")
+    t = {qos = "low"}
+    check("AA5 back", modify(t, waits), slurm.SUCCESS)
+    check("AA5 counted no more", t.licenses, "")
+    waits.qos, waits.licenses, waits.tres_fmt_req_str = "low", "", "gres/gpu=16,gres/gpu:a100=16"
+    check("AA5 to a tier that could never start it", modify({qos = "high"}, waits), slurm.ERROR)
     PLUGIN = saved
 end
 

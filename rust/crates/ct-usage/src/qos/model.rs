@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
+use ct_queue::quota::{GpusUsed, Quota, Row as TeamRow, Teams, gpu_limits, gpu_used};
 use ct_site::Site;
 use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
@@ -87,6 +87,10 @@ pub(super) struct Model {
     pub(super) accounts: Vec<Account>,
     default_qos: IndexMap<String, String>,
     pub(super) gpu_types: Vec<String>,
+    /// The cluster's teams, with the rows of those asked for whose quota is the account's own.
+    pub(super) teams: Teams,
+    /// Those the person is in.
+    pub(super) teams_mine: Vec<String>,
     /// The order all of this has.
     pub(super) order: SiteOrder,
     usage: bool,
@@ -114,6 +118,9 @@ struct Partitions {
 }
 
 const EVERY: &str = "*";
+
+/// The longest --time of a `QoS` on each partition, in minutes; None for no limit.
+type Walls = IndexMap<String, Option<i64>>;
 
 fn text(value: &Json) -> String {
     value.text().to_owned()
@@ -186,13 +193,22 @@ impl Partitions {
     }
 
     /// The longest --time of a job whose `QoS` allows so many minutes, on each of these: the
-    /// partition's own where that is shorter, unless the `QoS` holds over it.
-    fn times(&self, partitions: &[String], wall: Option<i64>, over: bool) -> Vec<Longest> {
+    /// partition's own where that is shorter, unless the `QoS` holds over it. `walls` are the
+    /// `QoS`'s own for a partition.
+    fn times(
+        &self,
+        partitions: &[String],
+        wall: Option<i64>,
+        over: bool,
+        walls: &Walls,
+    ) -> Vec<Longest> {
         let wall = wall.filter(|&minutes| minutes != 0);
         let mut found: IndexMap<Option<i64>, Vec<String>> = IndexMap::new();
         for name in partitions {
             let own = self.longest.get(name).copied().flatten();
             let own = own.filter(|&minutes| minutes != 0 && !over);
+            let wall = walls.get(name).copied().unwrap_or(wall);
+            let wall = wall.filter(|&minutes| minutes != 0);
             let longest = wall.into_iter().chain(own).min();
             found.entry(longest).or_default().push(name.clone());
         }
@@ -260,6 +276,10 @@ struct Beside<'a> {
     mine: &'a BTreeSet<String>,
     /// None where the jobs were not read.
     used: Option<GpusUsed>,
+    /// What kinds of job each `QoS` takes and how long each may run (the rules file's
+    /// `job_rules`), and the partitions of the jobs without GPUs.
+    rules: &'a Json,
+    without: BTreeSet<String>,
 }
 
 impl Beside<'_> {
@@ -275,6 +295,30 @@ impl Beside<'_> {
         names.into_iter().map(str::to_owned).collect()
     }
 
+    /// The partitions a `QoS` takes jobs in and its own longest --time on each, in minutes, by
+    /// its rules for each kind of job. Every partition and no time where it has no such rules.
+    fn of_kinds(&self, name: &str) -> (Vec<String>, Walls) {
+        let partitions = self.partitions.taking(name);
+        let rules = self.rules.get(name);
+        if !rules.truthy() {
+            return (partitions, Walls::new());
+        }
+        let rule = |partition: String| {
+            let kind = if self.without.contains(&partition) {
+                "cpu"
+            } else {
+                "gpu"
+            };
+            let rule = rules
+                .as_map()?
+                .get(kind)
+                .filter(|rule| !matches!(rule, Json::Null))?;
+            Some((partition, rule.get("max_wall").as_int()))
+        };
+        let walls: Walls = partitions.into_iter().filter_map(rule).collect();
+        (walls.keys().cloned().collect(), walls)
+    }
+
     fn row(&self, qos: &Json, mine: bool, types: &[String]) -> Row {
         let name = qos.get("name").text();
         let limits = qos.get("limits");
@@ -288,10 +332,10 @@ impl Beside<'_> {
             (kind.clone(), Quota { used, limit })
         };
         let wall = num(limits.dig(&["max", "wall_clock", "per", "job"]));
-        let partitions = self.partitions.taking(name);
+        let (partitions, walls) = self.of_kinds(name);
         let over =
             names(qos.get("flags")).any(|flag| flag.to_uppercase() == "PARTITION_TIME_LIMIT");
-        let times = self.partitions.times(&partitions, wall, over);
+        let times = self.partitions.times(&partitions, wall, over, &walls);
         let set = |value: &Json| num(value).filter(|&seconds| seconds != 0);
         let threads = partitions
             .iter()
@@ -348,6 +392,8 @@ impl Model {
             preempted_by,
             mine: &granted.mine,
             used: replies.jobs.map(gpu_used),
+            rules: asks.rules.get("job_rules").unwrap_or(&Json::Null),
+            without: without_gpus(asks.site.get("submit_policy")),
         };
         let mut partition_qos = IndexMap::new();
         let (mut rows, mut hidden) = (Vec::new(), 0);
@@ -373,6 +419,16 @@ impl Model {
                 });
             }
         }
+        let mut teams = Teams::of(
+            Some(replies.associations),
+            Some(replies.qos),
+            replies.jobs.map(Reply::records),
+            &order,
+        );
+        let teams_mine = teams.of_person(asks.who);
+        let shown =
+            |row: &TeamRow| row.by_account && (!asks.mine_only || teams_mine.contains(&row.team));
+        teams.rows.retain(shown);
         Model {
             user: asks.who.to_owned(),
             accounts: caps(
@@ -383,11 +439,14 @@ impl Model {
             ),
             default_qos: granted.defaults,
             gpu_types: types,
+            teams,
+            teams_mine,
             order: order.clone(),
             usage: replies.jobs.is_some(),
             hidden,
             rows,
-            partitions_shown: replies.partitions.is_some() && beside.partitions.restrict(),
+            partitions_shown: replies.partitions.is_some()
+                && (beside.partitions.restrict() || beside.rules.truthy()),
             partition_qos,
             cpu_key: cpu_key(asks.rules),
             usage_error: None,
@@ -412,6 +471,13 @@ impl Model {
                 ),
             ),
             ("gpu_types", self.gpu_types.clone().into()),
+            ("team_names", self.teams.names.clone().into()),
+            ("team_gpu_types", self.teams.columns.clone().into()),
+            ("teams_mine", self.teams_mine.clone().into()),
+            (
+                "teams",
+                Json::List(self.teams.rows.iter().map(TeamRow::to_json).collect()),
+            ),
             ("usage", self.usage.into()),
             ("hidden", self.hidden.into()),
             (

@@ -25,6 +25,8 @@ folders), with no count, no unit and nothing in parentheses; how many is what th
 shows. The status channel is written in one language (cluster_tools.slack.LANGUAGE): its
 titles, facts, tables and notes, on every cluster.
 part(), sub() and facts() refuse a label that breaks it (check_label).
+    set_teams(teams), person(login)
+                               -> a person as every message names one: "kim (team1)"
     grid(columns, rows)        -> a status message's table: its columns by their keys
                                   (COLUMNS, the one table of their headers), figures right
     note(text)                 -> small print: an explanation, never a list or a step
@@ -40,6 +42,7 @@ Python 3.9 or newer, standard library only.
 
 import re
 from collections import Counter
+from contextvars import ContextVar
 
 from . import emoji, i18n, rich, rules, site
 from .slack import LANGUAGE, table
@@ -160,6 +163,23 @@ COLUMNS = {
 }
 
 
+# The columns whose cells are people.
+PEOPLE = ("user", "owner")
+_TEAMS = ContextVar("teams", default=None)
+
+
+def set_teams(teams):
+    """The teams of each person, {login: "team1"}, for every message this process draws from
+    here on; {} on a cluster without teams."""
+    _TEAMS.set(teams)
+
+
+def person(login):
+    """LOGIN as every status message names a person: with their team, where they have one."""
+    team = (_TEAMS.get() or {}).get(login)
+    return f"{login} ({team})" if team else login
+
+
 def header(columns):
     """The header of COLUMNS: keys of the table above, or a Name as it is."""
     return tuple(str(k) if isinstance(k, Name) else COLUMNS[k][0] for k in columns)
@@ -167,7 +187,9 @@ def header(columns):
 
 def grid(columns, rows):
     """The table of ROWS under COLUMNS (header()), its figures set right: every table of a
-    status message is drawn here."""
+    status message is drawn here, and so is each person's team (person())."""
+    people = {i for i, k in enumerate(columns) if k in PEOPLE}
+    rows = [[person(cell) if i in people else cell for i, cell in enumerate(row)] for row in rows]
     right = {i for i, k in enumerate(columns) if isinstance(k, Name) or COLUMNS[k][1]}
     return table(header(columns), rows, right)
 

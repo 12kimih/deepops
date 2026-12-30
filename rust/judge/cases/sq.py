@@ -135,6 +135,48 @@ def mixed_cluster():
     return scene("mixed", edited(busy_cluster(), nodes=nodes, partitions=partitions, assoc=assoc))
 
 
+def team_licences(seed=0):
+    """{file: edit}: quotas of GPUs by an account's own limit on the licences its jobs hold, beside
+    the QoS some teams still have to themselves; SEED 0 as an accounting file writes them, another
+    in every way a database can hold them."""
+    r = random.Random(f"teams {seed}")
+
+    def qos(data):
+        own = {"name": "high", "description": "", "priority": value(9000), "preempt": {}, "flags": [], "limits": {}}  # fmt: skip
+        data["qos"] += [
+            json.loads(json.dumps(own)) for q in [data["qos"]] if "high" not in [x["name"] for x in q]
+        ]
+
+    def assoc(data):
+        accounts = [a for a in data["associations"] if not a["user"]]
+        for a in data["associations"]:
+            a["qos"] = [*(a.get("qos") or []), "high"]
+        if not seed:
+            said = {"t1": {"high_a10": 8, "high_a30": 4}, "t2": {"high_a10": 2, "high_a30": 0}, "acct4": {"high_a10": 1}, "t3": {"nosuch_a10": 5, "high_": 1, "cpu": 9}}  # fmt: skip
+        else:
+            names = ("high_a10", "high_a30", "high_2080_ti", "low_a10", "high_t1_a30", "high", "high_", "cpu", "gone_a10")  # fmt: skip
+            said = {a["account"]: {n: r.choice((0, 1, 4, 16)) for n in r.sample(names, r.randint(0, 4))} for a in accounts if r.random() < 0.5}  # fmt: skip
+        for a in accounts:
+            total = [
+                {"type": "license", "name": n, "count": c} for n, c in said.get(a["account"], {}).items()
+            ]
+            if total:
+                a["max"] = {**(a.get("max") or {}), "tres": {"total": total}}
+
+    def jobs(data):
+        names = ["acct4", "acct5", "t1", "t2", "acct8", "t3", "root", "gone"]
+        for n, job in enumerate(data["jobs"]):
+            if n % 3:
+                job["qos"], job["account"] = "high", names[n % len(names)]
+
+    return {"qos": qos, "assoc": assoc, "jobs": jobs}
+
+
+def team_cluster(seed=0):
+    """The busy cluster with teams that are accounts with a quota (team_licences)."""
+    return scene(f"teams-{seed}", edited(busy_cluster(), **team_licences(seed)))
+
+
 def placed_cluster():
     """Jobs over nodes, GPUs and pools in every way their list tells apart, given in no order."""
 
@@ -446,6 +488,12 @@ def cases():
         for node, used in zip(data["nodes"], (0, 49, 50, 79, 80, 81, 100)):
             node["effective_cpus"], node["alloc_cpus"] = 100, used
 
+    for seed in range(12):
+        for args in ((), ("--json",), ("--color", "always"), *(((("--no-teams",), ("--no-users", "--ascii"), ("--no-queue", "--color", "always", "--theme", "latte"), ("-a",))) if not seed else ())):  # fmt: skip
+            env = {"COLUMNS": str((150, 100, 70)[seed % 3])}
+            add(f"teams by account {seed} {' '.join(args)}", args, team_cluster(seed), env=env)
+    for term in ("xterm-16color", "xterm-256color"):
+        add(f"teams by account on {term}", (), team_cluster(), tty=(140, 40), env={"TERM": term})
     placed = placed_cluster()
     for args in (
         (), ("--json",), ("-a",), ("-a", "--json"), ("--no-group",), ("--sort=user",), ("--start",), ("-p", "a10*", "--json"),
@@ -801,7 +849,7 @@ BREAKS = [
     ("order", "not hosts, host(first), _qos", "not hosts, _qos"),
     ("order", "user, natural(id))", "user)"),
     ("sq", "sorted(families[name], key=each.index)", "families[name]"),
-    ("sq", "sorted(accounts, key=order.account)", "sorted(accounts)"),
+    ("quota", "sorted(set(self._top.values()), key=order.account)", "sorted(set(self._top.values()))"),
     ("sq", "if not sort and not group:", "if not sort:"),
     ("sq", "MAX_BACKOFF = 60", "MAX_BACKOFF = 3"),
     ("sq", "return OK if model[\"nodes\"] else UNKNOWN", "return OK"),
@@ -816,7 +864,19 @@ BREAKS = [
     ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),
     ("vocab", 'for flag in ("COMPLETING", "CONFIGURING"):', 'for flag in ("CONFIGURING",):'),
     ("vocab", '"over",\n        (\n            "*PerJob*",', '"over",\n        ('),
-    ("qos", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
+    ("quota", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
+    # What makes an account a team, whose its jobs and people are, and how a team is drawn.
+    ("quota", "self._top[account] = above[-1]", "self._top[account] = above[0]"),
+    ("quota", "if counted and self._parent[account]:", "if counted:"),
+    ("quota", "max(found, key=len), name[len(max(found, key=len))", "min(found, key=len), name[len(min(found, key=len))"),
+    ("quota", "and len(name) > len(q) + 1]", "]"),
+    ("quota", 'if (a, vocab.qos_tier(q)) not in quotas} | quotas', "} | quotas"),
+    ("quota", "of |= {(self._own[q], q), (self._own[q], vocab.qos_tier(q))}", "of |= {(self._own[q], q)}"),
+    ("quota", "for q in grants[account] - grants.get(parent, set()) if parent else ():", "for q in grants[account] if parent else ():"),
+    ("quota", 'if r["team"] in mine else ""', 'if mine else ""'),
+    ("quota", "bar = bar - 1 if bar > BAR_MIN else 0", "bar = bar - 1"),
+    ("render", 'INK = "11111b"', 'INK = "11111c"'),
+    ("sq", 'with_teams and bool(model["team_names"])', "with_teams"),
     ("gpu_live", 'g["outside"].sort(key=lambda p: (-p["bytes"], p["user"], p["process"]))', "pass"),
     ("live", '"page down": rows', '"page down": rows - 1'),
     ("site", "return (0, order.index(name), []) if name in order else", "return (0, 0, []) if name in order else"),

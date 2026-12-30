@@ -99,6 +99,17 @@ def ct_term():
         f"&[\n{rows}]",
         "The colour of each role in each of the flavours.",
     )
+    teams = "".join(
+        "    [" + ", ".join("0x" + render.PALETTES[f][entry] for f in flavours) + "],\n"
+        for entry in render.TEAM_ACCENTS
+    )
+    out += const(
+        "TEAMS",
+        f"&[[u32; {len(flavours)}]]",
+        f"&[\n{teams}]",
+        "The colour of a team by its place among the cluster's, in each of the flavours.",
+    )
+    out += const("INK", "u32", "0x" + render.INK, "The text on a cell filled with a team's colour.")
     keys = "".join(
         "    (&[" + ", ".join(f"0x{b:02x}" for b in key) + f"], {text(action)}),\n"
         for key, action in live.KEYS.items()
@@ -309,6 +320,7 @@ def ct_notify():
         lambda v: f"({text(v[0])}, {str(v[1]).lower()})",
         "(&str, bool)",
     )
+    out += const("PEOPLE", "&[&str]", texts(cards.PEOPLE), "The columns whose cells are people.")
     kinds = {notices.ACTION: "Kind::Action", notices.STATE: "Kind::State", notices.EVENT: "Kind::Event"}
     out += "\nuse crate::notices::Kind;\n" + pairs(
         "KINDS", notices.KINDS.items(), "What each kind of notice is of.", kinds.__getitem__, "Kind"

@@ -131,7 +131,7 @@ class Derive(unittest.TestCase):
             people.people_accounting({"people": self.p}),
             {
                 "alice": {
-                    "accounts": {"admin": {"qos": ["low", "high_a", "urgent"]}, "team-a": {}},
+                    "accounts": {"admin": {"qos": ["low", "high", "urgent"]}, "team-a": {}},
                     "default_account": "team-a",
                 },
                 "bob": {"accounts": {"team-a": {}}},
@@ -1004,7 +1004,7 @@ class ExampleConfig(unittest.TestCase):
         users = acct.desired_users(spec, acct.desired_accounts(spec), {})
         self.assertEqual(sorted(users), ["alice", "bob", "dave"])
         self.assertEqual(users["alice"]["default_account"], "team-a")
-        self.assertEqual(users["alice"]["associations"]["admin"]["qos"], ["high_a", "low", "urgent"])
+        self.assertEqual(users["alice"]["associations"]["admin"]["qos"], ["high", "low", "urgent"])
 
     def test_a_members_limit_flows_from_the_roster(self):
         acct = in_tree.load("roles/slurm/library/slurm_accounting.py")

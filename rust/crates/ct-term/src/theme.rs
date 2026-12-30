@@ -8,6 +8,7 @@ use ct_text::text::{lstrip, rstrip};
 
 use crate::measure::width;
 use crate::palette::{Flavour, Role};
+use crate::tables::INK;
 use crate::terminfo;
 
 /// How a text is drawn.
@@ -17,6 +18,10 @@ pub enum Style {
     Plain,
     In(Role),
     Bold(Role),
+    /// A team's name in a line, by its place among the cluster's teams.
+    Team(usize),
+    /// A team's name in a cell of its own: on its colour.
+    Filled(usize),
 }
 
 impl From<Role> for Style {
@@ -213,6 +218,20 @@ impl Theme {
             ),
             Style::In(role) => foreground(self.flavour.colour(role), depth),
             Style::Bold(role) => format!("{}{BOLD}", foreground(self.flavour.colour(role), depth)),
+            Style::Team(place) => match self.flavour.team(place) {
+                Some(accent) => foreground(accent, depth),
+                None => self.prefix(Role::Sub.into()),
+            },
+            Style::Filled(place) => match self.flavour.team(place) {
+                Some(accent) => {
+                    let ink = match depth {
+                        Depth::Sixteen => "\x1b[30m".to_owned(),
+                        _ => foreground(INK, depth),
+                    };
+                    format!("{ink}{}{BOLD}", ground(accent, depth))
+                }
+                None => self.prefix(Role::Sub.into()),
+            },
         }
     }
 
@@ -404,6 +423,16 @@ fn foreground(colour: u32, depth: Depth) -> String {
         Depth::Direct => format!("\x1b[38;2;{r};{g};{b}m"),
         Depth::Indexed => format!("\x1b[38;5;{}m", indexed(r, g, b)),
         Depth::Sixteen => format!("\x1b[{}m", sixteen(r, g, b)),
+    }
+}
+
+/// The control sequence of the colour behind a text at a depth.
+fn ground(colour: u32, depth: Depth) -> String {
+    let [_, r, g, b] = colour.to_be_bytes().map(i64::from);
+    match depth {
+        Depth::Direct => format!("\x1b[48;2;{r};{g};{b}m"),
+        Depth::Indexed => format!("\x1b[48;5;{}m", indexed(r, g, b)),
+        Depth::Sixteen => format!("\x1b[{}m", sixteen(r, g, b) + 10),
     }
 }
 

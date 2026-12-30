@@ -175,7 +175,7 @@ class OrderTests(unittest.TestCase):
 
     def test_a_quota_shared_by_a_qos_says_whose_figures_it_is(self):
         with mock.patch.object(qos, "person_limits", return_value=[
-            {"where": "QoS a", "what": "x", "used": 1, "everyone": 8, "limit": 8}
+            {"where": "QoS a", "what": "x", "used": 1, "everyone": 8, "limit": 8, "team": ""}
         ]), i18n.language(i18n.EN_LANG):  # fmt: skip
             part = rules.running("kim", {}, {}, None).parts[0]
         self.assertEqual((part.mine, part.limit, part.when),

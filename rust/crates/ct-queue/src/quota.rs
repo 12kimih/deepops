@@ -1,21 +1,23 @@
-//! `QoS` as quotas: which are high, which are a team's, what they limit and what is in use. The
-//! one reading of them, for sq's columns and the `qos` command.
+//! Quotas of GPUs: which `QoS` have one, which accounts are teams, who is in which and what each
+//! holds now. The one reading of them, for `sq`, `qos`, `usage` and the messages.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_slurm::Reply;
-use ct_slurm::order::SiteOrder;
+use ct_slurm::order::{SiteOrder, qos_tier};
 use ct_slurm::read::num;
 use ct_slurm::states::JobState;
 use ct_slurm::tres::{Tres, listed};
-use ct_term::grid::Cell;
+use ct_term::grid::{Cell, Column, Grid};
 use ct_term::measure::width;
 use ct_term::palette::Role;
-use ct_term::theme::{NONE, Style, Theme, piece};
+use ct_term::theme::{NONE, Piece, Style, Theme, piece};
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
 use indexmap::IndexMap;
+
+use crate::draw::{framed, type_label};
 
 /// The column of a quota on GPUs of every type together.
 pub const ANY: &str = "any";
@@ -80,6 +82,15 @@ pub fn classes(qos: Option<&Reply>) -> IndexMap<String, Class> {
 /// GPUs by QoS and GPU column.
 pub type GpusUsed = BTreeMap<(String, String), i64>;
 
+/// The GPUs a job was given, by GPU column.
+fn gpus_held(job: &Json) -> Vec<(String, i64)> {
+    let tres = Tres::parse(job.get("tres_alloc_str").text());
+    let held = tres
+        .keys()
+        .filter_map(|key| Some((gpu_column(key)?.to_owned(), tres.count(key))));
+    held.collect()
+}
+
 /// The GPUs the jobs of each `QoS` hold now, by GPU column: the one count of a quota's use.
 pub fn gpu_used(jobs: &Reply) -> GpusUsed {
     let mut used = BTreeMap::new();
@@ -88,11 +99,10 @@ pub fn gpu_used(jobs: &Reply) -> GpusUsed {
         .iter()
         .filter(|job| JobState::of(job.get("job_state")).holds())
     {
-        let tres = Tres::parse(job.get("tres_alloc_str").text());
-        for (key, column) in tres.keys().filter_map(|key| Some((key, gpu_column(key)?))) {
+        for (column, n) in gpus_held(job) {
             *used
-                .entry((job.get("qos").text().to_owned(), column.to_owned()))
-                .or_insert(0) += tres.count(key);
+                .entry((job.get("qos").text().to_owned(), column))
+                .or_insert(0) += n;
         }
     }
     used
@@ -144,110 +154,34 @@ impl Quota {
     }
 }
 
-/// The accounts of the associations: each one's parent and the `QoS` it grants.
-struct Accounts<'a> {
-    parent: IndexMap<&'a str, &'a str>,
-    grants: IndexMap<&'a str, BTreeSet<&'a str>>,
-}
-
-impl<'a> Accounts<'a> {
-    fn of(associations: &'a Reply) -> Self {
-        let mut accounts = Accounts {
-            parent: IndexMap::new(),
-            grants: IndexMap::new(),
-        };
-        for record in associations
-            .records()
-            .iter()
-            .filter(|record| !record.get("user").truthy())
-        {
-            let account = record.get("account").text();
-            accounts
-                .parent
-                .insert(account, record.get("parent_account").text());
-            accounts.grants.insert(
-                account,
-                record.get("qos").items().iter().map(Json::text).collect(),
-            );
-        }
-        accounts
-    }
-
-    fn parent(&self, account: &str) -> &'a str {
-        self.parent.get(account).copied().unwrap_or_default()
-    }
-
-    /// The `QoS` an account grants that its parent does not.
-    fn own(&self, account: &str) -> Vec<&'a str> {
-        let above = self.grants.get(self.parent(account));
-        let granted = self.grants.get(account).into_iter().flatten();
-        granted
-            .filter(|qos| above.is_none_or(|above| !above.contains(*qos)))
-            .copied()
-            .collect()
-    }
-
-    /// Whether an account is a team or below one: a team is an account below the root that
-    /// grants a team's `QoS` its parent does not.
-    fn in_team(&self, account: &str, classes: &IndexMap<String, Class>) -> bool {
-        let mut seen = BTreeSet::new();
-        let mut account = account;
-        while !account.is_empty()
-            && !self.parent(account).is_empty()
-            && seen.insert(account.to_owned())
-        {
-            if self
-                .own(account)
-                .into_iter()
-                .any(|qos| classes.get(qos).is_some_and(|class| class.team))
-            {
-                return true;
-            }
-            account = self.parent(account);
-        }
-        false
-    }
-}
-
-/// Each person's own accounts inside a team, in the site's order. The person's, not a job's: a
-/// job under another account still shows the team the `QoS` belongs to.
-pub fn teams_of_people(
-    associations: &Reply,
-    classes: &IndexMap<String, Class>,
-    order: &SiteOrder,
-) -> BTreeMap<String, Vec<String>> {
-    let accounts = Accounts::of(associations);
-    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for record in associations.records() {
-        let (user, account) = (record.get("user").text(), record.get("account").text());
-        if !user.is_empty() && accounts.in_team(account, classes) {
-            found
-                .entry(user.to_owned())
-                .or_default()
-                .insert(account.to_owned());
-        }
-    }
-    let sorted = |accounts: BTreeSet<String>| {
-        let mut accounts: Vec<String> = accounts.into_iter().collect();
-        accounts.sort_by_key(|account| order.account(account));
-        accounts
+/// The `QoS` and GPU type a license counts, of the cluster's `QoS`: `<qos>_<GPU type>`, which the
+/// accounting file's `qos_gpus` writes. None for any other.
+fn counted<'l>(license: &'l str, tiers: &IndexMap<String, Class>) -> Option<(&'l str, &'l str)> {
+    let split = |qos: &String| {
+        let kind = license.strip_prefix(qos.as_str())?.strip_prefix('_')?;
+        (!kind.is_empty()).then_some((license.get(..qos.len())?, kind))
     };
-    found
-        .into_iter()
-        .map(|(user, accounts)| (user, sorted(accounts)))
-        .collect()
+    tiers
+        .keys()
+        .filter_map(split)
+        .max_by_key(|(qos, _)| qos.len())
 }
+
+/// What a quota is of: an account, on a `QoS`.
+type Key = (String, String);
 
 /// A team's `QoS` and what its jobs hold of it now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Team {
+pub struct Row {
     pub team: String,
     pub qos: String,
     /// Its quota of every column shown, a limit or not.
     pub quotas: Vec<(String, Quota)>,
+    /// The quota is the account's own limit, not a `QoS`'s.
+    pub by_account: bool,
 }
 
-impl Team {
+impl Row {
     pub fn to_json(&self) -> Json {
         let quota = |(column, quota): &(String, Quota)| {
             (
@@ -264,55 +198,301 @@ impl Team {
     }
 }
 
-/// The quota of each team's `QoS`, in the site's order.
-pub fn of_teams(
-    associations: &Reply,
-    classes: &IndexMap<String, Class>,
-    used: &GpusUsed,
-    order: &SiteOrder,
-) -> Vec<Team> {
-    let accounts = Accounts::of(associations);
-    let mut team_of: IndexMap<&str, &str> = IndexMap::new();
-    for account in accounts
-        .grants
-        .keys()
-        .filter(|account| !accounts.parent(account).is_empty())
-    {
-        for qos in accounts.own(account) {
-            team_of.entry(qos).or_insert(account);
+/// The teams of a cluster. A team is the account that holds a quota of GPUs, never the smaller
+/// groups below it: an account below the root whose own limit counts GPUs of a `QoS`, or that
+/// grants a `QoS` with a GPU quota of its own that its parent does not. Of accounts one under
+/// another the topmost is the team.
+#[derive(Debug, Clone, Default)]
+pub struct Teams {
+    /// In the site's order, by which each has its colour.
+    pub names: Vec<String>,
+    /// The GPU columns some quota names.
+    pub columns: Vec<String>,
+    pub rows: Vec<Row>,
+    parent: IndexMap<String, String>,
+    members: IndexMap<String, Vec<String>>,
+    top: IndexMap<String, String>,
+    own: IndexMap<String, String>,
+    limits: IndexMap<Key, IndexMap<String, i64>>,
+}
+
+impl Teams {
+    /// Without a use for jobs that were not read.
+    pub fn of(
+        associations: Option<&Reply>,
+        qos: Option<&Reply>,
+        jobs: Option<&[Json]>,
+        order: &SiteOrder,
+    ) -> Self {
+        let mut teams = Teams::default();
+        let tiers = classes(qos);
+        let Some(associations) = associations.filter(|_| !tiers.is_empty()) else {
+            return teams;
+        };
+        let mut grants: IndexMap<String, BTreeSet<&str>> = IndexMap::new();
+        let mut quotas: IndexMap<Key, IndexMap<String, i64>> = IndexMap::new();
+        for record in associations.records() {
+            let account = record.get("account").text().to_owned();
+            let user = record.get("user").text();
+            if !user.is_empty() {
+                let accounts = teams.members.entry(user.to_owned()).or_default();
+                accounts.push(account);
+                continue;
+            }
+            let parent = record.get("parent_account").text().to_owned();
+            let granted = record.get("qos").items().iter().map(Json::text).collect();
+            grants.insert(account.clone(), granted);
+            for (tres, count) in listed(record.dig(&["max", "tres", "total"])) {
+                let license = tres.strip_prefix("license/");
+                let counted = license.and_then(|license| counted(license, &tiers));
+                if let (Some((qos, kind)), Some(n), false) =
+                    (counted, count.as_int(), parent.is_empty())
+                {
+                    let of = quotas.entry((account.clone(), qos.to_owned())).or_default();
+                    of.insert(kind.to_owned(), n);
+                }
+            }
+            teams.parent.insert(account, parent);
         }
-    }
-    let teams = || classes.iter().filter(|(_, class)| class.team);
-    let mut columns: Vec<&String> = teams().flat_map(|(_, class)| class.limits.keys()).collect();
-    columns.sort_by_cached_key(|column| order.gpu_type(column));
-    columns.dedup();
-    let quota = |qos: &str, class: &Class, column: &String| {
-        let used = used
-            .get(&(qos.to_owned(), column.clone()))
-            .copied()
-            .unwrap_or(0);
-        (
-            column.clone(),
-            Quota {
-                used: Some(used),
-                limit: class.limits.get(column).copied(),
-            },
-        )
-    };
-    let mut rows: Vec<Team> = teams()
-        .filter_map(|(qos, class)| {
-            let team = team_of.get(qos.as_str())?;
-            let quotas = columns
+        for (account, parent) in teams.parent.iter().filter(|(_, parent)| !parent.is_empty()) {
+            let above = grants.get(parent);
+            for qos in grants.get(account).into_iter().flatten() {
+                let new = above.is_none_or(|above| !above.contains(qos));
+                if new && tiers.get(*qos).is_some_and(|class| class.team) {
+                    let holder = teams.own.entry((*qos).to_owned());
+                    holder.or_insert_with(|| account.clone());
+                }
+            }
+        }
+        let holders: BTreeSet<&String> = quotas
+            .keys()
+            .map(|(account, _)| account)
+            .chain(teams.own.values())
+            .collect();
+        let top = teams.parent.keys().filter_map(|account| {
+            let line = teams.line(account);
+            let top = line.into_iter().rfind(|above| holders.contains(above))?;
+            Some((account.clone(), top.clone()))
+        });
+        teams.top = top.collect();
+        let names: BTreeSet<&String> = teams.top.values().collect();
+        teams.names = names.into_iter().cloned().collect();
+        teams.names.sort_by_cached_key(|name| order.account(name));
+
+        // An account's own limit goes over that of a QoS of its own, of the same tier.
+        let by_account: BTreeSet<Key> = quotas.keys().cloned().collect();
+        for (qos, account) in &teams.own {
+            let tier = (account.clone(), qos_tier(qos).to_owned());
+            if let Some(class) = tiers.get(qos).filter(|_| !by_account.contains(&tier)) {
+                let limits = quotas.entry((account.clone(), qos.clone()));
+                limits.or_insert_with(|| class.limits.clone());
+            }
+        }
+        teams.limits = quotas;
+        teams
+            .limits
+            .sort_by_cached_key(|(account, qos), _| (order.qos(qos), order.account(account)));
+        let columns: BTreeSet<&String> = teams.limits.values().flat_map(IndexMap::keys).collect();
+        teams.columns = columns.into_iter().cloned().collect();
+        teams
+            .columns
+            .sort_by_cached_key(|column| order.gpu_type(column));
+        let used = jobs.map(|jobs| teams.held(jobs));
+        let row = |(key, limits): (&Key, &IndexMap<String, i64>)| Row {
+            team: key.0.clone(),
+            qos: key.1.clone(),
+            quotas: teams
+                .columns
                 .iter()
-                .map(|column| quota(qos, class, column))
+                .map(|column| {
+                    let held = |used: &BTreeMap<(Key, String), i64>| {
+                        used.get(&(key.clone(), column.clone()))
+                            .copied()
+                            .unwrap_or(0)
+                    };
+                    let quota = Quota {
+                        used: used.as_ref().map(held),
+                        limit: limits.get(column).copied(),
+                    };
+                    (column.clone(), quota)
+                })
+                .collect(),
+            by_account: by_account.contains(key),
+        };
+        teams.rows = teams.limits.iter().map(row).collect();
+        teams
+    }
+
+    /// The GPUs these jobs hold now of each quota, by GPU column.
+    pub fn held<'j>(
+        &self,
+        jobs: impl IntoIterator<Item = &'j Json>,
+    ) -> BTreeMap<(Key, String), i64> {
+        let mut out = BTreeMap::new();
+        for job in jobs {
+            if !JobState::of(job.get("job_state")).holds() {
+                continue;
+            }
+            let qos = job.get("qos").text();
+            let mut of: BTreeSet<Key> = self
+                .line(job.get("account").text())
+                .into_iter()
+                .map(|account| (account.clone(), qos.to_owned()))
                 .collect();
-            Some(Team {
-                team: (*team).to_owned(),
-                qos: qos.clone(),
-                quotas,
-            })
-        })
-        .collect();
-    rows.sort_by_cached_key(|row| (order.qos(&row.qos), order.account(&row.team)));
-    rows
+            // A QoS of a team's own counts for it whatever the job's account.
+            if let Some(team) = self.own.get(qos) {
+                of.insert((team.clone(), qos.to_owned()));
+                of.insert((team.clone(), qos_tier(qos).to_owned()));
+            }
+            of.retain(|key| self.limits.contains_key(key));
+            if of.is_empty() {
+                continue;
+            }
+            for (column, n) in gpus_held(job) {
+                for key in &of {
+                    *out.entry((key.clone(), column.clone())).or_insert(0) += n;
+                }
+            }
+        }
+        out
+    }
+
+    /// An account and those above it, the root aside, from it up.
+    fn line(&self, account: &str) -> Vec<&String> {
+        let mut out: Vec<&String> = Vec::new();
+        let mut next = self.parent.get_key_value(account);
+        while let Some((account, parent)) = next {
+            if parent.is_empty() || out.contains(&account) {
+                break;
+            }
+            out.push(account);
+            next = self.parent.get_key_value(parent);
+        }
+        out
+    }
+
+    /// The team a job of an account is of, "" for none.
+    pub fn of_account(&self, account: &str) -> &str {
+        self.top.get(account).map_or("", String::as_str)
+    }
+
+    /// The teams a person is in, in the site's order. The person's, not a job's: one who also
+    /// submits under an administrators' account still has a team.
+    pub fn of_person(&self, user: &str) -> Vec<String> {
+        let accounts = self.members.get(user).into_iter().flatten();
+        let own: BTreeSet<&String> = accounts
+            .filter_map(|account| self.top.get(account))
+            .collect();
+        self.names
+            .iter()
+            .filter(|name| own.contains(name))
+            .cloned()
+            .collect()
+    }
+
+    /// Everybody of a team, in the order of their names, with their teams.
+    pub fn people(&self) -> Vec<(&str, Vec<String>)> {
+        let mut people: Vec<_> = self
+            .members
+            .keys()
+            .map(|user| (user.as_str(), self.of_person(user)))
+            .filter(|(_, teams)| !teams.is_empty())
+            .collect();
+        people.sort_unstable();
+        people
+    }
+}
+
+/// A team's name in a cell of its own: filled with its colour.
+fn badge(theme: &Theme, names: &[String], name: &str) -> Piece {
+    match names.iter().position(|known| known == name) {
+        Some(place) if theme.depth.is_some() => (format!(" {name} "), Style::Filled(place)),
+        _ => piece(name, Role::Text),
+    }
+}
+
+/// The teams a person is in as a cell.
+pub(crate) fn badges(theme: &Theme, names: &[String], own: &[String]) -> Cell {
+    let mut cell = Vec::new();
+    for name in own {
+        if !cell.is_empty() {
+            let between = if theme.depth.is_some() { " " } else { "," };
+            cell.push((between.to_owned(), Style::Plain));
+        }
+        cell.push(badge(theme, names, name));
+    }
+    if cell.is_empty() {
+        cell.push(piece(NONE, Role::Faint));
+    }
+    cell
+}
+
+const TOTAL: Style = Style::Bold(Role::Sub);
+const BAR: usize = 10;
+const BAR_LEAST: usize = 3;
+
+/// Per team, its quota of each GPU type and how much of it its jobs hold now, then the totals;
+/// the reader's own teams marked. None where no team has one.
+pub fn show(
+    theme: &Theme,
+    names: &[String],
+    rows: &[&Row],
+    columns: &[String],
+    mine: &[String],
+) -> Option<String> {
+    rows.first()?;
+    let of_column = |place: usize| {
+        let quotas = rows.iter().filter_map(move |row| row.quotas.get(place));
+        quotas.map(|(_, quota)| *quota)
+    };
+    let total = |place: usize| {
+        let limits: Vec<i64> = of_column(place).filter_map(|quota| quota.limit).collect();
+        Quota {
+            used: of_column(place).map(|quota| quota.used).sum(),
+            limit: (!limits.is_empty()).then(|| limits.iter().sum()),
+        }
+    };
+    let totals: Vec<Quota> = (0..columns.len()).map(total).collect();
+    let widest = |(place, total): (usize, &Quota)| {
+        let figures = of_column(place)
+            .chain([*total])
+            .map(|quota| width(&quota.figure()));
+        figures.max().unwrap_or(0)
+    };
+    let figures: Vec<usize> = totals.iter().enumerate().map(widest).collect();
+    let table = |bar: usize| {
+        let heads = columns
+            .iter()
+            .map(|column| Column::left(type_label(if *column == ANY { "" } else { column })));
+        let heads = ["TEAM", "QOS"].map(Column::left).into_iter().chain(heads);
+        let mut grid = Grid::new(theme, heads.collect());
+        for row in rows {
+            let quotas = row.quotas.iter().zip(&figures);
+            let quotas = quotas.map(|((_, quota), &figure)| quota.cell(theme, bar, figure));
+            let head = [
+                vec![badge(theme, names, &row.team)],
+                vec![piece(&row.qos, Role::Sub)],
+            ];
+            grid.framed_row(
+                head.into_iter().chain(quotas).collect(),
+                framed(theme, mine.contains(&row.team)),
+            );
+        }
+        grid.rule();
+        let quotas = totals.iter().zip(&figures);
+        let quotas = quotas.map(|(quota, &figure)| quota.cell(theme, bar, figure));
+        let head = [
+            vec![("total".to_owned(), TOTAL)],
+            vec![(String::new(), TOTAL)],
+        ];
+        grid.row(head.into_iter().chain(quotas).collect());
+        grid
+    };
+    let mut bar = BAR;
+    let mut grid = table(bar);
+    while grid.total() > theme.cols && bar >= BAR_LEAST {
+        bar = if bar > BAR_LEAST { bar - 1 } else { 0 };
+        grid = table(bar);
+    }
+    Some(grid.render("Teams", &[piece("GPU quota in use", Role::Sub)]) + "\n")
 }
