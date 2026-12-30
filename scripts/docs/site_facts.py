@@ -887,8 +887,8 @@ def cluster(config):
     template while it has one (config/files/slurm/slurm.conf), else from the settings
     roles/slurm renders (slurm_cluster): the inventory's slurm-node hosts, each with its
     own settings (host_settings) over the cluster's, and slurm_partitions. Nothing is measured
-    here, so a node shows the CPUs and memory its settings declare. The partitions are in the
-    site's order (in_pool_order)."""
+    here, so a node shows the CPUs and memory its settings declare. The partitions are those
+    that take jobs (_closed_partitions), in the site's order (in_pool_order)."""
     if not config:
         return {"nodes": [], "partitions": [], "gpu_order": []}
     site = Path(config) / "files/slurm/slurm.conf"
@@ -902,6 +902,8 @@ def cluster(config):
             hosts, nodes, group.get("slurm_partitions") or [], partition_layer(group),
             bool(group.get("slurm_manage_gpus", True)),
         )  # fmt: skip
+    closed = _closed_partitions(config)
+    found["partitions"] = [p for p in found["partitions"] if p["name"] not in closed]
     return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order)
 
 
@@ -1025,9 +1027,8 @@ def partition_values(config, path, key):
             {**base, **{str(k).lower(): v for k, v in p.items()}} for p in s.get("slurm_partitions") or []
         ]
         return [_resolve(p.get(key.lower()), s) for p in parts]
-    text = path.read_text()
-    values = _slurm_conf.slurm_partition_values(text, key)
-    return [values.get(n) for n in _partition_names(text)]
+    values = _slurm_conf.slurm_partition_values(path.read_text(), key)
+    return [values.get(n) for n in _partition_names(config, path)]
 
 
 def partition_times(config, path):
@@ -1051,8 +1052,8 @@ GPU_TYPE = re.compile(r"(?:^|,)gpu:([^:,(]+):\d+")
 
 
 def partitions(config):
-    """The partitions people see, in the site's order (cluster()), Hidden ones left out: name,
-    whether it is the default, MaxTime in seconds (None: UNLIMITED, or none set), its
+    """The partitions people see, in the site's order (cluster()), Hidden and closed ones left
+    out: name, whether it is the default, MaxTime in seconds (None: UNLIMITED, or none set), its
     PriorityTier (Slurm's 1 where unset), its node count, the most GPUs one of its nodes
     has, and whether its jobs may be preempted where partitions preempt by tier
     (PreemptType=preempt/partition_prio): a partition of a higher tier, hidden or not,
@@ -1062,10 +1063,7 @@ def partitions(config):
     if not config:
         return []
     path = _slurm_conf_path(config)
-    if path == ROLE_SLURM_CONF:
-        names = [str(n) for n in partition_values(config, path, "PartitionName")]
-    else:
-        names = _partition_names(path.read_text())
+    names, closed = _partition_names(config, path), _closed_partitions(config)
     found = {key: partition_values(config, path, key) for key in PARTITION_KEYS}
     conf = _conf_values(config, path)
     by_tier = "partition_prio" in str(conf.get("preempttype") or "")
@@ -1135,14 +1133,25 @@ def partitions(config):
             ),
         }
         for p in sorted(every, key=lambda p: shown.get(p["name"], len(shown)))
-        if not p["hidden"]
+        if not p["hidden"] and p["name"] not in closed
     ]
 
 
-def _partition_names(text):
-    """The partitions slurm.conf text TEXT defines, DEFAULT left out."""
-    return [name for (part, name) in _slurm_conf.slurm_conf_parse(text, "slurm.conf")["records"]
+def _partition_names(config, path):
+    """The partitions the slurm.conf at PATH defines, DEFAULT left out."""
+    if path == ROLE_SLURM_CONF:
+        return [str(n) for n in partition_values(config, path, "PartitionName")]
+    return [name for (part, name) in _slurm_conf.slurm_conf_parse(path.read_text(), "slurm.conf")["records"]
             if part == "partition" and name.upper() != "DEFAULT"]  # fmt: skip
+
+
+def _closed_partitions(config):
+    """The partitions whose State takes no new job: one that only keeps its last jobs."""
+    path = _slurm_conf_path(config)
+    states = partition_values(config, path, "State")
+    return {
+        n for n, state in zip(_partition_names(config, path), states) if str(state or "UP").upper() != "UP"
+    }
 
 
 def slurm_conf_settings(config):

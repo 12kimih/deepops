@@ -254,7 +254,7 @@ class Slurm(unittest.TestCase):
     def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
-        too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
+        too, unless its PreemptMode is OFF; a hidden or closed partition is never listed. They stand
         in the commands' order: the one without GPUs first, one that spans another's nodes and
         more last."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,7 +269,10 @@ class Slurm(unittest.TestCase):
                 "PartitionName=calm Nodes=n2 PriorityTier=0 PreemptMode=OFF\n"
                 "PartitionName=cpu Nodes=n3\n"
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
+                "PartitionName=old Nodes=n1 State=DRAIN\n"
             )
+            self.assertEqual([p["name"] for p in sf.cluster(config)["partitions"]][-1], "low")
+            self.assertNotIn("old", [p["name"] for p in sf.cluster(config)["partitions"]], "takes no job")
             got = {p["name"]: p for p in sf.partitions(config)}
             self.assertEqual(list(got), ["cpu", "top", "calm", "low"])
             self.assertEqual(
