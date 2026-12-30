@@ -12,7 +12,8 @@ renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
    change to one a GPU type, and OLD_DEBS come back. No running job may change, and each must end
    well and start its steps throughout.
 2. Nodes filled at random, then one more job: with room somewhere it may preempt nobody and must
-   go to the node of the lowest Weight with the fewest free GPUs; without, it must preempt.
+   go to the node of the lowest Weight with the fewest free GPUs; without, it must preempt, and
+   no more jobs than it needs.
 
 Prints a line for each finding, exits 1 on any that is not as it must be. The host needs Docker;
 the image is the role's own build image (slurm_build_images) with the packages installed.
@@ -303,12 +304,12 @@ def placed(say, seconds, seed=1):
     """One more job on nodes filled at random, again and again for SECONDS."""
     draw, end = random.Random(seed), time.monotonic() + seconds
     weight = {n: int(x) for n, x in (y.split() for y in on("ctl", "sinfo -h -N -o '%N %w'").split("\n") if y)}
-    room = needless = elsewhere = none = waits = 0
+    room = needless = elsewhere = none = waits = over = 0
     while time.monotonic() < end:
         clear()
         of, wanted = draw.choice("ab"), 0
         for node, (_, gpus, kind, _) in SHAPES.items():
-            left = max(gpus - draw.choice((0, 0, 0, 1, 2, 4)), 0) if kind == of else 0
+            left = max(gpus - draw.choice((0, 0, 0, 0, 1, 2, 4)), 0) if kind == of else 0
             while left:
                 size = max(k for k in (1, 2, 4) if k <= min(left, draw.choice((1, 2, 4))))
                 submit(draw.choice(("low", "low", "high")), f"--gres=gpu:{of}:{size} -w {node}")
@@ -317,9 +318,9 @@ def placed(say, seconds, seed=1):
         while time.monotonic() < until and len(running()) < wanted:
             time.sleep(0.2)
         free = {n: gpus for n, (_, gpus, kind, _) in SHAPES.items() if kind == of}
-        for job in jobs():
-            if job[2] == "RUNNING":
-                free[job[4]] -= int(job[6].rpartition(":")[2])
+        held = {j[0]: int(j[6].rpartition(":")[2]) for j in jobs() if j[2] == "RUNNING"}
+        for job, (_, _, _, node, _) in running().items():
+            free[node] -= held[job]
         low = {j[0] for j in jobs() if j[1:3] == ["low", "RUNNING"]}
         size = draw.choice((1, 2, 4))
         one = submit("high", f"--gres=gpu:{of}:{size}")
@@ -335,9 +336,13 @@ def placed(say, seconds, seed=1):
             elsewhere += fits.get(node) != min(fits.values())
         elif low:
             none, waits = none + 1, waits + (not node)
+            gone = [held[j] for j in low - set(now)]
+            spare = free.get(node, 0) + sum(gone) - size  # more than one of them held: it need not have gone
+            over += bool(gone) and spare >= min(gone)
     clear()
     say(room and not needless, f"{room} jobs with room somewhere: {needless} preempted another")
     say(room and not elsewhere, f"{room} jobs with room somewhere: {elsewhere} not on the fullest node")
+    say(not over, f"{none} jobs without room: {over} preempted more than they needed")
     say(not waits, f"{none} jobs without room: {waits} left waiting beside jobs they may preempt")
 
 
