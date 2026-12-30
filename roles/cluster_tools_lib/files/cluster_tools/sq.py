@@ -167,8 +167,8 @@ COMMAND = Command(
         "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.\n"
         "One whose nodes all stand in smaller pools shows its totals alone; -p with its name lists them.",
         "A CPU is what Slurm counts as one: a hardware thread where a core has several. A pending\n"
-        "job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or the\n"
-        "partition's DefCpuPerGPU). FREE counts the GPUs a new job can still get, and the CPUs\n"
+        "job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or\n"
+        "DefCpuPerGPU), as 20-32 where its nodes give a GPU unlike numbers. FREE counts the GPUs a new job can still get, and the CPUs\n"
         "a new job without GPUs can: never the cores a GPU node keeps for GPU jobs\n"
         "(RestrictedCoresPerGPU).",
         _keys,
@@ -321,10 +321,11 @@ def _gres_label(tres, gres):
     return f"{gres}:{','.join(kinds)}:{total}" if kinds else f"{gres}:{total}"
 
 
-def _read_jobs(data, gres, now, threads=None, config=None):
+def _read_jobs(data, gres, now, threads=None, config=None, nodes=()):
     """The jobs of DATA. A pending job's CPUs are what it will hold (slurm.expected_cpus),
     its partitions' nodes having THREADS ({partition: threads a core}) and jobs taking
-    what CONFIG says."""
+    what CONFIG says; where they depend on which of NODES, that reply's records, it starts on,
+    the least, and cpus_most the most (slurm.waiting_cpus)."""
     threads = threads or {}
     jobs = []
     for j in data["jobs"]:
@@ -333,9 +334,10 @@ def _read_jobs(data, gres, now, threads=None, config=None):
         req = slurm.tres_str(j["tres_req_str"])
         start = slurm.num(j["start_time"])
         parts = _parts(j["partition"])
-        cpus = slurm.num(j["cpus"]) or 0
+        cpus = most = slurm.num(j["cpus"]) or 0
         if not holds:
-            cpus = slurm.expected_cpus(j, max((threads.get(p, 1) for p in parts), default=1), config)
+            cpus = most = slurm.expected_cpus(j, max((threads.get(p, 1) for p in parts), default=1), config)
+            cpus, most = slurm.waiting_cpus(j, nodes) or (cpus, most)
         jobs.append({
             "id": j["job_id"], "label": slurm.job_label(j), "array": slurm.num(j["array_job_id"]) or "",
             "name": j["name"] or "", "user": j["user_name"], "account": j["account"] or "",
@@ -344,7 +346,7 @@ def _read_jobs(data, gres, now, threads=None, config=None):
             "partition": ",".join(_parts(j["partition"])), "partitions": _parts(j["partition"]),
             "qos": j["qos"] or "", "state": vocab.job_code(j["job_state"]), "active": vocab.job_active(j["job_state"]),
             "holds": holds, "nodes": j["nodes"] or "", "hosts": slurm.hostnames(j["nodes"] or ""),
-            "node_count": slurm.num(j["node_count"]) or 0, "cpus": cpus,
+            "node_count": slurm.num(j["node_count"]) or 0, "cpus": cpus, "cpus_most": most,
             "gres": _gres_label(alloc if holds else req, gres), "node_cpus": slurm.job_node_cpus(j) if holds else {},
             "elapsed": max(0, now - start) if holds and start else 0,
             # When Slurm expects a waiting job to start (the backfill scheduler's plan), 0
@@ -567,7 +569,7 @@ def build(
     for n in nodes:
         for p in n["partitions"]:
             threads[p] = max(threads.get(p, 1), n["threads"])
-    jobs = _read_jobs(jobs_data, key, now, threads, config)
+    jobs = _read_jobs(jobs_data, key, now, threads, config, nodes_data["nodes"])
     # What the jobs without GPUs hold on each node: on a GPU node they have its cores
     # outside those kept for GPU jobs (cpu_room) and no more.
     for j in jobs:
@@ -932,7 +934,8 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
         )
         cells = [
             j["label"], j["name"], j["user"], f"{ascii_mark if t.ascii else mark} {j['state']}",
-            j["partition"] or dot, j["qos"] or dot, str(j["node_count"]), str(j["cpus"]), j["gres"] or dot, where,
+            j["partition"] or dot, j["qos"] or dot, str(j["node_count"]),
+            str(j["cpus"]) if j["cpus"] == j["cpus_most"] else f"{j['cpus']}-{j['cpus_most']}", j["gres"] or dot, where,
             (dates.minute(j["expected_start"]) if j["expected_start"] else dot) if start
             else (render.duration(j["elapsed"]) if j["holds"] and j["elapsed"] else dot),
             limit, str(j["priority"]),

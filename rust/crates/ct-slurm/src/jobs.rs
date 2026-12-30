@@ -246,6 +246,44 @@ pub fn expected_cpus(job: &Json, threads: i64, select: Select) -> i64 {
     cpus.max(gpus.saturating_mul(each))
 }
 
+/// The least and the most CPUs a pending job will hold, whose CPUs come with its GPUs, where its
+/// nodes say their own for a GPU (`node_conf::own_sizes`): Slurm notes its partition's number on it
+/// as it is submitted, and gives it the node's as it starts. Of the nodes of its partitions with as
+/// many GPUs of its type as it asks on one. None where no node says one, and for a job whose number
+/// is none of theirs, its owner's own.
+pub fn waiting_cpus(job: &Json, nodes: &[Json]) -> Option<(i64, i64)> {
+    let said = |node: &Json| node.get("def_cpu_per_gpu").as_int().filter(|&own| own != 0);
+    let named: Vec<&str> = job.get("partition").text().split(',').collect();
+    let own: Vec<(&Json, i64)> = nodes
+        .iter()
+        .filter(|node| {
+            let mut partitions = node.get("partitions").items().iter();
+            partitions.any(|partition| named.contains(&partition.text()))
+        })
+        .filter_map(|node| Some((node, said(node)?)))
+        .collect();
+    let noted = cpus_per_gpu(job);
+    if !own.iter().any(|&(_, each)| each == noted) {
+        return None;
+    }
+    let tres = Tres::parse(job.get("tres_req_str").text());
+    let (gpus, kinds) = (tres.count("gres/gpu"), tres.typed("gpu"));
+    let on = num(job.get("node_count")).unwrap_or(1).max(1);
+    let on_one = gpus.saturating_add(on - 1).div_euclid(on);
+    let holds = |node: &Json| {
+        let here = node_gpus(node.get("gres").text());
+        let fit = here
+            .iter()
+            .filter(|(kind, _)| kinds.is_empty() || kinds.contains_key(*kind));
+        fit.map(|(_, &count)| count).fold(0, i64::saturating_add) >= on_one
+    };
+    let fit = own.iter().filter(|(node, _)| holds(node));
+    let each: Vec<i64> = fit.map(|&(_, each)| each).collect();
+    let least = each.iter().min().copied().unwrap_or(noted);
+    let most = each.iter().max().copied().unwrap_or(noted);
+    Some((gpus.saturating_mul(least), gpus.saturating_mul(most)))
+}
+
 /// The CPUs and the memory in MiB a pending job will hold when it starts, on nodes of so many
 /// threads a core. One whose CPUs come with its GPUs (`cpus_per_tres`) is counted at one CPU
 /// until it starts, and again after each preemption, though every start gives it the whole;

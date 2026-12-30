@@ -300,6 +300,10 @@ slurm_db_archive_dir: /var/spool/slurmdbd-archive
 # reports, of this cluster and of another site that reads its share). An entry may go
 # once no window reaches back to the rename (prometheus_retention_time).
 slurm_gpu_types_renamed: {}
+# The partitions the site renamed or merged into another ({old: new}). Slurm keeps an old
+# one, closed (State: DRAIN), until its last job ends, and its name in the accounting for
+# good; every command and report reads it as the new (cluster_tools.slurm own_partition).
+slurm_partitions_renamed: {}
 
 # slurm-upgrade.yml: whether a compute node is drained before its slurmd changes. Not
 # between this role's own packages, whose change its running jobs live through; a build of

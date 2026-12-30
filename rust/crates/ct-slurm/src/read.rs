@@ -5,7 +5,7 @@
 //! field fails the read with that field's name, never with figures quietly read as zero.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
@@ -388,13 +388,43 @@ impl<'s> Once<'s> {
     }
 }
 
-/// The partition people know of a partition or of its twin; of several, each once.
+/// The names partitions had before, each with the one it has now: the site's own
+/// (`slurm_partitions_renamed`, the facts' `partitions_renamed`).
+#[derive(Debug, Clone, Default)]
+pub struct Renamed(HashMap<String, String>);
+
+impl Renamed {
+    pub fn of(said: &Json) -> Self {
+        let Json::Map(said) = said else {
+            return Renamed::default();
+        };
+        let names = said.iter();
+        Renamed(
+            names
+                .map(|(old, new)| (old.to_owned(), new.text().to_owned()))
+                .collect(),
+        )
+    }
+
+    fn load() -> Self {
+        Renamed::of(Site::load().get("partitions_renamed"))
+    }
+
+    fn now<'n>(&'n self, name: &'n str) -> &'n str {
+        self.0.get(name).map_or(name, String::as_str)
+    }
+}
+
+/// The partition people know of a partition or of its twin, by the name it has now; of several,
+/// each once.
 ///
 /// A GPU partition CPU-only jobs may use too has twins over the same nodes for those jobs alone,
 /// one for its nodes whose GPUs' jobs leave the same CPUs, which is its `MaxCPUsPerNode`. Slurm
 /// needs them all; people know one.
-pub fn own_partition(names: &str) -> String {
-    let own = names.split(',').map(|name| twin_of(name).unwrap_or(name));
+pub fn own_partition(names: &str, renamed: &Renamed) -> String {
+    let own = names
+        .split(',')
+        .map(|name| renamed.now(twin_of(name).unwrap_or(name)));
     own.collect::<IndexSet<_>>()
         .into_iter()
         .collect::<Vec<_>>()
@@ -430,8 +460,9 @@ fn cpu_jobs_of(twin: &Json) -> Json {
 
 /// Puts each twin's records under its partition's name: a job's partitions and a node's. Of the
 /// partitions the twins themselves are left out, each kept in its partition's maximums as one of
-/// `cpu_jobs`.
-fn one_pool(kind: Kind, records: &mut Vec<Json>) {
+/// `cpu_jobs`. So with a partition the site renamed or merged into another, which Slurm keeps,
+/// closed, until its last job ends and its accounting for good: its records are the other's.
+fn one_pool(kind: Kind, records: &mut Vec<Json>, renamed: &Renamed) {
     match kind {
         Kind::Partitions => {
             let named = |name: &str| {
@@ -460,17 +491,23 @@ fn one_pool(kind: Kind, records: &mut Vec<Json>) {
                     put(maximums, "cpu_jobs", Json::List(limits));
                 }
             }
+            let names: HashSet<String> = records
+                .iter()
+                .map(|partition| partition.get("name").text().to_owned())
+                .collect();
             let mut place = 0..;
-            records.retain(|_| {
-                let place = place.next();
-                !twins.iter().any(|&(twin, _)| Some(twin) == place)
+            records.retain(|partition| {
+                let (place, name) = (place.next(), partition.get("name").text());
+                let now = renamed.now(name);
+                let gone = now != name && names.contains(now);
+                !gone && !twins.iter().any(|&(twin, _)| Some(twin) == place)
             });
         }
         Kind::Nodes => {
             for node in records {
                 let partitions = node.get("partitions").items().iter();
                 let own: IndexSet<String> = partitions
-                    .map(|partition| own_partition(partition.text()))
+                    .map(|partition| own_partition(partition.text(), renamed))
                     .collect();
                 let own = own.into_iter().map(Json::from).collect();
                 put(node, "partitions", Json::List(own));
@@ -478,7 +515,7 @@ fn one_pool(kind: Kind, records: &mut Vec<Json>) {
         }
         Kind::Jobs | Kind::JobsDetail | Kind::Accounting | Kind::Usage => {
             for job in records {
-                let own = own_partition(job.get("partition").text());
+                let own = own_partition(job.get("partition").text(), renamed);
                 put(job, "partition", own.into());
             }
         }
@@ -551,7 +588,7 @@ pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
     if let Json::Map(map) = &mut reply.data
         && let Some(Json::List(records)) = map.get_mut(query.list)
     {
-        one_pool(kind, records);
+        one_pool(kind, records, &Renamed::load());
     }
     Ok(reply)
 }
@@ -642,8 +679,11 @@ mod tests {
 
     #[test]
     fn a_twin_stands_under_its_partitions_name() {
-        assert_eq!(own_partition("a,a.cpu,b.cpu2,a.cpu12,a.cpux"), "a,b,a.cpux");
-        assert_eq!(own_partition(""), "");
+        let own = |names| own_partition(names, &Renamed::default());
+        assert_eq!(own("a,a.cpu,b.cpu2,a.cpu12,a.cpux"), "a,b,a.cpux");
+        assert_eq!(own(""), "");
+        let renamed = Renamed::of(&json::object([("b", "a".into())]));
+        assert_eq!(own_partition("b,a.cpu,b.cpu,c", &renamed), "a,c");
     }
 
     #[test]

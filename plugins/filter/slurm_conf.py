@@ -1099,6 +1099,18 @@ def slurm_partitions_joined(partitions, twins):
     return [*out, *(twin for own in twins.values() for twin in own)]
 
 
+def slurm_partitions_renamed(renamed, partitions):
+    """RENAMED (slurm_partitions_renamed), {old name: new}, each new one of PARTITIONS
+    (slurm_partitions) and none itself an old one: the readers look a name up once."""
+    names = set(slurm_partition_names(partitions))
+    for old, new in (renamed or {}).items():
+        if new in renamed or new not in names:
+            raise Error(
+                f"slurm_partitions_renamed: {old} is to read as {new}, which is no partition of today's"
+            )
+    return dict(renamed or {})
+
+
 def slurm_partition_weights(records, partitions, layers=()):
     """{partition: the least Weight of its nodes} (slurm.conf(5): 1 where unset): the order in
     which a job offered to several of PARTITIONS tries them, so that one number a node says
@@ -2288,6 +2300,7 @@ class FilterModule:
             "slurm_whole_cores": slurm_whole_cores,
             "slurm_partition_cores": slurm_partition_cores,
             "slurm_cpu_partitions": slurm_cpu_partitions,
+            "slurm_partitions_renamed": slurm_partitions_renamed,
             "slurm_partition_weights": slurm_partition_weights,
             "slurm_partitions_joined": slurm_partitions_joined,
             "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,

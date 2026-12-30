@@ -30,6 +30,9 @@
 # The GPU types the site renamed, {old: new}: the hours recorded under an old name count
 # as the new in every usage report (an entry may go once no report reaches back to it).
 #slurm_gpu_types_renamed: {}
+# The partitions the site renamed or merged into another, {old: new}: every command and report
+# shows an old one's jobs under the new, and an old one still closing is not listed.
+#slurm_partitions_renamed: {}
 
 # Slurm is installed from SchedMD's own packages (.deb on Ubuntu, .rpm on Rocky Linux),
 # built on slurm-master[0] and published to a signed repository on shared storage that

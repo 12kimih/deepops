@@ -308,6 +308,48 @@ class TieredClusterTests(unittest.TestCase):
         self.assertEqual((cpus[4], cpus[5], cpus[6]), (2, 2 * 3 * 2, 2 * 2))
         self.assertEqual(cpus[3], 12)
 
+    def test_a_pending_job_shows_the_range_its_nodes_give_a_gpu(self):
+        """Slurm notes the partition's number at submission and gives the node's at the start; a
+        node with too few GPUs, or of another type, says nothing, nor does a job's own number."""
+        nodes = [
+            _node("g1", ["gpu"], 64, gpus=8),
+            _node("g2", ["gpu"], 128, gpus=4),
+            _node("g3", ["other"], 64, gpus=8),
+        ]
+        for node, own in zip(nodes, (20, 32, 4)):
+            node["def_cpu_per_gpu"] = own
+        kind = next(iter(sq_tool.slurm.node_gpus(nodes[0]["gres"])))
+
+        def cell(gpus, each="gres/gpu:20", of=kind):
+            job = _job(7, "gpu", "PENDING", 1, f"cpu=1,gres/gpu={gpus},gres/gpu:{of}={gpus}")
+            job["cpus_per_tres"] = each
+            return sq_tool.slurm.waiting_cpus(job, nodes)
+
+        self.assertEqual(cell(1), (20, 32))
+        self.assertEqual(cell(4), (80, 128))
+        self.assertEqual(cell(8), (160, 160))
+        self.assertEqual(cell(1, each="gres/gpu:7"), None)
+        self.assertEqual(cell(2, of="none-has-it"), (40, 40))
+        for node in nodes:
+            del node["def_cpu_per_gpu"]
+        self.assertEqual(cell(1), None)
+
+    def test_a_renamed_partition_is_read_as_the_new(self):
+        """One closed until its last job ends is no pool of its own, and its jobs and nodes, those
+        of its twin too, are the new one's."""
+        slurm, facts = (
+            sq_tool.slurm,
+            {"partitions_renamed": {"gpu-1": "gpu", "gpu-2": "gpu", "gone": "never"}},
+        )
+        blank = dict.fromkeys(slurm.FIELDS["partitions"], {})
+        names = ("gpu", "gpu-1", "gpu-1.cpu", "gone", "cpu")
+        parts = {"partitions": [{**blank, "name": n, "partition": {"state": ["UP"]}} for n in names]}
+        with mock.patch.object(slurm.site, "info", lambda path=None: facts):
+            read = slurm.parse("partitions", json.dumps(parts))["partitions"]
+            self.assertEqual([p["name"] for p in read], ["gpu", "gone", "cpu"])
+            self.assertEqual(slurm.own_partition("gpu-2,gpu-1.cpu,cpu,gpu"), "gpu,cpu")
+        self.assertEqual(slurm.own_partition("gpu-2", {}), "gpu-2")
+
     def test_the_gres_cell_is_the_untyped_total_with_its_type(self):
         m = self.build(self.jobs())
         gres = {j["id"]: j["gres"] for j in m["jobs"]}

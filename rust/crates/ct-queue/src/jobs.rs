@@ -278,7 +278,11 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
         or_none(&job.partition()),
         or_none(&job.qos),
         job.node_count.to_string(),
-        job.cpus.to_string(),
+        if job.cpus == job.cpus_most {
+            job.cpus.to_string()
+        } else {
+            format!("{}-{}", job.cpus, job.cpus_most)
+        },
         or_none(&job.gres),
         place,
         when,

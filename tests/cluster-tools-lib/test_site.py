@@ -105,6 +105,7 @@ class SiteTests(unittest.TestCase):
                 "pool_order",
                 "gpu_order",
                 "pools",
+                "partitions_renamed",
                 "job_order",
                 "service_uids",
             },

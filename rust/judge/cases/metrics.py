@@ -536,7 +536,7 @@ BREAKS = [
     ("slurm", "DefMemPerGPU|DefMemPerNode)=", "DefMemPerGPU)="),
     ("slurm", "return {**{k: v for k, v in out.items() if v}, **own}", "return {**own, **{k: v for k, v in out.items() if v}}"),
     ("slurm", 'return ",".join(dict.fromkeys(names))', 'return ",".join(names)'),
-    ("slurm", 'j["partition"] = own_partition(j["partition"])', 'j["partition"] = j["partition"] or ""'),
+    ("slurm", 'j["partition"] = own_partition(j["partition"], renamed)', 'j["partition"] = j["partition"] or ""'),
     ("slurm", "(abs(got - w), w)", "(abs(got - w), -w)"),
     ("metrics", "if flags & PLANNED:", "if flags & PLANNED and not down:"),
     ("metrics", 'reason.startswith("gpu-diag: ")', 'reason.startswith("gpu-diag")'),

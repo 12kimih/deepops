@@ -4,7 +4,7 @@ use ct_site::Site;
 use ct_slurm::accounting::id_lists;
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
-    Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
+    Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus, waiting_cpus,
 };
 use ct_slurm::order::{GpuOrder, SiteOrder, gpu_rank, qos_place, qos_tier};
 use ct_slurm::pools::{self, By, Pool};
@@ -108,6 +108,10 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             config.data = call.at(2).clone();
             expected_cpus(call.at(0), call.int(1), Select::of(Some(&config))).into()
         }
+        "waiting_cpus" => waiting_cpus(call.at(0), call.at(1).items())
+            .map_or(Json::Null, |(least, most)| {
+                Json::List(vec![least.into(), most.into()])
+            }),
         "job_node_cpus" => counts(node_cpus(call.at(0))),
         "gres_items" => {
             let item = |item: gres::Item| {

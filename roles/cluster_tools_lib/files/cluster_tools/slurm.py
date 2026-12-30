@@ -411,17 +411,24 @@ def twin_of(name):
     return own if suffix and (not number or (number.isascii() and number.isdigit())) else None
 
 
-def own_partition(name):
-    """The partition people know of a partition or its twin; of a comma-separated list, each once."""
+def own_partition(name, renamed=None):
+    """The partition people know of a partition or its twin, by the name it has now: RENAMED,
+    {old: new}, by default the site's (slurm_partitions_renamed). Of a comma-separated list,
+    each once."""
+    if renamed is None:
+        renamed = site.info().get("partitions_renamed") or {}
     names = (n if (own := twin_of(n)) is None else own for n in (name or "").split(","))
-    return ",".join(dict.fromkeys(names))
+    return ",".join(dict.fromkeys(renamed.get(n, n) for n in names))
 
 
 def _one_pool(kind, data):
     """DATA's records with each twin under its partition's name: a job's partitions, a
     node's, and of the partitions the twins themselves left out, each kept in its partition's
-    maximums as one of cpu_jobs: its name, its nodes and the CPUs it lets jobs have on each."""
+    maximums as one of cpu_jobs: its name, its nodes and the CPUs it lets jobs have on each.
+    So with a partition the site renamed or merged into another, which Slurm keeps, closed,
+    until its last job ends and its accounting for good: its records are the other's."""
     records = data[QUERIES[kind][1]]
+    renamed = site.info().get("partitions_renamed") or {}
     if kind == "partitions":
         by_name = {p["name"]: p for p in records}
         twins = [p for p in records if twin_of(p["name"]) in by_name]
@@ -435,13 +442,14 @@ def _one_pool(kind, data):
             }
             most = of["maximums"] or {}
             of["maximums"] = {**most, "cpu_jobs": [*(most.get("cpu_jobs") or []), limit]}
-        data["partitions"] = [p for p in records if p not in twins]
+        gone = [p for p in records if renamed.get(p["name"], p["name"]) in by_name.keys() - {p["name"]}]
+        data["partitions"] = [p for p in records if p not in twins and p not in gone]
     elif kind == "nodes":
         for n in records:
-            n["partitions"] = list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))
+            n["partitions"] = list(dict.fromkeys(own_partition(p, renamed) for p in n["partitions"] or []))
     elif kind in ("jobs", "jobs_detail", "accounting", "usage"):
         for j in records:
-            j["partition"] = own_partition(j["partition"])
+            j["partition"] = own_partition(j["partition"], renamed)
     return data
 
 
@@ -1089,6 +1097,29 @@ def expected_cpus(job, threads, config):
     gpus = int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
     per_gpu = _per_gpu(job) * (threads if task_per_core(config) else 1)
     return max(cpus, gpus * per_gpu)
+
+
+def waiting_cpus(job, nodes):
+    """(the least, the most) CPUs a pending JOB will hold, whose CPUs come with its GPUs, where
+    its nodes say their own for a GPU (own_sizes): Slurm notes its partition's number on it as
+    it is submitted, and gives it the node's as it starts. Of the nodes of its partitions with
+    as many GPUs of its type as it asks on one. None where no node says one, and for a job
+    whose number is none of theirs, its owner's own. NODES: that reply's records."""
+    named = set((job.get("partition") or "").split(","))
+    own = [n for n in nodes if n.get("def_cpu_per_gpu") and named & set(n.get("partitions") or [])]
+    if _per_gpu(job) not in {n["def_cpu_per_gpu"] for n in own}:
+        return None
+    tres = tres_str(job.get("tres_req_str"))
+    gpus = int(tres.get("gres/gpu") or 0)
+    kinds = {key.partition(":")[2] for key in tres if key.startswith("gres/gpu:")}
+    on_one = -(-gpus // max(num(job.get("node_count")) or 1, 1))
+
+    def holds(node):
+        here = node_gpus(node.get("gres"))
+        return sum(count for kind, count in here.items() if not kinds or kind in kinds) >= on_one
+
+    each = [n["def_cpu_per_gpu"] for n in own if holds(n)] or [_per_gpu(job)]
+    return gpus * min(each), gpus * max(each)
 
 
 def waiting_size(job, threads, config):

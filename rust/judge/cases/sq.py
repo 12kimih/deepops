@@ -202,6 +202,17 @@ def twin_cluster():
     return scene("twins", edited(busy_cluster(), partitions=partitions, nodes=nodes, jobs=jobs))
 
 
+def sized_cluster():
+    """The waiting jobs of GPU partitions, each with its partition's CPUs for a GPU noted on it."""
+
+    def jobs(data):
+        for i, job in enumerate(data["jobs"]):
+            if "gres/gpu" in (job["tres_req_str"] or ""):
+                job["cpus_per_tres"] = ("gres/gpu:8", "gpu:16", "gres/gpu:5", "")[i % 4]
+
+    return scene("sized", edited(busy_cluster(), jobs=jobs))
+
+
 def value(n):
     return {"set": True, "infinite": False, "number": n}
 
@@ -623,6 +634,19 @@ def site_cases(add, several, recorded):
                 replies=placed_cluster(),
                 rules={"prometheus_url": "", **ranks},
             )
+    # Partitions the site renamed or merged, beside twins of theirs, and a name none has now.
+    merged = {"partitions_renamed": {"a10-1": "a10-2", "a30-2": "a30-1", "debug": "gone", "x": "a10-2"}}
+    for args in ((), ("--json",), ("-a",), ("-P",), ("-p", "a10-2"), ("-p", "a10-1"), ("-N",)):
+        site("partitions renamed", args, merged)
+        site("partitions renamed, with twins", args, merged, replies=twin_cluster())
+    # Nodes that give a GPU unlike numbers of CPUs, which slurm.conf alone shows.
+    conf = (
+        "NodeName=DEFAULT DefCpuPerGPU=8\nNodeName=gpu[1-3] DefCpuPerGPU=16\nNodeName=gpu8 DefCpuPerGPU=4\n"
+    )
+    for args in ((), ("--json",), ("-a", "--no-group"), ("--start",)):
+        files = {"site.json": json.dumps(merged), "slurm.conf": conf}
+        env = {"CLUSTER_TOOLS_SITE": "{dir}/site.json", "SLURM_CONF": "{dir}/slurm.conf"}
+        add(f"CPUs by the node {' '.join(args)}", args, sized_cluster(), files, env=env)
     mixed = mixed_cluster()
     for by in ("nodes", "gpus"):
         for args in ((), ("--json",), ("-a", "--split")):
@@ -765,7 +789,11 @@ BREAKS = [
     # Each part of how a partition's twin stands under its name.
     ("sq", 'by_name[host]["cpu_room"] = min(by_name[host]["cpu_room"], limit)', 'by_name[host]["cpu_room"] = limit'),
     ("slurm", 'for node in hostnames(twin["nodes"]):', 'for node in hostnames(twin["nodes"])[:1]:'),
-    ("slurm", 'list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))', 'n["partitions"]'),
+    ("slurm", 'list(dict.fromkeys(own_partition(p, renamed) for p in n["partitions"] or []))', 'n["partitions"]'),
+    ("slurm", "data[\"partitions\"] = [p for p in records if p not in twins and p not in gone]", "data[\"partitions\"] = [p for p in records if p not in twins]"),
+    ("slurm", 'return ",".join(dict.fromkeys(renamed.get(n, n) for n in names))', 'return ",".join(dict.fromkeys(names))'),
+    ("slurm", "return gpus * min(each), gpus * max(each)", "return gpus * min(each), gpus * min(each)"),
+    ("slurm", "each = [n[\"def_cpu_per_gpu\"] for n in own if holds(n)]", "each = [n[\"def_cpu_per_gpu\"] for n in own]"),
     ("slurm", '"cpu_jobs": [*(most.get("cpu_jobs") or []), limit]}', '"cpu_jobs": [limit]}'),
     # Each part of what places a job in the list.
     ("sq", "return rank.get(partition, len(rank))", "return rank.get(partition, 0)"),

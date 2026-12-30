@@ -7,7 +7,7 @@ use ct_site::Site;
 use ct_slurm::Reply;
 use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
-use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks};
+use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks, waiting_cpus};
 use ct_slurm::order::{Held, JobPlace, SiteOrder, qos_tier, qos_tiers, waiting};
 use ct_slurm::placing::cpu_twins;
 use ct_slurm::read::num;
@@ -121,6 +121,7 @@ fn read_job(
     threads: &BTreeMap<String, i64>,
     select: Select,
     order: &SiteOrder,
+    nodes: &[Json],
 ) -> Job {
     let text = |field: &str| record.get(field).text().to_owned();
     let state = JobState::of(record.get("job_state"));
@@ -137,14 +138,18 @@ fn read_job(
     let named: BTreeSet<&str> = listed(record.get("partition").text()).into_iter().collect();
     let mut partitions: Vec<String> = named.into_iter().map(str::to_owned).collect();
     partitions.sort_by_cached_key(|partition| order.pool(partition));
-    let cpus = if holds {
-        num(record.get("cpus")).unwrap_or(0)
+    let (cpus, cpus_most) = if holds {
+        let cpus = num(record.get("cpus")).unwrap_or(0);
+        (cpus, cpus)
     } else {
         let most = partitions
             .iter()
             .map(|partition| threads.get(partition).copied().unwrap_or(1))
             .max();
-        expected_cpus(record, most.unwrap_or(1), select)
+        waiting_cpus(record, nodes).unwrap_or_else(|| {
+            let cpus = expected_cpus(record, most.unwrap_or(1), select);
+            (cpus, cpus)
+        })
     };
     let node_count = num(record.get("node_count")).unwrap_or(0);
     let reason = text("state_reason");
@@ -163,6 +168,7 @@ fn read_job(
         hosts: hostnames(record.get("nodes").text()),
         node_count,
         cpus,
+        cpus_most,
         gres: gres_label(shown, gres, order),
         node_cpus: if holds {
             node_cpus(record)
@@ -394,7 +400,10 @@ impl Model {
             }
         }
         let select = Select::of(snapshot.config.as_deref());
-        let read = |record: &Json| read_job(record, &gres, view.now, &threads, select, view.order);
+        let read = |record: &Json| {
+            let nodes = snapshot.nodes.records();
+            read_job(record, &gres, view.now, &threads, select, view.order, nodes)
+        };
         let gpus_used = quota::gpu_used(&snapshot.jobs);
         // The largest reply by far: each record goes as soon as it is read.
         let records = snapshot.jobs.into_records();

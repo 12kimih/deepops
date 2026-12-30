@@ -210,8 +210,8 @@ pub fn command() -> Command {
          One whose nodes all stand in smaller pools shows its totals alone; -p with its name lists them."
             .into(),
         "A CPU is what Slurm counts as one: a hardware thread where a core has several. A pending\n\
-         job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or the\n\
-         partition's DefCpuPerGPU). FREE counts the GPUs a new job can still get, and the CPUs\n\
+         job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or\n\
+         DefCpuPerGPU), as 20-32 where its nodes give a GPU unlike numbers. FREE counts the GPUs a new job can still get, and the CPUs\n\
          a new job without GPUs can: never the cores a GPU node keeps for GPU jobs\n\
          (RestrictedCoresPerGPU)."
             .into(),

@@ -138,8 +138,9 @@ pub(crate) struct Job {
     pub(crate) nodes: String,
     pub(crate) hosts: Vec<String>,
     pub(crate) node_count: i64,
-    /// Those it holds, or a pending one will.
+    /// Those it holds, or a pending one will: the least, where it depends on the node.
     pub(crate) cpus: i64,
+    pub(crate) cpus_most: i64,
     pub(crate) gres: String,
     node_cpus: IndexMap<String, i64>,
     pub(crate) elapsed: i64,
@@ -191,6 +192,7 @@ impl Job {
             ("nodes", self.nodes.as_str().into()),
             ("node_count", self.node_count.into()),
             ("cpus", self.cpus.into()),
+            ("cpus_most", self.cpus_most.into()),
             ("gres", self.gres.as_str().into()),
             ("elapsed", self.elapsed.into()),
             ("expected_start", self.expected_start.into()),

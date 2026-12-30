@@ -183,6 +183,15 @@ class TheTwin(unittest.TestCase):
         parts = [{"PartitionName": "a", "Nodes": "s[1-2]"}, {"PartitionName": "b", "Nodes": "s1"}, {"PartitionName": "c", "Nodes": "s3"}]  # fmt: skip
         self.assertEqual(sc.slurm_partition_weights(records, parts), {"a": 10, "b": 30, "c": 1})
 
+    def test_a_renamed_partition_names_one_of_todays(self):
+        parts = [{"PartitionName": "a"}, {"PartitionName": "b"}]
+        self.assertEqual(
+            sc.slurm_partitions_renamed({"a-1": "a", "a-2": "a"}, parts), {"a-1": "a", "a-2": "a"}
+        )
+        for renamed in ({"a-1": "c"}, {"a-1": "a-2", "a-2": "a"}, {"a": "b", "x": "a"}):
+            with self.assertRaisesRegex(sc.Error, "slurm_partitions_renamed"):
+                sc.slurm_partitions_renamed(renamed, parts)
+
     def test_a_site_that_says_otherwise_has_none(self):
         for what in (
             {"node": {"RestrictedCoresPerGPU": 6}, "threads": 1},

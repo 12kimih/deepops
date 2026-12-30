@@ -11,7 +11,7 @@ use ct_site::people::{People, Services};
 use ct_site::{Site, enforcement};
 use ct_slurm::jobs::{Cores, Defaults, Judged, Select, job_ends, off_default, partition_defaults};
 use ct_slurm::placing;
-use ct_slurm::read::{own_partition, parse};
+use ct_slurm::read::{Renamed, own_partition, parse};
 use ct_slurm::{Kind, Reply};
 use ct_sys::exits::reason;
 use ct_sys::{blockdev, files};
@@ -163,7 +163,7 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     .collect(),
             )
         }
-        "own_partition" => own_partition(call.text(0)).into(),
+        "own_partition" => own_partition(call.text(0), &Renamed::of(call.at(1))).into(),
         "job_unrunnable" => placing::unrunnable(call.at(0), call.at(1).items()).into(),
         "of_before" => placing::of_before(call.at(0), call.at(1).as_float().unwrap_or(0.0)).into(),
         "elsewhere" => {
