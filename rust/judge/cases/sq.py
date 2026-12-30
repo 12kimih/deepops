@@ -796,7 +796,7 @@ BREAKS = [
     ("slurm", "data[\"partitions\"] = [p for p in records if p not in twins and p not in gone]", "data[\"partitions\"] = [p for p in records if p not in twins]"),
     ("slurm", 'return ",".join(dict.fromkeys(renamed.get(n, n) for n in names))', 'return ",".join(dict.fromkeys(names))'),
     ("slurm", "return gpus * min(each), gpus * max(each)", "return gpus * min(each), gpus * min(each)"),
-    ("slurm", "each = [n[\"def_cpu_per_gpu\"] for n in own if holds(n)]", "each = [n[\"def_cpu_per_gpu\"] for n in own]"),
+    ("slurm", 'each = [n.get("def_cpu_per_gpu") or noted for n in on if holds(n)]', 'each = [n.get("def_cpu_per_gpu") or noted for n in on]'),
     ("slurm", '"cpu_jobs": [*(most.get("cpu_jobs") or []), limit]}', '"cpu_jobs": [limit]}'),
     # Each part of what places a job in the list.
     ("sq", "return rank.get(partition, len(rank))", "return rank.get(partition, 0)"),

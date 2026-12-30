@@ -257,8 +257,8 @@ BREAKS = [
     ("qos", 'set(allowed.get("*", [])), key=shown.index)', 'set(allowed.get("*", [])), key=list(max_time).index)'),
     ("pools", "return chosen if chosen in ORDERS else ORDERS[0]", "return ORDERS[0]"),
     # Of the partitions, a twin is its partition; what only has a twin's name is one of its own.
-    ("slurm", 'data["partitions"] = [p for p in records if p not in twins]', 'data["partitions"] = records'),
-    ("slurm", "for p in records if p not in twins]", 'for p in records if not p["name"].endswith(TWIN)]'),
+    ("slurm", 'data["partitions"] = [p for p in records if p not in twins and p not in gone]', 'data["partitions"] = records'),
+    ("slurm", "for p in records if p not in twins and", 'for p in records if not p["name"].endswith(TWIN) and'),
     ("qos", "BAR = 6  #", "BAR = 7  #"),
     ("qos", "BAR_MIN = 3", "BAR_MIN = 2"),
     ("qos", "NAME_MAX = 20", "NAME_MAX = 8"),

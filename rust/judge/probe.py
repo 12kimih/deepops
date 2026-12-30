@@ -1376,6 +1376,8 @@ def main(python, binary, seed):
     time.tzset()
     assert datetime.fromtimestamp(0).hour == 9
     with tempfile.TemporaryDirectory(prefix="judge-probe-") as directory:
+        # No site's facts, as the Rust is given none: this host may be a cluster's own.
+        site.PATH = os.path.join(directory, "no-cluster.json")
         makers = MadeUp(seed, directory).calls()
         lacking = set(FUNCTIONS) ^ set(makers)
         if lacking:
