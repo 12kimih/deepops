@@ -767,7 +767,7 @@ def terminal_cases(add):
 
 
 # Where the proof breaks the Python: (module, what stands there once, what is put instead).
-FEWER = (49, 47, "no option has an earlier name, and no QoS")
+FEWER = (53, 49, "jobs have one order: by no priority, no GPU of theirs and no choice of a site")
 BREAKS = [
     ("sq", "with_nodes and (again or own != set()", "with_nodes and (True or own != set()"),
     ("sq", "plain, again=True)", "plain)"),

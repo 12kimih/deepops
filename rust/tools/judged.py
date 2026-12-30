@@ -198,18 +198,35 @@ def count(text):
     return len(said["BREAKS"].elts), fewer
 
 
+def contents(blobs):
+    """{blob: its text} of BLOBS, all read by one git."""
+    blobs, texts, at = sorted(blobs), {}, 0
+    given = "".join(f"{blob}\n" for blob in blobs).encode()
+    said = subprocess.run(["git", "cat-file", "--batch"], cwd=ROOT, input=given, capture_output=True, check=True)  # fmt: skip
+    for blob in blobs:  # "ID blob SIZE", the text, a line's end
+        start = said.stdout.index(b"\n", at) + 1
+        size = int(said.stdout[at:start].split()[2])
+        texts[blob] = said.stdout[start : start + size].decode(errors="replace")
+        at = start + size + 1
+    return texts
+
+
 def lost(names):
     """What is said of each of NAMES whose cases have fewer breaks than any version of them before, on
     every way that led here: what a merge leaves out is no change of a commit's, and nobody sees it."""
-    found = []
+    cases, found = "rust/judge/cases", []
+    ways = git("log", "--full-history", "-m", "--raw", "--no-renames", "--no-abbrev", "--format=", "HEAD", "--", cases)  # fmt: skip
+    blobs = {}
+    for line in ways.splitlines():
+        ids, _, path = line.partition("\t")
+        blobs.setdefault(path, set()).update(word for word in ids.split()[2:4] if set(word) != {"0"})
+    texts = contents({blob for name in names for blob in blobs.get(f"{cases}/{name}.py", ())})
     for name in names:
-        path = f"rust/judge/cases/{name}.py"
-        ways = git("log", "--full-history", "-m", "--raw", "--no-abbrev", "--format=", "HEAD", "--", path)
-        blobs = {word for line in ways.splitlines() for word in line.split()[2:4] if set(word) != {"0"}}
+        path = f"{cases}/{name}.py"
         most = 0
-        for blob in blobs:
+        for blob in blobs.get(path, ()):
             with contextlib.suppress(SyntaxError):  # one of a merge half done has no breaks to count
-                most = max(most, count(git("cat-file", "blob", blob))[0])
+                most = max(most, count(texts[blob])[0])
         now, fewer = count((ROOT / path).read_text())
         if now < most and fewer != (most, now):
             found.append(
