@@ -9,6 +9,9 @@
 - name: Work out each node's TmpDisk
   ansible.builtin.import_tasks: tmp-disk.yml
 
+- name: Learn who reads the configuration that runs
+  ansible.builtin.include_tasks: conf-readers.yml
+
 - name: Start the list of differences empty
   ansible.builtin.set_fact:
     slurm_conf_differences: []

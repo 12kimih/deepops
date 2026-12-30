@@ -117,6 +117,16 @@ class Packages(unittest.TestCase):
                 for said in (f"slurm-smd {version}", f"slurm {PINNED}-{release}.el10"):
                     self.assertEqual(sc.slurm_built_patches([said]), patches)
 
+    def test_a_host_nobody_tells_of_reads_the_files_that_run(self):
+        """A node that is off, or a login host left out: "26.11+one" was no version (2026-12-30)."""
+        pinned = sc.slurm_patched(PINNED, ONE)
+        running = sc.slurm_patched(PINNED.rsplit(".", 1)[0], ONE)  # as slurm_conf_known_to says it
+        for installed in ({}, {"n1": pinned}):
+            with self.subTest(installed=installed):
+                self.assertEqual(
+                    sc.slurm_conf_release(pinned, ["n1", "n2"], installed, {}, {}, running), pinned
+                )
+
     def test_a_patch_the_role_has_not_is_refused(self):
         with self.assertRaisesRegex(Exception, "slurm_patches: other"):
             sc.slurm_patched(PINNED, ["other"])

@@ -257,7 +257,7 @@ _slurm_gpu_defaults: >-
 # does not know goes in, or its commands and daemons all stop (plugins/filter/slurm_conf.py
 # slurm_settings). Where a site holds Slurm back, the one that runs (tasks/settings.yml).
 # Elsewhere slurm_version, unless a host of the cluster has an older one or nobody tells
-# which it has (slurm_conf_release; tasks/version.yml asks): during an upgrade both releases
+# which it has (slurm_conf_release; tasks/conf-readers.yml asks): during an upgrade both releases
 # read the one file.
 _slurm_conf_release: >-
   {{ slurm_held_release | default('')

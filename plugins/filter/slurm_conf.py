@@ -153,9 +153,10 @@ def _order(key):
 
 
 def _release(version):
-    """The major release (YY, MM) of a Slurm version, such as 26.05.6."""
+    """The major release (YY, MM) of a Slurm version, such as 26.05.6, with patches or without
+    (slurm_patched)."""
     try:
-        year, month = str(version).split(".")[:2]
+        year, month = str(version).split("+")[0].split(".")[:2]
         return int(year), int(month)
     except ValueError:
         raise Error(f"slurm_conf: {version!r} is no Slurm version (YY.MM.P)") from None

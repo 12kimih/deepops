@@ -5,6 +5,16 @@
 # host: that took two minutes of an account change (2026-12-26).
 # tests/people/test_people_tag.py finds a task of the role that reads the roster and is in
 # none of them.
+- name: Learn who reads the configuration that runs
+  ansible.builtin.include_tasks:
+    file: conf-readers.yml
+    apply:
+      tags: [people]
+  when:
+    - slurm_accounting_file | length > 0
+    - is_cluster_primary
+  tags: [people]
+
 - name: Converge Slurm accounting
   ansible.builtin.include_tasks:
     file: accounting.yml

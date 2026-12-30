@@ -2,6 +2,7 @@
 knows. One it does not stops every command and daemon of that release: SerializerPlugins,
 new in 26.11, did so to 26.05.6 ("Parsing error at unrecognized key", 2026-12-28)."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -11,8 +12,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tests" / "lib"), str(Path(__file__).resolve().parent)]
 from ansible_yaml import render, role_variables  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 from test_render import facts, rendered, sc, variables  # noqa: E402
 
+TASKS, READERS = ROOT / "roles/slurm/tasks", "conf-readers.yml"
 FILES = ("slurm.conf", "cgroup.conf", "gres.conf", "mpi.conf", "slurmdbd.conf")
 PINNED = role_variables("slurm")["slurm_version"]
 OLDER = sorted(sc.PARAMETERS["later"])
@@ -41,6 +44,45 @@ def unknown(conf, text, release):
         gone = {k.lower() for k in sc._unread(conf, part, release)}
         found += [(part, key) for key in fields if key in gone]
     return found
+
+
+def flat(tasks):
+    """TASKS with those of their blocks in place, in order."""
+    for task in tasks or []:
+        inner = [t for part in ("block", "rescue", "always") for t in task.get(part) or []]
+        yield from flat(inner) if "block" in task else [task]
+
+
+def renderings(name, asked):
+    """(file, task) of each rendering of slurm.conf an entry of the role, NAME, comes to with
+    nobody ASKED ([] at first) yet who reads it."""
+    for task in flat(yaml.safe_load((TASKS / name).read_text())):
+        more = next((v for k, v in task.items() if re.search(r"(include|import)_tasks$", k)), None)
+        if more:
+            more = more if isinstance(more, str) else more["file"]
+            if more == READERS:
+                asked.append(more)
+            elif (TASKS / more).is_file():
+                yield from renderings(more, asked)
+        elif "slurm_conf_template" in str(task) and not asked:
+            yield name, task["name"]
+
+
+class Asked(unittest.TestCase):
+    def test_every_entry_asks_who_reads_the_file_before_it_renders_it(self):
+        """The roster's (people.yml) did not: every host had the patch, the run knew of none, and
+        refused the site's keys of it (2026-12-30)."""
+        entries = {"main.yml"}
+        for path in tracked("playbooks/", "roles/"):
+            if path.suffix == ".yml":
+                named = re.findall(r"name: slurm\n\s+tasks_from: ([\w-]+)", (ROOT / path).read_text())
+                entries |= {f"{name}.yml" for name in named}
+        self.assertLessEqual({"people.yml", "conf-compare.yml", "jobs.yml"}, entries)
+        # settings.yml: for a site that holds Slurm back, whose release it reads itself.
+        for entry in sorted(entries - {"settings.yml"}):
+            with self.subTest(entry=entry):
+                self.assertEqual(list(renderings(entry, [])), [])
+        self.assertTrue(list(renderings("accounting.yml", [])), "what this looks for is there")
 
 
 class Rendered(unittest.TestCase):
@@ -166,7 +208,7 @@ class Rendered(unittest.TestCase):
         self.assertEqual(sc.slurm_conf_known_to({}), "")
 
     def test_what_slurmctld_says_is_read_by_the_node(self):
-        note = next(t for t in yaml.safe_load((ROOT / "roles/slurm/tasks/version.yml").read_text())
+        note = next(t for t in yaml.safe_load((TASKS / READERS).read_text())
                     if t.get("name") == "Note who reads it")  # fmt: skip
         for rc, lines, want in ((0, ["n1 26.11.1", "n2 N/A"], {"n1": "26.11.1"}), (1, [], {})):
             values = {"slurm_node_versions": {"rc": rc, "stdout_lines": lines}}
