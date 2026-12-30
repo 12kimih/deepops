@@ -2258,7 +2258,7 @@ tests:
               title: "Jobs with the wrong size"
               summary: "2 jobs with another amount of memory than they should have"
               description: "They get less than their share, or take it from others."
-              action: "Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU in `scontrol show partition`: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has."
+              action: "Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has."
               evidence: "Share of the default: job 88 of kim on p 50%, job 89 of lee on p 50%."
       - eval_time: 6m
         alertname: SlurmJobSizeOffEarlier

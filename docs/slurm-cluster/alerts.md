@@ -3062,11 +3062,11 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 Effect: They get less than their share, or take it from others.
 
-To do: Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU in `scontrol show partition`: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has.
+To do: Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has.
 
 Evidence: Share of the default.
 
-Why: A job whose CPUs or memory are not what its partition's defaults bring for its GPUs (its CPUs, for a CPU job), where the submit policy leaves neither to people (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged on what Slurm says of its partitions and allocated, never on what the policy was told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy working out a wrong share is seen at its first job. This one is about the policy and the slurm.conf there are: the jobs submitted before either was last written hold what held then (SlurmJobSizeOffEarlier).
+Why: A job whose CPUs or memory are not what its node's or partition's defaults bring for its GPUs (its CPUs, for a CPU job), where the submit policy leaves neither to people (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged on what Slurm says of its partitions and allocated, never on what the policy was told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy working out a wrong share is seen at its first job. This one is about the policy and the slurm.conf there are: the jobs submitted before either was last written hold what held then (SlurmJobSizeOffEarlier).
 
 ### SlurmJobSizeOffEarlier
 

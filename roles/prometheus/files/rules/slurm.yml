@@ -350,7 +350,7 @@ groups:
           #   slurm_node()
           evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # A job whose CPUs or memory are not what its partition's defaults bring for its GPUs
+      # A job whose CPUs or memory are not what its node's or partition's defaults bring for its GPUs
       # (its CPUs, for a CPU job), where the submit policy leaves neither to people
       # (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged
       # on what Slurm says of its partitions and allocated, never on what the policy was
@@ -371,7 +371,7 @@ groups:
           description: "They get less than their share, or take it from others."
           action: >-
             Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU
-            in `scontrol show partition`: the submit policy leaves both to Slurm. Correct a
+            of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a
             waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running
             one keeps what it has.
           # dashboard: none()
