@@ -1246,10 +1246,9 @@ def shared_data(data):
 
 def sessions_rule(data):
     """Which QoS a GPU session (srun, salloc) names: where submit checks it
-    (policy.interactive_team_qos) one of those that take a session and that everyone of an
-    account has (site.json qos sessions, own), else a team's; nothing where no QoS is a team's
+    (policy.interactive_team_qos) one of the tiers that take one (policy.session_qos), else a team's; nothing where no QoS is a team's
     (none a person's own association grants)."""
-    named = [f"`--qos={q['name']}`" for q in data.get("qos") or [] if q.get("sessions") and not q.get("own")]
+    named = [f"`--qos={name}`" for name in data["policy"].get("session_qos") or []]
     if data["policy"]["interactive_team_qos"] and named:
         return (
             "`srun`이나 `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "

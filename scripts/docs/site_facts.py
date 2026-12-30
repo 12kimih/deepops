@@ -236,6 +236,7 @@ PUBLIC = {
         "shared_stale_days",
         "shared_grace_days",
         "interactive_team_qos",
+        "session_qos",
         "submit_holds",
         "submit_holds_disk",
         "ports_closed",
@@ -1733,6 +1734,7 @@ def facts(config):
         tools_cli.features(None)
     slack = svc["slack"]
     kept = [] if slack else channels_kept(s, on)
+    tiers = qos_table(config, parts, s["slurm_submit_policy"])
     every = {
         "commands": said,
         "rules": rules_table(s, config, active),
@@ -1742,6 +1744,9 @@ def facts(config):
             "quota_increase": quota_increase(s),
             "ports_closed": "ingress_policy" in on,
             **submit_policy(s["slurm_submit_policy"]),
+            # The tiers a GPU session of srun or salloc names, on their own: the table of the QoS
+            # names partitions too, which a site may keep private (KEPT_BY_RULES).
+            "session_qos": [q["name"] for q in tiers if q["sessions"] and q["kinds"] and not q["own"]],
             "cpu_jobs_on_gpu_nodes": cpu_jobs_on_gpu_nodes(config),
             "max_submit_jobs": max_submit_jobs(config),
             "running_limits": running_limits(config),
@@ -1763,7 +1768,7 @@ def facts(config):
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
         "partitions": parts,
-        "qos": qos_table(config, parts, s["slurm_submit_policy"]),
+        "qos": tiers,
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")}
         if slack

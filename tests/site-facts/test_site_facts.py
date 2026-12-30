@@ -848,6 +848,23 @@ class InteractiveTeamQos(unittest.TestCase):
         self.assertIs(every["policy"]["interactive_team_qos"], True)
         self.assertNotIn("^team_", json.dumps(sf.public(every)))
 
+    def test_the_tier_a_gpu_session_names_is_said_without_the_table(self):
+        """The table of the QoS names partitions, so a site whose rules keep those private lost
+        the name of the tier with it (2026-12-30)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "files").mkdir(exist_ok=True)
+            (config / "files/accounting.yml").write_text(
+                "qos:\n  low: {priority: 100, jobs: {cpu: {}, gpu: {}}}\n"
+                "  high: {priority: 300, jobs: {cpu: {}, gpu: {}}}\n"
+                "accounts:\n  team: {qos: [low, high]}\n"
+            )
+            (config / "group_vars" / "slurm-cluster.yml").write_text(
+                "slurm_accounting_file: '{{ inventory_dir }}/files/accounting.yml'\n"
+                'slurm_job_submit_policy: {interactive_gpu_qos: ["^high$", "^urgent$"]}\n'
+            )
+            self.assertEqual(sf.public(sf.facts(config))["policy"]["session_qos"], ["high"])
+
 
 class CpuJobsOnGpuNodes(unittest.TestCase):
     """The number the submit policy refuses a larger CPU job with (roles/slurm), from the config."""
