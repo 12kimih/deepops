@@ -66,6 +66,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Config files from settings](slurm-cluster/slurm-conf.md) | `slurm.conf` and the files beside it |
 | [GPUs through NVML](slurm-cluster/nvml.md) | How Slurm finds GPUs |
 | [Accounting](slurm-cluster/accounting.md) | Accounts, QoS and limits |
+| [Slurm built with a patch](slurm-cluster/slurm-patches.md) | Sizes for each node, one partition a GPU type |
 | [Upgrades and renaming](slurm-cluster/slurm-upgrade.md) | Packages, versions and the cluster's name |
 | [Job environment](slurm-cluster/job-environment.md) | Directories, caches and containers in a job |
 | [Prolog and epilog](slurm-cluster/slurm-prolog-epilog/README.md) | Scripts before and after a job |

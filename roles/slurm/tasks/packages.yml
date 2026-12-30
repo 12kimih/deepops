@@ -83,19 +83,21 @@
 # transaction: it depends on exactly this Slurm, so the plugin and the Slurm that loads
 # it always change together.
 #
-# Where the version changes, slurmd is down while its files do (upgrades.html, slurmd:
-# "Shutdown the slurmd daemons", upgrade, "Restart"): left running, it would start each
-# new job with the slurmstepd of the other release until the handler came. The jobs
-# running go on, each under the slurmstepd it began with (KillMode=process), as long as
-# slurmd is back within SlurmdTimeout, so it starts again at once, whether the install
-# worked or not. A controller's own waits for the handlers: it takes its configuration
-# from slurmctld, down here, and no slurmctld counts its absence meanwhile.
+# Where the version or its patches (slurm_patches) change, slurmd is down while its files
+# do (upgrades.html, slurmd: "Shutdown the slurmd daemons", upgrade, "Restart"): left
+# running, it would start each new job with the slurmstepd of the other build until the
+# handler came. The jobs running go on, each under the slurmstepd it began with
+# (KillMode=process), as long as slurmd is back within SlurmdTimeout, so it starts again at
+# once, whether the install worked or not. A controller's own waits for the handlers: it
+# takes its configuration from slurmctld, down here, and no slurmctld counts its absence
+# meanwhile.
 - name: Change the Slurm packages
   vars:
     _slurmd_changes: >-
-      {{ is_compute and slurm_upgrade | bool and slurm_installed_version not in ['', slurm_version] }}
+      {{ is_compute and slurm_installed_version | length > 0
+         and (slurm_installed_version | slurm_patched(slurm_installed_patches)) != _slurm_wanted }}
   block:
-    - name: Stop slurmd while its version changes
+    - name: Stop slurmd while its build changes
       systemd_unit:
         name: slurmd
         state: stopped
@@ -108,7 +110,8 @@
              + ([slurm_pyxis_package ~ _slurm_pkg.pyxis_version] if slurm_pyxis_wanted | bool else []) }}
         state: present
         update_cache: true
-        allow_downgrade: false
+        # Another build of the same Slurm may sort lower: one without a patch (slurm_patches).
+        allow_downgrade: "{{ slurm_installed_version == slurm_version }}"
       vars:
         _family: "{{ ansible_facts.os_family }}"
         _packages: >-
@@ -134,6 +137,7 @@
 - name: Note the Slurm this host has now
   ansible.builtin.set_fact:
     slurm_installed_version: "{{ slurm_version }}"
+    slurm_installed_patches: "{{ slurm_patches }}"
   when: not ansible_check_mode
 
 # Switched off, pyxis goes (plugstack.yml drops its entry in the same run).

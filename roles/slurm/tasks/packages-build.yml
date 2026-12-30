@@ -159,7 +159,7 @@
       ansible.builtin.include_tasks: packages-build-clean.yml
 
     # The release as shipped: unpacked for the Debian build, whose debian/ directory is
-    # changed in the tree; the tarball itself for rpmbuild -ta.
+    # changed in the tree, and for a patch; the tarball itself for rpmbuild -ta.
     - name: Fetch the Slurm release
       ansible.builtin.include_role:
         name: verified_download
@@ -167,10 +167,14 @@
         verified_download_url: "{{ slurm_src_url }}"
         verified_download_checksum: "{{ slurm_checksums[slurm_version] | default('') }}"
         verified_download_dest: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
-        verified_download_unpack: "{{ _tree if _slurm_pkg.format == 'deb' else '' }}"
+        verified_download_unpack: "{{ _tree if _slurm_pkg.format == 'deb' or slurm_patches | length > 0 else '' }}"
         verified_download_strip: 1
         verified_download_owner: "{{ slurm_build_user }}"
       when: slurm_build_slurm
+
+    - name: Patch the release
+      ansible.builtin.include_tasks: packages-build-patch.yml
+      when: slurm_build_slurm and slurm_patches | length > 0
 
     - name: Fetch and unpack the pyxis release
       ansible.builtin.include_role:

@@ -1,6 +1,7 @@
 """metrics: what a cluster's jobs, nodes and defaults become, on the queue's recorded and
 made-up clusters, and with every figure of a job off its default."""
 
+import itertools
 import json
 import os
 import random
@@ -347,6 +348,7 @@ def off_default(add):
             job(19, partition="", tres="cpu=4,mem=1G,gres/gpu=1"), job(20, "PENDING", "cpu", "cpu=3,mem=1.5G", array_job_id=value(20), array_task_string="1-3"), job(21, tres="cpu=95,mem=861.3G,gres/gpu=4,gres/gpu:x=4"), job(22, tres="cpu=97,mem=879G,gres/gpu=4,gres/gpu:x=4")]  # fmt: skip
     site = {"submit_policy": POLICY}
     of_the_cluster(add, site)
+    of_the_node(add, site)
     # Two threads a core: the policy sizes a job at its submission, for any partition it is offered to.
     offers = ("big", "small", "whole", "big,small", "small,big", "big,cpu", "big,none", "big,small,whole", "")
     asked = ("cpu=192,mem=1740G", "cpu=128,mem=1160G", "cpu=120,mem=1160G", "cpu=192,mem=870G", "cpu=160,mem=1450G", "cpu=1,mem=9280M", "cpu=64,mem=512000M")  # fmt: skip
@@ -410,6 +412,34 @@ def off_default(add):
                 )
             )
         add(f"made up off default {seed}", cluster(some), site=site)
+
+
+def of_the_node(add, site):
+    """Nodes with a DefCpuPerGPU and DefMemPerCPU of their own (roles/slurm's patch
+    nodedefaults), which slurm.conf alone shows, and one without."""
+    conf = """NodeName=DEFAULT DefMemPerCPU=4000
+NodeName=n[1-2] DefCPUPerGPU=20
+nodename=n3 \\
+  defcpupergpu=16 DefMemPerCPU=3040 # DefMemPerCPU=1
+NodeName=n4 DefCpuPerGPU=x DefMemPerCPU=0
+"""
+    nodes = [{**NODES[0], "name": f"n{i}", "partitions": ["p", "bare"]} for i in range(1, 5)]
+    lines = "PartitionName=p JobDefaults=DefCpuPerGPU=16 DefMemPerCPU=2528\nPartitionName=bare JobDefaults=(null)\n"
+    tres = ("cpu=40,mem=160000M,gres/gpu=2", "cpu=32,mem=97280M,gres/gpu=2", "cpu=32,mem=80896M,gres/gpu=2", "cpu=36,mem=128640M,gres/gpu=2",
+            "cpu=4,mem=16000M", "cpu=4,mem=12160M", "cpu=4,mem=10112M", "cpu=3,mem=9G,gres/gpu=1")  # fmt: skip
+    where = ("n1", "n3", "n4", "n[1,3]", "n[1-4]", "n9", "")
+    held = [{"name": "n1", "cpus": {"count": 1}}, {"name": "n3", "cpus": {"count": 3}}]
+    jobs = [
+        job(
+            n, state, partition, size, nodes=on, tasks=value(1), job_resources={"nodes": {"allocation": told}}
+        )
+        for n, (state, partition, size, on, told) in enumerate(
+            itertools.product(("RUNNING", "PENDING"), ("p", "bare"), tres, where, ([], held)), 1
+        )
+    ]
+    for name, select in {"whole cores": ("CR_ONE_TASK_PER_CORE",), "one thread": ("CR_CORE",)}.items():
+        files = cluster(jobs, nodes, lines, select=select)
+        add(f"nodes with sizes of their own, {name}", files, site=site, etc={"slurm.conf": conf})
 
 
 def of_the_cluster(add, site):
@@ -484,9 +514,14 @@ BREAKS = [
     ("slurm", "or not (holds or core > 1):", "or not holds:"),
     ("slurm", "or not (holds or core > 1):", "or False:"),
     ("slurm", "(holds and len(named) > 1)", "len(named) > 1"),
-    ("slurm", "return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()))", "return found[0]"),
+    ("slurm", "return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()), default={})", "return found[0]"),
     ("slurm", "sum(abs(1 - share) for share in off.values())", "sum(off.values())"),
-    ("slurm", "        if not off:\n            return {}\n", "        if not off:\n            continue\n"),
+    ("slurm", "            if not off:\n                return {}\n", "            if not off:\n                continue\n"),
+    ("slurm", "return [] if gpus % len(hosts) else", "return"),
+    ("slurm", "if all(d == each[0] for d in each):", "if True:"),
+    ("slurm", 'return own_sizes(data) if kind == "nodes" else data', "return data"),
+    ("slurm", "default = {**default, **fields}", "default = {}"),
+    ("slurm", 'line.split("#")[0].split()', "line.split()"),
     ("slurm", 'return judged or over_cpu_limit(job, partitions)', "return judged"),
     ("slurm", "all(p and cpus_over(job, p) for p in named)", "any(p and cpus_over(job, p) for p in named)"),
     ("slurm", 'if on_one <= t["per_node"] and cpus <= t["per_node"] * (t["total"] or 1)', 'if on_one <= t["per_node"]'),

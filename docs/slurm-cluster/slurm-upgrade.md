@@ -59,7 +59,8 @@ adds to `slurm_build_images` (`rockylinux/rockylinux:<minor>` by its digest), wh
 repositories are held to the same vault tree: the packages run on that minor and on
 every later minor of the major, so nodes may be held to a newer one than the build host.
 
-The packages are versioned `<slurm_version>-1+deepops<slurm_deb_packaging>`. The
+The packages are versioned `<slurm_version>-1+deepops<slurm_deb_packaging>`, with the name and
+number of each patch built in after it ([slurm-patches.md](slurm-patches.md)). The
 repository holds one build per version, so a change to what the build puts in the
 packages raises `slurm_deb_packaging` (`slurm_rpm_packaging`): the next run builds the new version and moves
 every host to it, a change within the release that needs no upgrade playbook.

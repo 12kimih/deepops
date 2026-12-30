@@ -123,9 +123,18 @@ _TRUE, _FALSE = {"yes", "true", "1", "on"}, {"no", "false", "0", "off"}
 
 def _table(conf, part):
     try:
-        return PARAMETERS["files"][conf][part]
+        table = PARAMETERS["files"][conf][part]
+        return {
+            **table,
+            **{k: v for keys in PARAMETERS["patches"].values() for k, v in _of(keys, conf, part).items()},
+        }
     except KeyError:
         raise Error(f"slurm_conf: no {part} parameters for {conf}") from None
+
+
+def _of(tables, conf, part):
+    """The keys of CONF's PART in TABLES, {file: {part: keys}}, {} without any."""
+    return tables.get(conf, {}).get(part, {})
 
 
 def _key(conf, part, key):
@@ -159,16 +168,57 @@ def slurm_conf_predates(version):
     return _release(version) < _release(PARAMETERS["version"])
 
 
+def _patches(release):
+    """The patches (slurm_patches) of the Slurm RELEASE names, "26.11.1+one+other"."""
+    return set(str(release or "").split("+")[1:])
+
+
+def slurm_patched(version, patches):
+    """The Slurm VERSION built with PATCHES as one word, "26.11.1+one": how every filter here
+    takes a release. Refused for a patch the role does not have."""
+    if unknown := sorted(set(patches or []) - set(PARAMETERS["patches"])):
+        raise Error(
+            f"slurm_patches: {', '.join(unknown)}: no such patch in roles/slurm/files/patches"
+            f" ({', '.join(sorted(PARAMETERS['patches']))})"
+        )
+    return "+".join([str(version), *sorted(set(patches or []))])
+
+
+def slurm_patch_tags(patches, revisions):
+    """What names each of PATCHES in a package's version, its name and its number of REVISIONS
+    (slurm_patch_revisions): ["one2"]."""
+    slurm_patched("", patches)  # known
+    return [f"{name}{int(revisions[name])}" for name in patches]
+
+
+def slurm_built_patches(packages):
+    """The patches in the versions of PACKAGES, "name version" lines: slurm_deb_version and
+    slurm_rpm_release name each with its number after the mark of the role's packaging."""
+    found = [set(re.findall(r"[+.]([a-z]+)\d+", line)) & set(PARAMETERS["patches"]) for line in packages]
+    return sorted(set.intersection(*found)) if found else []
+
+
 def _unread(conf, part, release):
-    """The keys of CONF's PART that Slurm RELEASE does not know, of those this one reads."""
-    if not release or _release(release) >= _release(PARAMETERS["version"]):
+    """The keys of CONF's PART that the Slurm RELEASE (slurm_patched) does not know, of those
+    this one reads: an older one's, and those of a patch it was built without."""
+    if not release:
+        return set()
+    lacks = [
+        _of(keys, conf, part) for name, keys in PARAMETERS["patches"].items() if name not in _patches(release)
+    ]
+    return _later(conf, part, release).union(*lacks)
+
+
+def _later(conf, part, release):
+    """The keys of CONF's PART that came after Slurm RELEASE."""
+    if _release(release) >= _release(PARAMETERS["version"]):
         return set()
     major = "{:02d}.{:02d}".format(*_release(release))
     if major not in PARAMETERS["later"]:
         raise Error(
             f"slurm_conf: what Slurm {major} reads is not known (scripts/deepops/slurm_parameters.py --older)"
         )
-    return set(PARAMETERS["later"][major].get(conf, {}).get(part, {}).get("unread", []))
+    return set(_of(PARAMETERS["later"][major], conf, part).get("unread", []))
 
 
 def slurm_settings_unread(settings, release):
@@ -188,8 +238,8 @@ def slurm_settings_unread(settings, release):
 
 
 def slurm_conf_known_to(texts):
-    """The oldest release that knows every key of TEXTS, {file: its text}, the files that run:
-    who reads them today knows that much. "" without a file."""
+    """The oldest Slurm that knows every key of TEXTS, {file: its text}, the files that run:
+    who reads them today knows that much, a patch's keys too. "" without a file."""
     if not any(texts.values()):
         return ""
     held = set()
@@ -197,10 +247,12 @@ def slurm_conf_known_to(texts):
         parsed = slurm_conf_parse(text or "", conf)
         held |= {(conf, "global", k) for k in parsed["global"]}
         held |= {(conf, part, k) for (part, _), fields in parsed["records"].items() for k in fields}
+    patches = [name for name, keys in PARAMETERS["patches"].items()
+               if any(k in {u.lower() for u in _of(keys, conf, part)} for conf, part, k in held)]  # fmt: skip
     for release in sorted(PARAMETERS["later"], key=_release):
-        if not any(k in {u.lower() for u in _unread(conf, part, release)} for conf, part, k in held):
-            return release
-    return ".".join(PARAMETERS["version"].split(".")[:2])
+        if not any(k in {u.lower() for u in _later(conf, part, release)} for conf, part, k in held):
+            return slurm_patched(release, patches)
+    return slurm_patched(".".join(PARAMETERS["version"].split(".")[:2]), patches)
 
 
 def slurm_conf_release(pinned, hosts, installed, told, now, running):
@@ -209,22 +261,26 @@ def slurm_conf_release(pinned, hosts, installed, told, now, running):
     {host: its packages', "" without any}, else TOLD, what slurmctld said of it before in this
     run: it forgets every node's version as it restarts, until the node registers again. A
     host nobody tells of (a login host left out by -l, a node that is off) is no newer than
-    RUNNING, slurm_conf_known_to of the files that run: a key it may not know waits."""
+    RUNNING, slurm_conf_known_to of the files that run: a key it may not know waits. So does
+    one of a patch: only a host's packages say it has it, slurmctld never does, and of a host
+    whose packages the run did not read the files that run do."""
 
     def version(said):
         return str(said) if re.fullmatch(r"\d+\.\d+(\.\d+)?\S*", str(said or "")) else ""
 
-    found, untold = [str(pinned)], False
+    found, untold, patches = [str(pinned)], False, _patches(pinned)
     for host in hosts:
         said = [v for v in (version(now.get(host)), version(installed.get(host))) if v]
         if not said and installed.get(host) == "":
             continue  # no Slurm there yet: it gets PINNED
+        patches &= _patches(installed.get(host) or running)
         said = said or [v for v in [version(told.get(host))] if v]
         found += said
         untold = untold or not said
     if untold and running and _release(running) < _release(pinned):
         found.append(running)
-    return min(found, key=lambda r: [int(n) for n in re.findall(r"\d+", r)[:3]])
+    oldest = min(found, key=lambda r: [int(n) for n in re.findall(r"\d+", r)[:3]])
+    return slurm_patched(oldest.split("+")[0], patches)
 
 
 def slurm_settings(layers, conf, part="global", fixed=None, release=None):
@@ -244,6 +300,17 @@ def slurm_settings(layers, conf, part="global", fixed=None, release=None):
             name = _key(conf, part, key)
             if name in unread:
                 if n and value is not None and value != "":
+                    of = next(
+                        (p for p, keys in PARAMETERS["patches"].items() if name in _of(keys, conf, part)),
+                        None,
+                    )
+                    if of:
+                        raise Error(
+                            f"{conf}: {name} is a key of the Slurm patch {of} (slurm_patches), and a host of this"
+                            f" cluster may run Slurm {release}, built without it, whose every command and daemon"
+                            " would stop at the key. Leave it out until every host has the patched packages: one"
+                            " deploy with the patch alone brings them"
+                        )
                     raise Error(
                         f"{conf}: {name} needs Slurm {'.'.join(PARAMETERS['version'].split('.')[:2])}, and a host of this"
                         f" cluster may run Slurm {release}, whose every command and daemon would stop at the key."
@@ -291,7 +358,8 @@ def slurm_partition_settings(layers, nodes=None, cluster=None, release=None):
 
 
 # The value of a size that deepops works out from what the nodes have: a node's
-# CoreSpecCount and RestrictedCoresPerGPU, a partition's DefCpuPerGPU and DefMemPerCPU.
+# CoreSpecCount and RestrictedCoresPerGPU, a partition's DefCpuPerGPU and DefMemPerCPU, and
+# a node's own two where Slurm has them (the patch nodedefaults).
 AUTO = "auto"
 # The MiB it is a multiple of, rounded down: a figure people read and multiply (a GPU's
 # CPUs times it), as a site would set it by hand; a node loses under this many MiB a CPU.
@@ -331,8 +399,9 @@ def slurm_memory_per_cpu(partition, records, held=None):
     """The DefMemPerCPU of PARTITION (its settings) that gives a full node's usable CPUs
     no more than the memory Slurm gives jobs there, on every node it lists (RECORDS,
     slurm_node_records): the least over them of its jobs' memory (_job_memory) per CPU, down
-    to a multiple of MEMORY_STEP MiB, the node's CPUs less the threads of the cores it keeps for the system
-    (_system_cores; "usable allocated CPU", slurm.conf(5)). So the reserve is set once
+    to a multiple of MEMORY_STEP MiB, the node's CPUs less the threads of the cores it keeps
+    for the system (_system_cores; "usable allocated CPU", slurm.conf(5)), or its own
+    DefMemPerCPU where it has one (slurm_node_defaults). So the reserve is set once
     (MemSpecLimit) and the memory a job gets by default follows it. HELD {node: CPUs}: the
     CPUs jobs can hold there where that is less (slurm_cpu_partitions). Refused for a node no
     record is of, or one that leaves jobs nothing."""
@@ -346,6 +415,9 @@ def slurm_memory_per_cpu(partition, records, held=None):
                 f"slurm.conf: partition {name}: DefMemPerCPU {AUTO}, but {node} is no node of slurm.conf"
             )
         threads = int(record.get("threadspercore") or 1)
+        if str(record.get("defmempercpu") or "").isdigit():  # its jobs get this, here too
+            shares.append(int(record["defmempercpu"]))
+            continue
         cpus = (held or {}).get(node) or int(record["cpus"]) - _system_cores(record) * threads
         memory = _job_memory(record)
         if cpus <= 0 or memory < cpus * MEMORY_STEP:
@@ -676,8 +748,9 @@ def _core_counted(record, cluster):
 
 def _cores_left(record, per_gpu, counted=1):
     """The cores a node RECORD (keys in lower case) of GPUs leaves once each of them is held
-    with its PER_GPU, COUNTED to a core (_core_counted), and the system has its own; None
-    without GPUs or a known shape."""
+    with its PER_GPU, the node's own DefCpuPerGPU before it, COUNTED to a core (_core_counted),
+    and the system has its own; None without GPUs or a known shape."""
+    per_gpu = int(record.get("defcpupergpu") or per_gpu)
     shape, gpus = _node_shape(record), _gpu_count(record.get("gres"))
     if shape is None or not gpus:
         return None
@@ -697,6 +770,81 @@ def _rule_cores(record, cpu_jobs_percent):
     return math.floor((cores - _system_cores(record)) * jobs / gpus)
 
 
+def slurm_node_defaults(records, partitions, layers=(), cluster=None, *, cpu_jobs_percent, release=None):
+    """RECORDS (slurm_node_records) with each node's own DefCpuPerGPU and DefMemPerCPU as
+    slurm.conf is to say them, where every Slurm that reads it knows such (RELEASE,
+    slurm_patched: the patch nodedefaults; none asks for no release). Unlike nodes of one GPU
+    type then stand in one partition, each with the sizes of a partition of its own.
+
+    A site's number counts cores for DefCpuPerGPU, as a partition's does, and MiB for
+    DefMemPerCPU. auto is the number the site gives the node's partitions, or the whole
+    cluster (CLUSTER, slurm.conf's own settings), over the first of the LAYERS, deepops'; the
+    most of several. Without one it is the rule's: _rule_cores by CPU_JOBS_PERCENT, and the
+    memory the node gives jobs over their CPUs, down to a multiple of MEMORY_STEP. A
+    default memory of the site's of another kind (per GPU or node) leaves the node without one.
+    Left out where nothing says the node's shape, or it has no GPUs for DefCpuPerGPU."""
+    known = not {"DefCPUPerGPU", "DefMemPerCPU"} & _unread("slurm.conf", "node", release)
+    names, site = [str(r["NodeName"]) for r in records], {}
+    for partition in partitions or []:
+        own = slurm_settings([*list(layers)[1:], partition], "slurm.conf", "partition")
+        for node in _partition_members(own, names):
+            site.setdefault(node, []).append(own)
+    out = []
+    for settings in records:
+        if not known:  # what the site gives itself stays, for slurm_record to refuse
+            out.append(
+                {
+                    k: v
+                    for k, v in settings.items()
+                    if k not in ("DefCPUPerGPU", "DefMemPerCPU") or not _auto(v)
+                }
+            )
+            continue
+        record = {k.lower(): v for k, v in settings.items()}
+        given = [{**(cluster or {}), **own} for own in site.get(str(settings["NodeName"]), [{}])]
+        counted, sizes_ = _core_counted(record, cluster), {}
+        if _gpu_count(record.get("gres")) and _task_per_core(cluster) and record.get("threadspercore") != 1:
+            raise Error(
+                "slurm.conf: the patch nodedefaults (slurm_patches) counts CPUs, and SelectTypeParameters"
+                " CR_ONE_TASK_PER_CORE has Slurm count a GPU's in cores: leave one of the two out"
+            )
+        cores = settings.get("DefCPUPerGPU")
+        if _auto(cores):
+            said = [int(g["DefCPUPerGPU"]) for g in given if str(g.get("DefCPUPerGPU") or "").isdigit()]
+            cores = max(said) if said else _rule_cores(record, cpu_jobs_percent)
+        if cores and _gpu_count(record.get("gres")):
+            sizes_["DefCPUPerGPU"] = int(cores) * counted
+        memory = settings.get("DefMemPerCPU")
+        if _auto(memory):
+            said = [
+                g
+                for g in given
+                if any(g.get(k) not in (None, "") and not _auto(g[k]) for k in DEFAULT_MEMORY)
+            ]
+            if said:
+                own = [int(g["DefMemPerCPU"]) for g in said if str(g.get("DefMemPerCPU") or "").isdigit()]
+                memory = min(own, default=None)
+            elif "cpus" in record and "realmemory" in record:
+                bare = {k: v for k, v in settings.items() if k != "DefMemPerCPU"}
+                of = ", ".join(str(g["PartitionName"]) for g in given if g.get("PartitionName"))
+                memory = slurm_memory_per_cpu({"PartitionName": of, "Nodes": settings["NodeName"]}, [bare])
+            else:
+                memory = None
+        if memory:
+            sizes_["DefMemPerCPU"] = int(memory)
+        out.append(
+            {**{k: v for k, v in settings.items() if k not in ("DefCPUPerGPU", "DefMemPerCPU")}, **sizes_}
+        )
+    return out
+
+
+def _node_rule(record, cpu_jobs_percent, counted):
+    """The cores a GPU of the node RECORD (keys in lower case) brings: its own DefCpuPerGPU,
+    COUNTED to a core, else the rule's (_rule_cores)."""
+    own = record.get("defcpupergpu")
+    return int(own) // counted if own else _rule_cores(record, cpu_jobs_percent)
+
+
 def slurm_sized_partitions(partitions, records, layers=(), cluster=None, *, cpu_jobs_percent):
     """PARTITIONS (slurm_partitions) with each one's DefCpuPerGPU as slurm.conf is to say it:
     the cores a GPU brings, as Slurm counts them on the partition's nodes that have GPUs
@@ -704,9 +852,10 @@ def slurm_sized_partitions(partitions, records, layers=(), cluster=None, *, cpu_
     whatever a core's threads: a number, the partition's own, of the shared LAYERS or for the
     whole cluster (CLUSTER, slurm.conf's own settings; over the auto of the first layer, the
     defaults), or auto, the cores the rule gives (_rule_cores by CPU_JOBS_PERCENT,
-    slurm_cpu_jobs_cores_percent). A partition none of whose nodes has GPUs gets none, nor
-    does one with a node RECORDS (slurm_node_records) do not say the cores of: slurm.conf is
-    refused without them. Refused where a GPU would get no core."""
+    slurm_cpu_jobs_cores_percent), or a node's own DefCpuPerGPU (slurm_node_defaults). A
+    partition none of whose nodes has GPUs gets none, nor does one with a node RECORDS
+    (slurm_node_records) do not say the cores of: slurm.conf is refused without them. Refused
+    where a GPU would get no core."""
     nodes = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
     out = []
     for partition in partitions or []:
@@ -728,7 +877,9 @@ def slurm_sized_partitions(partitions, records, layers=(), cluster=None, *, cpu_
                 continue
             least = int(number) * min(counted)
         else:
-            sizes_ = {n: _rule_cores(r, cpu_jobs_percent) for n, r in members.items() if r}
+            sizes_ = {
+                n: _node_rule(r, cpu_jobs_percent, _core_counted(r, cluster)) for n, r in members.items() if r
+            }
             for node, cores in sizes_.items():
                 if cores is not None and cores < 1:
                     record = nodes[node]
@@ -772,8 +923,8 @@ def slurm_restricted_cores(records, partitions, layers=(), cluster=None, *, cpu_
         if _auto(settings.get("RestrictedCoresPerGPU")):
             record = {k.lower(): v for k, v in settings.items()}
             counted = _core_counted(record, cluster)
-            cores = _rule_cores(record, cpu_jobs_percent)
-            if cores is not None and str(settings["NodeName"]) in given:
+            cores = _node_rule(record, cpu_jobs_percent, counted)
+            if cores is not None and not record.get("defcpupergpu") and str(settings["NodeName"]) in given:
                 cores = max(math.ceil(n / counted) for n in given[str(settings["NodeName"])])
             settings = {k: v for k, v in settings.items() if k != "RestrictedCoresPerGPU"}
             if cores:
@@ -815,6 +966,9 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
     has no twin; so does one that also holds nodes without GPUs, where the limit would be
     theirs too, or a node whose shape no record gives.
 
+    A partition whose every node has its own DefCpuPerGPU (slurm_node_defaults) needs none: that
+    Slurm keeps the CPUs of a node's free GPUs from CPU jobs itself, by the node.
+
     A partition the site closes (State: DRAIN) keeps its twins, closed with it, though the
     policy names it no more: Slurm ends every job of a partition that goes, so one is replaced
     by closing it, and taken out once its jobs have ended.
@@ -853,13 +1007,14 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
         for node, cores in left.items():
             if cores is not None and (cores < 0 or (cores == 0 and shared)):
                 raise Error(
-                    f"slurm.conf: partition {name}: DefCpuPerGPU {per_gpu} for each of {node}'s"
+                    f"slurm.conf: partition {name}: DefCpuPerGPU {members[node].get('defcpupergpu') or per_gpu} for each of {node}'s"
                     f" {_gpu_count(members[node].get('gres'))} GPUs "
                     + (f"asks for {-cores} more cores than it has beside the system's" if cores < 0 else
                        "leaves no core for the CPU jobs gpu_nodes_shared lets in: lower it, or set"
                        " gpu_nodes_gpu_only")
                 )  # fmt: skip
         kept = any((r or {}).get("restrictedcorespergpu") not in (None, "", 0, "0") for r in members.values())
+        kept = kept or (not _closed(own) and all((r or {}).get("defcpupergpu") for r in members.values()))
         if not shared or kept or "MaxCPUsPerNode" in own or not left or None in left.values():
             continue
         tier = int(own.get("PriorityTier", 1))  # slurm.conf(5): 1 where unset, 0 the lowest
@@ -960,17 +1115,36 @@ def slurm_partition_weights(records, partitions, layers=()):
     return out
 
 
+def _cpu_jobs_cpus(record, shape, cluster):
+    """The most CPUs jobs without GPUs hold on the node RECORD (keys in lower case) of SHAPE
+    (_node_shape) by its own settings: those of its cores but the system's and the ones kept
+    for its GPUs, RestrictedCoresPerGPU each, else its own DefCpuPerGPU."""
+    cores = shape["boards"] * shape["sockets"] * shape["cores"] - _system_cores(record)
+    each = int(record.get("restrictedcorespergpu") or 0)
+    each = each or int(record.get("defcpupergpu") or 0) // _core_counted(record, cluster)
+    return max(cores - each * _gpu_count(record.get("gres")), 0) * shape["threads"]
+
+
+def slurm_node_cpu_jobs(records, cluster=None):
+    """{node: _cpu_jobs_cpus} of RECORDS (slurm_node_records) that keep CPUs for their GPUs."""
+    lower = {str(r["NodeName"]): {k.lower(): v for k, v in r.items()} for r in records}
+    return {
+        name: _cpu_jobs_cpus(r, shape, cluster)
+        for name, r in lower.items()
+        if (r.get("restrictedcorespergpu") or r.get("defcpupergpu")) and (shape := _node_shape(r)) is not None
+    }
+
+
 def slurm_partition_cores(records, partitions, layers=(), cluster=None, *, core_cpus):
     """{partition: {cpu_job_cpus, cpu_jobs_cpus, restricted, core_cpus, cpu_memory}} of each partition whose
     nodes' shape is known: cpu_job_cpus, the most CPUs a job without GPUs may hold on one of
     its nodes, its largest node's: its cores but those kept for the system (_system_cores)
-    and those kept for its GPUs (RestrictedCoresPerGPU each, slurm.conf(5)), times its
-    threads per core, at most the partition's MaxCPUsPerNode; slurmctld refuses a larger
+    and those kept for its GPUs (_cpu_jobs_cpus), times its threads per core, at most the partition's MaxCPUsPerNode; slurmctld refuses a larger
     request ("Requested node configuration is not available"); cpu_jobs_cpus, those of all its
     nodes, past which a job waits for ever (PartitionCpuLimit). restricted: whether any of
     its nodes keeps cores for its GPUs. core_cpus: the CPUs of a core
     there (_partition_core_cpus of CORE_CPUS). cpu_memory: its DefMemPerCPU in MiB, 0
-    unknown (_partition_memory). RECORDS the nodes' (slurm_node_records), PARTITIONS
+    unknown (_partition_memory), the least of its nodes' own. RECORDS the nodes' (slurm_node_records), PARTITIONS
     (slurm_partitions) over LAYERS and CLUSTER, slurm.conf's own settings."""
     usable, restricted = {}, {}
     for settings in records:
@@ -978,11 +1152,11 @@ def slurm_partition_cores(records, partitions, layers=(), cluster=None, *, core_
         shape = _node_shape(record)
         if shape is None:
             continue
-        cores = shape["boards"] * shape["sockets"] * shape["cores"]
-        kept = int(record.get("restrictedcorespergpu") or 0) * _gpu_count(record.get("gres"))
         name = str(settings["NodeName"])
-        usable[name] = max(cores - _system_cores(record) - kept, 0) * shape["threads"]
-        restricted[name] = kept > 0
+        restricted[name] = bool(
+            int(record.get("restrictedcorespergpu") or 0) * _gpu_count(record.get("gres"))
+        )
+        usable[name] = _cpu_jobs_cpus(record, shape, cluster)
     out = {}
     for partition in partitions or []:
         record = slurm_settings([*layers, partition], "slurm.conf", "partition")
@@ -1842,8 +2016,12 @@ def slurm_sizes_shown(conf, cpu_jobs_percent):
             rule = _rule_cores(record, cpu_jobs_percent)
             if rule is None:
                 continue
-            cores = math.ceil(given[name]["cpus"] / _core_counted(record, numbers))
+            cpus = int(record.get("defcpupergpu") or given[name]["cpus"])
+            cores = math.ceil(cpus / _core_counted(record, numbers))
             gpus, memory = _gpu_count(record.get("gres")), given[name]["memory"]
+            if record.get("defmempercpu") and not line.get("DefMemPerGPU"):
+                counted = int(record.get("threadspercore") or 1) if _task_per_core(numbers) else 1
+                memory = cpus * counted * int(record["defmempercpu"])
             text = (
                 f"{_node_cores(record)} cores, {_system_cores(record)} of them the system's; {gpus} GPUs of"
                 f" {cores} cores" + (f" and {memory / 1024:.1f} GiB" if memory else "") + " each;"
@@ -2113,6 +2291,10 @@ class FilterModule:
             "slurm_partition_weights": slurm_partition_weights,
             "slurm_partitions_joined": slurm_partitions_joined,
             "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,
+            "slurm_node_defaults": slurm_node_defaults,
+            "slurm_patched": slurm_patched,
+            "slurm_patch_tags": slurm_patch_tags,
+            "slurm_built_patches": slurm_built_patches,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_backfill_parameters": slurm_backfill_parameters,

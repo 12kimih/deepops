@@ -394,34 +394,39 @@ class UpgradeNodes(unittest.TestCase):
             v = values("maintenance", "node01", **facts, maintenance_verify_idle=idle)
             self.assertEqual(int(render("{{ maintenance_verify_dcgm_level }}", v)), level)
 
-    def test_slurmd_is_down_while_its_version_changes(self):
+    def test_slurmd_is_down_while_its_build_changes(self):
         block, _ = named("roles/slurm/tasks/packages.yml", "Change the Slurm packages")
         self.assertEqual(
             [t["name"] for t in block["block"]],
-            ["Stop slurmd while its version changes", "Install the Slurm packages"],
+            ["Stop slurmd while its build changes", "Install the Slurm packages"],
         )
         stop, start = block["block"][0], block["always"][0]
         cases = (
-            # compute, controller, upgrade, installed version: stopped, started here
-            ((True, False, True, "26.05.6"), (True, True)),
-            ((True, True, True, "26.05.6"), (True, False)),  # the handlers start it, after slurmctld
-            ((True, False, True, "26.11.1"), (False, False)),
-            ((True, False, True, ""), (False, False)),
-            ((True, False, False, "26.05.6"), (False, False)),
-            ((False, True, True, "26.05.6"), (False, False)),
+            # compute, controller, installed version, its patches, those wanted: stopped, started here
+            ((True, False, "26.05.6", [], []), (True, True)),
+            ((True, True, "26.05.6", [], []), (True, False)),  # the handlers start it, after slurmctld
+            ((True, False, "26.11.1", [], []), (False, False)),
+            ((True, False, "", [], ["nodedefaults"]), (False, False)),
+            ((False, True, "26.05.6", [], []), (False, False)),
+            ((True, False, "26.11.1", [], ["nodedefaults"]), (True, True)),
+            ((True, False, "26.11.1", ["nodedefaults"], []), (True, True)),
+            ((True, False, "26.11.1", ["nodedefaults"], ["nodedefaults"]), (False, False)),
         )
-        for (compute, controller, upgrade, installed), expected in cases:
+        for (compute, controller, installed, built, wanted), expected in cases:
             v = values(
                 "slurm",
                 "node01",
                 is_compute=compute,
                 is_controller=controller,
-                slurm_upgrade=upgrade,
                 slurm_installed_version=installed,
+                slurm_installed_patches=built,
+                slurm_patches=wanted,
                 slurm_version="26.11.1",
             )
             v["_slurmd_changes"] = render(block["vars"]["_slurmd_changes"], v)
-            with self.subTest(compute=compute, controller=controller, upgrade=upgrade, installed=installed):
+            with self.subTest(
+                compute=compute, controller=controller, installed=installed, built=built, wanted=wanted
+            ):
                 self.assertEqual((condition(stop["when"], v), condition(start["when"], v)), expected)
 
     def timeouts(self, **facts):

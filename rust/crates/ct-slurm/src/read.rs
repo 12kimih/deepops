@@ -25,6 +25,7 @@ use ct_text::{Json, number};
 use indexmap::IndexSet;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
 
+use crate::node_conf;
 pub use crate::tables::ASK_SECONDS;
 use crate::tables::{QUERIES, SHARE_ENV, SHARE_SOCKET, TIMEOUT, TWIN};
 
@@ -224,10 +225,11 @@ impl Slurm {
         } else {
             None
         };
-        match shared {
+        let reply = match shared {
             Some(text) => parse(kind, &text, ""),
             None => parse(kind, &self.run(kind.query().command)?, ""),
-        }
+        };
+        Ok(sized(kind, reply?))
     }
 
     /// A read with more on its command line: names of records, or sacct's selection.
@@ -239,7 +241,7 @@ impl Slurm {
             .copied()
             .chain(more.iter().map(AsRef::as_ref))
             .collect();
-        parse(kind, &self.run(&command)?, "")
+        Ok(sized(kind, parse(kind, &self.run(&command)?, "")?))
     }
 
     /// A read of another cluster of the accounting database: its own controller answers what
@@ -482,6 +484,17 @@ fn one_pool(kind: Kind, records: &mut Vec<Json>) {
         }
         Kind::Reservations | Kind::Qos | Kind::Config | Kind::Associations | Kind::Clusters => {}
     }
+}
+
+/// A reply of this cluster's nodes with the sizes only its slurm.conf shows, any other as it is.
+fn sized(kind: Kind, mut reply: Reply) -> Reply {
+    if kind == Kind::Nodes
+        && let Json::Map(map) = &mut reply.data
+        && let Some(Json::List(nodes)) = map.get_mut(reply.list)
+    {
+        node_conf::own_sizes(nodes, &node_conf::text());
+    }
+    reply
 }
 
 fn put(record: &mut Json, key: &str, value: Json) {

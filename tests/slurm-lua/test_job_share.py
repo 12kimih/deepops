@@ -319,6 +319,20 @@ class Share(unittest.TestCase):
                         # One number for every partition it is offered: those of the first's.
                         self.assertEqual(got["partition"], part.split(",")[0])
 
+    def test_a_cpu_job_may_be_held_to_the_cpu_partitions(self):
+        """force_cpu_partition: nodes that GPU jobs and CPU-only ones share in partitions of
+        their own, where a CPU job in the GPU jobs' one would stand in their queue."""
+        for force, named, goes in (
+            (True, "gpu", "cpu"), (True, "cpu", "cpu"), (True, None, "cpu"), (False, "gpu", "gpu"), (False, None, "cpu"),
+        ):  # fmt: skip
+            variables = site(2, 12, 9280)
+            variables["slurm_job_submit_policy"] |= {"force_cpu_partition": force, "gpu_nodes_shared": True}
+            job = {"cpus_per_task": 4, **({"partition": named} if named else {})}
+            with self.subTest(force=force, named=named):
+                self.assertEqual(self.submit(variables, job)["partition"], goes)
+                gpus = self.submit(variables, {"tres_per_node": "gres/gpu:4", "partition": "gpu"})
+                self.assertEqual(gpus["partition"], "gpu", "a GPU job goes by its type")
+
     def test_partitions_named_together_each_give_their_own(self):
         for threads in (1, 2):
             variables = site(threads, 12, 9280, other=(10, 5056))

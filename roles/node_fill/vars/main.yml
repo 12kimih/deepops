@@ -1,6 +1,6 @@
 ---
 # What this component installs, for its record (roles/component_record): the timer before
-# its files. The nodes keep their last Weight until slurmctld reads slurm.conf again.
+# its files.
 node_fill_items:
   - unit:node-fill.timer
   - file:/etc/systemd/system/node-fill.timer

@@ -2166,5 +2166,21 @@
    }
   }
  },
+ "patches": {
+  "nodedefaults": {
+   "slurm.conf": {
+    "node": {
+     "DefCPUPerGPU": {
+      "defunct": false,
+      "type": "uint16"
+     },
+     "DefMemPerCPU": {
+      "defunct": false,
+      "type": "uint64"
+     }
+    }
+   }
+  }
+ },
  "version": "26.11.1"
 }

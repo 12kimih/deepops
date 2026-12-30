@@ -11,6 +11,7 @@
 # a daemon running when its package is upgraded, which the upgrade playbook has stopped
 # (slurmdbd, slurmctld) or drained (slurmd) by then; the role restarts them in Slurm's
 # order either way.
+# With a patch it is the patched tree, packed again (packages-build-patch.yml).
 - name: Copy the Slurm release into the build directory
   ansible.builtin.copy:
     src: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
@@ -18,7 +19,7 @@
     remote_src: true
     owner: "{{ slurm_build_user }}"
     mode: "0644"
-  when: slurm_build_slurm
+  when: slurm_build_slurm and slurm_patches | length == 0
 
 # pyxis.spec names its release after the Slurm major it was built against (1.sl2605)
 # and requires enroot: here the release names this whole Slurm build, and the

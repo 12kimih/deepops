@@ -62,12 +62,28 @@
   ansible.builtin.set_fact:
     slurm_installed_versions: "{{ _versions }}"
     slurm_installed_version: "{{ _versions | first | default('') }}"
+    # What of slurm_patches they were built with: a slurm.conf key of a patch stops the others.
+    slurm_installed_patches: "{{ _packages | select('match', '^' ~ _slurm_pkg.main ~ ' ') | slurm_built_patches }}"
     # Another build's packages, which this role's replace (packages.yml).
     slurm_foreign_packages: >-
       {{ _packages | reject('search', '^\S+ \S*' ~ slurm_build_mark) | map('split') | map('first') | list }}
     # A release older than the one the configuration is written for: an upgrade through it
     # converts Slurm's state only (convert.yml). A fact, for the upgrade's later plays.
     slurm_state_conversion: "{{ slurm_version | slurm_conf_predates }}"
+
+# A Slurm without the patch stops at a key of it, each slurmd as soon as its package changed:
+# the keys go first, in a deploy of their own.
+- name: Refuse to take a patch from a Slurm whose slurm.conf has its keys
+  vars:
+    _used: "{{ (slurm_conf_running_release | default('')).split('+')[1:] | difference(slurm_patches) }}"
+  ansible.builtin.assert:
+    that: _used | length == 0
+    fail_msg: >-
+      The slurm.conf that runs has keys of {{ _used | join(', ') }}, which slurm_patches no longer
+      names: take the keys out first and deploy, then the patch
+      (docs/slurm-cluster/slurm-patches.md, Without it again).
+    quiet: true
+  when: inventory_hostname in _slurm_controllers
 
 - name: Refuse Slurm packages of more than one version
   ansible.builtin.assert:

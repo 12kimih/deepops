@@ -210,6 +210,7 @@ _accounts = _filter("accounts")
 SUBMIT_RULES = (
     "strict_gpu_type",
     "force_gpu_partition",
+    "force_cpu_partition",
     "gpu_jobs_use_defaults",
     "cpu_jobs_use_default_memory",
     "gpu_nodes_shared",
@@ -1482,8 +1483,8 @@ def submit_policy(p):
 def cpu_jobs_on_gpu_nodes(config):
     """The CPUs the jobs without GPUs may hold together on one GPU node, each number once,
     from the least: what the submit policy refuses a larger request with (roles/slurm
-    _slurm_cpu_partitions, _slurm_partition_cores: a twin's MaxCPUsPerNode, or what
-    RestrictedCoresPerGPU leaves), of every Slurm cluster of the site. None where a node's
+    _slurm_cpu_partitions, _slurm_partition_cores: a twin's MaxCPUsPerNode, or what a node's
+    own RestrictedCoresPerGPU or DefCpuPerGPU leaves), of every Slurm cluster of the site. None where a node's
     cores are measured on it and not in the config, so the deploy alone knows the number. []
     where no such job may run there, nothing limits them, or a site's own slurm.conf
     template says it."""
@@ -1519,12 +1520,15 @@ def cpu_jobs_on_gpu_nodes(config):
         # The sizes left at auto, as roles/slurm _slurm_partitions_sized and _slurm_node_records.
         conf = {"SelectTypeParameters": s["slurm_conf_defaults"]["SelectTypeParameters"], **s["slurm_conf"]}
         share = {"cpu_jobs_percent": s["slurm_cpu_jobs_cores_percent"]}
+        built = _slurm_conf.slurm_patched(s["slurm_version"], s["slurm_patches"])
+        records = _slurm_conf.slurm_node_defaults(records, parts, layers, conf, release=built, **share)
         parts = _slurm_conf.slurm_sized_partitions(parts, records, layers, conf, **share)
         records = _slurm_conf.slurm_restricted_cores(records, parts, layers, conf, **share)
         twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, conf, policy=policy)
         cores = _slurm_conf.slurm_partition_cores(
             records, [*parts, *(t for own in twins.values() for t in own)], layers, core_cpus=threads
         )
+        out.update(_slurm_conf.slurm_node_cpu_jobs(records, conf).values())
         for name in {str(p["PartitionName"]) for p in parts} & _named(policy["gpu_partitions"]):
             its = twins.get(name)
             for found in [cores.get(str(t["PartitionName"])) for t in its] if its else [cores.get(name)]:

@@ -165,8 +165,8 @@ impl Select {
     }
 }
 
-/// The cores of a node kept for GPU jobs (`RestrictedCoresPerGPU`): its list of them, else so
-/// many for each of its GPUs.
+/// The cores of a node kept for GPU jobs: its list of them, else so many for each of its GPUs
+/// (`RestrictedCoresPerGPU`), else those its own `DefCpuPerGPU` brings (`node_conf::own_sizes`).
 pub fn cores_kept(node: &Json) -> i64 {
     let spec = node.get("gpu_spec").text();
     if let Some(cores) = Some(spec)
@@ -175,7 +175,12 @@ pub fn cores_kept(node: &Json) -> i64 {
     {
         return i64::try_from(cores.len()).unwrap_or(i64::MAX);
     }
-    let each = node.get("res_cores_per_gpu").as_int().unwrap_or(0);
+    let some = |value: Option<i64>| value.filter(|&n| n != 0);
+    let each = some(node.get("res_cores_per_gpu").as_int()).unwrap_or_else(|| {
+        let threads = some(num(node.get("threads"))).unwrap_or(1);
+        let cpus = node.get("def_cpu_per_gpu").as_int().unwrap_or(0);
+        cpus.div_euclid(threads)
+    });
     let gpus = node_gpus(node.get("gres").text());
     each.saturating_mul(gpus.values().copied().fold(0, i64::saturating_add))
 }
@@ -332,6 +337,37 @@ impl Defaults {
             mem_per_node: self.mem_per_node,
         }
     }
+
+    /// These as they are on a node: its own in place of the same of the partition's; one the
+    /// partition does not have gives a job nothing.
+    fn on(self, node: Own) -> Self {
+        let own = |of: Option<i64>, node: Option<i64>| match of {
+            Some(of) if of != 0 => node.or(Some(of)),
+            _ => of,
+        };
+        Defaults {
+            cpu_per_gpu: own(self.cpu_per_gpu, node.cpu_per_gpu),
+            mem_per_cpu: own(self.mem_per_cpu, node.mem_per_cpu),
+            ..self
+        }
+    }
+}
+
+/// A node's own `DefCpuPerGPU` and `DefMemPerCPU` (`node_conf::own_sizes`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Own {
+    cpu_per_gpu: Option<i64>,
+    mem_per_cpu: Option<i64>,
+}
+
+impl Own {
+    fn of(node: &Json) -> Self {
+        let size = |key: &str| node.get(key).as_int().filter(|&n| n != 0);
+        Own {
+            cpu_per_gpu: size("def_cpu_per_gpu"),
+            mem_per_cpu: size("def_mem_per_cpu"),
+        }
+    }
 }
 
 /// The defaults each partition sets itself, from `scontrol show partition -o`: Slurm 26.05's JSON
@@ -400,12 +436,18 @@ pub struct Judged {
 }
 
 /// The CPUs --cpus-per-gpu counts as one on each partition: the threads of a core where it counts
-/// cores (its node with the most), else 1.
+/// cores (its node with the most), else 1; and what each node has of its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cores {
     threads: HashMap<String, i64>,
+    own: HashMap<String, Own>,
+    /// Those of each partition's nodes.
+    kinds: HashMap<String, Vec<Own>>,
     select: Select,
 }
+
+/// The defaults a job may go by, each for a share of its GPUs or CPUs.
+type Mix = Vec<(f64, Defaults)>;
 
 impl Cores {
     pub fn of(nodes: &Reply, select: Select) -> Self {
@@ -419,10 +461,64 @@ impl Cores {
                     .or_insert(threads);
             }
         }
+        let mut own = HashMap::new();
+        let mut kinds: HashMap<String, Vec<Own>> = HashMap::new();
+        for node in nodes.records() {
+            let here = Own::of(node);
+            own.insert(node.get("name").text().to_owned(), here);
+            for partition in node.get("partitions").items() {
+                let of = kinds.entry(partition.text().to_owned()).or_default();
+                if !of.contains(&here) {
+                    of.push(here);
+                }
+            }
+        }
         Cores {
             threads: most,
+            own,
+            kinds,
             select,
         }
+    }
+
+    /// The defaults a job may go by in a partition: one that holds its nodes those of these nodes,
+    /// each its even share of the GPUs or the CPUs it has there; one that waits the partition's, and
+    /// any of its nodes'.
+    fn mixes(&self, job: &Json, holds: bool, partition: &str, defaults: Defaults) -> Vec<Mix> {
+        if !holds {
+            let mut alone = vec![defaults];
+            for own in self.kinds.get(partition).into_iter().flatten() {
+                let there = defaults.on(*own);
+                if !alone.contains(&there) {
+                    alone.push(there);
+                }
+            }
+            return alone.into_iter().map(|one| vec![(1.0, one)]).collect();
+        }
+        let hosts = hostnames(job.get("nodes").text());
+        let there = |host: &String| defaults.on(self.own.get(host).copied().unwrap_or_default());
+        let each: Vec<Defaults> = hosts.iter().map(there).collect();
+        let first = each.first().copied().unwrap_or(defaults);
+        if each.iter().all(|one| *one == first) {
+            return vec![vec![(1.0, first)]];
+        }
+        let gpus = Tres::parse(job.get("tres_alloc_str").text()).count("gres/gpu");
+        if gpus != 0 {
+            let many = i64::try_from(each.len()).unwrap_or(i64::MAX);
+            if gpus.rem_euclid(many) != 0 {
+                return Vec::new(); // nobody tells which node has how many
+            }
+            let share = 1.0 / number::float(many);
+            return vec![each.into_iter().map(|one| (share, one)).collect()];
+        }
+        let cpus = node_cpus(job);
+        let on = |host: &String| cpus.get(host).copied().unwrap_or(0);
+        let total = hosts.iter().map(on).fold(0, i64::saturating_add);
+        if total == 0 {
+            return Vec::new();
+        }
+        let share = |host: &String| number::float(on(host)) / number::float(total);
+        vec![hosts.iter().map(share).zip(each).collect()]
     }
 
     fn on(&self, partition: &str) -> i64 {
@@ -470,12 +566,19 @@ pub fn off_default(
     }
     let named = ct_text::text::listed(job.get("partition").text());
     if gpus == 0 {
-        let of = |part: &&str| {
-            let each = defaults.get(*part)?.mem_per_cpu;
-            each.filter(|&each| each != 0)
-                .map(|each| cpus.saturating_mul(each))
+        let of = |mix: Mix| {
+            let of = |(share, one): (f64, Defaults)| {
+                part_of(cpus, share).saturating_mul(one.mem_per_cpu.unwrap_or(0))
+            };
+            mix.into_iter().map(of).fold(0, i64::saturating_add)
         };
-        let wants: Vec<i64> = named.iter().filter_map(of).collect();
+        let wants: Vec<i64> = named
+            .iter()
+            .filter_map(|&part| Some(cores.mixes(job, holds, part, *defaults.get(part)?)))
+            .flatten()
+            .map(of)
+            .filter(|&want| want != 0)
+            .collect();
         return Off {
             cpu: None,
             memory: if judged.cpu_jobs {
@@ -492,7 +595,13 @@ pub fn off_default(
     let mut nearest: Option<Off> = None;
     for part in named {
         let core = cores.on(part);
-        let default = defaults.get(part).filter(|_| holds || core > 1);
+        let default = defaults.get(part).filter(|default| {
+            (holds || core > 1) && default.cpu_per_gpu.is_some_and(|each| each != 0)
+        });
+        // Not to be told in one is no fault.
+        let Some(default) = default else {
+            return Off::default();
+        };
         let (cpus, memory) = if holds {
             (cpus, memory)
         } else {
@@ -504,16 +613,23 @@ pub fn off_default(
             gpus,
             tasks,
         };
-        let off = default.and_then(|default| asks.off(default, core));
-        // Right in one of them, or not to be told in one, is no fault.
-        let Some(off) = off.filter(|off| *off != Off::default()) else {
-            return Off::default();
-        };
-        if nearest.is_none_or(|before| off.distance() < before.distance()) {
-            nearest = Some(off);
+        for mix in cores.mixes(job, holds, part, *default) {
+            let off = asks.off(&mix, core);
+            // Right in one of them is no fault.
+            if off == Off::default() {
+                return off;
+            }
+            if nearest.is_none_or(|before| off.distance() < before.distance()) {
+                nearest = Some(off);
+            }
         }
     }
     nearest.unwrap_or_default()
+}
+
+/// A share of a job's GPUs or CPUs.
+fn part_of(count: i64, share: f64) -> i64 {
+    number::round(number::float(count) * share)
 }
 
 /// What a GPU job holds or asks for.
@@ -525,12 +641,18 @@ struct Asks {
 }
 
 impl Asks {
-    /// What of it is not a partition's default, whose tasks take cores of so many CPUs; None where
-    /// the partition has no default for a GPU's CPUs.
-    fn off(&self, default: &Defaults, core: i64) -> Option<Off> {
-        let cpu_per_gpu = default.cpu_per_gpu.filter(|&each| each != 0)?;
-        let of_gpu = cpu_per_gpu.saturating_mul(core);
-        let want = of_gpu.saturating_mul(self.gpus);
+    /// What of it is not these defaults, where tasks take cores of so many CPUs.
+    fn off(&self, mix: &[(f64, Defaults)], core: i64) -> Off {
+        let (mut want, mut memory) = (0_i64, 0_i64);
+        for (share, one) in mix {
+            let gpus = part_of(self.gpus, *share);
+            let of_gpu = one.cpu_per_gpu.unwrap_or(0).saturating_mul(core);
+            let of_cpus = || of_gpu.saturating_mul(one.mem_per_cpu.unwrap_or(0));
+            let per_gpu = one.mem_per_gpu.filter(|&each| each != 0);
+            let per_gpu = per_gpu.unwrap_or_else(of_cpus);
+            want = want.saturating_add(gpus.saturating_mul(of_gpu));
+            memory = memory.saturating_add(gpus.saturating_mul(per_gpu));
+        }
         // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
         // rest, in whole cores each.
         let spare = if core > 1 {
@@ -539,18 +661,15 @@ impl Asks {
             1
         };
         let right = want.saturating_sub(spare) < self.cpus && self.cpus <= want;
-        let of_cpus = || of_gpu.saturating_mul(default.mem_per_cpu.unwrap_or(0));
-        let per_gpu = default.mem_per_gpu.filter(|&each| each != 0);
-        let per_gpu = per_gpu.unwrap_or_else(of_cpus);
-        let memory_wants = (per_gpu != 0).then_some(per_gpu.saturating_mul(self.gpus));
-        Some(Off {
+        let memory_wants = (memory != 0).then_some(memory);
+        Off {
             cpu: if right {
                 None
             } else {
                 share(self.cpus, &[want])
             },
             memory: share(self.memory, memory_wants.as_slice()),
-        })
+        }
     }
 }
 

@@ -1,0 +1,24 @@
+---
+# The patches of slurm_patches in the unpacked release (packages-build.yml), before
+# anything is built. Each must fit exactly (no fuzz): one that a new release moved is
+# worked over and tried again (docs/slurm-cluster/slurm-patches.md), never let in as patch(1) guesses,
+# and until then nothing is published and the hosts keep the Slurm they have.
+- name: Install patch
+  repo_package:
+    name: patch
+    state: present
+
+- name: Apply the patches
+  change_command:
+    argv: [patch, --forward, --batch, --fuzz=0, --strip=1, "--directory={{ _tree }}"]
+    stdin: "{{ lookup('ansible.builtin.file', 'patches/' ~ item ~ '.patch', rstrip=false) }}"
+  loop: "{{ slurm_patches | sort }}"
+  become: true
+  become_user: "{{ slurm_build_user }}"
+
+- name: Pack the patched release for rpmbuild
+  change_command:
+    argv: [tar, --create, --bzip2, "--file={{ _tarball }}", "--directory={{ _slurm_build_account.home }}", "{{ _tree | basename }}"]
+  become: true
+  become_user: "{{ slurm_build_user }}"
+  when: _slurm_pkg.format == 'rpm'

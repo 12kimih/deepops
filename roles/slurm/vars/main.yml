@@ -181,6 +181,11 @@ _slurm_node_reserve: >-
   {{ hostvars | slurm_node_reserve(_slurm_nodes, groups | machines('server-cluster'),
                                    cluster_tools_system_reserve_defaults
                                    | combine(cluster_tools_server_reserve_defaults)) }}
+# The Slurm this role installs with its patches, as the filters take one (slurm_patched), and
+# the tag of each in the packages' version: its name and the number of its latest change
+# (slurm_patch_revisions), so a changed patch is a new version, which moves the hosts.
+_slurm_wanted: "{{ slurm_version | slurm_patched(slurm_patches) }}"
+_slurm_patch_tags: "{{ slurm_patches | sort | slurm_patch_tags(slurm_patch_revisions) }}"
 # Each node's slurm.conf record and the site's partitions, every size left at auto worked
 # out from what the nodes have (plugins/filter/slurm_conf.py): CoreSpecCount, then each
 # partition's DefCpuPerGPU, then the RestrictedCoresPerGPU of a node that has one. What a
@@ -190,13 +195,19 @@ _slurm_nodes_measured: >-
                                    slurm_nodes_local | default({}), complete=false,
                                    reserve=_slurm_node_reserve, defaults=slurm_node_policy_defaults,
                                    system=cluster_tools_system_cores) }}
+# With each node's own DefCpuPerGPU and DefMemPerCPU, where every host's Slurm knows them.
+_slurm_nodes_sized: >-
+  {{ _slurm_nodes_measured
+     | slurm_node_defaults(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
+                           [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
+                           cpu_jobs_percent=slurm_cpu_jobs_cores_percent, release=_slurm_conf_release) }}
 _slurm_partitions_sized: >-
   {{ slurm_partitions
-     | slurm_sized_partitions(_slurm_nodes_measured, [slurm_partition_conf_defaults, slurm_partition_conf],
+     | slurm_sized_partitions(_slurm_nodes_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                               [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                               cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}
 _slurm_node_records: >-
-  {{ _slurm_nodes_measured
+  {{ _slurm_nodes_sized
      | slurm_restricted_cores(_slurm_partitions_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                               [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                               cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}
@@ -250,13 +261,14 @@ _slurm_gpu_defaults: >-
 # read the one file.
 _slurm_conf_release: >-
   {{ slurm_held_release | default('')
-     or (slurm_version | slurm_conf_release(slurm_cluster_hosts, _slurm_hosts_installed, slurm_nodes_told_release | default({}),
+     or (_slurm_wanted | slurm_conf_release(slurm_cluster_hosts, _slurm_hosts_installed, slurm_nodes_told_release | default({}),
                                             slurm_nodes_release | default({}), slurm_conf_running_release | default(''))) }}
-# {host: its Slurm packages' version, "" without any} of those this run read.
+# {host: its Slurm packages' version with their patches (slurm_patched), "" without any} of those this run read.
 _slurm_hosts_installed: >-
   {%- set ns = namespace(out={}) -%}
   {%- for host in slurm_cluster_hosts if hostvars[host] is defined and hostvars[host].slurm_installed_version is defined -%}
-  {%- set ns.out = ns.out | combine({host: hostvars[host].slurm_installed_version}) -%}
+  {%- set version = hostvars[host].slurm_installed_version -%}
+  {%- set ns.out = ns.out | combine({host: version | slurm_patched(hostvars[host].slurm_installed_patches | default([])) if version else ''}) -%}
   {%- endfor -%}
   {{ ns.out }}
 # The site's own settings of those files, by the part of the file each goes into.

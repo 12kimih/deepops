@@ -230,7 +230,8 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
 # order; a partition of several types under each of them, and an untyped request there
-# is refused), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
+# is refused), default_gpu_type, strict_gpu_type, force_gpu_partition, force_cpu_partition
+# (a CPU-only job always goes to cpu_partitions), gpu_jobs_use_defaults,
 # gpus_per_node (allowed per-node counts, [] = any), gpus_per_node_by_partition (a
 # partition's own counts over gpus_per_node there), gpu_nodes_shared, gpu_nodes_gpu_only
 # (no CPU-only job in a GPU partition), max_cpus_per_gpu
@@ -261,6 +262,7 @@ slurm_job_submit_policy_defaults:
   default_gpu_type: ""
   strict_gpu_type: false
   force_gpu_partition: false
+  force_cpu_partition: false
   gpu_jobs_use_defaults: false
   cpu_jobs_use_default_memory: false
   gpus_per_node: []

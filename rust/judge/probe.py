@@ -833,8 +833,11 @@ class MadeUp:
                 "partitions": r.sample(("cpu", "gpu", "gpu2"), r.randint(0, 2)),
                 "gres": r.choice(("", "gpu:h100:8", "gpu:a100:4", None)),
                 "threads": r.choice((1, 2, 0)),
+                "name": f"n{i}",
+                **({"def_cpu_per_gpu": r.choice((4, 8, 16))} if r.random() < 0.5 else {}),
+                **({"def_mem_per_cpu": r.choice((1000, 2000, 4000))} if r.random() < 0.5 else {}),
             }
-            for _ in range(r.randint(0, 3))
+            for i in range(1, r.randint(0, 3) + 1)
         ]
 
     def sized(self):
@@ -860,7 +863,10 @@ class MadeUp:
             "cpus": r.choice((None, cpus, 1)),
             "cpus_per_task": r.choice((None, 1, cpus)),
             "tasks": r.choice((None, 0, 1, 3, 5)),
-        }
+            "nodes": r.choice(("", None, "n1", "n2", "n[1-2]", "n[1-3]", "n9")),
+            "job_resources": r.choice((None, {"nodes": {"allocation": [
+                {"name": f"n{i}", "cpus": {"count": r.choice((1, 4, 8))}} for i in (1, 2, 3)]}})),
+        }  # fmt: skip
 
     def sizing(self):
         """slurm.conf as Slurm holds it, with defaults for every partition or none."""

@@ -101,10 +101,16 @@ slurm_backup_destinations: []
 # DCGM diagnostics on the GPU nodes between their jobs, from the first controller
 # (roles/gpu_diag_idle); a node failing twice is drained. Needs DCGM on the nodes.
 slurm_enable_gpu_diag_idle: true
+# The patches Slurm is built with, by the name of their file in roles/slurm/files/patches,
+# whose head says what each does; none is Slurm as SchedMD releases it.
+#   nodedefaults  DefCpuPerGPU and DefMemPerCPU for each node, so every node of a GPU type
+#                 stands in one partition whatever its cores, and the fullest GPU node first
+# docs/slurm-cluster/slurm-patches.md
+slurm_patches: []
 # The fullest GPU node gets the next job, from the first controller (roles/node_fill), so
 # whole nodes stay free for large jobs. Of no use on a cluster of one node, and left out
-# where the site holds Slurm back (deepops_deploy_holds).
-slurm_enable_node_fill: true
+# where the site holds Slurm back (deepops_deploy_holds) or Slurm does it itself.
+slurm_enable_node_fill: "{{ 'nodedefaults' not in slurm_patches }}"
 # A node whose operating system is gone, power-cycled through its BMC from the first
 # controller (roles/node_recovery): Slurm has had it NOT_RESPONDING a while, it answers
 # neither a ping nor SSH, its BMC says its power is on, and no plan or person holds it.

@@ -19,7 +19,7 @@ rich.py) shadow other modules of those names for everything imported after
 sys.path is looked at after each test module is loaded and after the run.
 
 No test asks another host, or reads what this one's deploy wrote for the cluster's own tools
-(SITE): a test of the Slack bot read the Prometheus address there and asked the live one at
+and its Slurm (SITE): a test of the Slack bot read the Prometheus address there and asked the live one at
 every check on a cluster host (2026-12-26). A file under SITE is not there to a test, as on
 a host of no cluster. A connection beyond loopback and a lookup of a name that is not
 localhost are refused as they are made and fail the run, each named with the test file's
@@ -91,7 +91,7 @@ def _record(message, category, filename, lineno, file=None, line=None):
 
 
 warnings.showwarning = _record
-SITE = "/etc/cluster-tools"
+SITE = ("/etc/cluster-tools/", "/etc/slurm/", "/run/slurm/")
 reached = []  # (what, where in a test) for each thing refused
 
 
@@ -130,7 +130,7 @@ def _refuse(what, error):
 def _audit(event, args):
     if event == "open":
         path = args[0]
-        if isinstance(path, (str, bytes)) and os.fsdecode(path).startswith(SITE + "/"):
+        if isinstance(path, (str, bytes)) and os.fsdecode(path).startswith(SITE):
             raise FileNotFoundError(2, "no file of the site's to a test", path)
     elif event in ("socket.connect", "socket.sendto"):
         address = args[1]

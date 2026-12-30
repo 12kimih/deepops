@@ -1391,7 +1391,17 @@ class Draft:
             shared = {k: v for k, v in shared.items() if k not in measured}
             # Null for deepops' own (slurm_node_policy_defaults) that a node here does not have.
             ours = defaults.get("slurm_node_policy_defaults") or {}
-            unset = {k: None for k in ours if not all(k in s for s in settings.values())}
+            # A patch's own key (slurm_patches), left out where the Slurm has none, needs none.
+            patched = {
+                k.lower()
+                for keys in self.conf.PARAMETERS["patches"].values()
+                for k in keys["slurm.conf"]["node"]
+            }
+            unset = {
+                k: None
+                for k in ours
+                if k.lower() not in patched and not all(k in s for s in settings.values())
+            }
             if shared or unset:
                 group["slurm_node_policy"] = {**shared, **unset}
             for host, s in settings.items():

@@ -168,7 +168,8 @@ by setting `slurm_job_submit_plugins: "lua"` and the site's `slurm_job_submit_po
 `slurm_job_submit_policy_defaults` (`roles/slurm_paths`). The role renders
 `roles/slurm/templates/etc/slurm/job_submit.lua.j2` from it: it routes by GPU type and
 sends CPU-only jobs to a CPU partition; optionally it also pins GPU jobs to every
-partition of their type (`force_gpu_partition`), sizes them by the partition defaults
+partition of their type (`force_gpu_partition`) and CPU-only ones to `cpu_partitions`
+(`force_cpu_partition`) whatever partition they name, sizes GPU jobs by the partition defaults
 alone (`gpu_jobs_use_defaults`: CPU options dropped, memory options rejected, at most
 one task per GPU; the same GPUs bring the same CPUs and memory however the job is written,
 below), gives CPU-only jobs the partition's memory per CPU alone

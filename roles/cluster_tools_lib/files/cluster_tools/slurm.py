@@ -261,7 +261,61 @@ def load(kind, *names, cluster=""):
             cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])
         return parse(kind, run(*cmd, *names), cluster)
     text = None if names else shared(kind)
-    return parse(kind, run(*cmd, *names) if text is None else text)
+    data = parse(kind, run(*cmd, *names) if text is None else text)
+    return own_sizes(data) if kind == "nodes" else data
+
+
+# Where Slurm's own commands find slurm.conf (configless_slurm.html): the build's
+# sysconfdir, and the copy slurmd fetched on a configless node.
+SLURM_DIR = "/etc/slurm"
+SLURMD_COPY = "/run/slurm/conf"
+
+
+def slurm_conf(slurm_dir=SLURM_DIR, environ=os.environ):
+    """The slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or slurmd's configless
+    copy."""
+    if environ.get("SLURM_CONF"):
+        return environ["SLURM_CONF"]
+    for d in (slurm_dir, SLURMD_COPY):
+        if os.path.exists(os.path.join(d, "slurm.conf")):
+            return os.path.join(d, "slurm.conf")
+    return os.path.join(slurm_dir, "slurm.conf")
+
+
+def conf_nodes(text):
+    """{node: {key in lower case: value}} of the node lines of the slurm.conf TEXT, each over
+    the DEFAULT lines before it."""
+    out, default = {}, {}
+    for line in text.replace("\\\n", " ").splitlines():
+        fields = {k.lower(): v for k, sep, v in (w.partition("=") for w in line.split("#")[0].split()) if sep}
+        name = fields.pop("nodename", None)
+        if name is None:
+            continue
+        if name.upper() == "DEFAULT":
+            default = {**default, **fields}
+        else:
+            out.update({node: {**default, **fields} for node in hostnames(name)})
+    return out
+
+
+def own_sizes(data, text=None):
+    """DATA, a reply of the nodes, with def_cpu_per_gpu and def_mem_per_cpu on each node whose
+    slurm.conf line has them (DefCpuPerGPU, DefMemPerCPU: a Slurm built with roles/slurm's
+    patch nodedefaults), which scontrol does not show. TEXT: that slurm.conf, by default the
+    one Slurm reads here."""
+    if text is None:
+        try:
+            with open(slurm_conf(), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            return data
+    own = conf_nodes(text)
+    for node in data["nodes"]:
+        said = own.get(node["name"], {})
+        for field, key in (("def_cpu_per_gpu", "defcpupergpu"), ("def_mem_per_cpu", "defmempercpu")):
+            if said.get(key, "").isdigit() and int(said[key]):
+                node[field] = int(said[key])
+    return data
 
 
 def once(load=load):
@@ -397,10 +451,15 @@ def cpu_twins(partition):
     return [t for t in (partition.get("maximums") or {}).get("cpu_jobs") or [] if t["per_node"] is not None]
 
 
-def cpu_jobs_limits(partitions):
+def cpu_jobs_limits(partitions, nodes=()):
     """{node: the CPUs jobs without GPUs may hold there} of the nodes one of PARTITIONS, the
-    records of that query, limits: the least where several do."""
-    out = {}
+    records of that query, limits, or that NODES, load's, say themselves (def_cpu_per_gpu): the
+    least where several do."""
+    out = {
+        n["name"]: max((num(n["effective_cpus"]) or 0) - node_gpu_cores(n) * (num(n["threads"]) or 1), 0)
+        for n in nodes
+        if n.get("def_cpu_per_gpu")
+    }
     for partition in partitions:
         for twin in cpu_twins(partition):
             for node in hostnames(twin["nodes"]):
@@ -977,15 +1036,19 @@ def task_per_core(config):
 
 
 def node_gpu_cores(node):
-    """The cores of NODE kept for GPU jobs (RestrictedCoresPerGPU): its gpu_spec core list,
-    else res_cores_per_gpu for each of its GPUs; 0 where none are."""
+    """The cores of NODE kept for GPU jobs: its gpu_spec core list, else res_cores_per_gpu for
+    each of its GPUs (RestrictedCoresPerGPU), else the cores of its def_cpu_per_gpu (own_sizes);
+    0 where none are."""
     spec = node.get("gpu_spec") or ""
     if spec:
         try:
             return len(expand_ranges(spec))
         except ValueError:
             pass
-    return (node.get("res_cores_per_gpu") or 0) * sum(node_gpus(node.get("gres")).values())
+    each = node.get("res_cores_per_gpu") or (node.get("def_cpu_per_gpu") or 0) // (
+        num(node.get("threads")) or 1
+    )
+    return each * sum(node_gpus(node.get("gres")).values())
 
 
 def job_node_cpus(job):
@@ -1080,10 +1143,41 @@ def _defaults_in(partition, defaults, config):
     return {**{k: v for k, v in out.items() if v}, **own}
 
 
+def _own_defaults(defaults, node):
+    """DEFAULTS, a partition's (_defaults_in), as they are on NODE, a record of the nodes or
+    None: its own DefCpuPerGPU and DefMemPerCPU (own_sizes) in place of the same of the
+    partition's; one the partition does not have gives a job nothing."""
+    own = {"DefCpuPerGPU": "def_cpu_per_gpu", "DefMemPerCPU": "def_mem_per_cpu"}
+    return {k: (v and (node or {}).get(own.get(k, "")) or v) for k, v in defaults.items()}
+
+
+def _mixes(job, holds, partition, defaults, nodes):
+    """The defaults JOB may go by in PARTITION, whose own are DEFAULTS, each as [(the share of
+    its CPUs or GPUs, the defaults there)]: for one that HOLDS its nodes the one of those
+    nodes, each its even share of the GPUs or the CPUs it has there; for one that waits the
+    partition's, and any of its nodes'. NODES: that reply's records."""
+    if not holds:
+        alone = [defaults] + [
+            _own_defaults(defaults, n) for n in nodes if partition in (n.get("partitions") or [])
+        ]
+        return [[(1, d)] for n, d in enumerate(alone) if d not in alone[:n]]
+    by_name = {n.get("name"): n for n in nodes}
+    hosts = hostnames(job.get("nodes"))
+    each = [_own_defaults(defaults, by_name.get(h)) for h in hosts] or [defaults]
+    if all(d == each[0] for d in each):
+        return [[(1, each[0])]]
+    gpus = int(tres_str(job.get("tres_alloc_str")).get("gres/gpu") or 0)
+    if gpus:  # uneven, nobody tells which node has how many
+        return [] if gpus % len(hosts) else [[(1 / len(hosts), d) for d in each]]
+    cpus = job_node_cpus(job)
+    total = sum(cpus.get(h, 0) for h in hosts)
+    return [[(cpus.get(h, 0) / total, d) for h, d in zip(hosts, each)]] if total else []
+
+
 def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
     """{"cpu" or "memory": the share held of the default} of JOB where it is not its
     partition's (DEFAULTS, partition_defaults; NODES and CONFIG the replies of those
-    queries); {} for a job sized right, or that cannot be told. A GPU job's CPUs and memory
+    queries), or its nodes' own (_mixes); {} for a job sized right, or that cannot be told. A GPU job's CPUs and memory
     follow from its GPUs (GPU_JOBS) by the partition it runs in: the same GPUs there bring
     the same, however the job asked for them. One that waits is judged where the submit
     policy sizes it at submission, on nodes whose tasks take whole cores of several CPUs
@@ -1101,8 +1195,12 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
         return {}
     named = [p for p in (job.get("partition") or "").split(",") if p]
     if not gpus:
-        each = [_defaults_in(p, defaults, config).get("DefMemPerCPU") for p in named]
-        return _off("memory", memory, [cpus * m for m in each if m]) if cpu_jobs else {}
+        found = [
+            sum(round(cpus * share) * d.get("DefMemPerCPU", 0) for share, d in mix)
+            for p in named
+            for mix in _mixes(job, holds, p, _defaults_in(p, defaults, config), nodes["nodes"])
+        ]
+        return _off("memory", memory, [m for m in found if m]) if cpu_jobs else {}
     if not gpu_jobs or not named or (holds and len(named) > 1):
         return {}
     found = []
@@ -1116,19 +1214,24 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
             return {}
         if not holds:
             cpus, memory = waiting_size(job, core, config)
-        want = d["DefCpuPerGPU"] * core * gpus
         # Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave
         # the rest, in whole cores each.
         spare = (num(job.get("tasks")) or 1) * core if core > 1 else 1
-        per_gpu = d.get("DefMemPerGPU") or d["DefCpuPerGPU"] * core * d.get("DefMemPerCPU", 0)
-        off = {
-            **({} if want - spare < cpus <= want else _off("cpu", cpus, [want])),
-            **_off("memory", memory, [per_gpu * gpus] if per_gpu else []),
-        }
-        if not off:
-            return {}
-        found.append(off)
-    return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()))
+        for mix in _mixes(job, holds, partition, d, nodes["nodes"]):
+            each = [(round(gpus * share), own, own["DefCpuPerGPU"] * core) for share, own in mix]
+            want = sum(n * per_gpu for n, _, per_gpu in each)
+            of_gpus = sum(
+                n * (own.get("DefMemPerGPU") or per_gpu * own.get("DefMemPerCPU", 0))
+                for n, own, per_gpu in each
+            )
+            off = {
+                **({} if want - spare < cpus <= want else _off("cpu", cpus, [want])),
+                **_off("memory", memory, [of_gpus] if of_gpus else []),
+            }
+            if not off:
+                return {}
+            found.append(off)
+    return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()), default={})
 
 
 def _off(what, got, wants):

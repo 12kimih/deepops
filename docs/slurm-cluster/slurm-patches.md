@@ -1,0 +1,112 @@
+# Slurm built with a patch
+
+`roles/slurm` builds Slurm's packages from SchedMD's release, unchanged. `slurm_patches`
+names changes to that source to build in, each a file of `roles/slurm/files/patches` whose
+head says what it does. None is on by default. A patch adds what Slurm has no setting for;
+what a setting can do stays a setting.
+
+| Patch | What it adds |
+|---|---|
+| `nodedefaults` | `DefCpuPerGPU` and `DefMemPerCPU` for each node, and the fullest GPU node first |
+
+## nodedefaults
+
+Slurm has one `DefCpuPerGPU` and one `DefMemPerCPU` for a whole partition. Nodes of one GPU
+type that differ in cores, memory or number of GPUs then need a partition each, or some leave
+cores idle. But Slurm tries the partitions of a job one after another, and a job that may
+preempt others does so in the first that lets it, though the next has a free GPU
+([One partition a GPU type](slurm-conf.md#one-partition-a-gpu-type)).
+
+With the patch a node says its own numbers, so all of them stand in one partition:
+
+```text
+NodeName=gpu01 CPUs=192 Gres=gpu:a:8 DefCpuPerGPU=20 DefMemPerCPU=2528 ...
+NodeName=gpu02 CPUs=288 Gres=gpu:a:8 DefCpuPerGPU=32 DefMemPerCPU=1664 ...
+PartitionName=a   Nodes=gpu[01-02] ...
+PartitionName=cpu Nodes=gpu[01-02] PriorityTier=0 ...
+```
+
+- **A GPU job gets the numbers of the node it starts on**: 20 CPUs a GPU on `gpu01`, 32 on
+  `gpu02`. A job requeued from one to the other gets the other's. A job that says its own CPUs
+  or memory keeps them, and a node without the keys goes by its partition's.
+- **A job without GPUs leaves a node's free GPUs their CPUs**: with three of `gpu01`'s GPUs
+  free, 60 CPUs stay free for them, whatever partition the job is in. So one partition for CPU jobs
+  over every node does, and no `<partition>.cpu` is made. They are counted, not named cores: a
+  node that sets `RestrictedCoresPerGPU` keeps to that instead.
+- **Among nodes of one `Weight` a GPU job takes the one with the fewest free GPUs that holds
+  it**, at the moment it starts. `slurm_enable_node_fill` is then off by itself, and each
+  node's `Weight` stays what `slurm.conf` says.
+
+It changes no message between the daemons, no file slurmctld keeps and nothing in the accounting.
+
+It also mends an error of 26.11.1 that shows where a job is offered to several partitions: the
+GPUs found for it in one stayed counted in the next (`gres_list_req_accum`).
+
+### Settings
+
+```yaml
+# config/group_vars/slurm-cluster.yml
+slurm_patches: [nodedefaults]
+slurm_partitions:
+  - {PartitionName: a, Nodes: "gpu[01-02]", Default: true}
+  - {PartitionName: cpu, Nodes: "gpu[01-02]", PriorityTier: 0}
+slurm_job_submit_policy:
+  gpu_partitions: {a: [a]}
+  cpu_partitions: cpu
+  gpu_nodes_shared: true
+  force_cpu_partition: true   # a CPU job goes to cpu, whatever partition it names
+```
+
+Each node's two numbers are `auto` (`slurm_node_policy_defaults`): what a partition of that
+node alone would have ([Sizes](slurm-conf.md#sizes)). A site's own number, for a node
+(`slurm_node_conf`), for all (`slurm_node_policy`) or for the node's partition, takes its place:
+`DefCpuPerGPU` in cores, `DefMemPerCPU` in MiB. `PriorityTier: 0` keeps a waiting CPU job from
+holding back a GPU job ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).
+
+The patch counts CPUs, so `SelectTypeParameters` may not hold `CR_ONE_TASK_PER_CORE` on nodes of
+two threads a core; the deploy refuses the two together.
+
+## Turning it on
+
+Every daemon and command of a Slurm without the patch stops at a key it does not know. The
+role therefore writes a patch's keys only once the packages of every host carry it; until then `slurm.conf`
+is what an unpatched Slurm needs, with the CPU jobs' partitions beside each GPU partition.
+The packages' version names the patch (`+nodedefaults1`), and `slurm.yml` installs them like any
+other build of the same release: slurmctld and each slurmd restart, running jobs go on.
+
+On a cluster that runs, in two deploys:
+
+1. The packages, `slurm.conf` as it was:
+
+   ```yaml
+   slurm_patches: [nodedefaults]
+   slurm_node_policy: {DefCpuPerGPU: null, DefMemPerCPU: null}   # beside the site's own keys
+   ```
+
+2. The partitions: take the two `null` lines out and change to one partition a GPU type, the old
+   ones kept closed until their jobs have ended
+   ([the steps](slurm-conf.md#one-partition-a-gpu-type)).
+
+Rehearsed with the role's own packages, `slurm.conf` and submit policy on ten emulated hosts
+(2026-12-30): the eighteen jobs that ran, batch, array, two-node and interactive, kept their
+nodes and start times over both steps and the way back, started new steps afterwards and ended
+well; the waiting ones started in the new partitions. Of 23 jobs submitted with room somewhere
+among nodes three quarters full, none preempted another and each took the fullest node.
+
+## Without it again
+
+The keys go first. Deploy with both numbers `null` as above and every partition of unlike nodes
+divided again, then take the patch out of `slurm_patches` and deploy. The role refuses the
+second while the running `slurm.conf` still has a key of the patch.
+
+## A new Slurm release
+
+Each patch must fit the pinned release exactly (`patch --fuzz=0`). One that does not stops the
+build, before any package is published or a host touched. Then, before the pin moves:
+
+1. Unpack the new release, apply the patch and work over what does not fit; write the result
+   back to its file with its head, and raise its number in `slurm_patch_revisions` where the file changed.
+2. Read the release's changes to the functions it touches (its head names them), and leave the patch out
+   once Slurm does the same itself.
+3. `scripts/deepops/slurm_parameters.py` reads the keys of the release and of each patch from the source.
+4. Build and rehearse as above, then deploy ([slurm-upgrade.md](slurm-upgrade.md)).

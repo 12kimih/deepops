@@ -1,0 +1,331 @@
+Each node its own DefCpuPerGPU and DefMemPerCPU, and the fullest GPU node first.
+
+Slurm gives a job's default CPUs a GPU and memory a CPU by its partition, so nodes of one
+GPU type with other cores or memory had to stand in partitions of their own. A job offered
+to several of those is tried in one after another and preempts in the first that lets it,
+beside free GPUs of the next. With this patch such nodes stand in one partition:
+
+1. NodeName lines take DefCpuPerGPU and DefMemPerCPU. A job of a partition that has the
+   same key gets the node's figure in place of the partition's wherever it is tested and
+   where it starts; a node without one gives the partition's. What the partition asks of
+   the job as a whole is the least of its nodes. A job that names its CPUs a GPU or its
+   memory keeps them.
+2. A job without GPUs leaves the CPUs a node's free GPUs bring (DefCpuPerGPU for each). They
+   are counted, not named as RestrictedCoresPerGPU does; a node with that keeps to it.
+3. Among nodes of one Weight a job with GPUs takes the one with the fewest free GPUs that
+   holds it.
+4. The sum of the GPUs' CPUs a job was tested with in one partition is not kept for the
+   next one it is offered to (gres_list_req_accum): with fewer CPUs a GPU there it never
+   started.
+
+No change to the protocol, the state files, the accounting or a plugin's interface: an
+unpatched slurmd or command only refuses a slurm.conf with the two keys on a node's line.
+
+diff --git a/src/common/node_conf.c b/src/common/node_conf.c
+--- a/src/common/node_conf.c
++++ b/src/common/node_conf.c
+@@ -336,6 +336,8 @@ extern config_record_t *config_record_from_conf_node(
+ 	config_ptr->mem_spec_limit = conf_node->mem_spec_limit;
+ 	config_ptr->nodes = xstrdup(conf_node->nodenames);
+ 	config_ptr->real_memory = conf_node->real_memory;
++	config_ptr->def_cpu_per_gpu = conf_node->def_cpu_per_gpu;
++	config_ptr->def_mem_per_cpu = conf_node->def_mem_per_cpu;
+ 	config_ptr->res_cores_per_gpu = conf_node->res_cores_per_gpu;
+ 	config_ptr->suspend_time = conf_node->suspend_time;
+ 	config_ptr->threads = conf_node->threads;
+@@ -753,6 +755,8 @@ static void _init_node_record(node_record_t *node_ptr,
+ 	node_ptr->cpus = config_ptr->cpus;
+ 	node_ptr->mem_spec_limit = config_ptr->mem_spec_limit;
+ 	node_ptr->real_memory = config_ptr->real_memory;
++	node_ptr->def_cpu_per_gpu = config_ptr->def_cpu_per_gpu;
++	node_ptr->def_mem_per_cpu = config_ptr->def_mem_per_cpu;
+ 	node_ptr->res_cores_per_gpu = config_ptr->res_cores_per_gpu;
+ 	node_ptr->suspend_time = config_ptr->suspend_time;
+ 	node_ptr->suspend_time_configured = config_ptr->suspend_time;
+@@ -2300,6 +2304,8 @@ extern config_record_t *config_record_from_node_record(node_record_t *node_ptr)
+ 	config_ptr->node_bitmap = bit_alloc(node_record_count);
+ 	config_ptr->nodes = xstrdup(node_ptr->name);
+ 	config_ptr->real_memory = node_ptr->real_memory;
++	config_ptr->def_cpu_per_gpu = node_ptr->def_cpu_per_gpu;
++	config_ptr->def_mem_per_cpu = node_ptr->def_mem_per_cpu;
+ 	config_ptr->res_cores_per_gpu = node_ptr->res_cores_per_gpu;
+ 	config_ptr->suspend_time = node_ptr->suspend_time_configured;
+ 	config_ptr->threads = node_ptr->threads;
+diff --git a/src/common/node_conf.h b/src/common/node_conf.h
+--- a/src/common/node_conf.h
++++ b/src/common/node_conf.h
+@@ -77,6 +77,8 @@ typedef struct {
+ 	char *nodes;		/* name of nodes with this configuration */
+ 	char *parameters;	/* additional node-specific SlurmdParameters */
+ 	uint64_t real_memory;	/* MB real memory on the node */
++	uint16_t def_cpu_per_gpu; /* CPUs a GPU job gets per GPU here */
++	uint64_t def_mem_per_cpu; /* MB per CPU here, for the partition's */
+ 	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
+ 				     * to only GPU jobs */
+ 	uint32_t suspend_time; /* node idle time before power save mode */
+@@ -226,6 +228,8 @@ struct node_record {
+ 					 * set, ignore if no reason is set. */
+ 	uint32_t reason_uid;		/* User that set the reason, ignore if
+ 					 * no reason is set. */
++	uint16_t def_cpu_per_gpu;	/* CPUs a GPU job gets per GPU here */
++	uint64_t def_mem_per_cpu; /* MB per CPU here, for the partition's */
+ 	uint16_t res_cores_per_gpu;	/* number of cores per GPU to allow to
+ 					 * only GPU jobs */
+ 	time_t resume_after;		/* automatically resume DOWN or DRAINED
+diff --git a/src/common/read_config.c b/src/common/read_config.c
+--- a/src/common/read_config.c
++++ b/src/common/read_config.c
+@@ -578,6 +578,8 @@ static int _parse_nodename(void **dest, slurm_parser_enum_t type,
+ 		{"RealMemory", S_P_UINT64},
+ 		{"Reason", S_P_STRING},
+ 		{"RestrictedCoresPerGPU", S_P_UINT16},
++		{"DefCPUPerGPU", S_P_UINT16},
++		{"DefMemPerCPU", S_P_UINT64},
+ 		{"Sockets", S_P_UINT16},
+ 		{"SocketsPerBoard", S_P_UINT16},
+ 		{"State", S_P_STRING},
+@@ -715,6 +717,14 @@ static int _parse_nodename(void **dest, slurm_parser_enum_t type,
+ 		if (!s_p_get_string(&n->reason, "Reason", tbl))
+ 			s_p_get_string(&n->reason, "Reason", dflt);
+ 
++		if (!s_p_get_uint16(&n->def_cpu_per_gpu, "DefCPUPerGPU", tbl))
++			s_p_get_uint16(&n->def_cpu_per_gpu, "DefCPUPerGPU",
++				       dflt);
++
++		if (!s_p_get_uint64(&n->def_mem_per_cpu, "DefMemPerCPU", tbl))
++			s_p_get_uint64(&n->def_mem_per_cpu, "DefMemPerCPU",
++				       dflt);
++
+ 		if (!s_p_get_uint16(&n->res_cores_per_gpu,
+ 				    "RestrictedCoresPerGPU", tbl))
+ 			s_p_get_uint16(&n->res_cores_per_gpu,
+diff --git a/src/common/read_config.h b/src/common/read_config.h
+--- a/src/common/read_config.h
++++ b/src/common/read_config.h
+@@ -207,6 +207,8 @@ typedef struct slurm_conf_node {
+ 	uint64_t mem_spec_limit; /* MB real memory for memory specialization */
+ 	char *parameters; /* node-specific additions to SlurmdParameters */
+ 	char *reason;
++	uint16_t def_cpu_per_gpu; /* CPUs a GPU job gets per GPU here */
++	uint64_t def_mem_per_cpu; /* MB per CPU here, for the partition's */
+ 	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
+ 				     * to only GPU jobs */
+ 	char *state;
+diff --git a/src/plugins/select/cons_tres/gres_select_filter.c b/src/plugins/select/cons_tres/gres_select_filter.c
+--- a/src/plugins/select/cons_tres/gres_select_filter.c
++++ b/src/plugins/select/cons_tres/gres_select_filter.c
+@@ -163,6 +163,10 @@ static int _foreach_remove_unusable(void *x, void *arg)
+ 	else if (gres_js->ntasks_per_gres &&
+ 		 (gres_js->ntasks_per_gres != NO_VAL16))
+ 		cpus_per_gres = gres_js->ntasks_per_gres * args->cpus_per_task;
++	else if (gres_js->def_cpus_per_gres &&
++		 node_record_table_ptr[args->node_inx]->def_cpu_per_gpu)
++		cpus_per_gres =
++			node_record_table_ptr[args->node_inx]->def_cpu_per_gpu;
+ 	else
+ 		cpus_per_gres = gres_js->def_cpus_per_gres;
+ 	if (cpus_per_gres) {
+diff --git a/src/plugins/select/cons_tres/job_test.c b/src/plugins/select/cons_tres/job_test.c
+--- a/src/plugins/select/cons_tres/job_test.c
++++ b/src/plugins/select/cons_tres/job_test.c
+@@ -495,6 +495,25 @@ static void _set_gpu_defaults(job_record_t *job_ptr)
+ 		cpu_per_gpu = def_cpu_per_gpu;
+ 	else
+ 		cpu_per_gpu = 0;
++	/*
++	 * A node's own DefCpuPerGPU takes the place of this one wherever that
++	 * node is tested. What is asked of the job as a whole must hold on
++	 * every node it may get, so it is the least of them.
++	 */
++	if (cpu_per_gpu && job_ptr->part_ptr->node_bitmap) {
++		node_record_t *node_ptr;
++		uint64_t least = 0;
++
++		for (int i = 0; (node_ptr = next_node_bitmap(
++					 job_ptr->part_ptr->node_bitmap, &i));
++		     i++) {
++			uint64_t here = node_ptr->def_cpu_per_gpu ?
++				node_ptr->def_cpu_per_gpu : cpu_per_gpu;
++			least = least ? MIN(least, here) : here;
++		}
++		if (least)
++			cpu_per_gpu = least;
++	}
+ 	if (last_mem_per_gpu != NO_VAL64)
+ 		mem_per_gpu = last_mem_per_gpu;
+ 	else if (def_mem_per_gpu != NO_VAL64)
+@@ -565,6 +584,47 @@ static bool _single_node(job_details_t *details, uint32_t max_nodes)
+ 		(!details->num_tasks || (details->num_tasks == NO_VAL)));
+ }
+ 
++/*
++ * Memory the job asks for on this node. One it did not ask for itself is the
++ * default: the node's own DefMemPerCPU, else the partition's (never what the
++ * node of an earlier start or try left in pn_min_memory).
++ */
++static uint64_t _node_mem(job_record_t *job_ptr, node_record_t *node_ptr)
++{
++	uint64_t mem = job_ptr->details->pn_min_memory;
++	uint64_t part_mem = job_ptr->part_ptr ?
++		job_ptr->part_ptr->def_mem_per_cpu : NO_VAL64;
++
++	if (!(mem & MEM_PER_CPU) || (job_ptr->bit_flags & JOB_MEM_SET))
++		return mem;
++	if (node_ptr->def_mem_per_cpu)
++		return node_ptr->def_mem_per_cpu | MEM_PER_CPU;
++	if ((part_mem != NO_VAL64) && (part_mem & MEM_PER_CPU) &&
++	    (part_mem != MEM_PER_CPU))
++		return part_mem;
++	return mem;
++}
++
++/* GPUs of a node no job holds; all of them with total set */
++static uint32_t _free_gpus(list_t *node_gres_list, bool total)
++{
++	uint32_t gpu_id = gres_build_id("gpu");
++	gres_state_t *gres_state = NULL;
++	gres_node_state_t *gres_ns;
++	uint64_t used;
++
++	if (node_gres_list)
++		gres_state = list_find_first(node_gres_list, gres_find_id,
++					     &gpu_id);
++	if (!gres_state)
++		return 0;
++	gres_ns = gres_state->gres_data;
++	used = gres_ns->gres_cnt_drain;
++	if (!total)
++		used += gres_ns->gres_cnt_alloc;
++	return gres_ns->gres_cnt_avail - MIN(used, gres_ns->gres_cnt_avail);
++}
++
+ /*
+  * _can_job_run_on_node - Given the job requirements, determine which
+  *                       resources from the given node (if any) can be
+@@ -761,17 +821,44 @@ static avail_res_t *_can_job_run_on_node(job_record_t *job_ptr,
+ 		node_ptr->sched_weight =
+ 			(node_ptr->sched_weight & 0xffffffffffffff00) |
+ 			(0xff - near_gpu_cnt);
++		/*
++		 * Equal in that, fill the fullest first: 4 bits for each
++		 */
++		if (create_args.need_gpu)
++			node_ptr->sched_weight =
++				(node_ptr->sched_weight & 0xffffffffffffff00) |
++				((0xf - MIN(0xf, near_gpu_cnt)) << 4) |
++				MIN(0xf, _free_gpus(create_args.node_gres_list,
++						    test_only));
+ 	}
+ 
+ 	cpus = avail_res->avail_cpus;
+ 
++	/*
++	 * A job without GPUs leaves the CPUs the node's free GPUs bring. They
++	 * are counted, not named as RestrictedCoresPerGPU does: a job whose
++	 * GPUs hang on two sockets fills one of them with other cores, and
++	 * the restricted ones of its GPUs then stay idle. A node that
++	 * restricts cores keeps to that.
++	 */
++	if (node_ptr->def_cpu_per_gpu && !node_ptr->res_cores_per_gpu &&
++	    !create_args.need_gpu) {
++		uint32_t kept = _free_gpus(create_args.node_gres_list,
++					   test_only) *
++			node_ptr->def_cpu_per_gpu;
++
++		cpus = (cpus > kept) ? (cpus - kept) : 0;
++		if (cpu_alloc_size > 1)
++			cpus -= cpus % cpu_alloc_size;
++	}
++
+ 	if (cr_type & SELECT_MEMORY) {
+ 		/*
+ 		 * Memory Check: check pn_min_memory to see if:
+ 		 *          - this node has enough memory (MEM_PER_CPU == 0)
+ 		 *          - there are enough free_cores (MEM_PER_CPU == 1)
+ 		 */
+-		req_mem   = job_ptr->details->pn_min_memory & ~MEM_PER_CPU;
++		req_mem = _node_mem(job_ptr, node_ptr) & ~MEM_PER_CPU;
+ 		if (job_ptr->details->pn_min_memory & MEM_PER_CPU) {
+ 			/* memory is per-CPU */
+ 			if (!(job_ptr->bit_flags & BF_WHOLE_NODE_TEST) &&
+@@ -1248,7 +1335,12 @@ static int _verify_node_state(part_res_record_t *cr_part_ptr,
+ 		job_ptr->details->pn_min_memory = 0;
+ 	} else if (job_ptr->details->pn_min_memory & MEM_PER_CPU) {
+ 		uint16_t min_cpus;
+-		min_mem = job_ptr->details->pn_min_memory & (~MEM_PER_CPU);
++		/* The least of the nodes, each is tested with its own below */
++		min_mem = job_ptr->details->pn_min_memory;
++		for (int i = 0; (node_ptr = next_node_bitmap(node_bitmap, &i));
++		     i++)
++			min_mem = MIN(min_mem, _node_mem(job_ptr, node_ptr));
++		min_mem &= (~MEM_PER_CPU);
+ 		min_cpus = MAX(job_ptr->details->ntasks_per_node,
+ 			       job_ptr->details->pn_min_cpus);
+ 		min_cpus = MAX(min_cpus, job_ptr->details->cpus_per_task);
+@@ -1549,6 +1641,8 @@ static int _job_test(job_record_t *job_ptr, bitstr_t *node_bitmap,
+ 	if (details_ptr->mc_ptr && details_ptr->mc_ptr->sockets_per_node)
+ 		sockets_per_node = details_ptr->mc_ptr->sockets_per_node;
+ 	_set_gpu_defaults(job_ptr);
++	/* The defaults are this partition's: a sum from another one is stale */
++	FREE_NULL_LIST(job_ptr->gres_list_req_accum);
+ 	if (!job_ptr->gres_list_req_accum)
+ 		job_ptr->gres_list_req_accum =
+ 			gres_select_util_create_list_req_accum(
+@@ -2463,8 +2557,11 @@ alloc_job:
+ 				uint16_t cpu_count =
+ 					job_resources_get_node_cpu_cnt(
+ 						job_res, j, i);
+-				needed_mem = cpu_count *
+-					(save_mem & (~MEM_PER_CPU));
++				uint64_t here = _node_mem(job_ptr, node_ptr);
++
++				needed_mem = cpu_count * (here & ~MEM_PER_CPU);
++				if ((j == 0) || (lowest_mem > here))
++					lowest_mem = here;
+ 			} else if (save_mem) {		/* Memory per node */
+ 				needed_mem = save_mem;
+ 			} else {		/* Allocate all node memory */
+@@ -2513,6 +2610,9 @@ alloc_job:
+ 			job_res->memory_allocated[j] = needed_mem;
+ 			j++;
+ 		}
++		/* What the job's steps ask for by default must fit its nodes */
++		if ((save_mem & MEM_PER_CPU) && (lowest_mem & MEM_PER_CPU))
++			details_ptr->pn_min_memory = lowest_mem;
+ 	}
+ 	if (error_code == SLURM_ERROR)
+ 		free_job_resources(&job_ptr->job_resrcs);
+diff --git a/src/plugins/topology/common/gres_filter.c b/src/plugins/topology/common/gres_filter.c
+--- a/src/plugins/topology/common/gres_filter.c
++++ b/src/plugins/topology/common/gres_filter.c
+@@ -401,6 +401,9 @@ static int _foreach_gres_filter_sock_core(void *x, void *arg)
+ 			gres_js->ntasks_per_gres * args->mc_ptr->cpus_per_task;
+ 	} else if (gres_js->def_cpus_per_gres) {
+ 		cpus_per_gres = gres_js->def_cpus_per_gres;
++		if (node_record_table_ptr[args->node_i]->def_cpu_per_gpu)
++			cpus_per_gres = node_record_table_ptr[args->node_i]
++						->def_cpu_per_gpu;
+ 		args->has_cpus_per_gres = true;
+ 	} else if (args->first_pass &&
+ 		   !(gres_id_shared(sock_gres->gres_state_job->config_flags))) {
+diff --git a/src/slurmctld/node_mgr.c b/src/slurmctld/node_mgr.c
+--- a/src/slurmctld/node_mgr.c
++++ b/src/slurmctld/node_mgr.c
+@@ -1072,6 +1072,8 @@ static bool _is_dup_config_record(config_record_t *c1, config_record_t *c2)
+ 	    (!xstrcmp(c1->parameters, c2->parameters)) &&
+ 	    (c1->mem_spec_limit == c2->mem_spec_limit) &&
+ 	    (c1->real_memory == c2->real_memory) &&
++	    (c1->def_cpu_per_gpu == c2->def_cpu_per_gpu) &&
++	    (c1->def_mem_per_cpu == c2->def_mem_per_cpu) &&
+ 	    (c1->res_cores_per_gpu == c2->res_cores_per_gpu) &&
+ 	    (c1->suspend_time == c2->suspend_time) &&
+ 	    (c1->threads == c2->threads) &&
+@@ -4318,6 +4320,8 @@ config_record_t *_dup_config(config_record_t *config_ptr)
+ 	new_config_ptr->core_spec_cnt = config_ptr->core_spec_cnt;
+ 	new_config_ptr->threads     = config_ptr->threads;
+ 	new_config_ptr->real_memory = config_ptr->real_memory;
++	new_config_ptr->def_cpu_per_gpu = config_ptr->def_cpu_per_gpu;
++	new_config_ptr->def_mem_per_cpu = config_ptr->def_mem_per_cpu;
+ 	new_config_ptr->res_cores_per_gpu = config_ptr->res_cores_per_gpu;
+ 	new_config_ptr->mem_spec_limit = config_ptr->mem_spec_limit;
+ 	new_config_ptr->tmp_disk    = config_ptr->tmp_disk;

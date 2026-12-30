@@ -257,10 +257,15 @@ next. Inside one partition it takes a free GPU first and preempts only without o
 each divided over two partitions, about 1080 of a month's 2600 preemptions of GPU jobs whose
 successor is known fell where the other partition had room, 1480 GPU hours of work.
 
-What had divided them was that a partition has one `DefCpuPerGPU`. The nodes of more cores
-now give a GPU what the others give, so a job gets the same on every node of its type, and
-nobody has to know which one it runs on. That cost nothing there: of 10,700 jobs in a month,
-99 % of the GPU hours used no more than 9 CPUs a GPU on average, 0.2 % more than 19.
+What divides them is that a partition has one `DefCpuPerGPU` and one `DefMemPerCPU`. There are
+two ways past it:
+
+- **The same numbers for all.** The nodes of more cores give a GPU what the others give, and
+  the cores left over go to jobs without GPUs, as far as the node's memory reaches. Slurm as it
+  is released does this.
+- **Each node its own numbers**, with Slurm built with the patch `nodedefaults`
+  ([slurm-patches.md](slurm-patches.md)): every node gives its GPUs all it has for them, and
+  no core or memory is left that nothing can use.
 
 Where jobs preempt, a deploy says of each GPU type whether it is divided. To join partitions
 without ending a job (Slurm ends every job of a partition that goes, a waiting one too):
@@ -285,20 +290,22 @@ A site's own number (`slurm_node_policy`, `slurm_node_conf`) takes its place.
 - **Between partitions** it does not: a job offered to several is tried in the order of its
   list. The submit policy therefore lists them by the least `Weight` of their nodes, those of
   one weight as `gpu_partitions` and `cpu_partitions` name them.
-- **Among nodes of one weight** Slurm takes the first by name that holds the job. It has a best
+- **Among nodes of one weight** the patch `nodedefaults` ([slurm-patches.md](slurm-patches.md))
+  has a job with GPUs take the node with the fewest free ones that holds it, as it starts.
+  Slurm without it takes the first by name that holds the job. It has a best
   fit by free CPUs, but a GPU job's view of each node is first cut to the CPUs the job needs,
   so all look alike (26.11.1, `eval_nodes.c`; seen in its log with
-  `DebugFlags=SelectType`). `roles/node_fill` (`slurm_enable_node_fill`, on by default,
-  of no use with one node) makes up for it: every 15 seconds the first controller sets each node's
+  `DebugFlags=SelectType`). `roles/node_fill` (`slurm_enable_node_fill`, on by default
+  without the patch, of no use with one node) makes up for it: every 15 seconds the first controller sets each node's
   live `Weight` to the site's, spread, plus its free GPUs, which `scontrol(1)` allows for the
   allocations that follow. The fullest node that holds a job then comes first, and no node
   passes one of a lower weight. Nothing is written to `slurm.conf` and nothing restarts: it
   is a value in slurmctld's memory, and only the nodes whose value changes are written.
 
-So `scontrol show node` shows another `Weight` than `slurm.conf`: the site's times the most
+With `roles/node_fill`, `scontrol show node` shows another `Weight` than `slurm.conf`: the site's times the most
 GPUs of any node plus one, plus the free GPUs (8 on nodes of eight GPUs, three of them free:
 75). A restart of slurmctld or `scontrol reconfigure` puts `slurm.conf`'s back until the next
-look; without the program the last ones stay. `sudo node-fill --dry-run` on the controller
+look, and so does switching the program off. `sudo node-fill --dry-run` on the controller
 says what it would set.
 
 Replaying three weeks of one cluster's jobs, their times varied twenty times, over 30 and 33
@@ -321,6 +328,10 @@ see. A job is offered those that can hold it. A site names neither the
 partitions nor the numbers: they follow `DefCpuPerGPU` and the nodes at each deploy. A deploy is
 refused where nothing is left for CPU jobs or the GPUs ask for more cores than a node has;
 where no CPU job is to run there, set `gpu_nodes_gpu_only`.
+
+Nodes with a `DefCpuPerGPU` of their own ([slurm-patches.md](slurm-patches.md)) need none of
+this: Slurm itself leaves their free GPUs the CPUs they bring, in any partition. One partition
+the site names over all of them then takes the CPU jobs.
 
 A partition whose nodes set `RestrictedCoresPerGPU`, or that sets its own `MaxCPUsPerNode`,
 keeps that and gets no second one, and so does one that also holds nodes without GPUs. The

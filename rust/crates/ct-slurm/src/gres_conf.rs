@@ -1,7 +1,6 @@
 //! gres.conf as Slurm reads it: a node's lines, the device files they name, the type its
 //! `AutoDetect` gives a card.
 
-use std::env;
 use std::path::{Path, PathBuf};
 
 use ct_text::number::parse_int;
@@ -9,20 +8,11 @@ use ct_text::text::{lines, strip, words};
 use indexmap::IndexMap;
 
 use crate::hosts::hostnames;
+use crate::node_conf::slurm_conf;
 
-/// The directory slurmd keeps the files a configless node fetched in.
-const FETCHED: &str = "/run/slurm/conf";
-
-/// The gres.conf beside the slurm.conf Slurm's own commands read here: the file `$SLURM_CONF`
-/// names, else the built-in directory's, else the copy of a configless node.
+/// The gres.conf beside the slurm.conf Slurm's own commands read here.
 pub fn path(slurm_dir: &Path) -> PathBuf {
-    if let Some(named) = env::var_os("SLURM_CONF").filter(|named| !named.is_empty()) {
-        return Path::new(&named).with_file_name("gres.conf");
-    }
-    let found = [slurm_dir, Path::new(FETCHED)]
-        .into_iter()
-        .find(|directory| directory.join("slurm.conf").exists());
-    found.unwrap_or(slurm_dir).join("gres.conf")
+    slurm_conf(slurm_dir).with_file_name("gres.conf")
 }
 
 /// A line: its keys as they are written.

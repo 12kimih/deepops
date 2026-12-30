@@ -48,6 +48,9 @@
 --                          type, whatever partition it named. A job that must land on
 --                          one node still can, with -w/--nodelist.
 --                          false -- a named partition is kept.
+--   FORCE_CPU_PARTITION    true  -- a CPU-only job always goes to CPU_PARTITIONS, whatever
+--                          partition it named: for nodes that GPU jobs and CPU-only ones
+--                          share in partitions of their own. false -- a named one is kept.
 --   GPU_JOBS_USE_DEFAULTS  true  -- GPU jobs are sized by the partition defaults
 --                          (DefCpuPerGPU, DefMemPerCPU/DefMemPerGPU) only: CPU options
 --                          are dropped, memory options rejected, and tasks may not
@@ -185,6 +188,7 @@ local GPU_TYPE_TO_PARTITION = {
 local DEFAULT_GPU_TYPE      = {{ lua_str(p.default_gpu_type) }}
 local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
+local FORCE_CPU_PARTITION   = {{ lua_bool(p.force_cpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
 -- The partitions and the GPU types as every list has them (roles/slurm_paths).
 local QOS_TOLD              = { {% for name in _slurm_qos_told %}{{ lua_str(name) }}{{ ", " if not loop.last }}{% endfor %} }
@@ -1823,7 +1827,10 @@ local function job_submit(job_desc, part_list, submit_uid)
 
     -- CPU-only work has no type to carry; it only needs a partition if it named none.
     if not req.want then
-        if not has_partition and CPU_PARTITIONS ~= "" then
+        if CPU_PARTITIONS ~= "" and (not has_partition or FORCE_CPU_PARTITION) then
+            if has_partition and job_desc.partition ~= CPU_PARTITIONS then
+                note("a CPU-only job runs in partition %s; ignored --partition=%s.", CPU_PARTITIONS, job_desc.partition)
+            end
             job_desc.partition = CPU_PARTITIONS
         elseif not has_partition then  -- Slurm's default partition, where such a job has a twin
             local default = default_partition(part_list)

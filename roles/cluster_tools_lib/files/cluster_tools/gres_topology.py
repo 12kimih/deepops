@@ -43,23 +43,10 @@ import socket
 import sys
 
 from .exits import AT_RISK, CANNOT_RUN, OK
-from .slurm import hostnames
+from .slurm import SLURM_DIR, hostnames, slurm_conf
 
 SYS = "/sys"
 PROC = "/proc"
-SLURM_DIR = "/etc/slurm"
-SLURMD_COPY = "/run/slurm/conf"
-
-
-def slurm_conf(slurm_dir, environ=os.environ):
-    """The slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or slurmd's configless
-    copy."""
-    if environ.get("SLURM_CONF"):
-        return environ["SLURM_CONF"]
-    for d in (slurm_dir, SLURMD_COPY):
-        if os.path.exists(os.path.join(d, "slurm.conf")):
-            return os.path.join(d, "slurm.conf")
-    return os.path.join(slurm_dir, "slurm.conf")
 
 
 def gres_conf(slurm_dir, environ=os.environ):

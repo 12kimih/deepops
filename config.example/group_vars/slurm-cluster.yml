@@ -6,6 +6,9 @@
 # Playbook: slurm, slurm-cluster, slurm-validation; changing slurm_version on a running
 # cluster: slurm-upgrade.yml (docs/slurm-cluster/slurm-upgrade.md)
 #slurm_version: 26.11.1
+# Changes to Slurm's source to build in (docs/slurm-cluster/slurm-patches.md): nodedefaults gives
+# each node its own DefCpuPerGPU and DefMemPerCPU, so one partition holds a GPU type's unlike nodes.
+#slurm_patches: []
 #slurm_manage_gpus: true
 # ClusterName. Renaming a running cluster is its own playbook (slurm-cluster-rename.yml).
 #slurm_cluster_name: my-cluster  # example
@@ -277,6 +280,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  default_gpu_type: b200
 #  strict_gpu_type: true
 #  force_gpu_partition: true
+#  force_cpu_partition: false  # true: every CPU-only job goes to cpu_partitions, whatever partition it names
 #  gpu_jobs_use_defaults: true
 #  cpu_jobs_use_default_memory: false  # true: CPU-only jobs choose CPUs, memory is DefMemPerCPU each
 #  gpus_per_node: [1, 2, 4, 8]
@@ -326,7 +330,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # first controller adds each node's free GPUs to its Weight, so whole nodes stay free for
 # large jobs. Weight itself (auto: the node's GPUs, so smaller nodes come first) still orders
 # the kinds of nodes; slurm_node_policy gives another. Turn it off on a cluster of one node.
-#slurm_enable_node_fill: true
+# Off by itself with the patch nodedefaults (slurm_patches): Slurm then does it.
+#slurm_enable_node_fill: "{{ 'nodedefaults' not in slurm_patches }}"
 #node_fill_interval: 15s
 
 # A node whose operating system is gone, power-cycled through its BMC from the first

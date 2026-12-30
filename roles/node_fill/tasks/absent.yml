@@ -6,3 +6,9 @@
     component_record_name: node_fill
     component_record_action: absent
     component_record_items: "{{ node_fill_items }}"
+
+# The nodes keep the last Weight it gave them until slurmctld reads slurm.conf again.
+- name: Give the nodes the Weight of slurm.conf again
+  change_command:
+    argv: ["{{ slurm_install_prefix }}/bin/scontrol", reconfigure]
+  when: component_record_removed.unit | length > 0

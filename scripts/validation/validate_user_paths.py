@@ -1823,6 +1823,10 @@ job_step(
     "job-gpu",
     'scontrol show job "$SLURM_JOB_ID" | tr " " "\\n" | grep -E "^(AllocTRES|TRES)=" | head -1;'
     ' scontrol show partition "$SLURM_JOB_PARTITION" | grep -oE "(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=[0-9]+";'
+    # the node's own over them (the patch nodedefaults), which only slurm.conf shows
+    " conf=/etc/slurm/slurm.conf; [ -e $conf ] || conf=/run/slurm/conf/slurm.conf;"
+    ' grep -E "^NodeName=$SLURMD_NODENAME " "${SLURM_CONF:-$conf}" | grep -oiE "Def(Cpu|Mem)Per(GPU|CPU)=[0-9]+"'
+    ' | sed "s/^DefCPU/DefCpu/";'
     ' echo "gpus=${SLURM_GPUS_ON_NODE:-}";'
     ' scontrol show node "$SLURMD_NODENAME" | grep -oE "ThreadsPerCore=[0-9]+";'
     # an if, not &&: a cluster without whole-core tasks must not end the probe with 1
@@ -1889,8 +1893,8 @@ STEPS["gpu_graphics"].doc = JOB_DOCS["gpu_graphics"]
 
 
 def judge_gpu_allocation(text, rc):
-    """The job's CPUs and memory are the partition's per-GPU defaults for its GPUs (the
-    documented automatic allocation): DefCpuPerGPU for each GPU, in whole cores where
+    """The job's CPUs and memory are the per-GPU defaults of its partition, or of its node
+    itself (named last), for its GPUs (the documented automatic allocation): DefCpuPerGPU for each GPU, in whole cores where
     every task takes whole cores (SelectTypeParameters CR_ONE_TASK_PER_CORE: a job naming
     no tasks gets it in cores of ThreadsPerCore CPUs, conformance/slurm.yml
     def-cpu-per-gpu-units), and DefMemPerCPU for each CPU or DefMemPerGPU for each GPU."""
@@ -2923,9 +2927,11 @@ def gpu_need(node, defaults, gpus=1, whole_cores=False):
     cpus = mem = 0
     for part in node.get("partitions") or []:
         d = defaults.get(part, {})
-        c = d.get("DefCpuPerGPU", 1) * gpus * threads
+        per_gpu, per_cpu = d.get("DefCpuPerGPU", 1), d.get("DefMemPerCPU", 0)  # a node's own over them
+        c = (d.get("DefCpuPerGPU") and node.get("def_cpu_per_gpu") or per_gpu) * gpus * threads
         cpus = max(cpus, c)
-        mem = max(mem, d["DefMemPerGPU"] * gpus if "DefMemPerGPU" in d else d.get("DefMemPerCPU", 0) * c)
+        per_cpu = per_cpu and node.get("def_mem_per_cpu") or per_cpu
+        mem = max(mem, d["DefMemPerGPU"] * gpus if "DefMemPerGPU" in d else per_cpu * c)
     return cpus, mem
 
 
@@ -3045,7 +3051,7 @@ def read_cluster(ctx):
     where one limits them."""
     try:
         nodes, ctx.jobs = slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
-        limits = slurm.cpu_jobs_limits(slurm.load("partitions")["partitions"])
+        limits = slurm.cpu_jobs_limits(slurm.load("partitions")["partitions"], nodes)
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
     for n in nodes:

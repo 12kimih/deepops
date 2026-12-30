@@ -12,7 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles" / "cluster_tools_lib" / "files"))
-from cluster_tools import gres_topology as gt  # noqa: E402
+from cluster_tools import gres_topology as gt, slurm  # noqa: E402
 
 
 class Node(unittest.TestCase):
@@ -134,7 +134,7 @@ class Node(unittest.TestCase):
         built_in, configless = self.tmp / "etc-slurm", self.tmp / "run-slurm-conf"
         built_in.mkdir()
         configless.mkdir()
-        with mock.patch.object(gt, "SLURMD_COPY", str(configless)):
+        with mock.patch.object(slurm, "SLURMD_COPY", str(configless)):
             # A configless node: no slurm.conf in the built-in directory, slurmd's copy.
             (configless / "slurm.conf").write_text("")
             self.assertEqual(gt.gres_conf(str(built_in), {}), str(configless / "gres.conf"))

@@ -24,7 +24,6 @@ which four GPUs were free but no four of one node fell by a quarter to a third a
 order of the nodes, the same as an exact best fit at every start.
 """
 
-import re
 import sys
 
 from . import slurm
@@ -35,18 +34,7 @@ from .gres_topology import SLURM_DIR, slurm_conf
 
 def base_weights(text):
     """{node: its Weight} of the slurm.conf TEXT, 1 where it says none."""
-    out, default = {}, 1
-    for line in text.replace("\\\n", " ").splitlines():
-        found = re.match(r"\s*NodeName=(\S+)", line, re.IGNORECASE)
-        if not found:
-            continue
-        weight = re.search(r"\sWeight=(\d+)", line.split("#")[0], re.IGNORECASE)
-        weight = int(weight[1]) if weight else default
-        if found[1].upper() == "DEFAULT":
-            default = weight
-        else:
-            out.update(dict.fromkeys(slurm.hostnames(found[1]), weight))
-    return out
+    return {node: int(said.get("weight", 1)) for node, said in slurm.conf_nodes(text).items()}
 
 
 def read_nodes(text):

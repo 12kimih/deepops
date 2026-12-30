@@ -566,5 +566,61 @@ class DefaultsOfTheCluster(unittest.TestCase):
         self.assertNotEqual(self.judged("gpu", "cpu=176,mem=900000M,gres/gpu=8,gres/gpu:a=8"), {})
 
 
+class SizesOfANode(unittest.TestCase):
+    """Unlike nodes in one partition, each with its own DefCpuPerGPU and DefMemPerCPU (the
+    patch nodedefaults), which slurm.conf alone shows."""
+
+    CONF = (
+        "NodeName=DEFAULT ThreadsPerCore=2\n"
+        "NodeName=n[1-2] CPUs=192 DefCPUPerGPU=20 DefMemPerCPU=2528 Weight=8\n"
+        "nodename=n3 CPUs=160 \\\n defcpupergpu=16 DefMemPerCPU=3040 # DefMemPerCPU=1\n"
+        "NodeName=n4 CPUs=192\n"
+        "PartitionName=gpu Nodes=n[1-4] DefCpuPerGPU=16 DefMemPerCPU=2528\n"
+    )
+    LINES = (
+        "PartitionName=gpu Nodes=n[1-4] JobDefaults=DefCpuPerGPU=16 DefMemPerCPU=2528\n"
+        "PartitionName=bare Nodes=n[1-4] JobDefaults=(null) DefMemPerNode=UNLIMITED\n"
+    )
+    CONFIG = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}
+
+    def nodes(self):
+        data = {"nodes": [{"name": f"n{i}", "threads": 2, "partitions": ["gpu", "bare"], "gres": f"gpu:a:{gpus}",
+                           "effective_cpus": cpus} for i, gpus, cpus in ((1, 8, 184), (2, 8, 184), (3, 6, 152), (4, 1, 184))]}  # fmt: skip
+        return slurm.own_sizes(data, self.CONF)
+
+    def judged(self, tres, nodes="n1", partition="gpu", cpus=None, state="RUNNING", **job):
+        held = [{"name": n, "cpus": {"count": c}} for n, c in (cpus or {}).items()]
+        job = {"job_state": [state], "partition": partition, "tres_alloc_str": tres, "tres_req_str": tres,
+               "tasks": value(1), "nodes": nodes, "job_resources": {"nodes": {"allocation": held}}, **job}  # fmt: skip
+        return slurm.off_default(job, slurm.partition_defaults(self.LINES), self.nodes(), self.CONFIG)
+
+    def test_the_node_lines_of_slurm_conf(self):
+        own = {n["name"]: (n.get("def_cpu_per_gpu"), n.get("def_mem_per_cpu")) for n in self.nodes()["nodes"]}
+        self.assertEqual(own, {"n1": (20, 2528), "n2": (20, 2528), "n3": (16, 3040), "n4": (None, None)})
+        self.assertEqual(slurm.conf_nodes(self.CONF)["n3"]["threadspercore"], "2", "the DEFAULT line's")
+
+    def test_what_they_leave_jobs_without_gpus(self):
+        nodes = self.nodes()["nodes"]
+        self.assertEqual([slurm.node_gpu_cores(n) for n in nodes], [80, 80, 48, 0])
+        self.assertEqual(slurm.cpu_jobs_limits([], nodes), {"n1": 24, "n2": 24, "n3": 56})
+
+    def test_a_job_that_runs_is_judged_by_its_nodes(self):
+        self.assertEqual(self.judged("cpu=40,mem=101120M,gres/gpu=2"), {})
+        self.assertEqual(self.judged("cpu=32,mem=97280M,gres/gpu=2", "n3"), {})
+        self.assertEqual(self.judged("cpu=32,mem=80896M,gres/gpu=2", "n4"), {}, "the partition's")
+        self.assertEqual(self.judged("cpu=32,mem=80896M,gres/gpu=2"), {"cpu": 0.8, "memory": 0.8})
+        self.assertEqual(self.judged("cpu=36,mem=99200M,gres/gpu=2", "n[1,3]"), {}, "one GPU on each")
+        self.assertEqual(self.judged("cpu=4,mem=12160M", "n3"), {})
+        self.assertEqual(self.judged("cpu=4,mem=10112M", "n3"), {"memory": 0.832})
+        self.assertEqual(self.judged("cpu=12,mem=32384M", "n[1,3]", cpus={"n1": 8, "n3": 4}), {})
+        self.assertEqual(self.judged("cpu=12,mem=32384M", "n[1,3]"), {}, "not known how many on each")
+        self.assertEqual(self.judged("cpu=4,mem=100M", "n1", "bare"), {}, "a partition without the default")
+
+    def test_one_that_waits_by_any_node_of_its_partition(self):
+        for memory, want in ((10112, {}), (12160, {}), (5056, {"memory": 0.5})):
+            with self.subTest(memory=memory):
+                self.assertEqual(self.judged(f"cpu=4,mem={memory}M", "", state="PENDING"), want)
+
+
 if __name__ == "__main__":
     unittest.main()

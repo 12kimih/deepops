@@ -28,14 +28,18 @@ slurm_checksums:
 # the packages hold: the repository holds one build per version, so only a new version
 # builds again and moves the hosts to it (a same-release change, no upgrade playbook).
 slurm_deb_packaging: 2  # 2: slurm-smd-contribs
-slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}"
+slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}{{ _slurm_patch_tags | map('regex_replace', '^', '+') | join }}"
 # The RPMs' release: slurm.spec's own (Release: %{rel}%{?extraver}%{?dist}, rel 1), its
 # extraver naming deepops' build, raised as slurm_deb_packaging is. The dist tag is the
 # one Rocky Linux's rpm macros give every package built there (rpm --eval %{?dist}:
 # .el9, .el10), which the build checks its packages carry.
 slurm_rpm_packaging: 3  # 2: the YAML serializer; 3: the HTTP parser
-slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}"
+slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}{{ _slurm_patch_tags | map('regex_replace', '^', '.') | join }}"
 slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
+# The number of each patch's latest change (slurm_patches, roles/deploy_defaults), which the
+# packages built with it carry in their version: raise it with any change to the patch's file.
+slurm_patch_revisions:
+  nodedefaults: 1
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
 # The most major releases one upgrade may cross: Slurm's compatibility window
@@ -365,9 +369,14 @@ slurm_conf: {}
 # gives a GPU, so the number is in one place (docs/slurm-cluster/slurm-conf.md, Sizes).
 # Weight: auto, the node's GPUs: Slurm fills the lowest first, so nodes too small for the
 # largest jobs come before those that can hold them, and nodes of one size stand alike.
+# DefCpuPerGPU (in cores) and DefMemPerCPU (MiB) of a node's own: only where Slurm is built
+# with the patch nodedefaults (slurm_patches), left out elsewhere; auto is what a partition of
+# that node alone would have. Unlike nodes of one GPU type can so stand in one partition.
 slurm_node_policy_defaults:
   CoreSpecCount: auto
   Weight: auto
+  DefCpuPerGPU: auto
+  DefMemPerCPU: auto
 # The partitions, each a mapping of partition keys with its PartitionName, every one over
 # what every partition shares: slurm_partition_conf_defaults (deepops') under the site's
 # slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key
