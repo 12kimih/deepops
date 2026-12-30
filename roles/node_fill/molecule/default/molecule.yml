@@ -1,5 +1,0 @@
----
-# Installed on a host without Slurm: the timer is on; a look ends at once here, there being
-# no slurm.conf to read.
-scenario:
-  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

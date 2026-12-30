@@ -74,7 +74,7 @@ wave = 2
 crates = "ct-operations"
 why = "state machines that drain, reboot and back up: enums for their states, exhaustive matches"
 modules = [
-  "bans", "failover_lease", "gpu_diag_idle", "ldap_backup", "ldap_replication", "maintenance_window", "node_fill",
+  "bans", "failover_lease", "gpu_diag_idle", "ldap_backup", "ldap_replication", "maintenance_window",
   "node_recovery", "package_mirror", "rolling_updates", "shadow_mirror", "slurm_backup", "slurm_share",
 ]
 

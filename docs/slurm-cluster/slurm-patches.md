@@ -35,8 +35,7 @@ PartitionName=cpu Nodes=gpu[01-02] PriorityTier=0 ...
   over every node does, and no `<partition>.cpu` is made. They are counted, not named cores: a
   node that sets `RestrictedCoresPerGPU` keeps to that instead.
 - **Among nodes of one `Weight` a GPU job takes the one with the fewest free GPUs that holds
-  it**, at the moment it starts. `slurm_enable_node_fill` is then off by itself, and each
-  node's `Weight` stays what `slurm.conf` says.
+  it**, at the moment it starts. Each node's `Weight` stays what `slurm.conf` says.
 
 It changes no message between the daemons, no file slurmctld keeps and nothing in the accounting.
 

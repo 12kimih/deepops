@@ -108,10 +108,6 @@ slurm_enable_gpu_diag_idle: true
 #   preemptgrace  a waiting job preempts no further job while the first is in its grace time
 # docs/slurm-cluster/slurm-patches.md
 slurm_patches: []
-# The fullest GPU node gets the next job, from the first controller (roles/node_fill), so
-# whole nodes stay free for large jobs. Of no use on a cluster of one node, and left out
-# where the site holds Slurm back (deepops_deploy_holds) or Slurm does it itself.
-slurm_enable_node_fill: "{{ 'nodedefaults' not in slurm_patches }}"
 # A node whose operating system is gone, power-cycled through its BMC from the first
 # controller (roles/node_recovery): Slurm has had it NOT_RESPONDING a while, it answers
 # neither a ping nor SSH, its BMC says its power is on, and no plan or person holds it.

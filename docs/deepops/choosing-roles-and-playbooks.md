@@ -135,7 +135,6 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `slurm_metrics` | `slurm_metrics` | `slurm_enable_monitoring` | `slurm-metric` | `node_exporter` | with its switch |
 | `slurm_backup` | `slurm_backup` | `slurm_backup_destinations`, `slurm_enable_backup` | the first `slurm-master` | - | with its switch |
 | `gpu_diag_idle` | `gpu_diag_idle` | `install_dcgm`, `slurm_enable_gpu_diag_idle` | the first `slurm-master` | - | with its switch |
-| `node_fill` | `node_fill` | `deepops_deploy_holds`, `slurm_enable_node_fill` | the first `slurm-master` | - | with its switch |
 | `node_recovery` | `node_recovery` | `slurm_enable_node_recovery` | the first `slurm-master` | - | with its switch |
 | `energy_ledger` | `energy_ledger` | `slurm_enable_energy_ledger`, `slurm_enable_monitoring` | the first `slurm-master` | - | with its switch |
 | `status_mail` | `status_mail` | `slurm_enable_monitoring`, `slurm_enable_status_mail` | the first `slurm-master` | - | with its switch |

@@ -189,10 +189,6 @@ class NodeDefaults(unittest.TestCase):
             rendered("slurm.conf", cluster(slurm_conf=conf))
         rendered("slurm.conf", cluster(patches=[], built=[], slurm_conf=conf))
 
-    def test_nothing_sets_live_weights_where_slurm_takes_the_fullest_node(self):
-        self.assertFalse(render("{{ slurm_enable_node_fill }}", cluster()))
-        self.assertTrue(render("{{ slurm_enable_node_fill }}", cluster(patches=[], built=[])))
-
 
 if __name__ == "__main__":
     unittest.main()

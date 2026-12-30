@@ -239,13 +239,6 @@
   tags:
     - slurm-backup
 
-- name: Fill the fullest GPU node first
-  import_playbook: slurm-cluster/node-fill.yml
-  vars:
-    deepops_phase: install
-  tags:
-    - node-fill
-
 - name: Diagnose the GPU nodes between their jobs
   import_playbook: slurm-cluster/gpu-diag-idle.yml
   vars:
@@ -791,13 +784,6 @@
     deepops_phase: remove
   tags:
     - status-mail
-
-- name: Remove the order by free GPUs where it is no longer wanted
-  import_playbook: slurm-cluster/node-fill.yml
-  vars:
-    deepops_phase: remove
-  tags:
-    - node-fill
 
 - name: Remove the GPU diagnostics where they are no longer wanted
   import_playbook: slurm-cluster/gpu-diag-idle.yml

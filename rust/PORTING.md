@@ -88,7 +88,6 @@ measures.
 | raid_metrics, disk_metrics, dcgm_diag, gres_topology | a timer, administrators, the deploy | storcli, smartctl, dcgmi, /sys | textfile, stdout | low |
 | maintenance_window, rolling_updates | a timer, administrators | Slurm, systemd, logins | reservations, drains, reboots, Slack | high |
 | node_recovery, gpu_diag_idle | timers | scontrol, ipmitool, ping, srun | node states, power cycles, reservations | high |
-| node_fill | a timer | slurm.conf, scontrol | the nodes' Weight | middle: the order in which nodes fill |
 | failover_lease | a daemon | the lease's database | the lease, systemd units | high |
 | slurm_backup, ldap_backup, ldap_replication, shadow_mirror, package_mirror | timers | databases, LDAP, repositories | backups, mirrors, textfile | middle |
 | ssh_rate | sshd through PAM, a timer | its record | its record; refuses sessions | high: a fault locks people out |

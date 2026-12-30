@@ -327,14 +327,6 @@ slurm_ha_state_save_location: "/sw/slurm"
 #gpu_diag_idle_overdue_days: 28
 #gpu_diag_idle_drain_on_failure: true
 
-# The fullest GPU node gets the next job (roles/node_fill): every node_fill_interval the
-# first controller adds each node's free GPUs to its Weight, so whole nodes stay free for
-# large jobs. Weight itself (auto: the node's GPUs, so smaller nodes come first) still orders
-# the kinds of nodes; slurm_node_policy gives another. Turn it off on a cluster of one node.
-# Off by itself with the patch nodedefaults (slurm_patches): Slurm then does it.
-#slurm_enable_node_fill: "{{ 'nodedefaults' not in slurm_patches }}"
-#node_fill_interval: 15s
-
 # A node whose operating system is gone, power-cycled through its BMC from the first
 # controller (roles/node_recovery): Slurm has had it NOT_RESPONDING after_minutes, it
 # answers neither a ping nor SSH, its BMC says its power is on, and no plan or person

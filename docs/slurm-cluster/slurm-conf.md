@@ -294,23 +294,12 @@ A site's own number (`slurm_node_policy`, `slurm_node_conf`) takes its place.
   Slurm without it takes the first by name that holds the job. It has a best
   fit by free CPUs, but a GPU job's view of each node is first cut to the CPUs the job needs,
   so all look alike (26.11.1, `eval_nodes.c`; seen in its log with
-  `DebugFlags=SelectType`). `roles/node_fill` (`slurm_enable_node_fill`, on by default
-  without the patch, of no use with one node) makes up for it: every 15 seconds the first controller sets each node's
-  live `Weight` to the site's, spread, plus its free GPUs, which `scontrol(1)` allows for the
-  allocations that follow. The fullest node that holds a job then comes first, and no node
-  passes one of a lower weight. Nothing is written to `slurm.conf` and nothing restarts: it
-  is a value in slurmctld's memory, and only the nodes whose value changes are written.
-
-With `roles/node_fill`, `scontrol show node` shows another `Weight` than `slurm.conf`: the site's times the most
-GPUs of any node plus one, plus the free GPUs (8 on nodes of eight GPUs, three of them free:
-75). A restart of slurmctld or `scontrol reconfigure` puts `slurm.conf`'s back until the next
-look, and so does switching the program off. `sudo node-fill --dry-run` on the controller
-says what it would set.
+  `DebugFlags=SelectType`).
 
 Replaying three weeks of one cluster's jobs, their times varied twenty times, over 30 and 33
 GPUs of two types: four GPUs were free but no four of one node 10.3 and 11.6 % of the time in
-a fixed order of the nodes, 7.9 and 7.8 % with the live weights, and 7.6 and 8.0 % with an
-exact best fit at every start. `job_submit.lua` cannot do this: it sees a job when it is
+a fixed order of the nodes, 7.6 and 8.0 % with the fullest node first at every start.
+`job_submit.lua` cannot do this: it sees a job when it is
 submitted, not the nodes as they are when it starts.
 
 ### CPU jobs on GPU nodes

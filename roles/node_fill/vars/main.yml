@@ -1,8 +1,0 @@
----
-# What this component installs, for its record (roles/component_record): the timer before
-# its files.
-node_fill_items:
-  - unit:node-fill.timer
-  - file:/etc/systemd/system/node-fill.timer
-  - file:/etc/systemd/system/node-fill.service
-  - "file:{{ node_fill_command }}"

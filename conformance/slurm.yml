@@ -553,10 +553,10 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#PriorityFlags, config.example/files/slurm/accounting.yml#priority]
         verdict: conforms
-      - id: node-fill-order
-        text: 'Weight is "The priority of the node for scheduling purposes. All things being equal, jobs will be allocated the nodes with the lowest weight which satisfies their requirements", inside one partition; a job of several partitions is tried in the order of its list (job_scheduler.c). scontrol(1) update node Weight "allows dynamic changes to weight associated with nodes, which will be used for the subsequent node allocation decisions", lost at a normal restart of slurmctld or a reconfigure. Among equal weights the best fit of eval_nodes.c compares the CPUs left after eval_nodes_select_cores cut them to the job''s, so a GPU job takes the first node by index (measured, 26.11.1, 2026-12-29).'
+      - id: node-weight-order
+        text: 'Weight is "The priority of the node for scheduling purposes. All things being equal, jobs will be allocated the nodes with the lowest weight which satisfies their requirements", inside one partition; a job of several partitions is tried in the order of its list (job_scheduler.c). Among equal weights the best fit of eval_nodes.c compares the CPUs left after eval_nodes_select_cores cut them to the job''s, so a GPU job takes the first node by index (measured, 26.11.1, 2026-12-29); the patch nodedefaults has it take the one with the fewest free GPUs.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
-        code: [roles/cluster_tools_lib/files/cluster_tools/node_fill.py#def wanted, plugins/filter/slurm_conf.py#slurm_partition_weights, roles/slurm/templates/etc/slurm/job_submit.lua.j2#by_weight]
+        code: [roles/slurm/files/patches/nodedefaults.patch, plugins/filter/slurm_conf.py#slurm_partition_weights, roles/slurm/templates/etc/slurm/job_submit.lua.j2#by_weight]
         verdict: conforms
       - id: whole-node-plan
         text: 'bf_min_age_reserve: "The backfill and main scheduling logic will not reserve resources for pending jobs until they have been pending and runnable for at least the specified number of seconds"; without it (0) a job waiting for a node holds back later ones there, in every partition with that node (job_scheduler.c). slurm_queue_reserve_after sets it, slurm_gpu_jobs_first gives a twin a lower PriorityTier; both are off.'
