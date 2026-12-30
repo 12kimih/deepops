@@ -9,7 +9,8 @@
 # Both sides are read as committed: the site at its staged tree, deepops in a throwaway
 # worktree, so work in progress in either clone blocks no one's commit. The deepops is
 # the one the pages describe: DEEPOPS_REV when the caller names it (scripts/push.sh
-# commits the pages a deepops change regenerates, judged by that change), else origin's
+# commits the pages a deepops change regenerates, judged by that change), fetched from the
+# checkout DEEPOPS_FROM where this clone has not got it (a push from another clone), else origin's
 # main, fetched, which is what scripts/deepops/sync.py brings in. Never the clone's own
 # HEAD: the shared clone is behind main until the owner syncs it, and judging by it
 # refused every regenerated page while deepops' check, judging by main, demanded one
@@ -35,7 +36,11 @@ if [ -z "${rev}" ]; then
         || echo "config hook: could not fetch deepops; judging the pages by its last fetched main" >&2
     rev="$(git -C "${deepops}" rev-parse origin/main)"
 fi
-if ! git -C "${deepops}" cat-file -e "${rev}^{commit}" 2>/dev/null; then
+has_rev() { git -C "${deepops}" cat-file -e "${rev}^{commit}" 2>/dev/null; }
+if ! has_rev && [ -n "${DEEPOPS_FROM:-}" ]; then
+    git -C "${deepops}" fetch -q --no-write-fetch-head "${DEEPOPS_FROM}" "${rev}" || true  # said below
+fi
+if ! has_rev; then
     echo "config hook: deepops ${rev} is not in ${deepops}; fetch it there first" >&2
     exit 1
 fi

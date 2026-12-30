@@ -80,8 +80,14 @@ regenerate_pages() {
         git -C "${config_tree}" reset -q --soft "${config_pages}"
         return 0
     fi
-    DEEPOPS_REV="$(git rev-parse HEAD)" git -C "${config_tree}" commit -q \
-        -m "docs: regenerate the pages from deepops $(git rev-parse --short=12 HEAD)"
+    # Said here: this runs where set -e does not (make_config_tree || ...), and a refused
+    # commit left the config's own HEAD to be pushed for the pages (2026-12-30).
+    if ! DEEPOPS_REV="$(git rev-parse HEAD)" DEEPOPS_FROM="$(git rev-parse --show-toplevel)" \
+        git -C "${config_tree}" commit -q \
+        -m "docs: regenerate the pages from deepops $(git rev-parse --short=12 HEAD)"; then
+        echo "${said_by}: the site config's hook refused the pages this change regenerates (above)" >&2
+        return 1
+    fi
     config_pages="$(git -C "${config_tree}" rev-parse HEAD)"
     echo "${said_by}: the site config's pages change with this push: $(git -C "${config_tree}" diff --name-only HEAD~1 | tr '\n' ' ')" >&2
 }

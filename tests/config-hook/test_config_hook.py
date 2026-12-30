@@ -136,6 +136,18 @@ class ConfigHook(unittest.TestCase):
         done = self.commit_page("next\n", env={**ENV, "DEEPOPS_REV": rev})
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_a_revision_of_another_clone_is_fetched_from_there(self):
+        """A push from a clone of its own regenerated pages the hook then refused, its commit
+        not being in the clone the site is linked to (2026-12-30)."""
+        other = self.shared.parent / "other"
+        git(self.shared.parent, "clone", "-q", str(self.shared), str(other))
+        (other / "facts").write_text("next\n")
+        git(other, "commit", "-q", "-am", "an unpushed change")
+        rev = git(other, "rev-parse", "HEAD")
+        self.assertNotEqual(self.commit_page("next\n", env={**ENV, "DEEPOPS_REV": rev}).returncode, 0)
+        done = self.commit_page("next\n", env={**ENV, "DEEPOPS_REV": rev, "DEEPOPS_FROM": str(other)})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_a_revision_the_clone_lacks_is_said(self):
         out = self.commit_page("new\n", env={**ENV, "DEEPOPS_REV": "0" * 40})
         self.assertNotEqual(out.returncode, 0)

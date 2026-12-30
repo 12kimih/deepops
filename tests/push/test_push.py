@@ -744,6 +744,19 @@ class SitePages(Base):
         )
         self.assertEqual(git(self.config, "rev-parse", "HEAD"), head, "the checkout did not move")
 
+    def test_pages_the_configs_hook_refuses_stop_the_push(self):
+        hook = self.config / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho no such deepops >&2\nexit 1\n")
+        hook.chmod(0o755)
+        (self.wt / "facts").write_text("new\n")
+        git(self.wt, "commit", "-q", "-am", "facts change")
+        before = git(self.origin, "rev-parse", "main")
+        out = self.push(self.wt, env=self.env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("hook refused the pages", out.stderr)
+        self.assertEqual(git(self.origin, "rev-parse", "main"), before)
+
     def test_pages_already_current_push_nothing_to_the_config(self):
         self.commit(self.wt, "b")
         before = git(self.config_origin, "rev-parse", "main")
