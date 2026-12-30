@@ -89,6 +89,13 @@ class Deploys(unittest.TestCase):
         self.assertIn("nothing is behind", said)
         self.assertEqual(list(self.own.rglob("*.json")), [], "no note is left")
 
+    def test_a_choice_that_is_not_behind_says_what_is(self):
+        """--only slurm said "nothing is behind" while the commands' own playbook was (2026-12-30)."""
+        code, ran, said = self.go("--only", "roster", found=[behind("n1")])
+        self.assertEqual((code, ran), (0, []))
+        self.assertIn(f"none of these is behind; behind are {BOT}", said)
+        self.assertNotIn("nothing is behind", said)
+
     def test_an_interrupted_or_killed_run_is_run_again(self):
         with self.assertRaises(KeyboardInterrupt):
             self.go(found=[behind("n1")], codes={BOT: KeyboardInterrupt})

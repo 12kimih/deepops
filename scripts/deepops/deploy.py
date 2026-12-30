@@ -1033,7 +1033,8 @@ def main(argv):
     if line := rust_missing(runs):
         print(line)
     if not runs:
-        print("nothing is behind")
+        others = [playbook for playbook, *_ in plan(made["behind"], made["ranks"])[0]]
+        print(f"none of these is behind; behind are {', '.join(others)}" if others else "nothing is behind")
     if args.list or not runs:
         return 0
     password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
