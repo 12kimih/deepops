@@ -90,6 +90,9 @@ fn read_node(record: &Json, gres: &str) -> Node {
         cpu_only_used: 0,
         mem_total: figure("real_memory") - figure("specialized_memory"),
         mem_used: figure("alloc_memory"),
+        mem_only_used: 0,
+        free_cpu: 0,
+        used_from: "nodes",
         index_types: configured.flat_map(each).collect(),
         index_used: indexes(record.get("gres_used").text(), gres),
         gres_types: tres.typed(gres),
@@ -211,20 +214,27 @@ fn read_job(
 /// Adds what jobs without GPUs hold on each node: on a GPU node they have its cores outside
 /// those kept for GPU jobs, and no more.
 fn count_cpu_only(nodes: &mut [Node], jobs: &[Job]) {
-    let mut on: BTreeMap<&str, i64> = BTreeMap::new();
+    let mut on: BTreeMap<&str, (i64, i64)> = BTreeMap::new();
     for job in jobs.iter().filter(|job| job.holds && job.held.gres == 0) {
+        let mut add = |host, cpus: i64| {
+            let sum = on.entry(host).or_default();
+            sum.0 += cpus;
+            sum.1 += (job.held.mem * cpus).div_euclid(job.held.cpu.max(1));
+        };
         if job.node_cpus.is_empty() {
             let each = job.held.cpu.div_euclid(count(job.hosts.len()).max(1));
             for host in job.hosts.iter().collect::<BTreeSet<_>>() {
-                *on.entry(host).or_insert(0) += each;
+                add(host.as_str(), each);
             }
         }
         for (host, cpus) in &job.node_cpus {
-            *on.entry(host).or_insert(0) += cpus;
+            add(host.as_str(), *cpus);
         }
     }
     for node in nodes {
-        node.cpu_only_used += on.get(node.name.as_str()).copied().unwrap_or(0);
+        let (cpus, mem) = on.get(node.name.as_str()).copied().unwrap_or_default();
+        node.cpu_only_used += cpus;
+        node.mem_only_used += mem;
     }
 }
 
@@ -410,6 +420,7 @@ impl Model {
         let jobs: Vec<Job> = records.map(|record| read(&record)).collect();
         count_cpu_only(&mut nodes, &jobs);
         limit_cpu_only(&mut nodes, &snapshot.partitions);
+        nodes.iter_mut().for_each(Node::count_free);
 
         let holding = || jobs.iter().filter(|job| job.holds);
         let mine: BTreeSet<String> = holding()

@@ -79,6 +79,12 @@ pub(crate) struct Node {
     cpu_only_used: i64,
     pub(crate) mem_total: i64,
     pub(crate) mem_used: i64,
+    /// What the jobs without GPUs hold of it.
+    mem_only_used: i64,
+    /// The CPUs it could still give a new job without GPUs (`count_free`).
+    pub(crate) free_cpu: i64,
+    /// Where what is used is from: the node's own figures, or its jobs.
+    pub(crate) used_from: &'static str,
     /// The type of each GRES index, in the order Slurm numbers them.
     index_types: Vec<String>,
     index_used: BTreeSet<i64>,
@@ -97,16 +103,26 @@ impl Node {
         }
     }
 
-    /// The CPUs it could still give a new job without GPUs: of its free ones, those outside the
-    /// cores kept for GPU jobs that such jobs do not hold yet.
-    pub(crate) fn free_cpu(&self) -> i64 {
-        if self.open {
-            (self.cpu_total - self.cpu_used)
-                .min(self.cpu_room - self.cpu_only_used)
-                .max(0)
-        } else {
-            0
+    /// Of its free CPUs, those outside the cores kept for GPU jobs that jobs without GPUs do not
+    /// hold yet; none on one closed to work.
+    fn count_free(&mut self) {
+        let free = (self.cpu_total - self.cpu_used).min(self.cpu_room - self.cpu_only_used);
+        self.free_cpu = if self.open { free.max(0) } else { 0 };
+    }
+
+    /// The node as the jobs without GPUs have it: the CPUs outside those kept for GPU jobs, their
+    /// share of the memory (Slurm gives a job its memory by the CPU), none of the GPUs, and of a
+    /// node kept in part what those jobs hold, which its own figures do not tell from the rest.
+    pub(crate) fn cpu_side(&self) -> Self {
+        let mut side = self.clone();
+        (side.gres_total, side.gres_used) = (0, 0);
+        if self.cpu_room < self.cpu_total {
+            side.cpu_total = self.cpu_room;
+            side.mem_total = (self.mem_total * self.cpu_room).div_euclid(self.cpu_total);
+            (side.cpu_used, side.mem_used) = (self.cpu_only_used, self.mem_only_used);
+            side.used_from = "jobs";
         }
+        side
     }
 }
 

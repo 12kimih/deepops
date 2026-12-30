@@ -278,6 +278,7 @@ def _read_nodes(data, gres):
             # The CPUs a job without GPUs may take: all but the cores kept for GPU jobs
             # (RestrictedCoresPerGPU; build takes a partition's limit on them off it too).
             "cpu_room": max(0, cpu_total - slurm.node_gpu_cores(n) * threads), "cpu_only_used": 0,
+            "mem_only_used": 0, "used_from": "nodes",
             "mem_total": mem_t, "mem_used": slurm.num(n["alloc_memory"]) or 0,
             "_tres": tres, "_used": used, "_gres": n.get("gres") or "", "_gres_used": n.get("gres_used") or "",
         })  # fmt: skip
@@ -376,18 +377,19 @@ def _family(partition):
     return m.group(1) if m else partition
 
 
-def _pools(partitions, members):
+def _pools(partitions, members, without=frozenset()):
     """{pool name: [partition, ...]} in slurm.conf order (_ordered then puts them in the
     order asked for): the partitions differing only by
     an index (FAMILY), and those over the very same nodes (short, standard and long queues
-    of one machine set), are one pool. A pool of several is named by what its partitions'
+    of one machine set), are one pool, those of the jobs WITHOUT GPUs (pools.without_gpus)
+    never with others. A pool of several is named by what its partitions'
     names share (cpu-day and cpu-week: cpu), each group of them by its first word."""
     families = {}
     for p in partitions:
         families.setdefault(_family(p), []).append(p)
     by_nodes = {}
     for fam, parts in families.items():
-        key = frozenset(n for p in parts for n in members[p])
+        key = without.issuperset(parts), frozenset(n for p in parts for n in members[p])
         by_nodes.setdefault(key, []).append(fam)
     out = {}
     for fams in by_nodes.values():
@@ -395,13 +397,13 @@ def _pools(partitions, members):
     return out
 
 
-def _ordered(families, members, by_name, by):
+def _ordered(families, members, by_name, by, without):
     """The pools FAMILIES in the order BY (cluster_tools.pools), the partitions of each in it
-    too. Those alike are as slurm.conf lists them."""
+    too, the partitions WITHOUT GPUs being pools.without_gpus. Those alike are as slurm.conf
+    lists them."""
 
     on = {name: [n for p in parts for n in members[p]] for name, parts in families.items()}
     types = {name: n["gres_types"] for name, n in by_name.items()}
-    without = without_gpus()
     each = {p: members[p] for parts in families.values() for p in parts}
     each = pools_ordered(each, types, by, without=without)
     without = {name for name, parts in families.items() if without.issuperset(parts)}
@@ -584,10 +586,20 @@ def build(
         for host, cpus in on.items():
             if host in by_name:
                 by_name[host]["cpu_only_used"] += cpus
+                by_name[host]["mem_only_used"] += j["alloc"]["mem"] * cpus // max(j["alloc"]["cpu"], 1)
     # Where a partition limits what CPU-only jobs hold on a node, that is their room there.
     for host, limit in slurm.cpu_jobs_limits(parts_data["partitions"]).items():
         if host in by_name:
             by_name[host]["cpu_room"] = min(by_name[host]["cpu_room"], limit)
+    for n in nodes:
+        n["free_gres"], n["free_cpu"] = _free_gres(n), _free_cpu(n)
+    # The partitions of the jobs without GPUs have of a node what those may take, not all of it.
+    without = without_gpus()
+    cpu_side = {n["name"]: _cpu_side(n) for n in nodes}
+
+    def seen(parts):
+        """{name: node} as the jobs of PARTS have the nodes."""
+        return cpu_side if without.issuperset(parts) else by_name
 
     # Partitions: slurm.conf order, then any seen only on a node. One hidden (Hidden=YES)
     # or closed to the reader's groups (AllowGroups) is read for its jobs, which hold
@@ -673,8 +685,8 @@ def build(
             a[k] += n[k]
         a["idle"] += n["class"] == "idle"
         a["off"] += not n["open"]
-        a["free_gres"] += _free_gres(n)
-        a["free_cpu"] += _free_cpu(n)
+        a["free_gres"] += n["free_gres"]
+        a["free_cpu"] += n["free_cpu"]
         # The binding resource sets how full a node is: every GPU taken is full.
         occ = 1000 * n["cpu_used"] // n["cpu_total"] if n["cpu_total"] else 0
         if n["gres_total"]:
@@ -687,8 +699,8 @@ def build(
     for p in partitions:
         exclusive[f"p/{p}"] = all(by_name[n]["partitions"] == [p] for n in members[p])
         for n in members[p]:
-            add(f"p/{p}", by_name[n])
-    families = _ordered(_pools(partitions, members), members, by_name, pool_order)
+            add(f"p/{p}", seen([p])[n])
+    families = _ordered(_pools(partitions, members, without), members, by_name, pool_order, without)
     rank = {p: i for i, p in enumerate(p for parts in families.values() for p in parts)}
     for j in jobs:  # a job offered to several names them as the table under it does
         j["partitions"].sort(key=lambda p: rank.get(p, len(rank)))
@@ -699,7 +711,7 @@ def build(
         family_members[fam] = names
         exclusive[f"f/{fam}"] = all(q in parts for n in names for q in by_name[n]["partitions"])
         for n in names:
-            add(f"f/{fam}", by_name[n])
+            add(f"f/{fam}", seen(parts)[n])
 
     def used(pool, parts):
         """A pool's use: its nodes' allocation when it has them to itself, else its own
@@ -728,7 +740,7 @@ def build(
             "kind": "node", "name": n["name"], "parent": parent, "class": n["class"], "state": n["state"],
             "cpu_used": n["cpu_used"], "cpu_total": n["cpu_total"], "mem_used": n["mem_used"],
             "mem_total": n["mem_total"], "gres_used": n["gres_used"], "gres_total": n["gres_total"],
-            "idle": None, "off": None, "free_gres": _free_gres(n), "free_cpu": _free_cpu(n), "used_from": "nodes",
+            "idle": None, "off": None, "free_gres": n["free_gres"], "free_cpu": n["free_cpu"], "used_from": n["used_from"],
             "mine": n["name"] in mine,
             "partitions": n["partitions"],
         }  # fmt: skip
@@ -749,8 +761,8 @@ def build(
             "name": fam, "parts": shown,
             "row": pool_row("family", fam, f"f/{fam}", parts, "", closed(parts)) if len(parts) > 1 else None,
             "part_rows": [pool_row("part", p, f"p/{p}", [p], fam if len(parts) > 1 else "", p) for p in shown],
-            "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=order.host)] for p in shown},
-            "family_nodes": [node_row(by_name[n], fam) for n in family_members[fam]],
+            "nodes": {p: [node_row(seen([p])[n], p) for n in sorted(members[p], key=order.host)] for p in shown},
+            "family_nodes": [node_row(seen(parts)[n], fam) for n in family_members[fam]],
         }  # fmt: skip
         pool_tree["families"].append(entry)
 
@@ -801,6 +813,17 @@ def _free_cpu(n):
     if not n["open"]:
         return 0
     return max(0, min(n["cpu_total"] - n["cpu_used"], n["cpu_room"] - n["cpu_only_used"]))
+
+
+def _cpu_side(n):
+    """N as the jobs without GPUs have it: the CPUs outside those kept for GPU jobs, their share
+    of the memory (Slurm gives a job its memory by the CPU), none of the GPUs, and of a node
+    kept in part what those jobs hold, which its own figures do not tell from the rest."""
+    side = {**n, "gres_total": 0, "gres_used": 0, "free_gres": 0}
+    if n["cpu_room"] < n["cpu_total"]:
+        side.update(cpu_total=n["cpu_room"], mem_total=n["mem_total"] * n["cpu_room"] // n["cpu_total"],
+                    cpu_used=n["cpu_only_used"], mem_used=n["mem_only_used"], used_from="jobs")  # fmt: skip
+    return side
 
 
 def _public(j):

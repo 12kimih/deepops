@@ -610,6 +610,9 @@ def site_cases(add, several, recorded):
         {"hosts": ["gpu3", "gpu4", "gpu2"]},
         placed_cluster(),
     )
+    placing = {"submit_policy": {"cpu_partitions": "cpu", "gpu_partitions": {"a10": ["a10-1", "a10-2"]}}}
+    for args in (("-P",), ("--json",), ("-a",), ("--view", "nodes")):
+        site("a partition of the jobs without GPUs", args, placing)
     site("pools by their nodes", ("-P",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     kinds = {"gpu_order": ["a30", "2080_ti", "a10"], "pool_order": "nodes"}

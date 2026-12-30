@@ -39,7 +39,7 @@ impl Sum {
             sum.idle += i64::from(node.class == "idle");
             sum.off += i64::from(!node.open);
             sum.free_gres += node.free_gres();
-            sum.free_cpu += node.free_cpu();
+            sum.free_cpu += node.free_cpu;
             // The binding resource says how full a node is: every GPU taken is full.
             let share = |used: i64, total: i64| {
                 if total == 0 {
@@ -85,10 +85,12 @@ fn ascii_digits(text: &str) -> bool {
 }
 
 /// The partitions of each pool: those differing only by an index, and those over the very same
-/// nodes (short and long queues of one machine set), are one, named by what their names share.
+/// nodes (short and long queues of one machine set), are one, those of the jobs without GPUs never
+/// with others, named by what their names share.
 fn gather<'a>(
     partitions: &[&'a str],
     members: &IndexMap<&'a str, Vec<usize>>,
+    without: &BTreeSet<String>,
 ) -> Vec<(String, Vec<&'a str>)> {
     let mut families: IndexMap<&str, Vec<&str>> = IndexMap::new();
     for &partition in partitions {
@@ -97,7 +99,7 @@ fn gather<'a>(
             .or_default()
             .push(partition);
     }
-    let mut by_nodes: IndexMap<BTreeSet<usize>, Vec<&str>> = IndexMap::new();
+    let mut by_nodes: IndexMap<(bool, BTreeSet<usize>), Vec<&str>> = IndexMap::new();
     for (name, own) in &families {
         let nodes = own
             .iter()
@@ -105,7 +107,11 @@ fn gather<'a>(
             .flatten()
             .copied()
             .collect();
-        by_nodes.entry(nodes).or_default().push(name);
+        let for_cpu_jobs = own.iter().all(|partition| without.contains(*partition));
+        by_nodes
+            .entry((for_cpu_jobs, nodes))
+            .or_default()
+            .push(name);
     }
     // One name for two pools leaves the last of them, as a mapping by name does.
     let mut pools: IndexMap<String, Vec<&str>> = IndexMap::new();
@@ -201,14 +207,18 @@ impl Pools {
                 sum.gres += job.held.gres;
             }
         }
+        let named = without_gpus(shown.site.get("submit_policy"));
+        let cpu_side: Vec<Node> = nodes.iter().map(Node::cpu_side).collect();
         let builder = Builder {
             nodes,
+            cpu_side: &cpu_side,
+            without: &named,
             states,
             members,
             held,
             shown,
         };
-        let families = gather(&listed, &builder.members);
+        let families = gather(&listed, &builder.members, &named);
         let nodes_of = |partitions: &[&str]| -> Vec<String> {
             let nodes = partitions.iter().flat_map(|name| builder.nodes_of(name));
             nodes.map(|node| node.name.clone()).collect()
@@ -232,7 +242,6 @@ impl Pools {
             types.map(String::as_str).collect()
         };
         // Pools alike stay as slurm.conf lists them.
-        let named = without_gpus(shown.site.get("submit_policy"));
         let gathers: BTreeSet<String> = families
             .iter()
             .filter(|(_, own)| own.iter().all(|name| named.contains(*name)))
@@ -281,6 +290,10 @@ impl Pools {
 
 struct Builder<'a> {
     nodes: &'a [Node],
+    /// The same nodes as the jobs without GPUs have them (`Node::cpu_side`).
+    cpu_side: &'a [Node],
+    /// The partitions of those jobs.
+    without: &'a BTreeSet<String>,
     states: IndexMap<&'a str, NodeState>,
     members: IndexMap<&'a str, Vec<usize>>,
     /// What the jobs of each partition hold.
@@ -289,12 +302,21 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    /// The nodes as the jobs of some partitions have them.
+    fn seen(&self, partitions: &[&str]) -> &'a [Node] {
+        if partitions.iter().all(|name| self.without.contains(*name)) {
+            self.cpu_side
+        } else {
+            self.nodes
+        }
+    }
+
     fn nodes_of(&self, partition: &str) -> impl Iterator<Item = &'a Node> {
         self.members
             .get(partition)
             .into_iter()
             .flatten()
-            .filter_map(|&place| self.nodes.get(place))
+            .filter_map(|&place| self.seen(&[partition]).get(place))
     }
 
     /// The partition whose state a pool shows: the first, when every one of them is closed to
@@ -379,7 +401,7 @@ impl<'a> Builder<'a> {
         // The nodes stand in the site's order already, so their places are that order.
         let nodes: Vec<&Node> = own
             .iter()
-            .filter_map(|&place| self.nodes.get(place))
+            .filter_map(|&place| self.seen(partitions).get(place))
             .collect();
         let row = |node: &Node, parent: &str| Row::of_node(node, parent, self.shown.mine);
         let partition = |partition: &&str| {
@@ -424,7 +446,6 @@ mod tests {
 
     /// The pools of made-up nodes, NAME PARTITION GRES each, in an order.
     fn pools_in(order: By, nodes: &[(&str, &str, &str)]) -> Vec<String> {
-        let site = Site::default();
         let records = nodes.iter().map(|(name, partition, gres)| {
             let text = format!(
                 r#"{{"name": "{name}", "partitions": ["{partition}"], "state": ["IDLE"],
@@ -432,11 +453,19 @@ mod tests {
             );
             json::parse(&text).unwrap()
         });
+        let pools = pools_of(&Site::default(), order, records.collect(), Vec::new());
+        let families = pools.families.iter();
+        families
+            .filter_map(|family| Some(family.partitions.first()?.0.name.clone()))
+            .collect()
+    }
+
+    fn pools_of(site: &Site, order: By, nodes: Vec<Json>, jobs: Vec<Json>) -> Pools {
         let model = Model::build(
             Snapshot {
-                nodes: Reply::of(Read::Nodes, records.collect()),
+                nodes: Reply::of(Read::Nodes, nodes),
                 partitions: Reply::of(Read::Partitions, Vec::new()),
-                jobs: Reply::of(Read::Jobs, Vec::new()),
+                jobs: Reply::of(Read::Jobs, jobs),
                 qos: None,
                 associations: None,
                 config: None,
@@ -449,15 +478,39 @@ mod tests {
                 groups: None,
                 pool_order: order,
                 now: 0,
-                site: &site,
+                site,
                 order: &ct_slurm::order::SiteOrder::default(),
                 live: crate::model::Live::None,
             },
         );
-        let families = model.pools.families.iter();
-        families
-            .filter_map(|family| Some(family.partitions.first()?.0.name.clone()))
-            .collect()
+        model.pools
+    }
+
+    #[test]
+    fn the_cpu_jobs_partition_counts_what_gpu_jobs_leave_of_a_gpu_node() {
+        let site = json::parse(
+            r#"{"submit_policy": {"cpu_partitions": "cpu", "gpu_partitions": {"h100": ["gpu"]}}}"#,
+        );
+        let site = Site::new(site.unwrap());
+        let node = r#"{"name": "n1", "partitions": ["cpu", "gpu"], "state": ["MIXED"], "threads": 2,
+            "effective_cpus": 32, "alloc_cpus": 16, "real_memory": 32000, "alloc_memory": 16000,
+            "res_cores_per_gpu": 3, "gres": "gpu:h100:4", "tres": "cpu=32,gres/gpu=4,gres/gpu:h100=4",
+            "tres_used": "cpu=16,gres/gpu=2,gres/gpu:h100=2"}"#;
+        let job = r#"{"job_id": 1, "partition": "cpu", "job_state": ["RUNNING"], "nodes": "n1",
+            "tres_alloc_str": "cpu=4,mem=4000M"}"#;
+        let records = |text| vec![json::parse(text).unwrap()];
+        let pools = pools_of(&site, By::Gpus, records(node), records(job));
+        let figures = |row: &Row| (row.used, row.total, row.free_gres, row.free_cpu);
+        let amount = |cpu, mem, gres| Amount { cpu, mem, gres };
+        let [cpu, gpu] = pools.families.as_slice() else {
+            panic!("two pools");
+        };
+        let own = (amount(4, 4000, 0), amount(8, 8000, 0), 0, 4);
+        assert_eq!(figures(&cpu.partitions[0].0), own);
+        assert_eq!(figures(&cpu.nodes[0]), own);
+        let whole = (amount(16, 16000, 2), amount(32, 32000, 4), 2, 4);
+        assert_eq!(figures(&gpu.nodes[0]), whole);
+        assert_eq!(figures(&pools.cluster), whole);
     }
 
     #[test]
@@ -499,7 +552,7 @@ mod tests {
             ("solo", vec!["solo"]),
         ];
         assert_eq!(
-            gather(&names, &members),
+            gather(&names, &members, &BTreeSet::new()),
             expected.map(|(name, own)| (name.to_owned(), own))
         );
     }

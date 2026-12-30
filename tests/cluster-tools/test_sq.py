@@ -283,6 +283,39 @@ class TieredClusterTests(unittest.TestCase):
         self.assertEqual((c1["free_gres"], c1["free_cpu"]), (0, 32 - 4))
         self.assertEqual((m["pools"]["cluster"]["free_gres"], m["pools"]["cluster"]["free_cpu"]), (2, 4 + 28))
 
+    def test_the_cpu_jobs_partition_counts_what_gpu_jobs_leave_of_a_gpu_node(self):
+        """It said every CPU, all the memory and the GPUs of the nodes it shares with the GPU
+        jobs, of which its own jobs get a part and no GPU (2026-12-30)."""
+        nodes = {"nodes": [_node("c1", ["cpu"], 32, alloc=6),
+                           _node("g1", ["cpu", "gpu"], 32, gpus=4, res_cores=3, alloc=4 + 12, gpu_used=2)]}  # fmt: skip
+        for n in nodes["nodes"]:
+            n["real_memory"], n["alloc_memory"] = _v(32000), n["alloc_cpus"] * 1000
+        parts = {"partitions": [{"name": p, "partition": {"state": ["UP"]}} for p in ("cpu", "gpu")]}
+        jobs = [
+            _job(1, "cpu", "RUNNING", 6, "cpu=6", "cpu=6,mem=6000M", "c1", on={"c1": 6}),
+            _job(2, "cpu", "RUNNING", 4, "cpu=4", "cpu=4,mem=4000M", "g1", on={"g1": 4}),
+            _job(3, "gpu", "RUNNING", 12, "cpu=12,gres/gpu=2", "cpu=12,mem=12000M,gres/gpu=2,gres/gpu:b200=2",
+                 "g1", on={"g1": 12}),
+        ]  # fmt: skip
+        policy = {"cpu_partitions": "cpu", "gpu_partitions": {"b200": ["gpu"]}}
+        with mock.patch.object(site, "info", lambda path=None: {"submit_policy": policy}):
+            m = sq_tool.build(nodes, parts, {"jobs": jobs}, sq_tool.Filters(), "user1", config=self.CONFIG)
+        cpu, gpu = m["pools"]["families"]
+        figures = ("cpu_used", "cpu_total", "mem_used", "mem_total", "gres_used", "gres_total", "free_gres", "free_cpu")  # fmt: skip
+
+        def said(row):
+            return tuple(row[k] for k in figures)
+
+        self.assertEqual(said(cpu["part_rows"][0]), (10, 32 + 8, 10000, 32000 + 8000, 0, 0, 0, 26 + 4))
+        self.assertEqual(
+            [said(r) for r in cpu["family_nodes"]],
+            [(6, 32, 6000, 32000, 0, 0, 0, 26), (4, 8, 4000, 8000, 0, 0, 0, 4)],
+        )
+        self.assertEqual(said(gpu["family_nodes"][0]), (16, 32, 16000, 32000, 2, 4, 2, 4), "the node whole")
+        self.assertEqual(
+            said(m["pools"]["cluster"]), (22, 64, 22000, 64000, 2, 4, 2, 30), "the cluster whole"
+        )
+
     def test_free_cpus_are_at_most_what_a_partition_leaves_its_cpu_jobs(self):
         """A GPU partition whose CPU jobs have a twin (cluster_tools.slurm.TWIN) is one pool under
         its own name, and its nodes' room for such jobs is the twin's limit."""
@@ -818,6 +851,11 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(sq_tool._pools(list(members), members), {
             "cpu,rush-cpu": ["cpu-day", "cpu-week", "rush-cpu"],
             "gpu-big": ["gpu-big", "gpu-big-bf"], "a10": ["a10-1", "a10-2"], "solo": ["solo"]})  # fmt: skip
+        both = {"cpu": big, "gpu": big, "gpu-bf": big}
+        self.assertEqual(
+            sq_tool._pools(list(both), both, {"cpu"}), {"cpu": ["cpu"], "gpu": ["gpu", "gpu-bf"]},
+            "the partition of the jobs without GPUs is a place of its own",
+        )  # fmt: skip
 
     def test_pools_by_their_gpus_or_by_their_nodes(self):
         gres = {"n1": [], "n2": [], "n21": ["h200"], "n23": ["h100"], "n28": ["h100"]}
@@ -825,10 +863,10 @@ class PoolTests(unittest.TestCase):
         members = {"cpu": ["n2", "n1"], "fast": ["n21"], "half": ["n23"], "new": ["n28"]}
         pools = {p: [p] for p in ("half", "new", "fast", "cpu")}
         self.assertEqual(
-            list(sq_tool._ordered(pools, members, by_name, "gpus")), ["cpu", "half", "new", "fast"]
+            list(sq_tool._ordered(pools, members, by_name, "gpus", set())), ["cpu", "half", "new", "fast"]
         )
         self.assertEqual(
-            list(sq_tool._ordered(pools, members, by_name, "nodes")), ["cpu", "fast", "half", "new"]
+            list(sq_tool._ordered(pools, members, by_name, "nodes", set())), ["cpu", "fast", "half", "new"]
         )
 
     def test_jobs_go_by_pool_node_and_gpu(self):
