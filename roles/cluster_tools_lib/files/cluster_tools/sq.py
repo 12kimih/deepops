@@ -802,11 +802,12 @@ def _public(j):
                          "node_cpus", "gpu_slots")}  # fmt: skip
 
 
-def resource_rows(model, view, split, glyphs, cpu_nodes=True):
+def resource_rows(model, view, split, glyphs, cpu_nodes=True, again=False):
     """The resource table's rows for a view, as (prefix, row) pairs; None is a rule.
     GLYPHS draw the tree: end, tee, gap and pipe. Without CPU_NODES a pool without GPUs
     shows its totals alone, where the cluster has GPUs, and so does always one whose nodes all
-    stand in smaller pools of the table: one for jobs without GPUs over those of each GPU type."""
+    stand in smaller pools of the table: one for jobs without GPUs over those of each GPU type.
+    With AGAIN such a pool names its nodes too."""
     sel, pools, G = model["node_filter"], model["pools"], glyphs
     rows = [("", pools["cluster"])]
 
@@ -828,7 +829,7 @@ def resource_rows(model, view, split, glyphs, cpu_nodes=True):
         rows.append(None)
         pool = fam["row"] or fam["part_rows"][0]
         with_nodes = view != "partitions" and (cpu_nodes or not model["has_gres"] or pool["gres_total"] > 0)
-        with_nodes = with_nodes and own != set().union(*(other for other in on if other < own))
+        with_nodes = with_nodes and (again or own != set().union(*(other for other in on if other < own)))
         if fam["row"] is None:  # a pool of one partition is that partition
             rows.append(("", fam["part_rows"][0]))
             if with_nodes:
@@ -1466,7 +1467,7 @@ def show(t, model, args):
 def to_json(model, args):
     """The model as JSON: the tables' figures, and the resource tree in full."""
     plain = dict.fromkeys(("end", "tee", "gap", "pipe"), "")
-    resources = [item[1] for item in resource_rows(model, "grouped", True, plain) if item]
+    resources = [item[1] for item in resource_rows(model, "grouped", True, plain, again=True) if item]
     return {
         "cluster": model["cluster"], "gres": model["gres"],
         "jobs": model["jobs"], "users": model["users"], "gpu_types": model["gpu_types"], "teams": model["teams"],

@@ -856,7 +856,7 @@ class PoolTests(unittest.TestCase):
         self.assertIn("cpu-n", names(cpu_nodes=False), "a cluster without GPUs lists its nodes")
 
     def test_a_pool_over_smaller_ones_lists_none_of_their_nodes_again(self):
-        def names(pools):
+        def names(pools, **more):
             def pool(name, on):
                 nodes = [{"kind": "node", "name": n, "partitions": [name]} for n in on]
                 part = {"kind": "part", "name": name, "gres_total": 8}
@@ -867,7 +867,8 @@ class PoolTests(unittest.TestCase):
                      "pools": {"cluster": {"kind": "cluster", "name": None}, "families": [pool(*p) for p in pools.items()]}}  # fmt: skip
             glyphs = dict.fromkeys(("end", "tee", "gap", "pipe"), "")
             rows = [
-                r["name"] for _, r in filter(None, sq_tool.resource_rows(model, "grouped", False, glyphs))
+                r["name"]
+                for _, r in filter(None, sq_tool.resource_rows(model, "grouped", False, glyphs, **more))
             ]
             return " ".join(rows[1:])
 
@@ -878,6 +879,8 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(names({**types, "cpu": more}), "a n1 n2 b n3 cpu n1 n2 n3 n4")
         self.assertEqual(names({"cpu": ["n1", "n2", "n3"]}), "cpu n1 n2 n3", "the only one -p left")
         self.assertEqual(names({"a": ["n1", "n2"], "c": ["n2", "n3"]}), "a n1 n2 c n2 n3")
+        whole = names({**types, "cpu": ["n1", "n2", "n3"]}, again=True)
+        self.assertEqual(whole, "a n1 n2 b n3 cpu n1 n2 n3", "the JSON's tree is whole")
 
 
 class TitleTests(unittest.TestCase):
