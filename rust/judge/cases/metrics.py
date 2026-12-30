@@ -489,7 +489,7 @@ BREAKS = [
     ("slurm", "        if not off:\n            return {}\n", "        if not off:\n            continue\n"),
     ("slurm", 'return judged or over_cpu_limit(job, partitions)', "return judged"),
     ("slurm", "all(p and cpus_over(job, p) for p in named)", "any(p and cpus_over(job, p) for p in named)"),
-    ("slurm", "return on_one > limit or cpus > limit *", "return on_one > limit or False and cpus > limit *"),
+    ("slurm", 'if on_one <= t["per_node"] and cpus <= t["per_node"] * (t["total"] or 1)', 'if on_one <= t["per_node"]'),
     ("slurm", 'on_one = cpus if (num(job.get("tasks")) or 1) <= 1 else', "on_one = 0 if False else"),
     ("vocab", '{"PartitionCpuLimit", "PartitionConfig"}', '{"PartitionCpuLimit"}'),
     ("metrics", "if slurm.job_unrunnable(job, partitions):", "if slurm.job_unrunnable(job):"),
