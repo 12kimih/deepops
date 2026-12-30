@@ -287,6 +287,14 @@ class Risky(unittest.TestCase):
             len(self.changes("TaskPlugin=task/affinity,task/cgroup\n", "TaskPlugin=task/cgroup\n")), 1
         )
 
+    def test_one_more_resource_recorded_costs_no_job_one_less_does(self):
+        """The licenses a new quota counts by stopped the deploy that brought it (2026-12-30)."""
+        old, more = "AccountingStorageTRES=gres/gpu\n", "AccountingStorageTRES=license/cpu,gres/gpu\n"
+        self.assertEqual(self.changes(old, more), [])
+        self.assertEqual(self.changes("", more), [], "Slurm's own are counted beside any list")
+        self.assertEqual(self.changes(more, old), ["slurm.conf: AccountingStorageTRES=gres/gpu"])
+        self.assertEqual(self.changes(more, ""), ["slurm.conf: AccountingStorageTRES=(unset)"])
+
     def test_a_nodes_registered_fields_not_its_weight(self):
         old = "NodeName=n1 CPUs=8 RealMemory=1024 Weight=1\n"
         self.assertEqual(self.changes(old, "NodeName=n1 CPUs=8 RealMemory=1024 Weight=5\n"), [])

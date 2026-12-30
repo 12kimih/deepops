@@ -1630,6 +1630,17 @@ def _spelling(key, value):
     return value
 
 
+# Keys of RISKY that are lists where one more name costs nothing: a job that runs keeps its
+# record of what it had (measured, 26.11.1), and only a name that goes is a loss.
+RISKY_LESS = {"accountingstoragetres"}
+
+
+def _only_more(key, old, new):
+    """Whether KEY of RISKY_LESS has every name in NEW that it had in OLD."""
+    names = [{x.strip().lower() for x in str(v or "").split(",") if x.strip()} for v in (old, new)]
+    return key in RISKY_LESS and names[0] <= names[1]
+
+
 def slurm_conf_risky(differences, accepted=None, detected=None):
     """Of DIFFERENCES (slurm_conf_diff, each with its "conf"), those that cost running
     jobs or state, as {"change": "where: Key=new", "old", "why"}; a change listed in
@@ -1655,7 +1666,7 @@ def slurm_conf_risky(differences, accepted=None, detected=None):
             same = d.get("same") or _normal(conf, key, resolved(conf, key, d["old"])) == _normal(
                 conf, key, resolved(conf, key, d["new"])
             )
-            why = None if same else RISKY.get(conf, {}).get(key)
+            why = None if same or _only_more(key, d["old"], d["new"]) else RISKY.get(conf, {}).get(key)
         elif d.get("same"):
             why = None
         elif conf == "gres.conf":  # its first name is the node (a host list, expanded), when it has one
