@@ -163,6 +163,16 @@ class Files(unittest.TestCase):
         self.assertIn(f"pid {os.getpid()}: ", self.lock.holders(path)[0])
         self.assertEqual(self.lock.holders(os.path.join(self.base, "missing")), [])
 
+    def test_a_line_the_kernel_gave_twice_is_one_holder(self):
+        path, table = os.path.join(self.base, "a.lock"), os.path.join(self.base, "locks")
+        Path(path).touch()
+        st = os.stat(path)
+        where = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+        line = f"FLOCK  ADVISORY  READ {os.getpid()} {where} 0 EOF"
+        Path(table).write_text(f"7: {line}\n8: {line}\n8: -> {line}\n9: -> {line}\n")
+        self.assertEqual(len(self.lock.holders(path, table)), 1)
+        self.assertEqual(self.lock.waiting(path, table), [str(os.getpid())])
+
 
 class TestPlays(unittest.TestCase):
     """unrecorded.env() under the check: each test's plays have lock directories of

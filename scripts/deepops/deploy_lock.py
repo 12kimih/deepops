@@ -217,7 +217,8 @@ def waiting(path, locks="/proc/locks"):
 def _table(path, locks="/proc/locks"):
     """[(pid, whether it waits for the lock rather than holding it)] of PATH's lock, from the
     kernel's table of locks (proc(5) /proc/locks: the pid that took it, then the device as
-    hex major:minor and the inode; "->" marks a waiter)."""
+    hex major:minor and the inode; "->" marks a waiter). Each once: a lock taken between two
+    reads of the table (holders) moves the rest down, the last one read there again."""
     try:
         st = os.stat(path)
         with open(locks) as f:
@@ -238,7 +239,7 @@ def _table(path, locks="/proc/locks"):
             continue
         if key == (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino):
             found.append((fields[4], waits))
-    return found
+    return list(dict.fromkeys(found))
 
 
 def _process(pid):
