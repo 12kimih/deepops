@@ -1101,13 +1101,14 @@ def expected_cpus(job, threads, config):
 
 def waiting_cpus(job, nodes):
     """(the least, the most) CPUs a pending JOB will hold, whose CPUs come with its GPUs, where
-    its nodes say their own for a GPU (own_sizes): Slurm notes its partition's number on it as
-    it is submitted, and gives it the node's as it starts. Of the nodes of its partitions with
-    as many GPUs of its type as it asks on one. None where no node says one, and for a job
-    whose number is none of theirs, its owner's own. NODES: that reply's records."""
+    its nodes say their own for a GPU (own_sizes): Slurm notes its partition's default on it as
+    gpu:N (a number of its owner's own stands as gres/gpu:N) and gives it the node's as it
+    starts. Of the nodes of its partitions with as many GPUs of its type as it asks on one.
+    None for any other job. NODES: that reply's records."""
+    noted = _per_gpu(job) if (job.get("cpus_per_tres") or "").startswith("gpu:") else 0
     named = set((job.get("partition") or "").split(","))
-    own = [n for n in nodes if n.get("def_cpu_per_gpu") and named & set(n.get("partitions") or [])]
-    if _per_gpu(job) not in {n["def_cpu_per_gpu"] for n in own}:
+    on = [n for n in nodes if named & set(n.get("partitions") or [])]
+    if not noted or not any(n.get("def_cpu_per_gpu") for n in on):
         return None
     tres = tres_str(job.get("tres_req_str"))
     gpus = int(tres.get("gres/gpu") or 0)
@@ -1118,7 +1119,7 @@ def waiting_cpus(job, nodes):
         here = node_gpus(node.get("gres"))
         return sum(count for kind, count in here.items() if not kinds or kind in kinds) >= on_one
 
-    each = [n["def_cpu_per_gpu"] for n in own if holds(n)] or [_per_gpu(job)]
+    each = [n.get("def_cpu_per_gpu") or noted for n in on if holds(n)] or [noted]
     return gpus * min(each), gpus * max(each)
 
 
@@ -1234,6 +1235,8 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
         return _off("memory", memory, [m for m in found if m]) if cpu_jobs else {}
     if not gpu_jobs or not named or (holds and len(named) > 1):
         return {}
+    if not holds and waiting_cpus(job, nodes["nodes"]):
+        return {}  # its node sizes it as it starts
     found = []
     for partition in named:
         d = _defaults_in(partition, defaults, config)

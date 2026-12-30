@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_slurm::Reply;
-use ct_slurm::pools::{Pool, ordered};
+use ct_slurm::pools::{Pool, ordered, without_gpus};
 use ct_slurm::states::NodeState;
 use ct_text::Json;
 use ct_text::text::{all_digits, listed};
@@ -232,15 +232,25 @@ impl Pools {
             types.map(String::as_str).collect()
         };
         // Pools alike stay as slurm.conf lists them.
-        let in_order =
-            |pools: &[Pool]| ordered(pools, types, shown.order, |host| shown.site.host_key(host));
+        let named = without_gpus(shown.site.get("submit_policy"));
+        let gathers: BTreeSet<String> = families
+            .iter()
+            .filter(|(_, own)| own.iter().all(|name| named.contains(*name)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let in_order = |pools: &[Pool], without: &BTreeSet<String>| {
+            let host = |host: &str| shown.site.host_key(host);
+            ordered(pools, types, shown.order, host, |name| {
+                without.contains(name)
+            })
+        };
         let mut gathered: Vec<_> = families.into_iter().map(Some).collect();
-        let mut families: Vec<_> = in_order(&on)
+        let mut families: Vec<_> = in_order(&on, &gathers)
             .into_iter()
             .filter_map(|place| gathered.get_mut(place)?.take())
             .collect();
         // The partitions of each stand in the same order.
-        let ranks = in_order(&each).into_iter();
+        let ranks = in_order(&each, &named).into_iter();
         let ranks: Vec<&String> = ranks
             .filter_map(|place| Some(&each.get(place)?.0))
             .collect();

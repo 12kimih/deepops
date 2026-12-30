@@ -75,8 +75,23 @@ class Order(unittest.TestCase):
     def test_the_partitions_a_deploy_publishes(self):
         settings = [{"PartitionName": p, "Nodes": "ALL" if p == "maint" else n} for p, n in ON.items()]
         for order, names in (("gpus", BY_GPUS), ("nodes", BY_NODES)):
-            shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order)
+            shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order, {})
             self.assertEqual([p["PartitionName"] for p in shown], names)
+
+    def test_a_partition_whose_jobs_get_no_gpu_is_first_on_gpu_nodes_too(self):
+        """The CPU partition of a cluster of GPU nodes alone spans every GPU partition; the one
+        partition of a small cluster takes both kinds of jobs and stands by its GPUs."""
+        on = {"new": "n10", "old": "n[1-2]", "maint": "ALL", "cpu": "n[1-2,10]"}
+        settings = [{"PartitionName": p, "Nodes": n} for p, n in on.items()]
+        policy = {"cpu_partitions": "cpu, old", "gpu_partitions": {"h200": ["new"], "h100": ["old"]}}
+        self.assertEqual(pools.without_gpus(policy), {"cpu"})
+        for order in pools.ORDERS:
+            shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order, policy)
+            self.assertEqual([p["PartitionName"] for p in shown], ["cpu", "old", "new", "maint"])
+        parts, nodes, _ = answers()
+        parts["partitions"] = [{**parts["partitions"][0], "name": p, "nodes": {"configured": n.replace("ALL", "n[1-3,10]")}} for p, n in on.items()]  # fmt: skip
+        with mock.patch.object(site, "info", lambda path=None: {"submit_policy": policy}):
+            self.assertEqual(pools.partitions(parts, nodes), ["cpu", "old", "new", "maint"])
 
 
 if __name__ == "__main__":

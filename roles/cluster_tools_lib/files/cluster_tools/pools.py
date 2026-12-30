@@ -8,7 +8,8 @@ the site's choice (slurm_pool_order, roles/slurm_paths).
                                   deploy publishes (the site facts' gpu_order), for
                                   vocab.gpu_order, the sort key of a type, to read
 
-Everything ascends (cluster_tools.order). The pools without GPUs come first. gpus: then a
+Everything ascends (cluster_tools.order). The pools without GPUs come first, one whose jobs
+get none of its nodes' (without_gpus) as one whose nodes have none. gpus: then a
 pool by its GPUs, the oldest generation first. nodes: then by the first of its nodes, as every
 list has them (order.host), and a GPU type by the first node that has one, so a table by
 type and one by node read the same way down. In both, one that spans another's nodes and
@@ -36,7 +37,7 @@ def partitions(parts, nodes, order=None):
         return [p["name"] for p in listed]
     types = {n["name"]: typed(n.get("gres")) for n in nodes.get("nodes") or []}
     on = {p["name"]: slurm.hostnames((p.get("nodes") or {}).get("configured") or "") for p in listed}
-    return ordered(on, types, order)
+    return ordered(on, types, order, without=without_gpus())
 
 
 def typed(gres):
@@ -44,14 +45,25 @@ def typed(gres):
     return [t for t in slurm.node_gpus(gres) if t]
 
 
-def ordered(on, types, order=None, host=host_key):
+def without_gpus(policy=None):
+    """The partitions the submit POLICY (by default the site's) sends jobs without GPUs to and no
+    GPU job: on GPU nodes too, a place of its own beside theirs."""
+    if policy is None:
+        policy = site.info().get("submit_policy") or {}
+    cpu = {name.strip() for name in str(policy.get("cpu_partitions") or "").split(",")}
+    return cpu - {name for named in (policy.get("gpu_partitions") or {}).values() for name in named} - {""}
+
+
+def ordered(on, types, order=None, host=host_key, without=()):
     """The names of ON ({name: [node, ...]}) in ORDER (by() when none is given), TYPES
-    ({node: [type, ...]}) being the GPUs of each node."""
+    ({node: [type, ...]}) being the GPUs of each node, which the jobs of WITHOUT get none of
+    (without_gpus)."""
     sets = {name: set(nodes) for name, nodes in on.items()}
 
     def key(name):
-        spans = any(nodes and nodes < sets[name] for nodes in sets.values())
-        found = {t for h in sets[name] for t in types.get(h, ())}
+        own = name in without
+        spans = not own and any(nodes and nodes < sets[name] for nodes in sets.values())
+        found = set() if own else {t for h in sets[name] for t in types.get(h, ())}
         if (order or by()) == "nodes":
             return (spans, bool(found), min(((0, host(h)) for h in sets[name]), default=(1,)))
         return (spans, bool(found), min(map(vocab.gpu_rank, found), default=()))

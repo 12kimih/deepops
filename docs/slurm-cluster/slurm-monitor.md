@@ -928,7 +928,7 @@ everything ascending. `cluster_tools.order` holds the one key of each kind:
 | Kind | Order |
 |---|---|
 | Hosts | the site's own list of them (`slurm_hosts_shown`): their numbers; servers that are each a Slurm cluster of their own, as pools |
-| Partitions | those without GPUs, then by the GPUs' generation, the oldest first (`slurm_pool_order: gpus`), or by their first node (`nodes`); one that holds another's nodes and more is last |
+| Partitions | those without GPUs or whose jobs get none (`cpu_partitions`), then by the GPUs' generation, the oldest first (`slurm_pool_order: gpus`), or by their first node (`nodes`); one that holds another's nodes and more is last; `slurm.conf` lists them so too |
 | GPU types | by generation, the oldest first, or by the first node that has one, as the partitions |
 | QoS | by priority, the lowest first; those of one priority as `slurm_accounting_file` lists them |
 | Accounts, teams | as `slurm_accounting_file` lists them, never the alphabet |

@@ -54,7 +54,7 @@ class Site:
             "host": slurm_conf.slurm_hosts_shown(self.hosts, hostvars, [self.hosts], self.pool_order),
             "gpu_type": slurm_conf.slurm_gpu_types(hostvars, self.hosts, self.pool_order),
             "pool": slurm_conf.slurm_partition_names(
-                slurm_conf.slurm_partitions_shown(hostvars, self.hosts, partitions, self.pool_order)
+                slurm_conf.slurm_partitions_shown(hostvars, self.hosts, partitions, self.pool_order, {})
             ),
             "qos": accounts.qos_by_priority(self.accounting["qos"]),
             "account": list(self.accounting["accounts"]),

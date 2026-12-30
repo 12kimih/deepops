@@ -246,30 +246,35 @@ pub fn expected_cpus(job: &Json, threads: i64, select: Select) -> i64 {
     cpus.max(gpus.saturating_mul(each))
 }
 
+/// The partition's CPUs for a GPU that Slurm noted on a job as it was submitted.
+fn noted_default(job: &Json) -> Option<i64> {
+    let by_default = job.get("cpus_per_tres").text().starts_with("gpu:");
+    Some(cpus_per_gpu(job)).filter(|&noted| by_default && noted != 0)
+}
+
 /// The least and the most CPUs a pending job will hold, whose CPUs come with its GPUs, where its
-/// nodes say their own for a GPU (`node_conf::own_sizes`): Slurm notes its partition's number on it
-/// as it is submitted, and gives it the node's as it starts. Of the nodes of its partitions with as
-/// many GPUs of its type as it asks on one. None where no node says one, and for a job whose number
-/// is none of theirs, its owner's own.
+/// nodes say their own for a GPU (`node_conf::own_sizes`): Slurm notes its partition's default on it
+/// as gpu:N (a number of its owner's own stands as gres/gpu:N) and gives it the node's as it starts.
+/// Of the nodes of its partitions with as many GPUs of its type as it asks on one. None for any other
+/// job.
 pub fn waiting_cpus(job: &Json, nodes: &[Json]) -> Option<(i64, i64)> {
-    let said = |node: &Json| node.get("def_cpu_per_gpu").as_int().filter(|&own| own != 0);
+    let noted = noted_default(job)?;
     let named: Vec<&str> = job.get("partition").text().split(',').collect();
-    let own: Vec<(&Json, i64)> = nodes
+    let own = |node: &Json| node.get("def_cpu_per_gpu").as_int().filter(|&own| own != 0);
+    let on: Vec<&Json> = nodes
         .iter()
         .filter(|node| {
             let mut partitions = node.get("partitions").items().iter();
             partitions.any(|partition| named.contains(&partition.text()))
         })
-        .filter_map(|node| Some((node, said(node)?)))
         .collect();
-    let noted = cpus_per_gpu(job);
-    if !own.iter().any(|&(_, each)| each == noted) {
+    if !on.iter().any(|node| own(node).is_some()) {
         return None;
     }
     let tres = Tres::parse(job.get("tres_req_str").text());
     let (gpus, kinds) = (tres.count("gres/gpu"), tres.typed("gpu"));
-    let on = num(job.get("node_count")).unwrap_or(1).max(1);
-    let on_one = gpus.saturating_add(on - 1).div_euclid(on);
+    let count = num(job.get("node_count")).unwrap_or(1).max(1);
+    let on_one = gpus.saturating_add(count - 1).div_euclid(count);
     let holds = |node: &Json| {
         let here = node_gpus(node.get("gres").text());
         let fit = here
@@ -277,8 +282,8 @@ pub fn waiting_cpus(job: &Json, nodes: &[Json]) -> Option<(i64, i64)> {
             .filter(|(kind, _)| kinds.is_empty() || kinds.contains_key(*kind));
         fit.map(|(_, &count)| count).fold(0, i64::saturating_add) >= on_one
     };
-    let fit = own.iter().filter(|(node, _)| holds(node));
-    let each: Vec<i64> = fit.map(|&(_, each)| each).collect();
+    let fit = on.into_iter().filter(|node| holds(node));
+    let each: Vec<i64> = fit.map(|node| own(node).unwrap_or(noted)).collect();
     let least = each.iter().min().copied().unwrap_or(noted);
     let most = each.iter().max().copied().unwrap_or(noted);
     Some((gpus.saturating_mul(least), gpus.saturating_mul(most)))
@@ -519,6 +524,12 @@ impl Cores {
         }
     }
 
+    /// Whether a node of these partitions says its own CPUs for a GPU.
+    fn sizes(&self, partitions: &[&str]) -> bool {
+        let kinds = partitions.iter().filter_map(|one| self.kinds.get(*one));
+        kinds.flatten().any(|own| own.cpu_per_gpu.is_some())
+    }
+
     /// The defaults a job may go by in a partition: one that holds its nodes those of these nodes,
     /// each its even share of the GPUs or the CPUs it has there; one that waits the partition's, and
     /// any of its nodes'.
@@ -628,6 +639,9 @@ pub fn off_default(
     }
     if !judged.gpu_jobs || (holds && named.len() > 1) {
         return Off::default();
+    }
+    if !holds && noted_default(job).is_some() && cores.sizes(&named) {
+        return Off::default(); // its node sizes it as it starts
     }
     let tasks = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1);
     let mut nearest: Option<Off> = None;

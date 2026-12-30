@@ -413,7 +413,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # through slurm_conf: AccountingStorageEnforce (limits, qos), PreemptType and the
 # PriorityWeight settings; the run refuses a declaration they leave without effect.
 #slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"  # example
-# The order every list has its pools of nodes and GPU types in, those without GPUs first:
+# The order every list and slurm.conf have the partitions and GPU types in, those without GPUs
+# first (the submit policy's cpu_partitions too, whatever nodes they are over):
 # gpus (the oldest generation first), or nodes (by the first node of each).
 #slurm_pool_order: gpus
 # How the jobs on one node stand: qos (by priority, the lowest first), or gpus (by the first

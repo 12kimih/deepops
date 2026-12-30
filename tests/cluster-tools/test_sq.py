@@ -320,7 +320,7 @@ class TieredClusterTests(unittest.TestCase):
             node["def_cpu_per_gpu"] = own
         kind = next(iter(sq_tool.slurm.node_gpus(nodes[0]["gres"])))
 
-        def cell(gpus, each="gres/gpu:20", of=kind):
+        def cell(gpus, each="gpu:12", of=kind):
             job = _job(7, "gpu", "PENDING", 1, f"cpu=1,gres/gpu={gpus},gres/gpu:{of}={gpus}")
             job["cpus_per_tres"] = each
             return sq_tool.slurm.waiting_cpus(job, nodes)
@@ -328,8 +328,8 @@ class TieredClusterTests(unittest.TestCase):
         self.assertEqual(cell(1), (20, 32))
         self.assertEqual(cell(4), (80, 128))
         self.assertEqual(cell(8), (160, 160))
-        self.assertEqual(cell(1, each="gres/gpu:7"), None)
-        self.assertEqual(cell(2, of="none-has-it"), (40, 40))
+        self.assertEqual(cell(1, each="gres/gpu:20"), None, "its owner's own number")
+        self.assertEqual(cell(2, of="none-has-it"), (24, 24))
         for node in nodes:
             del node["def_cpu_per_gpu"]
         self.assertEqual(cell(1), None)

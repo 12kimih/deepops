@@ -8,7 +8,7 @@ use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
 use ct_slurm::jobs::partition_threads;
 use ct_slurm::order::SiteOrder;
-use ct_slurm::pools::{By, partitions};
+use ct_slurm::pools::{By, partitions, without_gpus};
 use ct_slurm::read::num;
 use ct_slurm::tres::listed;
 use ct_text::Json;
@@ -157,7 +157,13 @@ impl Partitions {
         }
         let by = By::of(site.get("pool_order").text());
         let nodes = replies.nodes.map(Reply::records);
-        let shown = partitions(records, nodes, by, |host| site.host_key(host));
+        let shown = partitions(
+            records,
+            nodes,
+            by,
+            |host| site.host_key(host),
+            &without_gpus(site.get("submit_policy")),
+        );
         let place = |name: &String| shown.iter().position(|shown| shown == name);
         found.longest.sort_by_cached_key(|name, _| place(name));
         for own in found.assigned.values_mut() {

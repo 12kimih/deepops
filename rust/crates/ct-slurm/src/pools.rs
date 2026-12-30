@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_text::Json;
+use ct_text::text::strip;
 use indexmap::{IndexMap, IndexSet};
 
 use crate::gres::node_gpus;
@@ -12,7 +13,8 @@ use crate::order::{GpuRank, gpu_rank};
 
 /// What pools stand in the order of. In either, one that spans another's nodes and more (a
 /// maintenance partition of every node) comes after those that do not: it is no place of its own;
-/// among those alike in that the ones without GPUs come first.
+/// among those alike in that the ones without GPUs come first, one whose jobs get none of its nodes'
+/// ([`without_gpus`]) as one whose nodes have none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum By {
     /// By their GPUs, the oldest generation first.
@@ -41,24 +43,45 @@ enum Standing<K> {
     NoNode,
 }
 
+/// The partitions the submit policy (the site facts' `submit_policy`) sends jobs without GPUs to and
+/// no GPU job: on GPU nodes too, a place of its own beside theirs.
+pub fn without_gpus(policy: &Json) -> BTreeSet<String> {
+    let named = policy.get("cpu_partitions").text().split(',').map(strip);
+    let mut cpu: BTreeSet<String> = named
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if let Json::Map(gpu) = policy.get("gpu_partitions") {
+        for (_, named) in gpu {
+            for name in named.items() {
+                cpu.remove(name.text());
+            }
+        }
+    }
+    cpu
+}
+
 /// The places of these pools in their order, those alike as they are given. `types` are the GPU
-/// types of a node, `host` its place among the site's hosts.
+/// types of a node, `host` its place among the site's hosts, `without` whether a pool's jobs get
+/// none of its GPUs.
 pub fn ordered<'n, K: Ord>(
     pools: &[Pool],
     types: impl Fn(&str) -> Vec<&'n str>,
     by: By,
     host: impl Fn(&str) -> K,
+    without: impl Fn(&str) -> bool,
 ) -> Vec<usize> {
     let sets: Vec<BTreeSet<&str>> = pools
         .iter()
         .map(|(_, nodes)| nodes.iter().map(String::as_str).collect())
         .collect();
-    let standing = |own: &BTreeSet<&str>| {
+    let standing = |(own, (name, _)): (&BTreeSet<&str>, &Pool)| {
+        let without = without(name);
         let within = |other: &BTreeSet<&str>| {
             !other.is_empty() && other.len() < own.len() && other.is_subset(own)
         };
         let ranks = own.iter().flat_map(|node| types(node)).map(gpu_rank);
-        let first = ranks.min();
+        let first = ranks.min().filter(|_| !without);
         let has_gpus = first.is_some();
         let place = match by {
             By::Gpus => Standing::Gpu(first),
@@ -67,19 +90,21 @@ pub fn ordered<'n, K: Ord>(
                 first.map_or(Standing::NoNode, Standing::Node)
             }
         };
-        (sets.iter().any(within), has_gpus, place)
+        (!without && sets.iter().any(within), has_gpus, place)
     };
-    let mut places: Vec<_> = sets.iter().map(standing).zip(0..).collect();
+    let mut places: Vec<_> = sets.iter().zip(pools).map(standing).zip(0..).collect();
     places.sort();
     places.into_iter().map(|(_, place)| place).collect()
 }
 
-/// The names of Slurm's partitions in that order; Slurm's own where the nodes were not read.
+/// The names of Slurm's partitions in that order, `without` those whose jobs get no GPU; Slurm's own
+/// where the nodes were not read.
 pub fn partitions<K: Ord>(
     partitions: &[Json],
     nodes: Option<&[Json]>,
     by: By,
     host: impl Fn(&str) -> K,
+    without: &BTreeSet<String>,
 ) -> Vec<String> {
     let name = |record: &Json| record.get("name").text().to_owned();
     let Some(nodes) = nodes else {
@@ -101,7 +126,7 @@ pub fn partitions<K: Ord>(
     let pools: IndexMap<String, Vec<String>> =
         partitions.iter().map(|one| (name(one), on(one))).collect();
     let pools: Vec<Pool> = pools.into_iter().collect();
-    let places = ordered(&pools, types, by, host);
+    let places = ordered(&pools, types, by, host, |name| without.contains(name));
     let named = places.into_iter().filter_map(|place| pools.get(place));
     named.map(|(name, _)| name.clone()).collect()
 }

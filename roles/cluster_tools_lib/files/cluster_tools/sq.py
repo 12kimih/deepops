@@ -24,6 +24,7 @@ from .exits import OK, UNKNOWN
 from .live import Live
 from .pools import ORDERS as POOL_ORDERS
 from .pools import ordered as pools_ordered
+from .pools import without_gpus
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
 
@@ -400,8 +401,12 @@ def _ordered(families, members, by_name, by):
 
     on = {name: [n for p in parts for n in members[p]] for name, parts in families.items()}
     types = {name: n["gres_types"] for name, n in by_name.items()}
-    each = pools_ordered({p: members[p] for parts in families.values() for p in parts}, types, by)
-    return {name: sorted(families[name], key=each.index) for name in pools_ordered(on, types, by)}
+    without = without_gpus()
+    each = {p: members[p] for parts in families.values() for p in parts}
+    each = pools_ordered(each, types, by, without=without)
+    without = {name for name, parts in families.items() if without.issuperset(parts)}
+    shown = pools_ordered(on, types, by, without=without)
+    return {name: sorted(families[name], key=each.index) for name in shown}
 
 
 def _placed(jobs, families):

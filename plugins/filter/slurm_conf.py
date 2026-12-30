@@ -1304,18 +1304,20 @@ def slurm_gpu_types(hostvars, nodes, order):
     return pools.gpu_types(types, order, list(nodes).index)
 
 
-def slurm_partitions_shown(hostvars, nodes, partitions, order):
+def slurm_partitions_shown(hostvars, nodes, partitions, order, policy):
     """PARTITIONS (slurm_partitions) in ORDER (slurm_pool_order, cluster_tools.pools), NODES
-    (names, in the order every list has the hosts) and HOSTVARS giving each one's GPUs."""
+    (names, in the order every list has the hosts) and HOSTVARS giving each one's GPUs, and
+    POLICY (slurm_submit_policy) those whose jobs get none."""
     if order not in pools.ORDERS:
         raise Error(f"slurm_pool_order must be {' or '.join(pools.ORDERS)}, not {order!r}")
     nodes = list(nodes)
     types = {n["name"]: pools.typed(n["gres"]) for n in slurm_cluster(hostvars, nodes, [])["nodes"]}
-    on = {}
+    on, named = {}, pools.without_gpus(policy)
     for i, partition in enumerate(partitions or []):
         listed = next((v for k, v in partition.items() if str(k).lower() == "nodes"), None)
         on[i] = [n for n in _partition_members({"Nodes": listed}, nodes) if n in types]
-    return [partitions[i] for i in pools.ordered(on, types, order, nodes.index)]
+    without = {i for i, name in enumerate(slurm_partition_names(partitions or [])) if name in named}
+    return [partitions[i] for i in pools.ordered(on, types, order, nodes.index, without)]
 
 
 def slurm_partition_names(partitions):

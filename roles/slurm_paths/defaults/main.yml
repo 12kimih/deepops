@@ -201,7 +201,9 @@ slurm_submit_holds_file: "{{ slurm_config_dir }}/submit-holds"
 slurm_accounting_file: ""
 # The order every list has things in, everything ascending: `sq`, `qos`, `usage`, the
 # messages, the alerts, the dashboards, the docs' tables (cluster_tools.order has the keys).
-# This is the pools' and the GPU types', the pools without GPUs first. gpus: then a pool by
+# slurm.conf has the partitions so too. This is the pools' and the GPU types', the pools
+# without GPUs first, as is a partition of GPU nodes that the submit policy sends the jobs
+# without GPUs to and no GPU job (cluster_tools.pools without_gpus). gpus: then a pool by
 # its GPUs, the oldest generation first. nodes: then by the first of its nodes, in the hosts'
 # own order, and a GPU type by the first node that has one, where each partition is a run of
 # nodes. The QoS go by priority alone, the lowest first, those of one priority as
@@ -221,7 +223,7 @@ slurm_hosts_shown: >-
   {{ groups | machines | failover_order(groups) | slurm_hosts_shown(hostvars, slurm_clusters, slurm_pool_order) }}
 slurm_partitions_in_order: >-
   {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
-                                       slurm_partitions | default([]), slurm_pool_order) }}
+                                       slurm_partitions | default([]), slurm_pool_order, slurm_submit_policy) }}
 slurm_accounting_declared: >-
   {{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml if slurm_accounting_file | length > 0 else {} }}
 slurm_qos_shown: "{{ slurm_accounting_declared.qos | default({}, true) | qos_by_priority }}"

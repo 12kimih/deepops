@@ -77,7 +77,9 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     .map(String::as_str)
                     .collect()
             };
-            let places = pools::ordered(&on, has, By::of(call.text(2)), natural);
+            let without = call.texts(3);
+            let without = |name: &str| without.iter().any(|one| one == name);
+            let places = pools::ordered(&on, has, By::of(call.text(2)), natural, without);
             let named = places.into_iter().filter_map(|place| on.get(place));
             named
                 .map(|(name, _)| name.clone())
@@ -93,7 +95,12 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         "pools_partitions" => {
             let parts = call.at(0).get("partitions").items();
             let nodes = call.at(1).find("nodes").map(Json::items);
-            pools::partitions(parts, nodes, By::of(call.text(2)), natural).into()
+            let none = std::collections::BTreeSet::new();
+            pools::partitions(parts, nodes, By::of(call.text(2)), natural, &none).into()
+        }
+        "pools_without_gpus" => {
+            let without: Vec<String> = pools::without_gpus(call.at(0)).into_iter().collect();
+            without.into()
         }
         "pools_gpu_types" => {
             pools::gpu_types(&lists(call.at(0)), By::of(call.text(1)), natural).into()

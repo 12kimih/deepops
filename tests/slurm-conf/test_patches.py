@@ -139,7 +139,7 @@ class Packages(unittest.TestCase):
 class NodeDefaults(unittest.TestCase):
     def test_unlike_nodes_stand_in_one_partition_each_with_its_sizes(self):
         nodes, partitions = sizes(cluster(own={"n1": {"DefCpuPerGPU": 10}, "n4": {"DefCpuPerGPU": 10}}))
-        self.assertEqual(partitions, ["a", "b", "cpu"])
+        self.assertEqual(partitions, ["cpu", "a", "b"])
         self.assertEqual(nodes["n1"], ("20", "2528"))  # 465920 MiB over 184 CPUs, down to 32
         self.assertEqual(nodes["n4"], ("20", "2528"))
         self.assertEqual(nodes["n2"][1], "1664")

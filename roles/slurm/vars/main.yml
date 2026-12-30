@@ -202,7 +202,7 @@ _slurm_nodes_sized: >-
                            [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                            cpu_jobs_percent=slurm_cpu_jobs_cores_percent, release=_slurm_conf_release) }}
 _slurm_partitions_sized: >-
-  {{ slurm_partitions
+  {{ slurm_partitions_in_order
      | slurm_sized_partitions(_slurm_nodes_sized, [slurm_partition_conf_defaults, slurm_partition_conf],
                               [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
                               cpu_jobs_percent=slurm_cpu_jobs_cores_percent) }}

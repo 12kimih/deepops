@@ -904,13 +904,14 @@ def cluster(config):
         )  # fmt: skip
     closed = _closed_partitions(config)
     found["partitions"] = [p for p in found["partitions"] if p["name"] not in closed]
-    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order)
+    policy = group.get("slurm_submit_policy") or {}
+    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order, policy)
 
 
-def in_pool_order(found, order, listed_hosts):
+def in_pool_order(found, order, listed_hosts, policy):
     """FOUND (cluster()'s nodes and partitions) with its partitions in the site's ORDER
     (slurm_pool_order), as the commands list them (cluster_tools.pools), and gpu_order, its
-    GPU types in it. A NodeName may be a host list, a partition's Nodes ALL."""
+    GPU types in it; POLICY is slurm_submit_policy (pools.without_gpus). A NodeName may be a host list, a partition's Nodes ALL."""
     types = {h: pools.typed(n["gres"]) for n in found["nodes"] for h in cluster_slurm.hostnames(n["name"])}
     hosts = sorted(types, key=lambda h: cluster_site.order_key(h, listed_hosts))
 
@@ -919,7 +920,8 @@ def in_pool_order(found, order, listed_hosts):
         return [h for h in listed if h in types]
 
     order = order or pools.ORDERS[0]
-    shown = pools.ordered({p["name"]: on(p) for p in found["partitions"]}, types, order, hosts.index)
+    named = {p["name"]: on(p) for p in found["partitions"]}
+    shown = pools.ordered(named, types, order, hosts.index, pools.without_gpus(policy))
     return {
         **found,
         "partitions": sorted(found["partitions"], key=lambda p: shown.index(p["name"])),
