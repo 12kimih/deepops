@@ -167,14 +167,20 @@ def shipped_checksums(run=subprocess.run):
     return shipped
 
 
+# What a build names its record, beside the program or tree it installed (roles/build_record).
+BUILD_RECORD = ".built-from"
+
+
 def staged_paths(manifests):
-    """Every file and directory a staged install's manifest in MANIFESTS lists."""
+    """Every file and directory a staged install's manifest in MANIFESTS lists, and the
+    record of the build beside one."""
     paths = set()
     if not manifests:
         return paths
     for manifest in glob.glob(os.path.join(manifests, "*.json")):
         files, dirs = manifest_paths(manifest)
         paths.update(files, dirs)
+    paths.update({p + BUILD_RECORD for p in paths if os.path.isfile(p + BUILD_RECORD)})
     return paths
 
 

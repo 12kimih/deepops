@@ -1,10 +1,11 @@
 """roles/stale_files/library/stale_files.py: each kind of evidence, on a scratch tree."""
 
-import sys
 import hashlib
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,8 +16,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
-from repo_scan import tracked  # noqa: E402
 from ansible_yaml import render, role_defaults  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 mod = in_tree.load("roles/stale_files/library/stale_files.py")
 pf = sys.modules["ansible.module_utils.package_files"]
@@ -478,6 +479,12 @@ class Evidence(unittest.TestCase):
         self.put("source-builds/lmod.json.tmp", '{"files": ["/elsewhere"]}')
         owned = mod.staged_paths(str(manifests))
         self.assertEqual(owned, {"/usr/local/share/zsh/site-functions/ml", "/opt/lmod"})
+        # 2026-12-30: the record beside a program built from source read as a change by hand.
+        program = self.put("sbin/built")
+        record = self.put("sbin/built.built-from")
+        self.put("sbin/other.built-from")
+        self.put("source-builds/built.json", json.dumps({"files": [str(program)], "dirs": []}))
+        self.assertEqual(mod.staged_paths(str(manifests)) - owned, {str(program), str(record)})
         self.assertEqual(mod.staged_paths(str(self.tmp / "absent")), set())
         self.assertEqual(mod.staged_paths(None), set())
 
