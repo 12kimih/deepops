@@ -146,10 +146,17 @@ class Teams:
         self._limits = {(a, q): tiers[q]["limits"] for q, a in self._own.items()
                         if (a, vocab.qos_tier(q)) not in quotas} | quotas  # fmt: skip
         self.columns = sorted({k for types in self._limits.values() for k in types}, key=order.gpu_type)
-        used = self.held((jobs_data or {}).get("jobs", []))
+        jobs = (jobs_data or {}).get("jobs", [])
+        used = self.held(jobs)
+        # The account's limit counts by a license, which jobs submitted on a former QoS of the
+        # team have none of: as they run it is set lower by what they hold, and the team's
+        # quota is the two together (docs/slurm-cluster/accounting.md).
+        former = self.held(j for j in jobs if self._former(j.get("qos", "")))
         for key in sorted(self._limits, key=lambda k: (order.qos(k[1]), order.account(k[0]))):
+            more = {k: former.get((*key, k), 0) if key in quotas else 0 for k in self.columns}
             gpu = {k: {"used": None if jobs_data is None else used.get((*key, k), 0),
-                       "limit": self._limits[key].get(k)} for k in self.columns}  # fmt: skip
+                       "limit": None if self._limits[key].get(k) is None else self._limits[key][k] + more[k]}
+                   for k in self.columns}  # fmt: skip
             self.rows.append({"team": key[0], "qos": key[1], "gpu": gpu})
             if key in quotas:
                 self.by_account.append(self.rows[-1])
@@ -168,6 +175,11 @@ class Teams:
                 for column, n in gpus_held(j).items():
                     out[(*key, column)] = out.get((*key, column), 0) + n
         return out
+
+    def _former(self, qos):
+        """Whether QOS is one of a team's own, of a tier whose quota is the account's now."""
+        tier = vocab.qos_tier(qos)
+        return qos != tier and (self._own.get(qos), tier) in self._limits
 
     def _line(self, account):
         """ACCOUNT and those above it, the root aside, from it up."""

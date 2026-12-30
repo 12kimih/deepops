@@ -373,6 +373,10 @@ in the same way ([Teams and tiers](#teams-and-tiers)):
    counted (`qos_gpus`). An array is named with its tasks alone,
    `366724_[86-92]`: `scontrol` refuses the `%9` that `squeue` writes after them. A job
    that is preempted or requeued later comes back on the old name and is moved the same way.
+   The jobs that still run on a team's old QoS hold GPUs its account's limit does not count:
+   lower the limit by as many (`sacctmgr modify account <team> set
+   GrpTRES=license/high_a100=<rest>`) and raise it as they end, or the team gets both. `sq`,
+   `qos` and `usage` show the whole quota meanwhile. A deploy sets the limit the file says.
 3. When `squeue` shows no job on the old name (`squeue --qos=<old> -t all`), take it out of
    the accounting file and `AllowQos`, and deploy. A deploy that finds a job still on it
    keeps it and says so.

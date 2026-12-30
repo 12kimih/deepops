@@ -69,15 +69,17 @@ class TeamTests(unittest.TestCase):
         self.assertIsNone(quota.Teams(ASSOC, QOS, None).rows[0]["gpu"]["a10"]["used"], "not read is not 0")
 
     def test_the_jobs_of_a_teams_former_qos_count_with_its_tier(self):
-        """While the last jobs submitted on high_red end, the team's GPUs are those of both."""
+        """While the last jobs submitted on high_red end, the team's GPUs are those of both, and
+        its quota is what is left of the limit beside what they hold (13/0 was shown)."""
         tiers = {"qos": [*QOS["qos"], {"name": "high_red", "priority": {"set": True, "number": 3},
                  "limits": {"max": {"tres": {"total": [{"type": "gres", "name": "gpu:a10", "count": 8}]}}}}]}  # fmt: skip
         assoc = {"associations": [{**a, "qos": [*a["qos"], "high_red"]} if a["account"].startswith("red") else a
                                   for a in ASSOC["associations"]]}  # fmt: skip
         jobs = {"jobs": [*JOBS["jobs"], job("op", "staff", "high_red", a10=2)]}
         teams = quota.Teams(assoc, tiers, jobs)
-        rows = [(r["team"], r["qos"], r["gpu"]["a10"]["used"]) for r in teams.rows]
-        self.assertEqual(rows, [("red", "high", 7), ("blue", "high", 0), ("proj", "high", 1)])
+        rows = [(r["team"], r["qos"], *r["gpu"]["a10"].values()) for r in teams.rows]
+        self.assertEqual(rows, [("red", "high", 7, 10), ("blue", "high", 0, 2), ("proj", "high", 1, 1)])
+        self.assertEqual(quota.Teams(assoc, tiers, None).rows[0]["gpu"]["a10"], {"used": None, "limit": 8})
 
     def test_the_license_is_the_one_the_accounting_file_writes(self):
         self.assertEqual(

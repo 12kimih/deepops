@@ -298,6 +298,11 @@ impl Teams {
             .columns
             .sort_by_cached_key(|column| order.gpu_type(column));
         let used = jobs.map(|jobs| teams.held(jobs));
+        // The account's limit counts by a license, which jobs submitted on a former QoS of the
+        // team have none of: as they run it is set lower by what they hold, and the team's
+        // quota is the two together.
+        let on_former = |job: &&Json| teams.former(job.get("qos").text());
+        let former = teams.held(jobs.unwrap_or_default().iter().filter(on_former));
         let row = |(key, limits): (&Key, &IndexMap<String, i64>)| Row {
             team: key.0.clone(),
             qos: key.1.clone(),
@@ -310,9 +315,14 @@ impl Teams {
                             .copied()
                             .unwrap_or(0)
                     };
+                    let more = if by_account.contains(key) {
+                        held(&former)
+                    } else {
+                        0
+                    };
                     let quota = Quota {
                         used: used.as_ref().map(held),
-                        limit: limits.get(column).copied(),
+                        limit: limits.get(column).map(|limit| limit + more),
                     };
                     (column.clone(), quota)
                 })
@@ -355,6 +365,13 @@ impl Teams {
             }
         }
         out
+    }
+
+    /// Whether the `QoS` is one of a team's own, of a tier whose quota is the account's now.
+    fn former(&self, qos: &str) -> bool {
+        let tier = qos_tier(qos);
+        let team = self.own.get(qos).filter(|_| qos != tier);
+        team.is_some_and(|team| self.limits.contains_key(&(team.clone(), tier.to_owned())))
     }
 
     /// An account and those above it, the root aside, from it up.
