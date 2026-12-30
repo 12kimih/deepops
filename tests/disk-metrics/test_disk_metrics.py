@@ -42,6 +42,8 @@ VOLUME = {
     "device": {"name": "/dev/sda", "type": "scsi", "protocol": "SCSI"},
     "smart_support": {"available": False},
 }
+REFUSED = {"smartctl": {"version": [7, 2], "exit_status": 2, "messages": [{"severity": "error", "string":
+           "Smartctl open device: /dev/sda failed: DELL or MegaRaid controller, please try adding '-d megaraid,N'"}]}}  # fmt: skip
 HOST = {"/dev/nvme0": WORN, "/dev/sdc": SATA, "/dev/sdb": DISK, "/dev/sda": VOLUME}
 
 
@@ -110,11 +112,21 @@ class DiskMetrics(unittest.TestCase):
         self.assertIn(["-d", "megaraid,3", "/dev/bus/0"], [a[-3:] for a in asked])
         self.assertNotIn(prom.key("disk_health_read", device="sda"), got, "a volume is no unread disk")
 
+    def test_a_volume_smartctl_does_not_open_is_no_unread_disk(self):
+        """A PERC's volume, by smartctl 7.2: three healthy hosts had DiskNotAnswering for a day
+        (2026-12-30). Any other refusal still is one."""
+        unread = prom.key("disk_health_read", device="sda")
+        for raid in (False, True):
+            got = dm.collect(now=5, run=smartctl({"/dev/sda": REFUSED, "/dev/bus/0": SATA}), raid=raid)
+            self.assertNotIn(unread, got)
+        other = {"smartctl": {"messages": [{"severity": "error", "string": "Smartctl open device: /dev/sda failed: No such device"}]}}  # fmt: skip
+        self.assertEqual(dm.collect(now=5, run=smartctl({"/dev/sda": other}))[unread], 0)
+
     def test_a_disk_that_does_not_answer_hides_no_other(self):
         for answer in (
             subprocess.TimeoutExpired("smartctl", 60),
             "",
-            {"smartctl": {"messages": ["open failed"]}},
+            {"smartctl": {"messages": [{"severity": "error", "string": "open failed"}]}},
         ):
             with self.subTest(answer=answer):
                 got = shown({"/dev/sdx": answer, "/dev/sdc": SATA})

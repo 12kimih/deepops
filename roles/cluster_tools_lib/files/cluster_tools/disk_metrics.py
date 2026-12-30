@@ -55,6 +55,9 @@ TIMEOUT = 60  # seconds a disk has to answer: one that is failing is slow
 # ATA attributes (ACS-3 leaves them to vendors; these three every vendor numbers alike).
 SECTORS = {5: "reallocated", 197: "pending", 198: "uncorrectable"}
 ENDURANCE = "Percentage Used Endurance Indicator"
+# What smartctl says of a controller's volume it knows by its vendor, and does not open (its
+# os_linux.cpp): "DELL or MegaRaid controller, please try adding '-d megaraid,N'".
+VOLUME = "controller, please try adding '-d "
 # An NVMe data unit: 1000 blocks of 512 bytes (NVM Express Base Specification, SMART / Health log).
 DATA_UNIT = 512000
 
@@ -78,6 +81,13 @@ def ask(*args, run=proc.run):
     except (proc.TimeoutExpired, ValueError):
         return {}
     return answer if isinstance(answer, dict) else {}
+
+
+def volume(answer):
+    """Whether ANSWER is of a RAID controller's volume, which smartctl refused to ask: the
+    drives are behind it."""
+    messages = (answer.get("smartctl") or {}).get("messages") or []
+    return any(VOLUME in (message.get("string") or "") for message in messages)
 
 
 def of_nvme(log):
@@ -145,7 +155,7 @@ def collect(now=None, run=proc.run, raid=False):
         # Not the type the scan guessed by the name alone: it takes a SATA disk behind a SAS
         # controller for a SCSI one, whose SMART it then does not find.
         answer = ask("-i", "-H", "-A", "-l", "ssd", "-n", "standby", *behind, entry["name"], run=run)
-        if "device" not in answer:
+        if "device" not in answer and not volume(answer):
             values[prom.key("disk_health_read", device=device)] = 0
         values.update(of_disk(device, answer))
     return values
