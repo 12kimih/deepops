@@ -1282,7 +1282,7 @@ class MadeUp:
             "reason_family": lambda: [r.choice((self.text(5), "QOSMaxGRESPerJob", "QOSGrpGRES", "AssocMaxJobsLimit", "MaxJobsPerAccount", "", "None", "Reservation", "InvalidQOS", "JobHeldAdmin",
                                                 "DependencyNeverSatisfied", "BurstBufferStageIn", "QOSMinGRES", "AssociationResourceLimit", "MaxMemPerLimit"))],
             "qos_tier": lambda: [r.choice(qos)], "gpu_rank": lambda: [sample(kinds)], "gpu_order": lambda: [sample(kinds), sample(kinds)],
-            "pools_ordered": lambda: [on := self.pools(), self.typed(kinds), r.choice(("gpus", "nodes")), sample(tuple(on))], "pools_without_gpus": lambda: [{k: v for k, v in (("cpu_partitions", r.choice(("", "cpu", " cpu, b,,a", None))), ("gpu_partitions", r.choice(({}, {"x": ["a"], "y": ["b", "c"]}, None)))) if r.random() < 0.9}], "pools_gpu_types": lambda: [self.typed(kinds), r.choice(("gpus", "nodes"))],
+            "pools_ordered": lambda: [on := self.pools(), self.typed(kinds), r.choice(("gpus", "nodes")), sample(tuple(on))], "pools_without_gpus": lambda: [{k: v for k, v in (("cpu_partitions", r.choice(("", "cpu", " cpu, b,,a", None))), ("gpu_partitions", r.choice(({}, {"x": ["a"], "y": ["b", "c"]}, {"x": "cpu", "y": "b, c"}, None)))) if r.random() < 0.9}], "pools_gpu_types": lambda: [self.typed(kinds), r.choice(("gpus", "nodes"))],
             "jobs_in_order": lambda: self.queue(qos),
             "pools_partitions": lambda: self.pooled(kinds), "qos_order": lambda: [sample(qos), sample(qos)],
             "array_tasks": lambda: [self.spec()], "array_task_ids": lambda: [self.spec()], "array_has": lambda: [self.spec(), r.randint(0, 40)],

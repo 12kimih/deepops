@@ -124,7 +124,7 @@ pub fn of_before(job: &Json, since: f64) -> bool {
 }
 
 /// Names a site writes as a list, or as one text with commas.
-fn names(value: &Json) -> Vec<&str> {
+pub(crate) fn names(value: &Json) -> Vec<&str> {
     match value {
         Json::Str(text) => {
             let each = text.split(',').map(strip);

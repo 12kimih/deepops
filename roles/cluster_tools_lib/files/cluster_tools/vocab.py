@@ -10,6 +10,13 @@ from fnmatch import fnmatchcase
 from . import site
 
 
+def names(value):
+    """The names a site writes as a list, or as one text with commas (a policy's partitions)."""
+    if isinstance(value, str):
+        return [name.strip() for name in value.split(",") if name.strip()]
+    return list(value or [])
+
+
 def _flags(state):
     """A node or partition state as an upper-case flag list. Slurm's JSON gives a list
     (["MIXED", "DRAIN"]), its text output a joined string (MIXED+DRAIN)."""

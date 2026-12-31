@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_text::Json;
-use ct_text::text::strip;
 use indexmap::{IndexMap, IndexSet};
 
 use crate::gres::node_gpus;
 use crate::hosts::hostnames;
 use crate::order::{GpuRank, gpu_rank};
+use crate::placing::names;
 
 /// What pools stand in the order of. In either, one that spans another's nodes and more (a
 /// maintenance partition of every node) comes after those that do not: it is no place of its own;
@@ -46,15 +46,12 @@ enum Standing<K> {
 /// The partitions the submit policy (the site facts' `submit_policy`) sends jobs without GPUs to and
 /// no GPU job: on GPU nodes too, a place of its own beside theirs.
 pub fn without_gpus(policy: &Json) -> BTreeSet<String> {
-    let named = policy.get("cpu_partitions").text().split(',').map(strip);
-    let mut cpu: BTreeSet<String> = named
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let named = names(policy.get("cpu_partitions")).into_iter();
+    let mut cpu: BTreeSet<String> = named.map(str::to_owned).collect();
     if let Json::Map(gpu) = policy.get("gpu_partitions") {
         for (_, named) in gpu {
-            for name in named.items() {
-                cpu.remove(name.text());
+            for name in names(named) {
+                cpu.remove(name);
             }
         }
     }

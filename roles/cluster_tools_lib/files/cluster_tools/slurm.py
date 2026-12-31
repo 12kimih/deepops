@@ -892,21 +892,22 @@ def elsewhere(job, partitions, policy):
     it, and last to such partitions themselves, whose nodes have more than that. PARTITIONS:
     the partitions query's records."""
     by_name = {p["name"]: p for p in partitions}
-    names = lambda v: [n.strip() for n in v.split(",") if n.strip()] if isinstance(v, str) else list(v or [])  # noqa: E731
-    tres, own = tres_str(job.get("tres_req_str")), names(job.get("partition") or "")
+    tres, own = tres_str(job.get("tres_req_str")), vocab.names(job.get("partition") or "")
     types = [k.split(":", 1)[1] for k in tres if k.startswith("gres/gpu:")]
-    aside = {*names(policy.get("named_partitions")), *(policy.get("partition_access") or {})}
+    aside = {*vocab.names(policy.get("named_partitions")), *(policy.get("partition_access") or {})}
     sent = policy.get("cpu_partitions") if not tres.get("gres/gpu") else (
         (policy.get("gpu_partitions") or {}).get(types[0]) if len(types) == 1 else [])  # fmt: skip
     if aside & set(own):  # reached by its name alone: nobody is moved out of it, or into it
         sent = []
 
     def takes(partition):
-        listed = names(((partition or {}).get("qos") or {}).get("allowed"))
+        listed = vocab.names(((partition or {}).get("qos") or {}).get("allowed"))
         return partition and (not listed or "ALL" in listed or job.get("qos") in listed)
 
     to = [
-        n for n in dict.fromkeys([*own, *(n for n in names(sent) if n not in aside)]) if takes(by_name.get(n))
+        n
+        for n in dict.fromkeys([*own, *(n for n in vocab.names(sent) if n not in aside)])
+        if takes(by_name.get(n))
     ]
     if tres.get("gres/gpu"):
         return [",".join(to)] if set(to) - set(own) else []

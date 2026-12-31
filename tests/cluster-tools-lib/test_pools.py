@@ -78,6 +78,13 @@ class Order(unittest.TestCase):
             shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order, {})
             self.assertEqual([p["PartitionName"] for p in shown], names)
 
+    def test_a_partition_given_as_one_name_is_no_list_of_letters(self):
+        """2026-12-31: a cluster whose one partition takes every job had its GPU types' partition
+        written as a text, and stood in every list as a partition of the jobs without GPUs."""
+        for gpu, alone in (("batch", set()), (["batch"], set()), ("x, batch", set()), ("other", {"batch"})):
+            policy = {"cpu_partitions": "batch", "gpu_partitions": {"a": gpu}}
+            self.assertEqual(pools.without_gpus(policy), alone, gpu)
+
     def test_a_partition_whose_jobs_get_no_gpu_is_first_on_gpu_nodes_too(self):
         """The CPU partition of a cluster of GPU nodes alone spans every GPU partition; the one
         partition of a small cluster takes both kinds of jobs and stands by its GPUs."""

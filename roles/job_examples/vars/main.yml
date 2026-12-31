@@ -5,7 +5,7 @@ _job_examples_counts: >-
   {%- set policy = slurm_submit_policy -%}
   {%- set by_partition = policy.gpus_per_node_by_partition -%}
   {%- set counts = [] -%}
-  {%- for name in policy.gpu_partitions.get(job_examples_gpu_type, []) -%}
+  {%- for name in [policy.gpu_partitions.get(job_examples_gpu_type, [])] | flatten -%}
   {%-   set _ = counts.extend(by_partition.get(name) or policy.gpus_per_node) -%}
   {%- endfor -%}
   {{ counts | unique | sort or policy.gpus_per_node | sort or [1, 4] }}

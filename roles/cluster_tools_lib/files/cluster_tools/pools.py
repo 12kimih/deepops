@@ -50,8 +50,8 @@ def without_gpus(policy=None):
     GPU job: on GPU nodes too, a place of its own beside theirs."""
     if policy is None:
         policy = site.info().get("submit_policy") or {}
-    cpu = {name.strip() for name in str(policy.get("cpu_partitions") or "").split(",")}
-    return cpu - {name for named in (policy.get("gpu_partitions") or {}).values() for name in named} - {""}
+    gpu = (policy.get("gpu_partitions") or {}).values()
+    return set(vocab.names(policy.get("cpu_partitions"))) - {n for of in gpu for n in vocab.names(of)}
 
 
 def ordered(on, types, order=None, host=host_key, without=()):

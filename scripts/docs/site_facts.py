@@ -916,8 +916,24 @@ def cluster(config):
         )  # fmt: skip
     closed = _closed_partitions(config)
     found["partitions"] = [p for p in found["partitions"] if p["name"] not in closed]
-    policy = group.get("slurm_submit_policy") or {}
+    policy = policy_values(config, group)
     return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order, policy)
+
+
+def policy_values(config, group):
+    """The submit policy (slurm_submit_policy) of GROUP, the settings. A site may take the
+    partitions of each GPU type from what each node says of itself (slurm_gres): then those of
+    every node."""
+    policy = group.get("slurm_submit_policy") or {}
+    if not isinstance(policy.get("gpu_partitions"), str):
+        return policy
+    found = {}
+    for name in _inventory(config).group_hosts.get("slurm-node", []):
+        here = _resolve(policy["gpu_partitions"], {**group, **host_settings(config, name)})
+        if not isinstance(here, dict):
+            raise SystemExit(f"slurm_job_submit_policy gpu_partitions: a template stays ({name})")
+        found.update(here)
+    return {**policy, "gpu_partitions": found}
 
 
 def in_pool_order(found, order, listed_hosts, policy):
@@ -1701,8 +1717,12 @@ def tiers_by_kind(config, parts, rows, policy):
     out = {}
     for kind, on in sides.items():
         found = []
+        limits = [p["max_time_seconds"] for p in parts if p["name"] in on]
+        open_to = None if None in limits else max(limits, default=None)
         for q in rows:
-            here = [t["seconds"] for t in q["times"] if on.intersection(t["partitions"])]
+            # Partitions that name no QoS take every one (their times then name no partition).
+            here = [min(filter(None, (t["seconds"], None if t["partitions"] else open_to)), default=None)
+                    for t in q["times"] if on and (not t["partitions"] or on.intersection(t["partitions"]))]  # fmt: skip
             if q["own"] or not here:
                 continue
             both = not q["cpus_of_cpu_jobs"]
@@ -1780,7 +1800,8 @@ def facts(config):
         tools_cli.features(None)
     slack = svc["slack"]
     kept = [] if slack else channels_kept(s, on)
-    tiers = qos_table(config, parts, s["slurm_submit_policy"])
+    policy = policy_values(config, s)
+    tiers = qos_table(config, parts, policy)
     every = {
         "commands": said,
         "rules": rules_table(s, config, active),
@@ -1789,7 +1810,7 @@ def facts(config):
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
             "quota_increase": quota_increase(s),
             "ports_closed": "ingress_policy" in on,
-            **submit_policy(s["slurm_submit_policy"]),
+            **submit_policy(policy),
             # The tiers a GPU session of srun or salloc names, on their own: the table of the QoS
             # names partitions too, which a site may keep private (KEPT_BY_RULES).
             "session_qos": [q["name"] for q in tiers if q["sessions"] and q["kinds"] and not q["own"]],
@@ -1815,7 +1836,7 @@ def facts(config):
         "cluster": cluster(config),
         "partitions": parts,
         "qos": tiers,
-        "tiers": tiers_by_kind(config, parts, tiers, s["slurm_submit_policy"]),
+        "tiers": tiers_by_kind(config, parts, tiers, policy),
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")}
         if slack

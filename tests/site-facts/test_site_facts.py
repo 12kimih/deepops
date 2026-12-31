@@ -402,6 +402,39 @@ class Slurm(unittest.TestCase):
             },
         )
 
+    def test_partitions_open_to_every_qos_give_both_kinds_the_same(self):
+        """2026-12-31: a site whose one partition names no QoS, and takes the partitions of each GPU
+        type from its nodes' settings: its facts could not be written, then had no tier."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(
+                tmp,
+                'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n'
+                "slurm_submit_policy:\n  cpu_partitions: batch\n"
+                "  gpu_partitions: \"{{ dict(slurm_gres | map(attribute='Type') | product(['batch'])) }}\"\n",
+                {
+                    f"n{i}.yml": f"slurm_gres: [{{Name: gpu, Type: {kind}, Count: 1}}]\n"
+                    for i, kind in enumerate("ab", 1)
+                },
+            )
+            (config / "inventory").write_text("[slurm-node]\nn1\nn2\n")
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nPreemptType=preempt/qos\nNodeName=n1 CPUs=4 Gres=gpu:a:1\n"
+                "PartitionName=batch Nodes=n1 MaxTime=7-0\n"
+            )
+            (config / "files/accounting.yml").write_text(
+                "qos:\n  low: {priority: 100, max_wall: 1-00:00:00}\n  high: {priority: 200, preempt: [low]}\n"
+                "accounts:\n  team: {qos: [low, high], default_qos: low}\n"
+            )
+            policy = {**POLICY, **sf.policy_values(config, sf.settings(config))}
+            self.assertEqual(policy["gpu_partitions"], {"a": "batch", "b": "batch"})
+            parts = sf.partitions(config)
+            kinds = sf.tiers_by_kind(config, parts, sf.qos_table(config, parts, policy), policy)
+        self.assertEqual(kinds["cpu"], kinds["gpu"])
+        self.assertEqual(
+            [(q["name"], q["max_seconds"]) for q in kinds["gpu"]], [("low", 86400), ("high", 604800)]
+        )
+
     def test_a_qos_the_administrators_alone_hold_is_on_no_page(self):
         """An emergency tier: every partition takes it and no one who reads a page can use it."""
         with tempfile.TemporaryDirectory() as tmp:
