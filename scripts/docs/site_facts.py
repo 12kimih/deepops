@@ -108,10 +108,9 @@ Facts:
             partition: [{partitions, seconds (None: no limit)}], those of one figure together),
             max_cpus_per_person, own (granted to people one by one, on no account),
             shares_license ([] or the QoS whose jobs count against one license with it),
-            running_per_person (that license's limit a person), by_time (where the
-            submit policy's time_qos picks it: {max_seconds (None: open), first}),
+            running_per_person (that license's limit a person),
             gpu_default (the submit policy's gpu_partition_qos), shared (jobs with and
-            without GPUs both run on it: time_qos names a QoS a partition with GPUs takes)
+            without GPUs both run on it, by the accounting file's kinds)
             and cpus_of_cpu_jobs (max_cpus_per_person counts CPU-only jobs alone, the
             policy's cpu_job_license)} (blocks.py qos:table);
             a site's own guard rules may keep it private, as the partitions
@@ -311,7 +310,6 @@ PUBLIC = {
         "kinds",
         "sessions",
         "running_per_person",
-        "by_time",
         "gpu_default",
         "shared",
         "cpus_of_cpu_jobs",
@@ -1630,8 +1628,8 @@ def qos_table(config, parts, policy):
     own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
-    QoS caps it (max_tres_per_user license/NAME); and how a job gets it there (time_qos,
-    gpu_partition_qos)."""
+    QoS caps it (max_tres_per_user license/NAME); and whether a job gets it there
+    naming none (gpu_partition_qos)."""
     spec = accounting_spec(config)
     if not spec:
         return []
@@ -1648,8 +1646,6 @@ def qos_table(config, parts, policy):
     shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy["qos_licenses"]
-    ladder = [str(t["qos"]) for t in policy["time_qos"]]
-    limits = {str(t["qos"]): t.get("max") for t in policy["time_qos"]}
     caps = {}
     for q in every.values():
         for key, n in ((q or {}).get("max_tres_per_user") or {}).items():
@@ -1661,7 +1657,6 @@ def qos_table(config, parts, policy):
     sessions = [
         re.compile(p.replace("%", "\\")) for p in _names_of(policy["interactive_gpu_qos"])
     ]  # Lua's own
-    with_gpus = {p["name"] for p in parts if p["gpus"]}
     out = []
     for name in shown:
         q = every[name] or {}
@@ -1685,21 +1680,12 @@ def qos_table(config, parts, policy):
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
             "preempt": sorted((n for n in _names_of(accounting.preempts(every, name)) if n in shown), key=shown.index),
             "times": cluster_qos.times(on, limit, wall, "partitiontimelimit" in flags, walls, both),
-            "shared": len(kinds) > 1 if kinds is not None
-            else name in limits and not with_gpus.isdisjoint(allowed.get(name, [])),
+            "shared": len(kinds or ()) > 1,
             "cpus_of_cpu_jobs": cpus is not None and "cpu" not in most,
             "max_cpus_per_person": int(cpus) if cpus is not None else None,
             "own": name not in listed,
             "shares_license": [n for n in shown if lic and licenses.get(n) == lic],
             "running_per_person": caps.get(lic) if lic else None,
-            "by_time": (
-                {
-                    "max_seconds": accounting.seconds(limits[name]) if limits[name] else None,
-                    "first": ladder[0] == name,
-                }
-                if name in limits
-                else None
-            ),
             "gpu_default": name == str(policy.get("gpu_partition_qos") or ""),
         })  # fmt: skip
     return out

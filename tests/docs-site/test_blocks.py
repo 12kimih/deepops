@@ -985,19 +985,19 @@ class FromTheData(unittest.TestCase):
         rows = [
             {"name": "fast", "partitions": ["p"], "tier": 2, "preempt": ["slow"], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": 1024, "own": False, "shares_license": [], "running_per_person": None,
-             "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
+             "gpu_default": False},
             {"name": "slow", "partitions": ["p"], "tier": 1, "preempt": [], "times": [{"partitions": ["p"], "seconds": None}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
-             "by_time": {"max_seconds": None, "first": False}, "gpu_default": False},
+             "gpu_default": False},
             {"name": "gpu", "partitions": ["g"], "tier": 1, "preempt": [], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
-             "by_time": None, "gpu_default": True},
+             "gpu_default": True},
             {"name": "top", "partitions": ["g"], "tier": 2, "preempt": ["gpu"], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": False, "shares_license": ["top", "lab"], "running_per_person": 1,
-             "by_time": None, "gpu_default": False},
+             "gpu_default": False},
             {"name": "lab", "partitions": ["g"], "tier": 2, "preempt": [], "times": [{"partitions": ["g"], "seconds": 604800}], "shared": False, "cpus_of_cpu_jobs": False,
              "max_cpus_per_person": None, "own": True, "shares_license": ["top", "lab"], "running_per_person": 1,
-             "by_time": None, "gpu_default": False},
+             "gpu_default": False},
         ]  # fmt: skip
         got = blocks.body(dict(self.data(), qos=rows), "qos:table")
         self.assertEqual(
@@ -1005,8 +1005,8 @@ class FromTheData(unittest.TestCase):
             [
                 "| QoS | 파티션 | 단계 | 선점하는 QoS | 최대 실행 시간 | 사용자당 CPU | 사용자당 동시 실행 잡 | 대상 잡 |",
                 "|---|---|---|---|---|---|---|---|",
-                "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함) |",
-                "| `slow` | `p` | 1 | 없음 | 제한 없음 | - | - | `--time`이 하루보다 긴 CPU 잡 |",
+                "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--qos=fast` 옵션을 지정한 잡 |",
+                "| `slow` | `p` | 1 | 없음 | 제한 없음 | - | - | `--qos=slow` 옵션을 지정한 잡 |",
                 "| `gpu` | `g` | 1 | 없음 | 하루 | - | - | GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
                 "| `top` | `g` | 2 | `gpu` | 하루 | - | `top`, `lab` 합산 1개 | `--qos=top` 옵션을 지정한 잡 |",
                 "| `lab` | `g` | 2 | 없음 | 7일 | - | `top`, `lab` 합산 1개 | `--qos=lab` 옵션을 지정한 잡 (승인받은 사용자만) |",
@@ -1026,18 +1026,18 @@ class FromTheData(unittest.TestCase):
         rows = [
             {**base, "name": "low", "tier": 1, "times": [{"partitions": ["p"], "seconds": 30 * 86400}, {"partitions": ["g", "h"], "seconds": 86400}],
              "max_cpus_per_person": 1024, "shares_license": [], "running_per_person": None,
-             "by_time": {"max_seconds": None, "first": False}, "gpu_default": True},
+             "gpu_default": True},
             {**base, "name": "high", "tier": 2, "times": [{"partitions": ["p", "g", "h"], "seconds": 86400}],
              "max_cpus_per_person": 256, "shares_license": ["high"], "running_per_person": 1,
-             "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
+             "gpu_default": False},
         ]  # fmt: skip
         self.assertEqual(
             blocks.body(dict(self.data(), qos=rows), "qos:table").splitlines()[2:],
             [
                 "| `low` | `p`, `g`, `h` | 1 | 없음 | `p`: 30일<br>`g`, `h`: 하루 | 1,024개 (CPU 잡만 집계) | - | "
-                "`--time`이 하루보다 긴 CPU 잡, GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
+                "GPU 파티션에서 `--qos`를 지정하지 않은 잡 |",
                 "| `high` | `p`, `g`, `h` | 2 | 없음 | 하루 | 256개 (CPU 잡만 집계) | 1개 (GPU 잡만 집계) | "
-                "`--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함), `--qos=high` 옵션을 지정한 GPU 잡 |",
+                "`--qos=high` 옵션을 지정한 잡 |",
             ],
         )
 
@@ -1078,20 +1078,6 @@ class FromTheData(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), tiers={"cpu": [], "gpu": []}), "qos:kinds")
-
-    def test_the_qos_by_time_is_said_in_one_line_shortest_first(self):
-        """Two pages typed the time limits that pick a CPU job's QoS."""
-
-        def step(name, top, first=False):
-            return {"name": name, "by_time": {"max_seconds": top, "first": first}}
-
-        rows = [step("long", None), step("medium", 604800), step("short", 86400, True),
-                {"name": "low", "by_time": None}]  # fmt: skip
-        got = blocks.body(dict(self.data(), qos=rows), "qos:by-time")
-        self.assertEqual(got, "하루 이하는 `short`, 7일 이하는 `medium`, 7일 초과는 `long`\n")
-        self.assertEqual(blocks.qos_spans(dict(self.data(), qos=rows)), {"하루", "7일"})
-        with self.assertRaises(ValueError):
-            blocks.body(dict(self.data(), qos=rows[3:]), "qos:by-time")
 
     def test_a_command_is_named_only_when_the_cluster_has_it(self):
         self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")

@@ -136,7 +136,6 @@ class Tried(unittest.TestCase):
             ("accounts for the GPU nodes alone", {**POLICY, "accounts": {"gpu": "gpu"}}),
             ("any number of GPUs", {**without("gpus_per_node"), **accounts}),
             ("neither", without("accounts", "gpus_per_node")),
-            ("a last time tier with an end", {**POLICY, "time_qos": [{"qos": "short", "max": "0:10"}]}),
         ):
             with self.subTest(name):
                 self.assertEqual(self.load(render_job_submit.render(policy)), (0, ""))

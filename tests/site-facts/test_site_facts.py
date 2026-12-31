@@ -318,7 +318,6 @@ class Slurm(unittest.TestCase):
             )
             policy = {
                 "qos_licenses": {"fast": "fast", "lab": "fast"},
-                "time_qos": [{"qos": "fast", "max": "1-00:00:00"}, {"qos": "slow"}],
             }
             got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})}
         self.assertEqual(
@@ -340,10 +339,6 @@ class Slurm(unittest.TestCase):
             (got["fast"]["shares_license"], got["fast"]["running_per_person"]), (["fast", "lab"], 1)
         )
         self.assertEqual((got["slow"]["shares_license"], got["slow"]["running_per_person"]), ([], None))
-        self.assertEqual(
-            [got[n]["by_time"] for n in got],
-            [{"max_seconds": None, "first": False}, {"max_seconds": 86400, "first": True}, None, None],
-        )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 
     def test_a_tier_says_each_kind_of_job_it_takes_and_how_long(self):

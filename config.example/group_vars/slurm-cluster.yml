@@ -294,7 +294,6 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  partition_access:  # partitions for approved people only, some until a day
 #    urgent: [{user: alice}, {user: bob, ends: 2027-01-31}]
 #  accounts: {cpu: cpu, gpu: gpu, kept: [admin]}  # gpu for jobs with GPUs, cpu for jobs without
-#  time_qos: [{qos: high, max: 1-00:00:00}, {qos: low}]  # CPU jobs naming no QoS
 #  gpu_partition_qos: low  # GPU-partition jobs naming no QoS
 #  gpu_partition_cpu_qos: ""  # CPU-only jobs there: a QoS with flags [NoReserve], which hold no GPU job back
 #  qos_licenses: {high: high}  # with MaxTRESPerUser=license/high=1 on a partition QoS the GPU partitions share
@@ -756,10 +755,6 @@ nfs_mounts:
 # Free space (GB) each toolkit install needs on the cache and install disks before it
 # starts; the toolkits install one at a time and each runfile is removed after:
 #cuda_install_free_gib: 32
-# A site's earlier CUDA trees the modules replace: a minor goes from both directories
-# once its module here built a program, and every minor below cuda_toolkit_oldest;
-# any other stays:
-#cuda_toolkit_replaces: [{tree: /opt/site/cuda, modules: /opt/site/modulefiles/cuda}]  # example
 
 ################################################################################
 # OpenHPC's development environment and Miniforge                              #

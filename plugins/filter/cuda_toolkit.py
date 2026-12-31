@@ -46,9 +46,6 @@ has no compiler and is not offered. Each module names its compiler by absolute p
 of the site's, OpenHPC's gnu12 or newer), which an older nvcc refuses.
 """
 
-import os
-import re
-
 
 def _minor(version):
     return tuple(int(p) for p in str(version).split(".")[:2])
@@ -180,40 +177,6 @@ def cuda_gcc_major(text, package="g++"):
     return int(head) if head.isdigit() else ""
 
 
-_VERSIONED = re.compile(r"^(\d+)\.(\d+)(?:\.\d+)?(?:\.lua)?$")
-
-
-def cuda_replaced_paths(entries, dirs, offered, oldest):
-    """What a site's earlier CUDA trees lose (cuda_toolkit_replaces): of ENTRIES (paths
-    found in DIRS), each named by a version (<minor>, <minor>.<patch>, either with .lua)
-    whose minor is OFFERED (versions of the toolkits whose modules now serve it) or below
-    OLDEST (no module serves it); then each of DIRS left with nothing. Any other entry
-    stays, and keeps its directory."""
-    served = {_minor(v) for v in offered or []}
-    floor = _minor(oldest)
-    gone = []
-    for path in entries or []:
-        match = _VERSIONED.match(os.path.basename(path))
-        if match and ((int(match[1]), int(match[2])) in served or (int(match[1]), int(match[2])) < floor):
-            gone.append(path)
-    emptied = []
-    for d in dirs or []:
-        held = [p for p in entries or [] if os.path.dirname(p) == d.rstrip("/")]
-        if held and all(p in gone for p in held):
-            emptied.append(d)
-    return gone + emptied
-
-
-def cuda_tree_links(replaces, offered, root):
-    """The links that keep a site's earlier paths (cuda_toolkit_replaces, each `tree`)
-    answering: {path, src} per tree and minor of OFFERED, to its toolkit under ROOT."""
-    return [
-        {"path": f"{entry['tree'].rstrip('/')}/{cuda_minor(version)}", "src": f"{root.rstrip('/')}/{version}"}
-        for entry in replaces or []
-        for version in offered or []
-    ]
-
-
 class FilterModule:
     def filters(self):
         return {
@@ -223,6 +186,4 @@ class FilterModule:
             "cuda_default_toolkit": cuda_default_toolkit,
             "cuda_host_compilers": cuda_host_compilers,
             "cuda_gcc_major": cuda_gcc_major,
-            "cuda_replaced_paths": cuda_replaced_paths,
-            "cuda_tree_links": cuda_tree_links,
         }

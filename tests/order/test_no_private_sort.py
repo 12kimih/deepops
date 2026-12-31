@@ -24,11 +24,6 @@ SHARED = {"host", "gpu_type", "account", "qos", "record", "first_pool", "host_ke
 TEXTFILE = "a metrics file: Prometheus keeps no order"
 RECORD = "a record compared or kept, not a list anybody reads"
 ALLOWED = {
-    (
-        "blocks.py",
-        "sorted((q for q in data.get('qos') or [] if q['by_time']), key=lambda q: "
-        "(q['by_time']['max_seconds'] is None, q['by_time']['max_seconds'] or 0))",
-    ): "a sentence of time limits, the shortest first",
     ("deploy.py", "sorted(state.states.get(host, {}).items())"): "components, by name",
     (
         "sq.py",

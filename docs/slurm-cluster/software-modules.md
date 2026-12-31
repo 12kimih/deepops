@@ -109,12 +109,7 @@ named by its path (`NVCC_CCBIN`, before 12.5 `-ccbin` in `NVCC_PREPEND_FLAGS`): 
 first on `PATH` is whatever GCC module was loaded (OpenHPC's `gnu12` and newer), which an
 older nvcc refuses; a user's own `-ccbin` still wins. The role builds a CUDA program with
 every module as an unprivileged user, from a login shell with the site's default modules,
-after installing. A site's earlier CUDA trees (`cuda_toolkit_replaces`: a directory of
-toolkits named by version and the directory of their modulefiles) lose a minor once the
-role's module of that minor built its program, and every minor below
-`cuda_toolkit_oldest`; any other minor stays, and a directory goes once it is empty. The
-toolkits' directory then holds a link per minor the modules serve, so a script or a
-Makefile that names `<tree>/<minor>` builds with the toolkit that replaced it. A patch release replaces the previous patch of its minor without changing the
+after installing. A patch release replaces the previous patch of its minor without changing the
 module name a job script loads. A toolkit exists only in its tree: the role installs one at a
 time after checking free space (`cuda_install_free_gib`), deletes each runfile once installed,
 and removes what the runfile writes host-wide (`/usr/local/cuda`, `/etc/ld.so.conf.d/cuda-*.conf`,

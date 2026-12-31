@@ -1022,7 +1022,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     PLUGIN = saved
 end
 
-print("== X. accounts, QoS by time, licenses and a QoS's own GPU counts ==")
+print("== X. accounts, licenses and a QoS's own GPU counts ==")
 do
     local saved = PLUGIN
     local function swap(pattern, line)
@@ -1030,7 +1030,7 @@ do
         PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
         assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
     end
-    -- One CPU partition with three time tiers; whole-node and half-node H100 partitions
+    -- One CPU partition; whole-node and half-node H100 partitions
     -- and an H200 one, where a lab's QoS takes any count; the high QoS and the lab's carry
     -- one license, which a shared partition QoS counts per person.
     swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
@@ -1038,8 +1038,6 @@ do
          'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
     swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
-    swap("local TIME_QOS%s*=%s*{.-\n}",
-         'local TIME_QOS = { { "short", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "long", "" } }')
     swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["high"] = "high", ["lab"] = "high" }')
     swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
     swap("local GPUS_PER_NODE_BY_QOS%s*=%s*{.-\n}", 'local GPUS_PER_NODE_BY_QOS = { ["lab"] = { 1, 2, 4, 8 } }')
@@ -1054,17 +1052,8 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     t = {num_tasks = 4}
     check("X1 a CPU job without --time", submit(t), slurm.SUCCESS)
     check("X1 the CPU partition", t.partition, "cpu")
-    check("X1 the first tier", t.qos, "short")
     check("X1 the CPU account", t.account, "cpu")
-    t = {num_tasks = 4, time_limit = 1440}
-    check("X2 one day is still the first tier", submit(t), slurm.SUCCESS)
-    check("X2 short", t.qos, "short")
-    t = {num_tasks = 4, time_limit = 1441}
-    check("X3 a minute more", submit(t), slurm.SUCCESS)
-    check("X3 medium", t.qos, "medium")
-    t = {num_tasks = 4, time_limit = 30 * 1440}
-    check("X4 thirty days", submit(t), slurm.SUCCESS)
-    check("X4 long", t.qos, "long")
+    check("X1 no QoS of the policy's: its account's default", t.qos, nil)
     t = {num_tasks = 4, time_limit = 60, qos = "long"}
     check("X5 a QoS named", submit(t), slurm.SUCCESS)
     check("X5 kept", t.qos, "long")
@@ -1093,7 +1082,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     t = {partition = "cpu,x4", num_tasks = 8}
     check("X11 a list with GPU nodes", submit(t), slurm.SUCCESS)
     check("X11 theirs as well", t.account, "gpu")
-    check("X11 the GPU partitions' QoS, no time tier", t.qos, "low")
+    check("X11 the GPU partitions' QoS", t.qos, "low")
     t = {gres = "gpu:h200:2", qos = "lab"}
     check("X12 the lab's QoS takes 2 GPUs", submit(t), slurm.SUCCESS)
     check("X12 on the H200 partition", t.partition, "big")
@@ -1105,20 +1094,11 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     t = {num_tasks = 4}
     check("X15 root's CPU job", submit_as_root(t), slurm.SUCCESS)
     check("X15 keeps root's account", t.account, nil)
-    check("X15 takes its tier like any", t.qos, "short")
     t = {gres = "gpu:h100:3"}
     check("X15 root's GPU job of any count", submit_as_root(t), slurm.SUCCESS)
     check("X15 takes the GPU partitions' QoS", t.qos, "low")
     check("X15 still no account set", t.account, nil)
 
-    local rec = {partition = "cpu", qos = "short", time_limit = 60}
-    t = {time_limit = 3 * 1440}
-    check("X16 more time on a tiered job", modify(t, rec), slurm.SUCCESS)
-    check("X16 moved to the tier that holds it", t.qos, "medium")
-    rec = {partition = "cpu", qos = "long", time_limit = 20 * 1440}
-    t = {time_limit = 60}
-    check("X17 less time", modify(t, rec), slurm.SUCCESS)
-    check("X17 the shortest tier", t.qos, "short")
     -- Slurm lets a person move a waiting job to any account they are in.
     for _, c in ipairs({
         {"a GPU job to the CPU account", {account = "cpu"}, {partition = "x8", qos = "low", account = "gpu", tres_per_node = "gres/gpu:h100:8"}, "gpu"},
@@ -1134,7 +1114,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
         check("X17a " .. c[1], modify(t, c[3]), slurm.SUCCESS)
         check("X17a its account: " .. c[1], t.account, c[4])
     end
-    rec = {partition = "x8", qos = "low", tres_per_node = "gres/gpu:h100:8"}
+    local rec = {partition = "x8", qos = "low", tres_per_node = "gres/gpu:h100:8"}
     t = {qos = "high"}
     check("X18 moved to high", modify(t, rec), slurm.SUCCESS)
     check("X18 takes the license", t.licenses, "high:1")
@@ -1148,13 +1128,11 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     rec = {partition = "big", qos = "lab", tres_per_node = "gres/gpu:h200:2"}
     check("X21 a 2-GPU lab job cannot move off its QoS's counts", modify({partition = "big", qos = "low"}, rec), slurm.ERROR)
 
-    -- One ladder for both kinds of jobs: CPU-only ones by their time, GPU ones by name, and
-    -- a license of each kind, so neither counts in the other's limit (tried on Slurm 26.05.6).
+    -- One ladder for both kinds of jobs, and a license of each kind, so neither counts in the other's limit (tried on Slurm 26.05.6).
     PLUGIN = saved
     swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
-    swap("local TIME_QOS%s*=%s*{.-\n}",
-         'local TIME_QOS = { { "high", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "low", "" } }')
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
+    swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
     swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["high"] = "high" }')
     swap("local CPU_JOB_LICENSE%s*=%s*[^\n]*", 'local CPU_JOB_LICENSE = "cpu"')
     swap("local QOS_TOLD%s*=%s*[^\n]*", 'local QOS_TOLD = { "low", "medium", "high", "lab" }')
@@ -1171,40 +1149,36 @@ local FORCE_GPU_PARTITION = false
 local GPU_JOBS_USE_DEFAULTS = false]])
     PARTS = {cpu = {allow_qos = "low,medium,high"}, x8 = {allow_qos = "low,high,urgent"}}
     for _, case in ipairs({
-        {"4 tasks", {num_tasks = 4, min_cpus = 4}, "high", "cpu:8"},
-        {"a task of 5 CPUs for 3 days", {cpus_per_task = 5, min_cpus = 5, time_limit = 3 * 1440}, "medium", "cpu:6"},
-        {"30 days", {time_limit = 30 * 1440}, "low", "cpu:2"},
-        {"4 tasks on each of 3 nodes", {ntasks_per_node = 4, min_nodes = 3, max_nodes = 3, min_cpus = 12}, "high", "cpu:24"},
-        {"a task on each of 5 nodes", {min_nodes = 5, max_nodes = 5}, "high", "cpu:10"},
-        {"--mincpus", {pn_min_cpus = 31}, "high", "cpu:32"},
-        {"one task a core", {num_tasks = 3, ntasks_per_core = 1, min_cpus = 3}, "high", "cpu:6"},
-        {"--overcommit", {num_tasks = 6, min_cpus = 1}, "high", "cpu:2"},
-        {"--hint=nomultithread", {num_tasks = 4, cpus_per_task = 2, threads_per_core = 1, min_cpus = 8}, "high", "cpu:16"},
-        {"two tasks a core", {num_tasks = 7, ntasks_per_core = 2, min_cpus = 7}, "high", "cpu:8"},
-        {"--exclusive", {shared = 0}, "high", "cpu:188"},
-        {"--exclusive on 2 to 4 nodes", {shared = 0, min_nodes = 2, max_nodes = 4}, "high", "cpu:752"},
-        {"its own cpu license", {licenses = "cpu:1,matlab:2"}, "high", "matlab:2,cpu:2"},
-        {"its own high license", {licenses = "high:1"}, "high", "cpu:2"},
+        {"4 tasks", {num_tasks = 4, min_cpus = 4}, "cpu:8"},
+        {"a task of 5 CPUs for 3 days", {cpus_per_task = 5, min_cpus = 5, time_limit = 3 * 1440}, "cpu:6"},
+        {"30 days", {time_limit = 30 * 1440}, "cpu:2"},
+        {"4 tasks on each of 3 nodes", {ntasks_per_node = 4, min_nodes = 3, max_nodes = 3, min_cpus = 12}, "cpu:24"},
+        {"a task on each of 5 nodes", {min_nodes = 5, max_nodes = 5}, "cpu:10"},
+        {"--mincpus", {pn_min_cpus = 31}, "cpu:32"},
+        {"one task a core", {num_tasks = 3, ntasks_per_core = 1, min_cpus = 3}, "cpu:6"},
+        {"--overcommit", {num_tasks = 6, min_cpus = 1}, "cpu:2"},
+        {"--hint=nomultithread", {num_tasks = 4, cpus_per_task = 2, threads_per_core = 1, min_cpus = 8}, "cpu:16"},
+        {"two tasks a core", {num_tasks = 7, ntasks_per_core = 2, min_cpus = 7}, "cpu:8"},
+        {"--exclusive", {shared = 0}, "cpu:188"},
+        {"--exclusive on 2 to 4 nodes", {shared = 0, min_nodes = 2, max_nodes = 4}, "cpu:752"},
+        {"its own cpu license", {licenses = "cpu:1,matlab:2"}, "matlab:2,cpu:2"},
+        {"its own high license", {licenses = "high:1"}, "cpu:2"},
     }) do
         t = case[2]
+        t.qos = "high"
         check("X22 " .. case[1], submit(t), slurm.SUCCESS)
-        check("X22 its QoS: " .. case[1], t.qos, case[3])
-        check("X22 its licenses: " .. case[1], t.licenses, case[4])
+        check("X22 its licenses: " .. case[1], t.licenses, case[3])
     end
     t = {gres = "gpu:h100:8", qos = "high"}
     check("X23 a GPU job on high", submit(t), slurm.SUCCESS)
     check("X23 one license for it, none for its CPUs", t.licenses, "high:1")
-    check("X24 a GPU job on medium", submit({gres = "gpu:h100:8", qos = "medium"}), slurm.ERROR)
-    check("X24 told", logged("a GPU job in partition x8 runs on 'low' or 'high' %(the qos command lists yours%)"), true)
     t = {partition = "x8", num_tasks = 8}
     check("X25 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
     check("X25 no license", t.licenses, nil)
-    check("X26 an old name", submit({num_tasks = 1, qos = "short"}), slurm.ERROR)
-    check("X26 told those there are", logged("high up to 1%-00:00:00, medium up to 7%-00:00:00, low"), true)
     rec = {partition = "cpu", qos = "high", time_limit = 60, licenses = "cpu:8"}
     t = {time_limit = 3 * 1440}
     check("X27 more time", modify(t, rec), slurm.SUCCESS)
-    check("X27 the tier that holds it", t.qos, "medium")
+    check("X27 on the QoS it was submitted to", t.qos, nil)
     check("X27 its CPUs' license as it was", t.licenses or rec.licenses, "cpu:8")
     t = {licenses = ""}
     check("X28 its license taken off", modify(t, rec), slurm.SUCCESS)
@@ -1214,7 +1188,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X29 whole nodes", modify({shared = 0}, rec), slurm.ERROR)
     t = {partition = "x8", shared = 1}
     check("X30 onto GPU nodes", modify(t, rec), slurm.SUCCESS)
-    check("X30 on the QoS CPU jobs have there, which preempts no GPU job", t.qos, "low")
+    check("X30 its QoS as it was: CPU jobs have none of their own there", t.qos, nil)
     check("X30 its CPUs count no more", t.licenses, "")
     check("X31 onto GPU nodes on high", modify({partition = "x8", shared = 1, qos = "high"}, rec), slurm.ERROR)
     check("X32 submitted there on high", submit({partition = "x8", num_tasks = 1, qos = "high"}), slurm.ERROR)
@@ -1228,8 +1202,6 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X35 waiting on an old name, without the license", modify({time_limit = 60}, rec), slurm.SUCCESS)
     check("X35 to a QoS that counts its CPUs", modify({qos = "low"}, rec), slurm.ERROR)
     check("X35 told", logged("submitted before CPU jobs' CPUs were counted"), true)
-    rec.qos = "medium"
-    check("X35 by its time", modify({time_limit = 60}, rec), slurm.ERROR)
     rec = {partition = "cpu", qos = "medium", time_limit = 5 * 1440, licenses = "cpu:8", job_state = 1}
     t = {time_limit = 60}
     check("X36 a running job's time is cut", modify(t, rec), slurm.SUCCESS)
@@ -1259,11 +1231,29 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X34 a GPU job naming it", submit({gres = "gpu:8", qos = "side"}), slurm.ERROR)
     check("X34 told whose it is", logged("which get it by themselves"), true)
     check("X35 a CPU job on CPU nodes naming it", submit({num_tasks = 4, qos = "side"}), slurm.ERROR)
-    check("X36 a GPU job on a CPU tier", submit({gres = "gpu:8", qos = "medium"}), slurm.ERROR)
-    check("X36 is not told of it", logged("'side'"), false)
     t = {partition = "x8", shared = 1}
     check("X37 a CPU job moved to GPU nodes", modify(t, {partition = "cpu", qos = "medium", account = "cpu", time_limit = 60}), slurm.SUCCESS)
     check("X37 takes it", t.qos, "side")
+    t = {partition = "x8", shared = 1}
+    check("X37 a kept account's", modify(t, {partition = "cpu", qos = "medium", account = "admin", time_limit = 60}), slurm.SUCCESS)
+    check("X37 keeps its own", t.qos, nil)
+    -- Where they have none of their own ("") a waiting CPU job on high, moved onto GPU nodes,
+    -- keeps it, with accounts of the policy's and without.
+    swap("local GPU_PARTITION_CPU_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_CPU_QOS = ""')
+    for _, accounts in ipairs({'{ ["cpu"] = "cpu", ["gpu"] = "gpu" }', "{ }"}) do
+        swap("local ACCOUNTS%s*=%s*{[^\n]*}", "local ACCOUNTS = " .. accounts)
+        with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]])
+        t = {partition = "x8", shared = 1}
+        check("X38 a CPU job on high moved to GPU nodes, accounts " .. accounts,
+              modify(t, {partition = "cpu", qos = "high", account = "cpu", time_limit = 60, job_state = 0}), slurm.SUCCESS)
+        check("X38 stays on high", t.qos, nil)
+    end
     PLUGIN = saved
 end
 
@@ -1555,8 +1545,6 @@ do
          '["big"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 16, restricted = true } }')
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
     swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
-    swap("local TIME_QOS%s*=%s*{.-\n}",
-         'local TIME_QOS = { { "short", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "long", "" } }')
     swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
     local SITE = [[
 local CPU_PARTITIONS        = "cpu"
@@ -1575,22 +1563,15 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     check("Z1 typed too", submit({partition = "cpu", gres = "gpu:h100:4"}), slurm.ERROR)
     check("Z1 a GPU partition beside it is no refusal", submit({partition = "cpu,x4", gres = "gpu:h100:4"}), slurm.SUCCESS)
 
-    -- 2. A CPU-only job naming a QoS its account (the policy's) does not hold.
-    t = {num_tasks = 2, qos = "high"}
-    check("Z2 a CPU job on a GPU team's QoS", submit(t), slurm.ERROR)
-    check("Z2 told the QoS by time", logged("^QoS 'high' is not for CPU%-only jobs.*short up to 1%-00:00:00, medium up to 7%-00:00:00, long"), true)
-    check("Z2 a time tier named is fine", submit({num_tasks = 2, qos = "medium"}), slurm.SUCCESS)
+    -- 2. A CPU-only job on GPU nodes naming another QoS than theirs.
+    check("Z2 any QoS on CPU nodes: Slurm knows whose it is", submit({num_tasks = 2, qos = "medium"}), slurm.SUCCESS)
     check("Z2 on GPU nodes", submit({partition = "x4", num_tasks = 2, qos = "short"}), slurm.ERROR)
     check("Z2 told their QoS", logged("on GPU nodes: they run on QoS 'low'"), true)
     check("Z2 their own QoS named", submit({partition = "x4", num_tasks = 2, qos = "low"}), slurm.SUCCESS)
     check("Z2 a kept account keeps its QoS", submit({num_tasks = 2, qos = "high", account = "admin"}), slurm.SUCCESS)
     check("Z2 root's job is Slurm's to judge", submit_as_root({num_tasks = 2, qos = "high"}), slurm.SUCCESS)
-    check("Z2 a GPU job on a time tier", submit({gres = "gpu:h100:4", qos = "short"}), slurm.ERROR)
-    check("Z2 told it is for CPU-only jobs", logged("^QoS 'short' is for CPU%-only jobs"), true)
     check("Z2 a GPU job on a team QoS", submit({gres = "gpu:h100:4", qos = "high"}), slurm.SUCCESS)
-    check("Z2 an update to a QoS the account lacks",
-          modify({qos = "high"}, {partition = "cpu", account = "cpu", qos = "short"}), slurm.ERROR)
-    check("Z2 an update to another tier", modify({qos = "long"}, {partition = "cpu", account = "cpu", qos = "short"}),
+    check("Z2 an update to another QoS", modify({qos = "long"}, {partition = "cpu", account = "cpu", qos = "short"}),
           slurm.SUCCESS)
 
     -- 3. More CPUs on a node than its cores give a job without GPUs.

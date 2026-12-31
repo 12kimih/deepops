@@ -278,54 +278,5 @@ class Tables(unittest.TestCase):
             self.assertIn(value, paths["lmod_properties"].get(name, {}), name)
 
 
-class Replaced(unittest.TestCase):
-    TREE, MODS = "/opt/site/cuda", "/opt/site/modulefiles/cuda"
-
-    def entries(self, *names):
-        return [f"{self.TREE}/{n}" for n in names] + [f"{self.MODS}/{n}" for n in names]
-
-    def test_a_served_minor_goes_and_its_patch_named_tree_too(self):
-        out = ct.cuda_replaced_paths(
-            [f"{self.TREE}/12.4", f"{self.TREE}/12.6.3", f"{self.MODS}/12.4.lua"],
-            [self.TREE, self.MODS],
-            ["12.4.1", "12.6.3"],
-            "11.8",
-        )
-        self.assertEqual(
-            sorted(out),
-            sorted(
-                [f"{self.TREE}/12.4", f"{self.TREE}/12.6.3", f"{self.MODS}/12.4.lua", self.TREE, self.MODS]
-            ),
-        )
-
-    def test_a_minor_below_the_oldest_goes_without_a_replacement(self):
-        out = ct.cuda_replaced_paths(self.entries("11.7", "11.8"), [self.TREE, self.MODS], ["11.8.0"], "11.8")
-        self.assertIn(f"{self.TREE}/11.7", out)
-        self.assertIn(f"{self.MODS}/11.7", out)
-
-    def test_a_minor_no_module_serves_stays_with_its_directory(self):
-        # 13.0 kept out (the driver, a missing compiler): its tree is the only one there is.
-        out = ct.cuda_replaced_paths(self.entries("12.4", "13.0"), [self.TREE, self.MODS], ["12.4.1"], "11.8")
-        self.assertEqual(sorted(out), sorted([f"{self.TREE}/12.4", f"{self.MODS}/12.4"]))
-
-    def test_the_earlier_paths_answer_with_the_toolkit_of_their_minor(self):
-        links = ct.cuda_tree_links(
-            [{"tree": self.TREE + "/", "modules": self.MODS}], ["11.8.0", "12.4.1"], "/sw/cuda"
-        )
-        self.assertEqual(
-            links,
-            [
-                {"path": f"{self.TREE}/11.8", "src": "/sw/cuda/11.8.0"},
-                {"path": f"{self.TREE}/12.4", "src": "/sw/cuda/12.4.1"},
-            ],
-        )
-
-    def test_anything_not_named_by_a_version_stays(self):
-        out = ct.cuda_replaced_paths(
-            self.entries("12.4") + [f"{self.MODS}/.version"], [self.TREE, self.MODS], ["12.4.1"], "11.8"
-        )
-        self.assertEqual(sorted(out), sorted([f"{self.TREE}/12.4", f"{self.MODS}/12.4", self.TREE]))
-
-
 if __name__ == "__main__":
     unittest.main()

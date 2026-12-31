@@ -185,10 +185,9 @@ the `gpu` account on GPU nodes, a CPU-only job there too, and to the `cpu` one i
 partition (a `kept` account such as the administrators' stays; an update of a waiting job
 keeps to the rule). It is for a cluster whose CPU and GPU nodes are two pools that each
 person competes for apart: what somebody had of one then takes nothing from their
-fairshare on the other. Where every node has GPUs, one account does. `time_qos` gives a
-job in a CPU partition that names no QoS the first tier whose `max` holds its `--time`
-(and moves it when an update changes the time), and `gpu_partition_qos` gives one in a
-GPU partition its QoS. `gpu_partition_cpu_qos` gives CPU-only jobs there one of their own,
+fairshare on the other. Where every node has GPUs, one account does. `gpu_partition_qos`
+gives a job in a GPU partition that names no QoS its own; one in a CPU partition gets its
+account's default. `gpu_partition_cpu_qos` gives CPU-only jobs there one of their own,
 with `flags: [NoReserve]` in the accounting file: Slurm plans by whole nodes, so a CPU job
 that waits for cores holds back a GPU job beside free GPUs, and a GPU job that waits holds
 back a CPU job beside free cores ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).

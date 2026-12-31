@@ -22,8 +22,8 @@ do
     local site = script:read("*a"):match("%-%- %[1%] Site configuration.-(local .-)\n%-%- Derived once at load")
     script:close()
     if site ~= nil then
-        local routes, cores, tiers, counts, told = assert(load(site ..
-            "\nreturn GPU_TYPE_TO_PARTITION, PARTITION_CORES, TIME_QOS, GPUS_PER_NODE_BY_QOS, QOS_TOLD"))()
+        local routes, cores, counts, told = assert(load(site ..
+            "\nreturn GPU_TYPE_TO_PARTITION, PARTITION_CORES, GPUS_PER_NODE_BY_QOS, QOS_TOLD"))()
         local seen = {}
         local function add(list, name)
             if name ~= nil and not seen[name] then seen[name], list[#list + 1] = true, name end
@@ -33,7 +33,6 @@ do
             for _, part in ipairs(parts) do add(partitions, part) end
         end
         for part in pairs(cores) do add(partitions, part) end
-        for _, tier in ipairs(tiers) do add(qoses, tier[1]) end
         for qos in pairs(counts) do add(qoses, qos) end
         for _, qos in ipairs(told) do add(qoses, qos) end
     end

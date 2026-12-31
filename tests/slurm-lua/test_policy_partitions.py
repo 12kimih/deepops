@@ -244,19 +244,6 @@ class PolicyPartitions(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertRegex(out, r"which these partitions do not:\s+h100-long")
 
-    def test_time_tiers_end_open(self):
-        good = [{"qos": "short", "max": "1-00:00:00"}, {"qos": "long"}]
-        code, out = check(time_qos=good)
-        self.assertEqual(code, 0, out)
-        for bad in (
-            [{"qos": "short", "max": "1-00:00:00"}],
-            [{"qos": "short"}, {"qos": "long"}],
-            [{"max": "1"}, {"qos": "long"}],
-        ):
-            code, out = check(time_qos=bad)
-            self.assertNotEqual(code, 0, out)
-            self.assertIn("time_qos", out)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,6 @@
         _default: "{{ _policy.default_gpu_type }}"
         _undeclared: "{{ (_policy.qos_licenses.values() | list + ([_policy.cpu_job_license] | select | list)
                           + (_slurm_counted_gpus.values() | map('dict2items') | flatten | map(attribute='value') | list)) | reject('in', _slurm_conf_licenses) | unique | list }}"
-        _tiers: "{{ _policy.time_qos }}"
         # A QoS that plans nothing ahead starts where cores are free now, whatever was planned
         # on them: only where the GPUs' cores are kept apart is that nobody's loss.
         _side: "{{ _policy.gpu_partition_cpu_qos }}"
@@ -76,11 +75,6 @@
           {%- endif -%}
           {%- endfor -%}
           {{ out }}
-        _bad_tiers: >-
-          {{ _tiers | length > 0 and (
-               (_tiers | rejectattr('qos', 'defined') | list | length > 0)
-               or (_tiers[:-1] | rejectattr('max', 'defined') | list | length > 0)
-               or (_tiers[-1].max is defined)) }}
       ansible.builtin.assert:
         that:
           - _unknown | length == 0
@@ -90,7 +84,6 @@
           - _mixed | length == 0
           - _bad_ends | length == 0
           - _undeclared | length == 0
-          - not _bad_tiers
           - _bad_renames | length == 0
           - _side_open | length == 0
           - not _side_reserves
@@ -103,7 +96,6 @@
           {{- ('the nodes of a GPU partition have different threads per core, so no DefCpuPerGPU, which Slurm counts in CPUs, is right on them all; give each kind its own partition: ' ~ _mixed | join(', ') ~ '. ') if _mixed else '' }}
           {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
           {{- ('qos_licenses or cpu_job_license names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
-          {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none. ' if _bad_tiers else '' }}
           {{- ('renamed_qos gives these a QoS or an account the accounting file does not declare: ' ~ _bad_renames | join(', ') ~ '. ') if _bad_renames else '' }}
           {{- ('gpu_partition_cpu_qos is for nodes that keep their GPUs a share of the cores (RestrictedCoresPerGPU, or the <partition>.cpu the role adds), which these partitions do not: ' ~ _side_open | join(', ') ~ '. ') if _side_open else '' }}
           {{- ('gpu_partition_cpu_qos names QoS ' ~ _side ~ ', which the accounting file must declare with flags: [NoReserve].') if _side_reserves else '' }}

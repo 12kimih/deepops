@@ -49,14 +49,12 @@ Generators:
   qos:table       the QoS people's jobs run on (site.json qos) as a table: each one's
                   partitions, priority tier, the QoS it preempts, time limit (a line for each group
                   of partitions where they differ in it), the CPUs a
-                  person may hold, how a job gets it (by its time limit, as the GPU
-                  partitions' default, else named with --qos) and the jobs a person may
+                  person may hold, how a job gets it (as the GPU partitions' default,
+                  else named with --qos) and the jobs a person may
                   run at once where a license caps it
   qos:kinds       what a job gets on each QoS (site.json tiers), a table for the jobs without
                   GPUs and one for those with them, or one for both where they are alike:
                   its longest time, the limits, who preempts whom; no partition is named
-  qos:by-time     the QoS a CPU job gets by its --time, inline (하루 이하는 `high`, 하루
-                  초과는 `low`): the steps of qos:table's by_time
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
                   queued jobs, the submit holds), each a section with what to do
   date:NAME       one announced date (the site's schedule); in notices only (docs/news/)
@@ -347,22 +345,9 @@ def partitions_hardware(data):
     return "\n".join(lines) + "\n"
 
 
-def _qos_how(q, longest):
-    """How a job gets QoS Q: by its time limit (LONGEST: the longest one the other steps
-    take, in seconds), as the GPU partitions' default, or named with --qos (by the people
-    it is granted to alone); both ways where GPU jobs run on a QoS of the CPU jobs' too."""
-    step = q["by_time"]
-    if step and step["max_seconds"] is None:
-        said = f"`--time`이 {_span(longest)}보다 긴 CPU 잡" if longest else "CPU 잡"
-    elif step:
-        said = f"`--time`이 {_span(step['max_seconds'])} 이하인 CPU 잡" + (
-            " (`--time`을 지정하지 않은 잡 포함)" if step["first"] else ""
-        )
-    if step:
-        if q["shared"]:
-            named = f"`--qos={q['name']}` 옵션을 지정한 GPU 잡"
-            said += ", " + (_qos_how({**q, "by_time": None}, longest) if q["gpu_default"] else named)
-        return said
+def _qos_how(q):
+    """How a job gets QoS Q: as the GPU partitions' default, or named with --qos (by the
+    people it is granted to alone)."""
     if q["gpu_default"]:
         return "GPU 파티션에서 `--qos`를 지정하지 않은 잡"
     job = {("cpu",): "CPU 잡", ("gpu",): "GPU 잡"}.get(tuple(q.get("kinds") or ()), "잡")
@@ -394,7 +379,6 @@ def qos_table(data):
         )
     cpus = any(r["max_cpus_per_person"] is not None for r in rows)
     once = any(r["running_per_person"] for r in rows)
-    longest = max((r["by_time"]["max_seconds"] or 0 for r in rows if r["by_time"]), default=0)
     heads = ["QoS", "파티션", "단계", "선점하는 QoS", "최대 실행 시간"] + ["사용자당 CPU"] * cpus
     heads += ["사용자당 동시 실행 잡"] * once + ["대상 잡"]
     lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
@@ -423,7 +407,7 @@ def qos_table(data):
                 )
                 + (" (GPU 잡만 집계)" if n and r["shared"] else "")
             )
-        cells.append(_qos_how(r, longest))
+        cells.append(_qos_how(r))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -473,30 +457,6 @@ def qos_kinds(data):
         f"**{KINDS[kind]}**\n\n{_tiers(rows, KINDS[kind], held and kind == 'gpu')}"
         for kind, rows in tiers.items()
     )
-
-
-def qos_by_time(data):
-    """The qos:by-time block: each QoS a CPU job gets by its time limit, shortest first,
-    the open last step as past the longest one. Refused where no QoS goes by time."""
-    steps = sorted((q for q in data.get("qos") or [] if q["by_time"]),
-                   key=lambda q: (q["by_time"]["max_seconds"] is None, q["by_time"]["max_seconds"] or 0))  # fmt: skip
-    if not steps:
-        raise ValueError("qos: no QoS goes by a job's time limit (the submit policy's time_qos)")
-    said, longest = [], 0
-    for q in steps:
-        top = q["by_time"]["max_seconds"]
-        if top is None:
-            said.append(f"{_span(longest)} 초과는 `{q['name']}`" if longest else f"`{q['name']}`")
-        else:
-            said.append(f"{_span(top)} 이하는 `{q['name']}`")
-            longest = top
-    return ", ".join(said)
-
-
-def qos_spans(data):
-    """The time limits by which a CPU job gets its QoS, as qos:by-time says them."""
-    return {_span(q["by_time"]["max_seconds"]) for q in data.get("qos") or []
-            if q["by_time"] and q["by_time"]["max_seconds"]}  # fmt: skip
 
 
 def command(data, name):
@@ -1670,8 +1630,6 @@ def body(data, name):
         return qos_table(data)
     if name == "qos:kinds":
         return qos_kinds(data)
-    if name == "qos:by-time":
-        return qos_by_time(data) + "\n"
     if kind == "name":
         value = (data.get("names") or {}).get(arg)
         if not value:
