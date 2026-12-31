@@ -32,9 +32,6 @@ pub const RULES_OPTIONAL: &[(&str, Kind)] = &[
     ("ends_dir", Kind::Text),
 ];
 
-/// Keys an older rules file may still have.
-pub const RULES_RETIRED: &[&str] = &["submit_policy", "qos_renamed"];
-
 /// The rules file of a host.
 pub const RULES_PATH: &str = "/etc/cluster-tools/usage.json";
 

@@ -113,6 +113,6 @@
               {% endif %}
           environment:
             NAME: "{{ package_repos_r.name }}"
-            LEFT_OUT: "{{ (['/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources'] + package_repos_r.legacy_files | default([])) | join(' ') }}"
+            LEFT_OUT: "{{ (['/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources'] + package_repos_r.superseded_files | default([])) | join(' ') }}"
           changed_when: true
           check_mode: false  # writes in the throwaway directory alone

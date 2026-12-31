@@ -7,8 +7,7 @@ it installs them in below the home.
 The one table for every rule that spares them or judges them apart: the I/O rule
 (cluster_tools.login_procs) ends what a person runs that holds a disk, never the server their
 windows stand on; the leftovers' rule (cluster_tools.login_leftovers) gives a server and what
-came with it a time of their own. Until 2026-12-26 each had a list, and the I/O rule's knew VS
-Code's two alone: it ended the server of a Cursor, a Windsurf or a JetBrains IDE.
+came with it a time of their own.
 
 A program is known by the path its exe link gives, which it cannot change, and never by its
 name. What the server starts (a terminal's shell, a search, a compiler) is its own program:

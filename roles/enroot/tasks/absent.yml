@@ -17,8 +17,7 @@
     quiet: true
 
 # The hook, environment and mount files this role configured go (roles/recorded_files),
-# the RHEL kernel arguments of earlier releases come off (kernel_args.yml), then the
-# packages and the files of the record. The running sysctl values stay until a reboot.
+# then the packages and the files of the record. The running sysctl values stay until a reboot.
 - name: Remove the enroot files this role configured
   ansible.builtin.include_role:
     name: recorded_files
@@ -29,9 +28,6 @@
   loop: [environ.d, hooks.d, mounts.d]
   loop_control:
     loop_var: enroot_conf_dir
-
-- name: Take the enroot kernel arguments off
-  ansible.builtin.include_tasks: kernel_args.yml
 
 - name: Remove what this component installed
   ansible.builtin.include_role:

@@ -104,12 +104,6 @@
       # an older release that its keyring package pins above every other source (600):
       # apt then finds no mft new enough for DOCA-OFED and refuses the whole profile.
       pin: {pin: "release l=DOCA-HOST", priority: 700, packages: "mft mft-autocomplete mft-oem"}
-      # The Mellanox key and entries that signed DOCA before 3.2.2.
-      legacy_files:
-        - /usr/share/keyrings/mellanox-doca.asc
-        - /etc/apt/sources.list.d/mellanox-doca.list
-        - /etc/yum.repos.d/mellanox-doca.repo
-        - /usr/share/keyrings/nvidia-doca.gpg
 
 # --- The profile, then the firmware updater if asked for ---
 # "To upgrade from DOCA 2.6.0 or later": the newer repository, then the profile again

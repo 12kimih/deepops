@@ -52,17 +52,6 @@
   vars:
     container_image: "{{ nginx_docker_cache_image }}"
 
-# It ran outside systemd under its own name, with Docker's restart policy: that
-# container holds the proxy port the unit's needs, so it goes first (its cache and CA
-# are binds and stay).
-- name: Retire the proxy container run outside systemd
-  ansible.builtin.include_role:
-    name: container_service
-    tasks_from: removed
-  vars:
-    container_service_removed: "{{ nginx_docker_cache_name }}"
-  when: not docker_preview_installs | default(false)  # roles/docker
-
 # Its port alone is published, as its README has it: on the host's network the image also
 # listens on 80 and 443 on every address, and the web gateway beside it never got its own
 # (2026-12-28). On the cluster's address where there is one.

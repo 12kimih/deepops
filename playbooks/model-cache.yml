@@ -98,12 +98,3 @@
       loop:
         - "{{ model_cache_path }}"
         - "{{ model_cache_hub }}"
-
-    # Users find the cache through SHARED_HF_HUB_CACHE (user_environment); the writer's
-    # old opt-in file is gone.
-    - name: Remove the old opt-in cache environment
-      become: true
-      become_user: "{{ model_cache_owner }}"
-      ansible.builtin.file:
-        path: "{{ model_cache_path }}/environment.sh"
-        state: absent

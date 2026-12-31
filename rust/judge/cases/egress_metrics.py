@@ -156,7 +156,7 @@ def cases():
     for args in ((), ("a",), ("--x", "b"), ("a", "b", "c"), ("-h",), ("/etc/none", "/run/x"), ("/etc/egress.json", "/run/none/x"), ("/etc/egress.json", "/tmp/x")):
         out.add(f"called with {' '.join(args) or 'nothing'}", config(Host()), args)
     for name, change in {
-        "no table": {"table": None}, "a number": {"table": 1}, "an unknown key": {"zz": 1}, "retired keys": {"ssh_rate": 5, "ssh_burst": None, "exempt_uids": []},
+        "no table": {"table": None}, "a number": {"table": 1}, "an unknown key": {"zz": 1},
         "a rate": {"connection_rate": "20/minute", "connection_burst": 30}, "a rate alone": {"connection_rate": "20/minute"}, "a burst alone": {"connection_burst": 30},
         "an empty rate": {"connection_rate": "", "connection_burst": 3}, "a wrong rate": {"connection_rate": "often"}, "a rate with more": {"connection_rate": "20/minute "},
         "a mode": {"tunnel_mode": "off"}, "a wrong mode": {"tunnel_mode": "no"}, "no programs": {"tunnel_programs": []}, "one uid": {"user_uids": ["2001"]}, "no networks": {"cluster_networks": []},

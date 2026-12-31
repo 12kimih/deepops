@@ -455,7 +455,7 @@ LISTED = {
 WRONG = {
     "no root": {"root": None}, "root is relative": {"root": "x"}, "a kind that is a path": {"kinds": ["a/b"]}, "a kind in capitals": {"kinds": ["Data"]}, "budget of 0": {"budget": 0}, "budget in quotes": {"budget": "5"}, "budget with a fraction": {"budget": 5.5}, "warn of 0": {"warn_fraction": 0}, "warn past 1": {"warn_fraction": 1.01}, "warn is true": {"warn_fraction": True},
     "a mode nobody knows": {"cleanup": "on"}, "a mode as a flag": {"cleanup": True}, "watch without hosts": {"watch": {"prometheus": "x"}}, "watch without an address": {"watch": {"prometheus": "", "hosts": ["a"]}}, "watch of an empty host": {"watch": {"prometheus": "x", "hosts": [""]}}, "watch with more": {"watch": {"prometheus": "x", "hosts": [], "y": 1}}, "an empty watch": {"watch": {}},
-    "retired keys": {"owners": ["a"], "bot_service": 5}, "an unknown key": {"zz": 1}, "stale in quotes": {"stale_days": "5"},
+    "an unknown key": {"zz": 1}, "stale in quotes": {"stale_days": "5"},
 }  # fmt: skip
 DRIVEN = {
     "public_address_each": [

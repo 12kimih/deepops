@@ -55,8 +55,7 @@ PLAY = """
 """
 
 # The roster's own roles (they define it or make the accounts, tagged by themselves) and
-# the shared defaults that only name a derived setting; home_leftovers is run on request
-# (a preview first) and reads the roster as it is then.
+# the shared defaults that only name a derived setting.
 OWNERS = {
     "people",
     "people_defaults",
@@ -64,7 +63,6 @@ OWNERS = {
     "directory_defaults",
     "slack_defaults",
     "node_access_defaults",
-    "home_leftovers",
 }
 
 

@@ -141,7 +141,7 @@
 - name: Build the easyconfigs
   ansible.builtin.include_tasks: packages.yml
 
-# An earlier version's venv and modulefile go once they are no longer in the items.
+# A replaced version's venv and modulefile go once they are no longer in the items.
 - name: Record EasyBuild as present
   ansible.builtin.include_role:
     name: component_record

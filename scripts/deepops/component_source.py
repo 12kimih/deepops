@@ -144,9 +144,6 @@ STATE_ASKED = re.compile(
 # Each platform's roles not yet ported there (roles/platforms): a role's play reads only
 # whether its own roles are among them (platform_refusal, components_desired).
 PLATFORMS = "deepops_platforms"
-# The settings deepops no longer reads, which the same check refuses: it stops a deploy and
-# changes no host, so one more of them puts no component behind.
-RETIRED = "retired_settings"
 # The people of a site (roles/people_defaults), and a read of only those holding a role
 # (plugins/filter/people.py). What reads no other way depends on the holders alone: a new
 # person who administers nothing is no change to sshd or sudo.
@@ -836,7 +833,7 @@ class Closure:
             if name in taken:
                 continue
             rel, value = entries[name]
-            if name in (RETIRED, STATES):  # STATES: by their value on the host (Sources.digest)
+            if name == STATES:  # by their value on the host (Sources.digest)
                 continue
             if name == REGISTRY and isinstance(value, dict):
                 value = {k: v for k, v in value.items() if k in quoted}

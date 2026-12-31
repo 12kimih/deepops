@@ -7,14 +7,6 @@ cluster_tools_builtin: [sq, qos, usage]
 # Of them, those that read Slurm: published on a Slurm cluster's hosts alone
 # (cluster_tools_commands_here).
 cluster_tools_builtin_slurm: [sq, qos]
-# The commands deepops shipped and retired since, each with what took its place: removed wherever they were published (with their completion). The one
-# place that names them: scripts/deepops/retired_names.py holds deepops to it (and the
-# user docs and the site config through site.json commands_retired), and every refusal
-# names the replacement from here.
-cluster_tools_retired_builtin:
-  gpu-usage: usage gpu
-  disk-usage: usage storage
-  scratch-space: usage storage
 # The ones this site publishes, by name, of cluster_tools_builtin. Empty publishes none and
 # removes what was published. By default all of them (the same commands
 # on every cluster).

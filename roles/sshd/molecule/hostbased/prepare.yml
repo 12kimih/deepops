@@ -1,5 +1,5 @@
 ---
-# A user with no key of their own, and the login script that used to make one.
+# A user with no key of their own.
 - name: Prepare
   hosts: all
   become: true
@@ -25,22 +25,3 @@
           # left by an older setup
           {{ ansible_facts.default_ipv4.address }}
           {{ ansible_facts.hostname }}
-
-    - name: Leave the login script that made every user a key
-      ansible.builtin.copy:
-        dest: /etc/profile.d/ssh-key.sh
-        mode: "0644"
-        content: |
-          #!/bin/sh
-          [ -f $HOME/.ssh/id_rsa ] && return 0
-          ssh-keygen -t rsa -f $HOME/.ssh/id_rsa -v -N ""
-          cat $HOME/.ssh/id_rsa.pub >> $HOME/.ssh/authorized_keys
-
-    - name: Leave Warewulf's login script that made every user a cluster key, and its backup
-      ansible.builtin.copy:
-        dest: "/etc/profile.d/{{ item }}"
-        mode: "0644"
-        content: |
-          #!/bin/sh
-          ssh-keygen -t ed25519 -f $HOME/.ssh/cluster -N '' -C "Warewulf Cluster key" > /dev/null 2>&1
-      loop: [ssh_setup.sh, ssh_setup.sh.wwbackup]

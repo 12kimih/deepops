@@ -29,22 +29,6 @@
     mode: "0644"
   register: slurm_logind_dropin
 
-# Earlier versions set it in the package's file: back to the line the package ships. Rocky
-# Linux 10 has the file under /usr/lib/systemd alone, which no version edited.
-- name: Look for logind.conf in /etc
-  ansible.builtin.stat:
-    path: /etc/systemd/logind.conf
-    get_checksum: false
-  register: slurm_logind_conf
-
-- name: Give logind.conf back its shipped RemoveIPC line
-  ansible.builtin.lineinfile:
-    path: /etc/systemd/logind.conf
-    regexp: "^RemoveIPC=no$"
-    line: "#RemoveIPC=yes"
-    backrefs: true  # no such line: the file is left as it is
-  when: slurm_logind_conf.stat.exists
-
 # The sessions stay (logind keeps them in /run/systemd).
 - name: Run logind on the setting
   systemd_unit:

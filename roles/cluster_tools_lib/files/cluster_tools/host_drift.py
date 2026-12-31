@@ -104,7 +104,6 @@ CONFIG_OPTIONAL = {
     "dnf_tools": list,
     "package_mark": str,
 }
-CONFIG_RETIRED = {"known": "2026-12-04"}
 NEW_HOURS = 24
 HAND = (
     "unowned_config",
@@ -125,7 +124,7 @@ DEBCONF_TIMEOUT = 60
 def load_config(path):
     """The config roles/host_drift writes (cluster_tools.config), each allow entry with
     a pattern and a reason."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if "history_days" not in cfg:
         if "apt_days" not in cfg:
             raise config.ConfigError(f"{path}: history_days is missing or not an int")

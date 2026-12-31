@@ -39,18 +39,3 @@
     insertbefore: BOF
     block: "{{ login_shells_startup[item].hook }}"
   loop: "{{ _login_shells_hooked }}"
-
-- name: Look for the blocks of the shells no longer supported
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-  loop: "{{ login_shells_retired_blocks }}"
-  register: login_shells_retired
-
-- name: Remove the blocks of the shells no longer supported
-  ansible.builtin.blockinfile:
-    path: "{{ item.item.path }}"
-    marker: "{{ item.item.marker }}"
-    state: absent
-  loop: "{{ login_shells_retired.results | selectattr('stat.exists') | list }}"
-  loop_control:
-    label: "{{ item.item.path }}"

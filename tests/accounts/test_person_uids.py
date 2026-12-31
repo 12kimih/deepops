@@ -58,7 +58,6 @@ class OneRange(unittest.TestCase):
 # Readers of the range that need not name the service accounts, with why.
 RANGE_ONLY = {
     "people_defaults": "defines the range",
-    "retired_settings": "names the retired settings the range replaced",
     "host_evidence": "its program reads the service accounts from the site facts (cluster_tools.accounts)",
 }
 RENDERED = ("defaults", "vars", "tasks", "handlers", "templates")

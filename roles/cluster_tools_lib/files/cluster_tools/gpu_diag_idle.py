@@ -85,7 +85,6 @@ CONFIG_KEYS = {
 }
 # hostengine: the host engine dcgmi asks (its --host: unix://<socket> where roles/nvidia_dcgm
 # puts it), "" for dcgmi's default.
-CONFIG_RETIRED = {"budget_seconds": "2026-12-26"}  # a look diagnoses one node at most
 # What is recorded of a node's last try. pass, fail and flaky are a diagnosis (they count
 # for the period); error is not.
 RESULTS = ("pass", "fail", "flaky", "error")
@@ -126,7 +125,7 @@ def check_config(cfg):
 
 
 def load_config(path):
-    return check_config(config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED))
+    return check_config(config.require(path, CONFIG_KEYS))
 
 
 def timeout_of(cfg):

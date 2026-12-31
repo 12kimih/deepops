@@ -7,8 +7,7 @@
     component_record_action: begin
     component_record_items: "{{ pyxis_items }}"
 
-# Link the hooks so they follow enroot package upgrades. force replaces the plain
-# copies earlier versions of this role installed.
+# Linked, so the hooks follow enroot package upgrades.
 - name: Install slurm-pmi hook
   ansible.builtin.file:
     path: /etc/enroot/hooks.d/50-slurm-pmi.sh

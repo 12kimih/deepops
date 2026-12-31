@@ -269,17 +269,6 @@
   failed_when: false
   check_mode: false
 
-# Enabled into the target since 2026-12-21; before, at boot and with every timer.
-- name: Take the bot's units out of the boot and timers targets
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: >-
-    {{ ['/etc/systemd/system/multi-user.target.wants/' ~ _cluster_bot_unit,
-        '/etc/systemd/system/timers.target.wants/' ~ _cluster_bot_scopes_unit ~ '.timer']
-       + _cluster_bot_rounds | map(attribute='name') | map('regex_replace', '^', '/etc/systemd/system/timers.target.wants/cluster-bot-')
-         | map('regex_replace', '$', '.timer') | list }}
-
 # Without both tokens there is nothing to connect with: installed, not running. Without
 # people's side it is not there at all: an earlier deploy's goes with the record, below.
 - name: Run the cluster bot where the one-host services run, or keep it stopped without both tokens

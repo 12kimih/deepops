@@ -7,7 +7,7 @@ use ct_text::json::Map;
 
 use crate::config::{self, Error, Keys};
 pub use crate::tables::{BARRED, GROUPS, MUST_STOP, RULE, RULE_STATES, RULES};
-use crate::tables::{RULES_KEYS, RULES_OPTIONAL, RULES_PATH, RULES_RETIRED};
+use crate::tables::{RULES_KEYS, RULES_OPTIONAL, RULES_PATH};
 
 /// The variable that names another rules file.
 const PATH_ENV: &str = "CLUSTER_TOOLS_USAGE_CONFIG";
@@ -48,7 +48,7 @@ pub fn load(path: &str) -> Result<Map, Error> {
         Keys {
             needed: RULES_KEYS,
             optional: RULES_OPTIONAL,
-            retired: RULES_RETIRED,
+            retired: &[],
         },
     )
 }

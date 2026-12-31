@@ -47,11 +47,7 @@ import os, sys
 from pathlib import Path
 state = Path(os.environ["STATE"]); a = sys.argv[1:]
 pool = state / "pool"
-if a[:2] == ["get", "crd"] and (state / "legacy").exists():
-    print("customresourcedefinition.apiextensions.k8s.io/" + a[2])
-elif a[:2] == ["get", "addresspools.metallb.io"]:
-    print("addresspool.metallb.io/old")
-elif a[:2] == ["get", "ipaddresspools.metallb.io"] and pool.exists():
+if a[:2] == ["get", "ipaddresspools.metallb.io"] and pool.exists():
     print("ipaddresspool.metallb.io/default")
 elif a[:2] == ["get", "deployment,daemonset,statefulset"]:
     print("daemonset.apps/one")
@@ -178,13 +174,6 @@ class LoadBalancer(Scripts):
                 done, changes = self.run_script("deploy_loadbalancer.sh", KUBE_PROXY=proxy)
                 self.assertEqual(changes, changed)
                 self.assertEqual("kube_proxy_strict_arp" in done.stderr, strict == "false")
-
-    def test_pools_of_the_kind_the_new_release_drops_stop_it(self):
-        self.releases(metallb={"namespace": "deepops-loadbalancer", "chart": "metallb-0.13.9", "config": {}})
-        (self.state / "legacy").touch()
-        done, changes = self.run_script("deploy_loadbalancer.sh")
-        self.assertEqual((done.returncode, changes), (1, []))
-        self.assertIn("AddressPool", done.stderr)
 
 
 if __name__ == "__main__":

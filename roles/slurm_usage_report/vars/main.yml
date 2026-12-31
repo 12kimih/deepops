@@ -2,7 +2,7 @@
 # Its names, one for each kind (docs/deepops/naming.md): the command, its configuration,
 # and the units' and the state directory's name.
 _slurm_usage_report_name: slurm-usage-report
-_slurm_usage_report_command: "/usr/local/libexec/{{ _slurm_usage_report_name }}"
+_slurm_usage_report_command: /usr/local/libexec/slurm-usage-report
 _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_report_name }}.json"
 # The runs: the hourly report, the weekly and monthly summaries, the daily disk usage report,
 # what calls people of those in the morning, the I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the

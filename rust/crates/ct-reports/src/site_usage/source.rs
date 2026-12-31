@@ -72,8 +72,6 @@ fn source(at: usize, given: &Json) -> Result<Source, String> {
     };
     let place = format!("sources[{at}] ({name})");
     let fits = |key: &str, value: &Json| match key {
-        // Every mount is shown now: accepted while configs written before may have it.
-        "mounts" => true,
         "name" | "url" | "token" | "match" => matches!(value, Json::Str(_)),
         "qos" => matches!(value, Json::Map(_)),
         _ => false,

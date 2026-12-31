@@ -48,13 +48,11 @@ upstreams:
       - id: uninstall
         text: 'Uninstall: "conda init --reverse" for the rc files conda init changed, then "rm -rf \"${CONDA_BASE_ENVIRONMENT}\"" for the base environment''s folder, then the global configuration files left behind.'
         source: https://github.com/conda-forge/miniforge/blob/26.11.0-0/README.md
-        code: ["roles/miniforge/tasks/replaces.yml#Take conda's init block naming a replaced install out of the skeleton", "roles/miniforge/tasks/replaces.yml#Remove the conda installs Miniforge replaces"]
+        code: [roles/miniforge/tasks/absent.yml]
         verdict: deviates
         reason: >-
-          A replaced install's init block goes from the account skeleton only, not from
-          users' own rc files (theirs; a block naming a removed tree finds no conda and
-          changes nothing); conda init --reverse of the removed install cannot run once it
-          is gone, so the block is taken out by conda's own markers.
+          The base environment's folder goes. An rc file conda init changed is its person's: a
+          block naming a removed tree finds no conda and changes nothing.
     assumptions:
       - id: only-channel
         kind: other
@@ -66,8 +64,3 @@ upstreams:
         text: A conda install cannot be moved after it is made (its prefix is written into its scripts' first lines), so each release installs at its own path, and one that stopped is removed and installed again.
         source: "observed: the #! line of bin/conda in a conda 26.5 install names its prefix (bin/python), 2026-12-15"
         code: ["roles/miniforge/tasks/present.yml#Remove what an earlier attempt left"]
-      - id: replaces
-        kind: other
-        text: What a site names in miniforge_replaces is its own earlier conda, removed once Miniforge works; a path a package owns stops the run.
-        source: "observed: Anaconda 2024.06 and a conda 26.5 tree installed by hand under a shared tree, 2026-12-15"
-        code: [roles/miniforge/defaults/main.yml#miniforge_replaces]

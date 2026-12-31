@@ -39,8 +39,7 @@ const KEYS: Keys<'_> = Keys {
         ("dnf_tools", Holds::List),
         ("package_mark", Holds::Text),
     ],
-    // What deepops' own roles changed in place, before each role recorded it.
-    retired: &["known"],
+    retired: &[],
 };
 
 /// What the site accepts as it is.

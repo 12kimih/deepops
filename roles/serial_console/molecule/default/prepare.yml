@@ -3,8 +3,7 @@
   hosts: all
   become: true
   tasks:
-    # With the block earlier versions appended, which the role takes out again, and the
-    # arguments an installer run over a serial line leaves.
+    # With the arguments an installer run over a serial line leaves.
     - name: Provide a grub defaults file to edit
       ansible.builtin.copy:
         dest: /etc/default/grub
@@ -13,9 +12,6 @@
           GRUB_TIMEOUT=0
           GRUB_CMDLINE_LINUX="ro"
           GRUB_CMDLINE_LINUX_DEFAULT="console=ttyS1,115200n8 quiet console=tty0"
-          # BEGIN ANSIBLE MANAGED -- serial console
-          GRUB_TERMINAL="console serial"
-          # END ANSIBLE MANAGED -- serial console
         mode: "0644"
 
     # The RHEL family's kernels are BLS entries grubby edits; the container has no

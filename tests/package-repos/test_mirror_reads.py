@@ -14,9 +14,9 @@ from repo_scan import ansible_files, module, tasks  # noqa: E402
 
 FACTS = {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "9", "architecture": "x86_64"}  # fmt: skip
 CHECK = load("roles/package_repos/tasks/mirror_reads.yml")[0]
-# Repositories the RHEL family's hosts never read from a mirror: this cluster's own packages,
-# Ubuntu's alone, and those only removed.
-NEVER = {"deepops-slurm", "graphics-drivers-ppa", "maas", "apptainer"}
+# Repositories the RHEL family's hosts never read from a mirror: this cluster's own packages
+# and Ubuntu's alone.
+NEVER = {"deepops-slurm", "maas", "apptainer"}
 
 
 def refused(*reads, **more):

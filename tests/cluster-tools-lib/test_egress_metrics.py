@@ -442,9 +442,6 @@ class EgressMetricsTests(unittest.TestCase):
                 em.load_config(str(path))
             path.write_text(json.dumps(cfg))
             self.assertEqual(em.connection_limit(em.load_config(str(path))), (20, "minute", 30))
-            path.write_text(json.dumps({**CFG, "ssh_rate": "20/minute", "ssh_burst": 30}))
-            self.assertIsNone(em.connection_limit(em.load_config(str(path))),
-                              "the names before 2026-12-14: accepted until the role writes them again, not read")  # fmt: skip
 
     def test_reject_counters(self):
         values = self.metrics(TABLE)

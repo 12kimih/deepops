@@ -20,7 +20,6 @@ import unrecorded  # noqa: E402
 
 CHECK = "Check a removal can get the notice it waits for"
 DEFAULTS = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
-RETIRED = yaml.safe_load((ROOT / "roles/retired_settings/vars/main.yml").read_text())["retired_settings"]
 
 
 def task(role):
@@ -54,9 +53,8 @@ NOBODY = {"cluster_person_notices": False, "cluster_notify_medium": "none", "sla
 
 
 class Switch(unittest.TestCase):
-    def test_one_switch_true_by_default_and_the_old_name_retired(self):
+    def test_one_switch_true_by_default(self):
         self.assertIs(DEFAULTS["cluster_removal_requires_notice"], True)
-        self.assertIn("cluster_removal_requires_notice", RETIRED["scratch_space_purge_requires_notice"])
         for role in ("scratch_space", "cluster_bot"):
             text = (ROOT / "roles" / role / "vars/main.yml").read_text()
             self.assertIn("cluster_removal_requires_notice | bool", text, role)

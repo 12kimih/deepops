@@ -128,11 +128,6 @@
   ansible.builtin.include_role:
     name: stale_files
 
-- name: Remove the components deepops has no role for any more
-  ansible.builtin.include_role:
-    name: stale_files
-    tasks_from: components
-
 - name: Record what this role writes
   ansible.builtin.include_role:
     name: component_record

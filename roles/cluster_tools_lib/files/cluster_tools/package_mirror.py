@@ -50,7 +50,6 @@ CONFIG_KEYS = {
     "kept": str,
 }
 CONFIG_OPTIONAL = {"arches": list}
-CONFIG_RETIRED = {}
 # Matched whole (fullmatch): $ would take a name or a date with a line end after it.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -63,7 +62,7 @@ FETCH_TIMEOUT = 6 * 3600
 def load_config(path):
     """The config roles/package_mirror writes (cluster_tools.config), each repository
     with a name, a base URL and the key its packages are signed with."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if not cfg["root"].startswith("/") or cfg["root"].rstrip("/") in ("", "/"):
         raise config.ConfigError(f"{path}: root must be an absolute directory, not {cfg['root']!r}")
     names = set()

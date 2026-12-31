@@ -35,7 +35,7 @@ RECORDED = [
     ("roles/slurm/vars/main.yml", "file:/etc/logrotate.d/slurm"),
     ("roles/slurm/vars/main.yml", "file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf"),
     ("roles/slurm/vars/main.yml", "file:' ~ _slurm_logind_dropin"),
-    ("roles/nfs_common/vars/main.yml", "edit:/etc/idmapd.conf"),
+    ("roles/nfs_common/vars/main.yml", "'file:' ~ nfs_common_idmapd_dropin"),
     ("roles/lmod/vars/main.yml", "lmod_init_links | map('regex_replace', '^', 'file:')"),
     ("roles/login_shells/vars/main.yml", "map('regex_replace', '^', 'edit:')"),
     ("roles/cluster_sudoers/vars/main.yml", "'file:/etc/sudoers.d/' ~ cluster_sudoers_file"),

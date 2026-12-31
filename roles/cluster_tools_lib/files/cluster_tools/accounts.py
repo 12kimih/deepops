@@ -6,8 +6,8 @@ read by the range alone, a service was a person. 2026-12-15: the reserved-ports 
 dropped what slurmctld sent, and no client reached the controller. Their numbers are
 in the site facts (cluster_tools.site, service_uids: roles/cluster_tools_lib publishes
 roles/system_accounts' system_account_uids where these tools run). Facts that are missing
-or damaged are no answer, never "no services": until 2026-12-26 a broken file made every
-service a person to the rules that end, stop and remove. service_uids() refuses then, and
+or damaged are no answer, never "no services": every service would be a person to the
+rules that end, stop and remove. service_uids() refuses then, and
 a program with more to do than that takes nobody for a person meanwhile (EVERYONE).
 
 A directory's people are in no list: SSSD answers for a name or a number asked, and

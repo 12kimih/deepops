@@ -48,7 +48,7 @@ impl Config {
             Keys {
                 needed: &KEYS,
                 optional: &OPTIONAL,
-                retired: &["scontrol"],
+                retired: &[],
             },
         )?);
         let nodes = config.get("nodes").items();

@@ -3,7 +3,7 @@
 Ansible gives some result keys a meaning of its own: `skipped` and `unreachable` say
 what happened to the task, `results` holds a loop's, `invocation` the arguments, and
 `item` the loop's value. A module that returned the people it passed over as
-`skipped` (roles/home_leftovers) had that key taken from its registered result, so the
+`skipped` had that key taken from its registered result, so the
 task reading it failed, and a non-empty one would have made `is skipped` true.
 Ansible's own `warnings` (plugins/action/warn.py), `changed`, `failed`, `msg`, `rc`,
 `diff` and `ansible_facts` are used as Ansible means them and stay allowed.

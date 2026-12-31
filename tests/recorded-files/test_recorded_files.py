@@ -31,8 +31,8 @@ class RecordedFiles(unittest.TestCase):
     def there(self):
         return sorted(str(p.relative_to(self.dir)) for d in (self.bin, self.doc) for p in d.iterdir())
 
-    def publish(self, names, retired=(), check=False, dirs=None):
-        args = {"record": str(self.record), "names": list(names), "retired": list(retired),
+    def publish(self, names, check=False, dirs=None):
+        args = {"record": str(self.record), "names": list(names),
                 "dirs": dirs or [str(self.bin), str(self.doc)]}  # fmt: skip
         argv = ["ansible", "localhost", "-M", "roles/recorded_files/library", "-m", "recorded_files",
                 "-a", json.dumps(args)] + (["--check", "--diff"] if check else [])  # fmt: skip
@@ -44,22 +44,22 @@ class RecordedFiles(unittest.TestCase):
         )
         return json.loads(done.stdout)["plays"][0]["tasks"][0]["hosts"]["localhost"]
 
-    def test_a_dropped_and_a_retired_name_go_and_what_others_put_there_stays(self):
-        self.files("a", "b", "theirs", "old")
+    def test_a_dropped_name_goes_and_what_others_put_there_stays(self):
+        self.files("a", "b", "theirs")
         got = self.publish(["b", "a", "a"])
         self.assertEqual((got["changed"], got["removed"]), (True, []))
         self.assertEqual(self.record.read_text(), "a\nb\n")
         self.assertEqual((self.record.stat().st_mode & 0o777, self.record.parent.stat().st_mode & 0o777), (0o644, 0o755))  # fmt: skip
         self.assertFalse(self.publish(["a", "b"])["changed"], "a rerun")
-        preview = self.publish(["b", "c"], retired=["old", "never"], check=True)
-        gone = [str(d / n) for n in ("a", "old") for d in (self.bin, self.doc)]
+        preview = self.publish(["b", "c"], check=True)
+        gone = [str(d / n) for n in ("a",) for d in (self.bin, self.doc)]
         self.assertEqual((preview["changed"], preview["removed"]), (True, gone))
         self.assertEqual(preview["diff"][0]["prepared"], "".join(f"remove {p}\n" for p in gone))
         self.assertEqual((preview["diff"][1]["before"], preview["diff"][1]["after"]), ("a\nb\n", "b\nc\n"))
         self.assertEqual(
-            (len(self.there()), self.record.read_text()), (8, "a\nb\n"), "--check writes nothing"
+            (len(self.there()), self.record.read_text()), (6, "a\nb\n"), "--check writes nothing"
         )
-        self.assertEqual(self.publish(["b", "c"], retired=["old", "never"])["removed"], gone)
+        self.assertEqual(self.publish(["b", "c"])["removed"], gone)
         self.assertEqual(self.there(), ["bin/b", "bin/theirs", "doc/b", "doc/theirs"])
 
     def test_nothing_published_leaves_no_record(self):
@@ -87,7 +87,7 @@ class RecordedFiles(unittest.TestCase):
 
     def test_what_names_no_file_is_refused_and_nothing_removed(self):
         self.files("a")
-        for bad in (dict(names=["x/y"]), dict(names=["a"], retired=[".."]), dict(names=[], dirs=["bin"])):
+        for bad in (dict(names=["x/y"]), dict(names=[".."]), dict(names=[], dirs=["bin"])):
             self.assertTrue(self.publish(**bad)["failed"], bad)
         self.record.parent.mkdir(parents=True)
         self.record.write_text("..\n")

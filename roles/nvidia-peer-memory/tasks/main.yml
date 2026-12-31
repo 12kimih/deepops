@@ -3,19 +3,13 @@
 # nvidia-peermem, users must disable the nv_peer_mem service ... it is encouraged to
 # uninstall the nv_peer_mem package to avoid any conflict with nvidia-peermem since only
 # one module can be loaded at any time" (GPUDirect RDMA). Removing the package stops its
-# service; the boot file an earlier deepops wrote for it goes too.
+# service.
 - name: Remove the nv_peer_mem package
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: absent
   vars:
     host_baseline_absent_packages: "{{ ['nvidia-peer-memory', 'nvidia-peer-memory-dkms'] if ansible_facts.os_family == 'Debian' else ['nvidia_peer_memory'] }}"
-
-- name: Remove the boot file deepops wrote for nv_peer_mem
-  ansible.builtin.include_role:
-    name: marked_files
-  vars:
-    marked_files_absent: [/etc/modules-load.d/nv_peer_mem.conf]
 
 - name: Look for MLNX_OFED
   ansible.builtin.command:

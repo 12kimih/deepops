@@ -1,15 +1,4 @@
 ---
-# The block earlier versions appended to /etc/default/grub; the settings now live in
-# their own file (roles/host_baseline, kernel_args), which grub-mkconfig reads after it.
-- name: Remove the serial console block from the grub defaults
-  ansible.builtin.blockinfile:
-    path: /etc/default/grub
-    marker: "# {mark} ANSIBLE MANAGED -- serial console"
-    state: absent
-  when: serial_console_boot_loader | bool
-  tags:
-    - serial_console
-
 # The kernel's console on the serial line too, and GRUB's terminal, while it is enabled;
 # none of it when not (kernel_args removes it). From the next boot either way (no
 # reboot is asked for).

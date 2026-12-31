@@ -340,10 +340,6 @@ PUBLIC = {
         "admins_after_seconds",
         "admins_alerts",
     },  # cluster_tools.rules, each
-    # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs'
-    # check that refuses an old name (scripts/docs/site/checks.py, by
-    # scripts/deepops/retired_names.py's rule)
-    "commands_retired": None,
 }
 STORAGE_FIELDS = {
     "read_bps": "rbps",
@@ -1803,7 +1799,6 @@ def facts(config):
     every = {
         "commands": said,
         "rules": rules_table(s, config, active),
-        "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
             "quota_increase": quota_increase(s),
@@ -1880,8 +1875,6 @@ def public(every):
             out[key] = {
                 m: {f: v for f, v in d.items() if f in QUOTA_FIELDS} for m, d in (value or {}).items()
             }
-        elif key == "commands_retired":
-            out[key] = {old: new for old, new in (value or {}).items() if isinstance(new, str)}
         elif key == "times":
             out[key] = {f: v for f, v in (value or {}).items() if isinstance(v, str) and TIME.fullmatch(v)}
         elif key == "windows":

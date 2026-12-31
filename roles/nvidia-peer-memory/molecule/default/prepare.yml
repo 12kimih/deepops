@@ -9,13 +9,8 @@
         state: directory
         mode: "0755"
 
-    - name: Write the boot file an earlier deepops wrote, and a site's own
+    - name: Write a site's own boot file
       ansible.builtin.copy:
-        dest: "/etc/modules-load.d/{{ item.name }}.conf"
-        content: "{{ item.content }}"
+        dest: /etc/modules-load.d/site-module.conf
+        content: "dummy\n"
         mode: "0644"
-      loop:
-        - {name: nv_peer_mem, content: "# Managed by roles/kernel_modules: loaded at boot for deepops.\nnv_peer_mem\n"}
-        - {name: site-module, content: "dummy\n"}
-      loop_control:
-        label: "{{ item.name }}"

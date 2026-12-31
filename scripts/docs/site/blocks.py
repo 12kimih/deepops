@@ -804,8 +804,7 @@ def io_figures(data):
     which a node counts as slow, when every measured filesystem has the same), mean (how
     long that response time is averaged) and spared (the share under which a job or a
     process is never cancelled); notice, the time held from which a person is named in
-    the status channel's hourly line and warned by `usage io` (io_minutes: its DM went
-    there until 2026-12-14, and the pages that said so keep the name); with a cancel the
+    the status channel's hourly line and warned by `usage io` (io_minutes); with a cancel the
     window the time is added up over, the cancel's time and what it cancels (targets: the
     jobs, the login node's processes, as each switch is on enforce)."""
     v = rule(data, "io-heavy")["values"]

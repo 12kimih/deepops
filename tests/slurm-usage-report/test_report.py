@@ -866,12 +866,10 @@ class ConfigTests(unittest.TestCase):
             Path(f"{d}/c.json").write_text(json.dumps(dict(self.BASE, **change)))
             return report.load_config(f"{d}/c.json")
 
-    def test_every_key_is_needed_and_a_retired_one_is_read_by_nothing(self):
+    def test_every_key_is_needed(self):
         for key in self.BASE:
             with self.subTest(key=key), self.assertRaisesRegex(report.ConfigError, f"{key} is missing"):
                 self.load(**{key: None})
-        for key in report.CONFIG_RETIRED:
-            self.assertEqual(self.load(**{key: 3}), self.load(), key)
 
     def test_a_good_config_loads(self):
         self.assertEqual(self.load()["channel"], "#c")

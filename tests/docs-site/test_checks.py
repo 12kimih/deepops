@@ -251,12 +251,6 @@ class EachCheck(unittest.TestCase):
             )
             self.assertEqual(len(checks.rules_not_run(root, data)), 1, "a notice tells of its day")
 
-    def test_a_retired_command(self):
-        self.assertNames(checks.retired_commands, "docs/guide/index.md", "\n`disk-usage`로 보세요.\n",
-                         "disk-usage -> usage storage")  # fmt: skip
-        self.assertEqual(self.problems(checks.retired_commands, "docs/news/posts/2026-01-05-example.md",
-                                       "\n그때는 `disk-usage`였습니다.\n"), [], "a notice is history")  # fmt: skip
-
     def test_a_rule_told_by_what_does_not_happen(self):
         self.assertNames(
             checks.direct_rules, "docs/guide/index.md", "\n잡을 종료하지는 않습니다.\n", "say what happens"

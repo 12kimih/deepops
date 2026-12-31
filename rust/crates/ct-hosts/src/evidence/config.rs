@@ -38,9 +38,7 @@ const KEYS: Keys<'_> = Keys {
         ("login_load", Kind::Map),
         ("gres", Kind::Map),
     ],
-    // The administrators no rule ended anything of: no person is exempt since 2026-12-14 but
-    // from the jobs-only rule, its own list. How a host came to its boot is in its journal.
-    retired: &["exempt_uids", "wtmp"],
+    retired: &[],
 };
 
 /// The gres.conf Slurm reads here: its directory and the node's name.

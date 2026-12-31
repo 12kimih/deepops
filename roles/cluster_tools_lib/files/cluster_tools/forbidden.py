@@ -27,8 +27,8 @@ Each rule's MODE is the site's ("enforce" or "report": cluster_end_tunnels and t
 deploy_defaults). No person is exempt (the jobs-only rule's own list
 aside, roles/node_user_policy). Nothing is ended of anybody the host cannot name
 (accounts.unnamed: the directory does not answer, or for some only, or the account is
-gone): who is exempt is known by name, and until 2026-12-26 a silent directory made an
-exempt administrator a number, no name of the list, whose processes were ended. The run
+gone): who is exempt is known by name, and a silent directory makes an
+exempt administrator a number, no name of the list. The run
 says so and publishes, while it is so,
 
     rule_unnamed_accounts{rule}    the accounts RULE left alone for having no name

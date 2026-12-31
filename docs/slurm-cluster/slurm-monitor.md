@@ -141,11 +141,9 @@ Each component installs its dashboards under their folder's directory
 Grafana then deletes those, so the files are the only source of truth. Each folder has
 one provider and a fixed UID, its key in `grafana_dashboard_folders`. File provisioning
 does not repair everything itself (it never moves a dashboard when its folder changes,
-renames a folder, or removes a dashboard it stopped managing), so the grafana role
-finishes with `grafana_reconcile.py`, which converges those, deletes
-`grafana_retired_dashboards`, and removes once empty the folders of earlier versions
-(`grafana_retired_dashboard_folders`) and those no dashboard fills; `--check` shows what
-it would do.
+or renames a folder), so the grafana role finishes with `grafana_reconcile.py`, which
+converges those and removes, once empty, the folders dashboards left and those none fills;
+`--check` shows what it would do.
 The Prometheus datasource has the fixed uid `prometheus`.
 
 The search over every host's log lines is apart from all this, in an organisation only the

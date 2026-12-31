@@ -24,7 +24,7 @@ const KEYS: Keys<'_> = Keys {
         ("left_uids", Kind::List),
     ],
     optional: &[("uid_min", Kind::Whole)],
-    retired: &["active_uids", "docker"],
+    retired: &[],
 };
 
 /// The tool whose own settings say where its stores are.

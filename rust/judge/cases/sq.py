@@ -729,7 +729,7 @@ def site_cases(add, several, recorded):
         "account_order": ["acct5", "t1"],
     }
     for name, rules in {
-        "an order": order, "an unknown key": {**order, "x": 1}, "retired keys": {**order, "submit_policy": {}, "qos_renamed": {"low": "high_t1"}, "_comment": "x"}, "no url": {"prometheus_url": None},
+        "an order": order, "an unknown key": {**order, "x": 1}, "no url": {"prometheus_url": None},
         "a wrong kind": {**order, "qos_order": "low"}, "a flag for a number": {**order, "warn_fraction": True}, "no JSON": "{",
     }.items():  # fmt: skip
         site(f"rules, {name}", (), {}, rules=rules)

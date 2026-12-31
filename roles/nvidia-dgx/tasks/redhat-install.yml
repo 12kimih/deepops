@@ -47,7 +47,6 @@
       - "kernel-devel-{{ deepops_kernel }}"
       - "kernel-headers-{{ deepops_kernel }}"
     state: present
-  when: ansible_facts.distribution_major_version == '9' or 'dkms' in dgx_redhat_driver_branch
 
 - name: Install Red Hat DGX configuration group
   repo_package:
@@ -70,21 +69,6 @@
     dgx_redhat_driver_profile: "{{ 'fm' if dgx_redhat_platform.nvswitch else 'default' }}"
     dgx_redhat_driver_stream: "{{ dgx_redhat_driver_branch }}{{ '-open' if dgx_redhat_use_open_kernel_modules else '' }}"
 
-- name: Configure Red Hat DGX driver profile list
-  ansible.builtin.set_fact:
-    dgx_redhat_driver_profiles: >-
-      {{
-        [dgx_redhat_driver_profile, 'src']
-        if ansible_facts.distribution_major_version == '8'
-        and not dgx_redhat_use_open_kernel_modules
-        and 'dkms' not in dgx_redhat_driver_stream
-        else [dgx_redhat_driver_profile]
-      }}
-
-- name: Configure Red Hat DGX driver module specifications
-  ansible.builtin.set_fact:
-    dgx_redhat_driver_module_specs: "{{ dgx_redhat_driver_profiles | map('regex_replace', '^(.*)$', 'nvidia-driver:' ~ dgx_redhat_driver_stream ~ '/\\1') | list }}"
-
 - name: Remove precompiled NVIDIA kmod headers before DKMS driver install
   ansible.builtin.include_role:
     name: host_baseline
@@ -97,8 +81,9 @@
 
 - name: Install Red Hat DGX NVIDIA driver module
   ansible.builtin.command:
-    argv: "{{ deepops_package_bounded + ['dnf', '--comment=' ~ deepops_package_mark ~ '=nvidia-dgx', 'module', 'install', '--nobest', '-y', item] }}"
-  loop: "{{ dgx_redhat_driver_module_specs }}"
+    argv: "{{ deepops_package_bounded + ['dnf', '--comment=' ~ deepops_package_mark ~ '=nvidia-dgx', 'module', 'install', '--nobest', '-y', _module] }}"
+  vars:
+    _module: "nvidia-driver:{{ dgx_redhat_driver_stream }}/{{ dgx_redhat_driver_profile }}"
   register: dgx_redhat_driver_module_install
   changed_when: "'Nothing to do' not in dgx_redhat_driver_module_install.stdout"
   when: dgx_redhat_install_driver

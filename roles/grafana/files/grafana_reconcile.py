@@ -4,16 +4,12 @@
 File provisioning leaves state behind that it never repairs:
   - a provisioned dashboard stays in its folder when the provider's folder changes
     (Grafana re-reads a file only when its checksum changes);
-  - a folder keeps its title when the provider's folder title changes;
-  - a dashboard whose file went away while deletion was disabled becomes an ordinary,
-    unprovisioned dashboard that provisioning never removes.
+  - a folder keeps its title when the provider's folder title changes.
 This makes each managed folder (--folders) that holds a shipped dashboard exist under its
-fixed UID with its title, deletes retired dashboards (by UID, only unprovisioned ones),
-re-homes provisioned dashboards that sit in another folder than their file's (the file is
+fixed UID with its title, re-homes provisioned dashboards that sit in another folder than their file's (the file is
 moved aside, provisioning reloaded, the file restored and provisioning reloaded again: the
 supported way, as Grafana refuses to delete or move a provisioned dashboard), and removes,
-once empty, the folders those left, retired folders (--retire-folders), managed folders
-nothing fills, and duplicates of a managed folder's title.
+once empty, the folders those left, managed folders nothing fills, and duplicates of a managed folder's title.
 With --people it deletes the users of everyone else a sign-in made, which ends their sessions.
 
 Run as root on the Grafana host (it moves provisioned files). Prints JSON
@@ -123,7 +119,7 @@ def shipped(dashboards_path, folders):
     return found
 
 
-def reconcile(api, folders, dashboards_path, retired, retired_folders, check):
+def reconcile(api, folders, dashboards_path, check):
     actions = []
 
     def act(text, fn=None):
@@ -133,7 +129,7 @@ def reconcile(api, folders, dashboards_path, retired, retired_folders, check):
 
     files = shipped(dashboards_path, folders)
     used = {folder for folder, _ in files.values()}
-    former = set(retired_folders)
+    former = set()
     for uid, title in folders.items():
         status, folder = api.get(f"/api/folders/{urllib.parse.quote(uid)}", ok=(200, 404))
         if uid not in used:
@@ -151,21 +147,6 @@ def reconcile(api, folders, dashboards_path, retired, retired_folders, check):
                     "PUT", f"/api/folders/{uid}", {"title": title, "overwrite": True}
                 ),
             )
-
-    for uid in retired:
-        meta = api.meta(uid)
-        if meta is None:
-            continue
-        if meta.get("provisioned"):
-            actions.append(
-                f"keep retired dashboard {uid}: still provisioned by {meta.get('provisionedExternalId')}"
-            )
-            continue
-        former.add(meta.get("folderUid") or "")
-        act(
-            f"delete retired dashboard {uid} ({meta.get('folderTitle')})",
-            lambda uid=uid: api.call("DELETE", f"/api/dashboards/uid/{uid}"),
-        )
 
     moves = []
     for dash in api.dashboards():
@@ -232,8 +213,6 @@ def main(argv=None):
     p.add_argument("--url", required=True)
     p.add_argument("--folders", required=True, type=json.loads, help='JSON {"UID": "title"}')
     p.add_argument("--dashboards-path", required=True)
-    p.add_argument("--retire", nargs="*", default=[], metavar="UID")
-    p.add_argument("--retire-folders", nargs="*", default=[], metavar="UID")
     p.add_argument(
         "--people", nargs="+", metavar="LOGIN", help="who may be signed in (nobody is dropped without)"
     )
@@ -256,8 +235,6 @@ def main(argv=None):
             api,
             args.folders,
             args.dashboards_path,
-            args.retire,
-            args.retire_folders,
             args.check,
         )
         if args.people:

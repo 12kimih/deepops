@@ -50,8 +50,7 @@ const KEYS: Keys<'static> = Keys {
         ("max_age", Kind::Whole),
     ],
     optional: &[],
-    // Each limit has a day of its own.
-    retired: &["disk_from"],
+    retired: &[],
 };
 /// How the reasons begin, which the user docs quote. By the first a run tells the holds it works
 /// out again from those of the disk it keeps.

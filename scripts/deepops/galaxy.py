@@ -129,7 +129,6 @@ def install_locked():
             "staged install is incomplete, left the installed set alone:\n  " + "\n  ".join(incomplete)
         )
     for live, new in staged.items():
-        remove(live.with_name(f".{live.name}.old"))  # what an older version left
         swap(live, new)
     return 0
 

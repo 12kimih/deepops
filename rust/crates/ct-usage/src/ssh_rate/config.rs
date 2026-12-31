@@ -24,7 +24,7 @@ const KEYS: Keys<'static> = Keys {
         ("docs_url", Kind::Text),
     ],
     optional: &[],
-    retired: &["warn_sessions"],
+    retired: &[],
 };
 /// A block grows no further than so many repeats would make it.
 const REPEATS: i64 = 64;

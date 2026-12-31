@@ -622,8 +622,6 @@ class Command(unittest.TestCase):
             self.assertEqual(deploy.command(one, ["hub"]), ["-l", "hub", "-e", "hostlist=hub", one])
             self.assertEqual(deploy.command(two, ["hub"]), ["-l", "hub", two])
             self.assertEqual(deploy.command(fixed, ["hub"]), ["-l", "hub", fixed])
-        playbook = "playbooks/utilities/home-leftovers.yml"
-        self.assertIn("hostlist=n1", deploy.command(playbook, ["n1"]))
 
 
 class Images(unittest.TestCase):

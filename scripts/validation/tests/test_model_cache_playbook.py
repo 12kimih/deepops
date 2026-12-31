@@ -95,13 +95,6 @@ class ModelCachePlaybookTests(unittest.TestCase):
         self.assertEqual((self.root / "hub").stat().st_mode & 0o7777, 0o2750)
         self.assertIn("changed=0", self.run_play())
 
-    def test_old_environment_file_removed(self):
-        # Users find the cache through SHARED_HF_HUB_CACHE (roles/user_environment_defaults) now.
-        self.root.mkdir()
-        (self.root / "environment.sh").write_text("export HF_HUB_CACHE=/old\n")
-        self.run_play()
-        self.assertFalse((self.root / "environment.sh").exists())
-
     def test_every_user_reads_with_mode_2755(self):
         self.site_vars["model_cache_mode"] = "2755"
         self.run_play()

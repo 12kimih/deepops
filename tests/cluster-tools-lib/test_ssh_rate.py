@@ -153,6 +153,10 @@ class Pam(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def text(self):
+        """The config as its file has it: the level worked out from the fraction is no key of it."""
+        return json.dumps({k: v for k, v in self.cfg.items() if k != "warn_sessions"})
+
     def login(self, who, now=NOW):
         status = ssh_rate.account(self.cfg, who, now)
         if status == 0:
@@ -174,7 +178,7 @@ class Pam(unittest.TestCase):
 
     def test_only_sshd_is_counted_or_refused(self):
         config = Path(self.dir.name, "c.json")
-        config.write_text(json.dumps(self.cfg))
+        config.write_text(self.text())
         for _ in range(10):
             self.login("kim")
         with mock.patch.dict(os.environ, {"PAM_SERVICE": "sudo", "PAM_USER": "kim"}):
@@ -219,7 +223,7 @@ class Pam(unittest.TestCase):
     def run_as_pam(self, act, user="kim", **kw):
         """The program as the gate starts it, on this test's config: a process of its own."""
         config = Path(self.dir.name, "c.json")
-        config.write_text(json.dumps(self.cfg))
+        config.write_text(self.text())
         code = (
             "import sys, types; sys.path.insert(0, sys.argv.pop(1)); from cluster_tools import ssh_rate;"
             "ssh_rate.exempt = lambda login, cfg: False; sys.exit(ssh_rate.main())"
@@ -288,13 +292,11 @@ class WarnLevel(unittest.TestCase):
         ]
         self.assertEqual(got, [90, 23, 5, 1, 7], "10 x 0.7 is 7.000000000000001, still 7")
 
-    def test_a_config_gives_the_fraction_and_a_count_it_once_gave_is_ignored(self):
+    def test_a_config_gives_the_fraction(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.json"
             path.write_text(json.dumps({**CFG, "warn_fraction": 0.5}))
             self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3)
-            path.write_text(json.dumps({**CFG, "warn_sessions": 1}))
-            self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3, "retired: the fraction decides")
             path.write_text(json.dumps({k: v for k, v in CFG.items() if k != "warn_fraction"}))
             with self.assertRaisesRegex(Exception, "warn_fraction is missing"):
                 ssh_rate.load_config(path)

@@ -182,10 +182,6 @@ CONFIG_OPTIONAL = {
     "slice": str,
     "stale_days": (int, float),
 }
-# owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
-# bot_service: whether the listing's stamp was exported; the bot's round records its own
-# success now (2026-12-10).
-CONFIG_RETIRED = {"owners": "2026-12-04", "bot_service": "2026-12-10"}
 # The people who answer for the budget hold this fraction of what people hold, the
 # largest first: a level passed is theirs to bring down, not a small entry's requester's.
 ANSWERING = 0.5
@@ -201,7 +197,7 @@ class Unanswered(NoAnswer, Error):
 
 def load_config(path):
     """The config roles/shared_space writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     cfg.setdefault("people", None)
     cfg.setdefault("declared", [])
     cfg["cleanup"] = enforcement.mode(

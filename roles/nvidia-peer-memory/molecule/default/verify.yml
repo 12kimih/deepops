@@ -1,6 +1,5 @@
 ---
-# deepops' nv_peer_mem boot file is gone, the site's stays, and with no GPU no
-# nvidia-peermem boot file was written.
+# The site's boot file stays, and with no GPU no nvidia-peermem boot file was written.
 - name: Verify
   hosts: all
   become: true
@@ -9,12 +8,12 @@
     - name: Look at the boot-time module files
       ansible.builtin.stat:
         path: "/etc/modules-load.d/{{ item }}.conf"
-      loop: [nv_peer_mem, site-module, nvidia_peermem]
+      loop: [site-module, nvidia_peermem]
       register: boot_files
 
-    - name: Check what went and what stayed
+    - name: Check what is there
       vars:
         exists: "{{ boot_files.results | map(attribute='stat.exists') | list }}"
       ansible.builtin.assert:
-        that: exists == [false, true, false]
+        that: exists == [true, false]
         fail_msg: "Boot files present: {{ dict(boot_files.results | map(attribute='item') | zip(exists)) }}"

@@ -77,7 +77,7 @@ upstreams:
           "The /etc/locale.conf file configures system-wide locale settings. It is read at
           early boot by systemd(1)"; /etc/default/locale, which PAM reads, is a link to it.
         source: https://www.freedesktop.org/software/systemd/man/259/locale.conf.html
-        code: [roles/locale/tasks/main.yml#Find the locale file, roles/locale/tasks/main.yml#Set the default LANG]
+        code: [roles/locale/tasks/main.yml#Set the default LANG]
         verdict: conforms
       - id: timezone-link
         text: >-

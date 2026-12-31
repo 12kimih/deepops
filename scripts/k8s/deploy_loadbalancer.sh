@@ -31,16 +31,6 @@ if [ -n "${METALLB_CONTROLLER_REPO:-}" ]; then
     arguments+=(--set-string "controller.image.repository=${METALLB_CONTROLLER_REPO}")
 fi
 
-# AddressPool, the kind before IPAddressPool, is gone since 0.14.2, its CRD too: an upgrade
-# would take the pools of that kind, and with them the addresses of the services.
-legacy="$(kubectl get crd addresspools.metallb.io --ignore-not-found --output name)"
-if [ -n "${legacy}" ] && [ -n "$(kubectl get addresspools.metallb.io --all-namespaces --output name)" ]; then
-    echo "This cluster has AddressPool objects, which MetalLB ${chart_version} does not know. Make each an" >&2
-    echo "IPAddressPool with an L2Advertisement (config.example/helm/metallb-resources.yml), delete the old" >&2
-    echo "ones, and run this script again. Nothing was changed." >&2
-    exit 1
-fi
-
 # "If you're using kube-proxy in IPVS mode ... you have to enable strict ARP mode"
 # (Installation, Preparation): without it every node answers for the address.
 proxy="$(kubectl get configmap kube-proxy --namespace kube-system --ignore-not-found --output 'jsonpath={.data.config\.conf}')"

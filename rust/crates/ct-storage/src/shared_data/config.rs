@@ -31,9 +31,7 @@ const KEYS: Keys<'static> = Keys {
         ("slice", Kind::Text),
         ("stale_days", Kind::Number),
     ],
-    // A list of owners written by hand (2026-12-04), and whether the listing's stamp was
-    // exported (2026-12-10).
-    retired: &["owners", "bot_service"],
+    retired: &[],
 };
 
 /// The hosts' open watch (`roles/shared_data_watch`).

@@ -52,11 +52,6 @@ upstreams:
         source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
         code: ["roles/host_baseline/tasks/kernel_args_debian.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args_debian.yml#Rebuild the boot configuration"]
         verdict: conforms
-      - id: old-block-removed
-        text: The block earlier versions appended to /etc/default/grub is removed.
-        source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
-        code: ["roles/serial_console/tasks/main.yml#Remove the serial console block from the grub defaults"]
-        verdict: conforms
       - id: mkconfig-new
         text: 'grub-mkconfig writes grub.cfg.new, checks it with grub-script-check and copies it over grub.cfg (cat, not a rename): a crash during the copy can leave a partly written file, as the task''s comment says.'
         source: 'observed: /usr/sbin/grub-mkconfig of grub-common 2.12-1ubuntu7 (Ubuntu 24.04)'

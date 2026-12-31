@@ -125,5 +125,5 @@ upstreams:
       - id: retire-nv-peer-mem
         text: 'nv_peer_mem is deprecated from R470: "to load and use nvidia-peermem, users must disable the nv_peer_mem service", "it is encouraged to uninstall the nv_peer_mem package to avoid any conflict with nvidia-peermem since only one module can be loaded at any time" (rpm -e nvidia_peer_memory; dpkg -P nvidia-peer-memory nvidia-peer-memory-dkms). The role removes the package and the boot file an earlier deepops wrote for it; it no longer builds nv_peer_mem, which no driver branch deepops installs needs.'
         source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
-        code: [roles/nvidia-peer-memory/tasks/main.yml#Remove the nv_peer_mem package, roles/nvidia-peer-memory/tasks/main.yml#Remove the boot file deepops wrote for nv_peer_mem]
+        code: [roles/nvidia-peer-memory/tasks/main.yml#Remove the nv_peer_mem package]
         verdict: conforms

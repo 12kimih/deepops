@@ -3,8 +3,7 @@
 # nothing tells two of its uses apart: that one check, before the play's first role, asks
 # for every role of the play whether it is ported to the host's platform (vars/main.yml),
 # or the host stops here, before anything changes it. So it does where the host runs none
-# of deepops_platforms, or the site still gives a setting deepops no longer reads
-# (retired_settings). A role the check cannot see from the play names itself and has its
+# of deepops_platforms. A role the check cannot see from the play names itself and has its
 # own (defaults/main.yml). The controller, localhost outside the inventory, is no target.
 # What was found stays registered: a host is judged once in a run
 # (plugins/action/check_platform.py).

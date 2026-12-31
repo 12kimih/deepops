@@ -36,7 +36,7 @@
     reads: "{{ _dns_resolver_resolved_dropin | dirname }}"
     written: "{{ dns_resolver_dropin is changed }}"
 
-# Ubuntu's own link, the stub: a host set up before 2026-12-02 named unbound directly.
+# Ubuntu's own link, the stub.
 - name: Name the systemd-resolved stub in /etc/resolv.conf
   ansible.builtin.file:
     path: /etc/resolv.conf

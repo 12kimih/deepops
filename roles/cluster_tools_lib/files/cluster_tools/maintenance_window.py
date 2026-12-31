@@ -153,8 +153,6 @@ CONFIG_OPTIONAL = {
     # touched (roles/maintenance_window, rehearse.yml).
     "rehearsal": bool,
 }
-# dry_run silenced Slack alone and no role set it: mode (report) is the switch now.
-CONFIG_RETIRED = {"dry_run": "2026-12-10"}
 # unconfirmed: called off at its start, never confirmed (Run.call_off); final, as done
 # and skipped are.
 PHASES = ("idle", "running", "waiting", "done", "skipped", "held", "unconfirmed")
@@ -316,7 +314,7 @@ def move_text(start, end, moves, fates):
 
 
 def load_config(path):
-    cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)}
+    cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
     cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
     for name in ("start", "end"):
         if cfg[name] and not is_time(cfg[name]):

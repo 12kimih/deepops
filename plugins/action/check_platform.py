@@ -1,11 +1,10 @@
-"""check_platform: stop the play where a role is not ported to the host's platform, or the
-site gives a setting deepops no longer reads.
+"""check_platform: stop the play where a role is not ported to the host's platform.
 
     - check_platform:
         from_controller: false    # true: the role acts from the machine running Ansible
       register: platforms_judged  # .pending: the roles pending on the host's platform, or all
 
-It reads deepops_platforms (roles/platforms) and retired_settings ({name: what replaces it}).
+It reads deepops_platforms (roles/platforms).
 
 Every managed role depends on roles/platforms first, and Ansible runs a role once a play
 where nothing tells two of its uses apart. So one check, before the play's first role,
@@ -21,9 +20,7 @@ the roles pending on its platform stay registered, and what is none of them is a
 that alone. Reading the host's facts for it each time, every package and unit a run has
 gathered among them, took five minutes of a node image's build (2026-12-26). A pending role
 is judged each time: whether the component map gives it anything to do (deepops_components)
-reads the whole component registry. The retired settings are looked up here as well: as a
-role of their own fifty roles depended on, the same question was 363 tasks of a run that adds
-a person.
+reads the whole component registry.
 
 A host that does not answer is not judged: nothing can change it, and its first task on the
 host stops it there as unreachable.
@@ -72,13 +69,7 @@ class ActionModule(ActionBase):
         found = task_var(self._templar, task_vars, "platforms_judged", {}).get("pending")
         if found is not None and found != "all" and not from_controller and not set(roles) & set(found):
             return {**result, "pending": found}
-        table, retired = (
-            task_var(self._templar, task_vars, name) for name in ("deepops_platforms", "retired_settings")
-        )
-        given = sorted(name for name in retired if name in task_vars)
-        if given:
-            said = " ".join(f"{name} is retired: set {retired[name]} instead." for name in given)
-            return {**result, "failed": True, "msg": said}
+        table = task_var(self._templar, task_vars, "deepops_platforms")
         if from_controller:
             facts = Distribution(module=None).get_distribution_facts()  # this process runs there
         else:

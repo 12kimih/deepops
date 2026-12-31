@@ -11,6 +11,5 @@
       this host runs {{ ansible_facts.distribution_major_version }}.
   when: ansible_facts.distribution_major_version not in dgx_redhat_repo_setup_rpms
 
-- name: Run EL8+ DGX Software Stack tasks
-  ansible.builtin.include_tasks: redhat-el8-plus.yml
-  when: ansible_facts.distribution_major_version | int >= 8
+- name: Install the DGX Software Stack
+  ansible.builtin.include_tasks: redhat-install.yml

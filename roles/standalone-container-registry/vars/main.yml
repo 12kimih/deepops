@@ -15,6 +15,3 @@ standalone_container_registry_items:
   - "container:{{ standalone_container_registry_svc_name }}"
   - "file:/etc/systemd/system/{{ standalone_container_registry_svc_name }}"
   - "file:{{ standalone_container_registry_config_dir }}/config.yml"
-# The container as it ran outside systemd, for a removal on a host never moved over.
-standalone_container_registry_retired_items:
-  - "container:{{ standalone_container_registry_name }}"

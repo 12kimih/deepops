@@ -77,7 +77,6 @@ CONFIG_OPTIONAL = {
     "person_alerts": list,
     "ends_dir": str,
 }
-CONFIG_RETIRED = {"submit_policy": "2026-12-16", "qos_renamed": "2026-12-28"}
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
 
@@ -301,7 +300,7 @@ def config_path():
 
 def load_config(path=None):
     path = path or config_path()
-    return require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    return require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
 
 
 def row(rule_id, mine, limit, state, when="", **detail):

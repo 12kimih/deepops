@@ -93,11 +93,3 @@ grafana_anonymous_enabled: false
 # Its errors still show.
 grafana_log_filters:
   search-manifest-watcher: error
-
-# Folders earlier deepops versions provisioned into (Cluster, or the one a site named),
-# deleted once empty: the dashboards are in grafana_dashboard_folders.
-grafana_retired_dashboard_folders: [deepops]
-# Dashboards earlier deepops versions shipped under other UIDs (GPU Nodes, Node Exporter
-# Full, SLURM Dashboard). Grafana keeps them as ordinary dashboards once their files are
-# gone, so the role deletes them.
-grafana_retired_dashboards: [syl6zhqkz, rYdddlPWk, slurm]

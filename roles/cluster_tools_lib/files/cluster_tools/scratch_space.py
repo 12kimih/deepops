@@ -211,13 +211,11 @@ STATE_VERSION = 3
 # purge_notices): {scratch_host, user}.
 TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
 MISSED = "slurm_usage_report_purge_undelivered"
-# The refresh watch, gone with the owner's decision (refreshing access times is allowed).
-CONFIG_RETIRED = {"burst_files": "2026-11-29", "burst_share": "2026-11-29", "burst_window": "2026-11-29"}
 
 
 def load_config(path):
     """The config roles/scratch_space writes (cluster_tools.config)."""
-    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
+    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
     if cfg["stale_days"] < 1 or cfg["grace_days"] < 1:
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
     # A slash at the end is no part of the name: with it no path was below the root, so the

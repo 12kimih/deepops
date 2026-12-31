@@ -1,5 +1,5 @@
 ---
-# A host as earlier versions left it: the toolkit installed (by the role, so its
+# A host to take the toolkit from: the toolkit installed (by the role, so its
 # record exists) and nvidia-ctk's default runtime, written outside the record.
 - name: Prepare
   import_playbook: ../default/prepare.yml

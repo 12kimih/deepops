@@ -726,7 +726,7 @@ upstreams:
         kind: other
         text: 'The whole role, one host as controller, accounting database and compute node, ran in a container of Ubuntu 26.04 and of Rocky Linux 10, a second run changing nothing, and a job ran through its prolog, task prolog and epilog. Rocky Linux 10 has no /etc/systemd/logind.conf (it is in /usr/lib/systemd), and Ubuntu no /etc/sysconfig. Not shown by it: systemd itself (a stand-in read the unit files), cgroup v2, the adoption of an SSH login, GPUs, SELinux.'
         source: "observed: roles/slurm over a stand-in for systemctl in ubuntu:26.04 and rockylinux/rockylinux:10 containers, 2026-12-26"
-        code: [roles/slurm/tasks/shmfix.yml#Look for logind.conf in /etc, "roles/slurm/tasks/misc-node.yml#Create the directory of sackd's options", roles/slurm/tasks/main.yml]
+        code: [roles/slurm/tasks/shmfix.yml#Run logind on the setting, "roles/slurm/tasks/misc-node.yml#Create the directory of sackd's options", roles/slurm/tasks/main.yml]
       - id: signing-needs-the-agent
         kind: other
         text: gpg reaches a secret key, to import it as to sign, through gpg-agent alone, which Ubuntu's gpg package only recommends.

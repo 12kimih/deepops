@@ -14,9 +14,6 @@ _miniforge_condarc_shipped:
     conda-forge: [https://conda.anaconda.org/conda-forge, https://prefix.dev/conda-forge]
 # In a release a newer one replaced, since when (tasks/earlier.yml).
 miniforge_replaced_file: "{{ miniforge_prefix }}/.deepops-replaced"
-# conda's own init block, as `conda init` writes it into a shell's rc file.
-miniforge_init_markers: {begin: "# >>> conda initialize >>>", end: "# <<< conda initialize <<<"}
-miniforge_skeleton_files: [/etc/skel/.bashrc, /etc/skel/.zshrc]
 # What the component installs, for its record (roles/component_record): the trees it
 # owns whole, on the host that installs them.
 miniforge_items:

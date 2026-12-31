@@ -41,7 +41,7 @@ const KEYS: Keys<'_> = Keys {
         ("removed", Kind::Text),
         ("projects_kept", Kind::Flag),
     ],
-    retired: &["burst_files", "burst_share", "burst_window"],
+    retired: &[],
 };
 
 /// A directory that holds one of these is one thing, never taken apart while any of it is in

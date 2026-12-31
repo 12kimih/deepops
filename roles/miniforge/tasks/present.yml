@@ -135,11 +135,6 @@
 - name: Settle which earlier releases stay
   ansible.builtin.include_tasks: earlier.yml
 
-# The site's earlier conda installs, which no run of this role made.
-- name: Remove the conda installs Miniforge replaces
-  ansible.builtin.include_tasks: replaces.yml
-  when: miniforge_replaces | length > 0
-
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

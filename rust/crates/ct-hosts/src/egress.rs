@@ -54,8 +54,7 @@ const KEYS: Keys<'_> = Keys {
         ("cluster_networks", Kind::List),
         ("tunnel_mode", Kind::Text),
     ],
-    // The limit covers every port but the web's and no person is exempt, both since 2026-12-14.
-    retired: &["ssh_rate", "ssh_burst", "exempt_uids"],
+    retired: &[],
 };
 
 /// The limit of one user's new connections to one address, as the table is loaded with it.

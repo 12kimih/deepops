@@ -29,7 +29,6 @@ sys.path.insert(0, str(DEEPOPS / "scripts" / "deepops"))
 sys.path.insert(0, str(DEEPOPS / "scripts" / "docs"))
 import repo_files  # noqa: E402
 from typography import BANNED  # noqa: E402
-import retired_names  # noqa: E402  (PyYAML: pre-commit's own dependency)
 
 # Where the pages people read are: the site's pages, the snippets they include, and the
 # Slack channels' guides.
@@ -90,8 +89,6 @@ def stale_blocks(root, data):
 # --- The rule register ----------------------------------------------------------------
 
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*\{\s*#([\w-]+)\s*\}\s*$", re.M)
-# Where a retired name is history: the notices of the day it was the command's name.
-QUOTING_RETIRED = ("docs/news/",)
 
 
 def headings(root, page):
@@ -139,22 +136,6 @@ def rules_not_run(root, data):
             if name.startswith("rule:") and not blocks.body(data, name).strip():
                 out.append(f"{rel(root, path)}: {name} says nothing, as the cluster does not run it; "
                            "take it and its heading off the page")  # fmt: skip
-    return out
-
-
-def retired_commands(root, data):
-    """No page names a command the cluster retired (the docs told people to run three
-    commands that were gone), by deepops' one rule of a retired name
-    (scripts/deepops/retired_names.py) over the site's commands_retired."""
-    retired = data.get("commands_retired") or {}
-    if not retired:
-        return []
-    out = []
-    for path in pages(root):
-        name = rel(root, path)
-        if not name.startswith(QUOTING_RETIRED):
-            out += [f"{name}:{n}: {old} -> {new} (site.json commands_retired)"
-                    for n, old, new in retired_names.mentions(path.read_text(), retired)]  # fmt: skip
     return out
 
 
@@ -863,7 +844,7 @@ def particles(root, data):
 
 # Every check, in the order the hook runs them.
 CHECKS = (
-    dates_outside_news, unrenderable_blocks, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
+    dates_outside_news, unrenderable_blocks, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, direct_rules,
     typed_values, typed_hours, environment_by_hand, stand_ins, time_bound, privilege, evasion, dates_used, shared_paths, features_off, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
     heading_parentheses, agent_conduct, slurm_names,

@@ -291,6 +291,14 @@ warewulf_hosts_template: "{{ warewulf_hosts_overlay }}/rootfs/etc/hosts.ww"
 # Warewulf's per-user key scripts, which the role deletes from its host overlay
 # (tasks/overlays.yml).
 _warewulf_key_script_templates: [ssh_setup.sh.ww, ssh_setup.csh.ww]
+# What a configure before that rendered from them onto the server, with the .wwbackup copies
+# Warewulf keeps of a file it renders over (a rule of roles/stale_files).
+_warewulf_key_script_rules:
+  - name: Warewulf's login scripts that generate a cluster key per user
+    type: files
+    dirs: [/etc/profile.d]
+    pattern: ssh_setup\.c?sh(\.wwbackup)?
+    contains: '-C "Warewulf Cluster key"'
 # The nodes' host keys as a site overlay of the distribution's name (tasks/host_keys.yml),
 # and the numbers of the groups the images' ssh-keysign belongs to, each once: the private
 # keys' group, "0" where it is root's or not there.

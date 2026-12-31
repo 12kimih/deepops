@@ -271,9 +271,7 @@ plan for a for-profit organization of more than 200 people, and is free to an ac
 institution only for each person who signed Anaconda's Academic EULA (renewed yearly) and
 for non-commercial, educational use: a cluster that offered Anaconda to everyone leaves
 that to each user. `miniforge_condarc` sets the base installation's own conda settings
-over the installer's (more channels, such as bioconda). `miniforge_replaces` names a site's earlier conda
-trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
-one of them.
+over the installer's (more channels, such as bioconda).
 
 When a deploy brings a newer release, the one before stays with its module for
 `miniforge_keep_days` (365) from that day: `conda init` writes the versioned path into

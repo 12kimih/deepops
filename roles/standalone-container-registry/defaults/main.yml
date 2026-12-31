@@ -3,8 +3,6 @@
 # standalone_container_registry_port and _cache_enable: roles/standalone_container_registry_defaults.
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service
-# The container's name when it ran outside systemd (docker restart policy): retired.
-standalone_container_registry_name: "deepops-registry"
 # present, absent or kept (do nothing); a deploy sets it from deepops_components, so a
 # registry turned off or moved to another host goes from where it was. absent removes
 # the container and its config, never the image store.

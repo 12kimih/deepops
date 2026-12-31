@@ -848,9 +848,8 @@ class Main(unittest.TestCase):
             state = ru.load(f"{d}/state.json")
             self.assertEqual((state["round"], state["pending"]), (ru.round_of(NOW), ["g1", "g2"]))
 
-    def test_the_config_takes_the_prometheus_url_and_the_retired_scontrol(self):
+    def test_the_config_takes_the_prometheus_url(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertNotIn("scontrol", ru.load_config(self.config(d, scontrol="/usr/bin/scontrol")))
             self.assertEqual(ru.load_config(self.config(d, prometheus_url=""))["prometheus_url"], "")
             with self.assertRaises(config.ConfigError):
                 ru.load_config(self.config(d, prometheus_url=9090))

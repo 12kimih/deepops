@@ -107,16 +107,12 @@ const KEYS: [&str; 6] = [
     "polling_minutes",
     "size_seconds",
 ];
-/// Since 2026-12-26 the rate is [`ASK_SECONDS`], what `sq` keeps to as well.
-const RETIRED: &str = "polling_per_minute";
 
 impl Config {
     /// The section of a config, checked: each kind's mode, the thresholds with their defaults.
     pub(crate) fn read(config: &Map, place: &str) -> Result<Self, Failure> {
-        let mut config = config.clone();
-        config.remove(RETIRED);
         let section = Section {
-            config: &config,
+            config,
             place,
             name: "login_load",
         };

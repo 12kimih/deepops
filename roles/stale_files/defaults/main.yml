@@ -25,12 +25,6 @@ stale_files_site_rules: []
 # The same for one host or group (host_vars), beside the site's: a copy a person read on
 # that host and let go (a .dpkg-old of the same name elsewhere may hold other lines).
 stale_files_site_rules_here: []
-# Components deepops has no role for any more, each gone once every known site had none left:
-# a host whose record still holds one (away since, restored from an old image) is rid of what
-# the record says was installed for it (roles/component_record, docs/deepops/component-state.md).
-#   slurm_exporter   slurmctld serves its own metrics since 2026-11
-#   kerberos_client  no site had a realm (2026-12); its record held no files
-stale_files_components: [slurm_exporter, kerberos_client]
 stale_files_state: absent
 stale_files_report: []
 # With a report, also audit what changes how the host behaves without a package's or a
@@ -45,27 +39,6 @@ stale_files_ignore: []
 # Shell patterns of copies (or the files they shadow) tasks_from: diff never shows, beside
 # every file not readable by everyone, which it never shows either.
 stale_files_diff_skip: []
-
-# The login scripts that made everyone who logged in an SSH key pair without a
-# passphrase and authorized it in their home, so people could reach every host sharing
-# /home; host-based authentication replaces them (roles/sshd, sshd_hostbased_group), and
-# the roles that retire them take this one list. What they left in homes is
-# roles/home_leftovers' (its known rule of the same generator).
-#   - a hand-written pair, ssh-key.sh and .csh, that authorized ~/.ssh/id_rsa
-#   - Warewulf's ssh_setup.sh and .csh (Warewulf 3's cluster-env; Warewulf 4 renders them
-#     onto its server from the host overlay), which also turn host key checking off for
-#     every host, and the .wwbackup copies Warewulf keeps of a file it renders over
-stale_files_login_key_scripts:
-  - name: the login scripts that generated an SSH key per user
-    type: files
-    dirs: [/etc/profile.d]
-    pattern: ssh-key\.c?sh
-    contains: 'cat \$HOME/\.ssh/id_rsa\.pub >> \$HOME/\.ssh/authorized_keys'
-  - name: Warewulf's login scripts that generated a cluster key per user
-    type: files
-    dirs: [/etc/profile.d]
-    pattern: ssh_setup\.c?sh(\.wwbackup)?
-    contains: '-C "Warewulf Cluster key"'
 
 # What a host keeps after its interpreters change (an OS release upgrade replaces
 # python3.10, ruby3.0, perl 5.34): their site trees under /usr/local and /var/lib/gems,
@@ -156,14 +129,6 @@ stale_files_host_rules:
     type: files
     dirs: [/etc/fwupd]
     pattern: '[a-z0-9_]+\.conf\.old'
-  # The copy rpm kept of dnf-automatic's configuration when roles/os_updates, which had
-  # edited it, removed the package (policy off): nothing reads it once the package is
-  # gone. A removal now takes it at once (roles/host_baseline absent.yml); this is what
-  # one before 2026-12-20 left.
-  - name: the copy of dnf-automatic's configuration its removal left
-    type: files
-    dirs: [/etc/dnf]
-    pattern: 'automatic\.conf\.rpmsave'
   # `ufw reset` keeps every rules file it replaces as <file>.<YYYYMMDD_HHMMSS> and nothing
   # reads them again; a purge leaves them, as they are no package's (roles/ingress_policy
   # removes ufw).
@@ -185,13 +150,6 @@ stale_files_host_rules:
     type: files
     dirs: [/etc/ssh]
     pattern: 'ssh_host_dsa_key(\.pub)?'
-  # A hand copy of roles/nfs's auto-restart drop-in under another name: it kept the old
-  # OnFailure= after the role's helper learnt to leave a hung nfsd alone.
-  - name: hand copies of the nfs-server auto-restart drop-in
-    type: files
-    dirs: [/etc/systemd/system/nfs-server.service.d]
-    pattern: '(?!auto-restart\.conf$).+\.conf'
-    contains: "OnFailure=nfs-server-restart"
   # What a task with backup: true writes beside a file on each change, never removed
   # (Ansible's own naming: <file>.<pid>.<YYYY-MM-DD@HH:MM:SS>~); tests/task-rules keeps
   # deepops from writing more.

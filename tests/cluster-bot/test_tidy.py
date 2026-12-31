@@ -341,8 +341,6 @@ class Config(unittest.TestCase):
         self.assertEqual(cfg["tidy"]["channels"], "{{ slack_channel_targets }}")
         self.assertIn("cluster_bot_known_integrations", cfg["tidy"]["known"])
         self.assertEqual(load("roles/cluster_bot/defaults/main.yml")["cluster_bot_known_integrations"], {})
-        retired = load("roles/retired_settings/vars/main.yml")["retired_settings"]
-        self.assertIn("cluster_bot_known_integrations", retired["cluster_bot_retired_bot_ids"])
 
     def test_main_refuses_a_config_without_channels(self):
         import tempfile

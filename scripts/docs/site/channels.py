@@ -1,8 +1,7 @@
 """The Slack channels' guides: one text for each kind of channel, the same in every cluster
 (guides/<ROLE>.md beside this file), written to a docs site as channels.json, which the
 cluster's bot keeps each channel in step with (roles/cluster_bot, cluster_bot.channels:
-purpose, topic, canvas, bookmarks). Each site had its own copy of them until 2026-12-26, and
-no two channels of one kind read alike. A site gives what differs, all of it in its
+purpose, topic, canvas, bookmarks). A site gives what differs, all of it in its
 data/site.json: the channels it has and their names, whether people ask the bot for
 anything, whether they are told anything, the schedules. A channel it has not has no guide in
 its channels.json, and a cluster without a chat (chat empty) has no channels.json. Where

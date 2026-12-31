@@ -38,7 +38,6 @@ doc-repeats no document holds the same run of DOC_REPEAT text lines twice (code 
 doc-gpu    every GPU command a document runs on a node through ansible or ssh goes
            through systemd-run: the Slurm login setup hides the GPUs from the ssh
            service, so nvidia-smi there finds none (the roles' tasks do the same).
-retired    no config sets a setting deepops retired (the deploy would stop on it).
 layers     no config sets deepops' own layer of a setting the site has one of (X_defaults
            beside X in the roles' defaults, slurm_conf_defaults beside slurm_conf): the
            site's value would replace deepops' layer whole, every key the site did not
@@ -51,9 +50,6 @@ homes      where a directory serves the accounts, some host makes the people's h
            (people_manage_accounts): without one, a new person has no home.
 removals   deepops_component_removals names only components with removal: explicit
            in the registry (any other name fails every deploy).
-retired-paths
-           no config file or doc names a retired path (RETIRED_PATHS): it points people
-           at nothing.
 proxy-credentials
            no proxy URL in group_vars or host_vars holds a user and password: Ansible
            puts `environment:` on each module's command line, readable in ps.
@@ -157,9 +153,6 @@ PATH = re.compile(
     r"(?<![\w./-])((?:roles|playbooks|scripts|docs|config\.example|tests|skills|plugins)/[\w./-]*[\w/])",
     re.ASCII,
 )
-# The settings deepops no longer reads (roles/retired_settings): naming one there is not a
-# read, and a document or config that names one is told what replaced it.
-RETIRED_FILE = ROOT / "roles" / "retired_settings" / "vars" / "main.yml"
 # What Ansible reads from the inventory directory alone (scripts/setup.sh starts a site
 # config with them): config.example's copy of these is never read for a site.
 INVENTORY_DIR = ("inventory", "group_vars", "host_vars")
@@ -310,17 +303,12 @@ def check_redundant(fix=None):
     return problems
 
 
-def retired():
-    """{retired name: what replaces it}."""
-    return settings.load(RETIRED_FILE.read_text())["retired_settings"]
-
-
 def read_words():
     """Every identifier our code, the example config and Kubespray contain, or None
     when Kubespray is not checked out."""
     words = set()
     for path in tracked("roles", "playbooks", "plugins", "scripts", "config.example"):
-        if path.is_file() and "galaxy" not in path.parts and path != RETIRED_FILE:
+        if path.is_file() and "galaxy" not in path.parts:
             words.update(re.findall(r"[a-z_][a-z0-9_]*", path.read_text(errors="ignore")))
     kubespray = ROOT / "submodules" / "kubespray"
     clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -364,14 +352,10 @@ def check_doc_vars():
     words = read_words()
     if words is None:
         return ["doc-vars: submodules/kubespray is not checked out (git submodule update --init)"]
-    gone, problems = retired(), []
+    problems = []
     for shown, text, site in documents():
         for number, name in doc_settings(text):
-            if name in gone:
-                problems.append(
-                    found("doc-vars", shown, number, f"{name} is retired: set {gone[name]} instead", site)
-                )
-            elif name not in words:
+            if name not in words:
                 problems.append(found("doc-vars", shown, number, f"nothing reads {name}", site))
     return problems
 
@@ -381,13 +365,9 @@ def check_dead():
     for path in tracked("roles", "playbooks", "plugins", "scripts", "config.example"):
         # A role's templates are read whatever their suffix (a .tok, a .service).
         if (
-            (
-                path.suffix in (".yml", ".yaml", ".j2", ".py", ".sh", ".lua", ".cfg", ".conf", "")
-                or "templates" in path.parts
-            )
-            and path.is_file()
-            and path != RETIRED_FILE
-        ):
+            path.suffix in (".yml", ".yaml", ".j2", ".py", ".sh", ".lua", ".cfg", ".conf", "")
+            or "templates" in path.parts
+        ) and path.is_file():
             sources.append((path, path.read_text(errors="ignore")))
     # Kubespray reads many config.example settings. Without its checkout every one of
     # them would read as dead, so a missing submodule is a failure of its own.
@@ -509,7 +489,6 @@ NOT_OURS = {
     "docs/news": "a docs site's notices (scripts/docs/site)",
     "docs/news/posts": "a docs site's notices (scripts/docs/site)",
     "docs/policy": "a docs site's rules pages (scripts/docs/site)",
-    "roles/docker-rootless": "retired (roles/retired_settings)",
     "roles/galaxy": "where Galaxy installs roles, git-ignored (roles/requirements.yml)",
 }
 
@@ -828,20 +807,6 @@ def check_doc_gpu():
     return problems
 
 
-def check_retired():
-    """A config that still sets a retired setting stops every deploy at the
-    retired_settings role: the change that retires a setting fixes the configs too."""
-    gone, problems = retired(), []
-    for label, tree, _ in configs():
-        for src in settings.Config(tree).sources:
-            for e in src.entries:
-                if e.active and e.name in gone:
-                    problems.append(
-                        f"retired: {label}/{src.rel}:{e.line}: {e.name} is retired: set {gone[e.name]} instead"
-                    )
-    return problems
-
-
 def check_layers():
     """No config sets deepops' layer X_defaults where the roles give the site X over it."""
     names = settings.owners()
@@ -859,36 +824,6 @@ def check_layers():
                         f"layers: {where(label, src.rel, e, private)}: {e.name} is deepops' layer, which this"
                         f" would replace whole: set {layers[e.name]}, which goes over it"
                     )
-    return problems
-
-
-# Paths retired with what replaces them: a config or doc still naming one points people
-# at nothing.
-RETIRED_PATHS = {
-    "/sw/docs": "the user docs site (cluster_info.docs_url)",
-    "config/docs": "the user docs site (cluster_info.docs_url)",
-}
-
-
-def check_retired_paths():
-    """No config file or doc names a retired path (RETIRED_PATHS)."""
-    problems = []
-    for label, tree, _ in configs():
-        for path in sorted(p for p in Path(tree.root).rglob("*") if p.is_file() and ".git" not in p.parts):
-            if path.suffix not in ("", ".yml", ".yaml", ".md", ".j2", ".txt"):
-                continue
-            try:
-                text = path.read_text()
-            except UnicodeDecodeError:
-                continue
-            for number, line in enumerate(text.splitlines(), 1):
-                if "cluster_tools_retired_shared_dirs" in line:
-                    continue  # the setting that removes them names them
-                for old, new in RETIRED_PATHS.items():
-                    if old in line:
-                        problems.append(
-                            f"retired-paths: {label}/{path.relative_to(tree.root)}:{number}: {old} is gone: {new}"
-                        )
     return problems
 
 
@@ -1721,9 +1656,7 @@ CHECKS = {
     "copies": check_copies,
     "channel-ids": check_channel_ids,
     "cluster-names": check_cluster_names,
-    "retired": check_retired,
     "layers": check_layers,
-    "retired-paths": check_retired_paths,
     "removals": check_removals,
     "switches": check_switches,
     "homes": check_homes,

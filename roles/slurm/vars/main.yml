@@ -397,11 +397,8 @@ _slurm_repo:
   includepkgs:
     - "*{{ _slurm_pkg_formats.RedHat.version }}"
     - "{{ slurm_pyxis_package }}{{ _slurm_pkg_formats.RedHat.pyxis_version }}"
-  # The one-line source and the extensionless hold this role wrote before.
-  legacy_files: [/etc/apt/sources.list.d/deepops-slurm.list, /etc/apt/preferences.d/deepops-slurm]
 # What this role writes into the system's directories, for its claim (roles/
 # component_record tasks_from: claim); node access (tasks/node-access.yml) claims its own.
-# (logind.conf goes back to the package's line: tasks/shmfix.yml.)
 slurm_items: >-
   {{ ['file:/etc/logrotate.d/slurm']
      + (['edit:/etc/yum.repos.d/epel.repo'] if ansible_facts.os_family == 'RedHat' else [])

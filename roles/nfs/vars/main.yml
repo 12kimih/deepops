@@ -11,17 +11,13 @@ nfs_items: >-
         'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ nfs_exports_textfile ~ '.prom',
         'file:/etc/tmpfiles.d/deepops-textfile-' ~ nfs_exports_textfile ~ '.conf',
         'file:' ~ nfs_sysctl_file]
-     + (['file:' ~ _nfs_conf_dropin] if nfs_common_conf_dropins | bool else ['edit:/etc/nfs.conf']) }}
+     + ['file:' ~ _nfs_conf_dropin] }}
 # The server's own kernel settings (delegations, the write-back limits).
 nfs_sysctl_file: "{{ deepops_sysctl_prefix }}nfs.conf"
-# The server's own settings beside /etc/nfs.conf, where nfs-utils reads them
-# (nfs_common_conf_dropins, roles/nfs_common).
+# The server's own settings beside /etc/nfs.conf (roles/nfs_common).
 _nfs_conf_dropin: /etc/nfs.conf.d/zz-deepops-nfs.conf
 # How many threads nfsd runs now (nfsd(7)).
 _nfs_threads_file: /proc/fs/nfsd/threads
-# The package's /etc/nfs.conf as shipped, where the package keeps a copy (Debian family:
-# ucf installs the file from it).
-_nfs_conf_shipped: /usr/share/nfs-common/conffiles/nfs.conf
 # OnFailure= of nfs-server.service: a failed start calls nfs-server-restart.service.
 _nfs_autorestart_dropin: /etc/systemd/system/nfs-server.service.d/auto-restart.conf
 # What this server exports and the filesystem each export lives on, for Prometheus

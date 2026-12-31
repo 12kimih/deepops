@@ -103,7 +103,7 @@ upstreams:
       - id: rhel-kernel-args
         text: '"On RHEL-based distributions" namespace.unpriv_enable=1 and user_namespace.enable=1 on the kernel command line.'
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/tasks/kernel_args.yml#Take the enroot kernel arguments off (RHEL family)]
+        code: [roles/enroot/tasks/check.yml]
         verdict: not-applicable
         reason: >-
           RHEL 7's: enroot-check, which the page names to check its list, tests them on
@@ -198,7 +198,7 @@ upstreams:
         kind: other
         text: Rocky Linux 9 and 10 kernels define no namespace.unpriv_enable or user_namespace.enable parameter; their user namespaces are on, limited by user.max_user_namespaces.
         source: "observed: no unpriv_enable or user_namespace parameter symbol in the System.map of kernel-core 5.14.0-741.32.1.el9_9 (Rocky 9.9) and 6.12.0-264.24.1.el10_3 (Rocky 10.3), nor in /proc/kallsyms of a running Rocky 9.4 kernel"
-        code: [roles/enroot/tasks/kernel_args.yml#Take the enroot kernel arguments off (RHEL family)]
+        code: [roles/enroot/tasks/check.yml]
       - id: rpm-unsigned
         kind: other
         text: NVIDIA signs neither the .deb nor the .el8 RPMs; dnf installs them as files only where localpkg_gpgcheck is off, its default.

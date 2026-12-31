@@ -76,8 +76,7 @@ ansible-playbook -i config/inventory playbooks/model-cache.yml
 The playbook fails if the mount is absent or is not NFS, more than one writer is
 selected, or cache directories are symlinks. It creates `hf-cache/` and `hub/`
 with writer ownership and mode `2750` (group read/traverse, not write; or
-`model_cache_mode`), and removes the `environment.sh` older versions wrote. Existing cache
-contents are **not** recursively re-owned or permission-repaired. A rerun should
+`model_cache_mode`). Existing cache contents are **not** recursively re-owned or permission-repaired. A rerun should
 report `changed=0`; audit pre-existing files separately.
 
 ## 2. Populate a fixed revision (writer account)

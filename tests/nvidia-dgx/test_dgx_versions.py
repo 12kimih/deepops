@@ -89,7 +89,7 @@ class DriverBranch(unittest.TestCase):
         self.assertEqual(str(render("{{ dgx_redhat_driver_branch }}", v)), branch)
 
     def test_a_red_hat_stream_of_another_branch_is_refused(self):
-        check = next(t for t in load("roles/nvidia-dgx/tasks/redhat-el8-plus.yml")
+        check = next(t for t in load("roles/nvidia-dgx/tasks/redhat-install.yml")
                      if t["name"] == "Check the driver stream is the DGX driver branch")  # fmt: skip
         v = role_variables("nvidia-dgx")
         self.assertTrue(condition(check["assert"]["that"], v))

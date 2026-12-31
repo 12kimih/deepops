@@ -32,7 +32,7 @@
     _lmod_kept: []
 
 # Lmod goes with every place present put it: the install (its manifest), the shell init
-# link and the module path file, and what earlier versions wrote for shells. The shared
+# link and the module path file. The shared
 # software and module trees are data and stay.
 - name: Remove what this component installed
   ansible.builtin.include_role:
@@ -41,25 +41,6 @@
     component_record_name: lmod
     component_record_action: absent
     component_record_items: "{{ lmod_items }}"
-
-# On a host set up before the record, a link is told as Lmod's by where it points:
-# left behind, a login would source a file that is gone.
-- name: Look at the shell init links
-  ansible.builtin.stat:
-    path: "{{ item }}"
-  loop: "{{ lmod_init_links }}"
-  register: lmod_links
-
-- name: Remove the links into this Lmod
-  ansible.builtin.file:
-    path: "{{ item.item }}"
-    state: absent
-  loop: "{{ lmod_links.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-  when:
-    - item.stat.islnk | default(false)
-    - item.stat.lnk_source | default('') is match(lmod_install_prefix ~ '/lmod/')
 
 - name: Give the module system's alternative back to a packaged one
   community.general.alternatives:

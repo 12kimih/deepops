@@ -7,7 +7,7 @@ short_description: Keep a record of the names a caller published, and remove the
 description:
   - The whole of roles/recorded_files on a host, in one call. As nine tasks, most of them
     with nothing to do, it took twelve seconds over 31 hosts each time (2026-12-27).
-  - A name in the record or in C(retired) that is not in C(names) is removed from each of
+  - A name in the record that is not in C(names) is removed from each of
     C(dirs), a directory of that name with what is in it. Nothing else in them is touched.
   - No name published, no record. Supports check mode and diff.
 options:
@@ -25,11 +25,6 @@ options:
     type: list
     elements: str
     required: true
-  retired:
-    description: Names published before there was a record.
-    type: list
-    elements: str
-    default: []
   owner:
     description: The owner of the record and of its directory.
     type: str
@@ -77,7 +72,6 @@ def main():
             "record": {"type": "path", "required": True},
             "names": {"type": "list", "elements": "str", "required": True},
             "dirs": {"type": "list", "elements": "str", "required": True},
-            "retired": {"type": "list", "elements": "str", "default": []},
             "owner": {"type": "str"},
             "group": {"type": "str"},
         },
@@ -85,7 +79,7 @@ def main():
     )
     p, record = module.params, module.params["record"]
     before = read(record)
-    earlier = [*before.split(), *p["retired"]]
+    earlier = before.split()
     odd = [n for n in [*p["names"], *earlier] if not bare(n)]
     if not record.startswith("/") or not all(d.startswith("/") for d in p["dirs"]) or odd:
         module.fail_json(

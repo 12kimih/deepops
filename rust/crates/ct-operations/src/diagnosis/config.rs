@@ -62,7 +62,7 @@ impl Config {
             Keys {
                 needed: &KEYS,
                 optional: &[],
-                retired: &["budget_seconds"],
+                retired: &[],
             },
         )?);
         let wrong = |what: String| Err(Failure::CannotRun(what));

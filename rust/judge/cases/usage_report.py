@@ -394,7 +394,7 @@ def hourly(add):
 def configs(add):
     """What is refused before anything runs."""
     for name, change in {
-        "no idle hours": {"idle_hours": 0}, "idle hours of a text": {"idle_hours": "6"}, "a key missing": {"people": None}, "a key nobody knows": {"nothing": 1}, "a retired key": {"io_top_jobs": 3}, "io minutes": {"io_minutes": 4}, "io busy": {"io_busy": 1.5},
+        "no idle hours": {"idle_hours": 0}, "idle hours of a text": {"idle_hours": "6"}, "a key missing": {"people": None}, "a key nobody knows": {"nothing": 1}, "io minutes": {"io_minutes": 4}, "io busy": {"io_busy": 1.5},
         "a medium": {"notify_medium": "mail"}, "a cancel after the window": {"io_cancel_after_hours": 4}, "a window of days": {"io_cancel_window_hours": 25}, "a mode": {"idle_cancel": "yes"}, "a mode that is not off": {"gpu_per_node": "off"},
         "fs minutes": {"fs_minutes": 0}, "mounts of no path": {"io_mounts": ["home"]}, "mounts in a map": {"io_mounts": {"/home": {}}}, "a mode of true": {"unrunnable": True}, "no reports named": {"reports": None}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
         "a pattern of mounts": {"disk_mounts": "/(home"}, "what a cleanup removed": {"scratch_removed": {"record": "x"}}, "whole days": {"stale_days": 1.5},

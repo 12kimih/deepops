@@ -324,12 +324,6 @@
   ansible.builtin.include_tasks: replaces.yml
   when: cuda_toolkit_replaces | length > 0
 
-# The record the modulefiles were tracked with before the role owned the directory.
-- name: Remove the retired modulefile record
-  ansible.builtin.file:
-    path: "{{ deepops_state_dir }}/recorded/cuda-modulefiles"
-    state: absent
-
 - name: Record the CUDA toolkits as present
   ansible.builtin.include_role:
     name: component_record

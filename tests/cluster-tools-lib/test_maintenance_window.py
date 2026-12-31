@@ -1168,8 +1168,6 @@ class TheRun(Base):
         )
         with self.assertRaises(mw.config.ConfigError):  # off is no window, not a mode of one
             self.config([self.move()], mode="off")
-        # retired, as a key leaves a tool: accepted from a config written before, never read
-        self.assertEqual(self.config([self.move()], dry_run=True)["mode"], enforcement.ENFORCE)
 
     def test_slurm_silent_cancels_nothing_and_says_so(self):
         self.w.queue = None

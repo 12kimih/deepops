@@ -145,7 +145,7 @@ def configs(add, prom):
     add("submit, where no rule runs, as JSON", "submit", "--json", config=nothing)
     add("a cluster that runs no rule, asked briefly", config=nothing)
     for number, (name, whole) in enumerate((("no JSON", "{"), ("a list", "[]"), ("an unknown key", {**WHOLE, "colour": 1}), ("no address", {"scratch": {}}),
-                                            ("a wrong kind", {**WHOLE, "scratch": []}), ("a retired key", {**WHOLE, "submit_policy": 1, "_comment": ""}))):  # fmt: skip
+                                            ("a wrong kind", {**WHOLE, "scratch": []}))):  # fmt: skip
         text = whole if isinstance(whole, str) else json.dumps(whole)
         add(f"config {number}: {name}", whole=text)
         add(f"config {number}: {name}, submit", "submit", whole=text)

@@ -255,8 +255,7 @@ slurm_db_password: AlsoReplaceWithASecurePasswordInTheVault
 # accounting file: deepops then adds no account and no user to the database.
 slurm_acct_account: compute-account
 slurm_acct_organization: deepops
-# Users added to slurm_acct_account when no accounting file is used. It used to be
-# whoever ran the play, which made Slurm membership depend on who deployed last.
+# Users added to slurm_acct_account when no accounting file is used.
 slurm_acct_users: []
 
 

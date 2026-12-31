@@ -80,7 +80,7 @@ def cases():
     read("a server whose name counts", [{**source("own", OWN), "name": "node 3"}])
     good = {"name": "a", "url": "http://127.0.0.1:9"}
     for name, sources in {
-        "no name": [{"url": "u"}], "no url": [good, {"name": "x"}], "a text": ["a"], "an unknown key": [{**good, "color": 1, "zone": 2}], "a token of another kind": [{**good, "token": 5}], "mounts of before": [{**good, "mounts": ["/"]}],
+        "no name": [{"url": "u"}], "no url": [good, {"name": "x"}], "a text": ["a"], "an unknown key": [{**good, "color": 1, "zone": 2}], "a token of another kind": [{**good, "token": 5}],
         "a QoS that is a number": [{**good, "qos": {"a": 1}}], "a QoS list": [{**good, "qos": []}], "twice": [good, good],
         **{f"match {m!r}": [{**good, "match": m}] for m in ("", "  ", 'a="b"', 'a="b",', ' a =~ "b" , c!="d"\t', 'a="b" c="d"', 'a="b\\"c"', 'a="b\\', "a", 'a=b', 'a=="b"', '1a="b"', 'a="b",,', 'a="b"}', 'a!~"b"\n', 'é="b"', 'aé="b"', 'a="b\nc"', 'a="\\\n"')},
     }.items():  # fmt: skip

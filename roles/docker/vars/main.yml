@@ -10,8 +10,7 @@ _docker_conflicting_packages: >-
      | difference((component_record_read | default({})).get('items', {})
                   | packages_recorded(deepops_components | default({}), ['docker'])) }}
 # What the component installs, for its record (roles/component_record). The prune
-# units only while pruning is on, so turning it off removes them (and the record removes
-# the docker-image-prune units earlier versions installed). /var/lib/docker and
+# units only while pruning is on, so turning it off removes them. /var/lib/docker and
 # /var/lib/containerd (the images of a host first installed with Docker 29 or later) are
 # data and stay.
 # The packages held at docker_engine_version (defaults/main.yml), one list for the

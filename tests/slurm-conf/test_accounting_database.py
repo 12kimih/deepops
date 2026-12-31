@@ -35,9 +35,7 @@ class AccountingDatabase(unittest.TestCase):
         self.assertIn("'database': slurm_accounting_database", backup)
         self.assertNotIn("slurm_backup_database", role_defaults("slurm_backup"))
         written = [
-            str(p.relative_to(ROOT))
-            for p in tracked("roles/*.yml", "roles/*.j2")
-            if name in p.read_text() and "retired_settings" not in str(p)
+            str(p.relative_to(ROOT)) for p in tracked("roles/*.yml", "roles/*.j2") if name in p.read_text()
         ]
         self.assertEqual(written, ["roles/slurm_paths/defaults/main.yml"])
 

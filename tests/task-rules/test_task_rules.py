@@ -659,7 +659,7 @@ PLAIN_CHANGE_OK = {
     "roles/nvidia-dgx-firmware/tasks/transfer-logs.yml": UPSTREAM_DGX,
     "roles/nvidia-dgx-firmware/tasks/update-firmware.yml": UPSTREAM_DGX,
     "roles/nvidia-dgx/tasks/configure-raid.yml": UPSTREAM_DGX,
-    "roles/nvidia-dgx/tasks/redhat-el8-plus.yml": UPSTREAM_DGX,
+    "roles/nvidia-dgx/tasks/redhat-install.yml": UPSTREAM_DGX,
 }
 # file -> why a secret on its command line is acceptable
 SECRET_ARGV_OK = {

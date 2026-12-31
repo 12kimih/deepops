@@ -54,7 +54,7 @@ from collections import Counter, defaultdict
 from . import enforcement, files, forbidden, job_cgroup, procfs, prom, slurm
 from .accounts import name_of
 from .cleanup import unescape_mount
-from .config import ConfigError, without
+from .config import ConfigError
 from .login_leftovers import USER_SLICE, Found, end_login, program, read, tree
 
 RULE = "login-load"
@@ -65,7 +65,6 @@ CLIENTS = frozenset(
 )
 SIZE_PROGRAMS = frozenset({"du", "ncdu", "dust", "gdu", "dua", "diskus", "pdu", "dutree", "erd"})
 THRESHOLDS = {"polling_minutes": 10, "size_seconds": 60}
-RETIRED = {"polling_per_minute": "2026-12-26"}  # slurm.ASK_SECONDS, what sq keeps to as well
 CONFIG_KEYS = {"modes": dict, "state": str, "people_uids": list, "filesystems": list}
 SERIES = "host_evidence_login_load_processes"
 SAMPLE = 10.0  # seconds one sample watches, and how often it looks
@@ -83,7 +82,6 @@ INTERACTIVE = frozenset({"bash", "zsh", "sh", "dash", "fish", "tcsh", "csh", "ks
 def config(cfg, where=""):
     """CFG (the login_load part of host_evidence's config) checked: each kind's mode, the
     thresholds with their defaults filled in."""
-    cfg = without(cfg, RETIRED)
     for key_, kind in CONFIG_KEYS.items():
         if not isinstance(cfg.get(key_), kind):
             raise ConfigError(f"{where}: login_load.{key_} is needed ({kind.__name__})")

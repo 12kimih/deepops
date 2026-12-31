@@ -27,24 +27,6 @@
       preview: its settings and its slurm account are judged by the run itself.
   when: is_db_host and slurm_db_preview_pending | bool
 
-# Earlier versions labelled all of /lib64 mysqld_db_t "so mysql reads libaio": every
-# system library then carried a database type other confined services may be denied,
-# and restorecon ran on every deploy. The distribution's policy already lets mysqld_t
-# read lib_t; the rule goes, and the labels return to the policy's once.
-- name: Retire the /lib64 file context earlier versions set
-  community.general.sefcontext:
-    target: "/lib64(/.*)?"
-    setype: mysqld_db_t
-    state: absent
-  register: slurm_lib64_context
-  when:
-    - deepops_selinux | bool
-
-- name: Give /lib64 back the policy's labels
-  change_command:
-    argv: [restorecon, -iR, /lib64]
-  when: slurm_lib64_context is changed
-
 - name: Write the accounting database's settings before its server starts
   ansible.builtin.include_tasks: database-dropin.yml
   when: is_db_host and not slurm_db_preview_pending | bool
@@ -135,7 +117,6 @@
   become: true
   # On the DbdHost alone: Galera carries the account to every other host.
   when: inventory_hostname == slurm_dbd_host and not slurm_db_preview_pending | bool
-
 
 # Config is root's and Slurm only reads it (slurmdbd.conf, a file, is the one Slurm
 # must own). The state directory holds every job's script and environment, which can
@@ -402,8 +383,8 @@
   tags:
     - config
 
-# A controller that is not the DbdHost (an HA one, which earlier versions gave a
-# slurmdbd and a database of its own that nothing pointed at): its slurmdbd stops, and
+# A controller that is not the DbdHost (an HA one, or the one a site moved the database
+# from): its slurmdbd stops, and
 # the file with the database password and slurmdbd's drop-in go. The MariaDB server and
 # its data stay for the operator to remove; nothing here uses them.
 - name: Retire slurmdbd from a controller that is not the DbdHost

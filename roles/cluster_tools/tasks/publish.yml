@@ -76,9 +76,8 @@
   when: cluster_tools_completion_dir_stat.stat.isdir | default(false)
 
 # The role records what it published, so a command dropped from the config leaves the
-# hosts on the next run, as every other setting here does. Only names in that record, and
-# the commands deepops retired (cluster_tools_retired_builtin), are removed: the command
-# and its completion.
+# hosts on the next run, as every other setting here does. Only names in that record
+# are removed: the command and its completion.
 - name: Remove commands no longer published
   ansible.builtin.include_role:
     name: recorded_files
@@ -86,7 +85,6 @@
     recorded_files_record: "{{ cluster_tools_manifest }}"
     recorded_files_names: "{{ cluster_tools_scripts | map(attribute='dest') | list + cluster_tools_commands_here }}"
     recorded_files_dirs: ["{{ cluster_tools_bin_dir }}", "{{ cluster_tools_completion_dir }}"]
-    recorded_files_retired: "{{ cluster_tools_retired_builtin | list }}"
 
 # A published name that also resolves elsewhere in PATH would shadow the real command
 # for every user, as an `alias squeue=/path/to/squeue.sh` does. Catch it
@@ -163,14 +161,6 @@
 
 # Each file keeps its mode from the source, so an example job script stays runnable;
 # a fixed 0644 took the execute bit off every one.
-- name: Check no retired shared directory is still published
-  ansible.builtin.assert:
-    that: cluster_tools_shared_dirs | map(attribute='dest') | intersect(cluster_tools_retired_shared_dirs) | length == 0
-    fail_msg: >-
-      {{ cluster_tools_shared_dirs | map(attribute='dest') | intersect(cluster_tools_retired_shared_dirs) | join(', ') }}
-      is both in cluster_tools_shared_dirs and cluster_tools_retired_shared_dirs.
-    quiet: true
-
 - name: Publish the shared directories
   ansible.builtin.copy:
     src: "{{ item.src }}/"
@@ -182,12 +172,6 @@
   loop: "{{ cluster_tools_shared_dirs }}"
   loop_control:
     label: "{{ item.dest }}"
-
-- name: Remove the retired shared directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: "{{ cluster_tools_retired_shared_dirs }}"
 
 # Drawn here, with the shared library and its palette, so a login only prints text; on the
 # controller, from the repository's copy, so a preview draws it before the host holds the

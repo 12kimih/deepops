@@ -478,7 +478,7 @@ def cases():
             cfg={k: v for k, v in config().items() if k != key},
         )
     for name, over in {"a level without a time": {"level": 4}, "level 0": {"level": 0, "timeouts": {"0": 5}}, "no period": {"period_days": 0}, "a period past the overdue": {"period_days": 28}, "a fraction of a day": {"period_days": 0.5, "overdue_days": 1.25}, "fewer than no nodes": {"reserved_nodes": -1},
-                       "a retired key": {"budget_seconds": 5}, "a key nobody reads": {"x": 1}, "a wrong kind": {"hostengine": 5}}.items():  # fmt: skip
+                       "a key nobody reads": {"x": 1}, "a wrong kind": {"hostengine": 5}}.items():  # fmt: skip
         add(f"config: {name}", args=("publish", "config.json"), cfg=config(**over))
     for seed in range(50):
         many_looks(add, seed)

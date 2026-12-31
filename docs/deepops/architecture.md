@@ -159,7 +159,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── gpu_diag_idle
 │   ├── grafana
 │   ├── helm_release
-│   ├── home_leftovers
 │   ├── home_links
 │   ├── host_baseline
 │   ├── host_drift
@@ -270,7 +269,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── record_archive
 │   ├── recorded_files
 │   ├── restart_due
-│   ├── retired_settings
 │   ├── rolling_updates
 │   ├── root_access
 │   ├── roster

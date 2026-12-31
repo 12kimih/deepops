@@ -105,7 +105,7 @@ impl Config {
             Keys {
                 needed: &KEYS,
                 optional: &OPTIONAL,
-                retired: &["dry_run"],
+                retired: &[],
             },
         )?;
         let config = Json::Map(config);

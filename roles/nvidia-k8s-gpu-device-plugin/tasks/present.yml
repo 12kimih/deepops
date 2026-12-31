@@ -8,8 +8,7 @@
     component_record_items: "{{ k8s_gpu_plugin_items }}"
 
 # Two plugins on a node both offer its GPUs to the kubelet, and a GPU goes to two pods. Any
-# release of either chart but this one: a person's, or the two this role had in the namespace
-# default before 2026-12-28.
+# release of either chart but this one: a person's.
 - name: Look for the cluster's Helm releases
   ansible.builtin.command:
     argv: ["{{ helm_bin }}", list, --all-namespaces, --output, json]

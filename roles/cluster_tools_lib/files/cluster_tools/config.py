@@ -10,8 +10,8 @@ A key leaves a tool through CONFIG_RETIRED, never by deletion: configs written b
 keep it until their roles run again, and the package reaches every host first. A tool
 that refused it stopped every deploy of its package on the hosts with an older config
 (burst_*, scratch_space, 2026-11-29). A retired key is accepted and read by nothing for
-RETIRED_KEEP_DAYS, after which it may go; tests/cluster-tools-lib/test_config_keys.py
-fails a key that leaves any other way. A section inside a config (an entry of a list) has
+RETIRED_KEEP_DAYS at least, and goes once `config installed` finds it in no config of any
+cluster; tests/cluster-tools-lib/test_config_keys.py fails a key that leaves any other way. A section inside a config (an entry of a list) has
 its keys in <NAME>_KEYS, a set or a dict, and retires them the same way, through
 <NAME>_RETIRED and without(): a source's mounts left with no trace and stopped a deploy
 (2026-12-24).
@@ -43,9 +43,9 @@ from .exits import CannotRun
 from .files import listed
 
 RECORDS = Path("/etc/cluster-tools/configs.d")
-# How long a retired key stays accepted: the cluster's stale period, long past the time a
-# change takes to reach every host's config.
-RETIRED_KEEP_DAYS = 60
+# How long a retired key stays accepted at least: the time a change takes to reach every
+# host's config.
+RETIRED_KEEP_DAYS = 3
 
 
 class ConfigError(CannotRun, ValueError):

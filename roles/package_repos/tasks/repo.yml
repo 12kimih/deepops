@@ -22,7 +22,7 @@
 #         key_fingerprint: "3D4C..."    # optional: the key must carry it
 #         pin: {pin: "origin apt.example.com", priority: 600, packages: "*"}   # Debian; optional,
 #                                       # or a list of them (each its record, in order)
-#         legacy_files: []              # entries earlier setups left for the same repository
+#         superseded_files: []              # files another setup of the same repository leaves
 #                                       # (an old .list, a trusted.gpg.d key, ...)
 #         module_hotfixes: false        # RHEL family, optional: the repository's packages
 #                                       # are not filtered by a module stream
@@ -43,7 +43,7 @@
 #                                       # vendor marks no update a security fix, and only
 #                                       # with its branch pinned here (pin, includepkgs);
 #                                       # os_updates_held_back still holds
-#         state: present                # or absent: source, key, pin and legacy files go
+#         state: present                # or absent: source, key, pin and superseded files go
 #
 # The files it manages, for a component's record: /etc/apt/sources.list.d/<name>.sources,
 # /etc/apt/keyrings/<name>.asc (or .gpg), /etc/apt/preferences.d/<name>.pref with a pin,
@@ -95,17 +95,17 @@
   ansible.builtin.set_fact:
     package_repos_changed: false
 
-# legacy_files are what other setups left; naming one of the files this manages would
+# superseded_files are what other setups of the repository leave; naming one of the files this manages would
 # remove it right after installing it.
-- name: Check the legacy files are not this repository's own
+- name: Check the superseded files are not this repository's own
   ansible.builtin.assert:
     that: >-
-      package_repos_r.legacy_files | default([]) | intersect([
+      package_repos_r.superseded_files | default([]) | intersect([
         '/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources',
         '/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc', '/etc/apt/keyrings/' ~ package_repos_r.name ~ '.gpg',
         '/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref', '/etc/yum.repos.d/' ~ package_repos_r.name ~ '.repo',
         package_repos_rpm_key, package_repos_key_fetched]) | length == 0
-    fail_msg: "{{ package_repos_r.name }}: legacy_files names a file this repository's setup installs."
+    fail_msg: "{{ package_repos_r.name }}: superseded_files names a file this repository's setup installs."
     quiet: true
 
 - name: Add the repository
@@ -117,8 +117,8 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: "{{ package_repos_r.legacy_files | default([]) }}"
-      register: package_repos_legacy
+      loop: "{{ package_repos_r.superseded_files | default([]) }}"
+      register: package_repos_superseded
 
     - name: Create the key cache directory
       ansible.builtin.file:
@@ -275,7 +275,7 @@
           ansible.builtin.set_fact:
             package_repos_changed: >-
               {{ package_repos_key_installed is changed or package_repos_source is changed
-                 or package_repos_pin is changed or package_repos_stale is changed or package_repos_legacy is changed
+                 or package_repos_pin is changed or package_repos_stale is changed or package_repos_superseded is changed
                  or package_repos_index_missing | bool }}
 
     - name: Add the repository (RHEL family)
@@ -300,7 +300,7 @@
 
         - name: Note whether the repository changed
           ansible.builtin.set_fact:
-            package_repos_changed: "{{ package_repos_key_installed is changed or package_repos_source is changed or package_repos_legacy is changed }}"
+            package_repos_changed: "{{ package_repos_key_installed is changed or package_repos_source is changed or package_repos_superseded is changed }}"
 
 - name: Remove the repository
   when: package_repos_state == 'absent'
@@ -323,7 +323,7 @@
         {{ ['/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources',
             '/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc', '/etc/apt/keyrings/' ~ package_repos_r.name ~ '.gpg',
             '/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref', package_repos_rpm_key, package_repos_key_fetched]
-           + package_repos_r.legacy_files | default([]) }}
+           + package_repos_r.superseded_files | default([]) }}
       register: package_repos_files_removed
 
     - name: Note whether the repository changed

@@ -389,11 +389,6 @@ class SharedData(unittest.TestCase):
         self.assertIn("disk_quota_project_part_bytes", text)
         self.assertNotIn("disk_quota_project_used_bytes", text)
 
-    def test_a_list_of_owners_written_by_hand_is_no_longer_read(self):
-        path = Path(self.cfg["ledger"]).with_name("c.json")
-        path.write_text(json.dumps({**self.cfg, "owners": ["alice"]}))
-        self.assertNotIn("owners", shared_data.load_config(str(path)))
-
     def test_the_connection_goes_to_the_address_that_was_checked(self):
         # The check resolves the name once; a second lookup (rebinding to a private
         # address) must never be what the connection uses.
@@ -438,14 +433,13 @@ class SharedData(unittest.TestCase):
     def test_a_listing_is_no_success_of_the_bots_round(self):
         """The bot's round records its own success, only when it did all it had to
         (cluster_bot.rounds): a stamp of each listing said a round that failed after it
-        was healthy. A config from before still loads (bot_service retired)."""
+        was healthy."""
         shared_data.serve(self.cfg, "list", 4000)
         shared_data.metrics(self.cfg, 5000)
         self.assertNotIn("shared_data_bot", Path(self.cfg["textfile"]).read_text())
         self.assertEqual(
             sorted(p.name for p in Path(self.cfg["ledger"]).parent.iterdir() if "round" in p.name), []
         )
-        self.assertIn("bot_service", shared_data.CONFIG_RETIRED)
 
     def test_the_config_the_role_writes_is_checked(self):
         path = Path(self.cfg["ledger"]).with_name("c.json")

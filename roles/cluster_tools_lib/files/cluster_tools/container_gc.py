@@ -392,16 +392,11 @@ def textfile(lines, ok, now):
 CONFIG_KEYS = {"textfile": str, "textfile_kept": str, "unused_days": int, "max_used_percent": int,
                "stores": list, "mode": str, "left_uids": list}  # fmt: skip
 CONFIG_OPTIONAL = {"uid_min": int}
-# active_uids: every UID from uid_min not in it counted as left, so local administrators
-# and service accounts lost their stores daily; left_uids names the left alone.
-# docker: the containers outside Slurm, counted and stopped every minute by
-# cluster_tools.host_evidence since.
-CONFIG_RETIRED = {"active_uids": "2026-12-10", "docker": "2026-12-13"}
 
 
 def load_config(path):
     """The config roles/container_storage_gc writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if not all(isinstance(uid, int) and not isinstance(uid, bool) for uid in cfg["left_uids"]):
         raise config.ConfigError(f"{path}: left_uids is a list of UIDs (numbers)")
     cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)

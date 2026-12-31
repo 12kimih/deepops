@@ -275,7 +275,7 @@ def allowed(out):
 
 
 def configs(out):
-    for name, change in {"no textfile": {"textfile": None}, "a text for hours": {"full_hours": "1"}, "an unknown key": {"x": 1}, "the retired key": {"known": 5}, "apt_days alone": {"history_days": None, "apt_days": 3}, "neither days": {"history_days": None}, "no hours": {"full_hours": 0},
+    for name, change in {"no textfile": {"textfile": None}, "a text for hours": {"full_hours": "1"}, "an unknown key": {"x": 1}, "apt_days alone": {"history_days": None, "apt_days": 3}, "neither days": {"history_days": None}, "no hours": {"full_hours": 0},
                          "no mark": {"package_mark": None}, "an empty mark": {"package_mark": ""}, "no tools": {"apt_tools": [], "dnf_tools": None}, "a conffile of data": {"data_conffiles": ["/etc/bash.bashrc", "/lib/x"]}, "no history": {"dnf_history": "/none", "apt_history": "/none"},
                          "no manifests": {"manifests": ""}, "no directories": {"config_dirs": []}}.items():
         for make in (debian, rhel):

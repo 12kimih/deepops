@@ -125,7 +125,7 @@ function monitoring_chart() {
         --version "${HELM_PROMETHEUS_CHART_VERSION}" --namespace monitoring --values "${PROMETHEUS_YAML_CONFIG}" "${@:2}"
 }
 
-# The example values had this password until 2026-12, and a site's file may be a copy.
+# DeepOps once published this password: nobody's is it.
 function refuse_published_password() {
     if grep -Eq "^  adminPassword: *[\"']?deepops[\"']? *(#.*)?$" "${PROMETHEUS_YAML_CONFIG}"; then
         echo "ERROR: ${PROMETHEUS_YAML_CONFIG} gives Grafana's administrator the password DeepOps published:" >&2

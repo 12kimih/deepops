@@ -73,7 +73,7 @@ It asks the cluster's Prometheus what is behind ([component state](component-sta
 Settings change between versions. Two commands show what that means for your cluster:
 
 ```bash
-uv run scripts/deepops/config_lint.py       # settings that were renamed or removed, with their new name
+uv run scripts/deepops/config_lint.py       # settings nothing reads any more
 uv run scripts/deepops/settings.py diff     # what changes on each host since its last deploy
 ```
 
@@ -149,8 +149,6 @@ ansible-playbook -e kube_version=1.35.8 submodules/kubespray/upgrade-cluster.yml
 ansible-playbook -e kube_version=1.36.4 submodules/kubespray/upgrade-cluster.yml
 ansible-playbook -l k8s_cluster playbooks/k8s-cluster.yml   # what deepops keeps beside Kubespray
 ```
-
-An `etcd_deployment_type: kubeadm` in `config/group_vars` (the example had it until 2026-12) goes first: `playbooks/k8s-cluster.yml` always deployed `host`, and `upgrade-cluster.yml` would leave that etcd out.
 
 Where each version of Kubernetes in the chain should be supported by the Kubespray release in use, and is written as its checksums file has it, without a leading `v`.
 

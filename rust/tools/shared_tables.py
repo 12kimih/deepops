@@ -222,9 +222,6 @@ def ct_site():
         out += pairs(
             name, keys.items(), "Keys of the rules file, with their kinds.", kinds.__getitem__, "Kind"
         )
-    out += const(
-        "RULES_RETIRED", "&[&str]", texts(rules.CONFIG_RETIRED), "Keys an older rules file may still have."
-    )
     out += const("RULES_PATH", "&str", text(rules.PATH), "The rules file of a host.")
     rows = "".join(
         "    Rule {\n" + "".join(f"        {field}: {text(getattr(r, field))},\n" for field in

@@ -64,9 +64,7 @@
   ansible.builtin.set_fact:
     dns_resolver_evidence: "{{ dns_resolver_conf_found.stat.exists or dns_resolver_dropin is changed or dns_resolver_networkmanager is changed }}"
 
-# The stub is what present links too; a host set up before 2026-12-02 linked unbound's
-# side, resolved's upstream file. A site's own resolv.conf naming that file (a host this
-# resolver never touched) stays as the site set it.
+# The stub is what present links too.
 - name: Name the systemd-resolved stub in /etc/resolv.conf
   ansible.builtin.file:
     path: /etc/resolv.conf
@@ -76,9 +74,6 @@
   when:
     - dns_resolver_evidence | bool
     - (dns_resolver_resolv_conf.stat.lnk_source | default('')) is search('/run/systemd/resolve/')
-    - >-
-      dns_resolver_dropin is changed
-      or (dns_resolver_resolv_conf.stat.lnk_source | default('')) == '/run/systemd/resolve/resolv.conf'
 
 # Then unbound goes with what else it installed, once nothing points at it. Without a
 # record, unbound is this component's only where its configuration or drop-in is: a

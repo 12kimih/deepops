@@ -113,14 +113,12 @@ class ReconcileTests(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp.name, "storage"))  # a folder no component fills
         with open(os.path.join(self.tmp.name, "nodes/grafana/gpu-nodes.json"), "w") as f:
             json.dump({"uid": "gpu-nodes"}, f)
-        # The live state that motivated the script: an old folder holds an orphaned
-        # dashboard, the retired folder of one provider a provisioned one, and the
-        # dashboard's file now lies in the directory of its subject's folder.
+        # The live state that motivated the script: a folder that is none of today's holds a
+        # provisioned dashboard, whose file now lies in the directory of its subject's folder.
         self.folders = {"nodes": "Nodes", "storage": "Storage"}
         self.g = FakeGrafana(self.tmp.name, self.folders)
-        self.g.folders = {"old": "Cluster", "deepops": "cluster-a"}
+        self.g.folders = {"deepops": "cluster-a"}
         self.g.dashboards = {
-            "syl6zhqkz": {"folder": "old", "provisioned": None},
             "gpu-nodes": {"folder": "deepops", "provisioned": "nodes/grafana/gpu-nodes.json"},
             "mine": {"folder": "", "provisioned": None},
         }
@@ -150,9 +148,9 @@ class ReconcileTests(unittest.TestCase):
         self.api = reconcile.Grafana(f"http://127.0.0.1:{self.server.server_port}", "admin", "pw")
         self.handler = Handler
 
-    def run_once(self, folders=None, check=False, retired=("syl6zhqkz", "rYdddlPWk")):
+    def run_once(self, folders=None, check=False):
         folders = folders or self.folders
-        return reconcile.reconcile(self.api, folders, self.tmp.name, list(retired), ["deepops"], check)
+        return reconcile.reconcile(self.api, folders, self.tmp.name, check)
 
     def test_drops_everyone_a_sign_in_made_who_is_no_longer_of_the_roster(self):
         def user(number, login, email, labels):
@@ -178,10 +176,8 @@ class ReconcileTests(unittest.TestCase):
             actions,
             [
                 "create folder 'Nodes' (nodes)",
-                "delete retired dashboard syl6zhqkz (Cluster)",
                 "move dashboard gpu-nodes from 'cluster-a' to 'Nodes'",
                 "delete emptied folder 'cluster-a' (deepops)",
-                "delete emptied folder 'Cluster' (old)",
             ],
         )
         self.assertEqual(self.g.folders, {"nodes": "Nodes"}, "no folder for a subject nothing fills")
@@ -223,11 +219,6 @@ class ReconcileTests(unittest.TestCase):
         self.run_once()
         self.assertIn("deepops", self.g.folders)
         self.assertIn("users-own", self.g.dashboards)
-
-    def test_never_deletes_a_provisioned_retired_uid(self):
-        actions = self.run_once(retired=("gpu-nodes",))
-        self.assertIn("gpu-nodes", self.g.dashboards)
-        self.assertTrue(any(a.startswith("keep retired dashboard gpu-nodes") for a in actions))
 
     def test_main_reports_auth_failure(self):
         import io

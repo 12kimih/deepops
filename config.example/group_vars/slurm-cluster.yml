@@ -786,8 +786,6 @@ nfs_mounts:
 #slurm_enable_miniforge: false
 # The base installation's conda settings (<prefix>/.condarc):
 #miniforge_condarc: {channels: [conda-forge, bioconda]}  # example
-# A site's earlier conda trees, removed once Miniforge works:
-#miniforge_replaces: [/opt/site/anaconda3]  # example
 
 # Worked job scripts for users to copy, which ask for what slurm_job_submit_policy takes,
 # written by the first slurm-master into the shared tree (playbooks/slurm-cluster/
@@ -931,8 +929,6 @@ hpcsdk_install_in_path: false
 # them on the one host that exports the share -- see config/host_vars/<head node>.
 #cluster_tools_shared_dirs:  # example
 #  - { src: "{{ inventory_dir }}/files/shared/datasets-readme", dest: /sw/datasets }
-# Destinations published before and retired since, removed whole on the next run.
-#cluster_tools_retired_shared_dirs: []
 
 ################################################################################
 # Enroot & Pyxis                                                               #

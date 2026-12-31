@@ -530,13 +530,12 @@ CONFIG_KEYS = {"nodes": list, "reason": str, "state": str, "textfile": str}
 # program with at least that ResumeTimeout (unarmed); a config without them arms nothing.
 CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str, "reboot_program": str, "resume_timeout": int,
                    "diag_config": str, "requeue_qos": list}  # fmt: skip
-CONFIG_RETIRED = {"scontrol": "2026-12-06"}  # Slurm is read through cluster_tools.slurm
 USAGE = "usage: rolling-updates CONFIG.json start|step|status|check"
 
 
 def load_config(path):
     """The config roles/rolling_updates writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if not all(isinstance(n, str) and n for n in cfg["nodes"]):
         raise config.ConfigError(f"{path}: nodes is a list of node names")
     return cfg

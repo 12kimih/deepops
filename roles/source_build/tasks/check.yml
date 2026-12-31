@@ -35,8 +35,8 @@
   ansible.builtin.set_fact:
     source_build_built: "{{ build_record_stale | bool }}"
 
-# An install of before 2026-12-28 kept the label of the tree it was staged in, and a host is
-# put right without a new build. A build due labels what it places itself.
+# An install with the label of another place is put right without a new build. A build due
+# labels what it places itself.
 - name: "Give the installed files the SELinux label of their place: {{ _source_build.name }}"
   staged_install:
     manifest: "{{ _source_build_manifest }}"

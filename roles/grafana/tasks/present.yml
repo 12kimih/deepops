@@ -375,8 +375,8 @@
   when: grafana_service_state != "stopped" and not ansible_check_mode
   tags: [people]
 
-# Provisioning never moves a dashboard to a changed folder, renames the folder or removes
-# a dashboard it stopped managing; this converges those (see the script).
+# Provisioning never moves a dashboard to a changed folder or renames the folder; this
+# converges those (see the script).
 - name: Reconcile dashboards, folders and who is signed in
   ansible.builtin.script:
     cmd: >-
@@ -384,9 +384,7 @@
       --url {{ _grafana_url }}
       --ini {{ (grafana_config_dir ~ '/grafana.ini') | quote }}
       --folders {{ grafana_dashboard_folders | to_json | quote }}
-      --retire-folders {{ grafana_retired_dashboard_folders | map('quote') | join(' ') }}
       --dashboards-path {{ grafana_dashboards_dir | quote }}
-      --retire {{ grafana_retired_dashboards | map('quote') | join(' ') }}
       {{ ('--people ' ~ (grafana_people | map('quote') | join(' '))) if grafana_people | length > 0 else '' }}
       {{ '--check' if ansible_check_mode else '' }}
     executable: python3

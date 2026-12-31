@@ -44,7 +44,7 @@
       pin: {packages: "{{ _docker_engine_packages | join(' ') }}", pin: "version 5:{{ docker_engine_version }}-1~*", priority: 990}
       # What the older install docs left (the .list, the dearmored key elsewhere);
       # package_repos removes the other form of its own keyring itself.
-      legacy_files:
+      superseded_files:
         - /etc/apt/sources.list.d/docker.list
         - /usr/share/keyrings/docker-archive-keyring.gpg
 

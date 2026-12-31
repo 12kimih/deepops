@@ -6,8 +6,8 @@
   changed_when: false
   check_mode: false
 
-# "Do not skip minor versions during your upgrade" (kgateway, Upgrade): a release of an
-# earlier deepops may be further behind than that. The site's own is never upgraded here.
+# "Do not skip minor versions during your upgrade" (kgateway, Upgrade): the installed
+# release may be further behind than that. The site's own is never upgraded here.
 - name: "Refuse to upgrade past a minor version ({{ runai_gw_release }})"
   ansible.builtin.assert:
     that: runai_gw_chart | runai_next_minor(runai_gateway_controller_version)

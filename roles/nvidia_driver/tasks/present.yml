@@ -266,26 +266,6 @@
   register: nvidia_driver_persistenced_unit
   when: nvidia_driver_persistenced | bool
 
-# The drop-in earlier versions of this role could write (override.conf, told by its
-# text); the unit above replaces it. A site's own drop-ins there stay, and so does the
-# directory while it holds any.
-- name: Read the persistence drop-in earlier versions wrote
-  ansible.builtin.slurp:
-    src: /etc/systemd/system/nvidia-persistenced.service.d/override.conf
-  register: nvidia_driver_old_dropin
-  failed_when: false
-
-- name: Remove the retired persistence drop-in
-  systemd_dropin:
-    path: /etc/systemd/system/nvidia-persistenced.service.d/override.conf
-    state: absent
-  when:
-    - nvidia_driver_old_dropin.content is defined
-    - >-
-      "ExecStart=/usr/bin/nvidia-persistenced --user nvidia-persistenced --persistence-mode"
-      in (nvidia_driver_old_dropin.content | b64decode)
-  register: nvidia_driver_old_dropin_removed
-
 # Enabled now, whatever module runs: after a pending reboot it starts with the new one.
 - name: Enable the NVIDIA persistence daemon at boot
   systemd_unit:
@@ -300,7 +280,7 @@
   systemd_unit:
     name: nvidia-persistenced
     state: current
-    written: "{{ nvidia_driver_persistenced_unit is changed or nvidia_driver_old_dropin_removed is changed }}"
+    written: "{{ nvidia_driver_persistenced_unit is changed }}"
   when:
     - nvidia_driver_persistenced | bool
     - nvidia_driver_module_loaded | bool

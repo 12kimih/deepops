@@ -714,10 +714,6 @@ CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_pr
 # are ended (cluster_tools.enforcement).
 CONFIG_OPTIONAL = {"connection_rate": str, "connection_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
                    "cluster_networks": list, "tunnel_mode": str}  # fmt: skip
-# Renamed 2026-12-14 (the limit covers every port but the web's), and the exempt
-# administrators (no person is exempt from the tunnel rule): accepted until the role
-# writes the config again, never read.
-CONFIG_RETIRED = {"ssh_rate": "2026-12-14", "ssh_burst": "2026-12-14", "exempt_uids": "2026-12-14"}
 RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
 
 
@@ -733,7 +729,7 @@ def connection_limit(cfg):
 
 def load_config(path):
     """The config roles/egress_policy writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if cfg.get("connection_rate") and not RATE.fullmatch(cfg["connection_rate"]):
         raise config.ConfigError(f"{path}: connection_rate is N/second, N/minute, N/hour or N/day")
     if "tunnel_mode" in cfg:

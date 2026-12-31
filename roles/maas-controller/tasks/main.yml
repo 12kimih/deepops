@@ -25,7 +25,7 @@
       key_src: "{{ maas_ppa_key }}"
       key_fingerprint: "{{ maas_ppa_key_fingerprint }}"
       # What apt_repository / add-apt-repository wrote for the same PPA.
-      legacy_files:
+      superseded_files:
         - "/etc/apt/sources.list.d/{{ maas_ppa_dir }}-{{ ansible_facts.distribution_release }}.list"
         - "/etc/apt/sources.list.d/{{ maas_ppa_dir }}-{{ ansible_facts.distribution_release }}.sources"
         - "/etc/apt/sources.list.d/ppa_maas_{{ maas_series | replace('.', '_') }}_{{ ansible_facts.distribution_release }}.list"

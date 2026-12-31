@@ -60,9 +60,6 @@ CONFIG_KEYS = {
     "textfile": str,
     "docs_url": str,
 }
-# warn_sessions: the level as a count, which the role worked out apart from the docs
-# (2026-12-09); every config since gives warn_fraction.
-CONFIG_RETIRED = {"warn_sessions": "2026-12-10"}
 REFUSE = 77  # the gate's one refusal; any other exit allows
 # refuse: past the level a new login is refused; warn: counted and shown, never refused
 # nor told (a first deploy that measures before it acts).
@@ -81,7 +78,7 @@ def warn_sessions(refuse, fraction):
 
 
 def load_config(path):
-    cfg = require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    cfg = require(path, CONFIG_KEYS)
     cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
     if cfg["mode"] not in MODES:
         raise ConfigError(f"{path}: mode is one of {', '.join(MODES)}")

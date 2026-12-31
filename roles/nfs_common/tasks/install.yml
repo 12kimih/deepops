@@ -33,24 +33,18 @@
   changed_when: false
   failed_when: false  # judged below
   check_mode: false  # read-only; --check needs the result
-  when: nfs_common_conf_dropins | bool
 
 - name: Stop when it does not
   ansible.builtin.assert:
     that: nfs_common_conf_probe.stdout | trim == 'beside'
     fail_msg: >-
       nfsconf read "{{ nfs_common_conf_probe.stdout | trim }}" ({{ nfs_common_conf_probe.stderr | trim }}):
-      this nfs-utils does not read <file>.d/*.conf, which nfs_common_conf_dropins
-      (roles/nfs_common/vars/main.yml) expects of this release. Nothing was changed.
+      this nfs-utils does not read <file>.d/*.conf, where the roles keep their settings
+      (roles/nfs_common/vars/main.yml). Nothing was changed.
     quiet: true
-  when:
-    - nfs_common_conf_probe is not skipped
-    - not (ansible_check_mode and nfs_common_conf_probe.rc != 0)
+  when: not (ansible_check_mode and nfs_common_conf_probe.rc != 0)
 
-# The NFSv4 domain: a file of deepops' own where nfs-utils reads one
-# (nfs_common_conf_dropins), the line an earlier version put in the package's file taken
-# out again, which leaves that file as shipped. Nothing is restarted: the domain is the
-# same, read from another file.
+# The NFSv4 domain: a file of deepops' own, and the package's file as shipped.
 - name: Make the directory of the ID mapping settings
   ansible.builtin.file:
     path: "{{ nfs_common_idmapd_dropin | dirname }}"
@@ -58,7 +52,6 @@
     owner: root
     group: root
     mode: "0755"
-  when: nfs_common_conf_dropins | bool
 
 - name: Configure the NFSv4 ID mapping domain
   ansible.builtin.copy:
@@ -70,22 +63,6 @@
     owner: root
     group: root
     mode: "0644"
-  when: nfs_common_conf_dropins | bool
-
-- name: Take the domain out of the package's own file
-  ansible.builtin.lineinfile:
-    path: /etc/idmapd.conf
-    regexp: '^Domain\s*='
-    state: absent
-  when: nfs_common_conf_dropins | bool
-
-- name: Configure the NFSv4 ID mapping domain in the package's file (nfs-utils before 2.5.3)
-  ansible.builtin.lineinfile:
-    dest: /etc/idmapd.conf
-    regexp: "^Domain"
-    insertafter: "^# Domain"
-    line: "Domain = {{ nfs_idmapd_domain }}"
-  when: not nfs_common_conf_dropins | bool
 
 # Raise TCP/socket buffers for the NFS data path on fast cluster networks.
 # https://nfs.sourceforge.net/nfs-howto/ar01s05.html

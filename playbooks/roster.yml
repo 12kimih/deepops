@@ -21,7 +21,7 @@
   tags: [people]
   roles:
     - role: cluster_tools_lib
-      cluster_tools_lib_ahead: [cluster_bot, cluster_tools, container_storage_gc, disk_quota, energy_ledger, enroot,
+      cluster_tools_lib_ahead: [cluster_bot, cluster_tools, container_storage_gc, disk_quota, energy_ledger,
                                 grafana, host_evidence, job_notice, ldap_server, maintenance_window, project_disks,
                                 scratch_space, shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
   post_tasks:

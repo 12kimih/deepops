@@ -1264,34 +1264,6 @@ CONFIG_KEYS = {
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
-# disk_top: the disk report lists every person. holds_from: each limit has its own day
-# (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
-# never mentioned. disk_fill_mentions, disk_fill, disk_fill_top: a fuller
-# filesystem's largest people are told nothing (a second notice of the
-# people their own levels already tell). io_advice: the
-# I/O DM states facts only. io_top_jobs: a person is judged by their own
-# share of the disk time, not as one of a hot node's top jobs.
-# notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
-# repeated by its kind's tier (notice_repeat_hours below). dm_text,
-# cancel_warn_text: the DMs about jobs leaving their GPUs idle are written by idle_text, as every other rule's
-# are by its module (each states its criterion and what was measured,
-# which a template of three fields could not). io_share: the share is the one Prometheus
-# judges by (io_report.judged_share), never a second copy here (2026-12-09).
-# cancel_warn_hours, io_cancel_warn_hours: no warning comes before a cancel; a rule
-# cancels in the run its condition holds and tells the person after (cluster_tools.ladder).
-# cancel_after_hours: the idle cancel comes at idle_hours, on idle_cancel's mode (no notice before it, so no time between the two). notice_repeat_hours:
-# nothing is told again while it lasts (cluster_tools.notices).
-CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
-                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
-                  "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
-                  "io_top_jobs": "2026-12-01", "notify_repeat_hours": "2026-12-03",
-                  "disk_repeat_days": "2026-12-03", "io_repeat_hours": "2026-12-03",
-                  "ssh_repeat_hours": "2026-12-03", "dm_text": "2026-12-05",
-                  "cancel_warn_text": "2026-12-05", "io_share": "2026-12-09",
-                  "cancel_warn_hours": "2026-12-14", "io_cancel_warn_hours": "2026-12-14",
-                  "cancel_after_hours": "2026-12-14", "notice_repeat_hours": "2026-12-14"}  # fmt: skip
-
-
 # Where the role writes the config (roles/slurm_usage_report).
 CONFIG = "/etc/cluster-tools/slurm-usage-report.json"
 
@@ -1300,7 +1272,7 @@ def load_config(path):
     """The config, checked whole before anything runs: a mistake in it is one line naming
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
-    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS)
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:

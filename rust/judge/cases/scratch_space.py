@@ -213,8 +213,7 @@ def commands():
 
 def configs():
     good, found = config(), []
-    broken = {"empty": "", "no JSON": "{]", "a list": "[]", "octets": b'{"root": "\xff"}', "a comment": {**good, "_comment": 1}, "unknown keys": {**good, "zz": 1, "a": 2},
-              "retired keys": {**good, "burst_files": 1, "burst_share": "x", "burst_window": None}}  # fmt: skip
+    broken = {"empty": "", "no JSON": "{]", "a list": "[]", "octets": b'{"root": "\xff"}', "a comment": {**good, "_comment": 1}, "unknown keys": {**good, "zz": 1, "a": 2}}  # fmt: skip
     for key in good:
         broken[f"without {key}"] = {k: v for k, v in good.items() if k != key}
         broken[f"{key} of the wrong kind"] = {**good, key: 1.5}

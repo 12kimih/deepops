@@ -39,9 +39,6 @@ login_shells_startup:
 _login_shells_files: "{{ user_environment_files.values() | sort | map('regex_replace', '^', '/etc/profile.d/') | join(' ') }}"
 # The last of the cluster's files, which marks an environment that read them.
 login_shells_marker: "/etc/profile.d/{{ user_environment_files.login_shells }}"
-# Earlier, tcsh logins read /etc/profile.d through this block.
-login_shells_retired_blocks:
-  - {path: /etc/csh.login, marker: "# {mark} DeepOps: /etc/profile.d (roles/login_shells)"}
 # The shells' own files this role adds its block to, for its claim (roles/
 # component_record tasks_from: claim): edit: items, never removed.
 login_shells_items: >-

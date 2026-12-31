@@ -8,8 +8,6 @@ nginx_docker_cache_items: >-
       'file:' ~ tls_expiry_dir ~ '/nginx_docker_cache_ca.json']
      + (['file:' ~ nginx_docker_cache_ca_path ~ '/ca.key', 'file:' ~ nginx_docker_cache_ca_path ~ '/ca.crt']
         if nginx_docker_cache_ca | length > 0 else []) }}
-# The container as it ran outside systemd, for a removal on a host never moved over.
-nginx_docker_cache_retired_items: ["container:{{ nginx_docker_cache_name }}"]
 # docker run's flags: the image listens on 3128 (its README). Docker gives a container the
 # host's resolvers but those on loopback, and Google's where none is left: with
 # roles/dns_resolver on the host, the site's are named.

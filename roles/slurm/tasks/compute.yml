@@ -17,14 +17,6 @@
     quiet: true
   when: slurm_job_private_dirs | length > 0
 
-# The line earlier versions appended to /etc/default/grub; the arguments now live in
-# their own file (roles/host_baseline, kernel_args).
-- name: Remove the cgroup line from the grub defaults
-  ansible.builtin.lineinfile:
-    path: /etc/default/grub
-    line: 'GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} cgroup_enable=memory swapaccount=1"'
-    state: absent
-
 - name: Set the cgroup kernel arguments (cgroup v1 only)
   ansible.builtin.include_role:
     name: host_baseline

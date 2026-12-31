@@ -1,6 +1,5 @@
 ---
-# The release table is vars/main.yml (dgx_ubuntu_releases). Legacy DGX OS 4/5 (Ubuntu
-# 18.04/20.04) is no longer supported and was removed.
+# The release table is vars/main.yml (dgx_ubuntu_releases).
 - name: Check for a supported Ubuntu DGX Software Stack version
   ansible.builtin.fail:
     msg: >-

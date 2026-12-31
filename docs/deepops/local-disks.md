@@ -82,11 +82,6 @@ rule. On Ubuntu 26.04 `/tmp` is otherwise in memory, a tmpfs systemd's own `tmp.
 puts there: the bind's entry in `/etc/fstab` takes its place on a host that names a disk,
 and a host that names none keeps it.
 
-A host deployed before 2026-12-28 and not rebooted since may have one of the two bound
-already (`findmnt /tmp /var/tmp`; the role's run names it): the files that were there are on
-the root filesystem still, under the mount, and a program that has one open keeps it. Copy
-out what is wanted (`mount --bind / /mnt`, then `/mnt/var/tmp`) and reboot.
-
 ### A limit for each person
 
 A login node's temporary directories are everyone's, and one person's runaway job or agent

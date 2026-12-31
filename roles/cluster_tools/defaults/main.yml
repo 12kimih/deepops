@@ -93,9 +93,6 @@ cluster_tools_login_actions: true
 # writing the same NFS path. Nothing is deleted from a destination: it also holds
 # files this role did not put there.
 cluster_tools_shared_dirs: []
-# Destinations published before and retired since, removed whole on the next run (a
-# list of paths); name only a tree this role published, since all of it goes.
-cluster_tools_retired_shared_dirs: []
 
 # Ubuntu's motd-news: a timer that fetches advertising from motd.ubuntu.com for the
 # login banner, beside the cluster's own (cluster_tools_motd_links). false stops,

@@ -113,7 +113,7 @@ def configs(out):
         out.add(f"called with {' '.join(args) or 'nothing'}", config(Host()), args)
     wrong = {
         "no JSON": "{nope", "a list": "[]", "empty": "", "no textfile": {"textfile": None}, "a number for a path": {"textfile": 5},
-        "an unknown key": {"nvidia": "x", "abc": 1}, "a retired key": {"exempt_uids": [1]}, "a comment": {"_comment": "x"},
+        "an unknown key": {"nvidia": "x", "abc": 1}, "a comment": {"_comment": "x"},
         "a mode without people": {"gpu_outside_mode": "report"}, "a mode with one uid": {"gpu_outside_mode": "report", "people_uids": [1]},
         "a wrong mode": {"gpu_outside_mode": "maybe", "people_uids": [1, 2]}, "a mode true": {"gpu_outside_mode": True, "people_uids": [1, 2]},
         "a mode off": {"gpu_outside_mode": "off", "people_uids": [1, 2]}, "docker short": {"docker": {"socket": "x"}},
@@ -132,7 +132,7 @@ def configs(out):
         "leftovers null": {"login_leftovers": leftovers(cpu_percent=None)}, "leftovers a list": {"login_leftovers": leftovers(cpu_percent=[1, "a", None, {"b": 1.0}])},
         "leftovers modes a list": {"login_leftovers": {**leftovers(), "modes": []}},
         "load a wrong mode": {"login_load": load({"polling": "x"})}, "load an unknown key": {"login_load": load(b=1)},
-        "load retired": {"login_load": load("off", polling_per_minute=3)}, "load no filesystems": {"login_load": {**load(), "filesystems": None}},
+        "load no filesystems": {"login_load": {**load(), "filesystems": None}},
         "load zero": {"login_load": load("off", size_seconds=0)}, "load modes short": {"login_load": {**load(), "modes": {"polling": "off"}}},
     }  # fmt: skip
     for name, change in wrong.items():

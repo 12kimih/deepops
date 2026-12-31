@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import condition, load, role_variables  # noqa: E402
+from ansible_yaml import load, role_variables  # noqa: E402
 
 TASKS = "roles/slurm/tasks/"
 
@@ -18,14 +18,6 @@ def index(tasks, name):
 
 
 class Files(unittest.TestCase):
-    def test_a_host_without_logind_conf_in_etc_is_left_alone(self):
-        """Rocky Linux 10 ships it under /usr/lib/systemd: lineinfile failed on it."""
-        edit = next(t for t in load(TASKS + "shmfix.yml") if "lineinfile" in t)
-        for there in (True, False):
-            self.assertEqual(
-                condition(edit["when"], {"slurm_logind_conf": {"stat": {"exists": there}}}), there
-            )
-
     def test_a_login_host_gets_the_directory_of_sackd_s_options_first(self):
         """Ubuntu has no /etc/sysconfig; only a compute node's tasks made it."""
         tasks = load(TASKS + "misc-node.yml")

@@ -45,7 +45,6 @@ CONFIG_KEYS = {
     "prometheus_url": str, "file": str, "disk": bool, "ends": dict, "textfile": str,
     "max_age": int,
 }  # fmt: skip
-CONFIG_RETIRED = {"disk_from": "2026-11-28"}  # each limit has its own day
 # How an ends hold's reason begins: what a run that could not read the disk metrics
 # tells apart from the disk holds it keeps.
 ENDED = "Your membership ended on"
@@ -56,7 +55,7 @@ FRESH = 3600  # seconds: DiskQuotaMetricsStale's own (roles/prometheus rules dis
 
 def load_config(path):
     """The config, checked whole (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    return config.require(path, CONFIG_KEYS)
 
 
 def uid_of(login):

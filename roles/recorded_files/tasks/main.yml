@@ -1,9 +1,8 @@
 ---
 # A directory that other packages or admins also write to cannot be emptied of
 # everything but our set, as roles/managed_dir does. Instead the names this caller
-# published are kept in a record, and a name in the record (or in
-# recorded_files_retired) that is no longer published is removed from every directory
-# in recorded_files_dirs. Nothing else in them is touched. Publish the files first,
+# published are kept in a record, and a name in the record that is no longer published is
+# removed from every directory in recorded_files_dirs. Nothing else in them is touched. Publish the files first,
 # then include this:
 #   - ansible.builtin.include_role:
 #       name: recorded_files
@@ -16,6 +15,5 @@
     record: "{{ recorded_files_record }}"
     names: "{{ recorded_files_names }}"
     dirs: "{{ recorded_files_dirs }}"
-    retired: "{{ recorded_files_retired }}"
     owner: root
     group: root

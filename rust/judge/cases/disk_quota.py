@@ -213,7 +213,6 @@ def configs():
         "empty": "", "no JSON": "{", "a list": "[]", "null": "null", "octets": b'{"release": "\xff"}', "a BOM": "\ufeff{}",
         "twice": '{"release": [], "release": {}}',
         "a comment": {**good, "_comment": "ours"}, "unknown keys": {**good, "zz": 1, "aa": 2, "학습": 3},
-        "a retired key that never was": {**good, "burst_files": 1},
     }  # fmt: skip
     for key in good:
         broken[f"without {key}"] = {k: v for k, v in good.items() if k != key}
