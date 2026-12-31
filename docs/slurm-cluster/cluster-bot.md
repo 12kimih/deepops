@@ -453,8 +453,11 @@ these forced commands. The one client today is the usage report (`usage-report`,
 host, made by its role with the host keys of the hosts it asks pinned beside it
 (`known_hosts`), reads the scratch cleanup's record of each run with `scratch-cleanup
 removed` (docs/slurm-cluster/scratch.md, When it goes) and has the login hosts end what the
-I/O rule's cancel takes there with `io-logins end`. Its playbook authorizes the key
-on the hosts that offer the service right after making it, as the bot's does.
+I/O rule's cancel takes there with `io-logins end`. The role that makes a key, the bot's or
+the report's, has every host the key is for that offers something by then let it in, whether
+that host is in the run or not, and then asks each as that key's holder: a run fails there,
+with the host's name, rather than the first request days later. A host that offers its first
+service afterwards reads the key itself.
 
 The shared pieces (dispatcher, sudo rule, authorized key) are items of every role that
 offers a service, so `roles/component_record` removes them with the last of those roles.

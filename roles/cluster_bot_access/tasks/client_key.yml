@@ -18,3 +18,4 @@
       {%- set _ = out.append({'host': host, 'name': cluster_bot_access_client.name, 'key': key | trim}) -%}
       {%- endfor -%}
       {{ out }}
+    _cluster_bot_access_unread: "{{ _cluster_bot_access_unread + peer_read_unread }}"

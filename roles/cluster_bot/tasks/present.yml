@@ -124,6 +124,14 @@
     host_key_pins_addresses: "{{ _cluster_bot_addresses }}"
     host_key_pins_header: "roles/cluster_bot: the hosts the bot reaches."
 
+- name: Have those hosts let the bot's key in
+  ansible.builtin.include_role:
+    name: cluster_bot_access
+    tasks_from: authorize
+    public: true
+  vars:
+    cluster_bot_access_hosts: "{{ _cluster_bot_reaches }}"
+
 # Its state in the database of this host's server (cluster_tools.state), the bot's own:
 # it reaches it as its account (unix_socket), no password anywhere. Made here, on the bot
 # host; where the server is one of a Galera cluster the others have it as well.

@@ -1,34 +1,49 @@
 ---
-# The bot's key, for the dispatcher only, on a host that offers it a service, and each
-# other client's (cluster_bot_access_clients) on a host that offers one of its services,
-# for those alone. Included by main.yml, and run alone by playbooks/generic/cluster-bot.yml
-# right after the bot made its key, and by playbooks/slurm-cluster/slurm-usage-report.yml
-# after the usage report made its, so a host that offered a service earlier in a first
-# deploy (fail2ban runs before the bot) needs no second run. From main.yml the service
-# just offered counts even before it exists (a preview).
+# The bot's key, for the dispatcher only, on each host of cluster_bot_access_hosts that
+# offers it a service, and each other client's (cluster_bot_access_clients) where one of its
+# services is offered, for those alone. Two sides ask for it, so neither waits for the other:
+# main.yml for its own host, with the service it just offered (counted even before it exists,
+# in a preview), and the role that makes a key (roles/cluster_bot, roles/slurm_usage_report)
+# for every host the key is for, in the run or not: with the rest of its playbook on those
+# hosts, a deploy of the one host that was behind made a key nobody had been told of.
+# After it, _cluster_bot_access_lets_in: {host: the other clients it lets in}, the hosts where
+# the way in is on.
 - name: Look for the services offered to the bot
   find_present:
     paths: "{{ cluster_bot_serve_dir }}"
     patterns: "*.json"
+  delegate_to: "{{ item }}"
+  loop: "{{ cluster_bot_access_hosts }}"
   register: cluster_bot_access_offered
+  ignore_unreachable: true
 
-- name: Note what this host offers and to whom
+- name: Note what each host offers and to whom
   ansible.builtin.set_fact:
-    _cluster_bot_access_clients_here: "{{ _here }}"
-    _cluster_bot_access_on: "{{ _names | length > 0 and (cluster_bot_host | length > 0 or _here | length > 0) }}"
-  vars:
-    _names: >-
-      {{ (cluster_bot_access_offered.files | map(attribute='path') | map('basename')
-          | map('regex_replace', '\.json$', '') | list
-          + ([cluster_bot_access_service.name] if _cluster_bot_access_offering | default(false) else []))
-         | unique | sort }}
-    # The clients that run somewhere and use a service offered here.
-    _here: >-
-      {%- set out = [] -%}
-      {%- for c in cluster_bot_access_clients if c.hosts and c.services | intersect(_names) -%}
-      {%- set _ = out.append(c) -%}
+    # The clients that run somewhere and use a service offered there; no host that offers
+    # nothing, or offers it to nobody.
+    _cluster_bot_access_lets_in: >-
+      {%- set out = {} -%}
+      {%- for read in cluster_bot_access_offered.results if read.files is defined -%}
+      {%- set names = read.files | map(attribute='path') | map('basename') | map('regex_replace', '[.]json$', '') | list
+                      + ([cluster_bot_access_service.name] if _cluster_bot_access_offering | default(false) else []) -%}
+      {%- set here = [] -%}
+      {%- for c in cluster_bot_access_clients if c.hosts and c.services | intersect(names) -%}
+      {%- set _ = here.append(c) -%}
+      {%- endfor -%}
+      {%- if names and (cluster_bot_host | length > 0 or here) -%}
+      {%- set _ = out.update({read.item: here}) -%}
+      {%- endif -%}
       {%- endfor -%}
       {{ out }}
+
+- name: Warn of the hosts that could not be reached
+  warn:
+    msg: >-
+      {{ _unreached | join(', ') }} could not be reached in this run: what lets the cluster's keys
+      in there stays as it is, and a deploy of its own puts it right.
+  vars:
+    _unreached: "{{ cluster_bot_access_offered.results | rejectattr('files', 'defined') | map(attribute='item') | list }}"
+  when: _unreached | length > 0
 
 # The bot is on each failover host, running on one at a time (roles/failover_lease): the
 # key of each, none until its role made it (peer_read: a host that cannot be reached is
@@ -50,6 +65,7 @@
       {%- set _ = out.append({'host': host, 'key': key | trim}) -%}
       {%- endfor -%}
       {{ out }}
+    _cluster_bot_access_unread: "{{ peer_read_unread if cluster_bot_hosts | length > 0 else [] }}"
 
 # Each other client's key on each host it runs on (peer_read: a host that cannot be
 # reached is named and the rest goes on); none until its own role made it.
@@ -64,6 +80,16 @@
     loop_var: cluster_bot_access_client
     label: "{{ cluster_bot_access_client.name }}"
 
+# A host whose key could not be read keeps the line it has: written without it, a bot's other
+# host or a client that was off for one deploy was let in nowhere afterwards.
+- name: Read the lines of the keys that could not be read
+  ansible.builtin.slurp:
+    src: "{{ cluster_bot_authorized_keys }}"
+  delegate_to: "{{ item }}"
+  loop: "{{ _cluster_bot_access_lets_in | list if _cluster_bot_access_unread | length > 0 else [] }}"
+  register: cluster_bot_access_before
+  failed_when: false
+
 - name: Create the bot's SSH directory
   ansible.builtin.file:
     path: "{{ cluster_bot_authorized_keys | dirname }}"
@@ -71,7 +97,8 @@
     owner: "{{ cluster_bot_user }}"
     group: "{{ cluster_bot_user }}"
     mode: "0700"
-  when: _cluster_bot_access_on
+  delegate_to: "{{ item }}"
+  loop: "{{ _cluster_bot_access_lets_in | list }}"
 
 # from= each key's host's cluster address: a key is useless anywhere else. Another
 # client's forced command names its services: the dispatcher serves it those alone.
@@ -92,10 +119,21 @@
       # {{ client.name }} on {{ read.host }}: {{ client.services | join(', ') }} alone.
       command="sudo -n {{ cluster_bot_serve }} {{ client.services | join(' ') }}",restrict,from="{{ _from[read.host] }}" {{ read.key }}
       {% endfor %}
+      {% for line in _lines if line | regex_search(_kept) %}
+      {{ line }}
+      {% endfor %}
+  delegate_to: "{{ item }}"
+  loop: "{{ _cluster_bot_access_lets_in | list }}"
   vars:
-    _clients: "{{ dict(_cluster_bot_access_clients_here | map(attribute='name') | zip(_cluster_bot_access_clients_here)) }}"
+    _here: "{{ _cluster_bot_access_lets_in[item] }}"
+    _clients: "{{ dict(_here | map(attribute='name') | zip(_here)) }}"
     _hosts: >-
       {{ _cluster_bot_access_bot_keys | map(attribute='host') | list
          + _cluster_bot_access_client_keys | map(attribute='host') | list }}
     _from: "{{ hostvars | cluster_addresses(_hosts | unique, cluster_networks) }}"
-  when: _cluster_bot_access_on
+    _before: "{{ cluster_bot_access_before.results | default([]) | selectattr('content', 'defined') | selectattr('item', 'eq', item) | map(attribute='content') | first | default('') }}"
+    _lines: "{{ (_before | b64decode).splitlines() }}"
+    # No address stands for no unread host: a pattern of none would be every line's.
+    _kept: >-
+      from="({{ (hostvars | cluster_addresses(_cluster_bot_access_unread | unique, cluster_networks)).values()
+                | map('regex_escape') | join('|') | default('none', true) }})"

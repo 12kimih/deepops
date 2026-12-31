@@ -8,23 +8,8 @@
     - role: slurm_usage_report
       slurm_usage_report_state: "{{ deepops_components.slurm_usage_report | component_phase(deepops_phase) }}"
   tags: ['slurm-usage-report', 'monitoring']
-
-# The hosts that offer a service the report uses (roles/cluster_bot_access: the scratch
-# cleanup's record) authorize the key it may just have made. The report is recorded once
-# they have.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
-  become: true
-  tasks:
-    - name: Authorize the report's key where a service it uses is offered
-      ansible.builtin.include_role:
-        name: cluster_bot_access
-        public: true
-        tasks_from: authorize
-  tags: ['slurm-usage-report', 'monitoring']
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
-      vars:
-        component_record_sources_also: [slurm_usage_report]

@@ -65,6 +65,25 @@
         host_key_pins_addresses: "{{ hostvars | cluster_addresses(_slurm_usage_report_away, cluster_networks) }}"
         host_key_pins_header: "roles/slurm_usage_report: the scratch and login hosts the report asks."
 
+    - name: Have those hosts let the report's key in
+      ansible.builtin.include_role:
+        name: cluster_bot_access
+        tasks_from: authorize
+        public: true
+      vars:
+        cluster_bot_access_hosts: "{{ _slurm_usage_report_away }}"
+
+    # Asked for real, by the report's own way in, on each that offers it something by now (a
+    # new cluster's scratch host comes later and lets the key in itself): kept out, the
+    # report would say so first on the day the I/O rule or a cleanup needs it.
+    - name: Prove the report reaches them
+      ansible.builtin.command:
+        argv: "{{ [cluster_tools_lib_python, '-I', '-c', _slurm_usage_report_reach, cluster_tools_lib_dir, _slurm_usage_report_client.key,
+                   cluster_bot_user, _slurm_usage_report_known_hosts, item] }}"
+      loop: "{{ hostvars | cluster_addresses(_cluster_bot_access_lets_in | list, cluster_networks) | dict2items | map(attribute='value') | list }}"
+      changed_when: false
+      when: not ansible_check_mode
+
 # Holds the bot token, which the bot holds too.
 - name: Install the report config
   diff: false  # the file holds a secret; --diff would print it

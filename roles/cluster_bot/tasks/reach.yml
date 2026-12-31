@@ -3,7 +3,7 @@
 # asked as the bot, with the bot's own client (cluster_bot.remote), which services it
 # offers. A host that keeps the bot out or offers nothing fails the run here, with the
 # playbook that offers the service, never only in the bot's messages later. Run by
-# playbooks/generic/cluster-bot.yml after every host authorized its key; on the bot's
+# playbooks/generic/cluster-bot.yml after its role; on the bot's
 # host alone (cluster_bot_state present). A host that is off (host_key_pins_unread) proves
 # nothing and is asked by the next deploy.
 - name: Prove what the bot uses, on its host

@@ -18,3 +18,6 @@
 # way in serves the cluster's other clients (slack_defaults cluster_bot_access_clients),
 # each key forced to the services it names and authorized only where one is offered.
 cluster_bot_access_service: {}
+# The hosts whose way in is put right (tasks/authorize.yml, which a role that makes a key
+# includes alone, for the hosts that key is for).
+cluster_bot_access_hosts: ["{{ inventory_hostname }}"]

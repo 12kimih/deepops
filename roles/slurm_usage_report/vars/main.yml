@@ -113,6 +113,11 @@ _slurm_usage_report_io_logins: >-
       'hosts': dict(io_login_hosts | zip(io_login_hosts | map('extract',
         {inventory_hostname: ''} | combine(hostvars | cluster_addresses(_slurm_usage_report_io_away, cluster_networks)))))}
      if io_login_hosts | length > 0 else {} }}
+# One host asked by its address, as the report asks: what it offers, or the reason it fails.
+_slurm_usage_report_reach: >-
+  import sys; sys.path.insert(0, sys.argv[1]); from cluster_tools import bot_serve as b;
+  key, user, known, host = sys.argv[2:];
+  print(b.record(b.client_argv(host, key, user, known, b.OFFERS), host, 60)[b.OFFERS])
 _slurm_usage_report_away: "{{ (_slurm_usage_report_scratch_away + _slurm_usage_report_io_away) | unique | sort }}"
 
 # What this component installs, for its record (roles/component_record). Its state files
