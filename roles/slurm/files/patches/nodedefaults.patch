@@ -1,4 +1,5 @@
-Each node its own DefCpuPerGPU and DefMemPerCPU, and the fullest GPU node first.
+Each node its own DefCpuPerGPU and DefMemPerCPU, the fullest GPU node first, and jobs with
+and without GPUs apart.
 
 Slurm gives a job's default CPUs a GPU and memory a CPU by its partition, so nodes of one
 GPU type with other cores or memory had to stand in partitions of their own. A job offered
@@ -17,6 +18,13 @@ beside free GPUs of the next. With this patch such nodes stand in one partition:
 4. The sum of the GPUs' CPUs a job was tested with in one partition is not kept for the
    next one it is offered to (gres_list_req_accum): with fewer CPUs a GPU there it never
    started.
+5. On a node with DefCpuPerGPU, jobs with GPUs and jobs without leave each other their CPUs
+   and memory (2.), so neither waits for the other or takes its place: the backfill
+   scheduler keeps the nodes of waiting jobs apart by that kind, and a job preempts none of
+   the other kind there, whose end would free nothing it could have. A job that asks for the
+   node, for memory of its own or for more CPUs than its GPUs bring counts as both kinds.
+6. scontrol update CpusPerTres= on a waiting job of one CPU a task gives it the CPUs of its
+   partition or node again. Without that, a figure an administrator once set stayed.
 
 No change to the protocol, the state files, the accounting or a plugin's interface: an
 unpatched slurmd or command only refuses a slurm.conf with the two keys on a node's line.
@@ -111,6 +119,355 @@ diff --git a/src/common/read_config.h b/src/common/read_config.h
  	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
  				     * to only GPU jobs */
  	char *state;
+diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
+--- a/src/interfaces/preempt.c
++++ b/src/interfaces/preempt.c
+@@ -87,6 +87,7 @@ typedef struct {
+ 	bitstr_t *node_mask; /* allocatable nodes and their topology units */
+ 	job_record_t *preemptor;
+ 	list_t *preemptee_job_list;
++	int kind; /* JOB_KIND_* of the preemptor */
+ } preempt_candidates_t;
+ 
+ typedef struct {
+@@ -266,6 +267,34 @@ static int _find_job_by_preempt_mode(void *x, void *arg)
+ 	return 0;
+ }
+ 
++/*
++ * A job with GPUs holds nothing that one without could have of a node where
++ * each has CPUs of its own, and the other way round: its end would be in vain.
++ */
++static bool _leaves_nothing(job_record_t *candidate,
++			    preempt_candidates_t *candidates)
++{
++	job_record_t *preemptor = candidates->preemptor;
++	node_record_t *node_ptr;
++	int kind;
++
++	if (candidates->kind == JOB_KIND_ANY || candidate->het_job_list ||
++	    !candidate->node_bitmap ||
++	    license_list_overlap(candidate->license_list,
++				 preemptor->license_list))
++		return false;
++
++	kind = job_mgr_kind(candidate);
++	if ((kind == JOB_KIND_ANY) || (kind == candidates->kind))
++		return false;
++
++	for (int i = 0;
++	     (node_ptr = next_node_bitmap(candidate->node_bitmap, &i)); i++)
++		if (!job_mgr_kinds_apart(node_ptr))
++			return false;
++	return true;
++}
++
+ static int _add_preemptable_job(void *x, void *arg)
+ {
+ 	job_record_t *candidate = (job_record_t *) x;
+@@ -321,6 +350,11 @@ static int _add_preemptable_job(void *x, void *arg)
+ 		return 0;
+ 	}
+ 
++	if (_leaves_nothing(candidate, candidates)) {
++		candidate->preemptable_time = 0;
++		return 0;
++	}
++
+ 	/*
+ 	 * This job is a preemption candidate as long as it isn't exempt only
+ 	 * because of PreemptExemptTime
+@@ -429,7 +463,10 @@ extern int preempt_g_fini(void)
+ 
+ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
+ {
+-	preempt_candidates_t candidates	= { .preemptor = job_ptr };
++	preempt_candidates_t candidates	= {
++		.preemptor = job_ptr,
++		.kind = JOB_KIND_ANY,
++	};
+ 
+ 	/* Validate the preemptor job */
+ 
+@@ -477,6 +514,8 @@ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
+ 			FREE_NULL_BITMAP(node_mask);
+ 
+ 		candidates.node_mask = node_mask;
++		if (!job_ptr->het_job_id)
++			candidates.kind = job_mgr_kind(job_ptr);
+ 		/*
+ 		 * eagerly create the list so we can distinguish
+ 		 * empty (preemption not possible now, but maybe in the future)
+diff --git a/src/plugins/sched/backfill/backfill.c b/src/plugins/sched/backfill/backfill.c
+--- a/src/plugins/sched/backfill/backfill.c
++++ b/src/plugins/sched/backfill/backfill.c
+@@ -297,6 +297,7 @@ static uint32_t _get_job_max_tl(job_record_t *job_ptr, time_t now,
+ static bool _hetjob_any_resv(job_record_t *het_leader);
+ static uint32_t _hetjob_calc_prio(job_record_t *het_leader);
+ static uint32_t _hetjob_calc_prio_tier(job_record_t *het_leader);
++static void _free_nodes(node_space_map_t *node_space);
+ static void _het_job_deadlock_fini(void);
+ static bool _het_job_deadlock_test(job_record_t *job_ptr);
+ static bool _job_part_valid(job_record_t *job_ptr, part_record_t *part_ptr);
+@@ -305,6 +306,7 @@ static void _load_config(void);
+ static bool _many_pending_rpcs(void);
+ static bool _more_work(time_t last_backfill_time);
+ static uint32_t _my_sleep(int64_t usec);
++static bitstr_t *_nodes_left(node_space_map_t *node_space, int kind);
+ static int  _num_feature_count(job_record_t *job_ptr, bool *has_xand,
+ 			       bool *has_mor);
+ static int  _het_job_find_map(void *x, void *key);
+@@ -2391,7 +2393,7 @@ static void _attempt_backfill(void)
+ 	DEF_TIMERS;
+ 	list_t *job_queue = NULL;
+ 	job_queue_rec_t *job_queue_rec = NULL;
+-	int bb, i, j, node_space_recs, mcs_select = 0;
++	int bb, i, j, node_space_recs, mcs_select = 0, job_kind;
+ 	slurmdb_qos_rec_t *qos_ptr = NULL;
+ 	job_record_t *job_ptr = NULL;
+ 	part_record_t *part_ptr;
+@@ -2502,6 +2504,9 @@ static void _attempt_backfill(void)
+ 	node_space[0].avail_bitmap = bit_copy(avail_node_bitmap);
+ 	/* Make "resuming" nodes available to be scheduled in backfill */
+ 	bit_or(node_space[0].avail_bitmap, rs_node_bitmap);
++	for (i = 0; i < ARRAY_SIZE(node_space[0].kind_bitmap); i++)
++		node_space[0].kind_bitmap[i] =
++			bit_copy(node_space[0].avail_bitmap);
+ 
+ 	if (bf_licenses)
+ 		node_space[0].licenses =
+@@ -3235,6 +3240,7 @@ TRY_LATER:
+ 		}
+ 
+ 		COPY_BITMAP(tmp_bitmap, avail_bitmap);
++		job_kind = job_mgr_kind(job_ptr);
+ 		for (j = 0; ; ) {
+ 			if ((node_space[j].end_time > start_res) &&
+ 			     node_space[j].next && (later_start == 0)) {
+@@ -3251,9 +3257,10 @@ TRY_LATER:
+ 				COPY_BITMAP(next_bitmap, tmp_bitmap);
+ 				COPY_BITMAP(current_bitmap, avail_bitmap);
+ 				bit_and(next_bitmap,
+-					node_space[tmp].avail_bitmap);
++					_nodes_left(&node_space[tmp],
++						    job_kind));
+ 				bit_and(current_bitmap,
+-					node_space[j].avail_bitmap);
++					_nodes_left(&node_space[j], job_kind));
+ 				/*
+ 				 * Normally later_start is set at the end of the
+ 				 * first backfill reservation when the select
+@@ -3273,7 +3280,7 @@ later_start_set:
+ 				;
+ 			else if (node_space[j].begin_time <= end_time) {
+ 				bit_and(avail_bitmap,
+-					node_space[j].avail_bitmap);
++					_nodes_left(&node_space[j], job_kind));
+ 				bf_hres_filter(job_ptr, avail_bitmap,
+ 					       node_space[j].licenses);
+ 				if (!bf_licenses_avail(node_space[j].licenses,
+@@ -3442,7 +3449,8 @@ later_start_set:
+ 					if (node_space[j].begin_time >
+ 					    orig_end_time)
+ 						bit_and(avail_bitmap,
+-						node_space[j].avail_bitmap);
++						_nodes_left(&node_space[j],
++							    job_kind));
+ 				} else
+ 					break;
+ 				if ((j = node_space[j].next) == 0)
+@@ -4046,7 +4054,7 @@ skip_start:
+ 	FREE_NULL_BITMAP(current_bitmap);
+ 
+ 	for (i = 0; ; ) {
+-		FREE_NULL_BITMAP(node_space[i].avail_bitmap);
++		_free_nodes(&node_space[i]);
+ 		FREE_NULL_BF_LICENSES(node_space[i].licenses);
+ 		if ((i = node_space[i].next) == 0)
+ 			break;
+@@ -4054,7 +4062,7 @@ skip_start:
+ 	for (i = node_space_recs; i <= bf_node_space_size; i++) {
+ 		if (!node_space[i].avail_bitmap)
+ 			break;
+-		FREE_NULL_BITMAP(node_space[i].avail_bitmap);
++		_free_nodes(&node_space[i]);
+ 	}
+ 	xfree(node_space);
+ 
+@@ -4171,6 +4179,54 @@ static int _start_job(job_record_t *job_ptr, bitstr_t *resv_bitmap,
+ 	return rc;
+ }
+ 
++/* The nodes no waiting job keeps a job of this kind from */
++static bitstr_t *_nodes_left(node_space_map_t *node_space, int kind)
++{
++	return (kind == JOB_KIND_ANY) ? node_space->avail_bitmap :
++				    node_space->kind_bitmap[kind];
++}
++
++/* Take the nodes of a waiting job from the jobs it would be in the way of */
++static void _take_nodes(node_space_map_t *node_space, bitstr_t *res_bitmap,
++			int kind)
++{
++	node_record_t *node_ptr;
++
++	bit_and_not(node_space->avail_bitmap, res_bitmap);
++	for (int k = 0; k < ARRAY_SIZE(node_space->kind_bitmap); k++) {
++		if ((kind == JOB_KIND_ANY) || (kind == k)) {
++			bit_and_not(node_space->kind_bitmap[k], res_bitmap);
++			continue;
++		}
++		for (int i = 0; (node_ptr = next_node_bitmap(res_bitmap, &i));
++		     i++)
++			if (!job_mgr_kinds_apart(node_ptr))
++				bit_clear(node_space->kind_bitmap[k], i);
++	}
++}
++
++static void _copy_nodes(node_space_map_t *to, node_space_map_t *from)
++{
++	COPY_BITMAP(to->avail_bitmap, from->avail_bitmap);
++	for (int k = 0; k < ARRAY_SIZE(to->kind_bitmap); k++)
++		COPY_BITMAP(to->kind_bitmap[k], from->kind_bitmap[k]);
++}
++
++static bool _equal_nodes(node_space_map_t *one, node_space_map_t *other)
++{
++	for (int k = 0; k < ARRAY_SIZE(one->kind_bitmap); k++)
++		if (!bit_equal(one->kind_bitmap[k], other->kind_bitmap[k]))
++			return false;
++	return bit_equal(one->avail_bitmap, other->avail_bitmap);
++}
++
++static void _free_nodes(node_space_map_t *node_space)
++{
++	FREE_NULL_BITMAP(node_space->avail_bitmap);
++	for (int k = 0; k < ARRAY_SIZE(node_space->kind_bitmap); k++)
++		FREE_NULL_BITMAP(node_space->kind_bitmap[k]);
++}
++
+ /*
+  * Compute a job's maximum time based upon conflicts in resources
+  * planned for use by other jobs and that job's min/max time limit
+@@ -4182,6 +4238,7 @@ static uint32_t _get_job_max_tl(job_record_t *job_ptr, time_t now,
+ 	int32_t j;
+ 	time_t comp_time = 0;
+ 	uint32_t max_tl = NO_VAL;
++	int kind = job_mgr_kind(job_ptr);
+ 
+ 	if (job_ptr->time_min == 0)
+ 		return max_tl;
+@@ -4190,7 +4247,7 @@ static uint32_t _get_job_max_tl(job_record_t *job_ptr, time_t now,
+ 		if ((node_space[j].begin_time != now) && // No current conflicts
+ 		    (node_space[j].begin_time < job_ptr->end_time) &&
+ 		    (!bit_super_set(job_ptr->node_bitmap,
+-				    node_space[j].avail_bitmap) ||
++				    _nodes_left(&node_space[j], kind)) ||
+ 		     !bf_licenses_avail(node_space[j].licenses, job_ptr,
+ 					job_ptr->node_bitmap))) {
+ 			/* Job overlaps pending job's resource reservation */
+@@ -4221,12 +4278,13 @@ static void _reset_job_time_limit(job_record_t *job_ptr, time_t now,
+ 	uint32_t orig_time_limit = job_ptr->time_limit;
+ 	uint32_t new_time_limit = job_ptr->time_limit;
+ 	uint32_t resv_time_limit;
++	int kind = job_mgr_kind(job_ptr);
+ 
+ 	for (j = 0; ; ) {
+ 		if ((node_space[j].begin_time != now) && // No current conflicts
+ 		    (node_space[j].begin_time < job_ptr->end_time) &&
+ 		    (!bit_super_set(job_ptr->node_bitmap,
+-				    node_space[j].avail_bitmap))) {
++				    _nodes_left(&node_space[j], kind)))) {
+ 			/* Job overlaps pending job's resource reservation */
+ 			resv_delay = difftime(node_space[j].begin_time, now);
+ 			resv_delay /= 60;	/* seconds to minutes */
+@@ -4287,6 +4345,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 	int i, j, one_before = 0, one_after = -1;
+ 	bitstr_t *res_bitmap_orig = res_bitmap;
+ 	bitstr_t *res_bitmap_efctv = NULL;
++	int kind = job_mgr_kind(job_ptr);
+ 
+ #if 0
+ 	info("add job start:%u end:%u", start_time, end_reserve);
+@@ -4342,8 +4401,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 			node_space[i].begin_time = start_time;
+ 			node_space[i].end_time = node_space[j].end_time;
+ 			node_space[j].end_time = start_time;
+-			COPY_BITMAP(node_space[i].avail_bitmap,
+-				    node_space[j].avail_bitmap);
++			_copy_nodes(&node_space[i], &node_space[j]);
+ 			node_space[i].licenses =
+ 				bf_licenses_copy(node_space[j].licenses);
+ 			node_space[i].fragmentation =
+@@ -4371,8 +4429,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 			node_space[i].begin_time = end_reserve;
+ 			node_space[i].end_time = node_space[j].end_time;
+ 			node_space[j].end_time = end_reserve;
+-			COPY_BITMAP(node_space[i].avail_bitmap,
+-				    node_space[j].avail_bitmap);
++			_copy_nodes(&node_space[i], &node_space[j]);
+ 			node_space[i].licenses =
+ 				bf_licenses_copy(node_space[j].licenses);
+ 			node_space[i].fragmentation =
+@@ -4385,7 +4442,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 		/* merge in new usage with this record */
+ 		if (res_bitmap) {
+ 			bitstr_t *node_bitmap_orig = job_ptr->node_bitmap;
+-			bit_and_not(node_space[j].avail_bitmap, res_bitmap);
++			_take_nodes(&node_space[j], res_bitmap, kind);
+ 			if (!IS_JOB_RUNNING(job_ptr))
+ 				job_ptr->node_bitmap = res_bitmap_orig;
+ 			bf_licenses_deduct(node_space[j].licenses, job_ptr);
+@@ -4418,8 +4475,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 			i = j;
+ 			continue;
+ 		}
+-		if (!bit_equal(node_space[i].avail_bitmap,
+-			       node_space[j].avail_bitmap)) {
++		if (!_equal_nodes(&node_space[i], &node_space[j])) {
+ 			i = j;
+ 			continue;
+ 		}
+@@ -4436,7 +4492,7 @@ static void _add_reservation(time_t start_time, time_t end_reserve,
+ 				}
+ 			}
+ 		}
+-		FREE_NULL_BITMAP(node_space[j].avail_bitmap);
++		_free_nodes(&node_space[j]);
+ 		FREE_NULL_BF_LICENSES(node_space[j].licenses);
+ 		break;
+ 	}
+@@ -4460,6 +4516,7 @@ static bool _test_resv_overlap(node_space_map_t *node_space,
+ 	int j = 0;
+ 	bitstr_t *use_bitmap_efctv = NULL;
+ 	bitstr_t *use_bitmap_orig = use_bitmap;
++	int kind = job_mgr_kind(job_ptr);
+ 
+ 	if (_whole_topo_enforced(job_ptr)) {
+ 		use_bitmap_efctv = bit_copy(use_bitmap);
+@@ -4478,7 +4535,8 @@ static bool _test_resv_overlap(node_space_map_t *node_space,
+ 			 * Do they conflict for resources?
+ 			 */
+ 			if (!bit_super_set(use_bitmap,
+-					   node_space[j].avail_bitmap)) {
++					   _nodes_left(&node_space[j],
++						       kind))) {
+ 				overlap = true;
+ 				break;
+ 			}
+diff --git a/src/plugins/sched/backfill/backfill.h b/src/plugins/sched/backfill/backfill.h
+--- a/src/plugins/sched/backfill/backfill.h
++++ b/src/plugins/sched/backfill/backfill.h
+@@ -47,6 +47,9 @@ typedef struct {
+ 	time_t begin_time;
+ 	time_t end_time;
+ 	bitstr_t *avail_bitmap;
++	bitstr_t *kind_bitmap[2]; /* avail_bitmap and the nodes only waiting
++				   * jobs of the other kind have, which leave
++				   * this one its CPUs (job_mgr_kind()) */
+ 	bf_licenses_t *licenses;
+ 	uint32_t fragmentation;
+ 	int next; /* next record, by time, zero termination */
 diff --git a/src/plugins/select/cons_tres/gres_select_filter.c b/src/plugins/select/cons_tres/gres_select_filter.c
 --- a/src/plugins/select/cons_tres/gres_select_filter.c
 +++ b/src/plugins/select/cons_tres/gres_select_filter.c
@@ -323,6 +680,79 @@ diff --git a/src/plugins/topology/common/gres_filter.c b/src/plugins/topology/co
  		args->has_cpus_per_gres = true;
  	} else if (args->first_pass &&
  		   !(gres_id_shared(sock_gres->gres_state_job->config_flags))) {
+diff --git a/src/slurmctld/job_mgr.c b/src/slurmctld/job_mgr.c
+--- a/src/slurmctld/job_mgr.c
++++ b/src/slurmctld/job_mgr.c
+@@ -14427,6 +14427,16 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
+ 		}
+ 	}
+ 
++	/*
++	 * A waiting job whose own CPUs per GPU are cleared, and that names no
++	 * more than the one CPU a task of a job that says nothing, gets those
++	 * of its partition or nodes again, as at its submission.
++	 */
++	if (job_desc->cpus_per_tres && !job_desc->cpus_per_tres[0] &&
++	    IS_JOB_PENDING(job_ptr) && detail_ptr &&
++	    (detail_ptr->cpus_per_task <= 1))
++		detail_ptr->orig_cpus_per_task = NO_VAL16;
++
+ 	if (error_code != SLURM_SUCCESS)
+ 		goto fini;
+ 
+@@ -20788,3 +20798,52 @@ extern void job_mgr_limit_to_req_nodes(job_record_t *job_ptr,
+ 
+ 	bit_and(node_mask, job_ptr->details->req_node_bitmap);
+ }
++
++extern bool job_mgr_kinds_apart(node_record_t *node_ptr)
++{
++	return node_ptr->def_cpu_per_gpu && !node_ptr->res_cores_per_gpu;
++}
++
++extern int job_mgr_kind(job_record_t *job_ptr)
++{
++	uint32_t gpu_id = gres_build_id("gpu");
++	job_details_t *details = job_ptr->details;
++	gres_state_t *gres_state = NULL;
++	gres_job_state_t *gres_js;
++	node_record_t *node_ptr;
++	bitstr_t *nodes;
++	uint64_t cpus;
++
++	/* The whole node, or memory other than its CPUs bring */
++	if (!details || details->whole_node || !job_ptr->part_ptr ||
++	    (job_ptr->part_ptr->max_share == 0) ||
++	    (job_ptr->bit_flags & JOB_MEM_SET))
++		return JOB_KIND_ANY;
++
++	if (job_ptr->gres_list_req)
++		gres_state = list_find_first(job_ptr->gres_list_req,
++					     gres_find_id, &gpu_id);
++	if (!gres_state)
++		return JOB_KIND_NO_GPU;
++
++	gres_js = gres_state->gres_data;
++	if (!gres_js->total_gres || gres_js->cpus_per_gres)
++		return JOB_KIND_ANY;
++	cpus = MAX(details->min_cpus, details->pn_min_cpus * details->min_nodes);
++	if (details->num_tasks && (details->num_tasks != NO_VAL))
++		cpus = MAX(cpus, (uint64_t) details->num_tasks *
++				 MAX(details->cpus_per_task, 1));
++	nodes = (!IS_JOB_PENDING(job_ptr) && job_ptr->node_bitmap) ?
++		job_ptr->node_bitmap : job_ptr->part_ptr->node_bitmap;
++	for (int i = 0; (node_ptr = next_node_bitmap(nodes, &i)); i++) {
++		/* The job counts one CPU a core where it wants no more */
++		uint32_t threads = node_ptr->tpc /
++			MAX(job_mgr_determine_cpus_per_core(details, i), 1);
++
++		if (job_mgr_kinds_apart(node_ptr) &&
++		    ((cpus * MAX(threads, 1)) >
++		     (gres_js->total_gres * node_ptr->def_cpu_per_gpu)))
++			return JOB_KIND_ANY;
++	}
++	return JOB_KIND_GPU;
++}
 diff --git a/src/slurmctld/node_mgr.c b/src/slurmctld/node_mgr.c
 --- a/src/slurmctld/node_mgr.c
 +++ b/src/slurmctld/node_mgr.c
@@ -344,3 +774,32 @@ diff --git a/src/slurmctld/node_mgr.c b/src/slurmctld/node_mgr.c
  	new_config_ptr->res_cores_per_gpu = config_ptr->res_cores_per_gpu;
  	new_config_ptr->mem_spec_limit = config_ptr->mem_spec_limit;
  	new_config_ptr->tmp_disk    = config_ptr->tmp_disk;
+diff --git a/src/slurmctld/slurmctld.h b/src/slurmctld/slurmctld.h
+--- a/src/slurmctld/slurmctld.h
++++ b/src/slurmctld/slurmctld.h
+@@ -1954,6 +1954,25 @@ extern void build_array_str(job_record_t *job_ptr);
+ extern uint16_t job_mgr_determine_cpus_per_core(
+ 	job_details_t *details, int node_inx);
+ 
++/*
++ * What a job holds of a node whose GPUs have CPUs of their own (the node's
++ * DefCpuPerGPU, left by jobs without GPUs: select/cons_tres).
++ */
++enum {
++	JOB_KIND_GPU,		/* GPUs, and of the CPUs no more than theirs */
++	JOB_KIND_NO_GPU,	/* no GPU, and none of their CPUs */
++	JOB_KIND_ANY,		/* anything */
++};
++
++/* Return the JOB_KIND_* of a job, on its nodes or those it may start on */
++extern int job_mgr_kind(job_record_t *job_ptr);
++
++/*
++ * Return true if jobs with GPUs and those without leave each other their CPUs
++ * and memory on a node, so that neither waits for or preempts the other
++ */
++extern bool job_mgr_kinds_apart(node_record_t *node_ptr);
++
+ /* Return true if ALL tasks of specific array job ID are complete */
+ extern bool test_job_array_complete(uint32_t array_job_id);
+ 

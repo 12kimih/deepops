@@ -364,7 +364,9 @@ would still run when it is planned to start, in another partition too and whatev
 need, so a GPU job may stand beside free GPUs behind a CPU job that waits for cores, and a CPU
 job beside free cores behind a GPU job. The CPU jobs' `MaxCPUsPerNode` keeps apart what runs,
 not what is planned: a CPU job whose cores are all taken still gets a node kept for its start.
-Two settings change that, each with a price; the first is on. A third way has none, where
+Slurm built with the patch `nodedefaults` ([slurm-patches.md](slurm-patches.md)) has none of this
+on nodes with a `DefCpuPerGPU`: there the two kinds of job are planned apart. Without it
+two settings change that, each with a price; the first is on. A third way has none, where
 CPU-only jobs may have a QoS of their own on GPU nodes: `gpu_partition_cpu_qos` of the submit
 policy ([README](README.md)), whose flag `NoReserve` frees both directions; the two below are
 for a cluster whose people's QoS must stay on their CPU jobs:

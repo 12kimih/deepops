@@ -18,6 +18,7 @@ renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
    preempt one, also while that one still runs.
 4. GPU jobs and jobs without GPUs that wait on the same nodes: neither may wait for the other, nor
    preempt it.
+5. Waiting jobs whose CPUs were set by hand: cleared, each must get those of its own node.
 
 Prints a line for each finding, exits 1 on any that is not as it must be. The host needs Docker;
 the image is the role's own build image (slurm_build_images) with the packages installed.
@@ -450,9 +451,9 @@ def given_back(say):
     ids = {}
     for name, (_, gpus, of, per_gpu) in SHAPES.items():
         if of == kind and gpus > 1:
-            ids[submit("low", f"-H --gres=gpu:{of}:2 -w {name}")] = str(2 * per_gpu)
+            ids[submit("low", f"-H --gres=gpu:{of}:2 -w {name}")] = str(2 * 2 * per_gpu)
     for job in ids:
-        for change in (fixed.format(40), "CpusPerTres=", fixed.format(1), "CpusPerTres="):
+        for change in (fixed.format(20), "CpusPerTres=", fixed.format(1), "CpusPerTres="):
             on("ctl", f"scontrol update jobid={job} {change}")
         on("ctl", f"scontrol release {job}")
     started(ids, 30)

@@ -7,7 +7,7 @@ what a setting can do stays a setting.
 
 | Patch | What it adds |
 |---|---|
-| `nodedefaults` | `DefCpuPerGPU` and `DefMemPerCPU` for each node, and the fullest GPU node first |
+| `nodedefaults` | `DefCpuPerGPU` and `DefMemPerCPU` for each node, the fullest GPU node first, and jobs with and without GPUs that neither wait for nor preempt each other |
 | `preemptgrace` | A waiting job preempts no further job while the first is in its grace time |
 
 ## nodedefaults
@@ -36,6 +36,14 @@ PartitionName=cpu Nodes=gpu[01-02] PriorityTier=0 ...
   node that sets `RestrictedCoresPerGPU` keeps to that instead.
 - **Among nodes of one `Weight` a GPU job takes the one with the fewest free GPUs that holds
   it**, at the moment it starts. Each node's `Weight` stays what `slurm.conf` says.
+- **Jobs with GPUs and jobs without neither wait for nor preempt each other** on a node with
+  `DefCpuPerGPU`. Slurm plans by whole nodes: a job without GPUs that would still run when a
+  waiting GPU job is planned to start there waited, though the two share no CPU. And a job
+  preempted ones of the other kind too, whose end gave it nothing. A job that asks for the whole
+  node, for memory of its own or for more CPUs than its GPUs bring counts as both kinds.
+- **A waiting job whose CPUs were set by hand gets its node's again**:
+  `scontrol update JobId=<job> CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then
+  `scontrol update JobId=<job> CpusPerTres=`. Stock Slurm keeps the job's one CPU a task after that.
 
 It changes no message between the daemons, no file slurmctld keeps and nothing in the accounting.
 
@@ -60,8 +68,8 @@ slurm_job_submit_policy:
 Each node's two numbers are `auto` (`slurm_node_policy_defaults`): what a partition of that
 node alone would have ([Sizes](slurm-conf.md#sizes)). A site's own number, for a node
 (`slurm_node_conf`), for all (`slurm_node_policy`) or for the node's partition, takes its place:
-`DefCpuPerGPU` in cores, `DefMemPerCPU` in MiB. `PriorityTier: 0` keeps a waiting CPU job from
-holding back a GPU job ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).
+`DefCpuPerGPU` in cores, `DefMemPerCPU` in MiB. `PriorityTier: 0` has the GPU jobs looked at
+first ([Who waits for whom](slurm-conf.md#who-waits-for-whom)).
 
 The patch counts CPUs, so `SelectTypeParameters` may not hold `CR_ONE_TASK_PER_CORE` on nodes of
 two threads a core; the deploy refuses the two together.
@@ -91,7 +99,7 @@ one GPU preempted six without it.
 Every daemon and command of a Slurm without the patch stops at a key it does not know. The
 role therefore writes a patch's keys only once the packages of every host carry it; until then `slurm.conf`
 is what an unpatched Slurm needs, with the CPU jobs' partitions beside each GPU partition.
-The packages' version names the patch (`+nodedefaults2`: its name and revision), and `slurm.yml` installs them like any
+The packages' version names the patch (`+nodedefaults3`: its name and revision), and `slurm.yml` installs them like any
 other build of the same release: slurmctld and each slurmd restart, running jobs go on.
 
 On a cluster that runs, in two deploys:
@@ -118,7 +126,9 @@ It runs the role's `slurm.conf` and submit policy on ten containers: jobs of eve
 both steps and the way back, and more are placed on nodes filled at random. On 26.11.1
 (2026-12-30) every running job kept its node and start time, started new steps afterwards and
 ended well, and of 23 jobs with room somewhere none preempted another and each took the fullest
-node.
+node. Jobs with and without GPUs are placed beside each other too: on 2026-12-31, with GPU jobs
+waiting for every node, nine of nine CPU jobs that would outlast the wait started at once, and
+of the jobs preempted for three GPUs all three held a GPU.
 
 ## Without them again
 

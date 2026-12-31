@@ -39,7 +39,7 @@ slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # The number of each patch's latest change (slurm_patches, roles/deploy_defaults), which the
 # packages built with it carry in their version: raise it with any change to the patch's file.
 slurm_patch_revisions:
-  nodedefaults: 2
+  nodedefaults: 3
   preemptgrace: 1
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
