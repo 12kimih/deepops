@@ -16,6 +16,8 @@ renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
    no more jobs than it needs.
 3. A full cluster whose jobs have a grace time longer than KillWait: each of a few jobs may
    preempt one, also while that one still runs.
+4. GPU jobs and jobs without GPUs that wait on the same nodes: neither may wait for the other, nor
+   preempt it.
 
 Prints a line for each finding, exits 1 on any that is not as it must be. The host needs Docker;
 the image is the role's own build image (slurm_build_images) with the packages installed.
@@ -85,9 +87,10 @@ for i in $(seq 60); do mariadb -e 'select 1' >/dev/null 2>&1 && break; sleep 0.5
 slurmdbd; for i in $(seq 30); do sacctmgr -n show cluster >/dev/null 2>&1 && break; sleep 0.5; done
 sacctmgr -i add cluster rehearsal
 sacctmgr -i add qos low Priority=0; sacctmgr -i add qos high Priority=10000 Preempt=low
+sacctmgr -i add qos firm Priority=5000
 sacctmgr -i add account a cluster=rehearsal
 for u in root u1; do
-  sacctmgr -i add user $u account=a cluster=rehearsal; sacctmgr -i modify user $u set qos=low,high defaultqos=low
+  sacctmgr -i add user $u account=a cluster=rehearsal; sacctmgr -i modify user $u set qos=low,firm,high defaultqos=low
 done
 """
 # A job that starts a step every three seconds and says at its end how many failed. One may, while
@@ -246,8 +249,8 @@ def jobs(form="%i|%q|%T|%P|%N|%S|%b"):
     return [x.split("|") for x in on("ctl", f"squeue -h -o '{form}'").split("\n") if x]
 
 
-def submit(qos, options, script="sleep 600"):
-    text = f"sbatch --parsable -t 60 -q {qos} {options} -o /out/%j.out --wrap '{script}'"
+def submit(qos, options, script="sleep 600", minutes=60):
+    text = f"sbatch --parsable -t {minutes} -q {qos} {options} -o /out/%j.out --wrap '{script}'"
     return run("docker", "exec", "-u", "u1", "-w", "/out", f"{NAME}-ctl", "bash", "-c", text).strip()
 
 
@@ -376,6 +379,70 @@ def waited(say, grace=40, wanted=4):
     on("ctl", "sacctmgr -i modify qos low set gracetime=0")
 
 
+def started(ids, seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until and not set(ids) <= set(running()):
+        time.sleep(0.5)
+    return set(ids) & set(running())
+
+
+def apart(say, days=2):
+    """Every GPU held by jobs that nobody preempts, one more of each kind of job waiting for all of a
+    node's GPUs, for longer than the held ones last; then jobs without GPUs that run DAYS longer."""
+    of_all = {name: gpus for name, (_, gpus, _, _) in SHAPES.items()}
+    held = [
+        submit("firm", f"--gres=gpu:{SHAPES[n][2]}:{gpus} -w {n}", "sleep 900", 120)
+        for n, gpus in of_all.items()
+    ]
+    say(started(held, 30) == set(held), f"{len(held)} jobs hold every GPU")
+    waiting = [
+        submit("firm", f"--gres=gpu:{SHAPES[n][2]}:{gpus} -w {n}", minutes=days * 1440)
+        for n, gpus in of_all.items()
+    ]
+    time.sleep(8)  # the waiting GPU jobs have their places in the plan
+    long = [submit("low", f"-c 4 -w {n}", minutes=2 * days * 1440) for n in of_all]
+    got = started(long, 20)
+    say(
+        len(got) == len(long),
+        f"{len(got)} of {len(long)} long jobs without GPUs start beside waiting GPU jobs",
+    )
+    # And the other way: jobs without GPUs hold all they may, more of them wait, a GPU is freed.
+    fill = [submit("low", "-c 4", "sleep 900", 120) for _ in range(120)]
+    time.sleep(10)
+    queued = [j[0] for j in jobs() if j[0] in set(fill) and j[2] == "PENDING"]
+    more = submit("firm", "-c 32", minutes=days * 1440)
+    time.sleep(6)
+    on("ctl", f"scancel {' '.join(waiting)} {held[0]}")
+    one = submit("low", f"--gres=gpu:{SHAPES['n1'][2]}:1 -w n1", minutes=2 * days * 1440)
+    say(
+        bool(queued) and more not in running() and started([one], 20) == {one},
+        "a long GPU job starts beside waiting jobs without GPUs",
+    )
+    # Who preempts whom: with the nodes full of both kinds, each takes the place of its own.
+    clear()
+    gpu = [
+        submit("low", f"--gres=gpu:{SHAPES[n][2]}:1 -w {n}")
+        for n, gpus in of_all.items()
+        for _ in range(gpus)
+    ]
+    started(gpu, 30)
+    cpu = [submit("low", "-c 4") for _ in range(200)]
+    time.sleep(12)
+    before = running()
+    gpu, cpu = set(gpu) & set(before), set(cpu) & set(before)
+    asks = [submit("high", "-c 16") for _ in range(4)] + [
+        submit("high", "--gres=gpu:a:1"),
+        submit("high", "--gres=gpu:b:2"),
+    ]
+    here = started(asks, 40)
+    left = set(running())
+    say(len(here) == len(asks), f"{len(here)} of {len(asks)} jobs of a QoS that preempts start on full nodes")
+    lost = sorted(before[j][3] for j in gpu - left)
+    say(len(lost) == 3, f"{len(lost)} GPU jobs preempted for 3 GPUs, by GPU jobs alone: on {' '.join(lost)}")
+    say(len(cpu - left) == 16, f"{len(cpu - left)} jobs without GPUs of 4 CPUs preempted for 4 of 16")
+    clear()
+
+
 def main():
     parser = cli.parser(__doc__)
     parser.add_argument("new", type=Path, metavar="NEW_DEBS")
@@ -421,6 +488,7 @@ def main():
                 settle()
             placed(say, args.seconds)
             waited(say)
+            apart(say)
         finally:
             if not args.keep:
                 for host in HOSTS:
